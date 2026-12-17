@@ -920,12 +920,18 @@ typedef struct {
 } Noted;
 
 static int regs_line = -1;
+static const Program *regs_top;     /* the program (or library) asked about */
 static Noted *noted;
 static int nnoted;
 
 void regs_request(int line)
 {
     regs_line = line;
+}
+
+void regs_set_top(const Program *prog)
+{
+    regs_top = prog;
 }
 
 static char *state_text(const Walk *w, const State *st);
@@ -958,7 +964,8 @@ static void note_state(Walk *w, int line, const State *st)
 {
     int i;
 
-    if (regs_line < 0 || w->quiet > 0 || w->prog->is_library || line <= 0)
+    /* the file asked about: the program, or a library read on its own */
+    if (regs_line < 0 || w->quiet > 0 || w->prog != regs_top || line <= 0)
         return;
     for (i = 0; i < nnoted; i++)
         if (noted[i].line == line && noted[i].func == w->func)

@@ -637,6 +637,7 @@ void regcheck_function(Program *prog, FuncDef *f);
 /* jp10 regs (stage 6): ask for the state just before LINE runs, before
  * check_program; then print what the register check found there. */
 void regs_request(int line);
+void regs_set_top(const Program *prog);
 void regs_report(const Program *prog, FILE *out);
 
 /* A type as it is written, such as *u8 or Item[4]. */

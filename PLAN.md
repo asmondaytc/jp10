@@ -1026,7 +1026,7 @@ A line in the panel shows the real instructions for the line the cursor is on, a
 - F10 is gdb's `next`, Shift+F10 its `step` (into a library too), Ctrl+Shift+F10 its `finish`, which stops just after the call; that instruction may belong to the next line. Ctrl+Shift+F9 pauses a running program where it is. Shift+F5 ends the session.
 - The stop's line has a bar, and the cursor goes to it. The register panel then shows the state of that line, the instructions line still follows the cursor, and stepping never moves the focus out of the code.
 - A value shows only where `jp10 regs` says the register or number holds one. What the last step changed has a bar at its left and bright text. A flip is not a step: it does not change what is marked.
-- Stopped in a library, its source opens read-only, and the panel says `jp10 regs` gives no names there and shows the registers as they are.
+- Stopped in a library, its source opens read-only, and the panel shows the library's own names, states and lights: `jp10 regs` reads a library file too (`jp10 check` still refuses one, as it is not a program). Only if that fails does the panel show the registers as they are, and say so.
 - The flags' lights are lit only where the flags are set; destroyed or mixed flags leave them dark and say so. Clicking a flag light flips that flag; clicking a bit flips it in the chosen register, stack number or data number. Nothing flips where there is no value.
 - The program's input and output go through two named pipes: Ctrl+Alt+I's prompt and Ctrl+D work as for F5, and `< FILE` gives it a file.
 - Breakpoints move with their lines while editing, and are not kept after the editor closes.

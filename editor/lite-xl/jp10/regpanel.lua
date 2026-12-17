@@ -136,6 +136,7 @@ return function(J)
     return asm
   end
 
+  J.parse_blocks = parse_blocks
   local refreshing = false
   local function refresh(doc)
     local jp10 = J.find_tool("jp10", "jp10")
@@ -244,7 +245,7 @@ return function(J)
       table.insert(rows, r)
       return r
     end
-    asm_line = asm_line or line
+    if asm_line == nil then asm_line = line end
     local name = doc.filename and doc.filename:match("([^/]*)$") or "?"
     local info = doc.jp10_info
     if not info then
@@ -341,6 +342,7 @@ return function(J)
         end
       end
     end
+    if asm_line == false then return rows end     -- (a library: no instructions line)
     local a = info.asm and info.asm[asm_line]
     if a then
       add("line " .. asm_line .. ": " .. a.source:gsub("^%s+", ""), dim or style.accent,
@@ -474,6 +476,10 @@ return function(J)
     local info_rows
     if snap and snap.file == doc.abs_filename then
       info_rows = J.reg_rows(doc, snap.line, self.show_unnamed, snap, cursor)
+    elseif snap and snap.file and J.file_info and J.file_info(snap.file) then
+      -- stopped in a library: its own names and states, from jp10 regs
+      local lib = { filename = snap.file, jp10_info = J.file_info(snap.file) }
+      info_rows = J.reg_rows(lib, snap.line, self.show_unnamed, snap, false)
     elseif snap and snap.file then
       info_rows = J.library_rows(snap)
     else

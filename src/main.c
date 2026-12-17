@@ -97,6 +97,10 @@ static void load_libraries(Program *prog, const char *decl_path)
 /* Steps 1 and 2, with the declarations file and the libraries. */
 static Program *read_program(const char *path, Source **src_out);
 
+/* jp10 regs reads a library file too (stage 6): the debugger stops in
+ * libraries. */
+static int allow_library = 0;
+
 /* Steps 1 to 4: from a file name to the lowered program. */
 static Lowered *translate(const char *path, Source **src_out)
 {
@@ -132,7 +136,7 @@ static Program *read_program(const char *path, Source **src_out)
     src = source_load(path);
     toks = read_tokens(src);
     prog = parse_program(src, &toks);
-    if (prog->is_library)
+    if (prog->is_library && !allow_library)
         error_at(path, prog->line, "%s is a library, not a program\n"
                  "A program starts with program NAME and has use %s.", path, prog->name);
 
@@ -260,9 +264,11 @@ int main(int argc, char **argv)
         if (text)
             source_use_stdin(path);
         regs_request((int)line);
+        allow_library = 1;
         {
             Program *prog = read_program(path, NULL);
 
+            regs_set_top(prog);
             check_program(prog);
             /* where the debugger finds the numbers, then the lines */
             regs_places(prog, lower_program(prog), stdout);

@@ -6,8 +6,9 @@
  *
  * For every line of every FILE that jp10 regs says runs (a line holding
  * a statement or a closing }, inside a function), it makes a copy of the
- * program with one line put in before that line, and runs "JP10 check" on
- * it:
+ * program with one line put in before that line, and has jp10 check it
+ * ("JP10 regs COPY 1", which checks as jp10 check does and also takes a
+ * library file):
  *
  *   cmp 0, NAME      (cmp NAME, NAME for a pointer) for every name of
  *                    every register, and every stack number: the check
@@ -87,7 +88,8 @@ static int refused_at(const char *text, int at)
         fputs(lines[i], f);
     }
     fclose(f);
-    snprintf(cmd, sizeof cmd, "%s check '%s' 2>&1", jp10, path);
+    /* jp10 regs checks as jp10 check does, and reads a library too */
+    snprintf(cmd, sizeof cmd, "%s regs '%s' 1 2>&1 >/dev/null", jp10, path);
     capture(cmd, out, sizeof out);
     snprintf(want, sizeof want, "%s:%d: error:", path, at);
     return strstr(out, want) != NULL;
@@ -118,6 +120,8 @@ static void probe(char *text, size_t size, const char *name, const char *type)
 
 static void one_file(const char *file)
 {
+    long before = compared;
+
     FILE *f = fopen(file, "r");
     char buf[4096];
     int line;
@@ -139,8 +143,17 @@ static void one_file(const char *file)
         snprintf(cmd, sizeof cmd, "%s regs '%s' %d 2>/dev/null", jp10, file, line);
         if (capture(cmd, out, sizeof out) != 0)
             continue;
-        if (sscanf(out, "at\t%d\t%255s\t%d\t%d", &at, func, &found, &fline) != 4)
-            continue;       /* outside a function */
+        /* the "at" line, after the stackat and data lines */
+        {
+            const char *a = strncmp(out, "at\t", 3) == 0 ? out : strstr(out, "\nat\t");
+
+            if (a == NULL)
+                continue;   /* outside a function */
+            if (*a == '\n')
+                a++;
+            if (sscanf(a, "at\t%d\t%255s\t%d\t%d", &at, func, &found, &fline) != 4)
+                continue;
+        }
         if (found != line || line == fline || strstr(out, "\nnever") != NULL)
             continue;       /* no statement here, or the function's first line */
         if (strstr(out, "\tfit\t") != NULL)
@@ -194,6 +207,12 @@ static void one_file(const char *file)
                 compare(file, line, what, !set, text);
             }
         }
+    }
+    /* a file with statements but nothing compared means the test went
+     * blind, as it once did when jp10 regs added lines before "at" */
+    if (compared == before) {
+        wrong++;
+        printf("%s: nothing was compared\n", file);
     }
 }
 

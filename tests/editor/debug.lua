@@ -308,9 +308,9 @@ return function(T)
     T.type_text("x")
     check("the library's source is read-only", T.J.doc_text(v.doc) == before)
     local text = rows_text()
-    check("in a library the panel says it has no names there, and shows the registers as they are",
-          text:find("a library: jp10 regs gives no names here", 1, true)
-          and text:find("\nrsp  0x7f"), text)
+    check("in a library the panel shows the library's own names and states, from jp10 regs",
+          text:find("print.j10:91  print_text  stopped", 1, true)
+          and text:find("rdi%s+s%s+reads %*u8%s+= 0x") and text:find("r9%s+o%s+%*Out%s+empty"), text)
     step_key("ctrl+shift+f10")
     -- (gdb's finish stops just after the call; that instruction may belong
     -- to the next line)
@@ -414,6 +414,69 @@ return function(T)
           wait(function() return T.panel_text():find("       1       2       8", 1, true)
                               and T.panel_text():find("exited with 0", 1, true) end, 20),
           T.panel_text():sub(-200) .. "\nline " .. jl .. " is " .. d.lines[jl])
+  end
+
+  -- ---- inside a library: names, states and lights from jp10 regs ---------------------------
+  -- Step into everything from print_i64's call until back in the program;
+  -- at every stop in the library the panel must name the function, show
+  -- each named register's state, a value only where it is good (and the
+  -- one gdb read), and light the flags only where jp10 regs says they are set.
+  do
+    local path = T.copy("tests/editor/num.j10")
+    local d = T.open(path)
+    local call = T.line_of(d, "call print_i64")
+    J.breakpoints[path] = { [call] = true }
+    debug(d, "")
+    local stops, problems, funcs = 0, {}, {}
+    for _ = 1, 400 do
+      if not step_key("shift+f10") or ended() then break end
+      local snap = sess().snap
+      if snap.file == path then break end
+      stops = stops + 1
+      funcs[snap.func] = true
+      local where = string.format("print.j10:%d in %s", snap.line, tostring(snap.func))
+      local rs = rows()
+      local text = {}
+      for _, r in ipairs(rs) do table.insert(text, r.text) end
+      text = table.concat(text, "\n")
+      if not text:find("print.j10:" .. snap.line .. "  " .. snap.func, 1, true) then
+        table.insert(problems, where .. ": the panel does not name it:\n" .. text)
+      elseif text:find("a library: jp10 regs gives no names", 1, true) then
+        table.insert(problems, where .. ": no names")
+      end
+      local named = 0
+      for _, r in ipairs(rs) do
+        if r.reg and r.names then
+          named = named + 1
+          local has = r.text:find("= ", 1, true)
+          if r.value then
+            if r.value ~= snap.regs[r.reg] or not has then
+              table.insert(problems, where .. ": " .. r.text .. " but gdb read "
+                           .. string.format("0x%x", snap.regs[r.reg] or -1))
+            end
+          elseif has then
+            table.insert(problems, where .. ": a value with no meaning: " .. r.text)
+          end
+        end
+      end
+      if named == 0 then table.insert(problems, where .. ": no named register") end
+      local b = J.stop_block()
+      local l = J.lights()
+      if not b then
+        table.insert(problems, where .. ": jp10 regs gave nothing for the line")
+      elseif (b.flags and b.flags.state == "set") ~= (l and l.flags ~= nil) then
+        table.insert(problems, where .. ": the flag lights do not follow jp10 regs")
+      end
+      if #problems > 5 then break end
+    end
+    local names = {}
+    for f in pairs(funcs) do table.insert(names, f) end
+    table.sort(names)
+    check("in a library, every stop shows the library's names, states and lights, from jp10 regs ("
+          .. stops .. " stops in " .. table.concat(names, ", ") .. ")",
+          stops > 10 and funcs.print_i64 and #problems == 0, table.concat(problems, "\n"))
+    J.breakpoints[path] = nil
+    stop_session()
   end
 
   -- ---- a session left open when the editor closes -----------------------------------------

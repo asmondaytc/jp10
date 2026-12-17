@@ -1,0 +1,18 @@
+# num: prints one number through print_i64 (for the editor's tests, which
+# step through the print library)
+program num
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx got : i64
+
+    call print_i64(-1234)
+    mov print_end(), got
+    cmp 0, got
+    jge { call exit(1) }               # written: skip this exit
+    call exit(0)
+}

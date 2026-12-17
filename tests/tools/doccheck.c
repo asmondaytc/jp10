@@ -4,7 +4,9 @@
  *
  *   doccheck DOCS EXAMPLES OUT
  *
- * reads every fenced code block of the DOCS .md files, in the order of the names
+ * reads every fenced code block of the DOCS .md files (a fence that names
+ * another language, such as ```text, is listed as "other" and not checked),
+ * in the order of the names
  * given on standard input (one .md path to a line), and sorts each one:
  *
  *   skip      checked first: a block that only shows a form, holding "..."
@@ -234,6 +236,21 @@ int main(int argc, char **argv)
             if (strncmp(doc.lines[l], "```", 3) != 0) {
                 l++;
                 continue;
+            }
+            /* A fence that names a language other than JP10 ("```text",
+             * "```sh") is not JP10: listed, not checked. */
+            {
+                const char *lang = doc.lines[l] + 3;
+
+                while (*lang == ' ')
+                    lang++;
+                if (*lang != '\0' && *lang != '\n' && strncmp(lang, "j10", 3) != 0) {
+                    printf("other %s:%d\n", docs[d], l + 2);
+                    for (l++; l < doc.n && strncmp(doc.lines[l], "```", 3) != 0; l++)
+                        ;
+                    l++;
+                    continue;
+                }
             }
             first = ++l + 1;        /* the block's first line, counted from 1 */
             while (l < doc.n && strncmp(doc.lines[l], "```", 3) != 0) {

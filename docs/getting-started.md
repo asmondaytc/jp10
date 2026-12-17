@@ -74,6 +74,23 @@ This is the one rule to learn by heart:
 
 So at the top, name the case where you do *not* want the block. The programs here put a comment on each one, such as “right answer: skip the error”. It is a good habit.
 
+In `je { call exit(1) }` the jump is not going to code somewhere else. It is only going past the next little block. Here are the last lines of `sum` beside the same thing in plain assembly, as `jp10 asm` shows it. The assembly needs a label after the exit, for the jump to land on; JP10's `}` is that label:
+
+```text
+JP10                          plain assembly
+cmp 5050, total               cmpq  $5050, total(%rip)
+je {                          je    .Lstart_skip1
+    call exit(1)              movl  $1, %edi
+                              movl  $60, %eax
+                              syscall
+}                         .Lstart_skip1:
+call exit(0)                  movl  $0, %edi
+                              movl  $60, %eax
+                              syscall
+```
+
+When the two are equal, `je` jumps to the label, past the exit, and the program goes on with `call exit(0)`. When they differ, it does not jump, and the exit inside the block runs.
+
 ## 3. Bits: a small real tool
 
 `bits 4096` prints a number as a row of lights, one for each bit:

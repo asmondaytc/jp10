@@ -104,6 +104,8 @@ return function(J)
 
   local function mi_quote(s) return '"' .. s:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"' end
 
+  local function dir_of(path) return path:match("^(.*)/[^/]*$") or "." end
+
   -- ---- numbers ------------------------------------------------------------------
   -- Values are Lua integers: 64 bits, two's complement.
   local function to_int(text)
@@ -344,13 +346,31 @@ return function(J)
     return sess.addresses[sym] or nil
   end
 
+  -- What jp10 regs says about FILE: the program's from the editor, a
+  -- library's asked once (its source is read-only, so it never changes).
+  local lib_info = {}
+  function J.file_info(file)
+    if S and file == S.file then return S.doc.jp10_info end
+    return lib_info[file]
+  end
+  local function fetch_lib_info(file)
+    if lib_info[file] ~= nil then return lib_info[file] end
+    local jp10 = J.find_tool("jp10", "jp10")
+    if not jp10 then return nil end
+    local out, _, rc = J.capture({ jp10, "regs", file }, nil, dir_of(file))
+    lib_info[file] = rc == 0 and { blocks = J.parse_blocks(out), places = J.parse_places(out),
+                                   asm = {}, old = false, library = true } or false
+    return lib_info[file]
+  end
+
   -- Read everything at a stop: where, the registers, the flags, and the
   -- function's stack numbers and data.  The values of the last stop are
   -- kept, so what changed can stand out.
   local function read_state(sess)
     local f = cmd(sess, "-stack-info-frame")
     local fr = f and f.data and f.data.frame or {}
-    local snap = { regs = {}, vars = {}, func = fr.func,
+    -- (a library's own functions are LIB.name in the program)
+    local snap = { regs = {}, vars = {}, func = fr.func and fr.func:gsub("^[%w_]+%.", ""),
                    file = fr.fullname, line = tonumber(fr.line) }
     local r = cmd(sess, "-data-list-register-values x " .. sess.reg_numbers)
     for _, rv in ipairs(r and r.data["register-values"] or {}) do
@@ -361,9 +381,10 @@ return function(J)
     local c = console(sess, "info frame")
     local cfa = c and c.console:match("Previous frame's sp is (0x%x+)")
     snap.cfa = cfa and to_int(cfa)
-    -- the program's own function: its numbers, from jp10 regs
-    local info = sess.doc.jp10_info
-    local places = snap.file == sess.file and info and info.places and info.places[snap.func]
+    -- the function's numbers, from jp10 regs (on the library, in a library)
+    local info = snap.file and (snap.file == sess.file and sess.doc.jp10_info
+                                or fetch_lib_info(snap.file))
+    local places = info and info.places and info.places[snap.func]
     if places then
       for _, v in ipairs(places.stack) do
         local bits = type_bits(v.type)
@@ -372,7 +393,8 @@ return function(J)
                               kind = "stack" }
       end
       for _, v in ipairs(places.data) do
-        local addr = symbol_address(sess, v.symbol)
+        -- (quoted: a library's symbols have a dot in them)
+        local addr = symbol_address(sess, "'" .. v.symbol .. "'")
         local bits = type_bits(v.type)
         snap.vars[v.name] = { value = addr and read_bytes(sess, addr, bits // 8), type = v.type,
                               addr = addr, kind = "data" }
@@ -469,7 +491,6 @@ return function(J)
   end
 
   -- ---- starting -----------------------------------------------------------------------
-  local function dir_of(path) return path:match("^(.*)/[^/]*$") or "." end
   local function name_of(path) return path:match("([^/]*)$") end
 
   local function begin(doc, binary, gdb)
@@ -626,8 +647,8 @@ return function(J)
 
   -- The state jp10 regs gives for the line where the program stopped.
   function J.stop_block()
-    if not (S and S.snap and S.snap.file == S.file and not S.running) then return nil end
-    local info = S.doc.jp10_info
+    if not (S and S.snap and S.snap.file and not S.running) then return nil end
+    local info = J.file_info(S.snap.file)
     local text = info and info.blocks[S.snap.line]
     return text and J.parse_regs_block(text)
   end

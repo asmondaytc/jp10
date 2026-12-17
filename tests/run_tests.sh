@@ -1210,6 +1210,9 @@ while read -r kind where what; do
         skip)
             ok "docs: $where only shows a form, so it is skipped"
             ;;
+        other)
+            ok "docs: $where is not JP10 (its fence names another language), so it is not built"
+            ;;
         piece)
             ok "docs: $where appears in $what"
             ;;
@@ -1265,8 +1268,9 @@ for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10; do
     [ -f "$src" ] && $JP10 check "$src" > /dev/null 2>&1 && echo "$src"
 done > "$OUT/regs.list"
 mkdir -p "$OUT/regs"
+ls lib/print.j10 lib/strings.j10 >> "$OUT/regs.list"     # the libraries too
 if tests/tools/regsagree "$JP10" "$OUT/regs" $(cat "$OUT/regs.list") > "$OUT/regs.out"; then
-    ok "jp10 regs agrees with the register check on every line of $(wc -l < "$OUT/regs.list") programs: $(tail -1 "$OUT/regs.out")"
+    ok "jp10 regs agrees with the register check on every line of $(wc -l < "$OUT/regs.list") programs and libraries: $(tail -1 "$OUT/regs.out")"
 else
     bad "jp10 regs agrees with the register check on every line" "$(head -20 "$OUT/regs.out")"
 fi

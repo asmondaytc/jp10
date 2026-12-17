@@ -3486,8 +3486,10 @@ void check_program(Program *prog)
     check_global_names(prog);
     check_functions(prog);
     check_consts_and_data(prog);
-    for (i = 0; i < prog->nfuncs; i++)
+    for (i = 0; i < prog->nfuncs; i++) {
         check_body(prog, &prog->funcs[i]);
+        prog->funcs[i].checked = 1;     /* (a library read on its own: all of it) */
+    }
 
     /* Each library: only the functions the program reaches, following the
      * calls inside the library.  The others are not checked, give no
@@ -3895,9 +3897,14 @@ void regs_places(const Program *prog, const Lowered *low, FILE *out)
         const LFunc *lf = NULL;
         const Decl *d = NULL;
 
-        for (k = 0; k < low->nfuncs; k++)
-            if (low->funcs[k].file == 1 && strcmp(low->funcs[k].name, f->name) == 0)
+        for (k = 0; k < low->nfuncs; k++) {
+            /* a library's private functions are lib.name in the output */
+            const char *n = low->funcs[k].name, *dot = strchr(n, '.');
+
+            if (low->funcs[k].file == 1
+                && (strcmp(n, f->name) == 0 || (dot != NULL && strcmp(dot + 1, f->name) == 0)))
                 lf = &low->funcs[k];
+        }
         for (k = 0; k < prog->ndecls; k++)
             if (strcmp(prog->decls[k].name, f->name) == 0)
                 d = &prog->decls[k];
@@ -3921,9 +3928,9 @@ void regs_places(const Program *prog, const Lowered *low, FILE *out)
                 used = strcmp(d->uses[j].name, v->name) == 0;
             for (j = 0; j < d->nchange_vars && !used; j++)
                 used = strcmp(d->change_vars[j].name, v->name) == 0;
-            if (used)
-                fprintf(out, "data\t%s\t%s\t%s\t%s\n", f->name, v->name, type_text(v->type),
-                        v->name);
+            if (used)       /* a library's data is lib.name in the output */
+                fprintf(out, "data\t%s\t%s\t%s\t%s%s%s\n", f->name, v->name, type_text(v->type),
+                        prog->is_library ? prog->name : "", prog->is_library ? "." : "", v->name);
         }
     }
 }
