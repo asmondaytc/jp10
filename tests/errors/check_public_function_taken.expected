@@ -1,0 +1,2 @@
+tests/errors/check_public_function_taken.j10:5: error: print_end is a public function of the print library
+    Give yours another name.

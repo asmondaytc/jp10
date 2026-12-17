@@ -268,7 +268,9 @@ static void write_program(FILE *f, int n)
         fprintf(f, "    mov 90, sa[%d]\n    mov 90, sb[%d]\n", k, k);
     fprintf(f, "    lea arr, pa\n    lea sarr, ps\n    lea arr, dp\n");
 
-    for (k = 0; k < ops; k++) {
+    /* A program exits with an 8-bit status: below 256 cases, with room
+     * for the read-back and the 64 guard bytes. */
+    for (k = 0; k < ops && ncases < 120; k++) {
         int field = (int)rnd((unsigned)nfields);
         const Field *x = &fields[field];
         const char *vt = type_of(x->bytes, x->is_signed);
@@ -356,7 +358,7 @@ static void write_program(FILE *f, int n)
     for (w = 0; w < 2; w++)
         for (it = 0; it < length; it++)
             for (i = 0; i < nfields; i++)
-                if (rnd(3) == 0)
+                if (rnd(3) == 0 && ncases < 185)
                     check_field(f, w, it, i);
 
     /* The guards. */

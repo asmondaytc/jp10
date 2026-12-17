@@ -1,0 +1,14 @@
+program bad
+
+functions
+    public f()
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    call exit(0)
+}

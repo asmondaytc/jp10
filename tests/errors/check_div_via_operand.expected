@@ -1,0 +1,2 @@
+tests/errors/check_div_via_operand.j10:12: error: via rcx is a register this line reads
+    The scratch register must be one this line does not use.

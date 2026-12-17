@@ -1,0 +1,15 @@
+# A faulty print library, for the tests: it has a start.
+library print
+
+functions
+    public print_text(rdi s: reads *u8)
+
+    start()
+
+code
+function print_text {
+}
+
+function start {
+    call exit(0)
+}

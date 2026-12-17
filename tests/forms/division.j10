@@ -1,0 +1,39 @@
+# Chapter 4, Division: the number divided into rax, rdx prepared (cltd or
+# cqto for idiv, xor for div), the divisor in place or in r11, and the
+# answers stored so neither overwrites the other.  Written by hand.
+program division
+
+data    total : i32 = 17
+        big   : i64 = 100
+        small : i8 = -9
+        bytes : u16 = 300
+        left  : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx q  : i32
+          r12 r  : i32
+          rax a  : i64
+          rdx b  : i64
+          rcx d  : i64
+          r13 u  : u32
+          r14 sq : i8
+          r15 w  : u64
+
+    idiv 5, total -> q, r        #= movl $5, %r11d ; movl total(%rip), %eax ; cltd ; idivl %r11d ; movl %eax, %ebx ; movl %edx, %r12d
+    mov 3, d                     #= movl $3, %ecx
+    idiv d, big -> a             #= movq big(%rip), %rax ; cqto ; idivq %rcx
+    idiv d, big -> _, left       #= movq big(%rip), %rax ; cqto ; idivq %rcx ; movq %rdx, left(%rip)
+    mov 7, u                     #= movl $7, %r13d
+    div u, bytes -> u            #= movzwl bytes(%rip), %eax ; xorl %edx, %edx ; divl %r13d ; movzwl %ax, %r13d
+    idiv 3, small -> sq          #= movl $3, %r11d ; movsbl small(%rip), %eax ; cltd ; idivl %r11d ; movb %al, %r14b
+    mov 17, a                    #= movl $17, %eax
+    mov 5, b                     #= movl $5, %edx
+    idiv b, a -> b, a            #= movq %rdx, %r11 ; cqto ; idivq %r11 ; xchgq %rax, %rdx
+    mov 9, w                     #= movl $9, %r15d
+    div 4, w -> _, w             #= movl $4, %r11d ; movq %r15, %rax ; xorl %edx, %edx ; divq %r11 ; movq %rdx, %r15
+    call exit(0)
+}

@@ -1,0 +1,7 @@
+# div and idiv are mixed up: a signed division divides unsigned.
+file lower.c
+old
+    st = new_step(sig ? L_IDIV : L_DIV, line, W);
+new
+    st = new_step(sig ? L_DIV : L_IDIV, line, W);
+end

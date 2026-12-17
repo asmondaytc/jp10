@@ -1,0 +1,16 @@
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rbx q: i64
+
+    start()
+
+code
+function f {
+    idiv 5, n -> q
+}
+
+function start {
+    call exit(0)
+}

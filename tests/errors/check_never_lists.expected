@@ -1,0 +1,2 @@
+tests/errors/check_never_lists.j10:4: error: fail never returns, so it has no uses or changes
+    Like start, it may read and write any register and variable.  Remove the lines.

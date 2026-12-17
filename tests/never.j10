@@ -1,0 +1,23 @@
+# A function of your own declared returns never: it prints a message and
+# exits.  Exits with 3.
+program never
+use print
+
+functions
+    fail(rdi status: i32)
+        returns never
+
+    start()
+
+code
+function fail {
+    regs  rbx keep : i32
+
+    mov status, keep
+    call eprint("failing with ", keep, "\n")
+    call exit(keep)
+}
+
+function start {
+    call fail(3)
+}

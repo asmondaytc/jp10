@@ -1,0 +1,9 @@
+# A faulty print library, for the tests: its first line names another.
+library printer
+
+functions
+    public print_text(rdi s: reads *u8)
+
+code
+function print_text {
+}

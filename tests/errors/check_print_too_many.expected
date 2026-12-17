@@ -1,0 +1,2 @@
+tests/errors/check_print_too_many.j10:9: error: this call has more than 32 arguments
+    print takes at most 32.  Split it into two prints.

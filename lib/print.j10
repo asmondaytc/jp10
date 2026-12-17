@@ -1,0 +1,414 @@
+###############################################################
+##  print.j10: print and eprint (chapter 5)
+###############################################################
+# The translator turns print("count: ", count, "\n") into one call for
+# each argument, chosen by its type, and print_end:
+#
+#     print_text("count: ")
+#     print_i64(count)
+#     print_text("\n")
+#     print_end()
+#
+# The line collects in a buffer, written when it fills and at print_end.
+# print_end gives back 0, or the first error from write since the print
+# began, and the next print starts fresh.  eprint does the same on
+# standard error, with a buffer of its own.
+library print
+
+const   SIZE = 4096
+
+# One output: its buffer, how much of it is used, where it goes, and the
+# first error since the print began.
+struct  Out {
+            used:  i64,
+            error: i64,
+            fd:    i32,
+            _pad:  u32,
+            bytes: u8[SIZE]
+        }
+
+buffers out : Out                       # standard output
+        err : Out                       # standard error
+
+functions
+    public print_text(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_i64(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_u64(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_char(rdi c: u64)                    # prints the low byte
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_hex(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_i64_width(rdi n: i64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_u64_width(rdi n: u64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_end()
+        returns rax status: i64                      # 0, or the first -errno
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+
+    public eprint_text(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_i64(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_u64(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_char(rdi c: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_hex(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_i64_width(rdi n: i64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_u64_width(rdi n: u64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_end()
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+
+    # The work, for either output.
+    put_text(rdi s: reads *u8, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    put_byte(rdi c: u8, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    put_signed(rdi n: i64, r8 cols: i64, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r10, r11
+    put_digits(rdi n: u64, rsi sign: u8, r8 cols: i64, r10 base: u8, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    put_low_byte(rdi c: u64, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    flush(r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+
+code
+###############################################################
+##  Standard output
+###############################################################
+function print_text {
+    regs  r9 o : *Out
+
+    lea out, o
+    mov 1, o.fd
+    call put_text(s, o)
+}
+
+function print_i64 {
+    regs  r9 o    : *Out
+          r8 cols : i64
+
+    lea out, o
+    mov 1, o.fd
+    mov 0, cols
+    call put_signed(n, cols, o)
+}
+
+function print_u64 {
+    regs  r9  o    : *Out
+          r8  cols : i64
+          r10 base : u8
+          rsi sign : u8
+
+    lea out, o
+    mov 1, o.fd
+    mov 0, cols
+    mov 10, base
+    mov 0, sign
+    call put_digits(n, sign, cols, base, o)
+}
+
+function print_char {
+    regs  r9 o : *Out
+
+    lea out, o
+    mov 1, o.fd
+    call put_low_byte(c, o)
+}
+
+function print_hex {
+    regs  r9  o    : *Out
+          r8  cols : i64
+          r10 base : u8
+          rsi sign : u8
+
+    lea out, o
+    mov 1, o.fd
+    mov 0, cols
+    mov 16, base
+    mov 0, sign
+    call put_digits(n, sign, cols, base, o)
+}
+
+function print_i64_width {
+    regs  r9 o     : *Out
+          r8 width : i64
+
+    lea out, o
+    mov 1, o.fd
+    mov cols, width
+    call put_signed(n, width, o)
+}
+
+function print_u64_width {
+    regs  r9  o     : *Out
+          r8  width : i64
+          r10 base  : u8
+          rsi sign  : u8
+
+    lea out, o
+    mov 1, o.fd
+    mov cols, width
+    mov 10, base
+    mov 0, sign
+    call put_digits(n, sign, width, base, o)
+}
+
+function print_end {
+    regs  r9 o : *Out
+
+    lea out, o
+    mov 1, o.fd
+    call flush(o)
+    mov o.error, status
+    mov 0, o.error                      # the next print starts fresh
+}
+
+###############################################################
+##  Standard error: the same, with err
+###############################################################
+function eprint_text {
+    regs  r9 o : *Out
+
+    lea err, o
+    mov 2, o.fd
+    call put_text(s, o)
+}
+
+function eprint_i64 {
+    regs  r9 o    : *Out
+          r8 cols : i64
+
+    lea err, o
+    mov 2, o.fd
+    mov 0, cols
+    call put_signed(n, cols, o)
+}
+
+function eprint_u64 {
+    regs  r9  o    : *Out
+          r8  cols : i64
+          r10 base : u8
+          rsi sign : u8
+
+    lea err, o
+    mov 2, o.fd
+    mov 0, cols
+    mov 10, base
+    mov 0, sign
+    call put_digits(n, sign, cols, base, o)
+}
+
+function eprint_char {
+    regs  r9 o : *Out
+
+    lea err, o
+    mov 2, o.fd
+    call put_low_byte(c, o)
+}
+
+function eprint_hex {
+    regs  r9  o    : *Out
+          r8  cols : i64
+          r10 base : u8
+          rsi sign : u8
+
+    lea err, o
+    mov 2, o.fd
+    mov 0, cols
+    mov 16, base
+    mov 0, sign
+    call put_digits(n, sign, cols, base, o)
+}
+
+function eprint_i64_width {
+    regs  r9 o     : *Out
+          r8 width : i64
+
+    lea err, o
+    mov 2, o.fd
+    mov cols, width
+    call put_signed(n, width, o)
+}
+
+function eprint_u64_width {
+    regs  r9  o     : *Out
+          r8  width : i64
+          r10 base  : u8
+          rsi sign  : u8
+
+    lea err, o
+    mov 2, o.fd
+    mov cols, width
+    mov 10, base
+    mov 0, sign
+    call put_digits(n, sign, width, base, o)
+}
+
+function eprint_end {
+    regs  r9 o : *Out
+
+    lea err, o
+    mov 2, o.fd
+    call flush(o)
+    mov o.error, status
+    mov 0, o.error
+}
+
+###############################################################
+##  The work
+###############################################################
+
+# Add the text up to its zero byte, writing the buffer out when it fills.
+function put_text {
+    regs  rax c    : u8
+          rcx used : i64
+
+    loop {
+        mov o.used, used
+        cmp SIZE, used
+        jne {                           # room left: skip the flush
+            preserve rdi {
+                call flush(o)
+            }
+            mov 0, used
+        }
+        mov s[0], c
+        cmp 0, c
+        je break                        # the end of the text
+        mov c, o.bytes[used]
+        inc used
+        mov used, o.used
+        add 1, s
+    }
+}
+
+function put_byte {
+    regs  rcx used : i64
+
+    mov o.used, used
+    cmp SIZE, used
+    jne {                               # room left: skip the flush
+        preserve rdi {
+            call flush(o)
+        }
+        mov 0, used
+    }
+    mov c, o.bytes[used]
+    inc used
+    mov used, o.used
+}
+
+# char(c): the low byte of any number.
+function put_low_byte {
+    regs  rdi b : u8
+
+    and 0xFF, c
+    fit c, b
+    je { mov 0, b }                     # it always fits after the and: skip
+    call put_byte(b, o)
+}
+
+# A signed number: its sign, then its size as an unsigned number.  The
+# lowest i64 has no positive i64, so the size is worked out as a u64.
+function put_signed {
+    regs  rdi size : u64
+          rsi sign : u8
+          r10 base : u8
+
+    mov 0, sign
+    cmp 0, n
+    mov n as u64, size
+    jge {                               # not negative: skip
+        mov '-', sign
+        neg size
+    }
+    mov 10, base
+    call put_digits(size, sign, cols, base, o)
+}
+
+# The digits of n in base 10 or 16, with a sign (0 for none), lined up to
+# the right in cols columns (0 for no lining up).
+function put_digits {
+    regs  rcx first : i64
+          r11 d     : u8
+          rdx used  : i64
+          r12 at    : i64
+          r13 sg    : u8
+          r14 pad   : i64
+    stack digits : u8[24]
+
+    # The digits, from the right, until nothing is left.
+    mov 24, first
+    loop {
+        dec first
+        div base, n -> n, d
+        cmp 10, d
+        jb { add 39, d }                # below 10: skip; 'a' is '0' + 49
+        add '0', d
+        mov d, digits[first]
+        cmp 0, n
+    } jne                               # more digits: go back
+
+    # How many columns it takes, and the spaces before it.
+    mov 24, used
+    sub first, used
+    cmp 0, sign
+    je { inc used }                     # no sign: skip
+    sub used, cols
+
+    preserve r12, r13, r14 {
+        mov first, at
+        mov sign, sg
+        mov cols, pad
+        cmp 0, pad
+        jle loop {                      # no room to fill: skip the spaces
+            call put_byte(' ', o)
+            dec pad
+        } jg                            # more spaces: go back
+        cmp 0, sg
+        je { call put_byte(sg, o) }     # no sign: skip
+        loop {
+            call put_byte(digits[at], o)
+            inc at
+            cmp 24, at
+        } jl                            # more digits: go back
+    }
+}
+
+# Write the buffer out.  A short write goes on with the rest; an error
+# is kept if it is the first since the print began, and the rest of the
+# buffer is dropped.
+function flush {
+    regs  r8  at   : *u8
+          rdx left : i64
+          rax sent : i64
+
+    mov o.used, left
+    lea o.bytes, at
+    loop {
+        cmp 0, left
+        jle break                       # all written
+        mov write(o.fd, at, left), sent
+        cmp 0, sent
+        jg {                            # wrote some: skip the error
+            cmp 0, sent
+            jne { mov -5, sent }        # an error number: skip; nothing written is EIO
+            cmp 0, o.error
+            jne { mov sent, o.error }   # an error is already kept: skip
+            break
+        }
+        add sent, at
+        sub sent, left
+    }
+    mov 0, o.used
+}

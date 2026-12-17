@@ -1,0 +1,11 @@
+program use_print
+use print
+
+functions
+    start()
+
+code
+function start {
+    call print_text("x")
+    call exit(0)
+}

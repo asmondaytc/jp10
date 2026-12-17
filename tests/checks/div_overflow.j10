@@ -1,0 +1,20 @@
+# --check stops on the lowest i32 divided by -1, which the processor
+# would stop with SIGFPE.
+program check
+
+data    d : i32 = -1
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i32
+          r12 q : i32
+
+    mov -2147483647, n
+    idiv d, n -> q
+    dec n
+    idiv d, n -> q
+    call exit(0)
+}

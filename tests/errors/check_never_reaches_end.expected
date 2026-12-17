@@ -1,0 +1,2 @@
+tests/errors/check_never_reaches_end.j10:13: error: fail can reach its closing }
+    fail is declared returns never: every path must end in a call declared returns never, such as: call exit(1)

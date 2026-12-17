@@ -1,0 +1,2 @@
+tests/errors/check_print_result_too_small.j10:11: error: the result of print (i64) does not fit in s (i32)
+    Widen s, or keep the result in a variable of type i64 and use fit.

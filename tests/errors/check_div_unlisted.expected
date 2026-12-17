@@ -1,0 +1,2 @@
+tests/errors/check_div_unlisted.j10:11: error: line 11 changes rax, which is not in the changes of f, and at the closing } on line 12 rax does not hold its starting value
+    List rax in changes, or preserve it and restore it before every way out.

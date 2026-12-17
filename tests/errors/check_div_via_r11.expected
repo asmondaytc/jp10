@@ -1,0 +1,2 @@
+tests/errors/check_div_via_r11.j10:12: error: via r11 is not allowed here
+    Name another register.

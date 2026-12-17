@@ -244,6 +244,12 @@ typedef struct Decl {
     int list_line;
 
     struct FuncDef *def;        /* its body; filled in by check.c */
+
+    /* Libraries (chapter 5) */
+    int is_public;              /* in a library: a program may call it */
+    const char *lib;            /* a library's public function, as the program
+                                   sees it: the library's name, else NULL */
+    int reached;                /* in a library: a program reaches it */
 } Decl;
 
 /* An entry of the text section: usage = "usage: count FILE" */
@@ -289,6 +295,9 @@ typedef struct Arg {
     struct Arg *index;          /* A_BYTES: the n of n*S, or NULL */
     int scale;                  /* A_BYTES: S */
     Type *as_type;              /* X as T: the type it is read as, or NULL */
+    char format;                /* inside print: 'c' char(x), 'w' width(x, n),
+                                   'h' hex(x), or 0 */
+    Expr *cols;                 /* width(x, n): the n */
 } Arg;
 
 /*
@@ -375,7 +384,7 @@ typedef struct {
     Place place;                /* V_PLACE */
 } Value;
 
-#define MAX_ARGS 16     /* more than any call could use; checked in parse.c */
+#define MAX_ARGS 32     /* print takes at most 32 (chapter 5); checked in parse.c */
 
 /* const LAST = 100 */
 typedef struct {
@@ -419,6 +428,8 @@ typedef struct {
                            names (check.c) */
     long long size;     /* bytes (check.c) */
     int align;          /* the alignment of its type (check.c) */
+    int file;           /* which source file (lower.c) */
+    int hidden;         /* a copy print made: not followed by the check */
 } BufEntry;
 
 
@@ -450,7 +461,9 @@ typedef enum {
     S_RETURN,       /* return  or  return VALUE */
     S_PRESERVE,     /* preserve [regs]  or  preserve [regs] { ... } */
     S_RESTORE,      /* restore [regs]  or  restore except regs */
-    S_ASM           /* asm reads ... returns ... changes ... { raw lines } */
+    S_ASM,          /* asm reads ... returns ... changes ... { raw lines } */
+    S_PRINT         /* print(...) or eprint(...): check.c fills body with its
+                       copies and calls (chapter 5) */
 } StmtKind;
 
 struct Stmt;
@@ -468,6 +481,7 @@ typedef struct Stmt {
     /* S_CALL: call f(...), or mov f(...), place when has_dest */
     char *callee;
     Type *result_as;            /* mov f(...) as T, place: the result read as T */
+    const char *shown_as;       /* a call print made: the name in messages */
     Arg args[MAX_ARGS];
     int nargs;
     int has_dest;
@@ -489,6 +503,12 @@ typedef struct Stmt {
     Arg ops[2];
     int nops;
     Reg via;                    /* REG_NONE if there is no via */
+
+    /* div and idiv: div SRC, TOTAL -> QUOTIENT, REMAINDER, each answer a
+     * place or _ (not wanted) */
+    int is_div;
+    Arg answer[2];
+    int has_answer[2];
 
     /* S_JUMP, S_LOOP, S_BREAK, S_CONTINUE */
     char *jump;                 /* the jump written first, or NULL */
@@ -527,6 +547,13 @@ typedef struct Stmt {
     int nown;                   /* of those, how many its own work needs; the
                                    rest, after them, make addresses */
     Reg scratch[2];             /* which ones: r11, or the via register */
+    Place answers[2];           /* div, idiv: where the quotient and the
+                                   remainder go */
+    Type *answer_type[2];       /* div, idiv: the quotient's type and the
+                                   remainder's */
+    int div_bits;               /* div, idiv: the size it is done in */
+    int divisor_scratch;        /* div, idiv: the divisor goes into scratch[0]
+                                   first */
     struct Stmt *target;        /* S_BREAK, S_CONTINUE: the loop */
     int number;                 /* S_LOOP, S_JUMP, S_IF: numbered for labels */
 } Stmt;
@@ -541,15 +568,24 @@ typedef struct FuncDef {
     BufEntry *stack;    /* the stack section */
     int nstack;
     long long stack_size;   /* bytes the stack names take (check.c) */
+    int nprint_copies;      /* copies print made of its arguments (check.c) */
     Block body;
 
     Decl *decl;         /* its declaration; filled in by check.c */
+    int checked;        /* in a library: checked, because a program reaches it */
 } FuncDef;
 
-typedef struct {
+typedef struct Program {
     const Source *src;
-    char *name;                 /* from "program name" */
+    char *name;                 /* from "program name" or "library name" */
     int line;
+    int is_library;             /* the file starts with "library name" */
+
+    char **uses;                /* use lines: the libraries it takes in */
+    int *use_lines;
+    int nuses;
+    struct Program **libs;      /* those libraries, read by main.c */
+    int nlibs;
 
     int functions_line;         /* 0 if there is no functions section */
     int code_line;              /* 0 if there is no code section */
@@ -637,6 +673,8 @@ typedef enum {
     L_LABEL,        /* a place jumps can go to */
     L_LEA,          /* put the address of src (memory) into dst */
     L_RAW,          /* a line of an asm block, as written */
+    L_DIV, L_IDIV,  /* divide rdx:rax (bits) by dst */
+    L_CQO,          /* extend the sign of rax into rdx (bits: 32 or 64) */
     L_PUSHF,        /* --check: keep the flags on the stack */
     L_POPF,         /* --check: bring them back */
     L_CHECK_FAIL    /* --check: report a failed test and stop (status 101):
@@ -668,6 +706,7 @@ typedef struct {
     int line;           /* where it was written */
     char *bytes;
     int len;
+    int file;           /* which source file: 1 the program, then libraries */
 } DataItem;
 
 /* A variable from the data section. */
@@ -677,6 +716,7 @@ typedef struct {
     int bits;
     int negative;
     unsigned long long value;
+    int file;
 } DataVar;
 
 typedef struct {
@@ -684,6 +724,7 @@ typedef struct {
     int line;           /* "function name {" */
     int end_line;       /* "}" */
     int is_entry;       /* the program starts here; it never returns */
+    int file;           /* which source file it is in (1: the program) */
     int frame;          /* bytes of stack space it reserves */
     Step *steps;
     int nsteps;
@@ -691,6 +732,8 @@ typedef struct {
 
 typedef struct {
     const char *path;   /* the source file, for line information */
+    const char **files; /* every source file, files[0] the program (.file 1) */
+    int nfiles;
     LFunc *funcs;
     int nfuncs;
     DataItem *data;

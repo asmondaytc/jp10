@@ -1,0 +1,4 @@
+tests/errors/check_div_signs_differ.j10:14: error: d and n cannot be divided: one is signed and the other not
+    d : u32   declared on line 9, also used on line 13
+    n : i64   declared on line 8, also used on line 12
+    Both must be signed, or both unsigned.  Use fit or as to make them match.

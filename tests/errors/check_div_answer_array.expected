@@ -1,0 +1,2 @@
+tests/errors/check_div_answer_array.j10:15: error: buf is i64[2], which cannot hold the quotient
+    Keep it in a field or an item.

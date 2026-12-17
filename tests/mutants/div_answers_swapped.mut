@@ -1,0 +1,7 @@
+# The quotient and the remainder are stored in each other's places.
+file lower.c
+old
+            store_answer(L, s, i, i == 0 ? RAX : RDX);
+new
+            store_answer(L, s, i, i == 0 ? RDX : RAX);
+end

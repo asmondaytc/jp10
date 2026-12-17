@@ -1,0 +1,2 @@
+tests/errors/check_never_return.j10:12: error: fail cannot return
+    It is declared returns never: end it with a call that never returns, such as call exit(1).

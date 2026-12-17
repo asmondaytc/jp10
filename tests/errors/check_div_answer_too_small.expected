@@ -1,0 +1,2 @@
+tests/errors/check_div_answer_too_small.j10:12: error: the quotient (i64) does not fit in q (i32)
+    The quotient has the type of the number divided, and the remainder the smaller of the two types.  Widen q, or keep it in an i64 and use fit.

@@ -1,0 +1,2 @@
+tests/errors/check_div_pointer.j10:12: error: p is *u8, but div works on whole numbers
+    Divide a number: a field or an item, or a pointer read as a number with as.

@@ -1,0 +1,11 @@
+program bad
+use print
+
+functions
+    start()
+
+code
+function start {
+    call print()
+    call exit(0)
+}

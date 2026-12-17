@@ -1,0 +1,12 @@
+program bad
+
+const   N = 1
+use print
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

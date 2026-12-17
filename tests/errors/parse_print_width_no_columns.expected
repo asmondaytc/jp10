@@ -1,0 +1,2 @@
+tests/errors/parse_print_width_no_columns.j10:12: error: width needs a number of columns, found ')'
+    Write it as: width(count, 8)

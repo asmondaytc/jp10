@@ -1,0 +1,2 @@
+tests/errors/check_idiv_unsigned.j10:12: error: idiv is for signed values, and n is u64
+    Use div.

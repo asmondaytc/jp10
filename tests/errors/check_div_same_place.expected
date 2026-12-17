@@ -1,0 +1,2 @@
+tests/errors/check_div_same_place.j10:13: error: the quotient and the remainder both go into q
+    Give each answer its own place, or write _ for the one you do not want.

@@ -1,0 +1,19 @@
+program bad
+
+functions
+    fail()
+        returns never
+
+    start()
+
+code
+function fail {
+    call exit(1)
+}
+
+function start {
+    regs  rax n : i64
+
+    mov fail(), n
+    call exit(0)
+}

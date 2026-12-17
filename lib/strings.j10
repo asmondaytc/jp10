@@ -1,0 +1,212 @@
+###############################################################
+##  strings.j10: text that ends with a zero byte (chapter 5)
+###############################################################
+# A function that can fail says so with a negative result.
+library strings
+
+functions
+    public str_length(rdi s: reads *u8)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # -1, 0 or 1: a before b, the same, or after, comparing bytes unsigned
+    public str_compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Copies at most size - 1 bytes and a zero byte; never writes past
+    # size bytes.  The bytes copied, or -1 if the text did not all fit.
+    public str_copy(rdi from: reads *u8, rsi to: *u8, rdx size: i64)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The position of the first c, counting from 0, or -1.
+    public str_find(rdi s: reads *u8, rsi c: u8)
+        returns rax at: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # 0 worked, -1 not a number, -2 too big.  On failure, out is left
+    # as it was.
+    public str_to_i64(rdi s: reads *u8, rsi out: *i64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public str_to_u64(rdi s: reads *u8, rsi out: *u64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The digits of s, at most limit, into out: the same status.
+    read_digits(rdi s: reads *u8, rsi limit: u64, r10 out: *u64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, r8, r9, r11
+
+code
+function str_length {
+    regs  rcx c : u8
+
+    mov 0, n
+    loop {
+        mov s[n], c
+        cmp 0, c
+        je break                        # the end of the text
+        inc n
+    }
+}
+
+function str_compare {
+    regs  rcx x : u8
+          rdx y : u8
+
+    mov 0, order
+    loop {
+        mov a[0], x
+        mov b[0], y
+        cmp y, x
+        jne break                       # they differ
+        cmp 0, x
+        je break                        # both ended: the same
+        add 1, a
+        add 1, b
+    }
+    cmp y, x
+    jbe { mov 1, order }                # x below or the same: skip
+    cmp y, x
+    jae { mov -1, order }               # x above or the same: skip
+}
+
+function str_copy {
+    regs  rcx c : u8
+
+    mov 0, n
+    cmp 0, size
+    jg {                                # room for the zero byte: skip
+        mov -1, n
+        return
+    }
+    dec size                            # the room left for the text
+    loop {
+        mov from[n], c
+        cmp 0, c
+        je break                        # all copied
+        cmp size, n
+        jl {                            # still room: skip the end
+            mov 0, to[n]
+            mov -1, n
+            return
+        }
+        mov c, to[n]
+        inc n
+    }
+    mov 0, to[n]
+}
+
+function str_find {
+    regs  rcx x : u8
+
+    mov 0, at
+    loop {
+        mov s[at], x
+        cmp c, x
+        je break                        # found it
+        cmp 0, x
+        jne {                           # not the end yet: skip
+            mov -1, at
+            return
+        }
+        inc at
+    }
+}
+
+function str_to_i64 {
+    regs  rcx first : u8
+          rdx limit : u64
+          r10 at    : *u64
+          r8  size  : u64
+          r9  dst   : *i64
+    stack keep  : *i64
+          value : u64
+          minus : u8
+
+    mov out, keep
+    mov 0, minus
+    mov 9223372036854775807, limit
+    mov s[0], first
+    cmp '-', first
+    jne {                               # no minus sign: skip
+        mov 1, minus
+        mov 9223372036854775808, limit
+        add 1, s
+    }
+    lea value, at
+    mov read_digits(s, limit, at), status
+    cmp 0, status
+    jge { return }                      # it worked: skip this return
+    mov value, size
+    cmp 0, minus
+    je { neg size }                     # no minus sign: skip
+    mov keep, dst
+    mov size as i64, dst[0]
+}
+
+function str_to_u64 {
+    regs  r10 at   : *u64
+          rdx most : u64
+    stack keep  : *u64
+          value : u64
+
+    mov out, keep
+    mov 18446744073709551615, most
+    lea value, at
+    mov read_digits(s, most, at), status
+    cmp 0, status
+    jge { return }                      # it worked: skip this return
+    mov keep, at
+    mov value, at[0]
+}
+
+function read_digits {
+    regs  rcx value : u64
+          r8  c     : u8
+          r9  most  : u64
+          rsi last  : u64
+          rdx i     : i64
+
+    # A number above most / 10, or equal with a last digit above
+    # most % 10, would not fit.
+    div 10, limit -> most, last
+    mov 0, value
+    mov 0, i
+    loop {
+        mov s[i], c
+        cmp 0, c
+        je break                        # the end of the text
+        sub '0', c
+        cmp 9, c
+        jbe {                           # a digit: skip
+            mov -1, status
+            return
+        }
+        cmp most, value
+        jbe {                           # not too big yet: skip
+            mov -2, status
+            return
+        }
+        cmp most, value
+        jne {                           # below most: any digit fits; skip
+            cmp last, c
+            jbe {                       # the last digit fits: skip
+                mov -2, status
+                return
+            }
+        }
+        imul 10, value
+        add c, value
+        inc i
+    }
+    cmp 0, i
+    jne {                               # some digits: skip
+        mov -1, status
+        return
+    }
+    mov value, out[0]
+    mov 0, status
+}

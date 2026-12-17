@@ -1,0 +1,2 @@
+tests/errors/check_div_value_destroyed.j10:15: error: keep is in rdx, which the division on line 14 destroys
+    Division uses rax and rdx.  Keep keep in another register, or preserve it first.

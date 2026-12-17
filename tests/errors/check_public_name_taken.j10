@@ -1,0 +1,13 @@
+program bad
+use print
+
+data    print_text : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    call print("x")
+    call exit(0)
+}

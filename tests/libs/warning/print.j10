@@ -1,0 +1,19 @@
+# A faulty print library, for the tests: a used function with a warning,
+# and a function no program reaches, with one too.
+library print
+
+data    spare : i64 = 0
+
+functions
+    public print_text(rdi s: reads *u8)
+        uses spare
+
+    public print_unused(rdi s: reads *u8)
+        uses spare
+
+code
+function print_text {
+}
+
+function print_unused {
+}

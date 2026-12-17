@@ -1,0 +1,2 @@
+tests/errors/parse_div_answer_string.j10:13: error: an answer cannot go into a string
+    Write it as: idiv 5, total -> answer, left_over

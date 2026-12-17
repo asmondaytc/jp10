@@ -1,0 +1,13 @@
+program use_strings
+use strings
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov str_length("x"), n
+    call exit(0)
+}

@@ -1,0 +1,17 @@
+program bad
+
+functions
+    fail(rdi code: i32)
+        returns never
+        changes rax
+
+    start()
+
+code
+function fail {
+    call exit(code)
+}
+
+function start {
+    call fail(1)
+}

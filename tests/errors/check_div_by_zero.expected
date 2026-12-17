@@ -1,0 +1,2 @@
+tests/errors/check_div_by_zero.j10:13: error: dividing by 0
+    There is no answer.  Check the constant.

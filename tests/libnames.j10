@@ -1,0 +1,55 @@
+# Names the print and strings libraries keep private: this program uses
+# them for its own things, and the libraries still work (chapter 5).
+program libnames
+use print
+use strings
+
+const   SIZE = 3
+struct  Out { first: i64, second: i64 }
+data    out : i64 = 40
+        err : i64 = 2
+buffers saved : Out
+
+functions
+    flush(rdi n: i64)
+        returns rax total: i64
+        uses out, err
+
+    put_byte(rdi n: i64)
+        returns rax doubled: i64
+
+    read_digits()
+        changes saved
+
+    start()
+
+code
+function flush {
+    mov out, total
+    add err, total
+    add n, total
+}
+
+function put_byte {
+    mov n, doubled
+    add n, doubled
+}
+
+function read_digits {
+    mov SIZE, saved.first
+    mov 4, saved.second
+}
+
+function start {
+    regs  rbx a : i64
+          r12 n : i64
+
+    mov flush(0), a
+    call print("flush ", a, " size ", SIZE, "\n")
+    mov put_byte(21), a
+    mov str_length("four"), n
+    call print("put_byte ", a, " length ", n, "\n")
+    call read_digits()
+    call print("read_digits ", saved.first, " ", saved.second, "\n")
+    call exit(0)
+}

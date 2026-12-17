@@ -1,2 +1,2 @@
-tests/errors/parse_later_statement.j10:13: error: idiv is not supported yet
-    It comes in stage 5.
+tests/errors/parse_later_statement.j10:12: error: jp is not supported yet
+    It comes in stage 8.

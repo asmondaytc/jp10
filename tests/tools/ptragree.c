@@ -38,7 +38,7 @@ static const char *const jumps[] = { "jb", "jbe", "ja", "jae", "je", "jne" };
 static const char *const rels[] = { "=", "!=", "<", "<=", ">", ">=" };
 
 static FILE *f, *cases;
-static int ncases;
+static int ncases, total;    /* cases in this program, and in all */
 
 #define BASE 4096       /* where p points, in the middle of mem */
 
@@ -177,16 +177,19 @@ int main(int argc, char **argv)
         for (i = 0; i < 8; i++)
             fprintf(f, "%s s_%s : %s\n", i ? "         " : "", types[i], types[i]);
         fprintf(f, "\n");
-        for (k = 0; k < 60; k++) {
+        /* A program exits with an 8-bit status: below 256 cases. */
+        ncases = 0;
+        for (k = 0; k < 60 && ncases < 250; k++) {
             if (rnd(2))
                 lea_case();
             else
                 compare_case();
         }
+        total += ncases;
         fprintf(f, "    call exit(0)\n}\n");
         fclose(f);
         fclose(cases);
     }
-    printf("%d\n", ncases);
+    printf("%d\n", total);
     return 0;
 }

@@ -1,2 +1,10 @@
 program bad
-use print
+use term
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

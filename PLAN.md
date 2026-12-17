@@ -193,7 +193,8 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - Names in a function's `regs` belong to that function, so two functions can use the same one. They still cannot hide a `const`, `data` or `text` name.
 - Names of parameters and named results belong to their function, like names in `regs`. None of these can match a `const`, `data` or `text` name, or the name of a function.
 - A function cannot have the name of a system call.
-- Keywords, instruction names, jump names and register names cannot be used as names.
+- Keywords, instruction names, jump names and register names cannot be used as names, and neither can `_`.
+- A library's private names are not in this set (chapter 5); its public functions are.
 
 **Strings**
 
@@ -486,6 +487,12 @@ idiv 5, total -> _, left_over          # remainder only
 - Use `idiv` for signed types and `div` for unsigned ones. The wrong one is an error.
 - It uses `rax` and `rdx`, plus `r11` for a constant, and all of them count as changed. The translator prepares `rdx`, which is the step people forget.
 - Dividing by a constant 0 is an error. Dividing by a variable that is 0 stops the program, so test it first. So does dividing the lowest possible number by -1. The answers follow the same size rules as mov.
+- Both values must be signed, or both unsigned. A constant takes the type of the other value. The division is done at the larger of the two sizes, and at least 32 bits, because the 8-bit form splits its answer between `al` and `ah`.
+- The quotient has the type of the number divided. The remainder has the smaller of the two types, because it always fits in both. Each is then stored with the size rules of `mov`.
+- For `i32` and `i64`, dividing the lowest number by -1 stops the program with the processor's error (SIGFPE, status 136), as does dividing by 0. For `i8` and `i16` the division is done in 32 bits, so it does not stop: the quotient wraps to -128 or -32768, and the remainder is 0. `--check` stops on all of these (chapter 6).
+- A divisor in `rax` or `rdx` would be overwritten while `rdx` is prepared, so it is moved to `r11` first, like a constant, or to the register named with `via`. So is a divisor whose address uses `rax` or `rdx`: it is loaded into the scratch register before the number divided is loaded.
+- The answers may go anywhere, also into `rax`, `rdx` and `r11`: the translator orders the stores so neither overwrites the other, swapping with `xchg` when the quotient goes to `rdx` and the remainder to `rax`. An answer whose address uses `rax`, `rdx` or the scratch register is an error, because the division has destroyed it. Two answers in the same place, `-> _, _`, and a missing `->` are errors.
+- `_` is a reserved word: it only means "not wanted", after `->`.
 
 **Shifting by a variable** needs the count in `cl`, so `shl n, x` counts `rcx` as changed. Shifting by a constant does not.
 
@@ -528,7 +535,8 @@ call exit(0)                     # no result to keep
 - Functions cannot be nested: `mov f(g(x)), y` is refused, because the inner result would need a hidden place to wait.
 - The body does not repeat the declaration. It is just `function add_tax { … }`, using the names declared above.
 - Parameters may be in any register except `rsp`, each in a different one. The result may share a parameter's register; the two are then two names for one register.
-- `call f()` on a function with a result throws the result away; its register still counts as changed. `mov f(), x` on a function with no result, or on one declared `returns never`, is an error. Calling `start` is an error. Your own functions cannot be declared `returns never`.
+- `call f()` on a function with a result throws the result away; its register still counts as changed. `mov f(), x` on a function with no result, or on one declared `returns never`, is an error. Calling `start` is an error.
+- Your own functions may be declared `returns never`, such as one that prints a message and exits. They work like `start`: they may take parameters, no path may reach the closing `}`, and `return` is an error. They may read and write any register and variable, so they have no `uses` or `changes`, and a caller's lists ignore them, since nothing comes back.
 
 **Arguments.** All arguments are read before any parameter register is written, so `f(b, a)` with `a` and `b` in each other's registers swaps them.
 
@@ -574,6 +582,8 @@ asm reads rdi returns rax changes rcx {
 - For system calls, `asm` blocks and C libraries, the translator takes your word for it.
 - Moving the pointer itself, as in `add sizeof(Item), p`, is allowed: it changes the register, not what it points to.
 - Taking a variable's address counts as changing it, unless the address goes into a `reads` pointer, which counts as using it. So writing through a pointer made from a named variable is covered.
+
+**Failure.** A function that can fail and gives back a number says so with a negative result: negative means it failed. System calls already work this way, and so do the libraries.
 
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
@@ -722,6 +732,25 @@ print_end()                  # write the whole line with one system call
 
 `jp10 asm` shows these calls, and all of them are JP10 code in the library. Unsigned numbers use `print_u64`. A hand-written test printed 0, negative numbers, and the largest and smallest `i64` correctly.
 
+**Every argument is read before anything is destroyed,** as for any other call. Before the first call, each later argument that an earlier call would destroy is copied to the function's own stack, the way `preserve` copies are: one in `rax`, `rcx`, `rdx`, `rsi`, `rdi` or `r8`-`r11`, or one whose address uses those registers. Its own call then loads it from there. These are plain moves into memory, not hidden registers, and `jp10 asm` shows them on the print line. For `print("count: ", count)` with `count` in `rcx`:
+
+```
+movq  %rcx, 8(%rsp)          # count, before anything is destroyed
+leaq  .Lstr1(%rip), %rdi
+call  print_text
+movq  8(%rsp), %rdi
+call  print_i64
+call  print_end
+```
+
+**Noticing that it could not write.** `print` and `eprint` give back the result of `print_end`, an `i64`, so they can be used with `mov`: 0 when everything was written, or the negative error number from `write`. It is the first error, even if a later write works, and the next `print` starts fresh. `call print(...)` throws the result away.
+
+```
+mov print(width(lines, 8), "\n"), status
+cmp 0, status
+jge { call exit(1) }         # no error: skip this exit
+```
+
 **Choosing how a value looks**
 
 | Inside `print` | Shows |
@@ -733,13 +762,77 @@ print_end()                  # write the whole line with one system call
 
 These words mean something only inside `print`.
 
-- A `*u8`, such as `argv[1]`, prints as text up to its zero byte.
+- `print` takes numbers and constants, printed as numbers; strings and text names; and `*u8` or `reads *u8`, such as `argv[1]`, printed as text up to the zero byte. Arrays, structs, other pointers (write `hex(p as u64)`), an empty `print()` and more than 32 arguments are errors.
+- `width(n, cols)` takes a constant from 1 to 64 for `cols` and pads with spaces on the left; a longer number is printed whole. `char`, `width` and `hex` do not nest.
+- `char(c)` becomes `print_char(c as uN)`, where N is the size of `c`; `print_char` takes a `u64` and prints its low byte. `hex(n)` becomes `print_hex(n as uN)`, so an `i8` of -1 shows as `ff`: lowercase, with no `0x`. `jp10 asm` shows the `as`.
 - `print` changes `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, so list them in `changes`.
-- A line longer than the library’s buffer is written in pieces.
-- `eprint` does the same for error messages.
+- The library keeps the line in a 4096-byte buffer, written when it fills and at `print_end`, so a longer line is written in pieces.
+- `eprint` does the same for error messages, on standard error, with its own buffer.
+
+```
+library print
+
+functions
+    public print_text(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_i64(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_u64(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_char(rdi c: u64)                # prints the low byte
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_hex(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_i64_width(rdi n: i64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_u64_width(rdi n: u64, rsi cols: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_end()
+        returns rax status: i64                  # 0, or the first -errno from write
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+```
+
+`eprint_text` to `eprint_end` are the same, writing to standard error.
 - Decimals (`f64`) are added in stage 8, because printing them correctly is much harder than whole numbers.
 
 **`strings`** covers length, compare, copy, find a character, and turning text into a number.
+
+```
+library strings
+
+functions
+    public str_length(rdi s: reads *u8)
+        returns rax n: i64
+    public str_compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32                   # -1, 0 or 1, bytes compared unsigned
+    public str_copy(rdi from: reads *u8, rsi to: *u8, rdx size: i64)
+        returns rax n: i64                       # bytes copied, or -1 if it did not all fit
+    public str_find(rdi s: reads *u8, rsi c: u8)
+        returns rax at: i64                      # the position from 0, or -1
+    public str_to_i64(rdi s: reads *u8, rsi out: *i64)
+        returns rax status: i32                  # 0 worked, -1 not a number, -2 too big
+    public str_to_u64(rdi s: reads *u8, rsi out: *u64)
+        returns rax status: i32
+```
+
+- Each lists the registers it changes in its `changes` line, the same for all of them: `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11`.
+- `str_copy` takes the source first, like `mov`. It never writes past `size` bytes: it copies what fits, ends it with a zero byte, and returns the bytes copied, not counting the zero byte, or -1 if the text did not all fit. With a size of 0 or less it writes nothing and returns -1.
+- `str_to_i64` reads an optional `-`, then at least one digit, and nothing else: no spaces, no `+`, no hex. `str_to_u64` takes no `-`. When it fails, the number at `out` is left unchanged.
+
+```
+mov str_to_i64(argv[1], n_at), status        # n_at: a *i64 made with lea
+cmp 0, status
+jge { call exit(2) }                         # a number: skip this exit
+```
+
+**Libraries.** A library is a JP10 file that starts with `library NAME` instead of `program`. It has the same sections as a program and no `start`. `print` and `strings` live beside the built-in `syscalls.j10`, as `lib/print.j10`; when `JP10_SYSCALLS` points at another file, libraries still come from the built-in folder.
+
+- `use NAME` lines come straight after the `program` line, one library each, each once. An unknown name is an error that lists the libraries there are.
+- A library marks the functions a program may call with `public`, as in `public print_text(rdi s: reads *u8)`. Everything else in it is private: its other functions, data, buffers, structs, constants and text.
+- Private names are not in the program's set of names, so they never clash with a program's names, even when the library grows. In the output they carry the library's name in front, such as `print.buf`. A public name that matches one of the program's names is an error naming the library.
+- A library's own variables stay out of its callers' `uses` and `changes`. Only registers appear there.
+- Inside a library, a register in `changes` that is never changed gives no warning, so a contract can stay the same while the library grows. The program still lists every one.
+- Errors and warnings in a library name the library's file. A library function the program never reaches is left out of the output and gives no warning. gdb steps into library code on its own source lines. `jp10 asm` lists the program's own lines.
 
 ## 6. Translator
 
@@ -769,6 +862,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - `jp10 run` ends with the program's exit status.
 - `--check` works with `build`, `run` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
 - It tests signed `add`, `sub`, `neg`, `inc`, `dec` and `imul` whose flags no `jo` or `jno` uses (an `i8` `imul` by comparing its result), variable indexes into arrays whose length is known, and variable shift counts that are negative or not below the type's size.
+- It also tests division: `count.j10:12: check: division by 0`, and for `idiv` the lowest number divided by -1, `count.j10:12: check: idiv overflows an i32`, naming the type of the number divided.
 - The tests change no register, flag or stack value the program can see: the flags are kept with `pushfq` and `popfq`, stack operands allow for those bytes, and the call stack information for gdb follows them.
 - Named arrays with a variable index are written as absolute addresses, such as `items+4(,%r11,1)`, because programs are linked at a fixed low address. Stage 8 links C programs with `-no-pie` for the same reason.
 - `jp10 check` prints nothing when there is nothing wrong.
@@ -973,9 +1067,13 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **Data against C.** `tests/tools/layout` compares struct layouts with C's. `tests/tools/memagree` checks reads and writes of items of every size, through every kind of place and index, against a model in C, with guard bytes on both sides. `tests/tools/ptragree` checks `lea p + n*S + K` and pointer compares with every unsigned jump and every relation of `if`. A gdb script steps through `cat`, into `copy` and back.
 
+**Stage 5 against C.** `tests/tools/divagree` checks `div` and `idiv` of every size and sign, with values and answers in registers (`rax`, `rdx` and `r11` among them) and memory, all three forms of `->`, and edge values. `tests/tools/printagree` checks `print` and `eprint` against `printf`, for every type, `width`, `hex` and `char`, arguments in every register, and lines longer than the buffer. `tests/tools/stragree` checks the strings library against a model in C, with guard bytes around every copy. Each runs in the normal, test and `--check` builds; a generated program exits with the number of its first wrong case, so it keeps below 256 cases. A copy of `jp10` built with a folder of faulty libraries checks that errors and warnings in a library name its file. A gdb script steps from a program into `print_text`, on the library's own lines.
+
 `tests/tools/argorder` checks every order of up to four arguments already in each other's registers, and calls mixing sizes, memory and constants, against C.
 
 **Broken copies.** `make test` builds copies of `jp10` with one deliberate mistake each, made by a small C tool that replaces one exact piece of text, and expects the tests to catch every one. A later change to the source may need these replacements updated.
+
+**wc against the system's wc.** The stage 5 `wc` is compared with the system's `wc`, run with `LC_ALL=C`, on every `.c`, `.h`, `.j10`, `.md` and `.expected` file in the project, an empty file, a file with no newline at the end, and a long pipe. The three numbers must match; the spacing need not. A missing file gives a message and status 1, and so does writing to `/dev/full`.
 
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 
@@ -1001,6 +1099,8 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 
 **Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory (chapter 4, settled). Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
+
+**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 
@@ -1154,7 +1254,9 @@ function start {
     }
     cmp 0, got
     jge { call exit(1) }               # no error: skip this exit
-    call print(width(lines, 8), width(words, 8), width(bytes, 8), "\n")
+    mov print(width(lines, 8), width(words, 8), width(bytes, 8), "\n"), got
+    cmp 0, got
+    jge { call exit(1) }               # no error: skip this exit
     call exit(0)
 }
 ```

@@ -1,0 +1,11 @@
+# A faulty strings library, for the tests: an error in a used function.
+library strings
+
+functions
+    public str_length(rdi s: reads *u8)
+        returns rax n: i64
+
+code
+function str_length {
+    mov nothing, n
+}

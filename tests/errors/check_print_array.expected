@@ -1,0 +1,2 @@
+tests/errors/check_print_array.j10:11: error: buf is u8[4], which print cannot show
+    Print its fields or items one at a time.

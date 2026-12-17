@@ -1,0 +1,1 @@
+tests/checks/div_overflow8.j10:17: check: idiv overflows an i8

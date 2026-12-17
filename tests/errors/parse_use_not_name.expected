@@ -1,0 +1,2 @@
+tests/errors/parse_use_not_name.j10:2: error: expected a library's name after use, found the number 5
+    Write it as: use print

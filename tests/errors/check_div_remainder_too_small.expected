@@ -1,0 +1,2 @@
+tests/errors/check_div_remainder_too_small.j10:14: error: the remainder (i32) does not fit in r (i16)
+    The quotient has the type of the number divided, and the remainder the smaller of the two types.  Widen r, or keep it in an i32 and use fit.

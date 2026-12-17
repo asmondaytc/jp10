@@ -1,0 +1,2 @@
+tests/errors/check_div_constant_too_big.j10:12: error: 300 does not fit in n, which is i8
+    i8 holds -128 to 127.

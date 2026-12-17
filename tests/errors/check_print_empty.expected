@@ -1,0 +1,2 @@
+tests/errors/check_print_empty.j10:9: error: print needs something to print
+    Write it as: print("count: ", count, "\n")

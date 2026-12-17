@@ -1,0 +1,17 @@
+# print's copies are left out: an argument in a register the earlier
+# calls destroy is read from a stack slot nothing wrote.
+file lower.c
+old
+    case S_PRINT:
+        lower_block(L, &s->body);
+        break;
+new
+    case S_PRINT: {
+        int k;
+
+        for (k = 0; k < s->body.n; k++)
+            if (s->body.stmts[k].kind == S_CALL)
+                lower_stmt(L, &s->body.stmts[k]);
+        break;
+    }
+end

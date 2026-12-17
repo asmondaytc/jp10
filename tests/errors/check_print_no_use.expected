@@ -1,0 +1,2 @@
+tests/errors/check_print_no_use.j10:8: error: print needs the print library
+    Add a line after the program line: use print

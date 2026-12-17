@@ -1,0 +1,2 @@
+tests/errors/check_print_other_pointer.j10:12: error: p is *i64, and print shows only *u8 as text
+    For the address, write hex(p as u64).

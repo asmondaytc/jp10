@@ -1,0 +1,2 @@
+tests/errors/check_div_two_constants.j10:12: error: idiv has two constants
+    Work the answer out yourself, or as a constant sum.

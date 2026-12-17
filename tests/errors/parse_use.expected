@@ -1,2 +1,2 @@
-tests/errors/parse_use.j10:2: error: use is not supported yet
-    Libraries come in stage 5.
+tests/errors/parse_use.j10:2: error: the term library is not supported yet
+    It comes in stage 7.

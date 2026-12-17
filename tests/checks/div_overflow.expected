@@ -1,0 +1,1 @@
+tests/checks/div_overflow.j10:18: check: idiv overflows an i32

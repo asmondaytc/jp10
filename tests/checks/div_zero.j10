@@ -1,0 +1,19 @@
+# --check stops on dividing by a variable that is 0, after one that is not.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx d : u32
+          r12 n : u32
+          r13 q : u32
+
+    mov 100, n
+    mov 7, d
+    div d, n -> q
+    mov 0, d
+    div d, n -> q
+    call exit(0)
+}

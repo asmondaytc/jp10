@@ -6,10 +6,9 @@ functions
 code
 function start {
     regs  rax n : i64
-          rbx d : i64
 
     mov 10, n
-    mov 3, d
-    idiv d, n
+    cmp 3, n
+    jp { call exit(1) }
     call exit(0)
 }

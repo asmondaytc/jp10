@@ -1,0 +1,3 @@
+flush 42 size 3
+put_byte 42 length 4
+read_digits 3 4

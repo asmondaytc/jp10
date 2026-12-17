@@ -1,0 +1,2 @@
+tests/errors/check_print_hex_pointer.j10:12: error: hex takes a number, and p is *u8
+    For the address, write hex(p as u64).

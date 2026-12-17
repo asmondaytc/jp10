@@ -1,0 +1,10 @@
+# A faulty print library, for the tests: it uses another library.
+library print
+use strings
+
+functions
+    public print_text(rdi s: reads *u8)
+
+code
+function print_text {
+}

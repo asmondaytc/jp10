@@ -10,7 +10,8 @@
 #   4. Each kind of line becomes the assembly chapter 4 says
 #   5. Agreement with C: programs written by tests/tools/agree, struct
 #      layouts by tests/tools/layout, memory by tests/tools/memagree,
-#      lea and pointer compares by tests/tools/ptragree
+#      lea and pointer compares by tests/tools/ptragree, division by
+#      tests/tools/divagree
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -21,17 +22,50 @@
 #  13. Errors from the jp10 command itself
 #  14. --check: each test stops the program on the right line, and good
 #      programs give the same results with it
+#  15. wc against the system's wc
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
 MEMORY_PROGRAMS=${MEMORY_PROGRAMS:-100}
 POINTER_PROGRAMS=${POINTER_PROGRAMS:-50}
+DIVISION_PROGRAMS=${DIVISION_PROGRAMS:-60}
+PRINT_PROGRAMS=${PRINT_PROGRAMS:-20}
+STRINGS_PROGRAMS=${STRINGS_PROGRAMS:-30}
 OUT=tests/out
 pass=0
 fail=0
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+
+# The files wc is compared on (section 15), and the comparison: the
+# system's numbers and ours, for a file.
+wc_files=""
+for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expected \
+         tests/*/*.expected tests/tools/*.c; do
+    [ -f "$f" ] && wc_files="$wc_files $f"
+done
+: > "$OUT/empty"
+printf 'two words\nand no newline' > "$OUT/no_newline"
+: > "$OUT/long"
+for round in 1 2 3 4 5 6 7 8; do
+    cat $wc_files >> "$OUT/long"
+done
+
+# The print and strings programs (section 16); the broken copies run
+# them too.
+mkdir -p "$OUT/print" "$OUT/str"
+print_values=$(tests/tools/printagree "$OUT/print" $PRINT_PROGRAMS)
+str_cases=$(tests/tools/stragree "$OUT/str" $STRINGS_PROGRAMS)
+
+# wc_same FILE: the system's numbers and ours, for a file.
+wc_same() {
+    set -- $(LC_ALL=C wc < "$1") "$1"
+    want="$1 $2 $3"
+    set -- $(./tests/wc "$4")
+    [ "$want" = "$1 $2 $3" ]
+}
+
 
 ok() {
     pass=$((pass + 1))
@@ -84,6 +118,9 @@ run_program preserve 0
 run_program restores 0
 run_program asm_block 35
 run_program pointers 0
+run_program libnames 0
+run_program greet 0
+run_program never 3
 
 # cat (chapter 12) copies files of every size byte for byte, and a long
 # pipe, in the normal build, the test build and the --check build.
@@ -294,6 +331,18 @@ else
     bad "cat builds for gdb" "$(cat "$OUT/cat.err")"
 fi
 
+# greet: step from start into print_text, in the print library, and see
+# the library's own source line, then come back to the print line.
+if $JP10 build tests/greet.j10 2> "$OUT/greet.err"; then
+    gdb -q -nx -batch -x tests/greet.gdb tests/greet > "$OUT/gdb.out" 2>&1
+    gdb_shows "13${tab}    call print(\"n is \", n, \"\\n\")" "next goes to the print line"
+    gdb_shows "lib/print.j10:" "step goes into the print library's own file"
+    gdb_shows "${tab}    lea out, o" "gdb shows the library's source line"
+    gdb_shows "in start () at tests/greet.j10:13" "the call stack shows start at its print line"
+else
+    bad "greet builds" "$(cat "$OUT/greet.err")"
+fi
+
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
 # ------------------------------------------------------------------
@@ -459,6 +508,54 @@ for kind in normal junk check; do
     fi
 done
 
+# Division: tests/tools/divagree writes div and idiv of every size and
+# sign, values and answers in registers (rax, rdx and r11 among them) and
+# memory, all three forms of ->, and edge values, each against C.  The
+# set for --check leaves out the i8 and i16 lowest / -1, which it stops on.
+mkdir -p "$OUT/div" "$OUT/divc"
+div_cases=$(tests/tools/divagree "$OUT/div" $DIVISION_PROGRAMS)
+divc_cases=$(tests/tools/divagree "$OUT/divc" $((DIVISION_PROGRAMS / 2)) nowrap)
+for kind in normal junk check; do
+    div_fail=0
+    dir=div
+    count=$DIVISION_PROGRAMS
+    cases=$div_cases
+    if [ "$kind" = check ]; then
+        dir=divc
+        count=$((DIVISION_PROGRAMS / 2))
+        cases=$divc_cases
+    fi
+    i=1
+    while [ "$i" -le "$count" ]; do
+        src="$OUT/$dir/div$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/div.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/div.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/div.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "division program $i builds ($kind)" "$(cat "$OUT/div.err")"
+            div_fail=1
+        else
+            "$src" 2> "$OUT/div.err"
+            status=$?
+            if [ "$status" -ne 0 ]; then
+                n=0
+                while read -r line; do
+                    n=$((n + 1))
+                    [ "$n" -eq "$status" ] && case_text=$line
+                done < "$src.cases"
+                bad "division program $i ($kind build)" "case $status: $case_text" "see $src.j10"
+                div_fail=1
+            fi
+        fi
+        i=$((i + 1))
+    done
+    if [ "$div_fail" -eq 0 ]; then
+        ok "division agrees with C: $cases cases in $count programs ($kind build)"
+    fi
+done
+
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
@@ -530,7 +627,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -578,6 +675,33 @@ check_data() {
         src="$OUT/mem/mem$i"
         $1 build "$src.j10" 2> /dev/null || { why="memory program $i does not build"; return 1; }
         "$src" 2> /dev/null || { why="memory program $i failed case $?"; return 1; }
+        i=$((i + 1))
+    done
+    i=1
+    while [ "$i" -le "$PRINT_PROGRAMS" ]; do
+        src="$OUT/print/print$i"
+        $1 build "$src.j10" 2> /dev/null || { why="print program $i does not build"; return 1; }
+        "$src" > "$OUT/print.out" 2> "$OUT/print.err"
+        cmp -s "$OUT/print.out" "$src.out" && cmp -s "$OUT/print.err" "$src.err" \
+            || { why="print program $i printed something else"; return 1; }
+        i=$((i + 1))
+    done
+    i=1
+    while [ "$i" -le "$STRINGS_PROGRAMS" ]; do
+        src="$OUT/str/str$i"
+        $1 build "$src.j10" 2> /dev/null || { why="strings program $i does not build"; return 1; }
+        "$src" 2> /dev/null || { why="strings program $i failed case $?"; return 1; }
+        i=$((i + 1))
+    done
+    $1 build tests/wc.j10 2> /dev/null || { why="wc does not build"; return 1; }
+    for f in $wc_files; do
+        wc_same "$f" || { why="wc gave other numbers for $f"; return 1; }
+    done
+    i=1
+    while [ "$i" -le "$DIVISION_PROGRAMS" ]; do
+        src="$OUT/div/div$i"
+        $1 build "$src.j10" 2> /dev/null || { why="division program $i does not build"; return 1; }
+        "$src" 2> /dev/null || { why="division program $i failed case $?"; return 1; }
         i=$((i + 1))
     done
     i=1
@@ -775,11 +899,13 @@ for mut in tests/mutants/*.mut; do
     dir="$OUT/mutants/$short"
     mkdir -p "$dir"
     cp src/*.c src/*.h "$dir/"
+    mkdir -p "$dir/lib"
+    cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
     if ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         continue
     fi
-    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$dir/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
         bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
         continue
     fi
@@ -850,6 +976,11 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
+command_error "a library given as the program" 1 \
+"lib/print.j10:16: error: lib/print.j10 is a library, not a program
+    A program starts with program NAME and has use print." \
+    -- $JP10 check lib/print.j10
+
 command_error "--check with the check command" 1 \
 "jp10: error: --check works with build, run and asm, not check
     Write it as: jp10 build --check FILE" \
@@ -888,7 +1019,7 @@ for src in tests/checks/*.j10; do
 done
 
 # Good programs give the same output and status with --check.
-for name in hello text escapes sum flow names calls system preserve restores asm_block pointers; do
+for name in hello text escapes sum flow names calls system preserve restores asm_block pointers libnames; do
     $JP10 build tests/$name.j10 2> /dev/null && "./tests/$name" > "$OUT/plain.out" 2>&1
     plain=$?
     if ! $JP10 build --check tests/$name.j10 2> "$OUT/check.err"; then
@@ -914,6 +1045,169 @@ if [ "$pushes" -gt 0 ] && [ "$pushes" -eq "$pops" ]; then
     ok "--check keeps the flags around each of its $pushes tests"
 else
     bad "--check keeps the flags around each test" "$pushes pushfq, $pops popfq"
+fi
+
+# ------------------------------------------------------------------
+# 16. The print and strings libraries
+# ------------------------------------------------------------------
+
+# print: tests/tools/printagree writes prints and eprints of random and
+# edge values of every type, with width, hex and char, from every
+# register, memory and constants, and lines longer than the buffer; what
+# printf gives is in printN.out and printN.err.  strings:
+# tests/tools/stragree checks every function against a model in C, with
+# guard bytes around every copy.  Both in every build.
+for kind in normal junk check; do
+    lib_fail=0
+    i=1
+    while [ "$i" -le "$PRINT_PROGRAMS" ]; do
+        src="$OUT/print/print$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "print program $i builds ($kind)" "$(cat "$OUT/lib.err")"
+            lib_fail=1
+        else
+            "$src" > "$OUT/print.out" 2> "$OUT/print.err"
+            status=$?
+            if [ "$status" -ne 0 ] || ! cmp -s "$OUT/print.out" "$src.out" \
+               || ! cmp -s "$OUT/print.err" "$src.err"; then
+                bad "print program $i agrees with printf ($kind build)" "status $status" \
+                    "$(cmp "$OUT/print.out" "$src.out")" "$(cmp "$OUT/print.err" "$src.err")"
+                lib_fail=1
+            fi
+        fi
+        i=$((i + 1))
+    done
+    [ "$lib_fail" -eq 0 ] && ok "print and eprint agree with printf: $print_values values in $PRINT_PROGRAMS programs ($kind build)"
+
+    lib_fail=0
+    i=1
+    while [ "$i" -le "$STRINGS_PROGRAMS" ]; do
+        src="$OUT/str/str$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "strings program $i builds ($kind)" "$(cat "$OUT/lib.err")"
+            lib_fail=1
+        else
+            "$src" 2> "$OUT/lib.err"
+            status=$?
+            if [ "$status" -ne 0 ]; then
+                n=0
+                while read -r line; do
+                    n=$((n + 1))
+                    [ "$n" -eq "$status" ] && case_text=$line
+                done < "$src.cases"
+                bad "strings program $i ($kind build)" "case $status: $case_text" "see $src.j10"
+                lib_fail=1
+            fi
+        fi
+        i=$((i + 1))
+    done
+    [ "$lib_fail" -eq 0 ] && ok "strings agrees with a model in C: $str_cases cases in $STRINGS_PROGRAMS programs ($kind build)"
+done
+
+# Errors and warnings in a library name the library's file, and a
+# library function no program reaches gives no warning.  Libraries come
+# from the built-in folder, so this uses a copy of jp10 whose folder is
+# filled, case by case, with the faulty libraries in tests/libs/CASE.
+mkdir -p "$OUT/libs"
+cp lib/syscalls.j10 "$OUT/libs/"
+
+# lib_case CASE PROGRAM STATUS TEXT DESCRIPTION: with the libraries of
+# tests/libs/CASE, jp10 check PROGRAM exits with STATUS and says TEXT.
+lib_case() {
+    rm -f "$OUT/libs/print.j10" "$OUT/libs/strings.j10"
+    cp tests/libs/$1/*.j10 "$OUT/libs/"
+    "$OUT/libs/jp10" check "tests/libs/$2.j10" 2> "$OUT/libs.err"
+    status=$?
+    if [ "$status" -eq "$3" ] && grep -qF -- "$4" "$OUT/libs.err"; then
+        ok "$5"
+    else
+        bad "$5" "status $status" "$(cat "$OUT/libs.err")"
+    fi
+}
+
+if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/libs/jp10" src/*.c; then
+    lib_case warning use_print 0 "$OUT/libs/print.j10:9: warning: spare is in the uses of print_text" \
+        "a warning in a library names the library's file and line"
+    if grep -q print_unused "$OUT/libs.err"; then
+        bad "a library function no program reaches gives no warning" "$(cat "$OUT/libs.err")"
+    else
+        ok "a library function no program reaches gives no warning"
+    fi
+    lib_case error use_strings 1 "$OUT/libs/strings.j10:10: error: nothing is not declared" \
+        "an error in a library names the library's file and line"
+    lib_case use use_print 1 "$OUT/libs/print.j10:3: error: a library cannot use another library" \
+        "a library cannot use another library"
+    lib_case start use_print 1 "$OUT/libs/print.j10:7: error: a library has no start" \
+        "a library has no start"
+    lib_case header use_print 1 "$OUT/libs/print.j10:2: error: this file must start with: library print" \
+        "a library file must start with its own name"
+else
+    bad "a copy of jp10 for the faulty libraries builds"
+fi
+
+# ------------------------------------------------------------------
+# 15. wc against the system's wc
+# ------------------------------------------------------------------
+
+# The three numbers of tests/wc.j10 (chapter 13) must match the system's
+# wc, run with LC_ALL=C and no file name, on every .c, .h, .j10, .md and
+# .expected file of the project, an empty file, a file with no newline at
+# the end, and a long pipe, in every build.  The spacing may differ.
+for kind in normal junk check; do
+    case "$kind" in
+        normal) $JP10 build tests/wc.j10 2> "$OUT/wc.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/wc.j10 2> "$OUT/wc.err" ;;
+        check)  $JP10 build --check tests/wc.j10 2> "$OUT/wc.err" ;;
+    esac
+    if [ $? -ne 0 ]; then
+        bad "wc builds ($kind)" "$(cat "$OUT/wc.err")"
+        continue
+    fi
+    differ=""
+    count=0
+    for f in $wc_files "$OUT/empty" "$OUT/no_newline"; do
+        count=$((count + 1))
+        wc_same "$f" || differ="$differ $f"
+    done
+    if [ -z "$differ" ]; then
+        ok "wc matches the system's wc on $count files, an empty one and one with no newline at the end ($kind build)"
+    else
+        bad "wc matches the system's wc ($kind build)" "it differs on:$differ"
+    fi
+    set -- $(LC_ALL=C wc < "$OUT/long")
+    want="$1 $2 $3"
+    set -- $(cat "$OUT/long" | ./tests/wc)
+    if [ "$want" = "$1 $2 $3" ]; then
+        ok "wc matches the system's wc on a long pipe, $want ($kind build)"
+    else
+        bad "wc matches the system's wc on a long pipe ($kind build)" "wanted $want, got $1 $2 $3"
+    fi
+done
+
+./tests/wc tests/no-such-file > "$OUT/wc.out" 2> "$OUT/wc.err"
+status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$OUT/wc.out" ] \
+   && [ "$(cat "$OUT/wc.err")" = "wc: cannot open tests/no-such-file" ]; then
+    ok "wc on a missing file prints its message and exits with 1"
+else
+    bad "wc on a missing file" "status $status, stderr: $(cat "$OUT/wc.err")"
+fi
+./tests/wc tests/wc.j10 > /dev/full
+status=$?
+if [ "$status" -eq 1 ]; then
+    ok "wc writing to /dev/full exits with 1"
+else
+    bad "wc writing to /dev/full exits with 1" "it exited with $status"
 fi
 
 # ------------------------------------------------------------------

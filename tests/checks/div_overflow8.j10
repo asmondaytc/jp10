@@ -1,0 +1,19 @@
+# An i8 divided in 32 bits does not trap, but -128 / -1 does not fit in
+# an i8: --check stops on it.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i8
+          r12 q : i8
+          r13 r : i8
+
+    mov -127, n
+    idiv -1, n -> q, r
+    mov -128, n
+    idiv -1, n -> q, r
+    call exit(0)
+}

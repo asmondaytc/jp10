@@ -25,6 +25,10 @@
 /tests/items
 /tests/asm_block
 /tests/pointers
+/tests/wc
+/tests/libnames
+/tests/greet
+/tests/never
 /tests/checks/*
 !/tests/checks/*.j10
 !/tests/checks/*.expected
@@ -32,6 +36,9 @@
 /tests/tools/layout
 /tests/tools/memagree
 /tests/tools/ptragree
+/tests/tools/divagree
+/tests/tools/printagree
+/tests/tools/stragree
 
 # Left behind if as or ld ever fails
 *.s

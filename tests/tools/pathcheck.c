@@ -139,7 +139,8 @@ typedef enum {
     K_LEA_STK,      /* lea st, sp: st counts as written */
     K_LEA_STKR,     /* lea st, sr: st must have a value */
     K_SR_READ,      /* mov sr[0], b */
-    K_ASM           /* asm reads R... returns N changes R... { nop } */
+    K_ASM,          /* asm reads R... returns N changes R... { nop } */
+    K_DIV           /* idiv 3, a -> b [, d]: rax, rdx and r11 go, so do the flags */
 } Kind;
 
 typedef struct Node Node;
@@ -250,12 +251,24 @@ static Node *gen_data_node(void)
 {
     static const Kind kinds[] = {
         K_LEA_ARR, K_PTR_READ, K_ARR_WRITE, K_NUMS, K_STK_W, K_STK_R, K_LEA_STK,
-        K_LEA_STKR, K_SR_READ, K_ASM
+        K_LEA_STKR, K_SR_READ, K_ASM, K_DIV, K_DIV
     };
     Node *n = new_node(kinds[rnd(sizeof kinds / sizeof kinds[0])]);
 
     n->a = wide();
     n->b = wide();
+    if (n->kind == K_DIV) {
+        /* the number divided is not in r11, the scratch register for 3;
+         * a remainder goes to a register other than the quotient's */
+        while (n->a == S)
+            n->a = wide();
+        n->k = -1;
+        if (rnd(2)) {
+            do {
+                n->k = wide();
+            } while (names[n->k].reg == names[n->b].reg);
+        }
+    }
     if (n->kind == K_ASM) {
         static const int returnable[] = { Z, 5, 7 };    /* z, w, v: one name each */
         int i;
@@ -506,6 +519,12 @@ static void write_node(FILE *f, const Node *n, int d)
     case K_LEA_STK:   fprintf(f, "lea st, sp\n"); break;
     case K_LEA_STKR:  fprintf(f, "lea st, sr\n"); break;
     case K_SR_READ:   fprintf(f, "mov sr[0], %s\n", names[n->b].name); break;
+    case K_DIV:
+        fprintf(f, "idiv 3, %s -> %s", names[n->a].name, names[n->b].name);
+        if (n->k >= 0)
+            fprintf(f, ", %s", names[n->k].name);
+        fprintf(f, "\n");
+        break;
     case K_ASM:
         fprintf(f, "asm");
         if (n->reads) {
@@ -869,6 +888,15 @@ static int build_node(const Node *n, int tail)
     case K_SR_READ:
         tail = chain(tail, new_step(G_READ, SR));
         return chain(tail, new_step(G_WRITE, n->b));
+    case K_DIV:
+        tail = chain(tail, new_step(G_READ, n->a));
+        tail = chain(tail, new_step(G_LOSE, R11));
+        tail = chain(tail, new_step(G_LOSE, RAX));
+        tail = chain(tail, new_step(G_LOSE, RDX));
+        tail = chain(tail, new_step(G_WRITE, n->b));
+        if (n->k >= 0)
+            tail = chain(tail, new_step(G_WRITE, n->k));
+        return chain(tail, new_step(G_FLAGS_LOSE, 0));
     case K_ASM:
         for (i = 0; i < NREGS; i++)
             if (n->reads & (1 << i))

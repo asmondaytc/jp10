@@ -1,0 +1,2 @@
+tests/errors/check_div_answer_constant.j10:13: error: the quotient must go into a variable, not a constant
+    Write it as: idiv 5, total -> answer, left_over

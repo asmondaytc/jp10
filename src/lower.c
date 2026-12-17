@@ -38,7 +38,7 @@ typedef struct {
     const Program *prog;
     const FuncDef *def;
     const int *text_index;      /* the data item of each text entry */
-    int loops, jumps, ifs, fits;    /* label numbers, per function */
+    int loops, jumps, ifs, fits, divs;  /* label numbers, per function */
 
     OpenBlock *blocks;          /* the preserve blocks around this line */
     int nblocks;
@@ -136,6 +136,30 @@ static LOperand imm_op(int negative, unsigned long long value, int bits)
 static const FuncDef *current_def;
 static long long current_stack_base;
 
+/* A library's private names carry its name in front, such as print.buf,
+ * so they never meet a name of the program (chapter 5).  NULL while the
+ * program itself is lowered. */
+static const char *current_lib;
+
+static const char *symbol(const char *name)
+{
+    char *s;
+
+    if (current_lib == NULL || name == NULL)
+        return name;
+    s = xmalloc(strlen(current_lib) + strlen(name) + 2);
+    sprintf(s, "%s.%s", current_lib, name);
+    return s;
+}
+
+/* What a call jumps to: a library's public function keeps its own name. */
+static const char *callee_symbol(const Decl *d)
+{
+    if (d->lib != NULL || d->is_public)
+        return d->name;
+    return symbol(d->name);
+}
+
 static long long stack_name_offset(int i)
 {
     return current_stack_base + current_def->stack[i].offset;
@@ -166,7 +190,7 @@ static LOperand place_op(const Place *p, int bits)
         o.disp = p->addr.disp;
         switch (p->addr.base) {
         case AB_SYM:
-            o.name = p->addr.sym;
+            o.name = symbol(p->addr.sym);
             break;
         case AB_STACK:
             o.base = RSP;
@@ -309,6 +333,7 @@ static int check_message(Lower *L, int line, const char *text)
     item.name = NULL;
     item.number = ++L->low->nstrings;
     item.line = line;
+    item.file = L->f->file;
     item.bytes = xstrdup(text);
     item.len = (int)strlen(text);
     return add_data(L->low, item);
@@ -352,7 +377,7 @@ static void pop_flags(Lower *L, int line)
 /* The beginning of every --check message: count.j10:14: check: */
 static void check_prefix(Lower *L, char *buf, size_t size, int line, const char *rest)
 {
-    snprintf(buf, size, "%s:%d: check: %s", L->low->path, line, rest);
+    snprintf(buf, size, "%s:%d: check: %s", L->prog->src->path, line, rest);
 }
 
 /* The index, now 64 bits in r, must be 0 to the array's length - 1.
@@ -864,8 +889,156 @@ static void lower_lea(Lower *L, const Stmt *s)
     op2(L, L_MOV, s->line, 64, reg_op(scratch(s, 0), 64), place_op(b, 64));
 }
 
+static void move_value(Lower *L, int line, const Place *from, const Place *to, Reg r);
+
+/* A register place holding one of the answers of a division. */
+static Place answer_reg(Reg r, Type *t)
+{
+    Place p;
+
+    memset(&p, 0, sizeof p);
+    p.kind = P_REG;
+    p.reg = r;
+    p.type = t;
+    return p;
+}
+
+/* Is answer i kept in register r? */
+static int answer_in(const Stmt *s, int i, Reg r)
+{
+    return s->has_answer[i] && s->answers[i].kind == P_REG && s->answers[i].reg == r;
+}
+
+/* Store answer i (in rax or rdx) where it goes; it may extend through
+ * scratch[0], with the address made in the scratch registers after it. */
+static void store_answer(Lower *L, Stmt *s, int i, Reg from)
+{
+    Place v = answer_reg(from, s->answer_type[i]);
+    Place *d = &s->answers[i];
+    int ext = d->kind == P_MEM && d->type->bits != s->answer_type[i]->bits, next = 0;
+
+    if (d->kind == P_MEM)
+        prepare_place(L, s->line, d, &s->scratch[ext], s->nscratch - ext, &next);
+    move_value(L, s->line, &v, d, ext ? s->scratch[0] : REG_NONE);
+}
+
+/*
+ * div and idiv (chapter 4): the divisor into the scratch register if it
+ * needs one, the number divided into rax, rdx prepared, the division,
+ * and the answers stored in an order that keeps both.
+ */
+static void lower_div(Lower *L, Stmt *s)
+{
+    Place *a = &s->places[0], *b = &s->places[1];
+    int W = s->div_bits, line = s->line, sig = strcmp(s->op, "idiv") == 0, i, next = 0;
+    LOperand divisor;
+    Step st;
+
+    /* The addresses of both values, in the scratch registers after the
+     * divisor's own. */
+    for (i = 0; i < 2; i++)
+        prepare_place(L, line, &s->places[i], &s->scratch[s->nown], s->nscratch - s->nown,
+                      &next);
+    if (s->divisor_scratch) {
+        Reg r = s->scratch[0];
+
+        if (a->kind == P_CONST)
+            op2(L, L_MOV, line, W, imm_op(a->negative, a->value, W), reg_op(r, W));
+        else
+            extend(L, line, sig, a->type->bits, place_op(a, 0), W, reg_op(r, W));
+        divisor = reg_op(r, W);
+    } else {
+        divisor = place_op(a, W);
+    }
+    if (b->kind == P_CONST)
+        op2(L, L_MOV, line, W, imm_op(b->negative, b->value, W), reg_op(RAX, W));
+    else if (!(b->kind == P_REG && b->reg == RAX && b->type->bits == W))
+        extend(L, line, sig, b->type->bits, place_op(b, 0), W, reg_op(RAX, W));
+
+    /* --check: dividing by 0, and the lowest number by -1.  The division
+     * destroys the flags anyway, so these tests may use them. */
+    if (check_build) {
+        char msg[600], rest[100];
+        char *fail, *ok = label_name(L, "div", ++L->divs, "_ok");
+        int bits = s->answer_type[0]->bits;
+
+        if (a->kind != P_CONST) {
+            check_prefix(L, msg, sizeof msg, line, "division by 0\n");
+            fail = check_fail(L, line, msg, NULL, imm_op(0, 0, 64), 64, 0);
+            L->fails[L->nfails - 1].bits = 2;
+            op2(L, L_CMP, line, W, imm_op(0, 0, W), divisor);
+            jump(L, line, "je", fail);
+            free(fail);
+        }
+        if (sig && (a->kind != P_CONST || (a->negative && a->value == 1))) {
+            snprintf(rest, sizeof rest, "idiv overflows an i%d\n", bits);
+            check_prefix(L, msg, sizeof msg, line, rest);
+            fail = check_fail(L, line, msg, NULL, imm_op(0, 0, 64), 64, 0);
+            L->fails[L->nfails - 1].bits = 2;
+            if (a->kind != P_CONST) {
+                op2(L, L_CMP, line, W, imm_op(1, 1, W), divisor);
+                jump(L, line, "jne", ok);
+            }
+            if (bits == W) {
+                /* rax - 1 overflows only for the lowest number */
+                op2(L, L_CMP, line, W, imm_op(0, 1, W), reg_op(RAX, W));
+                jump(L, line, "jo", fail);
+            } else {
+                op2(L, L_CMP, line, W, imm_op(1, 1ULL << (bits - 1), W), reg_op(RAX, W));
+                jump(L, line, "je", fail);
+            }
+            free(fail);
+        }
+        label(L, line, ok);
+        free(ok);
+    }
+
+    /* rdx: the sign of rax for idiv, zero for div. */
+    if (sig) {
+        add_step(L, new_step(L_CQO, line, W));
+    } else {
+        op2(L, L_XOR, line, 32, reg_op(RDX, 32), reg_op(RDX, 32));
+    }
+    st = new_step(sig ? L_IDIV : L_DIV, line, W);
+    st.dst = divisor;
+    add_step(L, st);
+
+    /* The answers: those in memory first, while rax and rdx hold both,
+     * then those in registers, so neither overwrites the other. */
+    for (i = 0; i < 2; i++)
+        if (s->has_answer[i] && s->answers[i].kind == P_MEM)
+            store_answer(L, s, i, i == 0 ? RAX : RDX);
+    if (answer_in(s, 0, RDX) && answer_in(s, 1, RAX)) {
+        op2(L, L_XCHG, line, 64, reg_op(RAX, 64), reg_op(RDX, 64));
+        store_answer(L, s, 0, RDX);
+        store_answer(L, s, 1, RAX);
+    } else if (answer_in(s, 0, RDX)) {
+        if (s->has_answer[1] && s->answers[1].kind == P_REG)
+            store_answer(L, s, 1, RDX);
+        store_answer(L, s, 0, RAX);
+    } else {
+        if (s->has_answer[0] && s->answers[0].kind == P_REG)
+            store_answer(L, s, 0, RAX);
+        if (s->has_answer[1] && s->answers[1].kind == P_REG)
+            store_answer(L, s, 1, RDX);
+    }
+
+    /* Test build: junk in what the division destroyed and kept no answer. */
+    if (!answer_in(s, 0, RAX) && !answer_in(s, 1, RAX))
+        junk(L, line, RAX);
+    if (!answer_in(s, 0, RDX) && !answer_in(s, 1, RDX))
+        junk(L, line, RDX);
+    for (i = 0; i < s->nscratch; i++)
+        if (!answer_in(s, 0, s->scratch[i]) && !answer_in(s, 1, s->scratch[i]))
+            junk(L, line, s->scratch[i]);
+}
+
 static void lower_op(Lower *L, const Stmt *s)
 {
+    if (s->is_div) {
+        lower_div(L, (Stmt *)s);
+        return;
+    }
     prepare_stmt(L, (Stmt *)s);
     lower_op_steps(L, s);
     check_overflow(L, s);
@@ -1053,6 +1226,7 @@ static void make_move(Lower *L, const Stmt *s, const ArgMove *m)
             item.name = NULL;
             item.number = ++L->low->nstrings;
             item.line = s->line;
+            item.file = L->f->file;
             item.bytes = m->v->arg->bytes;
             item.len = m->v->arg->len;
             st.data = add_data(L->low, item);
@@ -1149,7 +1323,7 @@ static void load_arguments(Lower *L, const Stmt *s)
         /* Only circles are left.  Turn one with xchg: a register move if
          * there is one, or else a load and a register its address reads. */
         if (++swaps > REG_COUNT * REG_COUNT)
-            error_at(L->low->path, s->line, "jp10 cannot find an order to load the "
+            error_at(L->prog->src->path, s->line, "jp10 cannot find an order to load the "
                      "arguments of %s\n"
                      "Put an argument that is read through a pointer in a register of its "
                      "own first.", d->name);
@@ -1261,7 +1435,7 @@ static void lower_call(Lower *L, const Stmt *s)
     } else {
         Step st = new_step(L_CALL, s->line, 0);
 
-        st.label = d->name;
+        st.label = (char *)callee_symbol(d);
         add_step(L, st);
     }
     if (d->never_returns)
@@ -1603,6 +1777,10 @@ static void lower_stmt(Lower *L, Stmt *s)
         break;
     }
 
+    case S_PRINT:
+        lower_block(L, &s->body);
+        break;
+
     case S_ASM: {
         int i;
 
@@ -1780,7 +1958,7 @@ static void lower_function(Lower *L, const FuncDef *fd)
     current_stack_base = L->stack_base;
     stack_bytes = (fd->stack_size + 7) / 8 * 8;
     if (L->stack_base + stack_bytes > 0x7FFFFFFFLL)
-        error_at(L->low->path, fd->line, "the stack names of %s take %lld bytes, which is "
+        error_at(L->prog->src->path, fd->line, "the stack names of %s take %lld bytes, which is "
                  "too many\nPut large arrays in buffers.", fd->name, stack_bytes);
     frame = (int)(L->stack_base + stack_bytes);
     L->f->frame = frame;
@@ -1834,14 +2012,15 @@ static void lower_function(Lower *L, const FuncDef *fd)
 
         if (r == RSP || !empty_on_entry(d, r))
             continue;
-        if (L->f->is_entry || decl_changes_reg(d, r) || (d->has_result && d->result_reg == r))
+        if (L->f->is_entry || d->never_returns || decl_changes_reg(d, r)
+            || (d->has_result && d->result_reg == r))
             junk(L, fd->line, r);
     }
 
     lower_block(L, &fd->body);
 
     /* The way out: every return jumps here.  start never leaves. */
-    if (!L->f->is_entry) {
+    if (!L->f->is_entry && !d->never_returns) {
         out = exit_label(L);
         drop_jump_to(L, out);
         label(L, fd->end_line, out);
@@ -1885,24 +2064,25 @@ static void lower_function(Lower *L, const FuncDef *fd)
 /* The whole program                                                  */
 /* ------------------------------------------------------------------ */
 
-Lowered *lower_program(const Program *prog)
+/* One program or library: its text, data, buffers and functions.  A
+ * library gives only the functions a program reaches. */
+static void lower_one(Lowered *low, const Program *prog, int file)
 {
-    Lowered *low = xmalloc(sizeof *low);
     int *text_index = xmalloc((size_t)prog->ntexts * sizeof *text_index + 1);
     int i;
 
-    memset(low, 0, sizeof *low);
-    low->path = prog->src->path;
+    current_lib = prog->is_library ? prog->name : NULL;
 
     /* The text section, in the order it was written. */
     for (i = 0; i < prog->ntexts; i++) {
         DataItem item;
 
-        item.name = prog->texts[i].name;
+        item.name = (char *)symbol(prog->texts[i].name);
         item.number = 0;
         item.line = prog->texts[i].line;
         item.bytes = prog->texts[i].bytes;
         item.len = prog->texts[i].len;
+        item.file = file;
         text_index[i] = add_data(low, item);
     }
 
@@ -1911,29 +2091,40 @@ Lowered *lower_program(const Program *prog)
         const DataEntry *d = &prog->datas[i];
         DataVar v;
 
-        v.name = d->name;
+        v.name = (char *)symbol(d->name);
         v.line = d->line;
         v.bits = d->type->bits;
         v.negative = d->negative;
         v.value = d->number;
+        v.file = file;
         low->vars = xrealloc(low->vars, (low->nvars + 1) * sizeof *low->vars);
         low->vars[low->nvars++] = v;
     }
 
     /* The buffers section. */
-    low->bufs = prog->bufs;
-    low->nbufs = prog->nbufs;
+    for (i = 0; i < prog->nbufs; i++) {
+        BufEntry b = prog->bufs[i];
+
+        b.name = (char *)symbol(b.name);
+        b.file = file;
+        low->bufs = xrealloc(low->bufs, (low->nbufs + 1) * sizeof *low->bufs);
+        low->bufs[low->nbufs++] = b;
+    }
 
     for (i = 0; i < prog->nfuncs; i++) {
         const FuncDef *fd = &prog->funcs[i];
         Lower L;
         LFunc f;
 
+        if (prog->is_library && !fd->checked)
+            continue;
         memset(&f, 0, sizeof f);
-        f.name = fd->name;
+        f.name = (char *)(prog->is_library && !fd->decl->is_public ? symbol(fd->name)
+                                                                    : fd->name);
         f.line = fd->line;
         f.end_line = fd->end_line;
-        f.is_entry = (strcmp(fd->name, "start") == 0);
+        f.is_entry = !prog->is_library && strcmp(fd->name, "start") == 0;
+        f.file = file;
 
         memset(&L, 0, sizeof L);
         L.low = low;
@@ -1946,7 +2137,25 @@ Lowered *lower_program(const Program *prog)
         low->funcs = xrealloc(low->funcs, (low->nfuncs + 1) * sizeof *low->funcs);
         low->funcs[low->nfuncs++] = f;
     }
-
+    current_lib = NULL;
     free(text_index);
+}
+
+Lowered *lower_program(const Program *prog)
+{
+    Lowered *low = xmalloc(sizeof *low);
+    int k;
+
+    memset(low, 0, sizeof *low);
+    low->path = prog->src->path;
+    low->nfiles = 1 + prog->nlibs;
+    low->files = xmalloc((size_t)low->nfiles * sizeof *low->files);
+    low->files[0] = prog->src->path;
+    for (k = 0; k < prog->nlibs; k++)
+        low->files[k + 1] = prog->libs[k]->src->path;
+
+    lower_one(low, prog, 1);
+    for (k = 0; k < prog->nlibs; k++)
+        lower_one(low, prog->libs[k], k + 2);
     return low;
 }

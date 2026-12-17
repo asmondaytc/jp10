@@ -1,0 +1,2 @@
+tests/errors/check_never_result.j10:17: error: fail never returns, so it has no result to keep
+    Write: call fail(...)

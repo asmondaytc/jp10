@@ -28,6 +28,63 @@
 #define JP10_SYSCALLS "lib/syscalls.j10"
 #endif
 
+/* The libraries JP10 has, and those that come later (chapter 11). */
+static const char *const libraries[] = { "print", "strings", NULL };
+static const struct { const char *name; int stage; } later_libraries[] = {
+    { "term", 7 }, { "arena", 7 }, { "heap", 7 }, { "ncurses", 9 }, { "sdl2", 10 },
+    { "gtk3", 11 }, { NULL, 0 }
+};
+
+/*
+ * Read the libraries a program uses (chapter 5).  They live beside the
+ * built-in syscalls.j10, in the folder the Makefile builds in, even when
+ * JP10_SYSCALLS points somewhere else.
+ */
+static void load_libraries(Program *prog, const char *decl_path)
+{
+    int i, k;
+
+    for (i = 0; i < prog->nuses; i++) {
+        const char *name = prog->uses[i];
+        const char *slash = strrchr(JP10_SYSCALLS, '/');
+        size_t dir = slash != NULL ? (size_t)(slash - JP10_SYSCALLS + 1) : 0;
+        char *path = xmalloc(dir + strlen(name) + 8);
+        Source *src, *dsrc;
+        TokenList toks, dtoks;
+        Program *lib;
+        int known = 0;
+
+        for (k = 0; later_libraries[k].name != NULL; k++)
+            if (strcmp(later_libraries[k].name, name) == 0)
+                error_at(prog->src->path, prog->use_lines[i], "the %s library is not "
+                         "supported yet\nIt comes in stage %d.", name,
+                         later_libraries[k].stage);
+        for (k = 0; libraries[k] != NULL; k++)
+            if (strcmp(libraries[k], name) == 0)
+                known = 1;
+        if (!known)
+            error_at(prog->src->path, prog->use_lines[i], "there is no library named %s\n"
+                     "The libraries are: print, strings.", name);
+
+        memcpy(path, JP10_SYSCALLS, dir);
+        sprintf(path + dir, "%s.j10", name);
+        src = source_load(path);
+        toks = read_tokens(src);
+        lib = parse_program(src, &toks);
+        if (!lib->is_library || strcmp(lib->name, name) != 0)
+            error_at(path, lib->line, "this file must start with: library %s\n"
+                     "It is the %s library.", name, name);
+
+        /* A library has the system calls too. */
+        dsrc = source_load(decl_path);
+        dtoks = read_tokens(dsrc);
+        parse_syscalls(lib, &dtoks);
+
+        prog->libs = xrealloc(prog->libs, (size_t)(prog->nlibs + 1) * sizeof *prog->libs);
+        prog->libs[prog->nlibs++] = lib;
+    }
+}
+
 /* Steps 1 to 4: from a file name to the lowered program. */
 static Lowered *translate(const char *path, Source **src_out)
 {
@@ -55,10 +112,14 @@ static Lowered *translate(const char *path, Source **src_out)
     src = source_load(path);
     toks = read_tokens(src);
     prog = parse_program(src, &toks);
+    if (prog->is_library)
+        error_at(path, prog->line, "%s is a library, not a program\n"
+                 "A program starts with program NAME and has use %s.", path, prog->name);
 
     decl_src = source_load(decl_path);
     decl_toks = read_tokens(decl_src);
     parse_syscalls(prog, &decl_toks);
+    load_libraries(prog, decl_path);
 
     check_program(prog);                /* step 3 */
     if (src_out != NULL)

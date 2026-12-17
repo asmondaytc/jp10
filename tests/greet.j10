@@ -1,0 +1,15 @@
+# print, stepped into with gdb: the library's own source lines show.
+program greet
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 7, n
+    call print("n is ", n, "\n")
+    call exit(0)
+}

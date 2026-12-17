@@ -1,0 +1,2 @@
+tests/errors/check_div_signed.j10:13: error: div is for unsigned values, and n is i64
+    Use idiv.

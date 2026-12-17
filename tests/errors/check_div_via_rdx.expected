@@ -1,0 +1,2 @@
+tests/errors/check_div_via_rdx.j10:13: error: via rdx is a register the division uses
+    Name another register: idiv uses rax and rdx.

@@ -1,2 +1,2 @@
 tests/errors/check_flags_loop_top.j10:19: error: jne needs the flags, but shl on line 18 destroyed them
-    Shifts, calls, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.
+    Shifts, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

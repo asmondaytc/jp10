@@ -1,0 +1,2 @@
+tests/errors/parse_div_no_arrow.j10:13: error: idiv needs -> and the places for its answers
+    Write it as: idiv 5, total -> answer, left_over

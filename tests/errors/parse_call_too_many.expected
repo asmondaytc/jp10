@@ -1,2 +1,2 @@
-tests/errors/parse_call_too_many.j10:8: error: this call has more than 16 arguments
-    No function takes that many.  Check the declaration of exit.
+tests/errors/parse_call_too_many.j10:8: error: this call has more than 32 arguments
+    No function takes that many.  Check its declaration.

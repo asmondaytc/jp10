@@ -1,0 +1,14 @@
+program bad
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    call print(width(n))
+    call exit(0)
+}

@@ -1,0 +1,70 @@
+###############################################
+##  wc: count lines, words and bytes in a file
+###############################################
+program wc
+use print
+
+const   BUFSIZE = 65536
+data    lines  : i64 = 0
+        words  : i64 = 0
+        bytes  : i64 = 0
+        inside : i32 = 0               # 1 while inside a word
+buffers buf    : u8[BUFSIZE]
+
+functions
+    count(rsi at: reads *u8, rcx left: i64)  # left must be above 0
+        changes rax, rcx, rsi
+        changes lines, words, inside
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function count {
+    regs  rax c : i32
+
+    loop {
+        mov at[0], c
+        cmp '\n', c
+        jne { add 1, lines }           # not a new line: skip
+        if c = ' ' || (c >= 9 && c <= 13) {
+            mov 0, inside
+        } else {
+            cmp 0, inside
+            jne {                      # already in a word: skip
+                mov 1, inside
+                add 1, words
+            }
+        }
+        add 1, at
+        sub 1, left
+    } jne                              # more bytes: go back
+}
+
+function start {
+    regs  rbx fd  : i32
+          r12 got : i64
+
+    mov 0, fd                          # standard input
+    cmp 2, argc
+    jl {                               # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                          # opened: skip the error
+            call eprint("wc: cannot open ", argv[1], "\n")
+            call exit(1)
+        }
+    }
+    loop {
+        mov read(fd, buf, BUFSIZE), got
+        cmp 0, got
+        jle break                      # end of file, or an error
+        add got, bytes
+        call count(buf, got)
+    }
+    cmp 0, got
+    jge { call exit(1) }               # no error: skip this exit
+    mov print(width(lines, 8), width(words, 8), width(bytes, 8), "\n"), got
+    cmp 0, got
+    jge { call exit(1) }               # no error: skip this exit
+    call exit(0)
+}

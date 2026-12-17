@@ -491,6 +491,13 @@ static void check_decl(Program *prog, Decl *d)
                      array_note(d->result_type));
     }
 
+    /* A function that never returns works like start: no lists. */
+    if (d->never_returns && !d->is_syscall && (d->nchanges > 0 || d->nchange_vars > 0
+                                               || d->nuses > 0))
+        error_at(path, d->line, "%s never returns, so it has no uses or changes\n"
+                 "Like start, it may read and write any register and variable.  Remove the "
+                 "lines.", d->name);
+
     /* Program arguments: the count, an i64, and the list, a **u8. */
     if (strcmp(d->name, "start") == 0) {
         for (i = 0; i < d->nparams; i++) {
@@ -570,12 +577,18 @@ static void check_functions(Program *prog)
     Decl *start;
     int i, j;
 
-    if (prog->functions_line == 0)
+    if (prog->is_library) {
+        /* A library has no start, and needs no sections at all. */
+        for (i = 0; i < prog->ndecls; i++)
+            if (strcmp(prog->decls[i].name, "start") == 0)
+                error_at(path, prog->decls[i].line, "a library has no start\n"
+                         "start belongs to the program.  Remove it.");
+    } else if (prog->functions_line == 0)
         error_at(path, prog->line, "the program has no functions section\n"
                  "Add one after the program line:\n"
                  "functions\n"
                  "    start()");
-    if (prog->code_line == 0)
+    if (prog->code_line == 0 && !prog->is_library)
         error_at(path, prog->line, "the program has no code section\n"
                  "Add one at the end:\n"
                  "code\n"
@@ -593,6 +606,9 @@ static void check_functions(Program *prog)
         FuncDef *f = &prog->funcs[i];
         Decl *d = find_func(prog, f->name);
 
+        if (d != NULL && d->lib != NULL)
+            error_at(path, f->line, "%s is a public function of the %s library\n"
+                     "Give your function another name.", f->name, d->lib);
         for (j = 0; j < i; j++)
             if (strcmp(prog->funcs[j].name, f->name) == 0)
                 error_at(path, f->line, "function %s already has a body, on line %d\n"
@@ -606,14 +622,14 @@ static void check_functions(Program *prog)
     }
 
     start = find_func(prog, "start");
-    if (start == NULL)
+    if (start == NULL && !prog->is_library)
         error_at(path, prog->functions_line, "start is not declared\n"
                  "Every program needs start.  Add this line below functions:\n"
                  "    start()");
     for (i = 0; i < prog->ndecls; i++) {
         Decl *d = &prog->decls[i];
 
-        if (d->def != NULL)
+        if (d->def != NULL || d->lib != NULL)
             continue;
         if (d == start)
             error_at(path, d->line, "start has no body\n"
@@ -629,7 +645,8 @@ static void check_functions(Program *prog)
     }
 
     for (i = 0; i < prog->ndecls; i++)
-        check_decl(prog, &prog->decls[i]);
+        if (prog->decls[i].lib == NULL)    /* a library checks its own */
+            check_decl(prog, &prog->decls[i]);
 }
 
 /* The register names of one function: its parameters, a named result and
@@ -1937,10 +1954,180 @@ static void check_op_types(Ctx *ctx, Stmt *s)
     }
 }
 
+/* Are two places the same place?  Registers by register, memory by the
+ * place as written. */
+static int same_place(const Place *a, const Place *b)
+{
+    if (a->kind == P_REG && b->kind == P_REG)
+        return a->reg == b->reg;
+    if (a->kind == P_MEM && b->kind == P_MEM)
+        return strcmp(a->name, b->name) == 0;
+    return 0;
+}
+
+/*
+ * div and idiv (chapter 4): idiv 5, total -> answer, left_over.  The
+ * number divided goes into rax and is extended into rdx; the divisor
+ * stays where it is, or goes into the scratch register first.  The
+ * quotient comes back in rax and the remainder in rdx.
+ */
+static void check_div(Ctx *ctx, Stmt *s)
+{
+    const char *op = s->op, *path = ctx->path;
+    Place *a = &s->places[0], *b = &s->places[1];
+    int line = s->line, signed_op = strcmp(op, "idiv") == 0, i, n_before, n_after = 0, n;
+    const Type *ta, *tb;
+
+    for (i = 0; i < 2; i++) {
+        const Place *p = &s->places[i];
+
+        if (p->kind != P_CONST && (is_aggregate(p->type) || is_pointer(p->type)))
+            error_at(path, line, "%s is %s, but %s works on whole numbers\n"
+                     "Divide a number: a field or an item, or a pointer read as a number "
+                     "with as.", p->name, type_name(p->type), op);
+    }
+    if (a->kind == P_CONST && b->kind == P_CONST)
+        error_at(path, line, "%s has two constants\n"
+                 "Work the answer out yourself, or as a constant sum.", op);
+
+    /* A constant takes the type of the other value. */
+    ta = a->kind == P_CONST ? b->type : a->type;
+    tb = b->kind == P_CONST ? a->type : b->type;
+    if (is_signed(ta) != is_signed(tb))
+        error_at(path, line, "%s and %s cannot be divided: one is signed and the other "
+                 "not\n%s\nBoth must be signed, or both unsigned.  Use fit or as to "
+                 "make them match.", a->name, b->name, two_declarations(ctx, a, b, line));
+    if (signed_op && !is_signed(ta))
+        error_at(path, line, "idiv is for signed values, and %s is %s\n"
+                 "Use div.", a->kind == P_CONST ? b->name : a->name, type_name(ta));
+    if (!signed_op && is_signed(ta))
+        error_at(path, line, "div is for unsigned values, and %s is %s\n"
+                 "Use idiv.", a->kind == P_CONST ? b->name : a->name, type_name(ta));
+    if (a->kind == P_CONST) {
+        if (a->value == 0)
+            error_at(path, line, "dividing by 0\n"
+                     "There is no answer.  Check the constant.");
+        if (!fits(a->negative, a->value, ta))
+            constant_too_big(ctx, line, a, b, "");
+    }
+    if (b->kind == P_CONST && !fits(b->negative, b->value, tb))
+        constant_too_big(ctx, line, b, a, "");
+
+    /* The size it is done in, and the types of the answers: the quotient
+     * has the type of the number divided, the remainder the smaller of
+     * the two (it fits in both). */
+    s->div_bits = ta->bits > tb->bits ? ta->bits : tb->bits;
+    if (s->div_bits < 32)
+        s->div_bits = 32;
+    s->answer_type[0] = (Type *)tb;
+    s->answer_type[1] = (Type *)(ta->bits < tb->bits ? ta : tb);
+
+    /* The divisor goes into a scratch register when it is a constant,
+     * smaller than the division, in rax or rdx, or reached through them. */
+    s->divisor_scratch = a->kind == P_CONST || a->type->bits < s->div_bits
+                         || place_uses_reg(a, RAX) || place_uses_reg(a, RDX);
+    if (s->via == RAX || s->via == RDX)
+        error_at(path, line, "via %s is a register the division uses\n"
+                 "Name another register: %s uses rax and rdx.", reg_names[s->via], op);
+
+    /* The answers. */
+    for (i = 0; i < 2; i++) {
+        Place *d = &s->answers[i];
+        const char *what = i == 0 ? "the quotient" : "the remainder";
+        Type *t = s->answer_type[i];
+
+        if (!s->has_answer[i])
+            continue;
+        *d = resolve(ctx, &s->answer[i], line);
+        if (d->kind == P_CONST)
+            error_at(path, line, "%s must go into a variable, not a constant\n"
+                     "Write it as: %s 5, total -> answer, left_over", what, op);
+        if (is_aggregate(d->type))
+            error_at(path, line, "%s is %s, which cannot hold %s\n"
+                     "Keep it in a field or an item.", d->name, type_name(d->type), what);
+        if (d->kind == P_MEM && d->addr.reads)
+            error_at(path, line, "%s is reached through a reads pointer, so nothing can be "
+                     "written there\nKeep %s somewhere else.", d->name, what);
+        if (!holds(t, d->type))
+            error_at(path, line, "%s (%s) does not fit in %s (%s)\n"
+                     "The quotient has the type of the number divided, and the remainder "
+                     "the smaller of the two types.  Widen %s, or keep it in %s %s and use "
+                     "fit.", what, type_name(t), d->name, type_name(d->type), d->name,
+                     t->letter == 'i' ? "an" : "a", type_name(t));
+        if (d->kind == P_MEM && (place_uses_reg(d, RAX) || place_uses_reg(d, RDX)))
+            error_at(path, line, "the address of %s uses %s, which the division destroys\n"
+                     "Keep the pointer or index in another register.", d->name,
+                     place_uses_reg(d, RAX) ? "rax" : "rdx");
+        if (d->kind == P_MEM) {
+            int after = d->addr.needs + (d->type->bits != t->bits);
+
+            if (after > n_after)
+                n_after = after;
+        }
+    }
+    if (s->has_answer[0] && s->has_answer[1] && same_place(&s->answers[0], &s->answers[1]))
+        error_at(path, line, "the quotient and the remainder both go into %s\n"
+                 "Give each answer its own place, or write _ for the one you do not "
+                 "want.", s->answers[0].name);
+
+    /* Scratch registers: the divisor's own (the line's own work), then
+     * the addresses of the divisor and the number divided; after the
+     * division, an answer stored in memory may need them again. */
+    s->nown = s->divisor_scratch;
+    n_before = s->nown + (a->kind == P_MEM ? a->addr.needs : 0)
+               + (b->kind == P_MEM ? b->addr.needs : 0);
+    n = n_before > n_after ? n_before : n_after;
+    if (n > 2)
+        error_at(path, line, "this line needs %d scratch registers\n"
+                 "There can be two: r11 and one named with via.  Put a value in a register "
+                 "first.", n);
+    s->nscratch = n;
+    s->scratch[0] = s->scratch[1] = REG_NONE;
+    if (s->via != REG_NONE) {
+        if (s->via == RSP || s->via == R11)
+            error_at(path, line, "via %s is not allowed here\n"
+                     "Name another register.", reg_names[s->via]);
+        if (n == 0)
+            error_at(path, line, "this line needs no scratch register\n"
+                     "Remove via %s.", reg_names[s->via]);
+        for (i = 0; i < 2; i++)
+            if (place_uses_reg(&s->places[i], s->via)
+                || (s->has_answer[i] && place_uses_reg(&s->answers[i], s->via)
+                    && s->answers[i].kind == P_MEM))
+                error_at(path, line, "via %s is a register this line reads\n"
+                         "The scratch register must be one this line does not use.",
+                         reg_names[s->via]);
+        if (n == 1) {
+            s->scratch[0] = s->via;
+        } else {
+            s->scratch[0] = R11;
+            s->scratch[1] = s->via;
+        }
+    } else if (n == 2) {
+        error_at(path, line, "this line needs two scratch registers\n"
+                 "Name the second with via, as in: %s d, total -> q via rcx", op);
+    } else if (n == 1) {
+        s->scratch[0] = R11;
+    }
+    for (i = 0; i < 2; i++) {
+        if (s->scratch[0] == R11 || s->scratch[1] == R11) {
+            scratch_clash(ctx, line, R11, &s->places[i], "this line");
+            if (s->has_answer[i] && s->answers[i].kind == P_MEM)
+                scratch_clash(ctx, line, R11, &s->answers[i], "this line");
+        }
+    }
+}
+
 static void check_op(Ctx *ctx, Stmt *s)
 {
     int i, n;
 
+    if (s->is_div) {
+        for (i = 0; i < s->nops; i++)
+            s->places[i] = resolve(ctx, &s->ops[i], s->line);
+        check_div(ctx, s);
+        return;
+    }
     for (i = 0; i < s->nops; i++)
         s->places[i] = resolve(ctx, &s->ops[i], s->line);
     check_op_types(ctx, s);
@@ -2308,21 +2495,24 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 /* mov f(...), place: the result must fit where it goes. */
 static void check_dest(Ctx *ctx, Stmt *s)
 {
+    /* print's own name, for the print_end it ends with */
+    const char *shown = s->shown_as != NULL ? s->shown_as : s->decl->name;
+
     Decl *d = s->decl;
     Place *dst = &s->dest_place;
     Place *res = &s->result_place;
 
     if (d->never_returns)
         error_at(ctx->path, s->line, "%s never returns, so it has no result to keep\n"
-                 "Write: call %s(...)", d->name, d->name);
+                 "Write: call %s(...)", shown, shown);
     if (!d->has_result)
         error_at(ctx->path, s->line, "%s has no result to keep\n"
-                 "Write: call %s(...)", d->name, d->name);
+                 "Write: call %s(...)", shown, shown);
 
     *dst = resolve(ctx, &s->dest, s->line);
     if (dst->kind == P_CONST)
         error_at(ctx->path, s->line, "the result of %s must go into a variable, not a constant\n"
-                 "Write it as: mov %s(...), x", d->name, d->name);
+                 "Write it as: mov %s(...), x", shown, shown);
 
     memset(res, 0, sizeof *res);
     res->kind = P_REG;
@@ -2342,15 +2532,15 @@ static void check_dest(Ctx *ctx, Stmt *s)
     if (!holds(res->type, dst->type)) {
         if (is_pointer(res->type) || is_pointer(dst->type))
             error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
-                     "Use as to read it as another type of the same size.", d->name,
+                     "Use as to read it as another type of the same size.", shown,
                      type_name(res->type), dst->name, type_name(dst->type));
         if (res->type->bits == dst->type->bits)
             error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
                      "To read the same bits as another type, use as.  "
-                     "Use fit to check the value.", d->name,
+                     "Use fit to check the value.", shown,
                      type_name(res->type), dst->name, type_name(dst->type));
         error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
-                 "Widen %s, or keep the result in a variable of type %s and use fit.", d->name,
+                 "Widen %s, or keep the result in a variable of type %s and use fit.", shown,
                  type_name(res->type), dst->name, type_name(dst->type), dst->name,
                  type_name(res->type));
     }
@@ -2377,13 +2567,246 @@ static void check_dest(Ctx *ctx, Stmt *s)
     }
 }
 
+static void check_stmt(Ctx *ctx, Stmt *s);
+
+/* ------------------------------------------------------------------ */
+/* print and eprint (chapter 5)                                       */
+/* ------------------------------------------------------------------ */
+
+static Type *unsigned_type(int bits)
+{
+    Type *t = xmalloc(sizeof *t);
+
+    memset(t, 0, sizeof *t);
+    t->letter = 'u';
+    t->bits = bits;
+    return t;
+}
+
+/* Would the calls of a print destroy this value before its turn?  They
+ * change rax, rcx, rdx, rsi, rdi and r8-r11. */
+static int print_destroys(const Place *p)
+{
+    static const Reg changed[] = { RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11 };
+    size_t i;
+
+    for (i = 0; i < sizeof changed / sizeof changed[0]; i++)
+        if (place_uses_reg(p, changed[i]))
+            return 1;
+    return 0;
+}
+
+static Stmt generated(StmtKind kind, int line)
+{
+    Stmt g;
+
+    memset(&g, 0, sizeof g);
+    g.kind = kind;
+    g.line = line;
+    g.via = REG_NONE;
+    return g;
+}
+
+static void append(Block *b, Stmt g)
+{
+    b->stmts = xrealloc(b->stmts, (size_t)(b->n + 1) * sizeof *b->stmts);
+    b->stmts[b->n++] = g;
+}
+
+static Arg name_arg(const char *name, int line)
+{
+    Arg a;
+
+    memset(&a, 0, sizeof a);
+    a.kind = A_NAME;
+    a.name = (char *)name;
+    a.line = line;
+    return a;
+}
+
+static Arg number_arg(int negative, unsigned long long value, int line)
+{
+    Arg a;
+
+    memset(&a, 0, sizeof a);
+    a.kind = A_NUMBER;
+    a.negative = negative && value != 0;
+    a.value = value;
+    a.line = line;
+    return a;
+}
+
+/*
+ * print("count: ", count, "\n") becomes print_text("count: "),
+ * print_i64(count), print_text("\n") and print_end().  Every argument is
+ * read before anything is destroyed: one after the first that sits in a
+ * register the calls change, or is reached through one, is first copied
+ * to the function's stack, like a preserve copy.  The copies and the
+ * calls become the body of the statement, and are checked like any
+ * others.
+ */
+static void check_print(Ctx *ctx, Stmt *s)
+{
+    Program *prog = ctx->prog;
+    const char *path = ctx->path, *pre = strcmp(s->callee, "eprint") == 0 ? "eprint" : "print";
+    Block copies = { NULL, 0, 0 }, calls = { NULL, 0, 0 };
+    Decl *text = find_func(prog, "print_text");
+    char fn[40];
+    int i;
+
+    if (text == NULL || text->lib == NULL)
+        error_at(path, s->line, "%s needs the print library\n"
+                 "Add a line after the program line: use print", pre);
+    if (s->nargs == 0)
+        error_at(path, s->line, "%s needs something to print\n"
+                 "Write it as: %s(\"count: \", count, \"\\n\")", pre, pre);
+
+    for (i = 0; i < s->nargs; i++) {
+        Arg value = s->args[i];
+        char format = value.format;
+        const char *kind = NULL;
+        Stmt call = generated(S_CALL, s->line);
+
+        value.format = 0;
+        value.cols = NULL;
+        if (value.kind == A_STRING
+            || (format == 0 && value.kind == A_NAME && value.npath == 0
+                && value.as_type == NULL && find_text(prog, value.name) != NULL)) {
+            kind = "text";
+        } else {
+            Place pl = resolve(ctx, &value, s->line);
+
+            if (pl.kind == P_CONST) {
+                int big = !pl.negative && pl.value > 0x7FFFFFFFFFFFFFFFULL;
+
+                if (format == 'c') {
+                    kind = "char";
+                    value = number_arg(0, (pl.negative ? 0 - pl.value : pl.value) & 0xFF,
+                                       s->line);
+                } else if (format == 'h') {
+                    kind = "hex";
+                    value = number_arg(0, pl.negative ? 0 - pl.value : pl.value, s->line);
+                } else if (format == 'w') {
+                    kind = big ? "u64_width" : "i64_width";
+                } else {
+                    kind = big ? "u64" : "i64";
+                }
+            } else {
+                const Type *t = pl.type;
+
+                if (is_aggregate(t))
+                    error_at(path, s->line, "%s is %s, which %s cannot show\n"
+                             "Print its fields or items one at a time.", pl.name,
+                             type_name(t), pre);
+                if (is_pointer(t)) {
+                    if (format != 0)
+                        error_at(path, s->line, "%s takes a number, and %s is %s\n"
+                                 "For the address, write %s(%s as u64).", format == 'c'
+                                 ? "char" : format == 'w' ? "width" : "hex", pl.name,
+                                 type_name(t), format == 'w' ? "width" : "hex", pl.name);
+                    if (!(t->to->letter == 'u' && t->to->bits == 8))
+                        error_at(path, s->line, "%s is %s, and %s shows only *u8 as text\n"
+                                 "For the address, write hex(%s as u64).", pl.name,
+                                 type_name(t), pre, pl.name);
+                    kind = "text";
+                } else if (format == 'c' || format == 'h') {
+                    /* The bits of the value's own size (chapter 5). */
+                    kind = format == 'c' ? "char" : "hex";
+                    if (is_signed(t))
+                        value.as_type = unsigned_type(t->bits);
+                } else if (format == 'w') {
+                    kind = is_signed(t) ? "i64_width" : "u64_width";
+                } else {
+                    kind = is_signed(t) ? "i64" : "u64";
+                }
+
+                /* Read now, before the calls destroy it. */
+                if (i > 0 && print_destroys(&pl)) {
+                    FuncDef *f = ctx->func;
+                    BufEntry copy;
+                    Stmt mov = generated(S_OP, s->line);
+                    char name[40];
+
+                    snprintf(name, sizeof name, "print copy %d", ++f->nprint_copies);
+                    memset(&copy, 0, sizeof copy);
+                    copy.name = xstrdup(name);
+                    copy.line = s->line;
+                    copy.type = pl.type;
+                    copy.hidden = 1;
+                    copy.size = type_size(pl.type);
+                    copy.align = type_align(pl.type);
+                    f->stack_size = (f->stack_size + copy.align - 1) / copy.align * copy.align;
+                    copy.offset = f->stack_size;
+                    f->stack_size += copy.size;
+                    f->stack = xrealloc(f->stack, (size_t)(f->nstack + 1) * sizeof *f->stack);
+                    f->stack[f->nstack++] = copy;
+
+                    mov.op = "mov";
+                    mov.nops = 2;
+                    mov.ops[0] = value;
+                    mov.ops[0].as_type = NULL;
+                    mov.ops[1] = name_arg(copy.name, s->line);
+                    append(&copies, mov);
+                    {
+                        Type *as = value.as_type;
+
+                        value = name_arg(copy.name, s->line);
+                        value.as_type = as;
+                    }
+                }
+            }
+        }
+
+        snprintf(fn, sizeof fn, "%s_%s", pre, kind);
+        call.callee = xstrdup(fn);
+        call.args[0] = value;
+        call.nargs = 1;
+        if (format == 'w') {
+            Num n = eval_expr(prog, s->args[i].cols, path);
+
+            if (n.negative || n.value < 1 || n.value > 64)
+                error_at(path, s->line, "width takes 1 to 64 columns, not %s\n"
+                         "Write it as: width(count, 8)", number_text(n.negative, n.value));
+            call.args[1] = number_arg(0, n.value, s->line);
+            call.nargs = 2;
+        }
+        append(&calls, call);
+    }
+
+    /* print_end writes the line; mov print(...), x keeps its result. */
+    {
+        Stmt end = generated(S_CALL, s->line);
+
+        snprintf(fn, sizeof fn, "%s_end", pre);
+        end.callee = xstrdup(fn);
+        end.shown_as = pre;
+        end.has_dest = s->has_dest;
+        end.dest = s->dest;
+        end.result_as = s->result_as;
+        append(&calls, end);
+    }
+
+    s->kind = S_PRINT;
+    s->body = copies;
+    for (i = 0; i < calls.n; i++)
+        append(&s->body, calls.stmts[i]);
+    for (i = 0; i < s->body.n; i++)
+        check_stmt(ctx, &s->body.stmts[i]);
+}
+
 static void check_call(Ctx *ctx, Stmt *s)
 {
     Program *prog = ctx->prog;
     const char *path = ctx->path;
-    Decl *d = find_func(prog, s->callee);
+    Decl *d;
     Arg *from_arg[MAX_PARAMS];      /* the argument that filled each parameter */
     int leave_out = 0, i, argno;
+
+    if (strcmp(s->callee, "print") == 0 || strcmp(s->callee, "eprint") == 0) {
+        check_print(ctx, s);
+        return;
+    }
+    d = find_func(prog, s->callee);
 
     if (d != NULL && strcmp(d->name, "start") == 0)
         error_at(path, s->line, "start cannot be called\n"
@@ -2459,6 +2882,10 @@ static void check_return(Ctx *ctx, Stmt *s)
     if (strcmp(d->name, "start") == 0)
         error_at(ctx->path, s->line, "start cannot return\n"
                  "start never returns: end the program with call exit(...).");
+    if (d->never_returns)
+        error_at(ctx->path, s->line, "%s cannot return\n"
+                 "It is declared returns never: end it with a call that never returns, such "
+                 "as call exit(1).", d->name);
     if (!d->has_result && s->has_value)
         error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
                  "Write return on its own, or add a returns line to %s.", d->name, d->name);
@@ -2662,6 +3089,8 @@ static void check_asm(Ctx *ctx, Stmt *s)
 static void check_stmt(Ctx *ctx, Stmt *s)
 {
     switch (s->kind) {
+    case S_PRINT:
+        break;      /* its body was checked when it was made */
     case S_ASM:
         check_asm(ctx, s);
         break;
@@ -2871,7 +3300,13 @@ static void var_block(VarWalk *vw, const Block *b)
 
         switch (s->kind) {
         case S_OP:
-            if (is_op(s, "lea")) {
+            if (s->is_div) {
+                var_read_place(vw, &s->places[0], s->line);
+                var_read_place(vw, &s->places[1], s->line);
+                for (j = 0; j < 2; j++)
+                    if (s->has_answer[j])
+                        var_write_place(vw, &s->answers[j], s->line);
+            } else if (is_op(s, "lea")) {
                 var_address_taken(vw, &s->places[0], s->places[1].type->reads, s->line);
                 var_write_place(vw, &s->places[1], s->line);
             } else if (s->nops == 1) {
@@ -2898,7 +3333,10 @@ static void var_block(VarWalk *vw, const Block *b)
             }
             /* What the function it calls uses and changes, unless it is
              * calling itself: that touches nothing new. */
-            if (!s->decl->is_syscall && s->decl != vw->ctx->decl) {
+            /* A function that never returns, and a library's own
+             * variables, stay out of the caller's lists (chapter 5). */
+            if (!s->decl->is_syscall && s->decl != vw->ctx->decl
+                && !s->decl->never_returns && s->decl->lib == NULL) {
                 for (j = 0; j < s->decl->nuses; j++)
                     var_read(vw, s->decl->uses[j].name, s->line, s->decl);
                 for (j = 0; j < s->decl->nchange_vars; j++)
@@ -2926,14 +3364,15 @@ static void var_block(VarWalk *vw, const Block *b)
 }
 
 /* Every variable the function reads or writes is listed, and everything
- * listed is touched.  start may read and write any variable. */
+ * listed is touched.  start, and a function declared returns never, may
+ * read and write any variable. */
 static void check_vars(Ctx *ctx)
 {
     Decl *d = ctx->decl;
     VarWalk vw;
     int i;
 
-    if (strcmp(d->name, "start") == 0)
+    if (strcmp(d->name, "start") == 0 || d->never_returns)
         return;
     vw.ctx = ctx;
     vw.read_uses = xmalloc((size_t)d->nuses * sizeof(int) + 1);
@@ -2962,26 +3401,108 @@ static void check_vars(Ctx *ctx)
 /* The whole program                                                  */
 /* ------------------------------------------------------------------ */
 
+/* Check one function's body, then follow its paths for registers. */
+static void check_body(Program *prog, FuncDef *f)
+{
+    Ctx ctx;
+
+    memset(&ctx, 0, sizeof ctx);
+    ctx.prog = prog;
+    ctx.path = prog->src->path;
+    ctx.func = f;
+    ctx.decl = f->decl;
+    collect_locals(&ctx);
+    check_block(&ctx, &f->body);
+    check_vars(&ctx);
+    regcheck_function(prog, f);
+    free(ctx.loops);
+}
+
+/* Mark the library functions a block calls, by name. */
+static void mark_calls(Program *lib, const Block *b, const char *only_lib)
+{
+    int i, j;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_CALL && s->callee != NULL)
+            for (j = 0; j < lib->ndecls; j++)
+                if (strcmp(lib->decls[j].name, s->callee) == 0
+                    && (only_lib == NULL || (s->decl != NULL && s->decl->lib != NULL
+                                             && strcmp(s->decl->lib, only_lib) == 0)))
+                    lib->decls[j].reached = 1;
+        mark_calls(lib, &s->body, only_lib);
+        mark_calls(lib, &s->other, only_lib);
+    }
+}
+
 void check_program(Program *prog)
 {
-    int i;
+    int i, j, k, more;
+
+    /* Each library's names, declarations and data, on its own: it sees
+     * only itself and the system calls (chapter 5). */
+    for (k = 0; k < prog->nlibs; k++) {
+        Program *lib = prog->libs[k];
+
+        check_global_names(lib);
+        check_functions(lib);
+        check_consts_and_data(lib);
+    }
+
+    /* The program sees each library's public functions. */
+    for (k = 0; k < prog->nlibs; k++) {
+        Program *lib = prog->libs[k];
+
+        for (j = 0; j < lib->ndecls; j++) {
+            Decl d = lib->decls[j];
+
+            if (!d.is_public)
+                continue;
+            if (global_line(prog, d.name) != 0)
+                error_at(prog->src->path, global_line(prog, d.name), "%s is a public function "
+                         "of the %s library\n"
+                         "Give yours another name.", d.name, lib->name);
+            for (i = 0; i < prog->ndecls; i++)
+                if (strcmp(prog->decls[i].name, d.name) == 0)
+                    error_at(prog->src->path, prog->decls[i].line, "%s is a public function "
+                             "of the %s library\n"
+                             "Give yours another name.", d.name,
+                             prog->decls[i].lib != NULL ? prog->decls[i].lib : lib->name);
+            d.lib = lib->name;
+            d.def = NULL;
+            prog->decls = xrealloc(prog->decls, (prog->ndecls + 1) * sizeof *prog->decls);
+            prog->decls[prog->ndecls++] = d;
+        }
+    }
 
     check_global_names(prog);
     check_functions(prog);
     check_consts_and_data(prog);
+    for (i = 0; i < prog->nfuncs; i++)
+        check_body(prog, &prog->funcs[i]);
 
-    for (i = 0; i < prog->nfuncs; i++) {
-        Ctx ctx;
+    /* Each library: only the functions the program reaches, following the
+     * calls inside the library.  The others are not checked, give no
+     * warning, and are left out of the output. */
+    for (k = 0; k < prog->nlibs; k++) {
+        Program *lib = prog->libs[k];
 
-        memset(&ctx, 0, sizeof ctx);
-        ctx.prog = prog;
-        ctx.path = prog->src->path;
-        ctx.func = &prog->funcs[i];
-        ctx.decl = prog->funcs[i].decl;
-        collect_locals(&ctx);
-        check_block(&ctx, &ctx.func->body);
-        check_vars(&ctx);
-        regcheck_function(prog, ctx.func);
-        free(ctx.loops);
+        for (i = 0; i < prog->nfuncs; i++)
+            mark_calls(lib, &prog->funcs[i].body, lib->name);
+        do {
+            more = 0;
+            for (i = 0; i < lib->nfuncs; i++) {
+                FuncDef *f = &lib->funcs[i];
+
+                if (!f->decl->reached || f->checked)
+                    continue;
+                f->checked = 1;
+                check_body(lib, f);
+                mark_calls(lib, &f->body, NULL);
+                more = 1;
+            }
+        } while (more);
     }
 }

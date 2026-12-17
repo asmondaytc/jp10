@@ -1,0 +1,2 @@
+tests/errors/check_private_name_unseen.j10:9: error: put_byte is not declared
+    Check the spelling, or declare it in the functions section.  The system calls are: write, exit, close, dup, getpid, getppid, getuid, read, open.

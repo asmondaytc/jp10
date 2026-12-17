@@ -1,0 +1,11 @@
+# rdx is not prepared before idiv: whatever was in it is divided too.
+file lower.c
+old
+    if (sig) {
+        add_step(L, new_step(L_CQO, line, W));
+    } else {
+new
+    if (0) {
+        add_step(L, new_step(L_CQO, line, W));
+    } else {
+end

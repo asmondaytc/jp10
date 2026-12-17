@@ -1,0 +1,17 @@
+program bad
+
+buffers vals : i64[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rdx i : i64
+
+    mov 7, n
+    mov 1, i
+    idiv 5, n -> vals[i]
+    call exit(0)
+}

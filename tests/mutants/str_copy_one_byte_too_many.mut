@@ -1,0 +1,6 @@
+# str_copy writes one byte past the size it was given.
+file lib/strings.j10
+old
+    dec size                            # the room left for the text
+new
+end

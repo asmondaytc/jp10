@@ -57,7 +57,8 @@ typedef enum {
     BY_VIA,         /* the via register */
     BY_SHIFT,       /* a shift by a variable puts its count in cl */
     BY_NAME,        /* a write through another name for the register */
-    BY_ASM          /* an asm block that lists it in changes */
+    BY_ASM,         /* an asm block that lists it in changes */
+    BY_DIV          /* a division: rax and rdx */
 } LostBy;
 
 typedef struct {
@@ -348,6 +349,11 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
         error_at(w->path, line, "%s is in %s, which the shift on line %d destroys\n"
                  "A shift by a variable puts its count in cl.  Keep %s in another "
                  "register, or keep the count in rcx.", name, reg, ri->line, name);
+        break;
+    case BY_DIV:
+        error_at(w->path, line, "%s is in %s, which the division on line %d destroys\n"
+                 "Division uses rax and rdx.  Keep %s in another register, or preserve it "
+                 "first.", name, reg, ri->line, name);
         break;
     case BY_ASM:
         error_at(w->path, line, "%s is in %s, which the asm block on line %d destroys\n"
@@ -692,7 +698,8 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
                      "Put a cmp or test right before the jump.", jump);
         if (f.lost_line != 0)
             error_at(w->path, line, "%s needs the flags, but %s on line %d destroyed them\n"
-                     "Shifts, calls, 8-bit and unsigned imul, and if all destroy the flags.  "
+                     "Shifts, calls, division, 8-bit and unsigned imul, and if all destroy the "
+                     "flags.  "
                      "Put a cmp or test right before the jump.", jump, f.lost_by, f.lost_line);
         error_at(w->path, line, "%s needs the flags, but nothing before it sets them\n"
                  "Put a cmp or test before the jump.", jump);
@@ -953,11 +960,35 @@ static void walk_lea(Walk *w, State *st, Stmt *s)
     carry_stack_addr(w, st, b, made, s->line);
 }
 
+/* div and idiv: they read both values, destroy rax, rdx and the scratch
+ * registers, and write the answers they keep (chapter 4). */
+static void walk_div(Walk *w, State *st, Stmt *s)
+{
+    int i;
+
+    read_place(w, st, &s->places[0], s->line);
+    read_place(w, st, &s->places[1], s->line);
+    lose_scratch(w, st, s);
+    lose_reg(w, st, RAX, s->line, BY_DIV, NULL, 1);
+    lose_reg(w, st, RDX, s->line, BY_DIV, NULL, 1);
+    for (i = 0; i < 2; i++)
+        if (s->has_answer[i])
+            read_address(w, st, &s->answers[i], s->line);
+    for (i = 0; i < 2; i++)
+        if (s->has_answer[i])
+            write_place(w, st, &s->answers[i], s->line);
+    st->flags = no_flags(s->line, s->op);
+}
+
 static void walk_op(Walk *w, State *st, Stmt *s)
 {
     Place *a = &s->places[0], *b = &s->places[1];
     int line = s->line;
 
+    if (s->is_div) {
+        walk_div(w, st, s);
+        return;
+    }
     if (is_op(s, "lea")) {
         walk_lea(w, st, s);
     } else if (s->nops == 1) {
@@ -1216,6 +1247,9 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         walk_asm(w, &st, s);
         return st;
 
+    case S_PRINT:
+        return walk_block(w, &s->body, st);
+
     case S_JUMP:
         check_jump(w, s->jump, s->line, &in);
         jump_sides(w, s->jump, in, &taken, &fall);
@@ -1364,6 +1398,7 @@ void regcheck_function(Program *prog, FuncDef *f)
     State st;
     Decl *d = f->decl;
     int is_start = strcmp(f->name, "start") == 0, i;
+    int never = is_start || d->never_returns;  /* no path may reach its } */
 
     memset(&w, 0, sizeof w);
     w.prog = prog;
@@ -1396,7 +1431,9 @@ void regcheck_function(Program *prog, FuncDef *f)
         for (i = 0; i < f->nstack; i++) {
             const Type *t = f->stack[i].type;
 
-            w.slot_of[i] = (t->letter == 'a' || t->letter == 's') ? -1 : REG_COUNT + n++;
+            /* print's copies are written and read on one line: no note. */
+            w.slot_of[i] = (t->letter == 'a' || t->letter == 's' || f->stack[i].hidden)
+                           ? -1 : REG_COUNT + n++;
         }
     }
     for (i = REG_COUNT; i < SLOTS; i++)
@@ -1411,6 +1448,10 @@ void regcheck_function(Program *prog, FuncDef *f)
             error_at(w.path, f->end_line, "start can reach its closing }\n"
                      "start never returns: every path must end in a call declared "
                      "returns never, such as: call exit(0)");
+        if (never)
+            error_at(w.path, f->end_line, "%s can reach its closing }\n"
+                     "%s is declared returns never: every path must end in a call declared "
+                     "returns never, such as: call exit(1)", d->name, d->name);
         if (d->has_result && d->result_name == NULL)
             error_at(w.path, f->end_line, "%s can reach its closing } without a return\n"
                      "%s has an unnamed result, so every way out needs return VALUE.",
@@ -1418,8 +1459,9 @@ void regcheck_function(Program *prog, FuncDef *f)
         check_exit(&w, &st, f->end_line, "the closing }");
     }
 
-    /* Registers listed in changes that did not need to be. */
-    if (!is_start) {
+    /* Registers listed in changes that did not need to be.  Inside a
+     * library, a contract may list registers for later versions. */
+    if (!never && !prog->is_library) {
         for (i = 0; i < d->nchanges; i++) {
             Reg r = d->changes[i];
 

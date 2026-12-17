@@ -1,0 +1,16 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 d : u32
+          r13 q : i64
+
+    mov 7, n
+    mov 2, d
+    idiv d, n -> q
+    call exit(0)
+}

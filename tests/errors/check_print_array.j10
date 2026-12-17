@@ -1,0 +1,13 @@
+program bad
+use print
+
+buffers buf : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    call print(buf)
+    call exit(0)
+}

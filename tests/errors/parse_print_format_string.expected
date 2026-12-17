@@ -1,0 +1,2 @@
+tests/errors/parse_print_format_string.j10:9: error: hex takes a number, not a string
+    Write the string as an argument of its own.

@@ -1,0 +1,2 @@
+tests/errors/check_div_answer_address_rdx.j10:15: error: the address of vals[i] uses rdx, which the division destroys
+    Keep the pointer or index in another register.

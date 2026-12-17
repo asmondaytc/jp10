@@ -417,8 +417,10 @@ TokenList read_tokens(const Source *src)
         } else if (c == '\'') {
             add_token(&list, read_char(src->path, &p, line));
         } else if ((c == '&' && p[1] == '&') || (c == '|' && p[1] == '|')
-                   || ((c == '!' || c == '<' || c == '>') && p[1] == '=')) {
-            /* The two-character signs of if: && || != <= >= */
+                   || ((c == '!' || c == '<' || c == '>') && p[1] == '=')
+                   || (c == '-' && p[1] == '>')) {
+            /* The two-character signs of if, && || != <= >=, and the -> of
+             * division */
             Token t = new_token(T_PUNCT, line);
 
             t.text = xstrndup(p, 2);

@@ -1,0 +1,2 @@
+tests/errors/parse_print_format_not_closed.j10:12: error: expected ) to close hex, found ','
+    Write it as: hex(n)

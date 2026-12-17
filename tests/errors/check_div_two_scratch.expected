@@ -1,0 +1,2 @@
+tests/errors/check_div_two_scratch.j10:16: error: this line needs two scratch registers
+    Name the second with via, as in: idiv d, total -> q via rcx

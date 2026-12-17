@@ -31,6 +31,8 @@
 
 typedef struct {
     int tag;        /* the source line it belongs to, or 0 */
+    int file;       /* the source file of that line: 1 the program, then
+                       each library */
     int hidden;     /* left out of the listing: .file and .loc */
     int is_label;   /* "name:" rather than an instruction or directive */
     char *op;       /* the label, or the instruction or directive name */
@@ -42,23 +44,33 @@ typedef struct {
     int count;
 } Output;
 
+/* The source file the lines emitted now belong to. */
+static int cur_file = 1;
+
 static void emit(Output *out, int tag, int hidden, const char *op, const char *fmt, ...)
 {
-    char args[1024];
+    char *args;
     va_list ap;
     OutLine *l;
+    int n;
 
+    /* As long as it needs to be: a long string is one line. */
     va_start(ap, fmt);
-    vsnprintf(args, sizeof args, fmt, ap);
+    n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    args = xmalloc((size_t)n + 1);
+    va_start(ap, fmt);
+    vsnprintf(args, (size_t)n + 1, fmt, ap);
     va_end(ap);
 
     out->lines = xrealloc(out->lines, (out->count + 1) * sizeof *out->lines);
     l = &out->lines[out->count++];
     l->tag = tag;
+    l->file = cur_file;
     l->hidden = hidden;
     l->is_label = 0;
     l->op = xstrdup(op);
-    l->args = xstrdup(args);
+    l->args = args;
 }
 
 static void emit_label(Output *out, int tag, const char *name)
@@ -321,6 +333,15 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
     case L_LEA:
         emit(out, s->line, 0, "leaq", "%s, %s", operand(&s->src), operand(&s->dst));
         break;
+    case L_DIV:
+    case L_IDIV:
+        emit(out, s->line, 0, sized(s->kind == L_DIV ? "div" : "idiv", s->bits), "%s",
+             operand(&s->dst));
+        break;
+    case L_CQO:
+        /* cltd for 32 bits, cqto for 64: the sign of eax or rax into edx or rdx */
+        emit(out, s->line, 0, s->bits == 64 ? "cqto" : "cltd", "");
+        break;
     case L_RAW: {
         /* A line of an asm block, as written, comments removed and its
          * indent left to the listing. */
@@ -479,7 +500,7 @@ static void emit_line_strings(Output *out, const Lowered *low, int line, char *d
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if (d->name != NULL || d->line != line || done[i])
+        if (d->name != NULL || d->line != line || d->file != cur_file || done[i])
             continue;
         done[i] = 1;
         if (first)
@@ -501,9 +522,17 @@ static Output build_output(const Lowered *low)
 
     memset(done, 0, (size_t)low->ndata + 1);
 
+    cur_file = 1;
     emit(&out, 0, 1, ".file", "%s", path);
     emit(&out, 0, 1, ".file", "1 %s", path);
     free(path);
+    /* Each library's own file, so gdb shows its source lines too. */
+    for (i = 1; i < low->nfiles; i++) {
+        char *q = quote_bytes(low->files[i], (int)strlen(low->files[i]));
+
+        emit(&out, 0, 1, ".file", "%d %s", i + 1, q);
+        free(q);
+    }
 
     /* The data section, each variable aligned to its size. */
     for (i = 0; i < low->nvars; i++) {
@@ -511,6 +540,7 @@ static Output build_output(const Lowered *low)
         static const char *const sizes[] = { ".byte", ".short", ".long", ".quad" };
         int k = v->bits == 8 ? 0 : v->bits == 16 ? 1 : v->bits == 32 ? 2 : 3;
 
+        cur_file = v->file;
         if (i == 0)
             emit(&out, v->line, 0, ".data", "");
         emit(&out, v->line, 0, ".balign", "%d", v->bits / 8);
@@ -524,6 +554,7 @@ static Output build_output(const Lowered *low)
     for (i = 0; i < low->nbufs; i++) {
         const BufEntry *b = &low->bufs[i];
 
+        cur_file = b->file;
         if (i == 0)
             emit(&out, b->line, 0, ".bss", "");
         emit(&out, b->line, 0, ".balign", "%d", b->align);
@@ -540,6 +571,7 @@ static Output build_output(const Lowered *low)
 
         if (d->name == NULL)
             continue;
+        cur_file = d->file;
         if (first)
             emit(&out, d->line, 0, ".section", ".rodata");
         first = 0;
@@ -550,6 +582,7 @@ static Output build_output(const Lowered *low)
         const LFunc *f = &low->funcs[i];
         int last_line = 0;
 
+        cur_file = f->file;
         emit(&out, f->line, 0, ".text", "");
         if (f->is_entry)
             emit(&out, f->line, 0, ".globl", "%s", f->name);
@@ -566,7 +599,7 @@ static Output build_output(const Lowered *low)
             /* .loc says which line the next instruction comes from; a
              * label is not an instruction. */
             if (s->kind != L_LABEL && s->line != last_line) {
-                emit(&out, s->line, 1, ".loc", "1 %d 0", s->line);
+                emit(&out, s->line, 1, ".loc", "%d %d 0", f->file, s->line);
                 last_line = s->line;
             }
             /* After the closing step gives back the stack space, code that
@@ -587,6 +620,7 @@ static Output build_output(const Lowered *low)
         emit(&out, f->end_line, 0, ".size", "%s, .-%s", f->name, f->name);
     }
 
+    cur_file = 1;
     if (low->checks)
         emit_check_routine(&out);
 
@@ -629,7 +663,8 @@ void write_listing(FILE *f, const Lowered *low, const Source *src)
         for (i = 0; i < out.count; i++) {
             const OutLine *l = &out.lines[i];
 
-            if (l->tag != line || l->hidden)
+            /* The program's own lines: a library's are not listed. */
+            if (l->tag != line || l->file != 1 || l->hidden)
                 continue;
             if (l->is_label)
                 fprintf(f, "            %s:\n", l->op);

@@ -1,0 +1,2 @@
+tests/errors/parse_use_twice.j10:3: error: print is already in use, on line 2
+    Remove this line.

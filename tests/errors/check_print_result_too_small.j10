@@ -1,0 +1,13 @@
+program bad
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx s : i32
+
+    mov print("x"), s
+    call exit(0)
+}

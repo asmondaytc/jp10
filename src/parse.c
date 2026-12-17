@@ -190,7 +190,7 @@ static int in_list(const char *const *list, const char *word)
 static const char *const one_operand_ops[] = { "inc", "dec", "neg", "not", NULL };
 static const char *const two_operand_ops[] = {
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "imul", "fit", "lea", NULL
+    "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv", NULL
 };
 
 /* The jumps of JP10 (chapter 4). */
@@ -207,13 +207,13 @@ static const char *const foreign_jumps[] = {
 
 /* Statements that come in later stages, and the stage of each (chapter 11). */
 static const char *const later_statements[] = {
-    "div", "idiv", "jp",
+    "jp",
     "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
     "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
     NULL
 };
 static const int later_stage[] = {
-    5, 5, 8,
+    8,
     8, 8, 8, 8, 8, 8, 8, 8,
     8, 8, 8, 8, 8, 8
 };
@@ -232,8 +232,9 @@ static int stage_of(const char *word)
 static const char *const keywords[] = {
     "program", "const", "struct", "data", "buffers", "text", "functions", "code",
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
-    "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
-    "sizeof", "as", "return", "preserve", "restore", "stack", "asm", NULL
+    "use", "returns", "uses", "changes", "never", "reads", "syscall", "except", "_",
+    "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
+    NULL
 };
 
 int is_reserved_word(const char *word)
@@ -804,11 +805,6 @@ static void parse_contract_lines(Parser *p, Decl *d)
             /* returns never: the call does not come back, as with exit. */
             if (is_word(peek(p), "never")) {
                 next(p);
-                if (!d->is_syscall)
-                    error_at(p->path, t->line, "your own functions cannot be declared "
-                             "returns never\n"
-                             "Only system calls such as exit can.  End %s with a call "
-                             "to exit instead.", d->name);
                 d->never_returns = 1;
                 expect_line_end(p, "returns never", "Write it as: returns never");
                 continue;
@@ -914,6 +910,8 @@ static void parse_contract_lines(Parser *p, Decl *d)
 
 static void parse_functions_section(Parser *p, Program *prog)
 {
+    int is_public;
+
     next(p);    /* "functions" */
     expect_line_end(p, "functions", "Put each declaration on the lines below functions.");
 
@@ -926,6 +924,14 @@ static void parse_functions_section(Parser *p, Program *prog)
             break;
 
         name = next(p);
+        is_public = 0;
+        if (is_word(name, "public")) {
+            if (!prog->is_library)
+                error_at(p->path, name->line, "public is only for libraries\n"
+                         "Every function of a program can be called from it.  Remove public.");
+            is_public = 1;
+            name = next(p);
+        }
         if (name->kind != T_WORD)
             error_at(p->path, name->line, "expected a function declaration, found %s\n"
                      "Write it as: name(rdi x: i64), or start()", describe(name));
@@ -939,6 +945,7 @@ static void parse_functions_section(Parser *p, Program *prog)
         d.name = name->text;
         d.line = name->line;
         d.result_reg = REG_NONE;
+        d.is_public = is_public;
 
         t = next(p);
         if (!is_punct(t, '('))
@@ -1078,13 +1085,50 @@ static void parse_call(Parser *p, Stmt *s)
     }
     for (;;) {
         char what[32];
+        int is_print = strcmp(name->text, "print") == 0 || strcmp(name->text, "eprint") == 0;
+        Token *w = peek(p);
 
         if (s->nargs == MAX_ARGS)
             error_at(p->path, peek(p)->line, "this call has more than %d arguments\n"
-                     "No function takes that many.  Check the declaration of %s.",
-                     MAX_ARGS, name->text);
+                     "%s", MAX_ARGS, is_print ? "print takes at most 32.  Split it into "
+                     "two prints." : "No function takes that many.  Check its declaration.");
         snprintf(what, sizeof what, "argument %d", s->nargs + 1);
-        parse_operand(p, &s->args[s->nargs], what);
+
+        /* Inside print: char(c), width(n, cols) and hex(n) (chapter 5). */
+        if (is_print && w->kind == T_WORD && is_punct(peek_at(p, 1), '(')
+            && (is_word(w, "char") || is_word(w, "width") || is_word(w, "hex"))) {
+            Arg *a = &s->args[s->nargs];
+            Token *inner, *close;
+
+            next(p);
+            next(p);    /* ( */
+            inner = peek(p);
+            if (inner->kind == T_WORD && is_punct(peek_at(p, 1), '(')
+                && (is_word(inner, "char") || is_word(inner, "width") || is_word(inner, "hex")))
+                error_at(p->path, inner->line, "%s cannot go inside %s\n"
+                         "char, width and hex do not nest.", inner->text, w->text);
+            parse_operand(p, a, what);
+            if (a->kind == A_STRING)
+                error_at(p->path, a->line, "%s takes a number, not a string\n"
+                         "Write the string as an argument of its own.", w->text);
+            a->format = w->text[0];
+            if (is_word(w, "width")) {
+                Token *comma = next(p);
+
+                if (!is_punct(comma, ','))
+                    error_at(p->path, comma->line, "width needs a number of columns, found "
+                             "%s\nWrite it as: width(count, 8)", describe(comma));
+                a->cols = parse_sum(p);
+            }
+            close = next(p);
+            if (!is_punct(close, ')'))
+                error_at(p->path, close->line, "expected ) to close %s, found %s\n"
+                         "Write it as: %s", w->text, describe(close),
+                         is_word(w, "width") ? "width(count, 8)" : is_word(w, "hex")
+                                                                   ? "hex(n)" : "char(c)");
+        } else {
+            parse_operand(p, &s->args[s->nargs], what);
+        }
         s->nargs++;
 
         t = next(p);
@@ -1169,6 +1213,38 @@ static void parse_op(Parser *p, Stmt *s)
         error_at(p->path, op->line, "%s takes %s\n"
                  "Write it as: %s %s", op->text, want == 1 ? "one operand" : "two operands",
                  op->text, want == 1 ? "x" : example2);
+
+    /* Division names its answers: idiv 5, total -> answer, left_over */
+    if (strcmp(op->text, "div") == 0 || strcmp(op->text, "idiv") == 0) {
+        Token *t = peek(p);
+        int i;
+
+        s->is_div = 1;
+        if (!(t->kind == T_PUNCT && strcmp(t->text, "->") == 0))
+            error_at(p->path, t->line, "%s needs -> and the places for its answers\n"
+                     "Write it as: %s 5, total -> answer, left_over", op->text, op->text);
+        next(p);
+        for (i = 0; i < 2; i++) {
+            if (i == 1) {
+                if (!is_punct(peek(p), ','))
+                    break;
+                next(p);
+            }
+            if (is_word(peek(p), "_")) {
+                next(p);
+                continue;
+            }
+            parse_operand(p, &s->answer[i], i == 0 ? "the place for the quotient"
+                                                   : "the place for the remainder");
+            if (s->answer[i].kind == A_STRING)
+                error_at(p->path, s->answer[i].line, "an answer cannot go into a string\n"
+                         "Write it as: %s 5, total -> answer, left_over", op->text);
+            s->has_answer[i] = 1;
+        }
+        if (!s->has_answer[0] && !s->has_answer[1])
+            error_at(p->path, op->line, "%s keeps neither answer\n"
+                     "Name a place for the quotient, the remainder, or both.", op->text);
+    }
 
     if (is_word(peek(p), "via")) {
         next(p);
@@ -1757,19 +1833,53 @@ Program *parse_program(const Source *src, const TokenList *toks)
     p.pos = 0;
     p.path = toks->path;
 
-    /* program NAME */
+    /* program NAME, or library NAME (chapter 5) */
     skip_newlines(&p);
     t = next(&p);
-    if (!is_word(t, "program"))
+    if (is_word(t, "library"))
+        prog->is_library = 1;
+    else if (!is_word(t, "program"))
         error_at(p.path, t->line, "the file must start with: program NAME\n"
                  "Add a first line such as: program hello");
     prog->line = t->line;
     t = next(&p);
     if (t->kind != T_WORD)
-        error_at(p.path, t->line, "expected the program's name after program, found %s\n"
-                 "Write it as: program hello", describe(t));
+        error_at(p.path, t->line, "expected the %s's name after %s, found %s\n"
+                 "Write it as: %s", prog->is_library ? "library" : "program",
+                 prog->is_library ? "library" : "program", describe(t),
+                 prog->is_library ? "library print" : "program hello");
     prog->name = t->text;
-    expect_line_end(&p, "the program's name", "The first line is only: program NAME");
+    expect_line_end(&p, prog->is_library ? "the library's name" : "the program's name",
+                    prog->is_library ? "The first line is only: library NAME"
+                                     : "The first line is only: program NAME");
+
+    /* use NAME: one library on each line, straight after the first line */
+    for (;;) {
+        int i;
+
+        skip_newlines(&p);
+        t = peek(&p);
+        if (!is_word(t, "use"))
+            break;
+        next(&p);
+        if (prog->is_library)
+            error_at(p.path, t->line, "a library cannot use another library\n"
+                     "Only a program has use lines.");
+        t = next(&p);
+        if (t->kind != T_WORD)
+            error_at(p.path, t->line, "expected a library's name after use, found %s\n"
+                     "Write it as: use print", describe(t));
+        for (i = 0; i < prog->nuses; i++)
+            if (strcmp(prog->uses[i], t->text) == 0)
+                error_at(p.path, t->line, "%s is already in use, on line %d\n"
+                         "Remove this line.", t->text, prog->use_lines[i]);
+        prog->uses = xrealloc(prog->uses, (size_t)(prog->nuses + 1) * sizeof *prog->uses);
+        prog->use_lines = xrealloc(prog->use_lines,
+                                   (size_t)(prog->nuses + 1) * sizeof *prog->use_lines);
+        prog->uses[prog->nuses] = t->text;
+        prog->use_lines[prog->nuses++] = t->line;
+        expect_line_end(&p, "the library's name", "Put each library on a use line of its own.");
+    }
 
     for (;;) {
         int which = -1, i;
@@ -1785,11 +1895,11 @@ Program *parse_program(const Source *src, const TokenList *toks)
 
         if (which < 0) {
             if (is_word(t, "use"))
-                error_at(p.path, t->line, "use is not supported yet\n"
-                         "Libraries come in stage 5.");
-            if (is_word(t, "program"))
-                error_at(p.path, t->line, "program can only appear once, on the first line\n"
-                         "Remove this line.");
+                error_at(p.path, t->line, "use lines come straight after the first line\n"
+                         "Move it up, before the sections.");
+            if (is_word(t, "program") || is_word(t, "library"))
+                error_at(p.path, t->line, "%s can only appear once, on the first line\n"
+                         "Remove this line.", t->text);
             if (is_word(t, "function"))
                 error_at(p.path, t->line, "a function body must be in the code section\n"
                          "Add a line with code above it.");

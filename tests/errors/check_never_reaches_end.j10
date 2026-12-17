@@ -1,0 +1,17 @@
+program bad
+
+functions
+    fail(rdi status: i32)
+        returns never
+
+    start()
+
+code
+function fail {
+    cmp 0, status
+    je { call exit(status) }
+}
+
+function start {
+    call fail(1)
+}

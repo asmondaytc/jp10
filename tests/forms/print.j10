@@ -1,0 +1,28 @@
+# Chapter 5, Printing: each argument becomes a call chosen by its type,
+# and one in a register the calls destroy is copied to the stack first.
+# Written by hand from chapter 5.
+program printing
+use print
+
+data    total : u32 = 5
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx count : i64
+          rbx kept  : i64
+          r12 small : i8
+          rax s     : i64
+
+    mov 3, count                 #= movl $3, %ecx
+    mov 4, kept                  #= movl $4, %ebx
+    mov -1, small                #= movb $-1, %r12b
+    call print(kept, count)      #= movq %rcx, (%rsp) ; movq %rbx, %rdi ; call print_i64 ; movq (%rsp), %rdi ; call print_i64 ; call print_end
+    call print(total)            #= movl total(%rip), %edi ; call print_u64 ; call print_end
+    call print(hex(small), char(65)) #= movzbq %r12b, %rdi ; call print_hex ; movl $65, %edi ; call print_char ; call print_end
+    call print(width(kept, 8))   #= movq %rbx, %rdi ; movl $8, %esi ; call print_i64_width ; call print_end
+    mov print(kept), s           #= movq %rbx, %rdi ; call print_i64 ; call print_end
+    call exit(0)
+}

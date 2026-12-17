@@ -1,0 +1,2 @@
+tests/errors/check_print_width_columns.j10:12: error: width takes 1 to 64 columns, not 65
+    Write it as: width(count, 8)

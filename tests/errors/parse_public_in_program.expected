@@ -1,0 +1,2 @@
+tests/errors/parse_public_in_program.j10:4: error: public is only for libraries
+    Every function of a program can be called from it.  Remove public.
