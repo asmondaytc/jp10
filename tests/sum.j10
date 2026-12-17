@@ -1,0 +1,23 @@
+program sum
+
+const   LAST = 100
+data    total : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+
+    mov 1, n
+    loop {
+        add n, total
+        inc n
+        cmp LAST, n
+    } jle                      # n is 100 or less: go back
+
+    cmp 5050, total
+    je { call exit(1) }        # right answer: skip the error
+    call exit(0)
+}

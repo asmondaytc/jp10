@@ -1,0 +1,20 @@
+program bad
+
+const   LAST = 100
+data    total : i64 = 0
+        small : u8 = 0
+        word  : i32 = 0
+        uword : u32 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+          r13 c : u8
+    loop {
+        shl 1, n
+    } jne
+    call exit(0)
+}

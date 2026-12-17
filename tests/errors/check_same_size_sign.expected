@@ -1,0 +1,4 @@
+tests/errors/check_same_size_sign.j10:16: error: uword does not fit in word
+    uword : u32   declared on line 7
+    word  : i32   declared on line 6
+    Reading the same bits as another type needs as, which comes in stage 4.  Use fit to check the value.

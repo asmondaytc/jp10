@@ -1,0 +1,2 @@
+tests/errors/check_op_register.j10:16: error: rax is a register, so it needs a name
+    Declare it in regs, such as: regs rax n : i64, then write n.

@@ -1,0 +1,14 @@
+program bad
+
+data    count : u8 = 3
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx x : i64
+          r12 n : i64
+    shl count, n
+    call exit(0)
+}

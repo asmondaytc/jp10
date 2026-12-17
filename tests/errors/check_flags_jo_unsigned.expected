@@ -1,0 +1,2 @@
+tests/errors/check_flags_jo_unsigned.j10:17: error: jo must follow signed arithmetic, but the add on line 16 is on an unsigned value
+    Unsigned arithmetic wraps without overflow.  Use jb or jae for a carry after add or sub.

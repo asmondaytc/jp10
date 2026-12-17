@@ -1,0 +1,2 @@
+tests/errors/check_regs_rsp.j10:8: error: rsp cannot be named in regs
+    It holds the stack pointer.  Choose another register.

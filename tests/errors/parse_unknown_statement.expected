@@ -1,2 +1,2 @@
 tests/errors/parse_unknown_statement.j10:8: error: print is not a statement JP10 knows
-    Check the spelling.  Stage 1 code can only use call, as in: call exit(0)
+    Check the spelling.

@@ -1,0 +1,2 @@
+tests/errors/check_break_outside.j10:16: error: break must be inside a loop
+    It leaves or restarts the loop around it.

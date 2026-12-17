@@ -16,11 +16,18 @@ SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c \
 jp10: $(SOURCES) src/jp10.h
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
-test: jp10
+# Programs the tests use: the forms checker and the agreement generator.
+TOOLS = tests/tools/formcheck tests/tools/agree
+
+tests/tools/%: tests/tools/%.c
+	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
+
+test: jp10 $(TOOLS)
 	sh tests/run_tests.sh
 
 clean:
-	rm -f jp10 jp10-sanitize tests/hello tests/text tests/escapes
+	rm -f jp10 jp10-sanitize $(TOOLS)
+	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names
 	rm -rf tests/out
 
 .PHONY: test clean sanitize
@@ -32,5 +39,5 @@ jp10-sanitize: $(SOURCES) src/jp10.h
 	$(CC) $(CFLAGS) -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	    -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
-sanitize: jp10-sanitize
+sanitize: jp10-sanitize $(TOOLS)
 	ASAN_OPTIONS=detect_leaks=0 JP10=./jp10-sanitize sh tests/run_tests.sh

@@ -1,0 +1,2 @@
+tests/errors/parse_if_string.j10:16: error: a string cannot be compared
+    Tests compare numbers.

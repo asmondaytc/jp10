@@ -1,0 +1,2 @@
+tests/errors/check_const_from_variable.j10:3: error: the value of A must be a constant, but total is not one
+    A constant is made from numbers, characters and other constants.

@@ -1,0 +1,2 @@
+tests/errors/check_fit_jz.j10:17: error: fit must be followed by je or jne, not jz
+    Write je.

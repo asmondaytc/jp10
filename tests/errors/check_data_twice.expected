@@ -1,0 +1,2 @@
+tests/errors/check_data_twice.j10:4: error: total is already declared, on line 3
+    Give one of them another name.

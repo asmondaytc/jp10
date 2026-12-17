@@ -1,0 +1,4 @@
+tests/errors/check_signed_into_unsigned.j10:11: error: small does not fit in big
+    small : i8    declared on line 3
+    big   : u64   declared on line 4
+    A signed value can be negative, so it never fits in an unsigned type of any size.  Use fit to check the value.

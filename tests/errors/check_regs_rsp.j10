@@ -1,0 +1,10 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rsp top : i64
+    call exit(0)
+}

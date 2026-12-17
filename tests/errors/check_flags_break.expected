@@ -1,0 +1,2 @@
+tests/errors/check_flags_break.j10:17: error: jg needs the flags, but nothing before it sets them
+    Put a cmp or test before the jump.

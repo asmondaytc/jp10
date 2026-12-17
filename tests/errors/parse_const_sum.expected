@@ -1,0 +1,2 @@
+tests/errors/parse_const_sum.j10:3: error: sums of constants are not supported yet
+    They come in stage 4, with sizeof.  Write the value of LAST as one number for now.

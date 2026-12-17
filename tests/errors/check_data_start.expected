@@ -1,0 +1,2 @@
+tests/errors/check_data_start.j10:3: error: start is already the name of a function
+    Give the variable another name.

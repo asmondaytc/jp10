@@ -1,0 +1,2 @@
+tests/errors/check_op_minus_variable.j10:16: error: -total: only a constant can follow a minus sign
+    To change the sign of a variable, use neg.

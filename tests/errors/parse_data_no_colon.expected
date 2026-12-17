@@ -1,0 +1,2 @@
+tests/errors/parse_data_no_colon.j10:3: error: expected : after total, found 'i64'
+    Write it as: total : i64 = 0

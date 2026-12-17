@@ -1,0 +1,2 @@
+tests/errors/parse_const_no_equals.j10:3: error: expected = after LAST, found the number 100
+    Write it as: LAST = 100

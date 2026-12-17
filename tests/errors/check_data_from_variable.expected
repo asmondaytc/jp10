@@ -1,0 +1,2 @@
+tests/errors/check_data_from_variable.j10:4: error: the starting value of other must be a constant, but total is not one
+    Write a number, a character or the name of a const.

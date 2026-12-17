@@ -1,0 +1,2 @@
+tests/errors/check_const_undeclared.j10:3: error: B is not declared
+    Check the spelling, or declare it in the const section.

@@ -1,2 +1,2 @@
 tests/errors/parse_functions_changes.j10:5: error: changes lines are not supported yet
-    In stage 1 start is declared on its own, as start(), and start never returns.
+    For now start is declared on its own, as start(), and start never returns.

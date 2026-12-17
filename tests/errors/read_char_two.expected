@@ -1,0 +1,2 @@
+tests/errors/read_char_two.j10:16: error: 'ab' holds more than one character
+    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \0 \\ \" \'.

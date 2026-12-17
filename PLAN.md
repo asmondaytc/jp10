@@ -146,9 +146,23 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - `as` never changes the size. It only says to read the same bits another way, such as one pointer type as another, or a `u32` as an `i32`.
 - Struct padding is never added silently. A misaligned field gives a warning, and you add the padding.
 
-**Character constants** such as `'\n'` are numbers and fit any integer type.
+**Numbers** are written in decimal or in hex: `0xFF` or `0XFF`, with hex digits in either case. There is no binary form.
+
+**Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the six escapes strings use. `''`, `'ab'` and `'é'` are errors.
 
 **Constants** can be worked out from others, as in `100 * sizeof(Item)`. The translator does the sum, so the program only sees the answer.
+
+- `const LAST = 100` has no type. A constant acts exactly like the number written, and is checked wherever it is used.
+- Its value is a number, a character constant or another constant, with an optional minus sign. Sums such as `100 * sizeof(Item)` come in stage 4, with `sizeof`.
+- A constant can go anywhere a number can: in instructions, as a starting value in `data`, and as a call argument.
+
+**Variables in `data`** always have a starting value: `total : i64 = 0`. Space without one goes in `buffers`. Each variable is aligned to its own size.
+
+**Names.** Constants, variables, text entries and functions share one set of names, and no name may hide another.
+
+- System call names are not in that set, because a call is always followed by `(`. A variable may be called `write` or `time`.
+- Names in a function's `regs` belong to that function, so two functions can use the same one. They still cannot hide a `const`, `data` or `text` name.
+- Keywords, instruction names, jump names and register names cannot be used as names.
 
 **Strings**
 
@@ -160,7 +174,7 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 
 ## 4. Instructions, jumps and loops
 
-JP10 uses the real instruction names in AT&T order, source first: `mov from, to`. The output, raw `asm` blocks and gdb’s own display all read the same way. Most lines become exactly one instruction. In these examples `p` is in `rdi`, `n` in `rsi`, `r` in `rax`, and `flags` is at offset 4.
+JP10 uses the real instruction names in AT&T order, source first: `mov from, to`. The output, raw `asm` blocks and gdb’s own display all read the same way. Most lines become exactly one instruction. In these examples `p` is in `rdi`, `n` (a `u64`) in `rsi`, `r` (an `i64`) in `rax`, and `flags` (a `u32`) is at offset 4.
 
 | You write | It becomes |
 | --- | --- |
@@ -173,6 +187,10 @@ JP10 uses the real instruction names in AT&T order, source first: `mov from, to`
 | `test 1, p.flags` | `testl $1, 4(%rdi)` |
 | `mov x, y` | With both in memory, two `mov`s: `x` to `r11`, then `r11` to `y` |
 | `mov read(…), left` | Load the arguments, make the call, then move `rax` to `left` |
+
+**Constants into 64-bit registers.** A constant from 0 to 4294967295 moved into a 64-bit register is written as `movl` to its 32-bit half, because that clears the top half too. That is why `mov 0, r` becomes `movl $0, %eax` while `add 1, r` becomes `addq $1, %rax`, and why `mov p.flags, r` is a `movl`. A negative constant down to -2147483648 uses `movq`, and anything larger `movabsq`.
+
+**Variables in the output** are written relative to the instruction pointer: `total(%rip)`.
 
 **Reading `cmp` and `sub`.** Both work on the second value. `cmp 0, n` then `jg` jumps if **n** is greater than 0. `sub a, b` takes `a` away from `b`.
 
@@ -191,8 +209,8 @@ data    fromInt : i32 = 5
         toInt   : i32 = 0
         big     : i64 = 0
 
-mov fromInt, toInt           # movl fromInt, %r11d ; movl %r11d, toInt
-add fromInt, toInt           # movl fromInt, %r11d ; addl %r11d, toInt
+mov fromInt, toInt           # movl fromInt(%rip), %r11d ; movl %r11d, toInt(%rip)
+add fromInt, toInt           # movl fromInt(%rip), %r11d ; addl %r11d, toInt(%rip)
 mov fromInt, big             # the sign is extended to 64 bits
 mov big, toInt               # error: toInt is too small. Use fit
 mov fromInt, toInt via rax   # use rax instead of r11
@@ -203,7 +221,7 @@ mov fromInt, toInt via rax   # use rax instead of r11
 | Same type | Copied |
 | Every value fits: `i32` to `i64`, `u8` to `i32` | Extended automatically |
 | Some values do not fit: `i64` to `i32`, `i32` to `u32` | Refused. Use `fit` |
-| Same size, read another way: `u32` to `i32` | Allowed with `as` |
+| Same size, read another way: `u32` to `i32` | Allowed with `as` (stage 4; until then, use `fit`) |
 | Whole number to decimal, or back | Refused until stage 8. It is a real conversion, so it gets its own instruction |
 | Whole struct or array | Refused: copy the fields, or use a loop |
 
@@ -217,6 +235,11 @@ mov fromInt, toInt via rax   # use rax instead of r11
 | `add big, small` | Refused: the answer would have to go into `small` |
 
 The scratch is used only when the answer is sure to be right. The variables themselves never change size.
+
+- `mov` into a register extends straight into it, in one instruction: `movslq fromInt(%rip), %r12`. `mov` uses `r11` only when the destination is in memory.
+- `add`, `sub`, `cmp`, `test`, `and`, `or`, `xor` and `imul` extend in `r11` as the table says, even when both values are in registers.
+- A signed source is sign-extended and an unsigned one zero-extended. Two types work together only if one holds every value of the other: `i32` with `u32` is refused, and `u8` with `i16` works.
+- After a compare, the larger type decides between signed and unsigned jumps.
 
 **Why `r11`.** This is the published contract for every memory-to-memory instruction, so the core rule still holds. Every system call already destroys `r11`, so it is a poor place to keep a value anyway. The function’s `changes` line must list it, and using it while it holds something you still need is an error.
 
@@ -242,6 +265,11 @@ cmpq   %r11, big(%rip)       # still the same number?
 jne    skip
 movl   %r11d, toInt(%rip)
 ```
+
+- `fit` works for every pair where not every value fits, including a sign change such as `i32` to `u32`. If every value fits, `fit` is an error: use `mov`. A constant source is an error too.
+- Only `je` or `jne` may follow, not `jz` or `jnz`.
+- From one signed type to a smaller one, the check sign-extends and compares, as shown above. From an unsigned type to a smaller unsigned one, it zero-extends and compares.
+- Where the sign changes, the check shifts a copy in `r11` instead. From an unsigned type to a signed type of the same size or smaller, the shift is by the destination's bits less 1. From a signed type to an unsigned one, it is by the destination's bits, or by the source's bits less 1 if that is smaller. A compare would wrongly accept values such as `u16` 65408 into `i8`. Then the value is loaded again and stored.
 
 **To cut a number down on purpose,** for example to keep only the low byte, say so with `and 0xFF, x` first. After that, `fit` into a `u8` always succeeds.
 
@@ -276,13 +304,30 @@ function count_done {
 }
 ```
 
-**`loop` is a keyword and must be followed by `{ }`.** The translator makes the labels, numbering them in each function: `count_done_loop1`, `count_done_loop2`. You never write or see a label, except in the output of `jp10 asm`.
+**`loop` is a keyword and must be followed by `{ }`.** The translator makes the labels, numbering them in each function: `.Lcount_done_loop1`, `.Lcount_done_loop2`. You never write or see a label, except in the output of `jp10 asm`.
+
+Every generated label starts with `.L`, so it can never match a name of yours, and it stays out of the symbol table:
+
+| Label | Marks |
+| --- | --- |
+| `.Lstart_loop1`, `.Lstart_loop1_end` | The first line of a loop, and the line after it |
+| `.Lstart_skip1` | The line after a block that a jump skips |
+| `.Lstart_else1` | An `else` block |
+| `.Lstart_if1_then`, `.Lstart_if1_else`, `.Lstart_if1_end` | The parts of an `if` |
+| `.Lstart_if1_part1` | Inside the test of an `if`: the end of a group in parentheses |
+| `.Lstart_fit1` | The line after `fit`, where it goes when the value does not fit |
+
+A loop name is only for `break` and `continue`; the labels are always numbered. It is unique within its function and cannot match a variable name.
 
 **Leaving a loop**
 
-- `break` leaves the nearest loop. `continue` goes back to its first line.
+- `break` leaves the nearest loop. `continue` goes back to its first line, even in `loop { … } jne`, where it skips the test at the bottom (unlike C's `do … while`).
 - A jump can do either: `jle break`, `je continue`.
-- To leave an outer loop, name it: `loop outer { … }`, then `je break outer`.
+- To leave an outer loop, name it: `loop outer { … }`, then `je break outer`. `continue outer` works the same way.
+- Any jump can be used in every form: `J { }`, `J { } else { }`, `J loop { } J2`, `J break` and `J continue`.
+- Lines after `break`, `continue` or a call declared `returns never`, in the same block, can never run. The translator gives a warning and still builds the program.
+
+**The jumps** are `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `je`, `jne`, `jz`, `jnz`, `jo` and `jno`. `jmp`, `js`, `jc` and the rest are not part of JP10: use `break` and `continue`. `jp` comes in stage 8.
 
 **Signed or unsigned.** Use `jl`, `jle`, `jg`, `jge` for signed values, and `jb`, `jbe`, `ja`, `jae` for unsigned ones and pointers. `je` and `jne` suit both, and `jz` and `jnz` are the same two jumps under names that read better after `test`. The translator knows each type, so the wrong kind is an error.
 
@@ -293,6 +338,12 @@ if c = ' ' || c = 9 { mov 0, inword }
 ```
 
 It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and can have an `else`. The types decide between signed and unsigned.
+
+- `if` with one test and no `&&` or `||` is an error: use `cmp` and a jump.
+- Mixing `&&` and `||` needs parentheses, so nobody has to remember which binds tighter.
+- A constant may be on either side of a test, but two constants is an error. Sizes and signs follow the rules for `cmp`.
+- The flags count as destroyed inside and after an `if`.
+- There is no `else if`. Write `else { if … }`.
 
 **Flags** are tracked like a register. A jump must follow something that set them, with nothing in between that changes them.
 
@@ -308,6 +359,9 @@ It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and ca
 
 The last row matters. Such a line between a `cmp` and its jump gave the wrong answer in a test, so the translator must refuse it.
 
+- After `test`, `and`, `or` and `xor`, as after `cmp`, the operand types decide between signed and unsigned jumps.
+- Where two paths meet, the flags stay usable only if every path arrives with flags set by the same instruction. Otherwise they count as destroyed.
+
 ### Overflow
 
 A signed result that does not fit its type wraps around: the largest `i32` plus 1 becomes a large negative number. `jo` jumps if that happened, and `jno` jumps if it did not.
@@ -321,7 +375,7 @@ jno { call exit(1) }         # it fit: skip the exit
 - `jp10 build --check` tests every one of those instructions that has no `jo` or `jno` of its own. An overflow stops the program and prints the file and line. The test does not change the flags.
 - A normal build adds no test.
 - Unsigned arithmetic is never tested, because code such as a hash wraps it on purpose.
-- `imul` on `i8` is a special case. The processor does it in a larger size and reports no overflow, so `jo` is refused there and `--check` compares the result instead.
+- `imul` on `i8` is a special case. The processor does it in a larger size and reports no overflow, so `jo` is refused there and `--check` compares the result instead. The same goes for `u8`: an 8-bit `imul` is done in 32 bits and keeps the low byte, and afterwards the flags count as destroyed.
 
 ### Decimal arithmetic, stage 8
 
@@ -358,6 +412,8 @@ Still to design at the start of stage 8: decimal constants, the scratch `xmm` re
 - `mov x, y` in memory while `r11` holds a value you still need: name another register with `via`.
 - `cmp left, 0`: a constant cannot come second. Write `cmp 0, left`.
 - `jb` after comparing signed values: use `jl`.
+- `test x, 1`: the constant comes first, as for `cmp`.
+- A constant that does not fit the other value's type, masks included: `and 0xFFFFFFFF, x` with `x` an `i32` (write `-1`), or `cmp 300, small` with `small` a `u8`.
 - `mov total, small` when `total` is the larger type: use `fit`.
 
 ### Other steps done through r11
@@ -372,6 +428,10 @@ These also have no single instruction. Each one uses `r11` and nothing else, und
 | `mov items[n].flags, r` | An index scales only by 1, 2, 4 or 8, and an `Item` can be any size |
 
 **The limit is one scratch register.** If `r11` alone is enough, the line works. If it needs two, it is refused until you name the second with `via`. Examples are `mov x, items[n].flags` with `x` in memory and an odd-sized item, or `items[n]` when both `items` and `n` are in memory.
+
+- On a line that needs one scratch register, `via` names the one to use instead of `r11`. On a line that needs two, they are `r11` and the `via` register.
+- `via` on a line that needs no scratch register is an error, and so are `via rsp` and `via r11`.
+- `imul` into memory needs only one: the source is loaded or extended into `r11` (a 64-bit constant too), `r11` is multiplied by the destination, and `r11` is stored. An 8-bit `imul` with both values in memory does need two, because each is extended first. JP10 never reads past an 8-bit variable to avoid that.
 
 ### Division
 
@@ -391,6 +451,10 @@ idiv 5, total -> _, left_over          # remainder only
 - Dividing by a constant 0 is an error. Dividing by a variable that is 0 stops the program, so test it first. So does dividing the lowest possible number by -1. The answers follow the same size rules as mov.
 
 **Shifting by a variable** needs the count in `cl`, so `shl n, x` counts `rcx` as changed. Shifting by a constant does not.
+
+- `shr` and `sar` follow the type, like `div` and `idiv`: `sar` for signed types, `shr` for unsigned ones, and the wrong one is an error. `shl` works on both.
+- A constant count runs from 0 to the size less 1.
+- A variable count can be any integer type. Its low byte goes into `cl`, so `rcx` counts as changed unless the count is already in it.
 
 ## 5. Registers and contracts
 
@@ -458,6 +522,8 @@ asm reads rdi changes rax {
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
 **Plain register names** appear only where the register itself is the subject: declarations, `changes`, `preserve`, `restore`, `via` and `asm` blocks. Everywhere else you use the name you gave it. A register used with `via` counts as changed.
+
+**Declaring registers.** `regs` comes once, at the top of a function, before its first statement, with more entries on the lines below. It may name any register except `rsp`. Naming `r11` is allowed, but then any line that needs the scratch register is refused unless `via` names another one.
 
 **Two names for one register.** `regs` may give a register more than one name. Writing through one name destroys the value under the others, and reading a destroyed one is an error.
 
@@ -623,7 +689,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
    8      call write(1, "Hello World\n")
                 movl     $1, %edi
                 leaq     .Lstr1(%rip), %rsi
-                movq     $12, %rdx
+                movl     $12, %edx
                 movl     $1, %eax
                 syscall
                 .section .rodata
@@ -638,6 +704,8 @@ Each step is its own C file and uses only the output of the step before it. Chan
 count.j10:14: error: n is in rcx, which write() on line 12 destroys.
                    Put it in rbx, rbp or r12-r15, or preserve it first.
 ```
+
+A warning uses `file:line: warning: message`. It is printed, and the program is still built.
 
 The translator reports the first error and stops. A word from a later stage gives an error saying it is not supported yet, and a word it does not know gives a different one.
 
@@ -799,6 +867,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 `make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
 
+`make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
+
 ## 11. Build order
 
 Stage 5 is the decision point: if `wc` is not clearly nicer to write than the nasmkit version, stop or rethink the design.
@@ -807,7 +877,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | --- | --- | --- |
 | 0. On paper | Chapter 2 decided; `hello`, `cat` and `wc` written by hand in the language | They read well, with no rule bent to make them work |
 | 1. Hello | Sections, the functions list with just start, strings, system calls, line information | Hello World runs, and gdb stops on its source lines |
-| 2. Numbers | Integer types, `data` and `regs`, instructions, memory to memory, `fit`, jumps, `loop`, `if` | A counting loop matches the same code in C |
+| 2. Numbers | Integer types, `const`, `data` and `regs`, instructions, memory to memory, `fit`, jumps, `loop`, `if` | A counting loop matches the same code in C |
 | 3. Contracts | Functions, calls, the destroyed-register check, preserve and restore | Every refusal in chapters 4 and 5 has a passing test |
 | 4. Data | Structs, pointers, arrays, `as`, `stack`, `asm` blocks, program arguments, `--check` | `cat` copies any file correctly |
 | 5. Real tool | `use`, the `print` and `strings` libraries, division | `wc` matches the system’s `wc` on real files |
@@ -819,6 +889,13 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
+
+**Stage 2 limits.**
+
+- Until stage 3 adds the full destroyed-register check, a line that destroys a register the function names in `regs` is refused, unless the line is storing its own result there. That covers `r11` and the `via` register, `rcx` for a variable shift, and a system call that returns: `rcx`, `r11`, `rax` (its result, which stage 2 cannot keep) and the argument registers it loads. The message says that stage 3 will allow the safe cases.
+- Reading a register before it has a value is left to the stage 3 check.
+- The last top-level line of `start` must still call something declared `returns never`; a loop at the end does not count. Stage 3 replaces this rule.
+- Still refused as not supported yet: functions other than `start`, results from calls, variables as call arguments, two names for one register, `preserve` and `restore`, pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, `--check`, division and decimals.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 

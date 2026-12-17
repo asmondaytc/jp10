@@ -1,0 +1,2 @@
+tests/errors/parse_data_decimal.j10:3: error: decimal types such as f64 are not supported yet
+    Use a whole number type: i8 i16 i32 i64 u8 u16 u32 u64.

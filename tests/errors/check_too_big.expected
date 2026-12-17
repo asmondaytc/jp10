@@ -1,0 +1,4 @@
+tests/errors/check_too_big.j10:16: error: total does not fit in word
+    total : i64   declared on line 4
+    word  : i32   declared on line 6, also used on lines 17, 18 and 19
+    Widen word, or use fit to check the value.

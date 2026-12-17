@@ -1,0 +1,2 @@
+tests/errors/check_const_too_small.j10:4: error: -BIG is too small for any type
+    The smallest number JP10 holds is -9223372036854775808, in an i64.

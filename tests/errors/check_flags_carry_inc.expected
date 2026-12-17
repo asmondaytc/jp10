@@ -1,0 +1,2 @@
+tests/errors/check_flags_carry_inc.j10:17: error: inc does not set the carry flag, so jb cannot follow it
+    Use cmp before the jump.

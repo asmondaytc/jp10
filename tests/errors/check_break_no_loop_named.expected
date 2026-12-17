@@ -1,0 +1,2 @@
+tests/errors/check_break_no_loop_named.j10:17: error: there is no loop named outer around this line
+    Name the loop, as in: loop outer { ... }, or check the spelling.

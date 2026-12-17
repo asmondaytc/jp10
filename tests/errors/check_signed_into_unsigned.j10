@@ -1,0 +1,13 @@
+program bad
+
+data    small : i8 = 0
+        big   : u64 = 0
+
+functions
+    start()
+
+code
+function start {
+    add small, big
+    call exit(0)
+}

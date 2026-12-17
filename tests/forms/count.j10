@@ -1,0 +1,17 @@
+# A shift count that is already in rcx is used straight from cl.
+program count
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx k : u8
+          rbx a : i64
+          r12 u : u32
+
+    shl k, a                     #= shlq %cl, %rbx
+    sar k, a                     #= sarq %cl, %rbx
+    shr k, u                     #= shrl %cl, %r12d
+    call exit(0)
+}

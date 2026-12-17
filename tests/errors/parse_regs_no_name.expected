@@ -1,0 +1,2 @@
+tests/errors/parse_regs_no_name.j10:8: error: expected a name after r12, found ':'
+    Write it as: regs r12 n : i64

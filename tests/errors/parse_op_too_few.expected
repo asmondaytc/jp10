@@ -1,0 +1,2 @@
+tests/errors/parse_op_too_few.j10:16: error: add takes two operands
+    Write it as: add SOURCE, DESTINATION

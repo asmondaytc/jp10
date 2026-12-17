@@ -1,2 +1,2 @@
 tests/errors/parse_arg_as.j10:8: error: as is not supported yet
-    Stage 1 arguments are passed without conversions.
+    It comes in stage 4.  To check a value as it changes type, use fit.

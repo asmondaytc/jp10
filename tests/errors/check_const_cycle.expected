@@ -1,0 +1,2 @@
+tests/errors/check_const_cycle.j10:3: error: A is worked out from itself
+    A constant cannot depend on itself, through other constants or not.

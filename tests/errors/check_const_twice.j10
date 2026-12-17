@@ -1,0 +1,12 @@
+program bad
+
+const   LAST = 1
+data    LAST : i32 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

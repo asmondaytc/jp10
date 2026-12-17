@@ -5,5 +5,5 @@ functions
 
 code
 function start {
-    call exit(write)
+    call exit(start)
 }

@@ -1,0 +1,3 @@
+program bad
+
+const   LAST : i32 = 100

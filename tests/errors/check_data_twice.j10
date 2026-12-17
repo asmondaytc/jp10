@@ -1,0 +1,12 @@
+program bad
+
+data    total : i64 = 0
+        total : i32 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

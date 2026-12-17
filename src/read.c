@@ -1,8 +1,9 @@
 /*
  * read.c - step 1: split the source text into tokens.
  *
- * A token is a word, a number, a string, one punctuation character or
- * the end of a line.  Each one keeps its line number, so later steps can
+ * A token is a word, a number, a string, a punctuation sign or the end
+ * of a line.  Numbers are decimal (100) or hex (0xFF); a character
+ * constant such as 'a' is read as the number of that character.  Each one keeps its line number, so later steps can
  * report errors at the right line.  Comments (# to the end of the line)
  * are dropped here.
  */
@@ -152,7 +153,18 @@ static Token read_string(const char *path, const char **pp, int line)
     return t;
 }
 
-/* Read a number starting at *pp; move pp past it. */
+static int hex_digit(int c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/*
+ * Read a number starting at *pp: decimal such as 100, or hex such as
+ * 0xFF.  Move pp past it.
+ */
 static Token read_number(const char *path, const char **pp, int line)
 {
     const char *start = *pp, *p = *pp;
@@ -160,39 +172,107 @@ static Token read_number(const char *path, const char **pp, int line)
     unsigned long long value = 0;
     int too_big = 0;
 
-    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X' || p[1] == 'b' || p[1] == 'B')) {
-        while (is_word_char((unsigned char)*p))
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+        p += 2;
+        if (hex_digit((unsigned char)*p) < 0 && !is_word_char((unsigned char)*p))
+            error_at(path, line, "%.*s must be followed by hex digits\n"
+                     "Write a hex number such as 0xFF.", (int)(p - start), start);
+        while (hex_digit((unsigned char)*p) >= 0) {
+            if (value > 0x0FFFFFFFFFFFFFFFULL)
+                too_big = 1;
+            value = value * 16 + (unsigned long long)hex_digit((unsigned char)*p);
             p++;
-        error_at(path, line, "%.*s: hex and binary numbers are not supported yet\n"
-                 "Write the number in decimal for now.",
-                 (int)(p - start), start);
-    }
+        }
+    } else {
+        while (isdigit((unsigned char)*p)) {
+            int d = *p - '0';
 
-    while (isdigit((unsigned char)*p)) {
-        int d = *p - '0';
-
-        /* Would value * 10 + d go past the largest 64-bit number? */
-        if (value > (18446744073709551615ULL - (unsigned long long)d) / 10)
-            too_big = 1;
-        value = value * 10 + (unsigned long long)d;
-        p++;
+            /* Would value * 10 + d go past the largest 64-bit number? */
+            if (value > (18446744073709551615ULL - (unsigned long long)d) / 10)
+                too_big = 1;
+            value = value * 10 + (unsigned long long)d;
+            p++;
+        }
     }
 
     if (is_word_char((unsigned char)*p)) {
         while (is_word_char((unsigned char)*p))
             p++;
+        if (start[0] == '0' && (start[1] == 'b' || start[1] == 'B'))
+            error_at(path, line, "%.*s: JP10 has no binary numbers\n"
+                     "Write the number in decimal, or in hex such as 0xFF.",
+                     (int)(p - start), start);
         error_at(path, line, "%.*s is not a number or a name\n"
-                 "A name must start with a letter or _, and a number holds only digits.",
-                 (int)(p - start), start);
+                 "A name must start with a letter or _.  A number holds only digits, "
+                 "or 0x and hex digits.", (int)(p - start), start);
     }
 
     if (too_big)
         error_at(path, line, "%.*s is too large for any type\n"
-                 "The largest number JP10 holds is 18446744073709551615, in a u64.",
+                 "The largest number JP10 holds is 18446744073709551615 "
+                 "(0xFFFFFFFFFFFFFFFF), in a u64.",
                  (int)(p - start), start);
 
     t.text = xstrndup(start, (size_t)(p - start));
     t.value = value;
+    *pp = p;
+    return t;
+}
+
+/*
+ * Read a character constant such as 'a' or '\n' starting at the opening
+ * quote.  It becomes a number token whose value is the character's code.
+ */
+static Token read_char(const char *path, const char **pp, int line)
+{
+    const char *start = *pp, *p = *pp + 1;
+    Token t = new_token(T_NUMBER, line);
+    static const char hint[] =
+        "A character constant holds one plain ASCII character, such as 'a', "
+        "or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.";
+    unsigned char c = (unsigned char)*p;
+
+    if (c == '\'')
+        error_at(path, line, "'' is an empty character constant\n%s", hint);
+    if (c == '\n' || c == '\0')
+        error_at(path, line, "this character constant has no closing '\n%s", hint);
+
+    if (c == '\\') {
+        switch (p[1]) {
+        case 'n':  t.value = '\n'; break;
+        case 't':  t.value = '\t'; break;
+        case '0':  t.value = 0;    break;
+        case '\\': t.value = '\\'; break;
+        case '"':  t.value = '"';  break;
+        case '\'': t.value = '\''; break;
+        default:
+            if (p[1] == '\n' || p[1] == '\0')
+                error_at(path, line, "this character constant has no closing '\n%s", hint);
+            error_at(path, line, "\\%c is not an escape JP10 knows\n"
+                     "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                     "To write a backslash itself, use '\\\\'.", p[1]);
+        }
+        p += 2;
+    } else if (c >= 128) {
+        error_at(path, line, "a character constant holds only plain ASCII\n%s", hint);
+    } else {
+        t.value = c;
+        p++;
+    }
+
+    if (*p != '\'') {
+        const char *end = p;
+
+        while (*end != '\'' && *end != '\n' && *end != '\0')
+            end++;
+        if (*end != '\'')
+            error_at(path, line, "this character constant has no closing '\n%s", hint);
+        error_at(path, line, "%.*s holds more than one character\n%s",
+                 (int)(end + 1 - start), start, hint);
+    }
+    p++;
+
+    t.text = xstrndup(start, (size_t)(p - start));
     *pp = p;
     return t;
 }
@@ -239,8 +319,15 @@ TokenList read_tokens(const Source *src)
         } else if (c == '"') {
             add_token(&list, read_string(src->path, &p, line));
         } else if (c == '\'') {
-            error_at(src->path, line, "character constants such as 'a' are not supported yet\n"
-                     "Use the character's number for now, such as 10 for '\\n'.");
+            add_token(&list, read_char(src->path, &p, line));
+        } else if ((c == '&' && p[1] == '&') || (c == '|' && p[1] == '|')
+                   || ((c == '!' || c == '<' || c == '>') && p[1] == '=')) {
+            /* The two-character signs of if: && || != <= >= */
+            Token t = new_token(T_PUNCT, line);
+
+            t.text = xstrndup(p, 2);
+            add_token(&list, t);
+            p += 2;
         } else if (c != '\0' && strchr(punctuation, c) != NULL) {
             /* (strchr would also find the zero that ends the list) */
             Token t = new_token(T_PUNCT, line);

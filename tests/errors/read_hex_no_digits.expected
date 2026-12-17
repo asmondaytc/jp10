@@ -1,0 +1,2 @@
+tests/errors/read_hex_no_digits.j10:16: error: 0x must be followed by hex digits
+    Write a hex number such as 0xFF.

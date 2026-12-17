@@ -1,0 +1,2 @@
+tests/errors/check_via_operand.j10:16: error: via r12 is the register of n
+    The scratch register must be one this line does not use.

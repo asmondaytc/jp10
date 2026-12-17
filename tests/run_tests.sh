@@ -6,9 +6,12 @@
 #
 #   1. Programs that run: output and exit status
 #   2. jp10 run and jp10 asm
-#   3. gdb stops on the source lines of hello.j10
-#   4. One failing program per error: the line and the message
-#   5. Errors from the jp10 command itself
+#   3. gdb stops on the source lines of hello.j10 and sum.j10
+#   4. Each kind of line becomes the assembly chapter 4 says
+#   5. Agreement with C: programs written by tests/tools/agree
+#   6. One failing program per error: the line and the message
+#   7. Warnings: printed, and the program still builds
+#   8. Errors from the jp10 command itself
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 OUT=tests/out
@@ -60,6 +63,9 @@ run_program() {
 run_program hello 0
 run_program text 7
 run_program escapes 255
+run_program sum 0
+run_program flow 0
+run_program names 0
 
 # ------------------------------------------------------------------
 # 2. jp10 run and jp10 asm
@@ -116,8 +122,80 @@ else
     ok "gdb never mentions the .s file"
 fi
 
+# sum: stop on the first line of the loop, step through it with next,
+# and come back to the first line from the jump at the bottom.
+gdb -q -nx -batch -x tests/sum.gdb tests/sum > "$OUT/gdb.out" 2>&1
+gdb_shows "Breakpoint 1, start () at tests/sum.j10:15" "sum stops on the first line of its loop"
+gdb_shows "16${tab}        inc n" "next goes to inc n"
+gdb_shows "17${tab}        cmp LAST, n" "next goes to cmp LAST, n"
+gdb_shows "18${tab}    } jle" "next goes to the jump at the bottom of the loop"
+if [ "$(grep -c "Breakpoint 1, start () at tests/sum.j10:15" "$OUT/gdb.out")" -eq 2 ]; then
+    ok "gdb: next from the bottom goes back to the first line of the loop"
+else
+    bad "gdb: next from the bottom goes back to the first line of the loop" "$(cat "$OUT/gdb.out")"
+fi
+gdb_shows '$1 = 2' "n is 2 after one time round"
+
 # ------------------------------------------------------------------
-# 4. One failing program per error
+# 4. Each kind of line becomes the assembly chapter 4 says
+# ------------------------------------------------------------------
+
+# The lines of tests/forms/*.j10 carry the expected assembly in #=
+# comments, written by hand from the tables of chapter 4.
+for src in tests/forms/*.j10; do
+    short=${src#tests/}
+    if ! $JP10 asm "$src" > "$OUT/forms.lst" 2> "$OUT/forms.err"; then
+        bad "$short" "$(cat "$OUT/forms.err")"
+    elif tests/tools/formcheck "$src" "$OUT/forms.lst" > "$OUT/forms.out"; then
+        ok "$short: every marked line as chapter 4 says"
+    else
+        bad "$short" "$(cat "$OUT/forms.out")"
+    fi
+done
+
+# ------------------------------------------------------------------
+# 5. Agreement with C
+# ------------------------------------------------------------------
+
+# tests/tools/agree writes the programs and works out every answer in C;
+# each program exits with the number of the first case that disagrees.
+mkdir -p "$OUT/agree"
+if ! programs=$(tests/tools/agree "$OUT/agree" 2> "$OUT/agree.err"); then
+    bad "the agreement programs are written" "$(cat "$OUT/agree.err")"
+    programs=0
+fi
+agree_fail=0
+cases=0
+i=1
+while [ "$i" -le "$programs" ]; do
+    src="$OUT/agree/agree$i.j10"
+    while read -r line; do cases=$((cases + 1)); done < "$OUT/agree/agree$i.cases"
+    if ! $JP10 build "$src" 2> "$OUT/agree.err"; then
+        bad "agreement program $i builds" "$(cat "$OUT/agree.err")"
+        agree_fail=1
+    else
+        "$OUT/agree/agree$i"
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            n=0
+            while read -r line; do
+                n=$((n + 1))
+                if [ "$n" -eq "$status" ]; then
+                    bad "agreement program $i" "case $status disagrees with C: $line" \
+                        "see $src"
+                fi
+            done < "$OUT/agree/agree$i.cases"
+            agree_fail=1
+        fi
+    fi
+    i=$((i + 1))
+done
+if [ "$agree_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
+    ok "agreement with C: $cases cases in $programs programs"
+fi
+
+# ------------------------------------------------------------------
+# 6. One failing program per error
 # ------------------------------------------------------------------
 
 # Each tests/errors/NAME.j10 has its exact message in NAME.expected.
@@ -158,7 +236,31 @@ else
 fi
 
 # ------------------------------------------------------------------
-# 5. Errors from the jp10 command itself
+# 7. Warnings: printed, and the program still builds
+# ------------------------------------------------------------------
+
+for src in tests/warnings/*.j10; do
+    name=${src%.j10}
+    short=${name#tests/warnings/}
+    $JP10 check "$src" > "$OUT/stdout" 2> "$OUT/stderr"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        bad "warning $short" "jp10 check exited with $status, not 0"
+    elif ! cmp -s "$OUT/stderr" "$name.expected"; then
+        bad "warning $short" "$(diff "$name.expected" "$OUT/stderr")"
+    elif ! $JP10 build "$src" 2> "$OUT/stderr" || [ ! -x "$name" ]; then
+        bad "warning $short" "the program was not built"
+    elif ! cmp -s "$OUT/stderr" "$name.expected"; then
+        bad "warning $short" "jp10 build did not print the warning"
+    else
+        read -r first < "$name.expected"
+        ok "warning $short: ${first#* warning: }, and it still builds"
+    fi
+    rm -f "$name"
+done
+
+# ------------------------------------------------------------------
+# 8. Errors from the jp10 command itself
 # ------------------------------------------------------------------
 
 # command_error DESCRIPTION STATUS EXPECTED -- COMMAND...

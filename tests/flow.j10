@@ -1,0 +1,129 @@
+# Loops, break and continue, named loops, else, if and jo, in programs
+# that run.  Each check exits with its own number if the answer is wrong;
+# the expected answers are worked out by hand in the comments.
+program flow
+
+data    count : i64 = 0
+        total : i64 = 0
+        big   : i32 = 2147483646
+        small : u8  = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+          r13 i : i64
+          r14 j : i64
+
+    # continue goes back to the first line, skipping the test at the
+    # bottom: n = 1, 2 continue; n = 3, 4, 5 count.  So count is 3.
+    mov 0, n
+    loop {
+        inc n
+        cmp 3, n
+        jl continue
+        inc count
+        cmp 5, n
+    } jl
+    cmp 3, count
+    je { call exit(1) }
+    cmp 5, n
+    je { call exit(2) }
+
+    # break outer: i = 1 runs j = 1, 2, 3 (total 3); i = 2 runs j = 1 and
+    # leaves both loops (total 4).
+    mov 0, i
+    loop outer {
+        inc i
+        mov 0, j
+        loop {
+            inc j
+            add 1, total
+            cmp 3, j
+            jge break
+            cmp 2, i
+            je break outer
+        }
+    }
+    cmp 4, total
+    je { call exit(3) }
+    cmp 2, i
+    je { call exit(4) }
+
+    # continue outer: the inner loop is cut short every time, so only
+    # the outer loop counts.  i goes 1 to 4; total gets 1 each time.
+    mov 0, total
+    mov 0, i
+    loop outer2 {
+        inc i
+        cmp 4, i
+        jg break
+        loop {
+            add 1, total
+            continue outer2
+        }
+    }
+    cmp 4, total
+    je { call exit(5) }
+
+    # A jump at the top skips the loop entirely.
+    mov 0, n
+    cmp 0, n
+    jle loop {
+        inc count
+        dec n
+    } jg
+    cmp 3, count
+    je { call exit(6) }
+
+    # else: the jump goes to the else block.
+    mov 7, n
+    cmp 5, n
+    jg {
+        mov 1, i
+    } else {
+        mov 2, i
+    }
+    cmp 2, i
+    je { call exit(7) }
+
+    # if with && and ||, and its else.
+    mov 10, n
+    mov 3, i
+    if n > 5 && (i = 1 || i = 3) {
+        mov 100, j
+    } else {
+        mov 200, j
+    }
+    cmp 100, j
+    je { call exit(8) }
+    if n < 5 || i != 3 {
+        mov 300, j
+    }
+    cmp 100, j
+    je { call exit(9) }
+
+    # fit in a loop: of n = 250 ... 260, the values up to 255 fit in a u8.
+    mov 250, n
+    mov 0, count
+    loop {
+        fit n, small
+        jne { inc count }
+        inc n
+        cmp 260, n
+    } jle
+    cmp 6, count
+    je { call exit(10) }
+    cmp 255, small
+    je { call exit(11) }
+
+    # jo: 2147483646 + 1 fits an i32, + 2 does not.
+    add 1, big
+    jno { call exit(12) }
+    add 1, big
+    jo { call exit(13) }
+
+    call exit(0)
+}

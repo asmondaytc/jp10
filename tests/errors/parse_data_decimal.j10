@@ -1,0 +1,3 @@
+program bad
+
+data    rate : f64 = 0

@@ -1,0 +1,12 @@
+program bad
+
+const   BIG = 9223372036854775809
+        A = -BIG
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

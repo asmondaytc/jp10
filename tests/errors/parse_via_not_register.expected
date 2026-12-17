@@ -1,0 +1,2 @@
+tests/errors/parse_via_not_register.j10:16: error: expected a register for via, found the number 5
+    Write it as: via rax

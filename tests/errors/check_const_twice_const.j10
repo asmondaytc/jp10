@@ -1,0 +1,12 @@
+program bad
+
+const   LAST = 1
+        LAST = 2
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -1,0 +1,4 @@
+program bad
+
+const
+data    total : i64 = 0

@@ -5,6 +5,6 @@ functions
 
 code
 function start {
-    mov 0, rax
+    lea total, n
     call exit(0)
 }

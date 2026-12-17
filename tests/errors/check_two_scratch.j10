@@ -1,0 +1,13 @@
+program bad
+
+data    a : u8 = 2
+        b : u8 = 3
+
+functions
+    start()
+
+code
+function start {
+    imul a, b
+    call exit(0)
+}

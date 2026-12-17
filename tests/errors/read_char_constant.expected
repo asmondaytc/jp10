@@ -1,2 +1,0 @@
-tests/errors/read_char_constant.j10:8: error: character constants such as 'a' are not supported yet
-    Use the character's number for now, such as 10 for '\n'.

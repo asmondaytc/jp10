@@ -1,0 +1,13 @@
+program warn
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+    loop {
+        inc n
+    }
+    call exit(0)
+}

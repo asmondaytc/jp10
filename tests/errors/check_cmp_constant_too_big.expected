@@ -1,0 +1,2 @@
+tests/errors/check_cmp_constant_too_big.j10:16: error: 300 does not fit in c, which is u8, so the answer would always be the same
+    u8 holds 0 to 255.

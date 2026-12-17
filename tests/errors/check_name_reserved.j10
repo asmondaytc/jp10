@@ -1,0 +1,11 @@
+program bad
+
+data    loop : i32 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

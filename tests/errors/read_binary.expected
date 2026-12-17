@@ -1,0 +1,2 @@
+tests/errors/read_binary.j10:8: error: 0b101: JP10 has no binary numbers
+    Write the number in decimal, or in hex such as 0xFF.

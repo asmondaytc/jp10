@@ -1,0 +1,2 @@
+tests/errors/parse_const_empty.j10:3: error: the const section is empty
+    Add an entry, or remove the line.

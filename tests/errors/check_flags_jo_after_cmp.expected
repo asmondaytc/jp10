@@ -1,0 +1,2 @@
+tests/errors/check_flags_jo_after_cmp.j10:17: error: jo must follow a signed add, sub, neg, inc, dec or imul
+    The flags here come from the cmp on line 16.

@@ -1,2 +1,2 @@
 tests/errors/parse_section_order.j10:6: error: the text section must come before the functions section
-    Sections go in this order: text, functions, code.
+    Sections go in this order: const, data, text, functions, code.

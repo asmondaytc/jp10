@@ -1,0 +1,2 @@
+tests/errors/check_call_variable.j10:16: error: passing a variable to a call is not supported yet
+    For now, arguments are numbers, constants and strings.

@@ -1,0 +1,2 @@
+tests/errors/parse_regs_extra.j10:8: error: expected the end of the line after the type, found '='
+    Put each register on a line of its own.

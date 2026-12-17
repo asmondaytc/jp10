@@ -1,2 +1,2 @@
 tests/errors/parse_functions_other.j10:4: error: functions other than start are not supported yet
-    Stage 1 programs have one function, start.  Remove count.
+    They come in stage 3.  Remove count.

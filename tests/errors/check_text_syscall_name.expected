@@ -1,2 +1,0 @@
-tests/errors/check_text_syscall_name.j10:3: error: write is already the name of a system call
-    Give the text entry another name.

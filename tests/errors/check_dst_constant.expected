@@ -1,0 +1,2 @@
+tests/errors/check_dst_constant.j10:16: error: the second operand of add must be a variable
+    The answer goes there, so it cannot be a constant.

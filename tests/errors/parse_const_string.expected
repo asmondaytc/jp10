@@ -1,0 +1,2 @@
+tests/errors/parse_const_string.j10:3: error: the value of LAST must be a number, not a string
+    Strings go in the text section.

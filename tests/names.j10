@@ -1,0 +1,30 @@
+# Names: a variable may be called write or time, because a call is always
+# followed by "(".  Constants made from other constants, hex numbers and
+# character constants.
+program names
+
+const   LAST  = 0x10
+        COPY  = LAST
+        MINUS = -COPY
+        NL    = '\n'
+data    write : i32 = MINUS
+        time  : u8  = 'A'
+        mask  : u16 = 0xFFFF
+
+functions
+    start()
+
+code
+function start {
+    cmp -16, write
+    je { call exit(1) }
+    cmp 65, time
+    je { call exit(2) }
+    cmp 65535, mask
+    je { call exit(3) }
+    add NL, write
+    cmp -6, write
+    je { call exit(4) }
+    call write(1, "names\n")
+    call exit(0)
+}

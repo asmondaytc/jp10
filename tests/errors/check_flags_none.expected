@@ -1,0 +1,2 @@
+tests/errors/check_flags_none.j10:16: error: je needs the flags, but nothing before it sets them
+    Put a cmp or test before the jump.

@@ -1,0 +1,2 @@
+tests/errors/check_loop_name_twice.j10:19: error: there is already a loop named outer, on line 16
+    Give each loop in a function its own name.

@@ -1,0 +1,2 @@
+tests/errors/parse_loop_after_brace.j10:18: error: expected a jump or the end of the line after }, found 'n'
+    A jump after the } of a loop repeats it, as in: } jne

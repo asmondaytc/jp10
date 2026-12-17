@@ -1,5 +1,5 @@
 /*
- * common.c - helpers used by every step: error messages, memory and
+ * common.c - helpers used by every step: errors and warnings, memory and
  * the table of register names.
  */
 #include <stdarg.h>
@@ -38,6 +38,16 @@ void error_at(const char *file, int line, const char *fmt, ...)
     print_message(fmt, ap);
     va_end(ap);
     exit(1);
+}
+
+void warning_at(const char *file, int line, const char *fmt, ...)
+{
+    va_list ap;
+
+    fprintf(stderr, "%s:%d: warning: ", file, line);
+    va_start(ap, fmt);
+    print_message(fmt, ap);
+    va_end(ap);
 }
 
 void error_plain(const char *fmt, ...)

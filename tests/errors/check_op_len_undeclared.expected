@@ -1,0 +1,2 @@
+tests/errors/check_op_len_undeclared.j10:16: error: usage is not declared
+    Check the spelling, or add it to the text section.

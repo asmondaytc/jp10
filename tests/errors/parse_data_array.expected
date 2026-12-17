@@ -1,0 +1,2 @@
+tests/errors/parse_data_array.j10:3: error: arrays are not supported yet
+    They come in stage 4.

@@ -1,0 +1,2 @@
+tests/errors/check_flags_after_imul.j10:17: error: only jo or jno can follow imul
+    imul sets the flags for overflow only.  Use cmp for other tests.

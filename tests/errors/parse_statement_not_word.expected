@@ -1,2 +1,2 @@
 tests/errors/parse_statement_not_word.j10:8: error: expected a statement, found the number 5
-    Stage 1 code can only use call, as in: call exit(0)
+    A statement is an instruction, a jump, a loop, an if or a call.

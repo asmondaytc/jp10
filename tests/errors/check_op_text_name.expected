@@ -1,0 +1,2 @@
+tests/errors/check_op_text_name.j10:11: error: usage is a string, and instructions work on numbers
+    usage.len is its length.

@@ -14,7 +14,7 @@
    8      call write(1, "Hello World\n")
                 movl     $1, %edi
                 leaq     .Lstr1(%rip), %rsi
-                movq     $12, %rdx
+                movl     $12, %edx
                 movl     $1, %eax
                 syscall
                 .section .rodata

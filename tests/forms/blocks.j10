@@ -1,0 +1,47 @@
+# Chapter 4: jumps on blocks, else, loops, break, continue, named loops,
+# if with && and ||, and jno.  Every label starts with .L.
+program blocks
+
+data    x : i32 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+          r13 c : u8
+
+    cmp 0, n                     #= cmpq $0, %r12
+    jg { inc n }                 #= jg .Lstart_skip1 ; incq %r12 ; .Lstart_skip1:
+    cmp 0, n                     #= cmpq $0, %r12
+    jg {                         #= jg .Lstart_else2
+        inc n                    #= incq %r12
+    } else {                     #= jmp .Lstart_skip2 ; .Lstart_else2:
+        dec n                    #= decq %r12
+    }                            #= .Lstart_skip2:
+    loop {                       #= .Lstart_loop1:
+        dec n                    #= decq %r12
+        jle break                #= jle .Lstart_loop1_end
+        cmp 5, n                 #= cmpq $5, %r12
+        je continue              #= je .Lstart_loop1
+    }                            #= jmp .Lstart_loop1 ; .Lstart_loop1_end:
+    cmp 0, n                     #= cmpq $0, %r12
+    jle loop outer {             #= jle .Lstart_loop2_end ; .Lstart_loop2:
+        loop {                   #= .Lstart_loop3:
+            dec n                #= decq %r12
+            je break outer       #= je .Lstart_loop2_end
+        } jg                     #= jg .Lstart_loop3 ; .Lstart_loop3_end:
+        sub 1, n                 #= subq $1, %r12
+    } jg                         #= jg .Lstart_loop2 ; .Lstart_loop2_end:
+    if c = ' ' || c = 9 { mov 0, x }    #= cmpb $32, %r13b ; je .Lstart_if1_then ; cmpb $9, %r13b ; jne .Lstart_if1_end ; .Lstart_if1_then: ; movl $0, x(%rip) ; .Lstart_if1_end:
+    if c >= 9 && (c <= 13 || c = 32) {  #= cmpb $9, %r13b ; jb .Lstart_if2_else ; cmpb $13, %r13b ; jbe .Lstart_if2_part1 ; cmpb $32, %r13b ; jne .Lstart_if2_else ; .Lstart_if2_part1:
+        inc x                    #= incl x(%rip)
+    } else {                     #= jmp .Lstart_if2_end ; .Lstart_if2_else:
+        dec x                    #= decl x(%rip)
+    }                            #= .Lstart_if2_end:
+    if 0 < n && x != c { inc n } #= cmpq $0, %r12 ; jle .Lstart_if3_end ; movzbl %r13b, %r11d ; cmpl %r11d, x(%rip) ; je .Lstart_if3_end ; incq %r12 ; .Lstart_if3_end:
+    add 1, n                     #= addq $1, %r12
+    jno { call exit(3) }         #= jno .Lstart_skip3 ; movl $3, %edi ; movl $60, %eax ; syscall ; .Lstart_skip3:
+    call exit(0)
+}

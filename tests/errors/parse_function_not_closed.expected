@@ -1,2 +1,2 @@
-tests/errors/parse_function_not_closed.j10:7: error: function start has no closing }
-    Add a } on the line after its last statement.
+tests/errors/parse_function_not_closed.j10:7: error: the { of function start on this line has no closing }
+    Add a } after its last statement.

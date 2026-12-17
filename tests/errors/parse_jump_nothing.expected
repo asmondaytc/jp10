@@ -1,0 +1,2 @@
+tests/errors/parse_jump_nothing.j10:17: error: expected {, loop, break or continue after je, found the number 5
+    A jump goes past a block, as in: je { ... }

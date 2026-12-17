@@ -1,0 +1,2 @@
+tests/errors/parse_op_missing.j10:16: error: inc needs an operand
+    Write it as: inc x

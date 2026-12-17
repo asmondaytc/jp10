@@ -1,0 +1,2 @@
+tests/errors/check_op_len_not_text.j10:16: error: total is not a text string, so it has no .len
+    Only names from the text section have a length.

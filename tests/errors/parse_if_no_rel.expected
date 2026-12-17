@@ -1,0 +1,2 @@
+tests/errors/parse_if_no_rel.j10:16: error: expected =, !=, <, <=, > or >= in the test, found the number 1
+    Write a test as: c = 9

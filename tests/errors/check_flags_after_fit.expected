@@ -1,0 +1,2 @@
+tests/errors/check_flags_after_fit.j10:18: error: only je or jne can follow fit
+    je is taken when the value fitted, jne when it did not.

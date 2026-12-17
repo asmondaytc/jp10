@@ -7,6 +7,11 @@
 /tests/hello
 /tests/text
 /tests/escapes
+/tests/sum
+/tests/flow
+/tests/names
+/tests/tools/formcheck
+/tests/tools/agree
 
 # Left behind if as or ld ever fails
 *.s

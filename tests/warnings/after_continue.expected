@@ -1,0 +1,2 @@
+tests/warnings/after_continue.j10:15: warning: this line can never run
+    The lines before it always leave the block: a break, a continue, an exit or a loop that never ends.

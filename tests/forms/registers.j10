@@ -1,0 +1,41 @@
+# Registers: constants into 64-bit registers, extending straight into a
+# register, mixed sizes through r11, shifts, imul, and fit across a sign.
+program registers
+
+data    count : u8 = 3
+        m8    : u8 = 2
+        n8    : u8 = 3
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx a : i64
+          r12 b : i32
+          r13 c : u8
+          r14 d : u16
+          r15 e : i8
+
+    mov 4294967295, a            #= movl $4294967295, %ebx
+    mov -1, a                    #= movq $-1, %rbx
+    mov 0x100000000, a           #= movabsq $4294967296, %rbx
+    mov 'A', c                   #= movb $65, %r13b
+    mov b, a                     #= movslq %r12d, %rbx
+    mov c, b                     #= movzbl %r13b, %r12d
+    mov d, a                     #= movzwq %r14w, %rbx
+    add c, a                     #= movzbq %r13b, %r11 ; addq %r11, %rbx
+    add b, a via rdx             #= movslq %r12d, %rdx ; addq %rdx, %rbx
+    shl 3, a                     #= shlq $3, %rbx
+    sar count, b                 #= movb count(%rip), %cl ; sarl %cl, %r12d
+    shr 1, d                     #= shrw $1, %r14w
+    imul 5, b                    #= imull $5, %r12d, %r12d
+    imul c, a                    #= movzbq %r13b, %r11 ; imulq %r11, %rbx
+    imul 3, e                    #= movsbl %r15b, %r15d ; imull $3, %r15d, %r15d
+    imul m8, n8 via rax          #= movzbl n8(%rip), %r11d ; movzbl m8(%rip), %eax ; imull %eax, %r11d ; movb %r11b, n8(%rip)
+    fit d, e                     #= movzwl %r14w, %r11d ; shrl $7, %r11d ; jne .Lstart_fit1 ; movb %r14b, %r15b ; .Lstart_fit1:
+    jne { call exit(2) }
+    fit b, d                     #= movl %r12d, %r11d ; shrl $16, %r11d ; jne .Lstart_fit2 ; movw %r12w, %r14w ; .Lstart_fit2:
+    jne { call exit(3) }
+    call exit(0)
+}

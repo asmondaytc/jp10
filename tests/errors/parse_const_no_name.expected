@@ -1,0 +1,2 @@
+tests/errors/parse_const_no_name.j10:3: error: expected a name, found '='
+    Write each entry as: LAST = 100

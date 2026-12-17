@@ -1,0 +1,2 @@
+tests/errors/check_call_minus_text.j10:10: error: -usage: only a number or a constant can follow a minus sign
+    usage is a string.

@@ -1,0 +1,2 @@
+tests/errors/parse_regs_no_colon.j10:8: error: expected : after n, found 'i64'
+    Write it as: regs r12 n : i64

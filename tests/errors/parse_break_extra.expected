@@ -1,0 +1,2 @@
+tests/errors/parse_break_extra.j10:17: error: expected the end of the line after break, found 'now'
+    Put each statement on a line of its own.

@@ -1,0 +1,2 @@
+tests/errors/parse_foreign_jump.j10:16: error: jmp is not part of JP10
+    To leave a loop use break, and to go back to its first line use continue.

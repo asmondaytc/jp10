@@ -1,0 +1,2 @@
+tests/errors/parse_data_no_value.j10:3: error: total has no starting value
+    Write it as: total : i64 = 0.  Space without a starting value goes in buffers, which comes in stage 4.

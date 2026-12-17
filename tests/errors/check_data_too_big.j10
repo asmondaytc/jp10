@@ -1,0 +1,11 @@
+program bad
+
+data    small : u8 = 256
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -7,6 +7,7 @@
  *
  *   .file / .loc        which source line each instruction came from
  *   .section / .text    which part of the program each line goes in
+ *   .data               the variables of the data section
  *   .type / .size       where each function starts and ends
  *   .cfi_startproc /
  *   .cfi_endproc        so gdb can show the call stack
@@ -69,7 +70,7 @@ static void emit_label(Output *out, int tag, const char *name)
 /* GAS spelling                                                       */
 /* ------------------------------------------------------------------ */
 
-/* Register names for 64-bit and 32-bit values, in the order of Reg. */
+/* Register names for each size, in the order of Reg. */
 static const char *const gas_reg64[REG_COUNT] = {
     "%rax", "%rbx", "%rcx", "%rdx", "%rsi", "%rdi", "%rbp", "%rsp",
     "%r8", "%r9", "%r10", "%r11", "%r12", "%r13", "%r14", "%r15"
@@ -78,6 +79,45 @@ static const char *const gas_reg32[REG_COUNT] = {
     "%eax", "%ebx", "%ecx", "%edx", "%esi", "%edi", "%ebp", "%esp",
     "%r8d", "%r9d", "%r10d", "%r11d", "%r12d", "%r13d", "%r14d", "%r15d"
 };
+static const char *const gas_reg16[REG_COUNT] = {
+    "%ax", "%bx", "%cx", "%dx", "%si", "%di", "%bp", "%sp",
+    "%r8w", "%r9w", "%r10w", "%r11w", "%r12w", "%r13w", "%r14w", "%r15w"
+};
+static const char *const gas_reg8[REG_COUNT] = {
+    "%al", "%bl", "%cl", "%dl", "%sil", "%dil", "%bpl", "%spl",
+    "%r8b", "%r9b", "%r10b", "%r11b", "%r12b", "%r13b", "%r14b", "%r15b"
+};
+
+static const char *reg_name(Reg r, int bits)
+{
+    switch (bits) {
+    case 8:  return gas_reg8[r];
+    case 16: return gas_reg16[r];
+    case 32: return gas_reg32[r];
+    default: return gas_reg64[r];
+    }
+}
+
+/* The size letter GAS puts after an instruction name: movb, movw ... */
+static char suffix(int bits)
+{
+    switch (bits) {
+    case 8:  return 'b';
+    case 16: return 'w';
+    case 32: return 'l';
+    default: return 'q';
+    }
+}
+
+/* A generated label: start_loop1 becomes .Lstart_loop1, so it never
+ * matches a name of the program's and stays out of the symbol table. */
+static const char *label_text(const char *name)
+{
+    static char buf[300];
+
+    snprintf(buf, sizeof buf, ".L%s", name);
+    return buf;
+}
 
 /* The label of a data item: its text name, or .LstrN for a string
  * written in the code.  .L labels stay out of the symbol table. */
@@ -125,27 +165,108 @@ static int fits_imm32(int negative, unsigned long long value)
     return negative ? value <= 0x80000000ULL : value <= 0x7FFFFFFFULL;
 }
 
+/* One operand as GAS writes it: $5, %r12d, total(%rip) */
+static const char *operand(const LOperand *o)
+{
+    static char buf[4][300];
+    static int which = 0;
+    char *b = buf[which++ % 4];
+
+    switch (o->kind) {
+    case LO_IMM:
+        snprintf(b, 300, "$%s%llu", o->negative ? "-" : "", o->value);
+        break;
+    case LO_REG:
+        snprintf(b, 300, "%s", reg_name(o->reg, o->bits));
+        break;
+    case LO_MEM:
+        snprintf(b, 300, "%s(%%rip)", o->name);
+        break;
+    default:
+        b[0] = '\0';
+    }
+    return b;
+}
+
+/* An instruction name with its size letter: "add" and 32 give "addl". */
+static const char *sized(const char *name, int bits)
+{
+    static char buf[2][16];
+    static int which = 0;
+    char *b = buf[which++ % 2];
+
+    snprintf(b, 16, "%s%c", name, suffix(bits));
+    return b;
+}
+
+static void emit_mov(Output *out, const Step *s)
+{
+    const LOperand *src = &s->src, *dst = &s->dst;
+
+    if (src->kind == LO_IMM && dst->kind == LO_REG && s->bits == 64) {
+        LOperand d32 = *dst;
+
+        /* 0 to 4294967295: writing the 32-bit half clears the top half
+         * (chapter 4).  Other values that fit in 32 bits with their sign:
+         * movq.  Anything larger: movabsq. */
+        d32.bits = 32;
+        if (!src->negative && src->value <= 0xFFFFFFFFULL)
+            emit(out, s->line, 0, "movl", "%s, %s", operand(src), operand(&d32));
+        else if (fits_imm32(src->negative, src->value))
+            emit(out, s->line, 0, "movq", "%s, %s", operand(src), operand(dst));
+        else
+            emit(out, s->line, 0, "movabsq", "%s, %s", operand(src), operand(dst));
+        return;
+    }
+    emit(out, s->line, 0, sized("mov", s->bits), "%s, %s", operand(src), operand(dst));
+}
+
 static void emit_step(Output *out, const Lowered *low, const Step *s)
 {
-    char value[32];
+    static const char *const names[] = {
+        [L_ADD] = "add", [L_SUB] = "sub", [L_AND] = "and", [L_OR] = "or",
+        [L_XOR] = "xor", [L_CMP] = "cmp", [L_TEST] = "test",
+        [L_INC] = "inc", [L_DEC] = "dec", [L_NEG] = "neg", [L_NOT] = "not",
+        [L_SHL] = "shl", [L_SHR] = "shr", [L_SAR] = "sar", [L_IMUL] = "imul"
+    };
+    char ext[16];
 
     switch (s->kind) {
-    case L_LOAD_NUMBER:
-        snprintf(value, sizeof value, "%s%llu", s->negative ? "-" : "", s->value);
-        if (s->bits <= 32)
-            /* Writing a 32-bit register clears the top half as well. */
-            emit(out, s->line, 0, "movl", "$%s, %s", value, gas_reg32[s->reg]);
-        else if (fits_imm32(s->negative, s->value))
-            emit(out, s->line, 0, "movq", "$%s, %s", value, gas_reg64[s->reg]);
-        else
-            emit(out, s->line, 0, "movabsq", "$%s, %s", value, gas_reg64[s->reg]);
+    case L_MOV:
+        emit_mov(out, s);
+        break;
+    case L_MOVSX:
+    case L_MOVZX:
+        /* movsbl, movzwq, movslq ...: the source size, then the result size */
+        snprintf(ext, sizeof ext, "mov%c%c%c", s->kind == L_MOVSX ? 's' : 'z',
+                 suffix(s->from_bits), suffix(s->bits));
+        emit(out, s->line, 0, ext, "%s, %s", operand(&s->src), operand(&s->dst));
+        break;
+    case L_ADD: case L_SUB: case L_AND: case L_OR: case L_XOR:
+    case L_CMP: case L_TEST: case L_IMUL:
+    case L_SHL: case L_SHR: case L_SAR:
+        emit(out, s->line, 0, sized(names[s->kind], s->bits), "%s, %s",
+             operand(&s->src), operand(&s->dst));
+        break;
+    case L_IMUL3:
+        emit(out, s->line, 0, sized("imul", s->bits), "%s, %s, %s",
+             operand(&s->src), operand(&s->src2), operand(&s->dst));
+        break;
+    case L_INC: case L_DEC: case L_NEG: case L_NOT:
+        emit(out, s->line, 0, sized(names[s->kind], s->bits), "%s", operand(&s->dst));
         break;
     case L_LOAD_ADDRESS:
         emit(out, s->line, 0, "leaq", "%s(%%rip), %s",
-             data_label(&low->data[s->data]), gas_reg64[s->reg]);
+             data_label(&low->data[s->data]), operand(&s->dst));
         break;
     case L_SYSCALL:
         emit(out, s->line, 0, "syscall", "");
+        break;
+    case L_JUMP:
+        emit(out, s->line, 0, s->cond, "%s", label_text(s->label));
+        break;
+    case L_LABEL:
+        emit_label(out, s->line, label_text(s->label));
         break;
     }
 }
@@ -170,15 +291,16 @@ static void emit_data(Output *out, const DataItem *d)
  * instructions, in the read-only section, and then the code goes on in
  * .text.  So the .s file and "jp10 asm" both show where each one lives.
  */
-static void emit_line_strings(Output *out, const Lowered *low, int line)
+static void emit_line_strings(Output *out, const Lowered *low, int line, char *done)
 {
     int i, first = 1;
 
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if (d->name != NULL || d->line != line)
+        if (d->name != NULL || d->line != line || done[i])
             continue;
+        done[i] = 1;
         if (first)
             emit(out, line, 0, ".section", ".rodata");
         first = 0;
@@ -193,13 +315,31 @@ static Output build_output(const Lowered *low)
 {
     Output out = { NULL, 0 };
     char *path = quote_bytes(low->path, (int)strlen(low->path));
+    char *done = xmalloc((size_t)low->ndata + 1);   /* strings already written */
     int i, j, first;
+
+    memset(done, 0, (size_t)low->ndata + 1);
 
     emit(&out, 0, 1, ".file", "%s", path);
     emit(&out, 0, 1, ".file", "1 %s", path);
     free(path);
 
-    /* The text section first, each entry under its own line. */
+    /* The data section, each variable aligned to its size. */
+    for (i = 0; i < low->nvars; i++) {
+        const DataVar *v = &low->vars[i];
+        static const char *const sizes[] = { ".byte", ".short", ".long", ".quad" };
+        int k = v->bits == 8 ? 0 : v->bits == 16 ? 1 : v->bits == 32 ? 2 : 3;
+
+        if (i == 0)
+            emit(&out, v->line, 0, ".data", "");
+        emit(&out, v->line, 0, ".balign", "%d", v->bits / 8);
+        emit(&out, v->line, 0, ".type", "%s, @object", v->name);
+        emit(&out, v->line, 0, ".size", "%s, %d", v->name, v->bits / 8);
+        emit_label(&out, v->line, v->name);
+        emit(&out, v->line, 0, sizes[k], "%s%llu", v->negative ? "-" : "", v->value);
+    }
+
+    /* The text section, each entry under its own line. */
     first = 1;
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
@@ -228,7 +368,9 @@ static Output build_output(const Lowered *low)
         for (j = 0; j < f->nsteps; j++) {
             const Step *s = &f->steps[j];
 
-            if (s->line != last_line) {
+            /* .loc says which line the next instruction comes from; a
+             * label is not an instruction. */
+            if (s->kind != L_LABEL && s->line != last_line) {
                 emit(&out, s->line, 1, ".loc", "1 %d 0", s->line);
                 last_line = s->line;
             }
@@ -236,7 +378,7 @@ static Output build_output(const Lowered *low)
 
             /* After the last step of a line, the strings it uses. */
             if (j + 1 == f->nsteps || f->steps[j + 1].line != s->line)
-                emit_line_strings(&out, low, s->line);
+                emit_line_strings(&out, low, s->line, done);
         }
 
         emit(&out, f->end_line, 0, ".cfi_endproc", "");
@@ -246,6 +388,7 @@ static Output build_output(const Lowered *low)
     /* The stack does not need to be executable.  This belongs to no
      * source line, so "jp10 asm" shows it at the end. */
     emit(&out, 0, 0, ".section", ".note.GNU-stack,\"\",@progbits");
+    free(done);
     return out;
 }
 

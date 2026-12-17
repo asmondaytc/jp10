@@ -1,22 +1,31 @@
 /*
  * parse.c - step 2: build the program as a tree.
  *
- * Stage 1 understands this much of a source file:
+ * Stage 2 understands this much of a source file:
  *
  *   program NAME
  *
- *   text    NAME = "string"          (any number of entries)
- *           NAME = "string"
+ *   const   NAME = 100                 (a number, a character or a const)
+ *   data    NAME : i64 = 0             (i8 ... i64, u8 ... u64)
+ *   text    NAME = "string"
  *
  *   functions
  *       start()
  *
  *   code
  *   function start {
+ *       regs  r12 n : i64              (once, at the top)
+ *
+ *       mov 1, n                       (an instruction, maybe with via REG)
+ *       fit big, small
+ *       je { ... } else { ... }        (a jump skips a block)
+ *       jle loop outer { ... } jg      (a loop, with jumps before and after)
+ *       je break outer                 (break and continue, with a jump or not)
+ *       if a = 1 || (b < 2 && c > 3) { ... } else { ... }
  *       call NAME(argument, ...)
  *   }
  *
- * An argument is a number, a string, a text name, or a text name's .len.
+ * Each section after the first entry continues on the lines below.
  * Words that belong to later stages are refused with "not supported yet".
  *
  * The same file also reads the declarations file of system calls, in the
@@ -73,9 +82,11 @@ static int is_word(const Token *t, const char *word)
     return t->kind == T_WORD && strcmp(t->text, word) == 0;
 }
 
+/* A one-character sign such as ( or =.  (Two-character signs such as
+ * <= are not matched by their first character.) */
 static int is_punct(const Token *t, char c)
 {
-    return t->kind == T_PUNCT && t->text[0] == c;
+    return t->kind == T_PUNCT && t->text[0] == c && t->text[1] == '\0';
 }
 
 static int at_line_end(Parser *p)
@@ -117,26 +128,12 @@ static void expect_line_end(Parser *p, const char *after, const char *hint)
 }
 
 /* ------------------------------------------------------------------ */
-/* Words that belong to later stages                                  */
+/* Words JP10 knows                                                   */
 /* ------------------------------------------------------------------ */
 
-/* Sections that come in later stages. */
-static const char *const later_sections[] = {
-    "const", "struct", "data", "buffers", NULL
-};
-
-/* Statements that come in later stages. */
-static const char *const later_statements[] = {
-    "mov", "lea", "add", "sub", "inc", "dec", "neg", "and", "or", "xor",
-    "not", "shl", "shr", "sar", "imul", "div", "idiv", "cmp", "test", "fit",
-    "loop", "if", "else", "break", "continue", "return",
-    "regs", "stack", "preserve", "restore", "asm",
-    "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno", "jp",
-    "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
-    "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
-    NULL
-};
+/* Defined with the declarations file, below. */
+static Type *parse_type(Parser *p, int allow_reads);
+static Reg parse_reg(Parser *p, const char *what, const char *hint);
 
 static int in_list(const char *const *list, const char *word)
 {
@@ -148,20 +145,300 @@ static int in_list(const char *const *list, const char *word)
     return 0;
 }
 
+/* The instructions of stage 2, and how many operands each takes. */
+static const char *const one_operand_ops[] = { "inc", "dec", "neg", "not", NULL };
+static const char *const two_operand_ops[] = {
+    "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
+    "shl", "shr", "sar", "imul", "fit", NULL
+};
+
+/* The jumps of JP10 (chapter 4). */
+static const char *const jump_words[] = {
+    "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
+    "jb", "jbe", "ja", "jae", "jo", "jno", NULL
+};
+
+/* Processor jumps that are not part of JP10. */
+static const char *const foreign_jumps[] = {
+    "jmp", "js", "jns", "jc", "jnc", "jpe", "jpo", "jna", "jnae", "jnb", "jnbe",
+    "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz", NULL
+};
+
+/* Sections that come in later stages. */
+static const char *const later_sections[] = { "struct", "buffers", NULL };
+
+/* Statements that come in later stages, and the stage of each (chapter 11). */
+static const char *const later_statements[] = {
+    "lea", "div", "idiv", "return", "stack", "preserve", "restore", "asm", "jp",
+    "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
+    "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
+    NULL
+};
+static const int later_stage[] = {
+    4, 5, 5, 3, 4, 3, 3, 4, 8,
+    8, 8, 8, 8, 8, 8, 8, 8,
+    8, 8, 8, 8, 8, 8
+};
+
+static int stage_of(const char *word)
+{
+    int i;
+
+    for (i = 0; later_statements[i] != NULL; i++)
+        if (strcmp(later_statements[i], word) == 0)
+            return later_stage[i];
+    return 0;
+}
+
+/* Other words JP10 keeps for itself. */
+static const char *const keywords[] = {
+    "program", "const", "struct", "data", "buffers", "text", "functions", "code",
+    "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
+    "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
+    "sizeof", "as", NULL
+};
+
+int is_reserved_word(const char *word)
+{
+    return in_list(keywords, word) || in_list(one_operand_ops, word)
+        || in_list(two_operand_ops, word) || in_list(jump_words, word)
+        || in_list(foreign_jumps, word) || in_list(later_statements, word)
+        || reg_lookup(word) != REG_NONE;
+}
+
+static int is_jump_word(const Token *t)
+{
+    return t->kind == T_WORD && in_list(jump_words, t->text);
+}
+
 /* Words that start a new part of the file, and so end the one before. */
 static int starts_new_part(const Token *t)
 {
     if (t->kind != T_WORD)
         return 0;
     return in_list(later_sections, t->text)
-        || is_word(t, "program") || is_word(t, "use")
-        || is_word(t, "text") || is_word(t, "functions")
+        || is_word(t, "program") || is_word(t, "use") || is_word(t, "const")
+        || is_word(t, "data") || is_word(t, "text") || is_word(t, "functions")
         || is_word(t, "code") || is_word(t, "function");
 }
 
 /* ------------------------------------------------------------------ */
-/* The text section                                                   */
+/* Operands                                                           */
 /* ------------------------------------------------------------------ */
+
+/*
+ * One operand or argument: a number, a string, a name, name.len, or a
+ * minus sign before a number or a name.  'what' names it in messages,
+ * such as "argument 2".
+ */
+static void parse_operand(Parser *p, Arg *a, const char *what)
+{
+    Token *t = next(p);
+
+    memset(a, 0, sizeof *a);
+    a->line = t->line;
+
+    if (is_punct(t, '-')) {
+        Token *n = next(p);
+
+        if (n->kind == T_NUMBER) {
+            a->kind = A_NUMBER;
+            a->negative = (n->value != 0);
+            a->value = n->value;
+            a->text = n->text;
+            return;
+        }
+        if (n->kind == T_WORD && !is_punct(peek(p), '(') && !is_punct(peek(p), '.')
+            && !is_punct(peek(p), '[')) {
+            a->kind = A_NAME;
+            a->negative = 1;
+            a->name = n->text;
+            return;
+        }
+        error_at(p->path, n->line, "expected a number or a constant after -, found %s\n"
+                 "Only a number or a constant can follow a minus sign, as in -1.",
+                 describe(n));
+    }
+
+    if (t->kind == T_NUMBER) {
+        a->kind = A_NUMBER;
+        a->value = t->value;
+        a->text = t->text;
+        return;
+    }
+
+    if (t->kind == T_STRING) {
+        a->kind = A_STRING;
+        a->bytes = t->bytes;
+        a->len = t->len;
+        return;
+    }
+
+    if (is_punct(t, '*'))
+        error_at(p->path, t->line, "pointers are not supported yet\n"
+                 "They come in stage 4.");
+
+    if (t->kind == T_WORD) {
+        Token *after = peek(p);
+
+        if (is_word(t, "sizeof"))
+            error_at(p->path, t->line, "sizeof is not supported yet\n"
+                     "It comes in stage 4, with structs.  Write the number itself for now.");
+        if (is_punct(after, '('))
+            error_at(p->path, t->line, "%s(...) cannot be used inside another line\n"
+                     "Functions cannot be nested, and keeping a call's result is not "
+                     "supported yet.\n"
+                     "Call %s on a line of its own.", t->text, t->text);
+        if (is_punct(after, '['))
+            error_at(p->path, t->line, "indexing such as %s[...] is not supported yet\n"
+                     "Arrays come in stage 4.", t->text);
+        if (is_word(after, "as"))
+            error_at(p->path, t->line, "as is not supported yet\n"
+                     "It comes in stage 4.  To check a value as it changes type, use fit.");
+        if (is_punct(after, '.')) {
+            Token *field;
+
+            next(p);    /* the dot */
+            field = next(p);
+            if (!is_word(field, "len"))
+                error_at(p->path, field->line, "only .len can follow %s, but found %s\n"
+                         "Fields are not supported yet.  %s.len gives the length "
+                         "of a text string.", t->text, describe(field), t->text);
+            a->kind = A_LEN;
+            a->name = t->text;
+            return;
+        }
+        a->kind = A_NAME;
+        a->name = t->text;
+        return;
+    }
+
+    error_at(p->path, t->line, "expected %s, found %s\n"
+             "It can be a number, a name, a string in a call, or a text name's .len.",
+             what, describe(t));
+}
+
+/* A number type for data and regs: i8 ... u64.  Later kinds are refused. */
+static Type *parse_number_type(Parser *p)
+{
+    Token *t = peek(p);
+    Type *ty;
+
+    if (is_punct(t, '*'))
+        error_at(p->path, t->line, "pointers are not supported yet\n"
+                 "They come in stage 4.  Use i8 ... i64 or u8 ... u64.");
+    ty = parse_type(p, 0);
+    if (is_punct(peek(p), '['))
+        error_at(p->path, peek(p)->line, "arrays are not supported yet\n"
+                 "They come in stage 4.");
+    return ty;
+}
+
+/* The value of a const, or the starting value of a data variable. */
+static void parse_value(Parser *p, Arg *a, const char *name)
+{
+    parse_operand(p, a, "a value");
+    if (a->kind == A_STRING)
+        error_at(p->path, a->line, "the value of %s must be a number, not a string\n"
+                 "Strings go in the text section.", name);
+}
+
+/* ------------------------------------------------------------------ */
+/* The const, data and text sections                                  */
+/* ------------------------------------------------------------------ */
+
+/* After a value: the end of the line.  Sums come in stage 4. */
+static void expect_value_end(Parser *p, const char *name)
+{
+    Token *t = peek(p);
+
+    if (is_punct(t, '+') || is_punct(t, '-') || is_punct(t, '*') || is_punct(t, '/')
+        || is_punct(t, '('))
+        error_at(p->path, t->line, "sums of constants are not supported yet\n"
+                 "They come in stage 4, with sizeof.  Write the value of %s as one "
+                 "number for now.", name);
+    expect_line_end(p, "the value", "Put each entry on a line of its own.");
+}
+
+/* Read the entries of a section, the first one possibly on the keyword's line. */
+static void parse_entries(Parser *p, Program *prog, const char *section,
+                          void (*entry)(Parser *, Program *))
+{
+    Token *keyword = next(p);
+    int count = 0;
+
+    for (;;) {
+        skip_newlines(p);
+        if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
+            break;
+        entry(p, prog);
+        count++;
+    }
+    if (count == 0)
+        error_at(p->path, keyword->line, "the %s section is empty\n"
+                 "Add an entry, or remove the line.", section);
+}
+
+static Token *entry_name(Parser *p, const char *example)
+{
+    Token *name = next(p);
+
+    if (name->kind != T_WORD)
+        error_at(p->path, name->line, "expected a name, found %s\n"
+                 "Write each entry as: %s", describe(name), example);
+    return name;
+}
+
+static void parse_const_entry(Parser *p, Program *prog)
+{
+    Token *name = entry_name(p, "LAST = 100");
+    Token *t = next(p);
+    ConstEntry c;
+
+    if (is_punct(t, ':'))
+        error_at(p->path, t->line, "a constant has no type\n"
+                 "Write it as: %s = 100.  It is checked wherever it is used.", name->text);
+    if (!is_punct(t, '='))
+        error_at(p->path, t->line, "expected = after %s, found %s\n"
+                 "Write it as: %s = 100", name->text, describe(t), name->text);
+
+    memset(&c, 0, sizeof c);
+    c.name = name->text;
+    c.line = name->line;
+    parse_value(p, &c.value, name->text);
+    expect_value_end(p, name->text);
+
+    prog->consts = xrealloc(prog->consts, (prog->nconsts + 1) * sizeof *prog->consts);
+    prog->consts[prog->nconsts++] = c;
+}
+
+static void parse_data_entry(Parser *p, Program *prog)
+{
+    Token *name = entry_name(p, "total : i64 = 0");
+    Token *t = next(p);
+    DataEntry d;
+
+    if (!is_punct(t, ':'))
+        error_at(p->path, t->line, "expected : after %s, found %s\n"
+                 "Write it as: %s : i64 = 0", name->text, describe(t), name->text);
+
+    memset(&d, 0, sizeof d);
+    d.name = name->text;
+    d.line = name->line;
+    d.type = parse_number_type(p);
+
+    t = next(p);
+    if (!is_punct(t, '='))
+        error_at(p->path, t->line, "%s has no starting value\n"
+                 "Write it as: %s : %c%d = 0.  Space without a starting value goes in "
+                 "buffers, which comes in stage 4.",
+                 name->text, name->text, d.type->letter, d.type->bits);
+    parse_value(p, &d.init, name->text);
+    expect_value_end(p, name->text);
+
+    prog->datas = xrealloc(prog->datas, (prog->ndatas + 1) * sizeof *prog->datas);
+    prog->datas[prog->ndatas++] = d;
+}
 
 static void parse_text_entry(Parser *p, Program *prog)
 {
@@ -194,24 +471,6 @@ static void parse_text_entry(Parser *p, Program *prog)
     expect_line_end(p, "the string", "Put each text entry on a line of its own.");
 }
 
-static void parse_text_section(Parser *p, Program *prog)
-{
-    Token *keyword = next(p);
-    int before = prog->ntexts;
-
-    /* The first entry may sit on the same line as "text". */
-    for (;;) {
-        skip_newlines(p);
-        if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
-            break;
-        parse_text_entry(p, prog);
-    }
-
-    if (prog->ntexts == before)
-        error_at(p->path, keyword->line, "the text section is empty\n"
-                 "Add an entry such as: usage = \"usage: count FILE\", or remove the line.");
-}
-
 /* ------------------------------------------------------------------ */
 /* The functions section                                              */
 /* ------------------------------------------------------------------ */
@@ -232,16 +491,15 @@ static void parse_functions_section(Parser *p, Program *prog)
         name = next(p);
         if (name->kind != T_WORD)
             error_at(p->path, name->line, "expected a function declaration, found %s\n"
-                     "In stage 1 the functions section holds one line: start()",
+                     "For now the functions section holds one line: start()",
                      describe(name));
         if (is_word(name, "returns") || is_word(name, "uses") || is_word(name, "changes"))
             error_at(p->path, name->line, "%s lines are not supported yet\n"
-                     "In stage 1 start is declared on its own, as start(), "
+                     "For now start is declared on its own, as start(), "
                      "and start never returns.", name->text);
         if (!is_word(name, "start"))
             error_at(p->path, name->line, "functions other than start are not supported yet\n"
-                     "Stage 1 programs have one function, start.  Remove %s.",
-                     name->text);
+                     "They come in stage 3.  Remove %s.", name->text);
 
         t = next(p);
         if (!is_punct(t, '('))
@@ -262,79 +520,47 @@ static void parse_functions_section(Parser *p, Program *prog)
 }
 
 /* ------------------------------------------------------------------ */
-/* The code section                                                   */
+/* Statements                                                         */
 /* ------------------------------------------------------------------ */
 
-static void parse_arg(Parser *p, Arg *a, int number)
+static void parse_block(Parser *p, Block *b, const char *owner, int open_line);
+
+static void add_stmt(Block *b, Stmt s)
+{
+    b->stmts = xrealloc(b->stmts, (b->n + 1) * sizeof *b->stmts);
+    b->stmts[b->n++] = s;
+}
+
+static Stmt new_stmt(StmtKind kind, int line)
+{
+    Stmt s;
+
+    memset(&s, 0, sizeof s);
+    s.kind = kind;
+    s.line = line;
+    s.via = REG_NONE;
+    return s;
+}
+
+/* A statement ends at the end of its line, or just before a }. */
+static void expect_stmt_end(Parser *p, const char *after)
+{
+    Token *t = peek(p);
+
+    if (!at_line_end(p) && !is_punct(t, '}'))
+        error_at(p->path, t->line, "expected the end of the line after %s, found %s\n"
+                 "Put each statement on a line of its own.", after, describe(t));
+}
+
+/* Expect { and read the block it opens. */
+static void open_block(Parser *p, Block *b, const char *owner, const char *example)
 {
     Token *t = next(p);
 
-    memset(a, 0, sizeof *a);
-
-    if (is_punct(t, '-')) {
-        Token *n = next(p);
-
-        if (n->kind != T_NUMBER)
-            error_at(p->path, n->line, "expected a number after -, found %s\n"
-                     "Only a number can follow a minus sign, as in -1.", describe(n));
-        a->kind = A_NUMBER;
-        a->negative = (n->value != 0);
-        a->value = n->value;
-        return;
-    }
-
-    if (t->kind == T_NUMBER) {
-        a->kind = A_NUMBER;
-        a->value = t->value;
-        return;
-    }
-
-    if (t->kind == T_STRING) {
-        a->kind = A_STRING;
-        a->bytes = t->bytes;
-        a->len = t->len;
-        return;
-    }
-
-    if (t->kind == T_WORD) {
-        Token *after = peek(p);
-
-        if (is_word(t, "sizeof"))
-            error_at(p->path, t->line, "sizeof is not supported yet\n"
-                     "Stage 1 has no structs.  Write the number itself for now.");
-        if (is_punct(after, '('))
-            error_at(p->path, t->line, "%s(...) cannot be used inside another call\n"
-                     "Functions cannot be nested, because the inner result would need "
-                     "a hidden place to wait.\n"
-                     "Call %s on a line of its own.", t->text, t->text);
-        if (is_punct(after, '['))
-            error_at(p->path, t->line, "indexing such as %s[...] is not supported yet\n"
-                     "Stage 1 arguments are numbers, strings, text names and name.len.",
-                     t->text);
-        if (is_word(after, "as"))
-            error_at(p->path, t->line, "as is not supported yet\n"
-                     "Stage 1 arguments are passed without conversions.");
-        if (is_punct(after, '.')) {
-            Token *field;
-
-            next(p);    /* the dot */
-            field = next(p);
-            if (!is_word(field, "len"))
-                error_at(p->path, field->line, "only .len can follow %s, but found %s\n"
-                         "Fields are not supported yet.  %s.len gives the length "
-                         "of a text string.", t->text, describe(field), t->text);
-            a->kind = A_LEN;
-            a->name = t->text;
-            return;
-        }
-        a->kind = A_NAME;
-        a->name = t->text;
-        return;
-    }
-
-    error_at(p->path, t->line, "expected argument %d, found %s\n"
-             "An argument is a number, a string, a name from the text section, "
-             "or that name's .len.", number, describe(t));
+    if (!is_punct(t, '{'))
+        error_at(p->path, t->line, "expected { after %s, found %s\n"
+                 "Write it as: %s", owner, describe(t), example);
+    parse_block(p, b, owner, t->line);
 }
 
 static void parse_call(Parser *p, Stmt *s)
@@ -359,11 +585,14 @@ static void parse_call(Parser *p, Stmt *s)
         return;
     }
     for (;;) {
+        char what[32];
+
         if (s->nargs == MAX_ARGS)
             error_at(p->path, peek(p)->line, "this call has more than %d arguments\n"
                      "No function takes that many.  Check the declaration of %s.",
                      MAX_ARGS, name->text);
-        parse_arg(p, &s->args[s->nargs], s->nargs + 1);
+        snprintf(what, sizeof what, "argument %d", s->nargs + 1);
+        parse_operand(p, &s->args[s->nargs], what);
         s->nargs++;
 
         t = next(p);
@@ -376,38 +605,321 @@ static void parse_call(Parser *p, Stmt *s)
     }
 }
 
-static void parse_statement(Parser *p, FuncDef *f)
+/* An instruction: op a, b [via reg]   or   op a [via reg] */
+static void parse_op(Parser *p, Stmt *s)
+{
+    Token *op = next(p);
+    int want = in_list(one_operand_ops, op->text) ? 1 : 2;
+    static const char *const example2 = "SOURCE, DESTINATION";
+
+    s->op = op->text;
+    s->nops = 0;
+
+    if (at_line_end(p) || is_punct(peek(p), '}'))
+        error_at(p->path, op->line, "%s needs %s\n"
+                 "Write it as: %s %s", op->text, want == 1 ? "an operand" : "two operands",
+                 op->text, want == 1 ? "x" : example2);
+
+    for (;;) {
+        char what[40];
+
+        if (s->nops == want)
+            error_at(p->path, peek(p)->line, "%s takes %s\n"
+                     "Write it as: %s %s", op->text,
+                     want == 1 ? "one operand" : "two operands",
+                     op->text, want == 1 ? "x" : example2);
+        snprintf(what, sizeof what, "operand %d of %s", s->nops + 1, op->text);
+        parse_operand(p, &s->ops[s->nops], what);
+        if (s->ops[s->nops].kind == A_STRING)
+            error_at(p->path, s->ops[s->nops].line, "a string cannot be an operand of %s\n"
+                     "Instructions work on numbers.  Strings can be passed to calls.",
+                     op->text);
+        s->nops++;
+        if (!is_punct(peek(p), ','))
+            break;
+        next(p);
+    }
+    if (s->nops != want)
+        error_at(p->path, op->line, "%s takes %s\n"
+                 "Write it as: %s %s", op->text, want == 1 ? "one operand" : "two operands",
+                 op->text, want == 1 ? "x" : example2);
+
+    if (is_word(peek(p), "via")) {
+        next(p);
+        s->via = parse_reg(p, "via", "Write it as: via rax");
+    }
+    expect_stmt_end(p, "the instruction");
+}
+
+/* The name after loop, break or continue, if there is one. */
+static char *optional_loop_name(Parser *p)
 {
     Token *t = peek(p);
-    Stmt s;
 
-    memset(&s, 0, sizeof s);
-    s.line = t->line;
+    if (t->kind == T_WORD && !is_jump_word(t)) {
+        next(p);
+        return t->text;
+    }
+    return NULL;
+}
+
+/* [J] loop [name] { ... } [J] */
+static void parse_loop(Parser *p, Stmt *s)
+{
+    Token *t;
+
+    next(p);    /* loop */
+    s->kind = S_LOOP;
+    s->loop_name = optional_loop_name(p);
+    open_block(p, &s->body, "loop", "loop { ... }");
+
+    t = peek(p);
+    if (is_jump_word(t)) {
+        s->bottom = next(p)->text;
+    } else if (!at_line_end(p) && !is_punct(t, '}')) {
+        error_at(p->path, t->line, "expected a jump or the end of the line after }, found %s\n"
+                 "A jump after the } of a loop repeats it, as in: } jne", describe(t));
+    }
+    expect_stmt_end(p, "the loop");
+}
+
+/* [J] break [name]  or  [J] continue [name] */
+static void parse_break(Parser *p, Stmt *s)
+{
+    Token *t = next(p);
+
+    s->kind = is_word(t, "break") ? S_BREAK : S_CONTINUE;
+    s->loop_name = optional_loop_name(p);
+    expect_stmt_end(p, t->text);
+}
+
+/* J { ... } [else { ... }]   J loop ...   J break   J continue */
+static void parse_jump(Parser *p, Stmt *s)
+{
+    Token *j = next(p);
+    Token *t = peek(p);
+
+    s->jump = j->text;
+
+    if (is_word(t, "loop")) {
+        parse_loop(p, s);
+        return;
+    }
+    if (is_word(t, "break") || is_word(t, "continue")) {
+        parse_break(p, s);
+        return;
+    }
+    if (!is_punct(t, '{'))
+        error_at(p->path, t->line, "expected {, loop, break or continue after %s, found %s\n"
+                 "A jump goes past a block, as in: %s { ... }", j->text, describe(t), j->text);
+
+    s->kind = S_JUMP;
+    open_block(p, &s->body, j->text, "je { ... }");
+    if (is_word(peek(p), "else")) {
+        s->has_else = 1;
+        s->else_line = next(p)->line;
+        open_block(p, &s->other, "else", "} else { ... }");
+    }
+    expect_stmt_end(p, "}");
+}
+
+/* One test of an if: a = b, a != b, a < b ... */
+static Cond *parse_test(Parser *p)
+{
+    Cond *c = xmalloc(sizeof *c);
+    Token *t;
+
+    memset(c, 0, sizeof *c);
+    c->kind = C_TEST;
+    c->line = peek(p)->line;
+    parse_operand(p, &c->left, "a value to compare");
+
+    t = next(p);
+    if (t->kind != T_PUNCT || !(strcmp(t->text, "=") == 0 || strcmp(t->text, "!=") == 0
+                                || strcmp(t->text, "<") == 0 || strcmp(t->text, "<=") == 0
+                                || strcmp(t->text, ">") == 0 || strcmp(t->text, ">=") == 0))
+        error_at(p->path, t->line, "expected =, !=, <, <=, > or >= in the test, found %s\n"
+                 "Write a test as: c = 9", describe(t));
+    c->rel = t->text;
+    parse_operand(p, &c->right, "a value to compare");
+    if (c->left.kind == A_STRING || c->right.kind == A_STRING)
+        error_at(p->path, c->line, "a string cannot be compared\n"
+                 "Tests compare numbers.");
+    return c;
+}
+
+static Cond *parse_cond(Parser *p);
+
+/* A test, or a group in parentheses. */
+static Cond *parse_term(Parser *p)
+{
+    if (is_punct(peek(p), '(')) {
+        Cond *c;
+        Token *t;
+
+        next(p);
+        c = parse_cond(p);
+        t = next(p);
+        if (!is_punct(t, ')'))
+            error_at(p->path, t->line, "expected ) to close the group, found %s\n"
+                     "Each ( needs a ).", describe(t));
+        return c;
+    }
+    return parse_test(p);
+}
+
+static int is_sign(const Token *t, const char *sign)
+{
+    return t->kind == T_PUNCT && strcmp(t->text, sign) == 0;
+}
+
+/* Tests joined with && or ||; mixing the two needs parentheses. */
+static Cond *parse_cond(Parser *p)
+{
+    Cond *first = parse_term(p);
+    Cond *group;
+    const char *joint;
+
+    if (!is_sign(peek(p), "&&") && !is_sign(peek(p), "||"))
+        return first;
+
+    joint = peek(p)->text;
+    group = xmalloc(sizeof *group);
+    memset(group, 0, sizeof *group);
+    group->kind = strcmp(joint, "&&") == 0 ? C_AND : C_OR;
+    group->line = first->line;
+    group->kids = xmalloc(sizeof *group->kids);
+    group->kids[group->nkids++] = first;
+
+    while (is_sign(peek(p), "&&") || is_sign(peek(p), "||")) {
+        Token *t = next(p);
+
+        if (strcmp(t->text, joint) != 0)
+            error_at(p->path, t->line, "&& and || are mixed without parentheses\n"
+                     "Put parentheses around the tests that belong together, "
+                     "as in: a = 1 || (b = 2 && c = 3)");
+        group->kids = xrealloc(group->kids, (group->nkids + 1) * sizeof *group->kids);
+        group->kids[group->nkids++] = parse_term(p);
+    }
+    return group;
+}
+
+/* if TEST { ... } [else { ... }] */
+static void parse_if(Parser *p, Stmt *s)
+{
+    next(p);    /* if */
+    s->kind = S_IF;
+    s->cond = parse_cond(p);
+    if (s->cond->kind == C_TEST)
+        error_at(p->path, s->line, "if is only for tests joined with && or ||\n"
+                 "For one test, use cmp and a jump, as in:\n"
+                 "cmp 0, n\n"
+                 "jle { ... }");
+    open_block(p, &s->body, "the test", "if a = 1 || b = 2 { ... }");
+    if (is_word(peek(p), "else")) {
+        s->has_else = 1;
+        s->else_line = next(p)->line;
+        open_block(p, &s->other, "else", "} else { ... }");
+    }
+    expect_stmt_end(p, "}");
+}
+
+static void parse_statement(Parser *p, Block *b)
+{
+    Token *t = peek(p);
+    Stmt s = new_stmt(S_CALL, t->line);
 
     if (is_word(t, "call")) {
         next(p);
         parse_call(p, &s);
+        expect_stmt_end(p, "the call");
+    } else if (t->kind == T_WORD && (in_list(one_operand_ops, t->text)
+                                     || in_list(two_operand_ops, t->text))) {
+        s.kind = S_OP;
+        parse_op(p, &s);
+    } else if (is_jump_word(t)) {
+        parse_jump(p, &s);
+    } else if (is_word(t, "loop")) {
+        parse_loop(p, &s);
+    } else if (is_word(t, "break") || is_word(t, "continue")) {
+        parse_break(p, &s);
+    } else if (is_word(t, "if")) {
+        parse_if(p, &s);
+    } else if (is_word(t, "else")) {
+        error_at(p->path, t->line, "else must follow the } of a jump block or an if\n"
+                 "Write it on the same line: } else {");
+    } else if (is_word(t, "regs")) {
+        error_at(p->path, t->line, "regs must come once, at the top of the function\n"
+                 "Move it above the first statement.");
+    } else if (t->kind == T_WORD && in_list(foreign_jumps, t->text)) {
+        error_at(p->path, t->line, "%s is not part of JP10\n"
+                 "To leave a loop use break, and to go back to its first line use continue.",
+                 t->text);
     } else if (t->kind == T_WORD && in_list(later_statements, t->text)) {
         error_at(p->path, t->line, "%s is not supported yet\n"
-                 "Stage 1 code can only use call, as in: call write(1, \"Hello\\n\")",
-                 t->text);
+                 "It comes in stage %d.", t->text, stage_of(t->text));
     } else if (t->kind == T_WORD) {
         error_at(p->path, t->line, "%s is not a statement JP10 knows\n"
-                 "Check the spelling.  Stage 1 code can only use call, "
-                 "as in: call exit(0)", t->text);
+                 "Check the spelling.", t->text);
     } else {
         error_at(p->path, t->line, "expected a statement, found %s\n"
-                 "Stage 1 code can only use call, as in: call exit(0)",
+                 "A statement is an instruction, a jump, a loop, an if or a call.",
                  describe(t));
     }
+    add_stmt(b, s);
+}
 
-    /* A statement ends at the end of its line, or just before a }. */
-    if (!at_line_end(p) && !is_punct(peek(p), '}'))
-        error_at(p->path, peek(p)->line, "expected the end of the line after the call, found %s\n"
-                 "Put each statement on a line of its own.", describe(peek(p)));
+/* The statements of a block, up to and including its closing }. */
+static void parse_block(Parser *p, Block *b, const char *owner, int open_line)
+{
+    memset(b, 0, sizeof *b);
+    for (;;) {
+        Token *t;
 
-    f->stmts = xrealloc(f->stmts, (f->nstmts + 1) * sizeof *f->stmts);
-    f->stmts[f->nstmts++] = s;
+        skip_newlines(p);
+        t = peek(p);
+        if (is_punct(t, '}'))
+            break;
+        if (t->kind == T_EOF || starts_new_part(t))
+            error_at(p->path, open_line, "the { of %s on this line has no closing }\n"
+                     "Add a } after its last statement.", owner);
+        parse_statement(p, b);
+    }
+    b->close_line = next(p)->line;
+}
+
+/* regs REG NAME : TYPE, with more entries on the lines below. */
+static void parse_regs(Parser *p, FuncDef *f)
+{
+    next(p);    /* regs */
+    for (;;) {
+        RegEntry r;
+        Token *t;
+
+        r.line = peek(p)->line;
+        r.reg = parse_reg(p, "regs", "Write it as: regs r12 n : i64");
+        t = next(p);
+        if (t->kind != T_WORD)
+            error_at(p->path, t->line, "expected a name after %s, found %s\n"
+                     "Write it as: regs %s n : i64", reg_names[r.reg], describe(t),
+                     reg_names[r.reg]);
+        r.name = t->text;
+        t = next(p);
+        if (!is_punct(t, ':'))
+            error_at(p->path, t->line, "expected : after %s, found %s\n"
+                     "Write it as: regs %s %s : i64", r.name, describe(t),
+                     reg_names[r.reg], r.name);
+        r.type = parse_number_type(p);
+        expect_line_end(p, "the type", "Put each register on a line of its own.");
+
+        f->regs = xrealloc(f->regs, (f->nregs + 1) * sizeof *f->regs);
+        f->regs[f->nregs++] = r;
+
+        /* Another entry starts with a register name. */
+        skip_newlines(p);
+        if (peek(p)->kind != T_WORD || reg_lookup(peek(p)->text) == REG_NONE)
+            break;
+    }
 }
 
 static void parse_function(Parser *p, Program *prog)
@@ -427,7 +939,7 @@ static void parse_function(Parser *p, Program *prog)
                  "Write it as: function start {", describe(name));
     if (!is_word(name, "start"))
         error_at(p->path, name->line, "functions other than start are not supported yet\n"
-                 "Stage 1 programs have one function, start.  Remove %s.", name->text);
+                 "They come in stage 3.  Remove %s.", name->text);
 
     t = next(p);
     if (!is_punct(t, '{'))
@@ -438,17 +950,12 @@ static void parse_function(Parser *p, Program *prog)
     f.name = name->text;
     f.line = keyword->line;
 
-    for (;;) {
-        skip_newlines(p);
-        t = peek(p);
-        if (is_punct(t, '}'))
-            break;
-        if (t->kind == T_EOF || starts_new_part(t))
-            error_at(p->path, f.line, "function %s has no closing }\n"
-                     "Add a } on the line after its last statement.", f.name);
-        parse_statement(p, &f);
-    }
-    f.end_line = next(p)->line;     /* the } */
+    skip_newlines(p);
+    if (is_word(peek(p), "regs"))
+        parse_regs(p, &f);
+
+    parse_block(p, &f.body, "function start", f.line);
+    f.end_line = f.body.close_line;
     expect_line_end(p, "}", "Put the closing } on a line of its own.");
 
     prog->funcs = xrealloc(prog->funcs, (prog->nfuncs + 1) * sizeof *prog->funcs);
@@ -474,16 +981,19 @@ static void parse_code_section(Parser *p, Program *prog)
 /* The whole program                                                  */
 /* ------------------------------------------------------------------ */
 
-/* The sections of stage 1, in the order they must appear. */
-static const char *const section_order[] = { "text", "functions", "code" };
+/* The sections, in the order they must appear (chapter 3). */
+#define NSECTIONS 7
+static const char *const section_order[NSECTIONS] = {
+    "const", "struct", "data", "buffers", "text", "functions", "code"
+};
 
 Program *parse_program(const Source *src, const TokenList *toks)
 {
     Parser p;
     Program *prog = xmalloc(sizeof *prog);
     Token *t;
-    int seen_line[3] = { 0, 0, 0 };   /* where each section started */
-    int last = -1;                    /* the latest section so far */
+    int seen_line[NSECTIONS] = { 0 };   /* where each section started */
+    int last = -1;                      /* the latest section so far */
 
     memset(prog, 0, sizeof *prog);
     prog->src = src;
@@ -513,18 +1023,14 @@ Program *parse_program(const Source *src, const TokenList *toks)
         if (t->kind == T_EOF)
             break;
 
-        for (i = 0; i < 3; i++)
+        for (i = 0; i < NSECTIONS; i++)
             if (is_word(t, section_order[i]))
                 which = i;
 
         if (which < 0) {
-            if (t->kind == T_WORD && in_list(later_sections, t->text))
-                error_at(p.path, t->line, "the %s section is not supported yet\n"
-                         "Stage 1 has only the text, functions and code sections.",
-                         t->text);
             if (is_word(t, "use"))
                 error_at(p.path, t->line, "use is not supported yet\n"
-                         "Stage 1 programs cannot use libraries.");
+                         "Libraries come in stage 5.");
             if (is_word(t, "program"))
                 error_at(p.path, t->line, "program can only appear once, on the first line\n"
                          "Remove this line.");
@@ -532,8 +1038,12 @@ Program *parse_program(const Source *src, const TokenList *toks)
                 error_at(p.path, t->line, "a function body must be in the code section\n"
                          "Add a line with code above it.");
             error_at(p.path, t->line, "expected a section name, found %s\n"
-                     "Sections start with text, functions or code.", describe(t));
+                     "Sections start with const, data, text, functions or code.",
+                     describe(t));
         }
+        if (in_list(later_sections, t->text))
+            error_at(p.path, t->line, "the %s section is not supported yet\n"
+                     "It comes in stage 4.", t->text);
 
         if (seen_line[which] != 0)
             error_at(p.path, t->line, "there is already a %s section, on line %d\n"
@@ -541,21 +1051,25 @@ Program *parse_program(const Source *src, const TokenList *toks)
                      section_order[which], seen_line[which], section_order[which]);
         if (which < last)
             error_at(p.path, t->line, "the %s section must come before the %s section\n"
-                     "Sections go in this order: text, functions, code.",
+                     "Sections go in this order: const, data, text, functions, code.",
                      section_order[which], section_order[last]);
         seen_line[which] = t->line;
         last = which;
 
-        if (which == 0)
-            parse_text_section(&p, prog);
-        else if (which == 1)
+        if (is_word(t, "const"))
+            parse_entries(&p, prog, "const", parse_const_entry);
+        else if (is_word(t, "data"))
+            parse_entries(&p, prog, "data", parse_data_entry);
+        else if (is_word(t, "text"))
+            parse_entries(&p, prog, "text", parse_text_entry);
+        else if (is_word(t, "functions"))
             parse_functions_section(&p, prog);
         else
             parse_code_section(&p, prog);
     }
 
-    prog->functions_line = seen_line[1];
-    prog->code_line = seen_line[2];
+    prog->functions_line = seen_line[5];
+    prog->code_line = seen_line[6];
     return prog;
 }
 

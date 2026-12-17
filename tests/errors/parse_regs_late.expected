@@ -1,0 +1,2 @@
+tests/errors/parse_regs_late.j10:17: error: regs must come once, at the top of the function
+    Move it above the first statement.

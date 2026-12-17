@@ -1,2 +1,2 @@
 tests/errors/parse_arg_bad.j10:8: error: expected argument 1, found '{'
-    An argument is a number, a string, a name from the text section, or that name's .len.
+    It can be a number, a name, a string in a call, or a text name's .len.

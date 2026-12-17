@@ -1,2 +1,2 @@
 tests/errors/read_number_too_large.j10:8: error: 99999999999999999999 is too large for any type
-    The largest number JP10 holds is 18446744073709551615, in a u64.
+    The largest number JP10 holds is 18446744073709551615 (0xFFFFFFFFFFFFFFFF), in a u64.

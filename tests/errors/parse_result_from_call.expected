@@ -1,0 +1,3 @@
+tests/errors/parse_result_from_call.j10:16: error: write(...) cannot be used inside another line
+    Functions cannot be nested, and keeping a call's result is not supported yet.
+    Call write on a line of its own.

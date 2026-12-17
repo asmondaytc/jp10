@@ -1,0 +1,13 @@
+program bad
+
+text    usage = "usage"
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+    mov usage, n
+    call exit(0)
+}

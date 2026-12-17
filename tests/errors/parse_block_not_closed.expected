@@ -1,0 +1,2 @@
+tests/errors/parse_block_not_closed.j10:17: error: the { of je on this line has no closing }
+    Add a } after its last statement.

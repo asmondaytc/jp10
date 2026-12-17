@@ -1,0 +1,2 @@
+tests/errors/parse_regs_not_register.j10:8: error: expected a register for regs, found 'r99'
+    Write it as: regs r12 n : i64

@@ -1,0 +1,2 @@
+tests/errors/parse_if_mixed.j10:16: error: && and || are mixed without parentheses
+    Put parentheses around the tests that belong together, as in: a = 1 || (b = 2 && c = 3)

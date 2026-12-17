@@ -1,0 +1,2 @@
+tests/errors/parse_const_type.j10:3: error: a constant has no type
+    Write it as: LAST = 100.  It is checked wherever it is used.

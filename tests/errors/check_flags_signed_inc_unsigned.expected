@@ -1,0 +1,2 @@
+tests/errors/check_flags_signed_inc_unsigned.j10:17: error: jl after inc on an unsigned value cannot be used
+    After inc and dec on an unsigned value, only je, jne, jz and jnz work.  Use cmp before the jump.

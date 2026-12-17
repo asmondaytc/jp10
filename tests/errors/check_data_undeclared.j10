@@ -1,0 +1,11 @@
+program bad
+
+data    total : i64 = START
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

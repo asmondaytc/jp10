@@ -5,7 +5,8 @@
  *
  *   read.c   source text      -> list of tokens
  *   parse.c  list of tokens   -> Program (a tree)
- *   check.c  Program          -> the same Program, with every call resolved
+ *   check.c  Program          -> the same Program, with every name, type
+ *                                and jump worked out
  *   lower.c  checked Program  -> Lowered (simple steps such as "load this
  *                                constant into that register")
  *   write.c  Lowered          -> GAS text, or the listing for "jp10 asm"
@@ -39,6 +40,12 @@
  * The translator never tries to carry on or to repair the code.
  */
 void error_at(const char *file, int line, const char *fmt, ...);
+
+/*
+ * Report a warning: "file:line: warning: message", with the same layout
+ * as an error.  The translator carries on and still builds the program.
+ */
+void warning_at(const char *file, int line, const char *fmt, ...);
 
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
@@ -81,9 +88,9 @@ typedef struct {
 
 typedef enum {
     T_WORD,     /* a name or keyword: start, call, write, i64, rdi ... */
-    T_NUMBER,   /* a whole number written in decimal */
+    T_NUMBER,   /* a whole number: 100, 0xFF, or a character such as 'a' */
     T_STRING,   /* "..." with its escapes already worked out */
-    T_PUNCT,    /* one character: ( ) { } , : = . * - and so on */
+    T_PUNCT,    /* ( ) { } , : = . * - and so on, and && || != <= >= */
     T_NEWLINE,  /* the end of a line */
     T_EOF       /* the end of the file */
 } TokenKind;
@@ -91,7 +98,7 @@ typedef enum {
 typedef struct {
     TokenKind kind;
     int line;
-    char *text;                 /* the word, digits or character */
+    char *text;                 /* the word, number or punctuation as written */
     unsigned long long value;   /* T_NUMBER: its value */
     char *bytes;                /* T_STRING: the bytes, after escapes */
     int len;                    /* T_STRING: how many bytes */
@@ -162,18 +169,20 @@ typedef struct {
     int len;            /* not counting the zero byte stored after it */
 } TextEntry;
 
-/* An argument as written in a call. */
+/* An argument of a call, or an operand of an instruction, as written. */
 typedef enum {
-    A_NUMBER,   /* 1, -1 */
+    A_NUMBER,   /* 1, -1, 0xFF, 'a' */
     A_STRING,   /* "Hello World\n" */
-    A_NAME,     /* usage */
+    A_NAME,     /* usage, total, n, LAST, -LAST */
     A_LEN       /* usage.len */
 } ArgKind;
 
 typedef struct {
     ArgKind kind;
-    int negative;               /* A_NUMBER: written with a minus sign */
+    int line;
+    int negative;               /* written with a minus sign */
     unsigned long long value;   /* A_NUMBER: the number without its sign */
+    char *text;                 /* A_NUMBER: as written, such as 0xFF or 'a' */
     char *bytes;                /* A_STRING */
     int len;                    /* A_STRING */
     char *name;                 /* A_NAME and A_LEN */
@@ -199,16 +208,124 @@ typedef struct {
 
 #define MAX_ARGS 16     /* more than any call could use; checked in parse.c */
 
-/* One statement.  In stage 1 the only statement is "call name(args)". */
+/* const LAST = 100 */
 typedef struct {
+    char *name;
     int line;
+    Arg value;                  /* a number, or the name of another const */
+
+    /* Filled in by check.c: */
+    int state;                  /* 0 not worked out, 1 working, 2 done */
+    int negative;
+    unsigned long long number;
+} ConstEntry;
+
+/* data total : i64 = 0 */
+typedef struct {
+    char *name;
+    int line;
+    Type *type;
+    Arg init;
+
+    /* Filled in by check.c: */
+    int negative;
+    unsigned long long number;
+} DataEntry;
+
+/* regs r12 n : i64 */
+typedef struct {
+    Reg reg;
+    char *name;
+    Type *type;
+    int line;
+} RegEntry;
+
+/*
+ * Where an operand lives, worked out by check.c: a constant, a register
+ * named in regs, or a variable in memory.
+ */
+typedef enum { P_CONST, P_REG, P_MEM } PlaceKind;
+
+typedef struct {
+    PlaceKind kind;
+    Type *type;                 /* NULL for a constant */
+    Reg reg;                    /* P_REG */
+    const char *name;           /* P_REG and P_MEM: the variable's name */
+    int negative;               /* P_CONST */
+    unsigned long long value;   /* P_CONST, without its sign */
+    int decl_line;              /* P_REG and P_MEM: where it was declared */
+} Place;
+
+/* The test of an if: a compare, or tests joined with && or ||. */
+typedef enum { C_TEST, C_AND, C_OR } CondKind;
+
+typedef struct Cond {
+    CondKind kind;
+    int line;
+    struct Cond **kids;         /* C_AND and C_OR */
+    int nkids;
+    Arg left, right;            /* C_TEST: left REL right */
+    char *rel;                  /* C_TEST: = != < <= > >= */
+
+    /* Filled in by check.c, for C_TEST: */
+    Place pleft, pright;
+    int is_signed;              /* signed or unsigned compare */
+    int bits;                   /* the size the compare is done in */
+} Cond;
+
+typedef enum {
+    S_CALL,         /* call write(1, "Hello\n") */
+    S_OP,           /* an instruction such as add n, total, or fit */
+    S_JUMP,         /* J { ... }  or  J { ... } else { ... } */
+    S_LOOP,         /* [J] loop [name] { ... } [J] */
+    S_IF,           /* if TEST { ... } [else { ... }] */
+    S_BREAK,        /* [J] break [name] */
+    S_CONTINUE      /* [J] continue [name] */
+} StmtKind;
+
+struct Stmt;
+
+typedef struct {
+    struct Stmt *stmts;
+    int n;
+    int close_line;             /* the line of its } */
+} Block;
+
+typedef struct Stmt {
+    StmtKind kind;
+    int line;
+
+    /* S_CALL */
     char *callee;
     Arg args[MAX_ARGS];
     int nargs;
 
+    /* S_OP: the instruction and its one or two operands */
+    char *op;
+    Arg ops[2];
+    int nops;
+    Reg via;                    /* REG_NONE if there is no via */
+
+    /* S_JUMP, S_LOOP, S_BREAK, S_CONTINUE */
+    char *jump;                 /* the jump written first, or NULL */
+    char *bottom;               /* S_LOOP: the jump after its }, or NULL */
+    char *loop_name;            /* S_LOOP: its name; break/continue: the target */
+    Block body;
+    Block other;                /* the else block */
+    int has_else;
+    int else_line;
+
+    /* S_IF */
+    Cond *cond;
+
     /* Filled in by check.c: */
-    SysDecl *decl;
-    Value values[MAX_PARAMS];   /* one for each parameter of decl */
+    SysDecl *decl;              /* S_CALL */
+    Value values[MAX_PARAMS];   /* S_CALL: one for each parameter */
+    Place places[2];            /* S_OP: where each operand lives */
+    int nscratch;               /* how many scratch registers the line needs */
+    Reg scratch[2];             /* which ones: r11, or the via register */
+    struct Stmt *target;        /* S_BREAK, S_CONTINUE: the loop */
+    int number;                 /* S_LOOP, S_JUMP, S_IF: numbered for labels */
 } Stmt;
 
 /* A function body in the code section: function start { ... } */
@@ -216,8 +333,9 @@ typedef struct {
     char *name;
     int line;           /* the line of "function name {" */
     int end_line;       /* the line of the closing } */
-    Stmt *stmts;
-    int nstmts;
+    RegEntry *regs;
+    int nregs;
+    Block body;
 } FuncDef;
 
 /* A declaration in the functions section.  Stage 1 only has start(). */
@@ -234,6 +352,10 @@ typedef struct {
     int functions_line;         /* 0 if there is no functions section */
     int code_line;              /* 0 if there is no code section */
 
+    ConstEntry *consts;
+    int nconsts;
+    DataEntry *datas;
+    int ndatas;
     TextEntry *texts;
     int ntexts;
     FuncDecl *decls;
@@ -248,6 +370,9 @@ typedef struct {
 Program *parse_program(const Source *src, const TokenList *toks);
 void parse_syscalls(Program *prog, const TokenList *toks);
 
+/* The words JP10 keeps for itself, which cannot be used as names. */
+int is_reserved_word(const char *word);
+
 /* ------------------------------------------------------------------ */
 /* check.c - step 3                                                   */
 /* ------------------------------------------------------------------ */
@@ -258,20 +383,42 @@ void check_program(Program *prog);
 /* lower.c - step 4                                                   */
 /* ------------------------------------------------------------------ */
 
+/* One operand of a step. */
+typedef enum { LO_NONE, LO_IMM, LO_REG, LO_MEM } LOperandKind;
+
+typedef struct {
+    LOperandKind kind;
+    int bits;                   /* the size it is used at */
+    Reg reg;                    /* LO_REG */
+    const char *name;           /* LO_MEM: the variable */
+    int negative;               /* LO_IMM */
+    unsigned long long value;   /* LO_IMM, without its sign */
+} LOperand;
+
 typedef enum {
-    L_LOAD_NUMBER,  /* put a constant into a register */
-    L_LOAD_ADDRESS, /* put the address of a data item into a register */
-    L_SYSCALL       /* make the system call */
+    L_MOV,          /* copy src to dst, both of size bits */
+    L_MOVSX,        /* sign-extend src (from_bits) into dst (bits) */
+    L_MOVZX,        /* zero-extend src (from_bits) into dst (bits) */
+    L_ADD, L_SUB, L_AND, L_OR, L_XOR, L_CMP, L_TEST,   /* src, dst */
+    L_INC, L_DEC, L_NEG, L_NOT,                         /* dst */
+    L_SHL, L_SHR, L_SAR,        /* shift dst by src: a constant or cl */
+    L_IMUL,         /* dst = dst * src; dst is a register */
+    L_IMUL3,        /* dst = src2 * src (a constant); dst is a register */
+    L_LOAD_ADDRESS, /* put the address of a string into a register */
+    L_SYSCALL,      /* make the system call */
+    L_JUMP,         /* jump to label if cond, or always if cond is "jmp" */
+    L_LABEL         /* a place jumps can go to */
 } StepKind;
 
 typedef struct {
     StepKind kind;
     int line;                   /* the source line it came from */
-    Reg reg;                    /* L_LOAD_*: the register to load */
-    int bits;                   /* L_LOAD_NUMBER: size of the value */
-    int negative;               /* L_LOAD_NUMBER */
-    unsigned long long value;   /* L_LOAD_NUMBER, without its sign */
+    int bits;                   /* the size of the operation */
+    int from_bits;              /* L_MOVSX, L_MOVZX: the size of src */
+    LOperand src, src2, dst;
     int data;                   /* L_LOAD_ADDRESS: index into Lowered.data */
+    const char *cond;           /* L_JUMP: je, jl ... or jmp */
+    char *label;                /* L_JUMP, L_LABEL: such as start_loop1 */
 } Step;
 
 /* A string in read-only memory, stored with a zero byte after it. */
@@ -283,6 +430,15 @@ typedef struct {
     char *bytes;
     int len;
 } DataItem;
+
+/* A variable from the data section. */
+typedef struct {
+    char *name;
+    int line;
+    int bits;
+    int negative;
+    unsigned long long value;
+} DataVar;
 
 typedef struct {
     char *name;
@@ -299,6 +455,8 @@ typedef struct {
     int nfuncs;
     DataItem *data;
     int ndata;
+    DataVar *vars;
+    int nvars;
 } Lowered;
 
 Lowered *lower_program(const Program *prog);

@@ -1,0 +1,2 @@
+tests/errors/check_op_start.j10:16: error: start is a function, not a value
+    Instructions work on numbers and variables.

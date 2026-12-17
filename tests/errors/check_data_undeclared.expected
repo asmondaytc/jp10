@@ -1,0 +1,2 @@
+tests/errors/check_data_undeclared.j10:3: error: START is not declared
+    Check the spelling, or declare it in the const section.

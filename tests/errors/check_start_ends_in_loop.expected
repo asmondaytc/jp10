@@ -1,0 +1,2 @@
+tests/errors/check_start_ends_in_loop.j10:19: error: start reaches its closing } without a call that never returns
+    start never returns.  Make its last line a call declared returns never, such as: call exit(0)

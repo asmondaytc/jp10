@@ -1,0 +1,2 @@
+tests/errors/check_regs_hides.j10:10: error: n is already declared, on line 3
+    A name in regs cannot hide a const, data or text name.  Choose another name.

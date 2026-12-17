@@ -1,0 +1,31 @@
+# Chapter 4: memory to memory, mixed sizes, fit and the other steps done
+# through r11.  Variables are written relative to rip.
+program memory
+
+data    fromInt : i32 = 5
+        toInt   : i32 = 0
+        big     : i64 = 0
+        small   : i16 = 0
+        rate    : i64 = 8
+        total   : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    mov fromInt, toInt           #= movl fromInt(%rip), %r11d ; movl %r11d, toInt(%rip)
+    add fromInt, toInt           #= movl fromInt(%rip), %r11d ; addl %r11d, toInt(%rip)
+    mov fromInt, big             #= movslq fromInt(%rip), %r11 ; movq %r11, big(%rip)
+    mov fromInt, toInt via rax   #= movl fromInt(%rip), %eax ; movl %eax, toInt(%rip)
+    add small, big               #= movswq small(%rip), %r11 ; addq %r11, big(%rip)
+    cmp small, big               #= movswq small(%rip), %r11 ; cmpq %r11, big(%rip)
+    cmp big, small               #= movswq small(%rip), %r11 ; cmpq big(%rip), %r11
+    imul rate, total             #= movq rate(%rip), %r11 ; imulq total(%rip), %r11 ; movq %r11, total(%rip)
+    imul 3, total                #= imulq $3, total(%rip), %r11 ; movq %r11, total(%rip)
+    mov 0x123456789AB, big       #= movabsq $1250999896491, %r11 ; movq %r11, big(%rip)
+    mov 7, big                   #= movq $7, big(%rip)
+    fit big, toInt               #= movslq big(%rip), %r11 ; cmpq %r11, big(%rip) ; jne .Lstart_fit1 ; movl %r11d, toInt(%rip) ; .Lstart_fit1:
+    je { call exit(1) }          #= je .Lstart_skip1 ; movl $1, %edi ; movl $60, %eax ; syscall ; .Lstart_skip1:
+    call exit(0)
+}

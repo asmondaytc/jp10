@@ -1,0 +1,2 @@
+tests/errors/check_via_not_needed.j10:16: error: this line needs no scratch register
+    Remove via rax.

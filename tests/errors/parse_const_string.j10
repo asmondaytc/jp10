@@ -1,0 +1,3 @@
+program bad
+
+const   LAST = "100"

@@ -1,0 +1,10 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n i64
+    call exit(0)
+}

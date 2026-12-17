@@ -1,0 +1,16 @@
+# The first table of chapter 4: r is an i64 in rax, n a u64 in rsi.
+program table
+
+functions
+    start()
+
+code
+function start {
+    regs  rax r : i64
+          rsi n : u64
+
+    mov 0, r                     #= movl $0, %eax
+    add 1, r                     #= addq $1, %rax
+    cmp 0, n                     #= cmpq $0, %rsi
+    call exit(0)                 #= movl $0, %edi ; movl $60, %eax ; syscall
+}
