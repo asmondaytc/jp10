@@ -1,0 +1,15 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rax count : i64
+          rax sent  : i64
+
+    mov 10, count
+    mov 0, sent
+    add 1, count
+    call exit(0)
+}

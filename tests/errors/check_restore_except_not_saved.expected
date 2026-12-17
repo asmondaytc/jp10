@@ -1,0 +1,2 @@
+tests/errors/check_restore_except_not_saved.j10:9: error: rax was not saved by the preserve on line 8
+    restore except only leaves out registers that preserve saved.

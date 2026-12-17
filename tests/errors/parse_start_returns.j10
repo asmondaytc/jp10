@@ -1,0 +1,5 @@
+program bad
+
+functions
+    start()
+        returns rax i64

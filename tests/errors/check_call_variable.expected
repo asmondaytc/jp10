@@ -1,2 +1,2 @@
-tests/errors/check_call_variable.j10:16: error: passing a variable to a call is not supported yet
-    For now, arguments are numbers, constants and strings.
+tests/errors/check_call_variable.j10:18: error: n (i64) does not fit in status, argument 1 of exit, which is i32
+    Use fit to put it into a variable of type i32 first.

@@ -1,2 +1,2 @@
-tests/errors/check_flags_jl_after_add_unsigned.j10:17: error: jl after working on unsigned values: use jb
-    jl is for signed values.  The flags come from the add on line 16.
+tests/errors/check_flags_jl_after_add_unsigned.j10:19: error: jl after working on unsigned values: use jb
+    jl is for signed values.  The flags come from the add on line 18.

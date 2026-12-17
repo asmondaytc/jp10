@@ -1,0 +1,19 @@
+program warn
+
+data    rate : i64 = 0
+
+functions
+    f()
+        uses rate
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    call f()
+    call exit(0)
+}

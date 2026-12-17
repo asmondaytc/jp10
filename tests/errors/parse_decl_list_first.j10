@@ -1,0 +1,5 @@
+program bad
+
+functions
+    uses rate
+    start()

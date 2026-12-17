@@ -1,2 +1,2 @@
-tests/errors/check_fit_constant.j10:16: error: fit needs a variable to check, not a constant
+tests/errors/check_fit_constant.j10:18: error: fit needs a variable to check, not a constant
     The translator already knows whether a constant fits.  Use mov.

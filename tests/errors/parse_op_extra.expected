@@ -1,2 +1,2 @@
-tests/errors/parse_op_extra.j10:16: error: expected the end of the line after the instruction, found the number 2
+tests/errors/parse_op_extra.j10:18: error: expected the end of the line after the instruction, found the number 2
     Put each statement on a line of its own.

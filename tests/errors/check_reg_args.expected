@@ -1,0 +1,2 @@
+tests/errors/check_reg_args.j10:19: error: x is in rdi, which loading the arguments of f on line 18 destroys
+    rdi is where f takes an argument.  Keep x in another register, or preserve it first.

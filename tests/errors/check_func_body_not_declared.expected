@@ -1,0 +1,2 @@
+tests/errors/check_func_body_not_declared.j10:9: error: f is not declared
+    Declare it in the functions section first, such as: f()

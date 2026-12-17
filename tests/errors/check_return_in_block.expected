@@ -1,0 +1,2 @@
+tests/errors/check_return_in_block.j10:12: error: this return is inside the preserve block on line 11, which saves rax, the result register of f
+    Leaving the block would put rax back over the value being returned.  Move the return out of the block.

@@ -1,0 +1,2 @@
+tests/errors/check_reg_call_keeps_nothing.j10:47: error: x is in r12, which f on line 46 destroys
+    Preserve it first.

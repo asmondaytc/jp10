@@ -1,0 +1,2 @@
+tests/errors/parse_decl_uses_extra.j10:7: error: expected the end of the line after the list, found 'total'
+    Separate the variables with commas, as in: uses rate, total

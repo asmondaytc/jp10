@@ -1,0 +1,5 @@
+tests/errors/check_func_no_body.j10:5: error: g has no body
+    Add it to the code section:
+    function g {
+        ...
+    }

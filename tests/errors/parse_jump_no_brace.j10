@@ -13,6 +13,8 @@ code
 function start {
     regs  r12 n : i64
           r13 c : u8
+    mov 0, n
+    mov 0, c
     loop
     call exit(0)
 }

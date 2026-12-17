@@ -1,0 +1,19 @@
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+
+    start()
+
+code
+function f {
+    preserve rax {
+        return n
+    }
+}
+
+function start {
+
+    call exit(0)
+}

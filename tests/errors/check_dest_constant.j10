@@ -1,0 +1,16 @@
+program bad
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    mov getpid(), 5
+    call exit(0)
+}

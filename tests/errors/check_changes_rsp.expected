@@ -1,0 +1,2 @@
+tests/errors/check_changes_rsp.j10:5: error: rsp cannot be in changes
+    Every function gives the stack pointer back as it found it.

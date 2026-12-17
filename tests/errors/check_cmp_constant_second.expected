@@ -1,2 +1,2 @@
-tests/errors/check_cmp_constant_second.j10:16: error: a constant cannot come second in cmp
+tests/errors/check_cmp_constant_second.j10:18: error: a constant cannot come second in cmp
     Write cmp 0, n.

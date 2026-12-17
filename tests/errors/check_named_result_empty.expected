@@ -1,0 +1,2 @@
+tests/errors/check_named_result_empty.j10:13: error: result has no value here
+    Nothing writes result before this line on at least one path to it.

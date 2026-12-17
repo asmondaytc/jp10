@@ -1,2 +1,2 @@
 tests/errors/parse_functions_not_word.j10:4: error: expected a function declaration, found a string
-    For now the functions section holds one line: start()
+    Write it as: name(rdi x: i64), or start()

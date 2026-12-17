@@ -1,0 +1,28 @@
+program bad
+
+data    rate : i64 = 0
+
+functions
+    g()
+        returns rax i64
+        uses rate
+
+    f()
+        returns rax i64
+
+    start()
+
+code
+function g {
+    return rate
+}
+
+function f {
+    regs  rax got : i64
+    mov g(), got
+    return got
+}
+
+function start {
+    call exit(0)
+}

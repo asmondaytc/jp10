@@ -1,2 +1,2 @@
-tests/errors/check_flags_jo_imul8.j10:17: error: jo needs the flags, but imul on line 16 destroyed them
+tests/errors/check_flags_jo_imul8.j10:19: error: jo needs the flags, but imul on line 18 destroyed them
     Shifts, calls, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

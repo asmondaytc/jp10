@@ -1,0 +1,60 @@
+# preserve blocks, fit into an empty register, and a swap of arguments,
+# in a program that runs.
+program preserve
+
+data    total : i64 = 0
+        big   : i64 = 200
+        out1  : i64 = 0
+        out2  : i64 = 0
+
+functions
+    sum(rdi n: i64)                # a countdown inside a preserve block:
+        changes total              # the last dec n is never read, and n is
+                                   # given back as it came
+    take(rdi a: i64, rsi b: i64)
+        changes out1, out2
+
+    start()
+
+code
+function sum {
+    preserve rdi {
+        loop {
+            add n, total
+            dec n
+        } jnz
+    }
+}
+
+function take {
+    mov a, out1
+    mov b, out2
+}
+
+function start {
+    regs  rbx x     : i64
+          r12 small : u8
+          rdi p     : i64
+          rsi q     : i32
+
+    mov 7, x
+    call sum(5)
+    cmp 15, total
+    je { call exit(1) }
+    cmp 7, x
+    je { call exit(2) }
+
+    fit big, small                 # small starts empty: je is taken only
+    je { call exit(3) }            # when big fitted, and then small is written
+    cmp 200, small
+    je { call exit(4) }
+
+    mov 11, p                      # p and q are in each other's registers:
+    mov -22, q                     # a swap, then q is extended in place
+    call take(q, p)
+    cmp -22, out1
+    je { call exit(5) }
+    cmp 11, out2
+    je { call exit(6) }
+    call exit(0)
+}

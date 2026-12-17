@@ -1,0 +1,2 @@
+tests/errors/check_restore_bare_mixed.j10:17: error: different paths reach this restore from different preserve lines
+    Every path must arrive with the same preserve as the latest one.  Name the registers to restore, or move the preserve.

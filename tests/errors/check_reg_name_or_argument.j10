@@ -1,0 +1,25 @@
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+        changes rdi
+
+    start()
+
+code
+function f {
+    regs  rdi x : i64
+          rsi m : i64
+
+    mov 0, m
+    cmp 0, m
+    je {
+        mov 1, x
+    }
+    return x
+}
+
+function start {
+    call exit(0)
+}

@@ -1,2 +1,2 @@
-tests/errors/parse_functions_changes.j10:5: error: changes lines are not supported yet
-    For now start is declared on its own, as start(), and start never returns.
+tests/errors/parse_functions_changes.j10:5: error: start has no changes line
+    start never returns, and may read and write any variable.  Remove the line.

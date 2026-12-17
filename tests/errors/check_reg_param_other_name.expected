@@ -1,0 +1,2 @@
+tests/errors/check_reg_param_other_name.j10:12: error: x has no value here: rdi holds n
+    x and n are two names for rdi.  It came in holding n.

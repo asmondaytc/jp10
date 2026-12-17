@@ -1,0 +1,7 @@
+# The check does not tell two names for one register apart.
+file regcheck.c
+old
+    if (ri->kind == R_GOOD && strcmp(ri->name, name) == 0) {
+new
+    if (ri->kind == R_GOOD) {
+end

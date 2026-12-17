@@ -1,2 +1,2 @@
-tests/errors/check_flags_jb_signed.j10:17: error: jb after comparing signed values: use jl
-    jb is for unsigned values.  The flags come from the cmp on line 16.
+tests/errors/check_flags_jb_signed.j10:19: error: jb after comparing signed values: use jl
+    jb is for unsigned values.  The flags come from the cmp on line 18.

@@ -1,0 +1,2 @@
+tests/errors/check_param_reserved.j10:4: error: loop is a word JP10 keeps for itself
+    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.

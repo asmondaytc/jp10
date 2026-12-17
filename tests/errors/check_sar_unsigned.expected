@@ -1,2 +1,2 @@
-tests/errors/check_sar_unsigned.j10:16: error: sar is for signed values, and c is u8
+tests/errors/check_sar_unsigned.j10:18: error: sar is for signed values, and c is u8
     Use shr.

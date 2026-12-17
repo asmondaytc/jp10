@@ -1,0 +1,2 @@
+tests/errors/parse_decl_param_separator.j10:4: error: expected , or ) after argument 1 of f, found 'rsi'
+    Separate the arguments with commas and close the list with ).

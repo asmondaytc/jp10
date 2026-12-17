@@ -1,2 +1,2 @@
-tests/errors/check_and_mask.j10:16: error: 4294967295 does not fit in word, which is i32
+tests/errors/check_and_mask.j10:18: error: 4294967295 does not fit in word, which is i32
     i32 holds -2147483648 to 2147483647.

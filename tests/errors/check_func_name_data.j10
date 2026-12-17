@@ -1,0 +1,18 @@
+program bad
+
+data    f : i64 = 0
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

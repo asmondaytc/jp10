@@ -1,0 +1,16 @@
+program bad
+
+functions
+    write()
+
+    start()
+
+code
+function write {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

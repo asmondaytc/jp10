@@ -1,0 +1,22 @@
+program bad
+
+functions
+    f(rdi a: i64)
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    regs  rdi x : i64
+          r12 n    : i64
+    mov 1, x
+    mov 2, n
+    call f(n)
+    cmp 0, x
+    je { call exit(1) }
+    call exit(0)
+}

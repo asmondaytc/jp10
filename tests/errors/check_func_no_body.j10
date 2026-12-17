@@ -1,0 +1,17 @@
+program bad
+
+functions
+    f()
+    g()
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

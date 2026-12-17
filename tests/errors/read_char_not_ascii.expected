@@ -1,2 +1,2 @@
-tests/errors/read_char_not_ascii.j10:16: error: a character constant holds only plain ASCII
+tests/errors/read_char_not_ascii.j10:18: error: a character constant holds only plain ASCII
     A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \0 \\ \" \'.

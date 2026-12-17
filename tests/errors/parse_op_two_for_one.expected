@@ -1,2 +1,2 @@
-tests/errors/parse_op_two_for_one.j10:16: error: inc takes one operand
+tests/errors/parse_op_two_for_one.j10:18: error: inc takes one operand
     Write it as: inc x

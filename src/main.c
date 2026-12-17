@@ -35,6 +35,18 @@ static Lowered *translate(const char *path, Source **src_out)
     if (decl_path == NULL || decl_path[0] == '\0')
         decl_path = JP10_SYSCALLS;
 
+    /* The test-only build (chapter 10).  It says so every time, so it can
+     * never be left on without notice. */
+    {
+        const char *test = getenv("JP10_TEST_BUILD");
+
+        if (test != NULL && strcmp(test, "1") == 0) {
+            fprintf(stderr, "jp10: note: JP10_TEST_BUILD is set: this is a test build, "
+                    "with junk in registers and contract checks\n");
+            lower_set_test_build(1);
+        }
+    }
+
     /* Step 1 and 2 for the program itself, then for the declarations. */
     src = source_load(path);
     toks = read_tokens(src);

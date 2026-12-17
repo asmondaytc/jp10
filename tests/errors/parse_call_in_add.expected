@@ -1,0 +1,2 @@
+tests/errors/parse_call_in_add.j10:10: error: only mov can keep the result of a call
+    Write: mov getpid(...), x, and then use x.

@@ -1,0 +1,2 @@
+tests/errors/check_restore_block_copy.j10:9: error: rcx was not preserved on every path to this line
+    Preserve it with a plain preserve line on every path first.  A preserve block's copy cannot be restored: the block restores itself.

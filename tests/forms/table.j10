@@ -9,6 +9,8 @@ function start {
     regs  rax r : i64
           rsi n : u64
 
+    mov 0, n
+
     mov 0, r                     #= movl $0, %eax
     add 1, r                     #= addq $1, %rax
     cmp 0, n                     #= cmpq $0, %rsi

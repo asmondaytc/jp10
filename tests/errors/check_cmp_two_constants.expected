@@ -1,2 +1,2 @@
-tests/errors/check_cmp_two_constants.j10:16: error: cmp has two constants
+tests/errors/check_cmp_two_constants.j10:18: error: cmp has two constants
     One of them must be a variable.

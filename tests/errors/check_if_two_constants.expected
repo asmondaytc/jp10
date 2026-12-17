@@ -1,2 +1,2 @@
-tests/errors/check_if_two_constants.j10:16: error: this test compares two constants
+tests/errors/check_if_two_constants.j10:18: error: this test compares two constants
     One of them must be a variable.

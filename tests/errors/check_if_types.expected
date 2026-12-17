@@ -1,4 +1,4 @@
-tests/errors/check_if_types.j10:16: error: word and uword cannot be compared
+tests/errors/check_if_types.j10:18: error: word and uword cannot be compared
     word  : i32   declared on line 6
     uword : u32   declared on line 7
     Neither type holds every value of the other.  Use fit to put one into a type that holds both.

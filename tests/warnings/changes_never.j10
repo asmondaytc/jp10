@@ -1,0 +1,17 @@
+program warn
+
+functions
+    f()
+        changes rcx
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    call f()
+    call exit(0)
+}

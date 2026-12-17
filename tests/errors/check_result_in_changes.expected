@@ -1,0 +1,2 @@
+tests/errors/check_result_in_changes.j10:6: error: rax is the result register of f, so it is not listed in changes
+    returns already names it.  Remove it from changes.

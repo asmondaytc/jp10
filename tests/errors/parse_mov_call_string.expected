@@ -1,0 +1,2 @@
+tests/errors/parse_mov_call_string.j10:10: error: a result cannot go into a string
+    Write it as: mov getpid(...), x

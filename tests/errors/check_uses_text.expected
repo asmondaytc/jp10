@@ -1,0 +1,2 @@
+tests/errors/check_uses_text.j10:7: error: usage is a text string, so it cannot be in uses
+    Text strings never change, and reading them needs no listing.  Remove usage.

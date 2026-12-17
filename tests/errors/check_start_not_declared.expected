@@ -1,3 +1,2 @@
-tests/errors/check_start_not_declared.j10:3: error: start is not declared
-    Every program needs start.  Add this line below functions:
-        start()
+tests/errors/check_start_not_declared.j10:6: error: start is not declared
+    Declare it in the functions section first, such as: start()

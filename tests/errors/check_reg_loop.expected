@@ -1,0 +1,2 @@
+tests/errors/check_reg_loop.j10:14: error: count is in rcx, which write on line 17 destroys
+    Put it in a register write keeps, such as rbx, or preserve it first.

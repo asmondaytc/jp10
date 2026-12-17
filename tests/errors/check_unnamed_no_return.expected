@@ -1,0 +1,2 @@
+tests/errors/check_unnamed_no_return.j10:13: error: f can reach its closing } without a return
+    f has an unnamed result, so every way out needs return VALUE.

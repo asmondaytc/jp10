@@ -1,2 +1,2 @@
-tests/errors/check_via_rsp.j10:16: error: via rsp is not allowed
+tests/errors/check_via_rsp.j10:18: error: via rsp is not allowed
     rsp holds the stack pointer.  Name another register.

@@ -1,2 +1,2 @@
-tests/errors/parse_op_string.j10:16: error: a string cannot be an operand of mov
+tests/errors/parse_op_string.j10:18: error: a string cannot be an operand of mov
     Instructions work on numbers.  Strings can be passed to calls.

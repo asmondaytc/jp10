@@ -1,2 +1,2 @@
 tests/errors/parse_statement_not_word.j10:8: error: expected a statement, found the number 5
-    A statement is an instruction, a jump, a loop, an if or a call.
+    A statement is an instruction, a jump, a loop, an if, a call, return, preserve or restore.

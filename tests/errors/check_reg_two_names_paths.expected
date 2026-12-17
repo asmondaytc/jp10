@@ -1,0 +1,2 @@
+tests/errors/check_reg_two_names_paths.j10:19: error: count was destroyed by sent on line 17
+    count and sent are two names for rax; writing one destroys the other.

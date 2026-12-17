@@ -1,0 +1,2 @@
+tests/errors/check_arg_variable_pointer.j10:16: error: argument 2 of write, buf, is a pointer (*u8), but a variable was given
+    Pass a string, or a name from the text section.  Passing pointers comes in stage 4.

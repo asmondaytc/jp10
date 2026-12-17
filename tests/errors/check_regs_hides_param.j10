@@ -1,0 +1,17 @@
+program bad
+
+functions
+    f(rdi n: i64)
+
+    start()
+
+code
+function f {
+    regs  rsi n : i64
+    return
+}
+
+function start {
+
+    call exit(0)
+}

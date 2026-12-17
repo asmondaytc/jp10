@@ -1,0 +1,2 @@
+tests/errors/check_param_same_reg.j10:4: error: a and b are both in rdi
+    Each argument needs a register of its own.

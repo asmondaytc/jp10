@@ -1,0 +1,14 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rax got : i32
+
+    preserve rax {
+        mov getpid(), got
+    }
+    call exit(0)
+}

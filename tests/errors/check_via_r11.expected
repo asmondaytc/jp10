@@ -1,2 +1,2 @@
-tests/errors/check_via_r11.j10:16: error: via r11 is not needed
+tests/errors/check_via_r11.j10:18: error: via r11 is not needed
     r11 is already the scratch register.  Remove via, or name another one.

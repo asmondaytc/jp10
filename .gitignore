@@ -13,6 +13,13 @@
 /tests/steps
 /tests/tools/formcheck
 /tests/tools/agree
+/tests/tools/pathcheck
+/tests/tools/contract
+/tests/tools/argorder
+/tests/tools/mutate
+/tests/calls
+/tests/system
+/tests/preserve
 
 # Left behind if as or ld ever fails
 *.s

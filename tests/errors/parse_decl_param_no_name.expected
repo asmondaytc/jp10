@@ -1,0 +1,2 @@
+tests/errors/parse_decl_param_no_name.j10:4: error: expected a name after rdi, found ':'
+    Write each argument as: rdi fd: i32

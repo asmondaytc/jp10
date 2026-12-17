@@ -1,0 +1,18 @@
+program bad
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    regs  r12 n : i64
+    mov 1, n
+    call write(1, n, 1)
+    call exit(0)
+}

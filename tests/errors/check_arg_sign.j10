@@ -1,0 +1,18 @@
+program bad
+
+functions
+    f(rdi n: i64)
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+    regs  r12 big : u64
+    mov 1, big
+    call f(big)
+    call exit(0)
+}

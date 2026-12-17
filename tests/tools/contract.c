@@ -1,0 +1,449 @@
+/*
+ * contract.c - check that functions keep their contracts when they run
+ * (chapter 10).
+ *
+ *   contract DIR COUNT
+ *
+ * writes DIR/contractN.j10 for N = 1 ... COUNT.  Each program has a
+ * function f with a random contract: random registers and variables in
+ * its changes, maybe arguments and a result.  Its body stays inside the
+ * contract the way a careful writer would: it changes listed registers
+ * freely, and changes other registers only inside preserve blocks or
+ * between a preserve and its restore.  It calls helpers, loops, and
+ * returns early from inside preserve blocks.
+ *
+ * start gives every register but rsp a known value, sets every variable,
+ * calls f, and then checks every register and variable f does not list:
+ * each must be as it was.  A wrong one exits with its own number.  The
+ * test build adds junk in registers and checks rsp and the kept registers
+ * around every call; it stops with 99 if a contract is broken.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint64_t seed = 0xC0FFEE1234567ULL;
+
+static unsigned rnd(unsigned n)
+{
+    seed ^= seed >> 12;
+    seed ^= seed << 25;
+    seed ^= seed >> 27;
+    return (unsigned)((seed * 2685821657736338717ULL) >> 33) % n;
+}
+
+/* Every register but rsp. */
+#define NREGS 15
+static const char *const regs[NREGS] = {
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp",
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+};
+enum { RAX, RBX, RCX, RDX, RSI, RDI, RBP, R8, R9, R10, R11, R12, R13, R14, R15 };
+
+#define NVARS 4
+
+/* The contract of f in one program. */
+static int changes[NREGS];      /* f lists this register in changes */
+static int var_changes[NVARS];  /* f lists this variable in changes */
+static int nparams, param_reg[2];
+static int has_result, result_reg;
+static int helper_changes[2][NREGS];
+
+static int is_param(int r)
+{
+    int i;
+
+    for (i = 0; i < nparams; i++)
+        if (param_reg[i] == r)
+            return 1;
+    return 0;
+}
+
+/* f's name for a register: t_rax ... */
+static const char *name(int r)
+{
+    static char buf[8][16];
+    static int which = 0;
+    char *b = buf[which++ % 8];
+
+    if (is_param(r))
+        snprintf(b, 16, "p_%s", regs[r]);
+    else if (has_result && r == result_reg)
+        snprintf(b, 16, "result");
+    else
+        snprintf(b, 16, "t_%s", regs[r]);
+    return b;
+}
+
+static FILE *out;
+
+static void indent(int d)
+{
+    while (d-- > 0)
+        fputs("    ", out);
+}
+
+/* A register f may change freely: listed, or the result. */
+static int free_reg(int r)
+{
+    return changes[r] || (has_result && r == result_reg);
+}
+
+/* Write a fresh value into every register f may change freely, so that
+ * whatever is read next has a value. */
+static void refill(int d)
+{
+    int r;
+
+    for (r = 0; r < NREGS; r++)
+        if (free_reg(r)) {
+            indent(d);
+            fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+        }
+}
+
+static int pick_free(void)
+{
+    int tries;
+
+    for (tries = 0; tries < 100; tries++) {
+        int r = (int)rnd(NREGS);
+
+        if (free_reg(r))
+            return r;
+    }
+    return -1;
+}
+
+static int pick_kept(void)
+{
+    int tries;
+
+    for (tries = 0; tries < 100; tries++) {
+        int r = (int)rnd(NREGS);
+
+        if (!free_reg(r) && !is_param(r))
+            return r;
+    }
+    return -1;
+}
+
+/*
+ * A random list of lines for f's body.  'in_pair' forbids leaving early
+ * (a pair's restore must run before every way out).  Every free register
+ * holds a value at the start of the list, and still does at its end.
+ */
+static void body(int d, int depth, int in_pair)
+{
+    int count = 1 + (int)rnd(4), i;
+
+    for (i = 0; i < count; i++) {
+        unsigned k = rnd(depth >= 2 ? 6 : 10);
+        int a = pick_free(), b = pick_free(), v = (int)rnd(NVARS), r;
+
+        switch (k) {
+        case 0:
+            if (a >= 0 && b >= 0) {
+                indent(d);
+                fprintf(out, "add %s, %s\n", name(a), name(b));
+            }
+            break;
+        case 1:
+            if (var_changes[v]) {
+                indent(d);
+                fprintf(out, "add 1, v%d\n", v);
+            }
+            break;
+        case 2:
+            /* memory to memory through r11, only if f may change r11 */
+            if (changes[R11] && var_changes[v]) {
+                indent(d);
+                fprintf(out, "mov v%d, v%d\n", (v + 1) % NVARS, v);
+                indent(d);      /* r11 was destroyed: give it a value again */
+                fprintf(out, "mov %u, %s\n", rnd(1000), name(R11));
+            }
+            break;
+        case 3: {
+            /* a helper whose changes f lists too */
+            int h = (int)rnd(2), ok = 1;
+
+            for (r = 0; r < NREGS; r++)
+                if (helper_changes[h][r] && !changes[r])
+                    ok = 0;
+            if (ok) {
+                indent(d);
+                fprintf(out, "call h%d()\n", h + 1);
+                refill(d);
+            }
+            break;
+        }
+        case 4:
+            /* change a kept register inside a preserve block */
+            r = pick_kept();
+            if (r >= 0) {
+                indent(d);
+                fprintf(out, "preserve %s {\n", regs[r]);
+                indent(d + 1);
+                fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+                if (!in_pair && rnd(3) == 0 && a >= 0) {
+                    indent(d + 1);
+                    fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
+                    indent(d + 1);
+                    fprintf(out, "je { return }\n");
+                }
+                if (depth < 2)
+                    body(d + 1, depth + 1, in_pair);
+                indent(d);
+                fprintf(out, "}\n");
+            }
+            break;
+        case 5:
+            /* change a kept register between a preserve and its restore;
+             * never inside another pair, whose restore would then find
+             * this copy as the latest one */
+            r = pick_kept();
+            if (r >= 0 && !in_pair) {
+                int r2 = pick_kept(), bare = rnd(2);
+
+                /* Sometimes two registers in one preserve, each in its own
+                 * slot, put back by name or by a bare restore. */
+                if (r2 == r || rnd(2))
+                    r2 = -1;
+                indent(d);
+                if (r2 >= 0)
+                    fprintf(out, "preserve %s, %s\n", regs[r], regs[r2]);
+                else
+                    fprintf(out, "preserve %s\n", regs[r]);
+                indent(d);
+                fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+                if (r2 >= 0) {
+                    indent(d);
+                    fprintf(out, "mov %u, %s\n", rnd(1000), name(r2));
+                }
+                if (depth < 2)
+                    body(d, depth + 1, 1);
+                indent(d);
+                if (bare)
+                    fprintf(out, "restore\n");
+                else if (r2 >= 0)
+                    fprintf(out, "restore %s, %s\n", regs[r2], regs[r]);
+                else
+                    fprintf(out, "restore %s\n", regs[r]);
+            }
+            break;
+        case 6:
+            if (a >= 0) {
+                indent(d);
+                fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
+                indent(d);
+                fprintf(out, "jg {\n");
+                body(d + 1, depth + 1, in_pair);
+                indent(d);
+                fprintf(out, "} else {\n");
+                body(d + 1, depth + 1, in_pair);
+                indent(d);
+                fprintf(out, "}\n");
+            }
+            break;
+        case 7:
+            /* a counted loop */
+            if (a >= 0) {
+                indent(d);
+                fprintf(out, "mov %u, %s\n", 1 + rnd(4), name(a));
+                indent(d);
+                fprintf(out, "loop {\n");
+                indent(d + 1);
+                fprintf(out, "preserve %s {\n", regs[a]);
+                body(d + 2, depth + 1, 1);
+                indent(d + 1);
+                fprintf(out, "}\n");
+                /* A break out of a preserve block puts the register back. */
+                r = pick_kept();
+                if (r >= 0 && rnd(2)) {
+                    indent(d + 1);
+                    fprintf(out, "preserve %s {\n", regs[r]);
+                    indent(d + 2);
+                    fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+                    indent(d + 2);
+                    fprintf(out, "cmp %u, %s\n", 1 + rnd(3), name(a));
+                    indent(d + 2);
+                    fprintf(out, "je break\n");
+                    indent(d + 1);
+                    fprintf(out, "}\n");
+                }
+                indent(d + 1);
+                fprintf(out, "dec %s\n", name(a));
+                indent(d);
+                fprintf(out, "} jnz\n");
+            }
+            break;
+        case 8:
+            if (!in_pair && a >= 0) {
+                indent(d);
+                fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
+                indent(d);
+                fprintf(out, "jl { return }\n");
+            }
+            break;
+        default:
+            if (a >= 0) {
+                indent(d);
+                fprintf(out, "mov %u, %s\n", rnd(1000), name(a));
+            }
+            break;
+        }
+    }
+}
+
+static void program(int k, const char *dir)
+{
+    char path[512];
+    int r, v, h, i;
+
+    /* The contract. */
+    memset(changes, 0, sizeof changes);
+    for (r = 0; r < NREGS; r++)
+        changes[r] = rnd(3) == 0;
+    for (v = 0; v < NVARS; v++)
+        var_changes[v] = rnd(2);
+    nparams = (int)rnd(3);
+    for (i = 0; i < nparams; i++) {
+        do {
+            param_reg[i] = (int)rnd(NREGS);
+        } while (i == 1 && param_reg[1] == param_reg[0]);
+    }
+    has_result = rnd(2);
+    do {
+        result_reg = (int)rnd(NREGS);
+    } while (has_result && is_param(result_reg));
+    if (has_result)
+        changes[result_reg] = 0;
+    for (h = 0; h < 2; h++)
+        for (r = 0; r < NREGS; r++)
+            helper_changes[h][r] = rnd(5) == 0;
+
+    snprintf(path, sizeof path, "%s/contract%d.j10", dir, k);
+    out = fopen(path, "w");
+    if (out == NULL) {
+        fprintf(stderr, "contract: cannot write %s\n", path);
+        exit(2);
+    }
+
+    fprintf(out, "program contract\n\ndata");
+    for (v = 0; v < NVARS; v++)
+        fprintf(out, "%s v%d : i64 = %d\n", v ? "       " : "   ", v, 100 + v);
+    fprintf(out, "\nfunctions\n");
+    for (h = 0; h < 2; h++) {
+        int first = 1;
+
+        fprintf(out, "    h%d()\n", h + 1);
+        for (r = 0; r < NREGS; r++)
+            if (helper_changes[h][r]) {
+                fprintf(out, "%s%s", first ? "        changes " : ", ", regs[r]);
+                first = 0;
+            }
+        fprintf(out, "\n\n");
+    }
+    fprintf(out, "    f(");
+    for (i = 0; i < nparams; i++)
+        fprintf(out, "%s%s %s: i64", i ? ", " : "", regs[param_reg[i]], name(param_reg[i]));
+    fprintf(out, ")\n");
+    if (has_result)
+        fprintf(out, "        returns %s result: i64\n", regs[result_reg]);
+    {
+        int first = 1;
+
+        for (r = 0; r < NREGS; r++)
+            if (changes[r]) {
+                fprintf(out, "%s%s", first ? "        changes " : ", ", regs[r]);
+                first = 0;
+            }
+        for (v = 0; v < NVARS; v++)
+            if (var_changes[v]) {
+                fprintf(out, "%sv%d", first ? "        changes " : ", ", v);
+                first = 0;
+            }
+        if (!first)
+            fprintf(out, "\n");
+        first = 1;
+        for (v = 0; v < NVARS; v++)
+            if (!var_changes[v]) {
+                fprintf(out, "%sv%d", first ? "        uses " : ", ", v);
+                first = 0;
+            }
+        if (!first)
+            fprintf(out, "\n");
+    }
+    fprintf(out, "\n    start()\n\ncode\n");
+
+    for (h = 0; h < 2; h++) {
+        int first = 1;
+
+        fprintf(out, "function h%d {\n", h + 1);
+        for (r = 0; r < NREGS; r++)
+            if (helper_changes[h][r]) {
+                fprintf(out, "%s%s x_%s : i64\n", first ? "    regs  " : "          ",
+                        regs[r], regs[r]);
+                first = 0;
+            }
+        for (r = 0; r < NREGS; r++)
+            if (helper_changes[h][r])
+                fprintf(out, "    mov %u, x_%s\n", rnd(1000), regs[r]);
+        fprintf(out, "    return\n}\n\n");
+    }
+
+    /* f: a name for every register it has no other name for. */
+    fprintf(out, "function f {\n");
+    {
+        int first = 1;
+
+        for (r = 0; r < NREGS; r++) {
+            if (is_param(r) || (has_result && r == result_reg))
+                continue;
+            fprintf(out, "%s%s %s : i64\n", first ? "    regs  " : "          ", regs[r],
+                    name(r));
+            first = 0;
+        }
+    }
+    refill(1);
+    body(1, 0, 0);
+    fprintf(out, "}\n\n");
+
+    /* start: known values everywhere, the call, then every kept thing. */
+    fprintf(out, "function start {\n");
+    for (r = 0; r < NREGS; r++)
+        fprintf(out, "%s%s k_%s : i64\n", r ? "          " : "    regs  ", regs[r], regs[r]);
+    for (r = 0; r < NREGS; r++)
+        fprintf(out, "    mov %d, k_%s\n", 1000 + r, regs[r]);
+    fprintf(out, "    call f(");
+    for (i = 0; i < nparams; i++)
+        fprintf(out, "%s%d", i ? ", " : "", 5 + i);
+    fprintf(out, ")\n");
+    for (r = 0; r < NREGS; r++) {
+        if (changes[r] || is_param(r) || (has_result && r == result_reg))
+            continue;
+        fprintf(out, "    cmp %d, k_%s\n    je { call exit(%d) }\n", 1000 + r, regs[r], 1 + r);
+    }
+    for (v = 0; v < NVARS; v++) {
+        if (var_changes[v])
+            continue;
+        fprintf(out, "    cmp %d, v%d\n    je { call exit(%d) }\n", 100 + v, v, 20 + v);
+    }
+    fprintf(out, "    call exit(0)\n}\n");
+    fclose(out);
+}
+
+int main(int argc, char **argv)
+{
+    int count, k;
+
+    if (argc != 3) {
+        fprintf(stderr, "usage: contract DIR COUNT\n");
+        return 2;
+    }
+    count = atoi(argv[2]);
+    for (k = 1; k <= count; k++)
+        program(k, argv[1]);
+    return 0;
+}

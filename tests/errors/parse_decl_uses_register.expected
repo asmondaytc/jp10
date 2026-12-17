@@ -1,0 +1,2 @@
+tests/errors/parse_decl_uses_register.j10:5: error: expected a variable in uses, found 'rax'
+    uses lists data variables a function only reads, such as: uses rate

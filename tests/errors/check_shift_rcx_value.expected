@@ -1,0 +1,2 @@
+tests/errors/check_shift_rcx_value.j10:15: error: x is in rcx, so it cannot be shifted by a count in another place
+    The count goes in cl, which would destroy x first.  Keep x in another register, or the count in rcx.

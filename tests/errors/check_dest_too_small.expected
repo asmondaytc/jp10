@@ -1,0 +1,2 @@
+tests/errors/check_dest_too_small.j10:16: error: the result of f (i64) does not fit in small (i8)
+    Widen small, or keep the result in a variable of type i64 and use fit.

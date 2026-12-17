@@ -1,0 +1,2 @@
+tests/errors/check_preserve_nothing.j10:10: error: f names no registers, so there is nothing to preserve
+    Name the registers, as in: preserve rcx

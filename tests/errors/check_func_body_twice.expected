@@ -1,0 +1,2 @@
+tests/errors/check_func_body_twice.j10:12: error: function f already has a body, on line 8
+    Remove one of them.

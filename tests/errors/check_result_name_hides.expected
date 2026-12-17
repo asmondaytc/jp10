@@ -1,0 +1,2 @@
+tests/errors/check_result_name_hides.j10:7: error: total is already declared, on line 3
+    A name in returns cannot hide a const, data or text name, or a function.  Choose another name.

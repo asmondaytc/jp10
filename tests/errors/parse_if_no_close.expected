@@ -1,2 +1,2 @@
-tests/errors/parse_if_no_close.j10:16: error: expected ) to close the group, found '{'
+tests/errors/parse_if_no_close.j10:18: error: expected ) to close the group, found '{'
     Each ( needs a ).

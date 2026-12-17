@@ -1,0 +1,19 @@
+program bad
+
+const   LAST = 1
+
+functions
+    f()
+        uses LAST
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

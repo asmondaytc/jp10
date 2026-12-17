@@ -1,0 +1,8 @@
+# break and continue do not restore the preserve blocks they leave.
+file lower.c
+old
+            restore_blocks(L, s->line, from);
+            jump(L, s->line, "jmp", to);
+new
+            jump(L, s->line, "jmp", to);
+end

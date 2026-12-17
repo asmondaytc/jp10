@@ -10,14 +10,15 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 # Where jp10 finds the system call declarations.
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
-SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c \
+SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
           src/lower.c src/write.c
 
 jp10: $(SOURCES) src/jp10.h
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
 # Programs the tests use: the forms checker and the agreement generator.
-TOOLS = tests/tools/formcheck tests/tools/agree
+TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
+        tests/tools/contract tests/tools/argorder tests/tools/mutate
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -27,7 +28,8 @@ test: jp10 $(TOOLS)
 
 clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
-	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps
+	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
+	      tests/calls tests/system tests/preserve
 	rm -rf tests/out
 
 .PHONY: test clean sanitize

@@ -1,0 +1,19 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+
+    mov 0, n
+    cmp 0, n
+    je {
+        preserve rcx
+    } else {
+        preserve rcx, rdx
+    }
+    restore rcx
+    call exit(0)
+}

@@ -1,2 +1,2 @@
-tests/errors/check_shr_signed.j10:16: error: shr is for unsigned values, and n is i64
+tests/errors/check_shr_signed.j10:18: error: shr is for unsigned values, and n is i64
     Use sar, which keeps the sign.

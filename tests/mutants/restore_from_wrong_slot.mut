@@ -1,0 +1,7 @@
+# restore loads every register from the first slot of its preserve.
+file lower.c
+old
+                    op2(L, L_MOV, s->line, 64, stack_op(from->slot + i, 64),
+new
+                    op2(L, L_MOV, s->line, 64, stack_op(from->slot, 64),
+end

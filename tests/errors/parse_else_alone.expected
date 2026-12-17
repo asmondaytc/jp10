@@ -1,2 +1,2 @@
-tests/errors/parse_else_alone.j10:18: error: else must follow the } of a jump block or an if
+tests/errors/parse_else_alone.j10:20: error: else must follow the } of a jump block or an if
     Write it on the same line: } else {

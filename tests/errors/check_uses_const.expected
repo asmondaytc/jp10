@@ -1,0 +1,2 @@
+tests/errors/check_uses_const.j10:7: error: LAST is a constant, so it cannot be in uses
+    uses lists data variables.  Remove LAST.

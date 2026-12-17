@@ -1,17 +1,22 @@
 #!/bin/sh
 #
-# run_tests.sh - every test of stage 1.  "make test" runs it from the
-# project folder.  Besides jp10 and gdb it uses only sh, cmp, diff, grep
-# and the basic file commands cat, cp, rm and mkdir.
+# run_tests.sh - every test.  "make test" runs it from the project folder.
+# Besides jp10, gcc and gdb it uses only sh, cmp, diff, grep and the basic
+# file commands cat, cp, rm and mkdir.
 #
 #   1. Programs that run: output and exit status
 #   2. jp10 run and jp10 asm
-#   3. gdb stops on the source lines of hello.j10 and sum.j10
+#   3. gdb: source lines, stepping, and the call stack
 #   4. Each kind of line becomes the assembly chapter 4 says
 #   5. Agreement with C: programs written by tests/tools/agree
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
-#   8. Errors from the jp10 command itself
+#   8. The test-only build: the same results with junk in registers
+#   9. The register check in both directions: tests/tools/pathcheck
+#  10. Contracts kept: tests/tools/contract
+#  11. Arguments loaded in a safe order: tests/tools/argorder
+#  12. Broken copies of jp10 are caught: tests/mutants
+#  13. Errors from the jp10 command itself
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 OUT=tests/out
@@ -66,6 +71,9 @@ run_program escapes 255
 run_program sum 0
 run_program flow 0
 run_program names 0
+run_program calls 0
+run_program system 0
+run_program preserve 0
 
 # ------------------------------------------------------------------
 # 2. jp10 run and jp10 asm
@@ -155,6 +163,18 @@ if $JP10 build tests/steps.j10 2> "$OUT/steps.err"; then
 else
     bad "steps builds" "$(cat "$OUT/steps.err")"
 fi
+
+# calls: stop inside fact when n is 17, three calls deep, and show the
+# call stack back to start, on the right source lines.
+gdb -q -nx -batch -x tests/calls.gdb tests/calls > "$OUT/gdb.out" 2>&1
+gdb_shows "Breakpoint 1, fact () at tests/calls.j10:31" "calls stops inside fact"
+gdb_shows "#0  fact () at tests/calls.j10:31" "the call stack starts in fact, on line 31"
+if [ "$(grep -c "in fact () at tests/calls.j10:32" "$OUT/gdb.out")" -eq 3 ]; then
+    ok "gdb: three more frames of fact, each at its call on line 32"
+else
+    bad "gdb: three more frames of fact, each at its call on line 32" "$(cat "$OUT/gdb.out")"
+fi
+gdb_shows "in start () at tests/calls.j10:44" "the call stack ends in start, at its call on line 44"
 
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
@@ -280,7 +300,222 @@ for src in tests/warnings/*.j10; do
 done
 
 # ------------------------------------------------------------------
-# 8. Errors from the jp10 command itself
+# Checks used both here and on the broken copies of section 12.  Each
+# runs with the jp10 in $1, returns 0 if everything is right, and
+# otherwise sets $why to what went wrong first.
+# ------------------------------------------------------------------
+
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0"
+TEST_ENV="env JP10_TEST_BUILD=1"
+
+# The programs that run, in the normal build and in the test build: the
+# same status and output from both.
+check_runs() {
+    for item in $RUN_PROGRAMS; do
+        name=${item%:*}
+        want=${item#*:}
+        for build in normal test; do
+            if [ $build = test ]; then
+                $TEST_ENV $1 build "tests/$name.j10" 2> "$OUT/runs.err" || { why="$name does not build as a test build"; return 1; }
+                grep -q "this is a test build" "$OUT/runs.err" || { why="the test build of $name did not say so"; return 1; }
+            else
+                $1 build "tests/$name.j10" 2> "$OUT/runs.err" || { why="$name does not build"; return 1; }
+            fi
+            "./tests/$name" > "$OUT/runs.out"
+            status=$?
+            [ "$status" -eq "$want" ] || { why="$name ($build build) exited with $status, not $want"; return 1; }
+            cmp -s "$OUT/runs.out" "tests/$name.expected" || { why="$name ($build build) printed something else"; return 1; }
+        done
+    done
+    return 0
+}
+
+# Every failing program fails with its message, and every warning only warns.
+check_errors() {
+    for src in tests/errors/*.j10; do
+        name=${src%.j10}
+        if [ -f "$name.syscalls" ]; then
+            JP10_SYSCALLS="$name.syscalls" $1 check "$src" > /dev/null 2> "$OUT/err.out"
+        else
+            $1 check "$src" > /dev/null 2> "$OUT/err.out"
+        fi
+        cmp -s "$OUT/err.out" "$name.expected" || { why="${name#tests/errors/} gives another message"; return 1; }
+    done
+    for src in tests/warnings/*.j10; do
+        $1 check "$src" > /dev/null 2> "$OUT/err.out" || { why="${src#tests/warnings/} is refused"; return 1; }
+    done
+    return 0
+}
+
+# The register check in both directions: tests/tools/pathcheck worked out
+# whether each program must be accepted or refused.
+PATH_PROGRAMS=5000
+check_paths() {
+    i=1
+    while [ "$i" -le "$PATH_PROGRAMS" ]; do
+        read -r want < "$OUT/paths/path$i.want"
+        if $1 check "$OUT/paths/path$i.j10" > /dev/null 2> "$OUT/path.err"; then
+            got=accept
+        else
+            got=refuse
+        fi
+        if [ "$want" != "$got" ]; then
+            why="$OUT/paths/path$i.j10 must be ${want}ed, and jp10 ${got}d it"
+            return 1
+        fi
+        if [ "$got" = refuse ] && ! grep -qE "has no value|destroy|needs the flags" "$OUT/path.err"; then
+            why="$OUT/paths/path$i.j10 was refused for another reason: $(grep error "$OUT/path.err")"
+            return 1
+        fi
+        i=$((i + 1))
+    done
+    return 0
+}
+
+# Generated functions keep their contracts, in both builds.
+CONTRACT_PROGRAMS=100
+check_contracts() {
+    i=1
+    while [ "$i" -le "$CONTRACT_PROGRAMS" ]; do
+        src="$OUT/contracts/contract$i.j10"
+        $1 build "$src" 2> "$OUT/contract.err" || { why="$src is refused: $(grep error "$OUT/contract.err")"; return 1; }
+        "${src%.j10}"
+        status=$?
+        [ "$status" -eq 0 ] || { why="$src broke its contract (status $status)"; return 1; }
+        $TEST_ENV $1 build "$src" 2> /dev/null || { why="$src does not build as a test build"; return 1; }
+        "${src%.j10}"
+        status=$?
+        [ "$status" -eq 0 ] || { why="$src broke its contract in the test build (status $status)"; return 1; }
+        i=$((i + 1))
+    done
+    return 0
+}
+
+# Arguments arrive as C works them out, in both builds.
+check_arguments() {
+    i=1
+    while [ "$i" -le "$ARG_PROGRAMS" ]; do
+        src="$OUT/args/argorder$i.j10"
+        for env in "" "$TEST_ENV"; do
+            $env $1 build "$src" 2> "$OUT/args.err" || { why="$src is refused: $(grep error "$OUT/args.err")"; return 1; }
+            "${src%.j10}"
+            status=$?
+            if [ "$status" -ne 0 ]; then
+                n=0
+                while read -r line; do
+                    n=$((n + 1))
+                    [ "$n" -eq "$status" ] && why="$src case $status, $line, gets a wrong value${env:+ in the test build}"
+                done < "$OUT/args/argorder$i.cases"
+                return 1
+            fi
+        done
+        i=$((i + 1))
+    done
+    return 0
+}
+
+# ------------------------------------------------------------------
+# 8. The test-only build: the same results with junk in registers
+# ------------------------------------------------------------------
+
+if check_runs "$JP10"; then
+    ok "the programs that run give the same results in the test build"
+else
+    bad "the test build" "$why"
+fi
+
+# The agreement programs too: the test build puts junk in r11 after every
+# line that uses it.
+i=1
+agree_fail=0
+while [ "$i" -le "$programs" ]; do
+    src="$OUT/agree/agree$i.j10"
+    if ! $TEST_ENV $JP10 build "$src" 2> /dev/null || ! "$OUT/agree/agree$i"; then
+        bad "agreement program $i in the test build"
+        agree_fail=1
+    fi
+    i=$((i + 1))
+done
+if [ "$agree_fail" -eq 0 ]; then
+    ok "agreement with C in the test build too"
+fi
+
+# ------------------------------------------------------------------
+# 9. The register check in both directions
+# ------------------------------------------------------------------
+
+mkdir -p "$OUT/paths"
+if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS); then
+    if check_paths "$JP10"; then
+        ok "the register check agrees with every path: $PATH_PROGRAMS programs (accept, refuse: $counts)"
+    else
+        bad "the register check agrees with every path" "$why"
+    fi
+else
+    bad "the path check programs are written"
+fi
+
+# ------------------------------------------------------------------
+# 10. Contracts kept
+# ------------------------------------------------------------------
+
+mkdir -p "$OUT/contracts"
+tests/tools/contract "$OUT/contracts" $CONTRACT_PROGRAMS
+if check_contracts "$JP10"; then
+    ok "$CONTRACT_PROGRAMS generated functions keep their contracts, in both builds"
+else
+    bad "contracts kept" "$why"
+fi
+
+# ------------------------------------------------------------------
+# 11. Arguments loaded in a safe order
+# ------------------------------------------------------------------
+
+mkdir -p "$OUT/args"
+ARG_PROGRAMS=$(tests/tools/argorder "$OUT/args")
+if check_arguments "$JP10"; then
+    ok "every order of up to 4 arguments, and mixed calls, arrive as C works them out"
+else
+    bad "arguments loaded in a safe order" "$why"
+fi
+
+# ------------------------------------------------------------------
+# 12. Broken copies of jp10 are caught
+# ------------------------------------------------------------------
+
+# Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
+# with that mistake must fail at least one of the checks above.
+for mut in tests/mutants/*.mut; do
+    short=${mut#tests/mutants/}
+    short=${short%.mut}
+    read -r what < "$mut"
+    dir="$OUT/mutants/$short"
+    mkdir -p "$dir"
+    cp src/*.c src/*.h "$dir/"
+    if ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
+        bad "broken copy $short" "$(cat "$dir/mutate.err")"
+        continue
+    fi
+    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+        bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
+        continue
+    fi
+    caught=""
+    for test in runs errors arguments contracts paths; do
+        if ! check_$test "$dir/jp10" 2> /dev/null; then
+            caught="$test: $why"
+            break
+        fi
+    done
+    if [ -n "$caught" ]; then
+        ok "broken copy caught: ${what#\# } ($caught)"
+    else
+        bad "broken copy not caught: ${what#\# }"
+    fi
+done
+
+# ------------------------------------------------------------------
+# 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
 
 # command_error DESCRIPTION STATUS EXPECTED -- COMMAND...

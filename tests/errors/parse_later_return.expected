@@ -1,2 +1,0 @@
-tests/errors/parse_later_return.j10:16: error: return is not supported yet
-    It comes in stage 3.

@@ -1,0 +1,8 @@
+program bad
+
+data    rate : i64 = 0
+
+functions
+    f()
+        uses rate, rate
+    start()

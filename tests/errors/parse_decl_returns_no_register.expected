@@ -1,0 +1,2 @@
+tests/errors/parse_decl_returns_no_register.j10:5: error: expected a register for the result, found 'i64'
+    Write it as: returns rax i64, or with a name: returns rax result: i64

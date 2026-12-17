@@ -1,0 +1,2 @@
+tests/errors/check_func_reserved.j10:4: error: mov is a word JP10 keeps for itself
+    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.

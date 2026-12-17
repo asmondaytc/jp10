@@ -21,14 +21,38 @@
 
 #include "jp10.h"
 
+/* A preserve block being lowered, and how many loops were open at its start. */
+typedef struct {
+    const Stmt *stmt;
+    int nloops;
+} OpenBlock;
+
 typedef struct {
     Lowered *low;
     LFunc *f;
     const Program *prog;
+    const FuncDef *def;
     const int *text_index;      /* the data item of each text entry */
     int inline_count;           /* strings written in calls, numbered from 1 */
     int loops, jumps, ifs, fits;    /* label numbers, per function */
+
+    OpenBlock *blocks;          /* the preserve blocks around this line */
+    int nblocks;
+    const Stmt **open_loops;    /* the loops around this line */
+    int nloops;
+
+    int test_slots;             /* test build: the first of 16 slots for a
+                                   copy of the registers around a call */
+    unsigned junk;              /* test build: counts junk values */
 } Lower;
+
+/* The test-only build (chapter 10): junk in registers, and contract checks. */
+static int test_build = 0;
+
+void lower_set_test_build(int on)
+{
+    test_build = on;
+}
 
 /* ------------------------------------------------------------------ */
 /* Making steps                                                       */
@@ -60,6 +84,17 @@ static LOperand reg_op(Reg r, int bits)
     memset(&o, 0, sizeof o);
     o.kind = LO_REG;
     o.reg = r;
+    o.bits = bits;
+    return o;
+}
+
+static LOperand stack_op(int slot, int bits)
+{
+    LOperand o;
+
+    memset(&o, 0, sizeof o);
+    o.kind = LO_STACK;
+    o.offset = slot * 8;
     o.bits = bits;
     return o;
 }
@@ -509,7 +544,22 @@ static void lower_fit(Lower *L, const Stmt *s)
     free(skip);
 }
 
+static void lower_op_steps(Lower *L, const Stmt *s);
+static void junk(Lower *L, int line, Reg r);
+static void junk_scratch(Lower *L, const Stmt *s);
+
 static void lower_op(Lower *L, const Stmt *s)
+{
+    lower_op_steps(L, s);
+    junk_scratch(L, s);
+    /* A shift by a count elsewhere put it in cl: rcx is changed. */
+    if ((strcmp(s->op, "shl") == 0 || strcmp(s->op, "shr") == 0 || strcmp(s->op, "sar") == 0)
+        && s->places[0].kind != P_CONST
+        && !(s->places[0].kind == P_REG && s->places[0].reg == RCX))
+        junk(L, s->line, RCX);
+}
+
+static void lower_op_steps(Lower *L, const Stmt *s)
 {
     const char *op = s->op;
 
@@ -542,22 +592,172 @@ static int add_data(Lowered *low, DataItem d)
     return low->ndata++;
 }
 
-static void lower_call(Lower *L, const Stmt *s)
+/* Test build: fill a register with a junk value nobody could rely on. */
+static void junk(Lower *L, int line, Reg r)
 {
-    const SysDecl *d = s->decl;
+    unsigned long long v = 0xBADC0FFEE0000000ULL + ((unsigned long long)r << 16) + (++L->junk);
+
+    if (!test_build || r == RSP || r == REG_NONE)
+        return;
+    op2(L, L_MOV, line, 64, imm_op(0, v, 64), reg_op(r, 64));
+}
+
+/* Test build: junk in the scratch registers a line used. */
+static void junk_scratch(Lower *L, const Stmt *s)
+{
     int i;
 
-    /*
-     * The order of the loads.  Every value is still a constant or an
-     * address, so no load can overwrite a value another one needs, and
-     * they can go in parameter order.  Stage 3 must order them safely
-     * once values come from registers (chapter 5).
-     */
+    for (i = 0; i < s->nscratch; i++)
+        junk(L, s->line, s->scratch[i]);
+}
+
+/* Copy a value of type 'from' into a register or memory of type 'to',
+ * with the size rules of mov.  'r' is the scratch register if one is
+ * needed (extending into memory). */
+static void move_value(Lower *L, int line, const Place *from, const Place *to, Reg r)
+{
+    int bits = to->type->bits;
+
+    if (from->kind == P_REG && to->kind == P_REG && from->reg == to->reg
+        && from->type->bits == bits)
+        return;
+    if (from->kind == P_CONST) {
+        op2(L, L_MOV, line, bits, place_op(from, bits), place_op(to, bits));
+        return;
+    }
+    if (from->type->bits == bits) {
+        op2(L, L_MOV, line, bits, place_op(from, bits), place_op(to, bits));
+        return;
+    }
+    if (to->kind == P_REG) {
+        extend(L, line, type_signed(from), from->type->bits, place_op(from, 0), bits,
+               place_op(to, bits));
+    } else {
+        extend(L, line, type_signed(from), from->type->bits, place_op(from, 0), bits,
+               reg_op(r, bits));
+        op2(L, L_MOV, line, bits, reg_op(r, bits), place_op(to, bits));
+    }
+}
+
+/* A register-to-register argument move, waiting to be made. */
+typedef struct {
+    Reg src, dst;
+    int src_bits, dst_bits, is_signed;
+} RegMove;
+
+/*
+ * Load the parameter registers (chapter 5, "Arguments").  Every argument
+ * is read before any parameter register is written:
+ *
+ *   1. Register to register moves, in an order where no move overwrites a
+ *      register another move still has to read.  A circle of moves has no
+ *      such order, so it is turned with xchg, which needs no other register.
+ *   2. Arguments that must be extended and are already in their parameter
+ *      register (including after an xchg) are extended in place.
+ *   3. Loads from memory, constants and string addresses, which read no
+ *      registers.
+ *   4. For a system call, its number goes into rax last.
+ */
+static void load_arguments(Lower *L, const Stmt *s)
+{
+    const Decl *d = s->decl;
+    RegMove moves[MAX_PARAMS];
+    RegMove in_place[MAX_PARAMS];
+    int nmoves = 0, ninplace = 0, i, j;
+
+    /* Sort out the register-to-register moves. */
+    for (i = 0; i < d->nparams; i++) {
+        const Value *v = &s->values[i];
+        RegMove m;
+
+        if (v->kind != V_PLACE || v->place.kind != P_REG)
+            continue;
+        m.src = v->place.reg;
+        m.dst = d->params[i].reg;
+        m.src_bits = v->place.type->bits;
+        m.dst_bits = d->params[i].type->bits;
+        m.is_signed = type_signed(&v->place);
+        if (m.src == m.dst) {
+            if (m.src_bits < m.dst_bits)
+                in_place[ninplace++] = m;
+        } else {
+            moves[nmoves++] = m;
+        }
+    }
+
+    while (nmoves > 0) {
+        int pick = -1;
+
+        /* A move whose destination no other waiting move still reads. */
+        for (i = 0; i < nmoves && pick < 0; i++) {
+            int read = 0;
+
+            for (j = 0; j < nmoves; j++)
+                if (j != i && moves[j].src == moves[i].dst)
+                    read = 1;
+            if (!read)
+                pick = i;
+        }
+
+        if (pick >= 0) {
+            RegMove m = moves[pick];
+
+            if (m.src_bits < m.dst_bits)
+                extend(L, s->line, m.is_signed, m.src_bits, reg_op(m.src, 0), m.dst_bits,
+                       reg_op(m.dst, m.dst_bits));
+            else
+                op2(L, L_MOV, s->line, 64, reg_op(m.src, 64), reg_op(m.dst, 64));
+            moves[pick] = moves[--nmoves];
+        } else {
+            /* Only circles are left: swap the first move's two registers.
+             * Its value is now in place; whatever read either register now
+             * finds it in the other. */
+            RegMove m = moves[0];
+
+            op2(L, L_XCHG, s->line, 64, reg_op(m.src, 64), reg_op(m.dst, 64));
+            if (m.src_bits < m.dst_bits)
+                in_place[ninplace++] = m;
+            moves[0] = moves[--nmoves];
+            for (i = 0; i < nmoves; i++) {
+                if (moves[i].src == m.dst)
+                    moves[i].src = m.src;
+                else if (moves[i].src == m.src)
+                    moves[i].src = m.dst;
+            }
+            /* A move whose value the swap already put in place is done,
+             * except for extending it. */
+            for (i = 0; i < nmoves; ) {
+                if (moves[i].src == moves[i].dst) {
+                    if (moves[i].src_bits < moves[i].dst_bits)
+                        in_place[ninplace++] = moves[i];
+                    moves[i] = moves[--nmoves];
+                } else {
+                    i++;
+                }
+            }
+        }
+    }
+
+    for (i = 0; i < ninplace; i++)
+        extend(L, s->line, in_place[i].is_signed, in_place[i].src_bits,
+               reg_op(in_place[i].dst, 0), in_place[i].dst_bits,
+               reg_op(in_place[i].dst, in_place[i].dst_bits));
+
+    /* Memory, constants and strings. */
     for (i = 0; i < d->nparams; i++) {
         const Param *pa = &d->params[i];
         const Value *v = &s->values[i];
         Step st;
 
+        if (v->kind == V_PLACE && v->place.kind == P_MEM) {
+            if (v->place.type->bits < pa->type->bits)
+                extend(L, s->line, type_signed(&v->place), v->place.type->bits,
+                       place_op(&v->place, 0), pa->type->bits, reg_op(pa->reg, pa->type->bits));
+            else
+                op2(L, L_MOV, s->line, pa->type->bits, place_op(&v->place, pa->type->bits),
+                    reg_op(pa->reg, pa->type->bits));
+            continue;
+        }
         if (v->kind == V_NUMBER) {
             /* The whole register is loaded: 32 bits clear the top half. */
             int bits = pa->type->bits <= 32 ? 32 : 64;
@@ -566,6 +766,8 @@ static void lower_call(Lower *L, const Stmt *s)
                 reg_op(pa->reg, bits));
             continue;
         }
+        if (v->kind == V_PLACE)
+            continue;           /* a register: done above */
 
         st = new_step(L_LOAD_ADDRESS, s->line, 64);
         st.dst = reg_op(pa->reg, 64);
@@ -584,9 +786,92 @@ static void lower_call(Lower *L, const Stmt *s)
         add_step(L, st);
     }
 
-    /* The call number goes in rax; it fits in 32 bits. */
-    op2(L, L_MOV, s->line, 32, imm_op(0, d->number, 32), reg_op(RAX, 32));
-    add_step(L, new_step(L_SYSCALL, s->line, 0));
+    /* The system call number goes in rax last; it fits in 32 bits. */
+    if (d->is_syscall)
+        op2(L, L_MOV, s->line, 32, imm_op(0, d->number, 32), reg_op(RAX, 32));
+}
+
+/* The registers a call keeps: all but rsp, those in its changes and its
+ * result register. */
+static int call_keeps(const Decl *d, Reg r)
+{
+    if (r == RSP || decl_changes_reg(d, r))
+        return 0;
+    if (d->has_result && d->result_reg == r)
+        return 0;
+    if (d->is_syscall && r == RAX)
+        return 0;
+    return 1;
+}
+
+/* The way out of a function, where every return goes: fact_exit */
+static char *exit_label(Lower *L)
+{
+    char buf[256];
+
+    snprintf(buf, sizeof buf, "%s_exit", L->f->name);
+    return xstrdup(buf);
+}
+
+static char *fail_label(Lower *L)
+{
+    char buf[256];
+
+    snprintf(buf, sizeof buf, "%s_testfail", L->f->name);
+    return xstrdup(buf);
+}
+
+static void lower_call(Lower *L, const Stmt *s)
+{
+    const Decl *d = s->decl;
+    int i;
+
+    load_arguments(L, s);
+
+    /* Test build: copy every register the call keeps, and rsp. */
+    if (test_build && !d->is_syscall) {
+        for (i = 0; i < REG_COUNT; i++)
+            if (call_keeps(d, (Reg)i))
+                op2(L, L_MOV, s->line, 64, reg_op((Reg)i, 64),
+                    stack_op(L->test_slots + i, 64));
+        op2(L, L_MOV, s->line, 64, reg_op(RSP, 64), stack_op(L->test_slots + RSP, 64));
+    }
+
+    if (d->is_syscall) {
+        add_step(L, new_step(L_SYSCALL, s->line, 0));
+    } else {
+        Step st = new_step(L_CALL, s->line, 0);
+
+        st.label = d->name;
+        add_step(L, st);
+    }
+    if (d->never_returns)
+        return;
+
+    /* Test build: the call must have kept its contract. */
+    if (test_build && !d->is_syscall) {
+        char *fail = fail_label(L);
+
+        op2(L, L_CMP, s->line, 64, stack_op(L->test_slots + RSP, 64), reg_op(RSP, 64));
+        jump(L, s->line, "jne", fail);
+        for (i = 0; i < REG_COUNT; i++)
+            if (call_keeps(d, (Reg)i)) {
+                op2(L, L_CMP, s->line, 64, stack_op(L->test_slots + i, 64), reg_op((Reg)i, 64));
+                jump(L, s->line, "jne", fail);
+            }
+        free(fail);
+    }
+
+    /* Test build: junk in everything the call may change, but its result. */
+    for (i = 0; i < d->nchanges; i++)
+        if (!(d->has_result && d->changes[i] == d->result_reg))
+            junk(L, s->line, d->changes[i]);
+
+    if (s->has_dest) {
+        move_value(L, s->line, &s->result_place, &s->dest_place,
+                   s->nscratch ? s->scratch[0] : REG_NONE);
+        junk_scratch(L, s);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -654,12 +939,16 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             y = tmp;
             rel = rel_swap(rel);
         }
-        lower_compare(L, L_CMP, c->line, y, x,
-                      (y->kind == P_CONST && x->type->bits == 64
-                       && !fits_imm32(y->negative, y->value))
-                      || (y->kind != P_CONST && (y->type->bits != x->type->bits
-                                                 || (y->kind == P_MEM && x->kind == P_MEM))),
-                      r);
+        {
+            int need = (y->kind == P_CONST && x->type->bits == 64
+                        && !fits_imm32(y->negative, y->value))
+                       || (y->kind != P_CONST && (y->type->bits != x->type->bits
+                                                  || (y->kind == P_MEM && x->kind == P_MEM)));
+
+            lower_compare(L, L_CMP, c->line, y, x, need, r);
+            if (need)
+                junk(L, c->line, r);    /* a mov: the flags stay */
+        }
         if (t == NULL) {
             jump(L, c->line, rel_jump(rel_not(rel), c->is_signed), f);
         } else {
@@ -723,8 +1012,8 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
 
 static void lower_block(Lower *L, const Block *b);
 
-/* Does the block always leave by break, continue or a call that never
- * returns?  Then no jump is needed after it. */
+/* Does the block always leave by break, continue, return or a call that
+ * never returns?  Then no jump is needed after it. */
 static int always_leaves(const Block *b)
 {
     const Stmt *last;
@@ -734,7 +1023,59 @@ static int always_leaves(const Block *b)
     last = &b->stmts[b->n - 1];
     if ((last->kind == S_BREAK || last->kind == S_CONTINUE) && last->jump == NULL)
         return 1;
+    if (last->kind == S_RETURN)
+        return 1;
     return last->kind == S_CALL && last->decl->never_returns;
+}
+
+/* Put back the registers a preserve block saved. */
+static void restore_one(Lower *L, int line, const Stmt *block)
+{
+    int i;
+
+    for (i = 0; i < block->nsaved; i++)
+        op2(L, L_MOV, line, 64, stack_op(block->slot + i, 64), reg_op(block->saved[i], 64));
+}
+
+/* Leaving preserve blocks: restore from the innermost one down to number
+ * 'down_to'. */
+static void restore_blocks(Lower *L, int line, int down_to)
+{
+    int i;
+
+    for (i = L->nblocks - 1; i >= down_to; i--)
+        restore_one(L, line, L->blocks[i].stmt);
+}
+
+/* The first preserve block opened inside this loop: break and continue
+ * leave it and every block after it. */
+static int blocks_inside(Lower *L, const Stmt *loop)
+{
+    int i, depth = -1;
+
+    for (i = 0; i < L->nloops; i++)
+        if (L->open_loops[i] == loop)
+            depth = i + 1;
+    for (i = 0; i < L->nblocks; i++)
+        if (L->blocks[i].nloops >= depth)
+            return i;
+    return L->nblocks;
+}
+
+/* The jump taken exactly when this one is not. */
+static const char *opposite_jump(const char *j)
+{
+    static const char *const pairs[][2] = {
+        { "je", "jne" }, { "jz", "jnz" }, { "jl", "jge" }, { "jle", "jg" },
+        { "jb", "jae" }, { "jbe", "ja" }, { "jo", "jno" }
+    };
+    int i;
+
+    for (i = 0; i < 7; i++) {
+        if (strcmp(pairs[i][0], j) == 0) return pairs[i][1];
+        if (strcmp(pairs[i][1], j) == 0) return pairs[i][0];
+    }
+    return j;
 }
 
 static void lower_stmt(Lower *L, Stmt *s)
@@ -786,7 +1127,10 @@ static void lower_stmt(Lower *L, Stmt *s)
         if (s->jump != NULL)
             jump(L, s->line, s->jump, end);
         label(L, s->line, top);
+        L->open_loops = xrealloc(L->open_loops, (L->nloops + 1) * sizeof *L->open_loops);
+        L->open_loops[L->nloops++] = s;
         lower_block(L, &s->body);
+        L->nloops--;
         if (!always_leaves(&s->body) || s->bottom != NULL)
             jump(L, s->body.close_line, s->bottom != NULL ? s->bottom : "jmp", top);
         label(L, s->body.close_line, end);
@@ -799,9 +1143,73 @@ static void lower_stmt(Lower *L, Stmt *s)
     case S_CONTINUE: {
         char *to = label_name(L, "loop", s->target->number,
                               s->kind == S_BREAK ? "_end" : "");
+        int from = blocks_inside(L, s->target);
 
-        jump(L, s->line, s->jump != NULL ? s->jump : "jmp", to);
+        if (from == L->nblocks) {
+            jump(L, s->line, s->jump != NULL ? s->jump : "jmp", to);
+        } else {
+            /* Leaving preserve blocks: put their registers back first.
+             * With a jump, the putting back happens only if it is taken. */
+            char *stay = NULL;
+
+            if (s->jump != NULL) {
+                stay = label_name(L, "skip", ++L->jumps, "");
+                jump(L, s->line, opposite_jump(s->jump), stay);
+            }
+            restore_blocks(L, s->line, from);
+            jump(L, s->line, "jmp", to);
+            if (stay != NULL) {
+                label(L, s->line, stay);
+                free(stay);
+            }
+        }
         free(to);
+        break;
+    }
+
+    case S_RETURN: {
+        char *out = exit_label(L);
+
+        if (s->has_value)
+            move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
+        restore_blocks(L, s->line, 0);
+        jump(L, s->line, "jmp", out);
+        free(out);
+        break;
+    }
+
+    case S_PRESERVE: {
+        int i;
+
+        for (i = 0; i < s->nsaved; i++)
+            op2(L, L_MOV, s->line, 64, reg_op(s->saved[i], 64), stack_op(s->slot + i, 64));
+        if (s->has_block) {
+            L->blocks = xrealloc(L->blocks, (L->nblocks + 1) * sizeof *L->blocks);
+            L->blocks[L->nblocks].stmt = s;
+            L->blocks[L->nblocks].nloops = L->nloops;
+            L->nblocks++;
+            lower_block(L, &s->body);
+            L->nblocks--;
+            if (!always_leaves(&s->body))
+                restore_one(L, s->body.close_line, s);
+        }
+        break;
+    }
+
+    case S_RESTORE: {
+        int r;
+
+        for (r = 0; r < REG_COUNT; r++) {
+            const Stmt *from = s->from[r];
+            int i;
+
+            if (from == NULL)
+                continue;
+            for (i = 0; i < from->nsaved; i++)
+                if (from->saved[i] == (Reg)r)
+                    op2(L, L_MOV, s->line, 64, stack_op(from->slot + i, 64),
+                        reg_op((Reg)r, 64));
+        }
         break;
     }
 
@@ -839,6 +1247,102 @@ static void lower_block(Lower *L, const Block *b)
 
     for (i = 0; i < b->n; i++)
         lower_stmt(L, &b->stmts[i]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Functions                                                          */
+/* ------------------------------------------------------------------ */
+
+/* Give each preserve its stack slots, one for each register it saves. */
+static int assign_slots(Block *b, int next)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++) {
+        Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_PRESERVE) {
+            s->slot = next;
+            next += s->nsaved;
+        }
+        next = assign_slots(&s->body, next);
+        next = assign_slots(&s->other, next);
+    }
+    return next;
+}
+
+/* Is this register empty on entry to the function (chapter 5)? */
+static int empty_on_entry(const Decl *d, Reg r)
+{
+    int i;
+
+    for (i = 0; i < d->nparams; i++)
+        if (d->params[i].reg == r)
+            return 0;
+    return 1;
+}
+
+/*
+ * A function: reserve its stack space, run its body, and leave through
+ * one closing step that gives the space back.  start never leaves.
+ */
+static void lower_function(Lower *L, const FuncDef *fd)
+{
+    const Decl *d = fd->decl;
+    int slots = assign_slots((Block *)&fd->body, 0), frame, i;
+    char *out;
+
+    if (test_build) {
+        L->test_slots = slots;
+        slots += REG_COUNT;
+    }
+    frame = slots * 8;
+    L->f->frame = frame;
+
+    if (frame > 0) {
+        Step st = new_step(L_STACK, fd->line, 64);
+
+        st.amount = frame;
+        add_step(L, st);
+    }
+
+    /* Test build: junk in the registers that start out empty and that
+     * the function may change. */
+    for (i = 0; i < REG_COUNT && test_build; i++) {
+        Reg r = (Reg)i;
+
+        if (r == RSP || !empty_on_entry(d, r))
+            continue;
+        if (L->f->is_entry || decl_changes_reg(d, r) || (d->has_result && d->result_reg == r))
+            junk(L, fd->line, r);
+    }
+
+    lower_block(L, &fd->body);
+
+    /* The way out: every return jumps here.  start never leaves. */
+    if (!L->f->is_entry) {
+        out = exit_label(L);
+        label(L, fd->end_line, out);
+        free(out);
+        if (frame > 0) {
+            Step st = new_step(L_STACK, fd->end_line, 64);
+
+            st.amount = -frame;
+            add_step(L, st);
+        }
+        add_step(L, new_step(L_RET, fd->end_line, 0));
+    }
+
+    /* Test build: a broken contract stops the program with status 99. */
+    if (test_build) {
+        char *fail = fail_label(L);
+
+        label(L, fd->end_line, fail);
+        op2(L, L_MOV, fd->end_line, 32, imm_op(0, 99, 32), reg_op(RDI, 32));
+        op2(L, L_MOV, fd->end_line, 32, imm_op(0, 60, 32), reg_op(RAX, 32));
+        add_step(L, new_step(L_SYSCALL, fd->end_line, 0));
+        free(fail);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -895,9 +1399,10 @@ Lowered *lower_program(const Program *prog)
         L.low = low;
         L.f = &f;
         L.prog = prog;
+        L.def = fd;
         L.text_index = text_index;
         L.inline_count = 0;
-        lower_block(&L, &fd->body);
+        lower_function(&L, fd);
 
         low->funcs = xrealloc(low->funcs, (low->nfuncs + 1) * sizeof *low->funcs);
         low->funcs[low->nfuncs++] = f;

@@ -1,0 +1,20 @@
+program bad
+
+data    total : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx count : i64
+
+    mov 5, count
+    loop {
+        add count, total
+        sub 1, count
+        je break
+        call write(1, ".")
+    }
+    call exit(0)
+}

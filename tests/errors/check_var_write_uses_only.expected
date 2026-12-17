@@ -1,0 +1,2 @@
+tests/errors/check_var_write_uses_only.j10:13: error: f writes total, which is not in its changes
+    Add total to the changes of f.

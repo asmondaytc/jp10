@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    preserve rcx {
+        restore rcx
+    }
+    call exit(0)
+}

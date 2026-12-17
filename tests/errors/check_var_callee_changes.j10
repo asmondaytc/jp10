@@ -1,0 +1,24 @@
+program bad
+
+data    total : i64 = 0
+
+functions
+    g()
+        changes total
+
+    f()
+
+    start()
+
+code
+function g {
+    add 1, total
+}
+
+function f {
+    call g()
+}
+
+function start {
+    call exit(0)
+}

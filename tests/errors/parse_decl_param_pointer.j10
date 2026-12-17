@@ -1,0 +1,5 @@
+program bad
+
+functions
+    f(rdi p: *u8)
+    start()

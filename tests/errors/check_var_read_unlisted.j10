@@ -1,0 +1,19 @@
+program bad
+
+data    total : i64 = 0
+
+functions
+    f()
+        returns rax i64
+
+    start()
+
+code
+function f {
+    return total
+}
+
+function start {
+
+    call exit(0)
+}

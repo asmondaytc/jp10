@@ -1,2 +1,2 @@
-tests/errors/check_continue_outside.j10:17: error: continue must be inside a loop
+tests/errors/check_continue_outside.j10:19: error: continue must be inside a loop
     It leaves or restarts the loop around it.

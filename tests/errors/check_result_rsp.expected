@@ -1,0 +1,2 @@
+tests/errors/check_result_rsp.j10:5: error: rsp cannot hold a result
+    It holds the stack pointer.  Choose another register, such as rax.

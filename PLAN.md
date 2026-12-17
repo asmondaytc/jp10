@@ -48,6 +48,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - A large value never goes into a smaller place unless `fit` has checked it. `as` cannot override this
 - The translator explains problems and stops. It never changes your code
 - Made-up instruction names are kept to a minimum. So far there is one: `fit`
+- All declarations stay at the top of the file, in the fixed section order, each section once. Code never mixes with declarations. This is for clear, clean source, and the editor makes up for the scrolling (chapter 7)
 
 **Data and registers**
 
@@ -109,7 +110,7 @@ text    usage = "usage: count FILE"
         hello = "hi\n"
 ```
 
-**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name. Leave them out if the program takes none, and write `start()`. `start` never returns, so it needs no `changes` line. Its last line must call something declared `returns never`, such as `exit` (chapter 5); stage 3 replaces this rule with a check of every path.
+**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name. Leave them out if the program takes none, and write `start()`. `start` never returns, so it has no `uses`, `changes` or `return`, and it may read and write any variable. No path may reach its closing `}`: every path must end in a call declared `returns never`, such as `exit` (chapter 5).
 
 **A number type is one letter and a size in bits.** There are only three letters.
 
@@ -162,6 +163,8 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 
 - System call names are not in that set, because a call is always followed by `(`. A variable may be called `write` or `time`.
 - Names in a function's `regs` belong to that function, so two functions can use the same one. They still cannot hide a `const`, `data` or `text` name.
+- Names of parameters and named results belong to their function, like names in `regs`. None of these can match a `const`, `data` or `text` name, or the name of a function.
+- A function cannot have the name of a system call.
 - Keywords, instruction names, jump names and register names cannot be used as names.
 
 **Strings**
@@ -316,6 +319,7 @@ Every generated label starts with `.L`, so it can never match a name of yours, a
 | `.Lstart_if1_then`, `.Lstart_if1_else`, `.Lstart_if1_end` | The parts of an `if` |
 | `.Lstart_if1_part1` | Inside the test of an `if`: the end of a group in parentheses |
 | `.Lstart_fit1` | The line after `fit`, where it goes when the value does not fit |
+| `.Ladd_tax_exit` | A function's one way out, where every `return` goes |
 
 A loop name is only for `break` and `continue`; the labels are always numbered. It is unique within its function and cannot match a variable name.
 
@@ -490,6 +494,15 @@ call exit(0)                     # no result to keep
 - The result follows the same size rules as any `mov`.
 - Functions cannot be nested: `mov f(g(x)), y` is refused, because the inner result would need a hidden place to wait.
 - The body does not repeat the declaration. It is just `function add_tax { … }`, using the names declared above.
+- Parameters may be in any register except `rsp`, each in a different one. The result may share a parameter's register; the two are then two names for one register.
+- `call f()` on a function with a result throws the result away; its register still counts as changed. `mov f(), x` on a function with no result, or on one declared `returns never`, is an error. Calling `start` is an error. Your own functions cannot be declared `returns never`.
+
+**Arguments.** All arguments are read before any parameter register is written, so `f(b, a)` with `a` and `b` in each other's registers swaps them.
+
+- Moves from one register to another come first. A circle of them is turned with `xchg`, which needs no extra register, and an argument that must be extended is extended in its new register afterwards. Then come loads from memory and constants, which read no registers. For a system call the number goes into `rax` last.
+- Loading a parameter register destroys any other name in it, unless the argument is that same name.
+- After the call, a parameter register that the function does not list in `changes` still holds the argument. If the argument was the caller's own name in that register, the name stays good.
+- Extending an argument in its own register counts as changing that register, when deciding whether it still holds its starting value.
 
 **What each line means**
 
@@ -522,11 +535,15 @@ asm reads rdi changes rax {
 
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
+- With an unnamed result, every way out is `return VALUE`. The value follows the size rules of `mov`.
+- With a named result, a bare `return` leaves early, and reaching `}` returns the result. `return VALUE` is an error: write `mov VALUE, result`, then `return`.
+- With no result, a bare `return`, or reaching `}`.
+
 **Plain register names** appear only where the register itself is the subject: declarations, `changes`, `preserve`, `restore`, `via` and `asm` blocks. Everywhere else you use the name you gave it. A register used with `via` counts as changed.
 
-**Declaring registers.** `regs` comes once, at the top of a function, before its first statement, with more entries on the lines below. It may name any register except `rsp`. Naming `r11` is allowed, but then any line that needs the scratch register is refused unless `via` names another one.
+**Declaring registers.** `regs` comes once, at the top of a function, before its first statement, with more entries on the lines below. It may name any register except `rsp`. Naming `r11` is allowed: a line that needs the scratch register destroys its value, and reading it after that is an error, as for any other register.
 
-**Two names for one register.** `regs` may give a register more than one name. Writing through one name destroys the value under the others, and reading a destroyed one is an error.
+**Two names for one register.** `regs` may give a register more than one name. Writing through one name destroys the value under the others, and reading a destroyed one is an error. The names may have different types, and writing through an 8-bit name destroys the others too. A parameter or result name and a `regs` name may share a register in the same way.
 
 ```
 regs  rax count : i64
@@ -538,6 +555,12 @@ add 1, count                 # error: count was destroyed by sent, one line up
 ```
 
 **You write the declaration, and the translator holds you to it.** If the code touches something that is not listed, it names it and stops. It never adds it for you. Something listed but never touched gives a warning. The result register is not listed under changes, because returns already names it. A library’s own private variables are not listed either.
+
+- Reading a variable needs it in `uses` or in `changes`; writing it needs it in `changes`. A variable in both gets a warning, because `changes` is enough. This holds through the functions it runs: what they use or change must be in its own lists.
+- Listing the result register in `changes` is an error.
+- **A register that holds its starting value again at every exit does not need to be listed in `changes`**, wherever the `preserve` was. Writing a register that is not listed is an error only if some exit finds it changed; the error is on the line that changed it, and names that exit.
+- Writing a variable that is not in `changes` is an error at once: memory has no `restore`.
+- Warnings for things listed but never touched: a `uses` variable nothing reads, a `changes` entry nothing changes, and a register in `changes` that holds its starting value again at every exit, which can come off the list. A function calling itself does not count as touching anything: a `changes` entry needs a real change somewhere else in the body.
 
 **What it can be sure of**
 
@@ -559,12 +582,17 @@ add 1, count                 # error: count was destroyed by sent, one line up
 
 **How the check works.** The translator follows each register through the function and marks it good or destroyed. Where two paths meet, it counts as destroyed if either path destroyed it. Loops are repeated until nothing changes. A register starts out empty, so reading one before giving it a value is an error too.
 
+- A path is any way through the code, taking every jump either way whatever the values, and going round every loop any number of times. Lines no path reaches get the warning of chapter 4 and are not checked.
+- `fit` is the one place where the jump says what happened. After `je`, the path where it is taken counts the destination as written; after `jne`, the path where it is not taken does. The other path keeps the destination as it was.
+- The error is on the line that reads the value, and names the line that destroyed it (chapter 6).
+
 **System calls**
 
 - The number goes in `rax`; arguments go in `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.
 - The kernel always destroys `rcx` and `r11`.
 - Failure comes back as a negative error number in `rax`. Nothing is checked for you.
-- Lengths are `i64`, the same type results come back in, so a count from `read` can go straight to `write`.
+- Lengths and counts are `i64`, the same type their results come back in, so a count from `read` can go straight to `write`.
+- File numbers and process ids are `i32`, because `cat` and `wc` keep them in an `i32`: `close`, `dup`, `getpid` and `getppid` return `rax i32`, and `getuid` returns `rax u32`.
 - The table of calls, and constants such as `O_RDONLY`, live in one file that comes with JP10: `lib/syscalls.j10`. It has no header line and is loaded for every program. The Makefile builds its path into `jp10`; the environment variable `JP10_SYSCALLS` can point at another file, which the tests use. Adding a call means adding its declaration there.
 - `len: i64 = buf.len` marks a length as the length of an earlier `*u8` argument. Only a length marked this way can be left out of a call (chapter 3). A pointer and a length without the mark are never paired.
 - `returns never` marks a call that does not come back, such as `exit`. It has no result and no `changes` line. `exit` is system call 60, not `exit_group` (231); for a program with one thread they do the same.
@@ -605,16 +633,22 @@ preserve rcx, rdx {          # the block: restored at the closing brace
 | `restore except rax` | The same, but leaves `rax` alone |
 | `preserve … { }` | Saves at the start, restores on every way out |
 
+- `preserve` with no list saves every register named in `regs`, the parameters, and a named result.
+- `restore` with no list, and `restore rcx`, use the latest plain `preserve` line that saved them. Every path must arrive with the same one; otherwise it is an error.
+- `restore except rax, rdx` may list several registers.
+- A copy made by a plain `preserve` may be restored more than once. A `preserve` that is never restored gives no message.
+- `restore` only uses copies made by a plain `preserve` line. It never uses the copy belonging to a `preserve` block, inside the block or after it: the block restores itself.
+
 **The block form** can be any length. It also restores on an early `return`, `break` or `continue`. Blocks can sit inside each other, and each keeps its own copies.
 
-**Where the copies live.** In the function’s own stack space, so nested calls, recursion and threads never overwrite each other’s copies.
+**Where the copies live.** In the function’s own stack space, so nested calls, recursion and threads never overwrite each other’s copies. Each function reserves one block of stack at entry for all its copies, a multiple of 8 bytes, and every way out goes through one closing step that gives it back. `start` reserves its block the same way. The call stack information for gdb follows every change to the stack pointer.
 
 **What the translator checks**
 
 - Restoring a register that was not preserved on every path to that line is an error.
-- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block.
+- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore is an error if some path reaching it has not read the call's result since it was stored. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
 - A restored register counts as good again, if it was good when preserved.
-- A register preserved at the top and restored at every exit can be left out of `changes`.
+- A register that holds its starting value again at every exit can be left out of `changes`, wherever it was preserved.
 
 ### Printing and strings
 
@@ -667,7 +701,7 @@ One C program reads the source and writes a `.s` file. `as` and `ld` do the rest
 4. **Lower:** turn each statement into simple steps such as “load this field into that register”.
 5. **Write:** print those steps as GAS. This is the only file that knows how GAS spells things.
 
-Each step is its own C file and uses only the output of the step before it. Changing assembler later means replacing step 5 and nothing else.
+Each step is its own C file and uses only the output of the step before it. Changing assembler later means replacing step 5 and nothing else. Step 3 is the one exception to one file: `check.c` checks names, types and contracts, and `regcheck.c` follows every path for registers and flags. Both belong to step 3, and nothing else uses them.
 
 **Commands**
 
@@ -702,9 +736,11 @@ Each step is its own C file and uses only the output of the step before it. Chan
 **Error messages** use `file:line: error: message`, the form Lite XL and most other tools already understand. Each one should say what to do next:
 
 ```
-count.j10:14: error: n is in rcx, which write() on line 12 destroys.
-                   Put it in rbx, rbp or r12-r15, or preserve it first.
+count.j10:14: error: n is in rcx, which write on line 12 destroys
+    Put it in a register write keeps, such as rbx, or preserve it first.
 ```
+
+The error is on the line that reads the value. It names the line that destroyed it, and the registers the destroying line keeps.
 
 A warning uses `file:line: warning: message`. It is printed, and the program is still built.
 
@@ -748,6 +784,15 @@ gdb can debug the new language directly, without a plugin or a custom debugger. 
 Copy what is needed into the new project first. Pull out a shared core only after both plugins work, when it is clear what they really share.
 
 **Let the translator answer the editor’s questions.** Hover, go to definition and error marks should call `check` and `regs`, not work it out again in Lua. Then the editor and the language cannot disagree.
+
+**Declaring and finding names (stage 6).** Declarations stay at the top of the file (chapter 2), so the editor brings them to you instead of making you scroll.
+
+- **Declare key.** With the cursor on a name that is not declared, it opens a one-line prompt. You type the declaration, and it goes into the right section while your cursor and view stay where they are. If the section does not exist yet, it is created in the right place in the order.
+- It covers `const`, `data`, `buffers`, `text`, `regs`, and a function's `uses` and `changes` lists. For `regs` it shows which registers are free.
+- It never guesses a type, a value or a register, and it never adds anything you did not type.
+- One undo removes the whole declaration.
+- **Jump key.** It goes to the declaration of the name under the cursor, or to the top sections if there is none. The same key goes back.
+- Names that are not declared are marked when the file is saved.
 
 **Fix in nasmkit before copying**
 
@@ -868,6 +913,12 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 `make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
 
+**A test-only build.** With the environment variable `JP10_TEST_BUILD=1`, `jp10` makes a build for the tests, and says so on stderr every time, so it can never be left on without notice. It fills with junk every register a call or system call may change, except the result, right after the call; `r11` after each line that uses it; and at a function's start, the registers the check calls empty that are in its `changes` (in `start`, every register but `rsp`). Around each call to your own functions it checks `rsp` and every register the function's contract keeps, and stops the program with status 99 if one changed. Results must be the same with and without the junk.
+
+**The register check in both directions.** `tests/tools/pathcheck` writes thousands of small functions with branches, loops, `break`, `continue`, calls, two names, `preserve` and `restore`, and works out on its own, sharing no code with `jp10`, whether each must be accepted or refused: it walks every path, going round each loop up to four times. `jp10` must agree on every one. `tests/tools/contract` writes functions with random contracts and checks, after each call, every register and variable the function does not list. `tests/tools/argorder` checks every order of up to four arguments already in each other's registers, and calls mixing sizes, memory and constants, against C.
+
+**Broken copies.** `make test` builds copies of `jp10` with one deliberate mistake each, made by a small C tool that replaces one exact piece of text, and expects the tests to catch every one. A later change to the source may need these replacements updated.
+
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 
 ## 11. Build order
@@ -882,8 +933,8 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 3. Contracts | Functions, calls, the destroyed-register check, preserve and restore | Every refusal in chapters 4 and 5 has a passing test |
 | 4. Data | Structs, pointers, arrays, `as`, `stack`, `asm` blocks, program arguments, `--check` | `cat` copies any file correctly |
 | 5. Real tool | `use`, the `print` and `strings` libraries, division | `wc` matches the system’s `wc` on real files |
-| 6. Editor | Build, error marks, debugger, named registers | A bug in `wc` can be found without leaving Lite XL |
-| 7. First libraries | Several source files, the term, arena and heap libraries, heap guard mode | A small menu program works, and the shell is normal after Ctrl+C |
+| 6. Editor | Build, error marks, debugger, named registers, the declare and jump keys | A bug in `wc` can be found without leaving Lite XL |
+| 7. First libraries | Several source files, a shared declarations file, the term, arena and heap libraries, heap guard mode | A small menu program works, and the shell is normal after Ctrl+C |
 | 8. Calling C | f64, decimal arithmetic and printing, C calls, callbacks, description files, jp10 header | C’s qsort sorts using a JP10 callback, and printf prints an f64 |
 | 9. ncurses | The ncurses description file | A file viewer with search works |
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
@@ -891,12 +942,16 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 
-**Stage 2 limits.**
+**Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
+
+**Stage 2 limits** (replaced in stage 3).
 
 - Until stage 3 adds the full destroyed-register check, a line that destroys a register the function names in `regs` is refused, unless the line is storing its own result there. That covers `r11` and the `via` register, `rcx` for a variable shift, and a system call that returns: `rcx`, `r11`, `rax` (its result, which stage 2 cannot keep) and the argument registers it loads. The message says that stage 3 will allow the safe cases.
 - Reading a register before it has a value is left to the stage 3 check.
 - The last top-level line of `start` must still call something declared `returns never`; a loop at the end does not count. Stage 3 replaces this rule.
 - Still refused as not supported yet: functions other than `start`, results from calls, variables as call arguments, two names for one register, `preserve` and `restore`, pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, `--check`, division and decimals.
+
+**Stage 7: a shared declarations file.** A program can take in a shared declarations file. It is optional, and a single file always stays enough for a whole program. Its syntax is to be settled with Ted when stage 7 starts.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 

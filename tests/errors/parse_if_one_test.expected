@@ -1,4 +1,4 @@
-tests/errors/parse_if_one_test.j10:16: error: if is only for tests joined with && or ||
+tests/errors/parse_if_one_test.j10:18: error: if is only for tests joined with && or ||
     For one test, use cmp and a jump, as in:
     cmp 0, n
     jle { ... }

@@ -1,2 +1,2 @@
-tests/errors/check_if_constant_too_big.j10:16: error: 300 does not fit in c, which is u8, so the test would always give the same answer
+tests/errors/check_if_constant_too_big.j10:18: error: 300 does not fit in c, which is u8, so the test would always give the same answer
     u8 holds 0 to 255.

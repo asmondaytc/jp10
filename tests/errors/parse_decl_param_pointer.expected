@@ -1,0 +1,2 @@
+tests/errors/parse_decl_param_pointer.j10:4: error: pointers are not supported yet
+    They come in stage 4.  For now functions take numbers.

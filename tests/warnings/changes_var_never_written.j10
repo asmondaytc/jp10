@@ -1,0 +1,21 @@
+program warn
+
+data    total : i64 = 0
+
+functions
+    f()
+        returns rax i64
+        changes total
+
+    start()
+
+code
+function f {
+    return total
+}
+
+function start {
+    regs  rax got : i64
+    mov f(), got
+    call exit(0)
+}

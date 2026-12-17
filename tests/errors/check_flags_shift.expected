@@ -1,2 +1,2 @@
-tests/errors/check_flags_shift.j10:18: error: je needs the flags, but shl on line 17 destroyed them
+tests/errors/check_flags_shift.j10:20: error: je needs the flags, but shl on line 19 destroyed them
     Shifts, calls, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

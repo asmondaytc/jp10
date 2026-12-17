@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+    mov 0, n
+    add getpid(), n
+    call exit(0)
+}

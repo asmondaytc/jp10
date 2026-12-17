@@ -1,2 +1,2 @@
-tests/errors/read_char_empty.j10:16: error: '' is an empty character constant
+tests/errors/read_char_empty.j10:18: error: '' is an empty character constant
     A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \0 \\ \" \'.

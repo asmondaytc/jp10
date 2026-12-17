@@ -1,0 +1,2 @@
+tests/errors/check_param_same_name.j10:4: error: a is already the name of argument 1 of f
+    Give each argument its own name.

@@ -1,2 +1,2 @@
-tests/errors/read_hex_too_large.j10:16: error: 0x1FFFFFFFFFFFFFFFF is too large for any type
+tests/errors/read_hex_too_large.j10:18: error: 0x1FFFFFFFFFFFFFFFF is too large for any type
     The largest number JP10 holds is 18446744073709551615 (0xFFFFFFFFFFFFFFFF), in a u64.

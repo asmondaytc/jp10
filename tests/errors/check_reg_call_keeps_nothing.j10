@@ -1,0 +1,50 @@
+program bad
+
+functions
+    f()
+        changes rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+
+    start()
+
+code
+function f {
+    regs  rbx t : i64
+          rax t2 : i64
+          rcx t3 : i64
+          rdx t4 : i64
+          rsi t5 : i64
+          rdi t6 : i64
+          rbp t7 : i64
+          r8 t8 : i64
+          r9 t9 : i64
+          r10 t10 : i64
+          r11 t11 : i64
+          r12 t12 : i64
+          r13 t13 : i64
+          r14 t14 : i64
+          r15 t15 : i64
+    mov 1, t
+    mov 1, t2
+    mov 1, t3
+    mov 1, t4
+    mov 1, t5
+    mov 1, t6
+    mov 1, t7
+    mov 1, t8
+    mov 1, t9
+    mov 1, t10
+    mov 1, t11
+    mov 1, t12
+    mov 1, t13
+    mov 1, t14
+    mov 1, t15
+}
+
+function start {
+    regs  r12 x : i64
+    mov 1, x
+    call f()
+    cmp 0, x
+    je { call exit(1) }
+    call exit(0)
+}

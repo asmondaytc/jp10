@@ -1,2 +1,2 @@
-tests/errors/parse_op_pointer.j10:16: error: pointers are not supported yet
+tests/errors/parse_op_pointer.j10:18: error: pointers are not supported yet
     They come in stage 4.

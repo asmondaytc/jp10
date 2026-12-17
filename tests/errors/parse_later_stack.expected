@@ -1,0 +1,2 @@
+tests/errors/parse_later_stack.j10:10: error: stack is not supported yet
+    It comes in stage 4.

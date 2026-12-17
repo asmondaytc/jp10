@@ -1,4 +1,4 @@
-tests/errors/check_fit_always.j10:16: error: c always fits in n
-    c : u8    declared on line 15
-    n : i64   declared on line 14
+tests/errors/check_fit_always.j10:18: error: c always fits in n
+    c : u8    declared on line 15, also used on line 17
+    n : i64   declared on line 14, also used on line 16
     Use mov.  fit is only for values that might not fit.

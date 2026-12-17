@@ -1,0 +1,2 @@
+tests/errors/parse_start_returns.j10:5: error: start has no returns line
+    start never returns, and may read and write any variable.  Remove the line.

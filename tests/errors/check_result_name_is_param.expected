@@ -1,0 +1,2 @@
+tests/errors/check_result_name_is_param.j10:5: error: n is already the name of argument 1 of f
+    Give the result its own name.

@@ -1,0 +1,2 @@
+tests/errors/parse_call_without_call.j10:10: error: a call needs call or mov in front of it
+    Write call getpid(...), or mov getpid(...), x to keep the result.

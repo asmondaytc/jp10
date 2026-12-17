@@ -1,0 +1,20 @@
+program warn
+
+data    total : i64 = 0
+
+functions
+    f()
+        uses total
+        changes total
+
+    start()
+
+code
+function f {
+    add 1, total
+}
+
+function start {
+    call f()
+    call exit(0)
+}

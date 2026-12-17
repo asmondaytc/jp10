@@ -1,0 +1,2 @@
+tests/errors/parse_decl_returns_twice.j10:6: error: f already has a returns line
+    A function has one result.  Remove one of the lines.

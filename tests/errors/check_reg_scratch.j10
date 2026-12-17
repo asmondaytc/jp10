@@ -1,0 +1,18 @@
+program bad
+
+data    a : i64 = 0
+        b : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r11 x : i64
+
+    mov 1, x
+    mov a, b
+    cmp 0, x
+    je { call exit(1) }
+    call exit(0)
+}

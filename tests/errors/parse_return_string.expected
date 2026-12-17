@@ -1,0 +1,2 @@
+tests/errors/parse_return_string.j10:10: error: a string cannot be returned
+    Functions return numbers.

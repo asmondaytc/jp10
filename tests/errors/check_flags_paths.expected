@@ -1,2 +1,2 @@
-tests/errors/check_flags_paths.j10:18: error: je needs the flags, but different paths reach it with different flags
+tests/errors/check_flags_paths.j10:20: error: je needs the flags, but different paths reach it with different flags
     Put a cmp or test right before the jump.

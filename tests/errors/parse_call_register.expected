@@ -1,0 +1,2 @@
+tests/errors/parse_call_register.j10:10: error: rax is not a function
+    Write it as: call exit(0)

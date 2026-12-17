@@ -1,0 +1,2 @@
+tests/errors/check_param_rsp.j10:4: error: rsp cannot hold an argument
+    It holds the stack pointer.  Choose another register.

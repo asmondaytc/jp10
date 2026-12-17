@@ -1,0 +1,23 @@
+program warn
+
+data    total : i64 = 0
+
+functions
+    f(rdi n: i64)
+        changes rdi, rcx, total
+
+    start()
+
+code
+function f {
+    cmp 0, n
+    je { return }
+    add 1, total
+    dec n
+    call f(n)
+}
+
+function start {
+    call f(3)
+    call exit(0)
+}

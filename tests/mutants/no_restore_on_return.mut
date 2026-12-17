@@ -1,0 +1,8 @@
+# An early return does not restore the preserve blocks it leaves.
+file lower.c
+old
+            move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
+        restore_blocks(L, s->line, 0);
+new
+            move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
+end

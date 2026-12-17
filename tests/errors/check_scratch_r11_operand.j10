@@ -1,0 +1,21 @@
+program bad
+
+data    small : i32 = 0
+
+functions
+    f()
+        changes r11
+
+    start()
+
+code
+function f {
+    regs  r11 x : i64
+    mov 0, x
+    add small, x
+}
+
+function start {
+
+    call exit(0)
+}

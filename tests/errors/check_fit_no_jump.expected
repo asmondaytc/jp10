@@ -1,2 +1,2 @@
-tests/errors/check_fit_no_jump.j10:16: error: fit must be followed by je or jne
+tests/errors/check_fit_no_jump.j10:18: error: fit must be followed by je or jne
     The jump decides what happens when the value does not fit, as in: je { call exit(1) }

@@ -10,6 +10,10 @@ function start {
           rbx a : i64
           r12 u : u32
 
+    mov 1, k
+    mov 1, a
+    mov 1, u
+
     shl k, a                     #= shlq %cl, %rbx
     sar k, a                     #= sarq %cl, %rbx
     shr k, u                     #= shrl %cl, %r12d

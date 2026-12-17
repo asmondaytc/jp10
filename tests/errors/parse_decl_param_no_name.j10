@@ -1,0 +1,5 @@
+program bad
+
+functions
+    f(rdi : i64)
+    start()

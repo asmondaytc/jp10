@@ -1,2 +1,2 @@
-tests/errors/parse_unknown_statement.j10:8: error: print is not a statement JP10 knows
-    Check the spelling.
+tests/errors/parse_unknown_statement.j10:8: error: a call needs call or mov in front of it
+    Write call print(...), or mov print(...), x to keep the result.

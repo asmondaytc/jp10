@@ -1,0 +1,2 @@
+tests/errors/check_arg_sign.j10:16: error: big (u64) does not fit in n, argument 1 of f, which is i64
+    Reading the same bits as another type needs as, which comes in stage 4.  Use fit to check the value first.

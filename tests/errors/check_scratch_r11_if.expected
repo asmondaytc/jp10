@@ -1,0 +1,2 @@
+tests/errors/check_scratch_r11_if.j10:15: error: this if needs r11 as its scratch register, but x is in r11
+    Name another scratch register with via, or keep x in another register.

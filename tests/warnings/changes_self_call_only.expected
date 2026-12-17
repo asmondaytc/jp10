@@ -1,0 +1,2 @@
+tests/warnings/changes_self_call_only.j10:7: warning: rcx is in the changes of f, but f never changes it
+    Remove it from the list.

@@ -1,0 +1,2 @@
+tests/errors/check_text_function_name.j10:3: error: f is already the name of a function
+    Give the text entry another name.

@@ -1,0 +1,2 @@
+tests/warnings/changes_var_never_written.j10:8: warning: total is in the changes of f, but f never changes it
+    Remove it from the list, or move it to uses if f only reads it.

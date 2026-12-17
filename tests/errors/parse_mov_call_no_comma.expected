@@ -1,0 +1,2 @@
+tests/errors/parse_mov_call_no_comma.j10:10: error: expected , after the call, found 'n'
+    Write it as: mov getpid(...), x

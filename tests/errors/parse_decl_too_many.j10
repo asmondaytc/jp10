@@ -1,0 +1,5 @@
+program bad
+
+functions
+    f(rax a: i8, rbx b: i8, rcx c: i8, rdx d: i8, rsi e: i8, rdi f2: i8, rbp g: i8, r8 h: i8, r9 i: i8, r10 j: i8, r11 k: i8, r12 l: i8, r13 m: i8, r14 n: i8, r15 o: i8, rsp p: i8)
+    start()

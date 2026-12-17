@@ -1,0 +1,8 @@
+# The check goes round a loop only once.
+file regcheck.c
+old
+        if (same_state(&next_top, &top))
+            break;
+new
+        break;
+end

@@ -1,0 +1,2 @@
+tests/errors/check_op_function.j10:16: error: f is a function, not a value
+    Keep its result with mov f(...), x, and then use x.

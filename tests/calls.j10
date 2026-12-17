@@ -1,0 +1,50 @@
+program calls
+
+data    rate  : i64 = 8
+        sales : i64 = 0
+
+functions
+    add_tax(rdi price: i64)
+        returns rax result: i64
+        uses    rate
+        changes rdi, sales
+
+    fact(rdi n: i64)               # gives rdi back as it found it
+        returns rax i64
+
+    start()
+
+code
+function add_tax {
+    mov price, result
+    imul rate, price
+    add price, result
+    add 1, sales
+}
+
+function fact {
+    regs  rax rest : i64
+
+    cmp 1, n
+    jg { return 1 }                # more than 1: skip the return
+    preserve rdi {
+        sub 1, n
+        mov fact(n), rest
+    }
+    imul n, rest                   # n is back to what it was
+    return rest
+}
+
+function start {
+    regs  r12 answer : i64
+
+    mov add_tax(100), answer
+    cmp 900, answer
+    je { call exit(1) }            # right answer: skip the error
+    mov fact(20), answer
+    cmp 2432902008176640000, answer
+    je { call exit(2) }
+    cmp 1, sales
+    je { call exit(3) }
+    call exit(0)
+}

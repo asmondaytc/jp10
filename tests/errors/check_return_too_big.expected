@@ -1,0 +1,2 @@
+tests/errors/check_return_too_big.j10:11: error: 300 does not fit in the result of f, which is i8
+    i8 holds -128 to 127.

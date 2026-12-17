@@ -1,0 +1,2 @@
+tests/errors/check_restore_mixed.j10:17: error: rcx was preserved by different preserve lines on different paths to this line
+    Every path must reach this restore from the same preserve.

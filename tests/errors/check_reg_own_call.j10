@@ -1,0 +1,22 @@
+program bad
+
+functions
+    f()
+        changes rbx
+
+    start()
+
+code
+function f {
+    regs  rbx t : i64
+    mov 1, t
+}
+
+function start {
+    regs  rbx x : i64
+    mov 1, x
+    call f()
+    cmp 0, x
+    je { call exit(1) }
+    call exit(0)
+}

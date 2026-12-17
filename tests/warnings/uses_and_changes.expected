@@ -1,0 +1,2 @@
+tests/warnings/uses_and_changes.j10:7: warning: total is in both the uses and the changes of f
+    changes is enough: remove it from uses.

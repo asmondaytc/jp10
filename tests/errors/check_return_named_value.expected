@@ -1,0 +1,2 @@
+tests/errors/check_return_named_value.j10:11: error: f has a named result, result, so return takes no value
+    Write: mov VALUE, result, and then return.

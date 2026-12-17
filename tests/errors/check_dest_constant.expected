@@ -1,0 +1,2 @@
+tests/errors/check_dest_constant.j10:14: error: the result of getpid must go into a variable, not a constant
+    Write it as: mov getpid(...), x

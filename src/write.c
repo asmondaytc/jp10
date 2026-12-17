@@ -182,6 +182,9 @@ static const char *operand(const LOperand *o)
     case LO_MEM:
         snprintf(b, 300, "%s(%%rip)", o->name);
         break;
+    case LO_STACK:
+        snprintf(b, 300, "%d(%%rsp)", o->offset);
+        break;
     default:
         b[0] = '\0';
     }
@@ -264,6 +267,25 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         break;
     case L_JUMP:
         emit(out, s->line, 0, s->cond, "%s", label_text(s->label));
+        break;
+    case L_CALL:
+        emit(out, s->line, 0, "call", "%s", s->label);
+        break;
+    case L_RET:
+        emit(out, s->line, 0, "ret", "");
+        break;
+    case L_XCHG:
+        emit(out, s->line, 0, "xchgq", "%s, %s", operand(&s->src), operand(&s->dst));
+        break;
+    case L_STACK:
+        /* gdb follows the stack pointer through .cfi_adjust_cfa_offset. */
+        if (s->amount > 0) {
+            emit(out, s->line, 0, "subq", "$%d, %%rsp", s->amount);
+            emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "%d", s->amount);
+        } else {
+            emit(out, s->line, 0, "addq", "$%d, %%rsp", -s->amount);
+            emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "%d", s->amount);
+        }
         break;
     case L_LABEL:
         emit_label(out, s->line, label_text(s->label));
@@ -357,7 +379,8 @@ static Output build_output(const Lowered *low)
         int last_line = 0;
 
         emit(&out, f->line, 0, ".text", "");
-        emit(&out, f->line, 0, ".globl", "%s", f->name);
+        if (f->is_entry)
+            emit(&out, f->line, 0, ".globl", "%s", f->name);
         emit(&out, f->line, 0, ".type", "%s, @function", f->name);
         emit_label(&out, f->line, f->name);
         emit(&out, f->line, 0, ".cfi_startproc", "");
@@ -374,7 +397,14 @@ static Output build_output(const Lowered *low)
                 emit(&out, s->line, 1, ".loc", "1 %d 0", s->line);
                 last_line = s->line;
             }
+            /* After the closing step gives back the stack space, code that
+             * follows (the test build's failure exit) still has the frame:
+             * remember the frame state before it and bring it back after. */
+            if (s->kind == L_STACK && s->amount < 0)
+                emit(&out, s->line, 0, ".cfi_remember_state", "");
             emit_step(&out, low, s);
+            if (s->kind == L_RET && f->frame > 0)
+                emit(&out, s->line, 0, ".cfi_restore_state", "");
 
             /* After the last step of a line, the strings it uses. */
             if (j + 1 == f->nsteps || f->steps[j + 1].line != s->line)

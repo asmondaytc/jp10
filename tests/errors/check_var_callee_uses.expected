@@ -1,0 +1,2 @@
+tests/errors/check_var_callee_uses.j10:22: error: f calls g, which uses rate, but rate is not in the uses or changes of f
+    Add rate to the uses of f.

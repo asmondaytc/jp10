@@ -1,0 +1,8 @@
+program bad
+
+data    total : i64 = 0
+
+functions
+    f()
+        changes total, total
+    start()

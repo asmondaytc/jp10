@@ -1,0 +1,2 @@
+tests/errors/check_var_read_unlisted.j10:13: error: f reads total, which is not in its uses or changes
+    Add total to the uses of f, or to its changes if it also writes total.

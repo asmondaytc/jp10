@@ -1,0 +1,2 @@
+tests/errors/check_reg_own_call.j10:19: error: x is in rbx, which f on line 18 destroys
+    Put it in a register f keeps, such as rbp, or preserve it first.

@@ -1,0 +1,2 @@
+tests/errors/check_return_var_too_big.j10:11: error: n (i64) does not fit in the result of f (i32)
+    Use fit to put it into a variable of type i32 first.

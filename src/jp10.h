@@ -125,7 +125,7 @@ typedef struct Type {
     struct Type *to;    /* pointer: what it points to */
 } Type;
 
-/* One parameter of a system call: rdi fd: i32
+/* One parameter of a function or system call: rdi fd: i32
  *
  * A length can be marked as the length of an earlier text pointer:
  *     rsi buf: reads *u8, rdx len: i64 = buf.len
@@ -138,28 +138,56 @@ typedef struct {
     int length_of;      /* index of the pointer it is the .len of, or -1 */
 } Param;
 
-#define MAX_PARAMS 6    /* Linux passes at most six system call arguments */
+#define MAX_SYSCALL_PARAMS 6    /* Linux passes at most six system call arguments */
+#define MAX_PARAMS 15           /* a function: one in each register but rsp */
 
-/* One system call from the declarations file, as in chapter 5:
+/* A name in a uses or changes line, with the line it is on. */
+typedef struct {
+    char *name;
+    int line;
+} Listed;
+
+/*
+ * A function's contract (chapter 5): a system call from the declarations
+ * file, or one of the program's own functions from its functions section.
  *
  *   syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
  *       returns rax i64
  *       changes rcx, r11
+ *
+ *   add_tax(rdi price: i64)
+ *       returns rax result: i64
+ *       uses    rate
+ *       changes rdi, sales
  */
-typedef struct {
-    const char *file;           /* the declarations file */
+struct FuncDef;
+
+typedef struct Decl {
+    const char *file;           /* where it was declared */
     int line;
     char *name;
-    unsigned long long number;  /* the system call number */
+    int is_syscall;
+    unsigned long long number;  /* a system call's number */
     Param params[MAX_PARAMS];
     int nparams;
     int has_result;
     int never_returns;          /* "returns never", as exit is declared */
     Reg result_reg;
+    char *result_name;          /* a named result, or NULL */
     Type *result_type;
-    Reg changes[REG_COUNT];
+    int result_line;
+    Reg changes[REG_COUNT];     /* the registers in changes */
+    int change_line[REG_COUNT]; /* the line each one is listed on */
     int nchanges;
-} SysDecl;
+    Listed *change_vars;        /* the variables in changes */
+    int nchange_vars;
+    Listed *uses;               /* the variables in uses */
+    int nuses;
+    int has_lists;              /* start: had a returns, uses or changes line */
+    int list_line;
+
+    struct FuncDef *def;        /* its body; filled in by check.c */
+} Decl;
 
 /* An entry of the text section: usage = "usage: count FILE" */
 typedef struct {
@@ -189,13 +217,30 @@ typedef struct {
 } Arg;
 
 /*
+ * Where an operand lives, worked out by check.c: a constant, a register
+ * named in regs, or a variable in memory.
+ */
+typedef enum { P_CONST, P_REG, P_MEM } PlaceKind;
+
+typedef struct {
+    PlaceKind kind;
+    Type *type;                 /* NULL for a constant */
+    Reg reg;                    /* P_REG */
+    const char *name;           /* P_REG and P_MEM: the variable's name */
+    int negative;               /* P_CONST */
+    unsigned long long value;   /* P_CONST, without its sign */
+    int decl_line;              /* P_REG and P_MEM: where it was declared */
+} Place;
+
+/*
  * The value that goes into one parameter of a call.  check.c works these
  * out from the arguments, because one string can fill two parameters.
  */
 typedef enum {
     V_NUMBER,   /* a constant */
     V_TEXT,     /* the address of an entry in the text section */
-    V_INLINE    /* the address of a string written in the call */
+    V_INLINE,   /* the address of a string written in the call */
+    V_PLACE     /* a variable: in a register or in memory */
 } ValueKind;
 
 typedef struct {
@@ -204,6 +249,7 @@ typedef struct {
     unsigned long long value;   /* V_NUMBER, without its sign */
     TextEntry *text;            /* V_TEXT */
     Arg *arg;                   /* V_INLINE: the A_STRING argument */
+    Place place;                /* V_PLACE */
 } Value;
 
 #define MAX_ARGS 16     /* more than any call could use; checked in parse.c */
@@ -240,21 +286,6 @@ typedef struct {
     int line;
 } RegEntry;
 
-/*
- * Where an operand lives, worked out by check.c: a constant, a register
- * named in regs, or a variable in memory.
- */
-typedef enum { P_CONST, P_REG, P_MEM } PlaceKind;
-
-typedef struct {
-    PlaceKind kind;
-    Type *type;                 /* NULL for a constant */
-    Reg reg;                    /* P_REG */
-    const char *name;           /* P_REG and P_MEM: the variable's name */
-    int negative;               /* P_CONST */
-    unsigned long long value;   /* P_CONST, without its sign */
-    int decl_line;              /* P_REG and P_MEM: where it was declared */
-} Place;
 
 /* The test of an if: a compare, or tests joined with && or ||. */
 typedef enum { C_TEST, C_AND, C_OR } CondKind;
@@ -280,7 +311,10 @@ typedef enum {
     S_LOOP,         /* [J] loop [name] { ... } [J] */
     S_IF,           /* if TEST { ... } [else { ... }] */
     S_BREAK,        /* [J] break [name] */
-    S_CONTINUE      /* [J] continue [name] */
+    S_CONTINUE,     /* [J] continue [name] */
+    S_RETURN,       /* return  or  return VALUE */
+    S_PRESERVE,     /* preserve [regs]  or  preserve [regs] { ... } */
+    S_RESTORE       /* restore [regs]  or  restore except regs */
 } StmtKind;
 
 struct Stmt;
@@ -295,10 +329,23 @@ typedef struct Stmt {
     StmtKind kind;
     int line;
 
-    /* S_CALL */
+    /* S_CALL: call f(...), or mov f(...), place when has_dest */
     char *callee;
     Arg args[MAX_ARGS];
     int nargs;
+    int has_dest;
+    Arg dest;
+
+    /* S_RETURN */
+    int has_value;
+    Arg value;
+
+    /* S_PRESERVE and S_RESTORE */
+    Reg regs[REG_COUNT];
+    int nregs;
+    int all;                    /* preserve or restore with no list */
+    int except;                 /* restore except ... */
+    int has_block;              /* preserve ... { } */
 
     /* S_OP: the instruction and its one or two operands */
     char *op;
@@ -319,8 +366,15 @@ typedef struct Stmt {
     Cond *cond;
 
     /* Filled in by check.c: */
-    SysDecl *decl;              /* S_CALL */
+    Decl *decl;                 /* S_CALL */
     Value values[MAX_PARAMS];   /* S_CALL: one for each parameter */
+    Place dest_place;           /* S_CALL with has_dest; S_RETURN: the value */
+    Place result_place;         /* S_CALL, S_RETURN: the result register */
+    Reg saved[REG_COUNT];       /* S_PRESERVE: the registers it saves */
+    int nsaved;
+    struct Stmt *from[REG_COUNT];   /* S_RESTORE: the preserve each register
+                                       comes back from, by register */
+    int slot;                   /* S_PRESERVE: its first stack slot (lower.c) */
     Place places[2];            /* S_OP: where each operand lives */
     int nscratch;               /* how many scratch registers the line needs */
     Reg scratch[2];             /* which ones: r11, or the via register */
@@ -329,20 +383,16 @@ typedef struct Stmt {
 } Stmt;
 
 /* A function body in the code section: function start { ... } */
-typedef struct {
+typedef struct FuncDef {
     char *name;
     int line;           /* the line of "function name {" */
     int end_line;       /* the line of the closing } */
     RegEntry *regs;
     int nregs;
     Block body;
-} FuncDef;
 
-/* A declaration in the functions section.  Stage 1 only has start(). */
-typedef struct {
-    char *name;
-    int line;
-} FuncDecl;
+    Decl *decl;         /* its declaration; filled in by check.c */
+} FuncDef;
 
 typedef struct {
     const Source *src;
@@ -358,12 +408,12 @@ typedef struct {
     int ndatas;
     TextEntry *texts;
     int ntexts;
-    FuncDecl *decls;
+    Decl *decls;                /* the functions section */
     int ndecls;
     FuncDef *funcs;
     int nfuncs;
 
-    SysDecl *sys;               /* from the declarations file */
+    Decl *sys;                  /* from the declarations file */
     int nsys;
 } Program;
 
@@ -374,23 +424,32 @@ void parse_syscalls(Program *prog, const TokenList *toks);
 int is_reserved_word(const char *word);
 
 /* ------------------------------------------------------------------ */
-/* check.c - step 3                                                   */
+/* check.c and regcheck.c - step 3                                    */
 /* ------------------------------------------------------------------ */
 
+/* check.c: names, types, sizes and contracts; then it runs regcheck. */
 void check_program(Program *prog);
+
+/* regcheck.c: follow every path of a function for registers and flags.
+ * check.c calls it once for each function, after its own checks. */
+void regcheck_function(Program *prog, FuncDef *f);
+
+/* Shared by check.c and regcheck.c. */
+int decl_changes_reg(const Decl *d, Reg r);
 
 /* ------------------------------------------------------------------ */
 /* lower.c - step 4                                                   */
 /* ------------------------------------------------------------------ */
 
 /* One operand of a step. */
-typedef enum { LO_NONE, LO_IMM, LO_REG, LO_MEM } LOperandKind;
+typedef enum { LO_NONE, LO_IMM, LO_REG, LO_MEM, LO_STACK } LOperandKind;
 
 typedef struct {
     LOperandKind kind;
     int bits;                   /* the size it is used at */
     Reg reg;                    /* LO_REG */
     const char *name;           /* LO_MEM: the variable */
+    int offset;                 /* LO_STACK: bytes above the stack pointer */
     int negative;               /* LO_IMM */
     unsigned long long value;   /* LO_IMM, without its sign */
 } LOperand;
@@ -406,6 +465,10 @@ typedef enum {
     L_IMUL3,        /* dst = src2 * src (a constant); dst is a register */
     L_LOAD_ADDRESS, /* put the address of a string into a register */
     L_SYSCALL,      /* make the system call */
+    L_CALL,         /* call the function named by label */
+    L_RET,          /* return to the caller */
+    L_XCHG,         /* swap two registers (a true swap of arguments) */
+    L_STACK,        /* reserve stack space (amount > 0) or give it back (< 0) */
     L_JUMP,         /* jump to label if cond, or always if cond is "jmp" */
     L_LABEL         /* a place jumps can go to */
 } StepKind;
@@ -418,7 +481,9 @@ typedef struct {
     LOperand src, src2, dst;
     int data;                   /* L_LOAD_ADDRESS: index into Lowered.data */
     const char *cond;           /* L_JUMP: je, jl ... or jmp */
-    char *label;                /* L_JUMP, L_LABEL: such as start_loop1 */
+    char *label;                /* L_JUMP, L_LABEL: such as start_loop1;
+                                   L_CALL: the function */
+    int amount;                 /* L_STACK: bytes */
 } Step;
 
 /* A string in read-only memory, stored with a zero byte after it. */
@@ -445,6 +510,7 @@ typedef struct {
     int line;           /* "function name {" */
     int end_line;       /* "}" */
     int is_entry;       /* the program starts here; it never returns */
+    int frame;          /* bytes of stack space it reserves */
     Step *steps;
     int nsteps;
 } LFunc;
@@ -460,6 +526,9 @@ typedef struct {
 } Lowered;
 
 Lowered *lower_program(const Program *prog);
+
+/* The test-only build (chapter 10): junk in registers, contract checks. */
+void lower_set_test_build(int on);
 
 /* ------------------------------------------------------------------ */
 /* write.c - step 5: the only file that knows GAS                     */

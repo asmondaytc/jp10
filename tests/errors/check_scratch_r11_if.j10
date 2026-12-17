@@ -1,0 +1,21 @@
+program bad
+
+data    a : i64 = 0
+
+functions
+    f()
+        changes r11
+
+    start()
+
+code
+function f {
+    regs  r11 x : i32
+    mov 0, x
+    if x = a || x = 0 { mov 1, x }
+}
+
+function start {
+
+    call exit(0)
+}

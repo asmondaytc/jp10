@@ -1,0 +1,2 @@
+tests/errors/check_return_needs_value.j10:11: error: f has an unnamed result, so return needs a value
+    Write it as: return VALUE

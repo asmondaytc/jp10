@@ -1,0 +1,9 @@
+# Arguments are loaded in the order they are written.
+file lower.c
+old
+        /* A move whose destination no other waiting move still reads. */
+        for (i = 0; i < nmoves && pick < 0; i++) {
+new
+        pick = 0;
+        for (i = 0; i < nmoves && pick < 0; i++) {
+end

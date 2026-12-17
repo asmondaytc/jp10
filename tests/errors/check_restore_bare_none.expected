@@ -1,0 +1,2 @@
+tests/errors/check_restore_bare_none.j10:8: error: there is no plain preserve line before this restore
+    restore puts back what a preserve line saved.  A preserve block restores itself.

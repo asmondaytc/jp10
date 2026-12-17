@@ -1,0 +1,2 @@
+tests/errors/check_exit_extend_in_place.j10:16: error: line 16 changes rdi, which is not in the changes of f, and at the closing } on line 17 rdi does not hold its starting value
+    List rdi in changes, or preserve it and restore it before every way out.

@@ -1,0 +1,2 @@
+tests/errors/parse_decl_changes_twice.j10:7: error: total is listed twice in the changes of f
+    Remove one of them.

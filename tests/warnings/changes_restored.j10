@@ -1,0 +1,20 @@
+program warn
+
+functions
+    f()
+        changes rbx
+
+    start()
+
+code
+function f {
+    regs  rbx t : i64
+    preserve rbx {
+        mov 1, t
+    }
+}
+
+function start {
+    call f()
+    call exit(0)
+}

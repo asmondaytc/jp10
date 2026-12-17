@@ -1,0 +1,2 @@
+tests/errors/check_reg_shift.j10:16: error: x is in rcx, which the shift on line 15 destroys
+    A shift by a variable puts its count in cl.  Keep x in another register, or keep the count in rcx.

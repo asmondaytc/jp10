@@ -1,0 +1,2 @@
+tests/errors/parse_decl_changes_bad.j10:5: error: expected a register or a variable in changes, found the number 5
+    List registers and variables, such as: changes rcx, total

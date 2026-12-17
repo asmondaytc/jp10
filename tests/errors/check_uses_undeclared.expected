@@ -1,0 +1,2 @@
+tests/errors/check_uses_undeclared.j10:5: error: rate in the uses of f is not declared
+    uses lists variables from the data section.  Check the spelling.

@@ -17,6 +17,11 @@ function start {
           r14 d : u16
           r15 e : i8
 
+    mov 0, b
+    mov 0, c
+    mov 0, d
+    mov 0, e
+
     mov 4294967295, a            #= movl $4294967295, %ebx
     mov -1, a                    #= movq $-1, %rbx
     mov 0x100000000, a           #= movabsq $4294967296, %rbx

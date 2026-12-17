@@ -1,0 +1,2 @@
+tests/errors/parse_unknown_word.j10:8: error: hello is not a statement JP10 knows
+    Check the spelling.

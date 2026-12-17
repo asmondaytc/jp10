@@ -1,0 +1,7 @@
+program bad
+
+functions
+    f()
+        returns rax i64
+        returns rbx i64
+    start()

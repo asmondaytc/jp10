@@ -1,2 +1,2 @@
-tests/errors/check_test_constant_second.j10:16: error: a constant cannot come second in test
+tests/errors/check_test_constant_second.j10:18: error: a constant cannot come second in test
     Write test 1, c.

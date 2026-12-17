@@ -1,3 +1,3 @@
-tests/errors/parse_arg_nested.j10:8: error: write(...) cannot be used inside another line
-    Functions cannot be nested, and keeping a call's result is not supported yet.
-    Call write on a line of its own.
+tests/errors/parse_arg_nested.j10:8: error: write(...) cannot be used inside another call
+    Functions cannot be nested, because the inner result would need a hidden place to wait.
+    Keep its result first: mov write(...), x

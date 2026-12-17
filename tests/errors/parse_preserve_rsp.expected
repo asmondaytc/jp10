@@ -1,0 +1,2 @@
+tests/errors/parse_preserve_rsp.j10:10: error: rsp cannot be preserved or restored
+    It holds the stack pointer, which every function gives back as it found it.

@@ -1,0 +1,2 @@
+tests/errors/parse_preserve_not_register.j10:10: error: expected a register after preserve, found 'n'
+    preserve names registers, such as: preserve rcx, rdx

@@ -1,0 +1,9 @@
+# The check does not mark r11 as destroyed after scratch work.
+file regcheck.c
+old
+        if (s->scratch[i] != REG_NONE)
+            lose_reg(w, st, s->scratch[i], s->line,
+new
+        if (s->scratch[i] != REG_NONE && s->scratch[i] != R11)
+            lose_reg(w, st, s->scratch[i], s->line,
+end

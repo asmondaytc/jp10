@@ -1,2 +1,2 @@
-tests/errors/parse_jump_no_brace.j10:16: error: expected { after loop, found the end of the line
+tests/errors/parse_jump_no_brace.j10:18: error: expected { after loop, found the end of the line
     Write it as: loop { ... }

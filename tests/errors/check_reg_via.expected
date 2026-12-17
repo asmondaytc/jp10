@@ -1,0 +1,2 @@
+tests/errors/check_reg_via.j10:15: error: x is in rax, which via rax on line 14 destroys
+    Name a different register with via, or keep x in another register.

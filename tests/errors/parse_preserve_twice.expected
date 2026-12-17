@@ -1,0 +1,2 @@
+tests/errors/parse_preserve_twice.j10:10: error: rcx is listed twice
+    Remove one of them.

@@ -1,0 +1,2 @@
+tests/errors/parse_decl_returns_never.j10:5: error: your own functions cannot be declared returns never
+    Only system calls such as exit can.  End f with a call to exit instead.

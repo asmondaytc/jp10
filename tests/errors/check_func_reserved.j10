@@ -1,0 +1,16 @@
+program bad
+
+functions
+    mov()
+
+    start()
+
+code
+function mov {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

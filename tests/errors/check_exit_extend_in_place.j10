@@ -1,0 +1,21 @@
+program bad
+
+functions
+    g(rdi a: i64)
+
+    f(rdi x: i32)
+
+    start()
+
+code
+function g {
+    return
+}
+
+function f {
+    call g(x)
+}
+
+function start {
+    call exit(0)
+}

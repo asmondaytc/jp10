@@ -1,2 +1,2 @@
-tests/errors/check_loop_name_variable.j10:16: error: total is already the name of a variable
+tests/errors/check_loop_name_variable.j10:18: error: total is already the name of a variable
     Give the loop another name.

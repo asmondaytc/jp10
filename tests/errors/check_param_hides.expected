@@ -1,0 +1,2 @@
+tests/errors/check_param_hides.j10:6: error: total is already declared, on line 3
+    A name in an argument list cannot hide a const, data or text name, or a function.  Choose another name.

@@ -1,0 +1,2 @@
+tests/errors/check_var_callee_changes.j10:19: error: f calls g, which changes total, but total is not in the changes of f
+    Add total to the changes of f.

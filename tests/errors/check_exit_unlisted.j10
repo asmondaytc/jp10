@@ -1,0 +1,20 @@
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+
+    start()
+
+code
+function f {
+    regs  rbx tmp : i64
+    mov n, tmp
+    add 1, tmp
+    return tmp
+}
+
+function start {
+
+    call exit(0)
+}

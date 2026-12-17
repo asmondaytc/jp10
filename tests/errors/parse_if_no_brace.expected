@@ -1,2 +1,2 @@
-tests/errors/parse_if_no_brace.j10:16: error: expected { after the test, found the end of the line
+tests/errors/parse_if_no_brace.j10:18: error: expected { after the test, found the end of the line
     Write it as: if a = 1 || b = 2 { ... }

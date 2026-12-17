@@ -1,0 +1,21 @@
+program bad
+
+data    count : u8 = 1
+
+functions
+    f()
+        changes rcx
+
+    start()
+
+code
+function f {
+    regs  rcx x : i64
+    mov 1, x
+    shl count, x
+}
+
+function start {
+
+    call exit(0)
+}

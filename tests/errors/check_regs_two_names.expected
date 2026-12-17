@@ -1,2 +1,0 @@
-tests/errors/check_regs_two_names.j10:9: error: two names for one register are not supported yet
-    rax already holds count, on line 8.  Use another register.

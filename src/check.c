@@ -1,25 +1,20 @@
 /*
- * check.c - step 3: check names, types, sizes, scratch registers and flags.
+ * check.c - step 3, first part: check names, types, sizes and contracts.
  *
- * It works in two passes over each function.
- *
- * Pass 1 looks at one line at a time:
+ * It looks at one line at a time:
  *   - every name is declared, and no name hides another
+ *   - every function is declared once, has one body, and has a sound
+ *     contract: parameters, result, uses and changes
  *   - every operand fits the instruction: sizes, signs and constants
  *   - how many scratch registers the line needs (r11, or the via register)
- *   - the stage 2 safety rule: no line may destroy a register named in
- *     regs, unless it is storing its own result there
- *   - every call names a system call, and its arguments fit
+ *   - every call names a function or system call, and its arguments and
+ *     result fit
+ *   - return, preserve and restore are written correctly
+ *   - every variable a function reads or writes is in its uses or changes
  *   - fit is followed by je or jne; break and continue are inside a loop
  *
- * Pass 2 follows every path through the function, as chapter 4 says,
- * tracking the flags like a register.  A jump must find flags that were
- * set by something whose flags it can use.  Where two paths meet, the
- * flags count as destroyed unless both paths bring flags from the same
- * line.  Loops are followed again until nothing changes.  Lines no path
- * reaches get a warning.
- *
- * Reading a register before it has a value is left to the stage 3 check.
+ * Then regcheck.c follows every path of each function for registers and
+ * flags.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -126,36 +121,18 @@ static const char *number_text(int negative, unsigned long long value)
 /* The state of the check                                             */
 /* ------------------------------------------------------------------ */
 
-/* The flags, as pass 2 sees them at one point of a function. */
-typedef struct {
-    int reachable;          /* some path gets here */
-    const Stmt *setter;     /* the line that set the flags, or NULL */
-    unsigned allowed;       /* the jumps those flags are good for */
-    int is_signed;          /* the setter's values were signed */
-    /* Why there are no flags, for messages: */
-    int lost_line;          /* the line that destroyed them, or 0 */
-    const char *lost_by;    /* "shl", "the call", "if" ... */
-    int mixed;              /* different paths brought different flags */
-} Flags;
-
-/* A loop that pass 2 is inside, collecting the flags of break and continue. */
-typedef struct {
-    const Stmt *loop;
-    Flags breaks;
-    Flags continues;
-} LoopState;
-
 typedef struct {
     Program *prog;
     const char *path;
     FuncDef *func;
+    Decl *decl;
 
-    const Stmt **loops;     /* pass 1: the loops around the current line */
+    RegEntry *locals;       /* the function's register names: parameters,
+                               a named result, and regs */
+    int nlocals;
+
+    const Stmt **loops;     /* the loops around the current line */
     int nloops;
-
-    LoopState *states;      /* pass 2: the loops around the current line */
-    int nstates;
-    int quiet;              /* pass 2: above 0 while finding a loop's flags */
 } Ctx;
 
 /* ------------------------------------------------------------------ */
@@ -192,29 +169,19 @@ static DataEntry *find_data(Program *prog, const char *name)
     return NULL;
 }
 
-static RegEntry *find_reg_name(FuncDef *f, const char *name)
+/* A register name of the function being checked: a parameter, a named
+ * result, or a name in regs. */
+static RegEntry *find_local(Ctx *ctx, const char *name)
 {
     int i;
 
-    if (f == NULL)
-        return NULL;
-    for (i = 0; i < f->nregs; i++)
-        if (strcmp(f->regs[i].name, name) == 0)
-            return &f->regs[i];
+    for (i = 0; i < ctx->nlocals; i++)
+        if (strcmp(ctx->locals[i].name, name) == 0)
+            return &ctx->locals[i];
     return NULL;
 }
 
-static RegEntry *find_reg(FuncDef *f, Reg r)
-{
-    int i;
-
-    for (i = 0; i < f->nregs; i++)
-        if (f->regs[i].reg == r)
-            return &f->regs[i];
-    return NULL;
-}
-
-static SysDecl *find_syscall(Program *prog, const char *name)
+static Decl *find_syscall(Program *prog, const char *name)
 {
     int i;
 
@@ -224,17 +191,29 @@ static SysDecl *find_syscall(Program *prog, const char *name)
     return NULL;
 }
 
-/* Where a const, data or text name, or start, was declared; 0 if nowhere. */
+static Decl *find_func(Program *prog, const char *name)
+{
+    int i;
+
+    for (i = 0; i < prog->ndecls; i++)
+        if (strcmp(prog->decls[i].name, name) == 0)
+            return &prog->decls[i];
+    return NULL;
+}
+
+/* Where a const, data or text name, or a function, was declared; 0 if
+ * nowhere.  These share one set of names (chapter 3). */
 static int global_line(Program *prog, const char *name)
 {
     ConstEntry *c = find_const(prog, name);
     DataEntry *d = find_data(prog, name);
     TextEntry *t = find_text(prog, name);
+    Decl *f = find_func(prog, name);
 
     if (c != NULL) return c->line;
     if (d != NULL) return d->line;
     if (t != NULL) return t->line;
-    if (strcmp(name, "start") == 0 && prog->ndecls > 0) return prog->decls[0].line;
+    if (f != NULL) return f->line;
     return 0;
 }
 
@@ -271,6 +250,8 @@ static void check_global_names(Program *prog)
         int first = global_line(prog, prog->consts[i].name);
 
         check_not_reserved(prog, prog->consts[i].name, prog->consts[i].line);
+        if (find_func(prog, prog->consts[i].name) != NULL)
+            continue;   /* reported below */
         if (first != prog->consts[i].line)
             error_at(path, prog->consts[i].line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", prog->consts[i].name, first);
@@ -279,6 +260,8 @@ static void check_global_names(Program *prog)
         int first = global_line(prog, prog->datas[i].name);
 
         check_not_reserved(prog, prog->datas[i].name, prog->datas[i].line);
+        if (find_func(prog, prog->datas[i].name) != NULL)
+            continue;   /* reported below */
         if (first != prog->datas[i].line)
             error_at(path, prog->datas[i].line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", prog->datas[i].name, first);
@@ -291,24 +274,135 @@ static void check_global_names(Program *prog)
         if (strcmp(e->name, "start") == 0)
             error_at(path, e->line, "start is already the name of a function\n"
                      "Give the text entry another name.");
+        if (find_func(prog, e->name) != NULL)
+            continue;   /* reported below */
         if (first != e->line)
             error_at(path, e->line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", e->name, first);
     }
     for (i = 0; i < prog->nconsts; i++)
-        if (strcmp(prog->consts[i].name, "start") == 0)
-            error_at(path, prog->consts[i].line, "start is already the name of a function\n"
-                     "Give the constant another name.");
+        if (find_func(prog, prog->consts[i].name) != NULL)
+            error_at(path, prog->consts[i].line, "%s is already the name of a function\n"
+                     "Give the constant another name.", prog->consts[i].name);
     for (i = 0; i < prog->ndatas; i++)
-        if (strcmp(prog->datas[i].name, "start") == 0)
-            error_at(path, prog->datas[i].line, "start is already the name of a function\n"
-                     "Give the variable another name.");
+        if (find_func(prog, prog->datas[i].name) != NULL)
+            error_at(path, prog->datas[i].line, "%s is already the name of a function\n"
+                     "Give the variable another name.", prog->datas[i].name);
+    for (i = 0; i < prog->ntexts; i++)
+        if (find_func(prog, prog->texts[i].name) != NULL
+            && strcmp(prog->texts[i].name, "start") != 0)
+            error_at(path, prog->texts[i].line, "%s is already the name of a function\n"
+                     "Give the text entry another name.", prog->texts[i].name);
 }
 
-static void check_sections(Program *prog)
+static const char *type_name(const Type *t);
+
+/* A name that belongs to one function: a parameter, a named result or a
+ * name in regs.  It may not hide a const, data or text name, or a
+ * function, and it is not a word JP10 keeps. */
+static void check_local_name(Program *prog, const char *name, int line, const char *what)
+{
+    int first = global_line(prog, name);
+
+    check_not_reserved(prog, name, line);
+    if (first != 0)
+        error_at(prog->src->path, line, "%s is already declared, on line %d\n"
+                 "A name in %s cannot hide a const, data or text name, or a function.  "
+                 "Choose another name.", name, first, what);
+}
+
+/* A variable named in uses or changes must be a data variable. */
+static void check_listed_var(Program *prog, const Decl *d, const Listed *v, const char *list)
 {
     const char *path = prog->src->path;
-    int i;
+
+    if (find_data(prog, v->name) != NULL)
+        return;
+    if (find_const(prog, v->name) != NULL)
+        error_at(path, v->line, "%s is a constant, so it cannot be in %s\n"
+                 "%s lists data variables.  Remove %s.", v->name, list, list, v->name);
+    if (find_text(prog, v->name) != NULL)
+        error_at(path, v->line, "%s is a text string, so it cannot be in %s\n"
+                 "Text strings never change, and reading them needs no listing.  "
+                 "Remove %s.", v->name, list, v->name);
+    error_at(path, v->line, "%s in the %s of %s is not declared\n"
+             "%s lists variables from the data section.  Check the spelling.",
+             v->name, list, d->name, list);
+}
+
+/* One declaration in the functions section, on its own. */
+static void check_decl(Program *prog, Decl *d)
+{
+    const char *path = prog->src->path;
+    int i, j;
+
+    check_not_reserved(prog, d->name, d->line);
+    if (find_syscall(prog, d->name) != NULL)
+        error_at(path, d->line, "%s is the name of a system call\n"
+                 "Give the function another name.", d->name);
+
+    for (i = 0; i < d->nparams; i++) {
+        Param *pa = &d->params[i];
+
+        if (pa->reg == RSP)
+            error_at(path, pa->line, "rsp cannot hold an argument\n"
+                     "It holds the stack pointer.  Choose another register.");
+        check_local_name(prog, pa->name, pa->line, "an argument list");
+        for (j = 0; j < i; j++) {
+            if (d->params[j].reg == pa->reg)
+                error_at(path, pa->line, "%s and %s are both in %s\n"
+                         "Each argument needs a register of its own.",
+                         d->params[j].name, pa->name, reg_names[pa->reg]);
+            if (strcmp(d->params[j].name, pa->name) == 0)
+                error_at(path, pa->line, "%s is already the name of argument %d of %s\n"
+                         "Give each argument its own name.", pa->name, j + 1, d->name);
+        }
+    }
+
+    if (d->has_result) {
+        if (d->result_reg == RSP)
+            error_at(path, d->result_line, "rsp cannot hold a result\n"
+                     "It holds the stack pointer.  Choose another register, such as rax.");
+        if (d->result_name != NULL) {
+            check_local_name(prog, d->result_name, d->result_line, "returns");
+            for (j = 0; j < d->nparams; j++)
+                if (strcmp(d->params[j].name, d->result_name) == 0)
+                    error_at(path, d->result_line, "%s is already the name of argument %d "
+                             "of %s\nGive the result its own name.", d->result_name, j + 1,
+                             d->name);
+        }
+        if (decl_changes_reg(d, d->result_reg))
+            for (j = 0; j < d->nchanges; j++)
+                if (d->changes[j] == d->result_reg)
+                    error_at(path, d->change_line[j], "%s is the result register of %s, so "
+                             "it is not listed in changes\n"
+                             "returns already names it.  Remove it from changes.",
+                             reg_names[d->result_reg], d->name);
+    }
+
+    for (j = 0; j < d->nchanges; j++)
+        if (d->changes[j] == RSP)
+            error_at(path, d->change_line[j], "rsp cannot be in changes\n"
+                     "Every function gives the stack pointer back as it found it.");
+    for (i = 0; i < d->nuses; i++)
+        check_listed_var(prog, d, &d->uses[i], "uses");
+    for (i = 0; i < d->nchange_vars; i++)
+        check_listed_var(prog, d, &d->change_vars[i], "changes");
+    for (i = 0; i < d->nuses; i++)
+        for (j = 0; j < d->nchange_vars; j++)
+            if (strcmp(d->uses[i].name, d->change_vars[j].name) == 0)
+                warning_at(path, d->uses[i].line, "%s is in both the uses and the changes "
+                           "of %s\n"
+                           "changes is enough: remove it from uses.", d->uses[i].name,
+                           d->name);
+}
+
+/* The functions section and the bodies in the code section match. */
+static void check_functions(Program *prog)
+{
+    const char *path = prog->src->path;
+    Decl *start;
+    int i, j;
 
     if (prog->functions_line == 0)
         error_at(path, prog->line, "the program has no functions section\n"
@@ -323,53 +417,98 @@ static void check_sections(Program *prog)
                  "    call exit(0)\n"
                  "}");
 
-    /* start, declared once and defined once */
-    for (i = 1; i < prog->ndecls; i++)
-        error_at(path, prog->decls[i].line, "start is already declared, on line %d\n"
-                 "Remove this line.", prog->decls[0].line);
-    for (i = 1; i < prog->nfuncs; i++)
-        error_at(path, prog->funcs[i].line, "function start already has a body, on line %d\n"
-                 "Remove one of them.", prog->funcs[0].line);
-    if (prog->ndecls == 0)
+    /* Each function declared once, with one body. */
+    for (i = 0; i < prog->ndecls; i++)
+        for (j = 0; j < i; j++)
+            if (strcmp(prog->decls[i].name, prog->decls[j].name) == 0)
+                error_at(path, prog->decls[i].line, "%s is already declared, on line %d\n"
+                         "Remove this line.", prog->decls[i].name, prog->decls[j].line);
+    for (i = 0; i < prog->nfuncs; i++) {
+        FuncDef *f = &prog->funcs[i];
+        Decl *d = find_func(prog, f->name);
+
+        for (j = 0; j < i; j++)
+            if (strcmp(prog->funcs[j].name, f->name) == 0)
+                error_at(path, f->line, "function %s already has a body, on line %d\n"
+                         "Remove one of them.", f->name, prog->funcs[j].line);
+        if (d == NULL)
+            error_at(path, f->line, "%s is not declared\n"
+                     "Declare it in the functions section first, such as: %s()",
+                     f->name, f->name);
+        d->def = f;
+        f->decl = d;
+    }
+
+    start = find_func(prog, "start");
+    if (start == NULL)
         error_at(path, prog->functions_line, "start is not declared\n"
                  "Every program needs start.  Add this line below functions:\n"
                  "    start()");
-    if (prog->nfuncs == 0)
-        error_at(path, prog->decls[0].line, "start has no body\n"
+    for (i = 0; i < prog->ndecls; i++) {
+        Decl *d = &prog->decls[i];
+
+        if (d->def != NULL)
+            continue;
+        if (d == start)
+            error_at(path, d->line, "start has no body\n"
+                     "Add it to the code section:\n"
+                     "function start {\n"
+                     "    call exit(0)\n"
+                     "}");
+        error_at(path, d->line, "%s has no body\n"
                  "Add it to the code section:\n"
-                 "function start {\n"
-                 "    call exit(0)\n"
-                 "}");
+                 "function %s {\n"
+                 "    ...\n"
+                 "}", d->name, d->name);
+    }
+
+    for (i = 0; i < prog->ndecls; i++)
+        check_decl(prog, &prog->decls[i]);
 }
 
-/* The registers a function names in regs. */
-static void check_regs(Program *prog, FuncDef *f)
+/* The register names of one function: its parameters, a named result and
+ * its regs.  Two names may share a register (chapter 5). */
+static void collect_locals(Ctx *ctx)
 {
-    const char *path = prog->src->path;
+    Program *prog = ctx->prog;
+    FuncDef *f = ctx->func;
+    Decl *d = ctx->decl;
     int i, j;
 
+    ctx->nlocals = 0;
+    ctx->locals = xmalloc((size_t)(d->nparams + 1 + f->nregs) * sizeof *ctx->locals);
+    for (i = 0; i < d->nparams; i++) {
+        RegEntry e;
+
+        e.reg = d->params[i].reg;
+        e.name = d->params[i].name;
+        e.type = d->params[i].type;
+        e.line = d->params[i].line;
+        ctx->locals[ctx->nlocals++] = e;
+    }
+    if (d->has_result && d->result_name != NULL) {
+        RegEntry e;
+
+        e.reg = d->result_reg;
+        e.name = d->result_name;
+        e.type = d->result_type;
+        e.line = d->result_line;
+        ctx->locals[ctx->nlocals++] = e;
+    }
     for (i = 0; i < f->nregs; i++) {
         RegEntry *r = &f->regs[i];
-        int first = global_line(prog, r->name);
 
-        check_not_reserved(prog, r->name, r->line);
+        check_local_name(prog, r->name, r->line, "regs");
         if (r->reg == RSP)
-            error_at(path, r->line, "rsp cannot be named in regs\n"
+            error_at(ctx->path, r->line, "rsp cannot be named in regs\n"
                      "It holds the stack pointer.  Choose another register.");
-        if (first != 0)
-            error_at(path, r->line, "%s is already declared, on line %d\n"
-                     "A name in regs cannot hide a const, data or text name.  "
-                     "Choose another name.", r->name, first);
-        for (j = 0; j < i; j++) {
-            if (strcmp(f->regs[j].name, r->name) == 0)
-                error_at(path, r->line, "%s is already declared, on line %d\n"
-                         "Give one of them another name.", r->name, f->regs[j].line);
-            if (f->regs[j].reg == r->reg)
-                error_at(path, r->line, "two names for one register are not supported yet\n"
-                         "%s already holds %s, on line %d.  Use another register.",
-                         reg_names[r->reg], f->regs[j].name, f->regs[j].line);
-        }
+        for (j = 0; j < ctx->nlocals; j++)
+            if (strcmp(ctx->locals[j].name, r->name) == 0)
+                error_at(ctx->path, r->line, "%s is already declared, on line %d\n"
+                         "Give one of them another name.", r->name, ctx->locals[j].line);
+        ctx->locals[ctx->nlocals++] = *r;
     }
+    (void)type_name;
 }
 
 /* ------------------------------------------------------------------ */
@@ -584,7 +723,7 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
     p.reg = REG_NONE;
 
     if (a->kind == A_LEN && find_text(prog, a->name) == NULL) {
-        if (global_line(prog, a->name) != 0 || find_reg_name(ctx->func, a->name) != NULL)
+        if (global_line(prog, a->name) != 0 || find_local(ctx, a->name) != NULL)
             error_at(ctx->path, line, "%s is not a text string, so it has no .len\n"
                      "Only names from the text section have a length.", a->name);
         error_at(ctx->path, line, "%s is not declared\n"
@@ -596,7 +735,13 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
     }
 
     /* a->kind is A_NAME, and it is not a const. */
-    r = find_reg_name(ctx->func, a->name);
+    r = find_local(ctx, a->name);
+    if (r == NULL && strcmp(a->name, "start") == 0)
+        error_at(ctx->path, line, "start is a function, not a value\n"
+                 "start is where the program begins; it is never called or used as a value.");
+    if (r == NULL && find_func(prog, a->name) != NULL)
+        error_at(ctx->path, line, "%s is a function, not a value\n"
+                 "Keep its result with mov %s(...), x, and then use x.", a->name, a->name);
     d = find_data(prog, a->name);
     if (a->negative && (r != NULL || d != NULL))
         error_at(ctx->path, line, "-%s: only a constant can follow a minus sign\n"
@@ -619,9 +764,6 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
     if (find_text(prog, a->name) != NULL)
         error_at(ctx->path, line, "%s is a string, and instructions work on numbers\n"
                  "%s.len is its length.", a->name, a->name);
-    if (strcmp(a->name, "start") == 0)
-        error_at(ctx->path, line, "start is a function, not a value\n"
-                 "Instructions work on numbers and variables.");
     if (reg_lookup(a->name) != REG_NONE)
         error_at(ctx->path, line, "%s is a register, so it needs a name\n"
                  "Declare it in regs, such as: regs %s n : i64, then write n.",
@@ -712,28 +854,16 @@ static int scratch_needed(const Stmt *s)
 }
 
 /*
- * The stage 2 safety rule: refuse a line that destroys a register named
- * in regs.  (A line storing its own result in a register does not count
- * as destroying it; callers only pass registers that are destroyed.)
- * 'what' is the first line of the message, with %s for the register and
- * then %s for the name it holds.
+ * A scratch register must be one the line does not use as an operand:
+ * the scratch work would destroy the operand before it is read.
  */
-static void safety(Ctx *ctx, int line, Reg destroyed, const char *what)
+static void scratch_clash(Ctx *ctx, int line, Reg scratch, const Place *p, const char *what)
 {
-    RegEntry *r;
-    char first[200];
-
-    if (destroyed == REG_NONE)
+    if (scratch == REG_NONE || p->kind != P_REG || p->reg != scratch)
         return;
-    r = find_reg(ctx->func, destroyed);
-    if (r == NULL)
-        return;
-    snprintf(first, sizeof first, what, reg_names[destroyed], r->name);
-    error_at(ctx->path, line, "%s\n"
-             "Until stage 3, a line may not destroy a register named in regs.  "
-             "Stage 3 will allow it where %s is no longer needed.\n"
-             "Keep %s in another register%s.", first, r->name, r->name,
-             destroyed == R11 ? ", or name another scratch register with via" : "");
+    error_at(ctx->path, line, "%s needs %s as its scratch register, but %s is in %s\n"
+             "Name another scratch register with via, or keep %s in another register.",
+             what, reg_names[scratch], p->name, reg_names[scratch], p->name);
 }
 
 static void check_op_types(Ctx *ctx, Stmt *s)
@@ -865,18 +995,21 @@ static void check_op(Ctx *ctx, Stmt *s)
         s->scratch[0] = R11;
     }
 
-    /*
-     * The safety rule.  A scratch register never holds the line's result
-     * (via cannot name an operand's register), and loading cl for a shift
-     * destroys rcx before the shift reads it, so nothing is exempt here.
-     */
-    for (i = 0; i < n; i++)
-        safety(ctx, s->line, s->scratch[i], s->scratch[i] == s->via
-               ? "via %s would destroy %s"
-               : "this line needs %s as its scratch register, but it holds %s");
+    /* r11 cannot be an operand of a line that uses it as scratch. */
+    for (i = 0; i < s->nops; i++)
+        if (s->scratch[0] == R11)
+            scratch_clash(ctx, s->line, R11, &s->places[i], "this line");
+
+    /* Shifting a value in rcx by a count elsewhere: loading cl would
+     * destroy the value first. */
     if (is_shift(s) && s->places[0].kind != P_CONST
-        && !(s->places[0].kind == P_REG && s->places[0].reg == RCX))
-        safety(ctx, s->line, RCX, "this shift puts its count in cl, so %s would lose %s");
+        && !(s->places[0].kind == P_REG && s->places[0].reg == RCX)
+        && s->places[1].kind == P_REG && s->places[1].reg == RCX)
+        error_at(ctx->path, s->line, "%s is in rcx, so it cannot be shifted by a count "
+                 "in another place\n"
+                 "The count goes in cl, which would destroy %s first.  Keep %s in another "
+                 "register, or the count in rcx.", s->places[1].name, s->places[1].name,
+                 s->places[1].name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -927,6 +1060,20 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
         *scratch = 1;
 }
 
+/* No test of an if that uses r11 as scratch may read a value in r11. */
+static void check_test_clash(Ctx *ctx, Cond *c)
+{
+    int i;
+
+    if (c->kind != C_TEST) {
+        for (i = 0; i < c->nkids; i++)
+            check_test_clash(ctx, c->kids[i]);
+        return;
+    }
+    scratch_clash(ctx, c->line, R11, &c->pleft, "this if");
+    scratch_clash(ctx, c->line, R11, &c->pright, "this if");
+}
+
 /* ------------------------------------------------------------------ */
 /* Pass 1: calls                                                      */
 /* ------------------------------------------------------------------ */
@@ -939,7 +1086,7 @@ static int is_string_arg(Program *prog, const Arg *a)
 }
 
 /* How many parameters are marked as the .len of a text pointer. */
-static int count_lengths(const SysDecl *d)
+static int count_lengths(const Decl *d)
 {
     int i, n = 0;
 
@@ -950,7 +1097,7 @@ static int count_lengths(const SysDecl *d)
 }
 
 /* "fd, buf and len" */
-static const char *param_list(const SysDecl *d)
+static const char *param_list(const Decl *d)
 {
     static char buf[512];
     int i;
@@ -964,7 +1111,7 @@ static const char *param_list(const SysDecl *d)
     return buf;
 }
 
-static void wrong_count(Program *prog, const Stmt *s, const SysDecl *d)
+static void wrong_count(Program *prog, const Stmt *s, const Decl *d)
 {
     const char *path = prog->src->path;
     int i;
@@ -987,6 +1134,15 @@ static void wrong_count(Program *prog, const Stmt *s, const SysDecl *d)
              param_list(d), s->nargs, s->nargs == 1 ? "was" : "were", d->nparams);
 }
 
+/* "price, argument 1 of add_tax" */
+static const char *param_text(const Decl *d, int i)
+{
+    static char buf[300];
+
+    snprintf(buf, sizeof buf, "%s, argument %d of %s", d->params[i].name, i + 1, d->name);
+    return buf;
+}
+
 /* Check one argument against parameter i, and fill in values[i]. */
 static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 {
@@ -999,22 +1155,10 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 
     memset(v, 0, sizeof *v);
 
-    /* A name must be a const or a text entry; variables come later. */
     if (a->kind == A_NAME || a->kind == A_LEN) {
         e = find_text(prog, a->name);
-        if (a->kind == A_NAME && e == NULL && find_const(prog, a->name) == NULL) {
-            if (strcmp(a->name, "start") == 0)
-                error_at(path, s->line, "start is a function, not a value\n"
-                         "Pass a number, a string, or a name from the text section.");
-            if (find_data(prog, a->name) != NULL || find_reg_name(ctx->func, a->name) != NULL)
-                error_at(path, s->line, "passing a variable to a call is not supported yet\n"
-                         "For now, arguments are numbers, constants and strings.");
-            error_at(path, s->line, "%s is not declared\n"
-                     "Check the spelling, or declare it in the const or text section.",
-                     a->name);
-        }
         if (a->kind == A_LEN && e == NULL) {
-            if (global_line(prog, a->name) != 0 || find_reg_name(ctx->func, a->name) != NULL)
+            if (global_line(prog, a->name) != 0 || find_local(ctx, a->name) != NULL)
                 error_at(path, s->line, "%s is not a text string, so it has no .len\n"
                          "Only names from the text section have a length.", a->name);
             error_at(path, s->line, "%s is not declared\n"
@@ -1026,17 +1170,41 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                      "%s is a string.", a->name, a->name);
     }
 
-    if (is_number_type(pa->type)) {
-        char low[32], high[32];
-
-        if (is_string_arg(prog, a))
+    /* A string, for a text pointer of a system call. */
+    if (is_string_arg(prog, a)) {
+        if (is_number_type(pa->type))
             error_at(path, s->line, "argument %d of %s, %s, is a number (%s), but %s is a string\n"
                      "Pass a number here.%s", argno, callee, pa->name, type_name(pa->type),
                      a->kind == A_STRING ? "the argument" : a->name,
                      a->kind == A_NAME ? "  For its length, write NAME.len." : "");
+        if (!is_text_pointer(pa->type))
+            error_at(path, s->line, "argument %d of %s, %s, is %s, but a string was given\n"
+                     "A string can only be passed as *u8.",
+                     argno, callee, pa->name, type_name(pa->type));
+        if (a->kind == A_STRING) {
+            v->kind = V_INLINE;
+            v->arg = a;
+        } else {
+            v->kind = V_TEXT;
+            v->text = e;
+        }
+        return;
+    }
+
+    /* A number or a variable. */
+    v->place = resolve(ctx, a, s->line);
+    if (!is_number_type(pa->type))
+        error_at(path, s->line, "argument %d of %s, %s, is a pointer (%s), but a %s was given\n"
+                 "Pass a string, or a name from the text section.  Passing pointers "
+                 "comes in stage 4.", argno, callee, pa->name, type_name(pa->type),
+                 v->place.kind == P_CONST ? "number" : "variable");
+
+    if (v->place.kind == P_CONST) {
+        char low[32], high[32];
 
         v->kind = V_NUMBER;
-        constant_of(prog, a, &v->negative, &v->value);
+        v->negative = v->place.negative;
+        v->value = v->place.value;
         if (!fits(v->negative, v->value, pa->type)) {
             type_range(pa->type, low, high, sizeof low);
             error_at(path, s->line, "%s does not fit in %s, argument %d of %s, which is %s\n"
@@ -1047,22 +1215,64 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
         return;
     }
 
-    /* The parameter is a pointer. */
-    if (!is_string_arg(prog, a))
-        error_at(path, s->line, "argument %d of %s, %s, is a pointer (%s), but a number was given\n"
-                 "Pass a string, or a name from the text section.",
-                 argno, callee, pa->name, type_name(pa->type));
-    if (!is_text_pointer(pa->type))
-        error_at(path, s->line, "argument %d of %s, %s, is %s, but a string was given\n"
-                 "A string can only be passed as *u8.",
-                 argno, callee, pa->name, type_name(pa->type));
+    v->kind = V_PLACE;
+    if (!holds(v->place.type, pa->type)) {
+        if (v->place.type->bits == pa->type->bits)
+            error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
+                     "Reading the same bits as another type needs as, which comes in "
+                     "stage 4.  Use fit to check the value first.", v->place.name,
+                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
+        error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
+                 "Use fit to put it into a variable of type %s first.", v->place.name,
+                 type_name(v->place.type), param_text(s->decl, i), type_name(pa->type),
+                 type_name(pa->type));
+    }
+}
 
-    if (a->kind == A_STRING) {
-        v->kind = V_INLINE;
-        v->arg = a;
-    } else {
-        v->kind = V_TEXT;
-        v->text = e;
+/* mov f(...), place: the result must fit where it goes. */
+static void check_dest(Ctx *ctx, Stmt *s)
+{
+    Decl *d = s->decl;
+    Place *dst = &s->dest_place;
+    Place *res = &s->result_place;
+
+    if (d->never_returns)
+        error_at(ctx->path, s->line, "%s never returns, so it has no result to keep\n"
+                 "Write: call %s(...)", d->name, d->name);
+    if (!d->has_result)
+        error_at(ctx->path, s->line, "%s has no result to keep\n"
+                 "Write: call %s(...)", d->name, d->name);
+
+    *dst = resolve(ctx, &s->dest, s->line);
+    if (dst->kind == P_CONST)
+        error_at(ctx->path, s->line, "the result of %s must go into a variable, not a constant\n"
+                 "Write it as: mov %s(...), x", d->name, d->name);
+
+    memset(res, 0, sizeof *res);
+    res->kind = P_REG;
+    res->reg = d->result_reg;
+    res->type = d->result_type;
+    res->name = d->result_name != NULL ? d->result_name : "the result";
+    res->decl_line = d->result_line != 0 ? d->result_line : d->line;
+
+    if (!holds(res->type, dst->type)) {
+        if (res->type->bits == dst->type->bits)
+            error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
+                     "Reading the same bits as another type needs as, which comes in "
+                     "stage 4.  Use fit to check the value.", d->name,
+                     type_name(res->type), dst->name, type_name(dst->type));
+        error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
+                 "Widen %s, or keep the result in a variable of type %s and use fit.", d->name,
+                 type_name(res->type), dst->name, type_name(dst->type), dst->name,
+                 type_name(res->type));
+    }
+
+    /* Extending the result into memory goes through r11. */
+    s->nscratch = 0;
+    s->scratch[0] = s->scratch[1] = REG_NONE;
+    if (dst->kind == P_MEM && res->type->bits != dst->type->bits) {
+        s->nscratch = 1;
+        s->scratch[0] = R11;
     }
 }
 
@@ -1070,17 +1280,19 @@ static void check_call(Ctx *ctx, Stmt *s)
 {
     Program *prog = ctx->prog;
     const char *path = ctx->path;
-    SysDecl *d = find_syscall(prog, s->callee);
+    Decl *d = find_func(prog, s->callee);
     Arg *from_arg[MAX_PARAMS];      /* the argument that filled each parameter */
     int leave_out = 0, i, argno;
 
-    if (d == NULL && strcmp(s->callee, "start") == 0)
-        error_at(path, s->line, "calling your own functions is not supported yet\n"
-                 "For now call can only run a system call: %s.", syscall_list(prog));
+    if (d != NULL && strcmp(d->name, "start") == 0)
+        error_at(path, s->line, "start cannot be called\n"
+                 "start is where the program begins.  Put the work in a function of its own.");
+    if (d == NULL)
+        d = find_syscall(prog, s->callee);
     if (d == NULL)
         error_at(path, s->line, "%s is not declared\n"
-                 "Check the spelling.  The system calls are: %s.",
-                 s->callee, syscall_list(prog));
+                 "Check the spelling, or declare it in the functions section.  "
+                 "The system calls are: %s.", s->callee, syscall_list(prog));
     s->decl = d;
 
     /*
@@ -1130,18 +1342,89 @@ static void check_call(Ctx *ctx, Stmt *s)
         check_value(ctx, s, from_arg[i], argno, i);
     }
 
-    /* The safety rule: a call that returns destroys its registers. */
-    if (!d->never_returns) {
-        char what[120];
+    if (s->has_dest)
+        check_dest(ctx, s);
+    else
+        s->nscratch = 0;
+}
 
-        snprintf(what, sizeof what, "%s would destroy %%s, which holds %%s", d->name);
-        for (i = 0; i < d->nparams; i++)
-            safety(ctx, s->line, d->params[i].reg, what);
-        if (d->has_result)
-            safety(ctx, s->line, d->result_reg, what);
-        for (i = 0; i < d->nchanges; i++)
-            safety(ctx, s->line, d->changes[i], what);
+/* return, or return VALUE (chapter 5, "Naming a result"). */
+static void check_return(Ctx *ctx, Stmt *s)
+{
+    Decl *d = ctx->decl;
+    Place *v = &s->dest_place;
+    Place *res = &s->result_place;
+
+    if (strcmp(d->name, "start") == 0)
+        error_at(ctx->path, s->line, "start cannot return\n"
+                 "start never returns: end the program with call exit(...).");
+    if (!d->has_result && s->has_value)
+        error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
+                 "Write return on its own, or add a returns line to %s.", d->name, d->name);
+    if (d->has_result && d->result_name == NULL && !s->has_value)
+        error_at(ctx->path, s->line, "%s has an unnamed result, so return needs a value\n"
+                 "Write it as: return VALUE", d->name);
+    if (d->has_result && d->result_name != NULL && s->has_value)
+        error_at(ctx->path, s->line, "%s has a named result, %s, so return takes no value\n"
+                 "Write: mov VALUE, %s, and then return.", d->name, d->result_name,
+                 d->result_name);
+    if (!s->has_value)
+        return;
+
+    memset(res, 0, sizeof *res);
+    res->kind = P_REG;
+    res->reg = d->result_reg;
+    res->type = d->result_type;
+    res->name = "the result";
+    res->decl_line = d->result_line;
+
+    *v = resolve(ctx, &s->value, s->line);
+    if (v->kind == P_CONST) {
+        char low[32], high[32];
+
+        if (!fits(v->negative, v->value, res->type)) {
+            type_range(res->type, low, high, sizeof low);
+            error_at(ctx->path, s->line, "%s does not fit in the result of %s, which is %s\n"
+                     "%s holds %s to %s.", number_text(v->negative, v->value), d->name,
+                     type_name(res->type), type_name(res->type), low, high);
+        }
+        return;
     }
+    if (!holds(v->type, res->type)) {
+        if (v->type->bits == res->type->bits)
+            error_at(ctx->path, s->line, "%s (%s) does not fit in the result of %s (%s)\n"
+                     "Reading the same bits as another type needs as, which comes in "
+                     "stage 4.  Use fit to check the value.", v->name, type_name(v->type),
+                     d->name, type_name(res->type));
+        error_at(ctx->path, s->line, "%s (%s) does not fit in the result of %s (%s)\n"
+                 "Use fit to put it into a variable of type %s first.", v->name,
+                 type_name(v->type), d->name, type_name(res->type), type_name(res->type));
+    }
+}
+
+/* preserve: work out which registers it saves. */
+static void check_preserve(Ctx *ctx, Stmt *s)
+{
+    int i, j;
+
+    s->nsaved = 0;
+    if (!s->all) {
+        for (i = 0; i < s->nregs; i++)
+            s->saved[s->nsaved++] = s->regs[i];
+        return;
+    }
+    /* Every register named in this function: parameters, a named result
+     * and regs, each once. */
+    for (i = 0; i < ctx->nlocals; i++) {
+        for (j = 0; j < s->nsaved; j++)
+            if (s->saved[j] == ctx->locals[i].reg)
+                break;
+        if (j == s->nsaved)
+            s->saved[s->nsaved++] = ctx->locals[i].reg;
+    }
+    if (s->nsaved == 0)
+        error_at(ctx->path, s->line, "%s names no registers, so there is nothing to preserve\n"
+                 "Name the registers, as in: preserve rcx", ctx->decl->name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1215,7 +1498,7 @@ static void check_stmt(Ctx *ctx, Stmt *s)
             int first = global_line(ctx->prog, s->loop_name);
 
             check_not_reserved(ctx->prog, s->loop_name, s->line);
-            if (first != 0 || find_reg_name(ctx->func, s->loop_name) != NULL)
+            if (first != 0 || find_local(ctx, s->loop_name) != NULL)
                 error_at(ctx->path, s->line, "%s is already the name of a variable\n"
                          "Give the loop another name.", s->loop_name);
             check_loop_name(ctx, s, &ctx->func->body);
@@ -1233,15 +1516,24 @@ static void check_stmt(Ctx *ctx, Stmt *s)
         int scratch = 0;
 
         check_test(ctx, s->cond, &scratch);
-        if (scratch)
-            safety(ctx, s->line, R11, "this test needs %s as its scratch register, "
-                   "but it holds %s");
         s->nscratch = scratch;
+        if (scratch)
+            check_test_clash(ctx, s->cond);
         check_block(ctx, &s->body);
         if (s->has_else)
             check_block(ctx, &s->other);
         break;
     }
+    case S_RETURN:
+        check_return(ctx, s);
+        break;
+    case S_PRESERVE:
+        check_preserve(ctx, s);
+        if (s->has_block)
+            check_block(ctx, &s->body);
+        break;
+    case S_RESTORE:
+        break;
     }
 }
 
@@ -1271,331 +1563,173 @@ static void check_block(Ctx *ctx, Block *b)
 }
 
 /* ------------------------------------------------------------------ */
-/* Pass 2: flags                                                      */
+/* Variables: uses and changes                                        */
 /* ------------------------------------------------------------------ */
 
-/* The jumps, as bits of Flags.allowed. */
-static const char *const jump_names[] = {
-    "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno"
-};
-#define NJUMPS 14
-#define J_EQUAL     0x000Fu     /* je jne jz jnz */
-#define J_SIGNED    0x00F0u     /* jl jle jg jge */
-#define J_UNSIGNED  0x0F00u     /* jb jbe ja jae */
-#define J_OVERFLOW  0x3000u     /* jo jno */
-#define J_FIT       0x0003u     /* je jne */
-
-static unsigned jump_bit(const char *jump)
+static int in_listed(const Listed *list, int n, const char *name)
 {
     int i;
 
-    for (i = 0; i < NJUMPS; i++)
-        if (strcmp(jump_names[i], jump) == 0)
-            return 1u << i;
+    for (i = 0; i < n; i++)
+        if (strcmp(list[i].name, name) == 0)
+            return 1;
     return 0;
 }
 
-/* The signed jump for an unsigned one, and back: jl <-> jb ... */
-static const char *other_kind(const char *jump)
+/* What the walk of one function's variables found. */
+typedef struct {
+    Ctx *ctx;
+    int *read_uses;         /* each uses entry was read */
+    int *wrote_changes;     /* each changes variable was written */
+} VarWalk;
+
+/* The function reads a data variable, on this line or through a call. */
+static void var_read(VarWalk *vw, const char *name, int line, const Decl *via)
 {
-    static const char *const pairs[][2] = {
-        { "jl", "jb" }, { "jle", "jbe" }, { "jg", "ja" }, { "jge", "jae" }
-    };
+    Decl *d = vw->ctx->decl;
     int i;
 
-    for (i = 0; i < 4; i++) {
-        if (strcmp(pairs[i][0], jump) == 0) return pairs[i][1];
-        if (strcmp(pairs[i][1], jump) == 0) return pairs[i][0];
-    }
-    return jump;
-}
-
-static Flags unreachable(void)
-{
-    Flags f;
-
-    memset(&f, 0, sizeof f);
-    return f;
-}
-
-static Flags destroyed(int line, const char *by)
-{
-    Flags f = unreachable();
-
-    f.reachable = 1;
-    f.lost_line = line;
-    f.lost_by = by;
-    return f;
-}
-
-static Flags set_by(const Stmt *s, unsigned allowed, int is_signed_value)
-{
-    Flags f = unreachable();
-
-    f.reachable = 1;
-    f.setter = s;
-    f.allowed = allowed;
-    f.is_signed = is_signed_value;
-    return f;
-}
-
-/* Where two paths meet. */
-static Flags merge(Flags a, Flags b)
-{
-    if (!a.reachable)
-        return b;
-    if (!b.reachable)
-        return a;
-    if (a.setter != NULL && a.setter == b.setter)
-        return a;
-    /* If one path destroyed the flags, that path explains why they are gone. */
-    if (a.setter == NULL && b.setter != NULL)
-        return a;
-    if (b.setter == NULL && a.setter != NULL)
-        return b;
-    if (a.setter == NULL && b.setter == NULL) {
-        a.mixed = a.mixed || b.mixed;
-        return a;
-    }
-    /* Both paths set the flags, on different lines. */
-    a.setter = NULL;
-    a.allowed = 0;
-    a.lost_line = 0;
-    a.mixed = 1;
-    return a;
-}
-
-static int same_flags(Flags a, Flags b)
-{
-    return a.reachable == b.reachable && a.setter == b.setter && a.mixed == b.mixed
-        && a.lost_line == b.lost_line;
-}
-
-/* The flags after an instruction (chapter 4's table). */
-static Flags flags_after_op(const Stmt *s, Flags in)
-{
-    const char *op = s->op;
-    const Place *dst = &s->places[s->nops - 1];
-    int sig;
-
-    if (is_op(s, "mov") || is_op(s, "not"))
-        return in;
-    if (is_shift(s))
-        return destroyed(s->line, op);
-    if (is_op(s, "fit"))
-        return set_by(s, J_FIT, 0);
-
-    if (is_op(s, "cmp") || is_op(s, "test")) {
-        const Place *a = &s->places[0], *b = &s->places[1];
-
-        if (a->kind == P_CONST)
-            sig = is_signed(b->type);
-        else
-            sig = is_signed(holds(a->type, b->type) ? b->type : a->type);
-        return set_by(s, J_EQUAL | (sig ? J_SIGNED : J_UNSIGNED), sig);
-    }
-
-    sig = is_signed(dst->type);
-    if (is_op(s, "imul")) {
-        if (!sig || dst->type->bits == 8)
-            return destroyed(s->line, op);
-        return set_by(s, J_OVERFLOW, 1);
-    }
-    if (is_op(s, "inc") || is_op(s, "dec"))
-        return set_by(s, J_EQUAL | (sig ? J_SIGNED | J_OVERFLOW : 0), sig);
-    if (is_op(s, "add") || is_op(s, "sub") || is_op(s, "neg"))
-        return set_by(s, J_EQUAL | (sig ? J_SIGNED | J_OVERFLOW : J_UNSIGNED), sig);
-    /* and, or, xor */
-    return set_by(s, J_EQUAL | (sig ? J_SIGNED : J_UNSIGNED), sig);
-}
-
-/* Can this jump use the flags it finds?  If not, say why. */
-static void check_jump(Ctx *ctx, const char *jump, int line, Flags f)
-{
-    unsigned bit = jump_bit(jump);
-    const Stmt *setter = f.setter;
-
-    if (ctx->quiet > 0 || !f.reachable)
+    for (i = 0; i < d->nuses; i++)
+        if (strcmp(d->uses[i].name, name) == 0)
+            vw->read_uses[i] = 1;
+    if (in_listed(d->uses, d->nuses, name) || in_listed(d->change_vars, d->nchange_vars, name))
         return;
-
-    if (setter == NULL) {
-        if (f.mixed)
-            error_at(ctx->path, line, "%s needs the flags, but different paths reach it "
-                     "with different flags\n"
-                     "Put a cmp or test right before the jump.", jump);
-        if (f.lost_line != 0)
-            error_at(ctx->path, line, "%s needs the flags, but %s on line %d destroyed them\n"
-                     "Shifts, calls, 8-bit and unsigned imul, and if all destroy the flags.  "
-                     "Put a cmp or test right before the jump.", jump, f.lost_by, f.lost_line);
-        error_at(ctx->path, line, "%s needs the flags, but nothing before it sets them\n"
-                 "Put a cmp or test before the jump.", jump);
-    }
-
-    if (f.allowed & bit)
-        return;
-
-    if (is_op(setter, "fit"))
-        error_at(ctx->path, line, "only je or jne can follow fit\n"
-                 "je is taken when the value fitted, jne when it did not.");
-    if (is_op(setter, "imul"))
-        error_at(ctx->path, line, "only jo or jno can follow imul\n"
-                 "imul sets the flags for overflow only.  Use cmp for other tests.");
-    if (bit & J_OVERFLOW) {
-        if ((is_op(setter, "add") || is_op(setter, "sub") || is_op(setter, "neg")
-             || is_op(setter, "inc") || is_op(setter, "dec")) && !f.is_signed)
-            error_at(ctx->path, line, "%s must follow signed arithmetic, but the %s on line %d "
-                     "is on an unsigned value\n"
-                     "Unsigned arithmetic wraps without overflow.  Use jb or jae for a carry "
-                     "after add or sub.", jump, setter->op, setter->line);
-        error_at(ctx->path, line, "%s must follow a signed add, sub, neg, inc, dec or imul\n"
-                 "The flags here come from the %s on line %d.", jump, setter->op, setter->line);
-    }
-    if ((bit & J_UNSIGNED) && (is_op(setter, "inc") || is_op(setter, "dec")))
-        error_at(ctx->path, line, "%s does not set the carry flag, so %s cannot follow it\n"
-                 "Use cmp before the jump.", setter->op, jump);
-    if ((is_op(setter, "inc") || is_op(setter, "dec")) && !f.is_signed)
-        error_at(ctx->path, line, "%s after %s on an unsigned value cannot be used\n"
-                 "After inc and dec on an unsigned value, only je, jne, jz and jnz "
-                 "work.  Use cmp before the jump.", jump, setter->op);
-    if (bit & J_UNSIGNED)
-        error_at(ctx->path, line, "%s after %s signed values: use %s\n"
-                 "%s is for unsigned values.  The flags come from the %s on line %d.",
-                 jump, is_op(setter, "cmp") || is_op(setter, "test") ? "comparing" : "working on",
-                 other_kind(jump), jump, setter->op, setter->line);
-    error_at(ctx->path, line, "%s after %s unsigned values: use %s\n"
-             "%s is for signed values.  The flags come from the %s on line %d.",
-             jump, is_op(setter, "cmp") || is_op(setter, "test") ? "comparing" : "working on",
-             other_kind(jump), jump, setter->op, setter->line);
+    if (via != NULL)
+        error_at(vw->ctx->path, line, "%s calls %s, which uses %s, but %s is not in the "
+                 "uses or changes of %s\n"
+                 "Add %s to the uses of %s.", d->name, via->name, name, name, d->name,
+                 name, d->name);
+    error_at(vw->ctx->path, line, "%s reads %s, which is not in its uses or changes\n"
+             "Add %s to the uses of %s, or to its changes if it also writes %s.",
+             d->name, name, name, d->name, name);
 }
 
-static Flags flow_block(Ctx *ctx, const Block *b, Flags in);
-
-static LoopState *loop_state(Ctx *ctx, const Stmt *loop)
+/* The function writes a data variable, on this line or through a call. */
+static void var_write(VarWalk *vw, const char *name, int line, const Decl *via)
 {
+    Decl *d = vw->ctx->decl;
     int i;
 
-    for (i = ctx->nstates - 1; i >= 0; i--)
-        if (ctx->states[i].loop == loop)
-            return &ctx->states[i];
-    return NULL;
-}
-
-/*
- * A loop: the flags at its first line come from the line before it, from
- * the end of the body going round again, and from every continue.  Follow
- * the body until that stops changing, then once more to report.
- */
-static Flags flow_loop(Ctx *ctx, const Stmt *s, Flags in)
-{
-    Flags top = in, end, out;
-    LoopState st;
-    int idx;
-
-    if (s->jump != NULL)
-        check_jump(ctx, s->jump, s->line, in);
-
-    ctx->states = xrealloc(ctx->states, (ctx->nstates + 1) * sizeof *ctx->states);
-    idx = ctx->nstates++;
-
-    ctx->quiet++;
-    for (;;) {
-        Flags next_top;
-
-        memset(&st, 0, sizeof st);
-        st.loop = s;
-        st.breaks = unreachable();
-        st.continues = unreachable();
-        ctx->states[idx] = st;
-
-        end = flow_block(ctx, &s->body, top);
-        next_top = merge(in, merge(end, ctx->states[idx].continues));
-        if (same_flags(next_top, top))
-            break;
-        top = next_top;
-    }
-    ctx->quiet--;
-
-    /* Once more, reporting what it finds. */
-    st.loop = s;
-    st.breaks = unreachable();
-    st.continues = unreachable();
-    ctx->states[idx] = st;
-    end = flow_block(ctx, &s->body, top);
-    if (s->bottom != NULL)
-        check_jump(ctx, s->bottom, s->body.close_line, end);
-
-    out = ctx->states[idx].breaks;
-    if (s->jump != NULL)
-        out = merge(out, in);           /* the jump at the top skipped it */
-    if (s->bottom != NULL)
-        out = merge(out, end);          /* the jump at the bottom was not taken */
-    ctx->nstates--;
-    return out;
-}
-
-static Flags flow_stmt(Ctx *ctx, const Stmt *s, Flags in)
-{
-    switch (s->kind) {
-    case S_CALL:
-        if (s->decl->never_returns)
-            return unreachable();
-        return destroyed(s->line, "the call");
-    case S_OP:
-        return flags_after_op(s, in);
-    case S_JUMP: {
-        Flags body;
-
-        check_jump(ctx, s->jump, s->line, in);
-        body = flow_block(ctx, &s->body, in);
-        if (s->has_else)
-            return merge(body, flow_block(ctx, &s->other, in));
-        return merge(body, in);
-    }
-    case S_LOOP:
-        return flow_loop(ctx, s, in);
-    case S_BREAK:
-    case S_CONTINUE: {
-        LoopState *ls = loop_state(ctx, s->target);
-
-        if (s->jump != NULL)
-            check_jump(ctx, s->jump, s->line, in);
-        if (ls != NULL) {
-            if (s->kind == S_BREAK)
-                ls->breaks = merge(ls->breaks, in);
-            else
-                ls->continues = merge(ls->continues, in);
+    for (i = 0; i < d->nchange_vars; i++)
+        if (strcmp(d->change_vars[i].name, name) == 0) {
+            vw->wrote_changes[i] = 1;
+            return;
         }
-        return s->jump != NULL ? in : unreachable();
-    }
-    case S_IF: {
-        Flags lost = destroyed(s->line, "the if");
-        Flags body = flow_block(ctx, &s->body, lost);
-
-        if (s->has_else)
-            return merge(body, flow_block(ctx, &s->other, lost));
-        return merge(body, lost);
-    }
-    }
-    return in;
+    if (via != NULL)
+        error_at(vw->ctx->path, line, "%s calls %s, which changes %s, but %s is not in the "
+                 "changes of %s\n"
+                 "Add %s to the changes of %s.", d->name, via->name, name, name, d->name,
+                 name, d->name);
+    error_at(vw->ctx->path, line, "%s writes %s, which is not in its changes\n"
+             "Add %s to the changes of %s.", d->name, name, name, d->name);
 }
 
-static Flags flow_block(Ctx *ctx, const Block *b, Flags in)
+static void var_read_place(VarWalk *vw, const Place *p, int line)
 {
-    int i, warned = 0;
+    if (p->kind == P_MEM)
+        var_read(vw, p->name, line, NULL);
+}
+
+static void var_write_place(VarWalk *vw, const Place *p, int line)
+{
+    if (p->kind == P_MEM)
+        var_write(vw, p->name, line, NULL);
+}
+
+static void var_cond(VarWalk *vw, const Cond *c)
+{
+    int i;
+
+    if (c->kind != C_TEST) {
+        for (i = 0; i < c->nkids; i++)
+            var_cond(vw, c->kids[i]);
+        return;
+    }
+    var_read_place(vw, &c->pleft, c->line);
+    var_read_place(vw, &c->pright, c->line);
+}
+
+static void var_block(VarWalk *vw, const Block *b)
+{
+    int i, j;
 
     for (i = 0; i < b->n; i++) {
-        if (!in.reachable) {
-            if (!warned && ctx->quiet == 0)
-                warning_at(ctx->path, b->stmts[i].line, "this line can never run\n"
-                           "The lines before it always leave the block: "
-                           "a break, a continue, an exit or a loop that never ends.");
-            warned = 1;
-            continue;
+        const Stmt *s = &b->stmts[i];
+
+        switch (s->kind) {
+        case S_OP:
+            if (s->nops == 1) {
+                var_read_place(vw, &s->places[0], s->line);
+                var_write_place(vw, &s->places[0], s->line);
+            } else {
+                var_read_place(vw, &s->places[0], s->line);
+                if (!is_op(s, "mov") && !is_op(s, "fit"))
+                    var_read_place(vw, &s->places[1], s->line);
+                if (!is_op(s, "cmp") && !is_op(s, "test"))
+                    var_write_place(vw, &s->places[1], s->line);
+            }
+            break;
+        case S_IF:
+            var_cond(vw, s->cond);
+            break;
+        case S_CALL:
+            for (j = 0; j < s->decl->nparams; j++)
+                if (s->values[j].kind == V_PLACE)
+                    var_read_place(vw, &s->values[j].place, s->line);
+            /* What the function it calls uses and changes, unless it is
+             * calling itself: that touches nothing new. */
+            if (!s->decl->is_syscall && s->decl != vw->ctx->decl) {
+                for (j = 0; j < s->decl->nuses; j++)
+                    var_read(vw, s->decl->uses[j].name, s->line, s->decl);
+                for (j = 0; j < s->decl->nchange_vars; j++)
+                    var_write(vw, s->decl->change_vars[j].name, s->line, s->decl);
+            }
+            if (s->has_dest)
+                var_write_place(vw, &s->dest_place, s->line);
+            break;
+        case S_RETURN:
+            if (s->has_value)
+                var_read_place(vw, &s->dest_place, s->line);
+            break;
+        default:
+            break;
         }
-        in = flow_stmt(ctx, &b->stmts[i], in);
+        var_block(vw, &s->body);
+        var_block(vw, &s->other);
     }
-    return in;
+}
+
+/* Every variable the function reads or writes is listed, and everything
+ * listed is touched.  start may read and write any variable. */
+static void check_vars(Ctx *ctx)
+{
+    Decl *d = ctx->decl;
+    VarWalk vw;
+    int i;
+
+    if (strcmp(d->name, "start") == 0)
+        return;
+    vw.ctx = ctx;
+    vw.read_uses = xmalloc((size_t)d->nuses * sizeof(int) + 1);
+    vw.wrote_changes = xmalloc((size_t)d->nchange_vars * sizeof(int) + 1);
+    memset(vw.read_uses, 0, (size_t)d->nuses * sizeof(int) + 1);
+    memset(vw.wrote_changes, 0, (size_t)d->nchange_vars * sizeof(int) + 1);
+
+    var_block(&vw, &ctx->func->body);
+
+    for (i = 0; i < d->nuses; i++)
+        if (!vw.read_uses[i] && !in_listed(d->change_vars, d->nchange_vars, d->uses[i].name))
+            warning_at(ctx->path, d->uses[i].line, "%s is in the uses of %s, but %s never "
+                       "reads it\nRemove it from the list.", d->uses[i].name, d->name,
+                       d->name);
+    for (i = 0; i < d->nchange_vars; i++)
+        if (!vw.wrote_changes[i])
+            warning_at(ctx->path, d->change_vars[i].line, "%s is in the changes of %s, but "
+                       "%s never changes it\nRemove it from the list, or move it to uses "
+                       "if %s only reads it.", d->change_vars[i].name, d->name, d->name,
+                       d->name);
+    free(vw.read_uses);
+    free(vw.wrote_changes);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1604,41 +1738,24 @@ static Flags flow_block(Ctx *ctx, const Block *b, Flags in)
 
 void check_program(Program *prog)
 {
-    Ctx ctx;
-    FuncDef *start;
-    Stmt *last;
-    Flags at_start;
-
-    memset(&ctx, 0, sizeof ctx);
-    ctx.prog = prog;
-    ctx.path = prog->src->path;
+    int i;
 
     check_global_names(prog);
-    check_sections(prog);
+    check_functions(prog);
     check_consts_and_data(prog);
 
-    start = &prog->funcs[0];
-    ctx.func = start;
-    check_regs(prog, start);
-    check_block(&ctx, &start->body);
+    for (i = 0; i < prog->nfuncs; i++) {
+        Ctx ctx;
 
-    /* No flags at the start of a function. */
-    at_start = unreachable();
-    at_start.reachable = 1;
-    flow_block(&ctx, &start->body, at_start);
-
-    /*
-     * start never returns: the processor would run on past its end.  So
-     * its last line must call something declared "returns never", such
-     * as exit.  Stage 3 replaces this with a check of every path.
-     */
-    last = start->body.n > 0 ? &start->body.stmts[start->body.n - 1] : NULL;
-    if (last == NULL || last->kind != S_CALL || !last->decl->never_returns)
-        error_at(prog->src->path, start->end_line,
-                 "start reaches its closing } without a call that never returns\n"
-                 "start never returns.  Make its last line a call declared "
-                 "returns never, such as: call exit(0)");
-
-    free(ctx.loops);
-    free(ctx.states);
+        memset(&ctx, 0, sizeof ctx);
+        ctx.prog = prog;
+        ctx.path = prog->src->path;
+        ctx.func = &prog->funcs[i];
+        ctx.decl = prog->funcs[i].decl;
+        collect_locals(&ctx);
+        check_block(&ctx, &ctx.func->body);
+        check_vars(&ctx);
+        regcheck_function(prog, ctx.func);
+        free(ctx.loops);
+    }
 }

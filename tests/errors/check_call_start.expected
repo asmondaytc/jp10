@@ -1,2 +1,2 @@
-tests/errors/check_call_start.j10:8: error: calling your own functions is not supported yet
-    For now call can only run a system call: write, exit.
+tests/errors/check_call_start.j10:8: error: start cannot be called
+    start is where the program begins.  Put the work in a function of its own.

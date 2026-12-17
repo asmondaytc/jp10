@@ -1,0 +1,2 @@
+tests/errors/parse_decl_changes_reg_twice.j10:5: error: rcx is listed twice in the changes of f
+    Remove one of them.

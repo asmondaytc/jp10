@@ -1,0 +1,2 @@
+tests/errors/check_dest_no_result.j10:15: error: f has no result to keep
+    Write: call f(...)

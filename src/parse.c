@@ -1,7 +1,7 @@
 /*
  * parse.c - step 2: build the program as a tree.
  *
- * Stage 2 understands this much of a source file:
+ * Stage 3 understands this much of a source file:
  *
  *   program NAME
  *
@@ -10,11 +10,17 @@
  *   text    NAME = "string"
  *
  *   functions
+ *       add_tax(rdi price: i64)        (arguments: register, name, type)
+ *           returns rax result: i64    (with or without a name)
+ *           uses    rate
+ *           changes rdi, sales
  *       start()
  *
  *   code
+ *   function add_tax { ... }
  *   function start {
- *       regs  r12 n : i64              (once, at the top)
+ *       regs  r12 n : i64              (once, at the top; two names may
+ *             r12 m : u8                share a register)
  *
  *       mov 1, n                       (an instruction, maybe with via REG)
  *       fit big, small
@@ -23,6 +29,10 @@
  *       je break outer                 (break and continue, with a jump or not)
  *       if a = 1 || (b < 2 && c > 3) { ... } else { ... }
  *       call NAME(argument, ...)
+ *       mov NAME(argument, ...), place (keep the result)
+ *       return  or  return VALUE
+ *       preserve rcx, rdx  /  restore  /  restore except rax
+ *       preserve rcx { ... }
  *   }
  *
  * Each section after the first entry continues on the lines below.
@@ -134,6 +144,7 @@ static void expect_line_end(Parser *p, const char *after, const char *hint)
 /* Defined with the declarations file, below. */
 static Type *parse_type(Parser *p, int allow_reads);
 static Reg parse_reg(Parser *p, const char *what, const char *hint);
+static const Reg syscall_arg_regs[MAX_SYSCALL_PARAMS];
 
 static int in_list(const char *const *list, const char *word)
 {
@@ -169,13 +180,13 @@ static const char *const later_sections[] = { "struct", "buffers", NULL };
 
 /* Statements that come in later stages, and the stage of each (chapter 11). */
 static const char *const later_statements[] = {
-    "lea", "div", "idiv", "return", "stack", "preserve", "restore", "asm", "jp",
+    "lea", "div", "idiv", "stack", "asm", "jp",
     "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
     "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
     NULL
 };
 static const int later_stage[] = {
-    4, 5, 5, 3, 4, 3, 3, 4, 8,
+    4, 5, 5, 4, 4, 8,
     8, 8, 8, 8, 8, 8, 8, 8,
     8, 8, 8, 8, 8, 8
 };
@@ -195,7 +206,7 @@ static const char *const keywords[] = {
     "program", "const", "struct", "data", "buffers", "text", "functions", "code",
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
-    "sizeof", "as", NULL
+    "sizeof", "as", "return", "preserve", "restore", NULL
 };
 
 int is_reserved_word(const char *word)
@@ -233,6 +244,9 @@ static int starts_new_part(const Token *t)
  */
 static void parse_operand(Parser *p, Arg *a, const char *what)
 {
+    /* An argument of a call is named "argument N"; anything else is an
+     * operand of an instruction or a value. */
+    int in_call = strncmp(what, "argument", 8) == 0;
     Token *t = next(p);
 
     memset(a, 0, sizeof *a);
@@ -284,11 +298,14 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
         if (is_word(t, "sizeof"))
             error_at(p->path, t->line, "sizeof is not supported yet\n"
                      "It comes in stage 4, with structs.  Write the number itself for now.");
+        if (is_punct(after, '(') && in_call)
+            error_at(p->path, t->line, "%s(...) cannot be used inside another call\n"
+                     "Functions cannot be nested, because the inner result would need "
+                     "a hidden place to wait.\n"
+                     "Keep its result first: mov %s(...), x", t->text, t->text);
         if (is_punct(after, '('))
-            error_at(p->path, t->line, "%s(...) cannot be used inside another line\n"
-                     "Functions cannot be nested, and keeping a call's result is not "
-                     "supported yet.\n"
-                     "Call %s on a line of its own.", t->text, t->text);
+            error_at(p->path, t->line, "only mov can keep the result of a call\n"
+                     "Write: mov %s(...), x, and then use x.", t->text);
         if (is_punct(after, '['))
             error_at(p->path, t->line, "indexing such as %s[...] is not supported yet\n"
                      "Arrays come in stage 4.", t->text);
@@ -475,6 +492,139 @@ static void parse_text_entry(Parser *p, Program *prog)
 /* The functions section                                              */
 /* ------------------------------------------------------------------ */
 
+/* rdi price: i64 -- one parameter of a function or system call. */
+static void parse_param(Parser *p, Decl *d, int number, const char *order_hint);
+
+/* returns, uses and changes lines, for a function or a system call. */
+static void parse_contract_lines(Parser *p, Decl *d)
+{
+    for (;;) {
+        Token *t;
+        int i;
+
+        skip_newlines(p);
+        t = peek(p);
+
+        if (is_word(t, "returns")) {
+            next(p);
+            if (d->has_result || d->never_returns)
+                error_at(p->path, t->line, "%s already has a returns line\n"
+                         "A %s has one result.  Remove one of the lines.", d->name,
+                         d->is_syscall ? "system call" : "function");
+
+            /* returns never: the call does not come back, as with exit. */
+            if (is_word(peek(p), "never")) {
+                next(p);
+                if (!d->is_syscall)
+                    error_at(p->path, t->line, "your own functions cannot be declared "
+                             "returns never\n"
+                             "Only system calls such as exit can.  End %s with a call "
+                             "to exit instead.", d->name);
+                d->never_returns = 1;
+                expect_line_end(p, "returns never", "Write it as: returns never");
+                continue;
+            }
+
+            d->result_line = t->line;
+            if (d->is_syscall) {
+                d->result_reg = parse_reg(p, "the result",
+                                          "A system call returns its result in rax, "
+                                          "or is marked: returns never");
+                if (d->result_reg != RAX)
+                    error_at(p->path, t->line, "a system call returns its result in rax, "
+                             "not %s\nWrite it as: returns rax i64", reg_names[d->result_reg]);
+            } else {
+                d->result_reg = parse_reg(p, "the result",
+                                          "Write it as: returns rax i64, or with a name: "
+                                          "returns rax result: i64");
+            }
+            /* An optional name: returns rax result: i64 */
+            if (peek(p)->kind == T_WORD && is_punct(peek_at(p, 1), ':')) {
+                if (!d->is_syscall)
+                    d->result_name = peek(p)->text;
+                next(p);
+                next(p);
+            }
+            if (!d->is_syscall && (is_punct(peek(p), '*') || is_word(peek(p), "reads")))
+                error_at(p->path, peek(p)->line, "pointers are not supported yet\n"
+                         "They come in stage 4.  For now functions return numbers.");
+            d->result_type = parse_type(p, 0);
+            d->has_result = 1;
+            expect_line_end(p, "the result type", "Write it as: returns rax i64");
+        } else if (is_word(t, "changes")) {
+            next(p);
+            for (;;) {
+                Token *w = peek(p);
+                Reg reg = w->kind == T_WORD ? reg_lookup(w->text) : REG_NONE;
+
+                if (d->is_syscall || reg != REG_NONE) {
+                    reg = parse_reg(p, "changes",
+                                    d->is_syscall
+                                    ? "List the registers it destroys, such as: changes rcx, r11"
+                                    : "List registers and variables, such as: changes rcx, total");
+                    for (i = 0; i < d->nchanges; i++)
+                        if (d->changes[i] == reg)
+                            error_at(p->path, t->line, "%s is listed twice in the changes of %s\n"
+                                     "Remove one of them.", reg_names[reg], d->name);
+                    d->change_line[d->nchanges] = w->line;
+                    d->changes[d->nchanges++] = reg;   /* at most 16: no register twice */
+                } else {
+                    Listed v;
+
+                    if (w->kind != T_WORD)
+                        error_at(p->path, w->line, "expected a register or a variable in "
+                                 "changes, found %s\n"
+                                 "List registers and variables, such as: changes rcx, total",
+                                 describe(w));
+                    next(p);
+                    for (i = 0; i < d->nchange_vars; i++)
+                        if (strcmp(d->change_vars[i].name, w->text) == 0)
+                            error_at(p->path, t->line, "%s is listed twice in the changes "
+                                     "of %s\nRemove one of them.", w->text, d->name);
+                    v.name = w->text;
+                    v.line = w->line;
+                    d->change_vars = xrealloc(d->change_vars,
+                                              (d->nchange_vars + 1) * sizeof *d->change_vars);
+                    d->change_vars[d->nchange_vars++] = v;
+                }
+                if (!is_punct(peek(p), ','))
+                    break;
+                next(p);
+            }
+            expect_line_end(p, d->is_syscall ? "the registers" : "the list",
+                            d->is_syscall
+                            ? "Separate the registers with commas, as in: changes rcx, r11"
+                            : "Separate them with commas, as in: changes rcx, total");
+        } else if (is_word(t, "uses") && !d->is_syscall) {
+            next(p);
+            for (;;) {
+                Token *w = next(p);
+                Listed v;
+
+                if (w->kind != T_WORD || reg_lookup(w->text) != REG_NONE)
+                    error_at(p->path, w->line, "expected a variable in uses, found %s\n"
+                             "uses lists data variables a function only reads, such as: "
+                             "uses rate", describe(w));
+                for (i = 0; i < d->nuses; i++)
+                    if (strcmp(d->uses[i].name, w->text) == 0)
+                        error_at(p->path, t->line, "%s is listed twice in the uses of %s\n"
+                                 "Remove one of them.", w->text, d->name);
+                v.name = w->text;
+                v.line = w->line;
+                d->uses = xrealloc(d->uses, (d->nuses + 1) * sizeof *d->uses);
+                d->uses[d->nuses++] = v;
+                if (!is_punct(peek(p), ','))
+                    break;
+                next(p);
+            }
+            expect_line_end(p, "the list", "Separate the variables with commas, as in: "
+                            "uses rate, total");
+        } else {
+            break;
+        }
+    }
+}
+
 static void parse_functions_section(Parser *p, Program *prog)
 {
     next(p);    /* "functions" */
@@ -482,7 +632,7 @@ static void parse_functions_section(Parser *p, Program *prog)
 
     for (;;) {
         Token *name, *t;
-        FuncDecl d;
+        Decl d;
 
         skip_newlines(p);
         if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
@@ -491,31 +641,67 @@ static void parse_functions_section(Parser *p, Program *prog)
         name = next(p);
         if (name->kind != T_WORD)
             error_at(p->path, name->line, "expected a function declaration, found %s\n"
-                     "For now the functions section holds one line: start()",
-                     describe(name));
+                     "Write it as: name(rdi x: i64), or start()", describe(name));
         if (is_word(name, "returns") || is_word(name, "uses") || is_word(name, "changes"))
-            error_at(p->path, name->line, "%s lines are not supported yet\n"
-                     "For now start is declared on its own, as start(), "
-                     "and start never returns.", name->text);
-        if (!is_word(name, "start"))
-            error_at(p->path, name->line, "functions other than start are not supported yet\n"
-                     "They come in stage 3.  Remove %s.", name->text);
+            error_at(p->path, name->line, "a %s line must follow a function's declaration\n"
+                     "Write the declaration first, as in: add_tax(rdi price: i64)",
+                     name->text);
+
+        memset(&d, 0, sizeof d);
+        d.file = p->path;
+        d.name = name->text;
+        d.line = name->line;
+        d.result_reg = REG_NONE;
 
         t = next(p);
         if (!is_punct(t, '('))
-            error_at(p->path, t->line, "expected ( after start, found %s\n"
-                     "Declare it as: start()", describe(t));
-        t = next(p);
-        if (!is_punct(t, ')'))
-            error_at(p->path, t->line, "program arguments for start are not supported yet\n"
-                     "Declare it as start() for now.");
+            error_at(p->path, t->line, "expected ( after %s, found %s\n"
+                     "Declare it as: %s(), or with arguments: %s(rdi x: i64)",
+                     name->text, describe(t), name->text, name->text);
 
-        d.name = name->text;
-        d.line = name->line;
+        if (is_word(name, "start")) {
+            t = next(p);
+            if (!is_punct(t, ')'))
+                error_at(p->path, t->line, "program arguments for start are not supported yet\n"
+                         "They come in stage 4.  Declare it as start() for now.");
+            expect_line_end(p, "start()", "Put each declaration on a line of its own.");
+
+            /* start never returns, so it has no returns, uses or changes. */
+            skip_newlines(p);
+            t = peek(p);
+            if (is_word(t, "returns") || is_word(t, "uses") || is_word(t, "changes"))
+                error_at(p->path, t->line, "start has no %s line\n"
+                         "start never returns, and may read and write any variable.  "
+                         "Remove the line.", t->text);
+        } else {
+            if (!is_punct(peek(p), ')')) {
+                for (;;) {
+                    if (d.nparams == MAX_PARAMS)
+                        error_at(p->path, peek(p)->line, "%s has more than %d arguments\n"
+                                 "There is one register for each, except rsp.",
+                                 d.name, MAX_PARAMS);
+                    parse_param(p, &d, d.nparams + 1,
+                                "Write each argument as a register, a name and a type: "
+                                "rdi price: i64");
+                    t = next(p);
+                    if (is_punct(t, ')'))
+                        break;
+                    if (!is_punct(t, ','))
+                        error_at(p->path, t->line, "expected , or ) after argument %d of %s, "
+                                 "found %s\n"
+                                 "Separate the arguments with commas and close the list with ).",
+                                 d.nparams, d.name, describe(t));
+                }
+            } else {
+                next(p);
+            }
+            expect_line_end(p, "the arguments", "Put returns, uses and changes on lines "
+                            "of their own.");
+            parse_contract_lines(p, &d);
+        }
+
         prog->decls = xrealloc(prog->decls, (prog->ndecls + 1) * sizeof *prog->decls);
         prog->decls[prog->ndecls++] = d;
-
-        expect_line_end(p, "start()", "Put each declaration on a line of its own.");
     }
 }
 
@@ -571,6 +757,9 @@ static void parse_call(Parser *p, Stmt *s)
     if (name->kind != T_WORD)
         error_at(p->path, name->line, "expected a function name after call, found %s\n"
                  "Write it as: call exit(0)", describe(name));
+    if (reg_lookup(name->text) != REG_NONE || is_reserved_word(name->text))
+        error_at(p->path, name->line, "%s is not a function\n"
+                 "Write it as: call exit(0)", name->text);
     s->callee = name->text;
 
     t = next(p);
@@ -614,6 +803,26 @@ static void parse_op(Parser *p, Stmt *s)
 
     s->op = op->text;
     s->nops = 0;
+
+    /* mov f(...), place keeps the result of a call. */
+    if (strcmp(op->text, "mov") == 0 && peek(p)->kind == T_WORD
+        && is_punct(peek_at(p, 1), '(')) {
+        Token *t;
+
+        s->kind = S_CALL;
+        parse_call(p, s);
+        t = next(p);
+        if (!is_punct(t, ','))
+            error_at(p->path, t->line, "expected , after the call, found %s\n"
+                     "Write it as: mov %s(...), x", describe(t), s->callee);
+        parse_operand(p, &s->dest, "where the result goes");
+        if (s->dest.kind == A_STRING)
+            error_at(p->path, s->dest.line, "a result cannot go into a string\n"
+                     "Write it as: mov %s(...), x", s->callee);
+        s->has_dest = 1;
+        expect_stmt_end(p, "the call");
+        return;
+    }
 
     if (at_line_end(p) || is_punct(peek(p), '}'))
         error_at(p->path, op->line, "%s needs %s\n"
@@ -804,6 +1013,86 @@ static Cond *parse_cond(Parser *p)
     return group;
 }
 
+/* return  or  return VALUE */
+static void parse_return(Parser *p, Stmt *s)
+{
+    next(p);    /* return */
+    s->kind = S_RETURN;
+    if (!at_line_end(p) && !is_punct(peek(p), '}')) {
+        s->has_value = 1;
+        parse_operand(p, &s->value, "the value to return");
+        if (s->value.kind == A_STRING)
+            error_at(p->path, s->value.line, "a string cannot be returned\n"
+                     "Functions return numbers.");
+    }
+    expect_stmt_end(p, "return");
+}
+
+/* A list of registers after preserve or restore: rcx, rdx */
+static void parse_reg_list(Parser *p, Stmt *s, const char *word)
+{
+    for (;;) {
+        Token *t = peek(p);
+        Reg r = t->kind == T_WORD ? reg_lookup(t->text) : REG_NONE;
+        int i;
+
+        if (r == REG_NONE)
+            error_at(p->path, t->line, "expected a register after %s, found %s\n"
+                     "%s names registers, such as: %s rcx, rdx", word, describe(t),
+                     word, word);
+        next(p);
+        if (r == RSP)
+            error_at(p->path, t->line, "rsp cannot be preserved or restored\n"
+                     "It holds the stack pointer, which every function gives back as it "
+                     "found it.");
+        for (i = 0; i < s->nregs; i++)
+            if (s->regs[i] == r)
+                error_at(p->path, t->line, "%s is listed twice\n"
+                         "Remove one of them.", reg_names[r]);
+        s->regs[s->nregs++] = r;
+        if (!is_punct(peek(p), ','))
+            break;
+        next(p);
+    }
+}
+
+/* preserve [rcx, rdx]   or   preserve [rcx, rdx] { ... } */
+static void parse_preserve(Parser *p, Stmt *s)
+{
+    next(p);    /* preserve */
+    s->kind = S_PRESERVE;
+    if (at_line_end(p) || is_punct(peek(p), '{') || is_punct(peek(p), '}'))
+        s->all = 1;
+    else
+        parse_reg_list(p, s, "preserve");
+    if (is_punct(peek(p), '{')) {
+        s->has_block = 1;
+        open_block(p, &s->body, "preserve", "preserve rcx { ... }");
+    }
+    expect_stmt_end(p, "preserve");
+}
+
+/* restore [rcx, rdx]   or   restore except rax */
+static void parse_restore(Parser *p, Stmt *s)
+{
+    next(p);    /* restore */
+    s->kind = S_RESTORE;
+    if (is_word(peek(p), "except")) {
+        Token *t = next(p);
+
+        s->except = 1;
+        if (at_line_end(p) || is_punct(peek(p), '}'))
+            error_at(p->path, t->line, "expected a register after except\n"
+                     "Write it as: restore except rax");
+        parse_reg_list(p, s, "restore except");
+    } else if (at_line_end(p) || is_punct(peek(p), '}')) {
+        s->all = 1;
+    } else {
+        parse_reg_list(p, s, "restore");
+    }
+    expect_stmt_end(p, "restore");
+}
+
 /* if TEST { ... } [else { ... }] */
 static void parse_if(Parser *p, Stmt *s)
 {
@@ -845,6 +1134,12 @@ static void parse_statement(Parser *p, Block *b)
         parse_break(p, &s);
     } else if (is_word(t, "if")) {
         parse_if(p, &s);
+    } else if (is_word(t, "return")) {
+        parse_return(p, &s);
+    } else if (is_word(t, "preserve")) {
+        parse_preserve(p, &s);
+    } else if (is_word(t, "restore")) {
+        parse_restore(p, &s);
     } else if (is_word(t, "else")) {
         error_at(p->path, t->line, "else must follow the } of a jump block or an if\n"
                  "Write it on the same line: } else {");
@@ -858,13 +1153,17 @@ static void parse_statement(Parser *p, Block *b)
     } else if (t->kind == T_WORD && in_list(later_statements, t->text)) {
         error_at(p->path, t->line, "%s is not supported yet\n"
                  "It comes in stage %d.", t->text, stage_of(t->text));
+    } else if (t->kind == T_WORD && is_punct(peek_at(p, 1), '(')) {
+        error_at(p->path, t->line, "a call needs call or mov in front of it\n"
+                 "Write call %s(...), or mov %s(...), x to keep the result.",
+                 t->text, t->text);
     } else if (t->kind == T_WORD) {
         error_at(p->path, t->line, "%s is not a statement JP10 knows\n"
                  "Check the spelling.", t->text);
     } else {
         error_at(p->path, t->line, "expected a statement, found %s\n"
-                 "A statement is an instruction, a jump, a loop, an if or a call.",
-                 describe(t));
+                 "A statement is an instruction, a jump, a loop, an if, a call, return, "
+                 "preserve or restore.", describe(t));
     }
     add_stmt(b, s);
 }
@@ -937,10 +1236,6 @@ static void parse_function(Parser *p, Program *prog)
     if (name->kind != T_WORD)
         error_at(p->path, name->line, "expected a name after function, found %s\n"
                  "Write it as: function start {", describe(name));
-    if (!is_word(name, "start"))
-        error_at(p->path, name->line, "functions other than start are not supported yet\n"
-                 "They come in stage 3.  Remove %s.", name->text);
-
     t = next(p);
     if (!is_punct(t, '{'))
         error_at(p->path, t->line, "expected { after function %s, found %s\n"
@@ -954,7 +1249,12 @@ static void parse_function(Parser *p, Program *prog)
     if (is_word(peek(p), "regs"))
         parse_regs(p, &f);
 
-    parse_block(p, &f.body, "function start", f.line);
+    {
+        char owner[300];
+
+        snprintf(owner, sizeof owner, "function %s", f.name);
+        parse_block(p, &f.body, xstrdup(owner), f.line);
+    }
     f.end_line = f.body.close_line;
     expect_line_end(p, "}", "Put the closing } on a line of its own.");
 
@@ -1078,7 +1378,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
 /* ------------------------------------------------------------------ */
 
 /* The registers that hold system call arguments, in order (chapter 5). */
-static const Reg syscall_arg_regs[MAX_PARAMS] = { RDI, RSI, RDX, R10, R8, R9 };
+static const Reg syscall_arg_regs[MAX_SYSCALL_PARAMS] = { RDI, RSI, RDX, R10, R8, R9 };
 
 static Type *new_type(char letter, int bits)
 {
@@ -1144,7 +1444,83 @@ static Reg parse_reg(Parser *p, const char *what, const char *hint)
     return r;
 }
 
-static void parse_syscall_params(Parser *p, SysDecl *d)
+/*
+ * One parameter: rdi fd: i32.  A system call may also mark a length as
+ * the .len of an earlier text pointer: rdx len: i64 = buf.len.  Your own
+ * functions take numbers only, until pointers come in stage 4.
+ */
+static void parse_param(Parser *p, Decl *d, int number, const char *order_hint)
+{
+    Param *pa = &d->params[d->nparams];
+    char what[80];
+    Token *t;
+
+    snprintf(what, sizeof what, "argument %d of %s", number, d->name);
+    pa->line = peek(p)->line;
+    pa->reg = parse_reg(p, what, order_hint);
+    if (d->is_syscall && pa->reg != syscall_arg_regs[d->nparams])
+        error_at(p->path, pa->line, "argument %d of %s must be in %s, not %s\n%s",
+                 d->nparams + 1, d->name, reg_names[syscall_arg_regs[d->nparams]],
+                 reg_names[pa->reg], order_hint);
+
+    t = next(p);
+    if (t->kind != T_WORD)
+        error_at(p->path, t->line, "expected a name after %s, found %s\n"
+                 "Write each argument as: rdi fd: i32",
+                 reg_names[pa->reg], describe(t));
+    pa->name = t->text;
+
+    t = next(p);
+    if (!is_punct(t, ':'))
+        error_at(p->path, t->line, "expected : after %s, found %s\n"
+                 "Write each argument as: rdi fd: i32", pa->name, describe(t));
+
+    if (!d->is_syscall && (is_punct(peek(p), '*') || is_word(peek(p), "reads")))
+        error_at(p->path, peek(p)->line, "pointers are not supported yet\n"
+                 "They come in stage 4.  For now functions take numbers.");
+    pa->type = parse_type(p, d->is_syscall);
+    pa->length_of = -1;
+
+    /* A length marked as the .len of an earlier text pointer:
+     *     rdx len: i64 = buf.len */
+    if (d->is_syscall && is_punct(peek(p), '=')) {
+        Token *of;
+        int j, found = -1;
+
+        next(p);    /* the = */
+        of = next(p);
+        if (of->kind != T_WORD || !is_punct(peek(p), '.') || !is_word(peek_at(p, 1), "len"))
+            error_at(p->path, of->line, "expected NAME.len after =, found %s\n"
+                     "Mark a length as: rdx len: i64 = buf.len", describe(of));
+        next(p);    /* the dot */
+        next(p);    /* len */
+
+        for (j = 0; j < d->nparams; j++)
+            if (strcmp(d->params[j].name, of->text) == 0)
+                found = j;
+        if (found < 0)
+            error_at(p->path, of->line, "%s is not an earlier argument of %s\n"
+                     "A length can only be the .len of an argument before it.",
+                     of->text, d->name);
+        if (d->params[found].type->letter != '*'
+            || d->params[found].type->to->letter != 'u'
+            || d->params[found].type->to->bits != 8)
+            error_at(p->path, of->line, "%s is not a *u8, so it has no .len\n"
+                     "Only a text pointer (*u8) has a length.", of->text);
+        if (pa->type->letter != 'i' && pa->type->letter != 'u')
+            error_at(p->path, of->line, "%s is a pointer, so it cannot hold a length\n"
+                     "Declare the length as a number, as in: rdx len: i64 = buf.len",
+                     pa->name);
+        for (j = 0; j < d->nparams; j++)
+            if (d->params[j].length_of == found)
+                error_at(p->path, of->line, "%s already has its length in %s\n"
+                         "Remove one of the two marks.", of->text, d->params[j].name);
+        pa->length_of = found;
+    }
+    d->nparams++;
+}
+
+static void parse_syscall_params(Parser *p, Decl *d)
 {
     static const char order_hint[] =
         "System call arguments go in rdi, rsi, rdx, r10, r8 and r9, in that order.";
@@ -1155,76 +1531,11 @@ static void parse_syscall_params(Parser *p, SysDecl *d)
         return;
     }
     for (;;) {
-        Param *pa;
-        char what[80];
-        Reg want;
-
-        if (d->nparams == MAX_PARAMS)
+        if (d->nparams == MAX_SYSCALL_PARAMS)
             error_at(p->path, peek(p)->line, "%s has more than %d arguments\n"
-                     "A system call takes at most %d.", d->name, MAX_PARAMS, MAX_PARAMS);
-        pa = &d->params[d->nparams];
-        want = syscall_arg_regs[d->nparams];
-
-        snprintf(what, sizeof what, "argument %d of %s", d->nparams + 1, d->name);
-        pa->line = peek(p)->line;
-        pa->reg = parse_reg(p, what, order_hint);
-        if (pa->reg != want)
-            error_at(p->path, pa->line, "argument %d of %s must be in %s, not %s\n%s",
-                     d->nparams + 1, d->name, reg_names[want], reg_names[pa->reg],
-                     order_hint);
-
-        t = next(p);
-        if (t->kind != T_WORD)
-            error_at(p->path, t->line, "expected a name after %s, found %s\n"
-                     "Write each argument as: rdi fd: i32",
-                     reg_names[pa->reg], describe(t));
-        pa->name = t->text;
-
-        t = next(p);
-        if (!is_punct(t, ':'))
-            error_at(p->path, t->line, "expected : after %s, found %s\n"
-                     "Write each argument as: rdi fd: i32", pa->name, describe(t));
-
-        pa->type = parse_type(p, 1);
-        pa->length_of = -1;
-
-        /* A length marked as the .len of an earlier text pointer:
-         *     rdx len: i64 = buf.len */
-        if (is_punct(peek(p), '=')) {
-            Token *of;
-            int j, found = -1;
-
-            next(p);    /* the = */
-            of = next(p);
-            if (of->kind != T_WORD || !is_punct(peek(p), '.') || !is_word(peek_at(p, 1), "len"))
-                error_at(p->path, of->line, "expected NAME.len after =, found %s\n"
-                         "Mark a length as: rdx len: i64 = buf.len", describe(of));
-            next(p);    /* the dot */
-            next(p);    /* len */
-
-            for (j = 0; j < d->nparams; j++)
-                if (strcmp(d->params[j].name, of->text) == 0)
-                    found = j;
-            if (found < 0)
-                error_at(p->path, of->line, "%s is not an earlier argument of %s\n"
-                         "A length can only be the .len of an argument before it.",
-                         of->text, d->name);
-            if (d->params[found].type->letter != '*'
-                || d->params[found].type->to->letter != 'u'
-                || d->params[found].type->to->bits != 8)
-                error_at(p->path, of->line, "%s is not a *u8, so it has no .len\n"
-                         "Only a text pointer (*u8) has a length.", of->text);
-            if (pa->type->letter != 'i' && pa->type->letter != 'u')
-                error_at(p->path, of->line, "%s is a pointer, so it cannot hold a length\n"
-                         "Declare the length as a number, as in: rdx len: i64 = buf.len",
-                         pa->name);
-            for (j = 0; j < d->nparams; j++)
-                if (d->params[j].length_of == found)
-                    error_at(p->path, of->line, "%s already has its length in %s\n"
-                             "Remove one of the two marks.", of->text, d->params[j].name);
-            pa->length_of = found;
-        }
-        d->nparams++;
+                     "A system call takes at most %d.", d->name, MAX_SYSCALL_PARAMS,
+                     MAX_SYSCALL_PARAMS);
+        parse_param(p, d, d->nparams + 1, order_hint);
 
         t = next(p);
         if (is_punct(t, ')'))
@@ -1239,11 +1550,12 @@ static void parse_syscall_params(Parser *p, SysDecl *d)
 static void parse_syscall(Parser *p, Program *prog)
 {
     Token *t = next(p);
-    SysDecl d;
+    Decl d;
     int i;
 
     memset(&d, 0, sizeof d);
     d.file = p->path;
+    d.is_syscall = 1;
     d.result_reg = REG_NONE;
 
     if (!is_word(t, "syscall"))
@@ -1278,59 +1590,7 @@ static void parse_syscall(Parser *p, Program *prog)
     expect_line_end(p, "the arguments", "Put returns and changes on lines of their own.");
 
     /* Then any number of returns and changes lines. */
-    for (;;) {
-        skip_newlines(p);
-        t = peek(p);
-
-        if (is_word(t, "returns")) {
-            next(p);
-            if (d.has_result || d.never_returns)
-                error_at(p->path, t->line, "%s already has a returns line\n"
-                         "A system call has one result.  Remove one of the lines.", d.name);
-
-            /* returns never: the call does not come back, as with exit. */
-            if (is_word(peek(p), "never")) {
-                next(p);
-                d.never_returns = 1;
-                expect_line_end(p, "returns never", "Write it as: returns never");
-                continue;
-            }
-
-            d.result_reg = parse_reg(p, "the result",
-                                     "A system call returns its result in rax, "
-                                     "or is marked: returns never");
-            if (d.result_reg != RAX)
-                error_at(p->path, t->line, "a system call returns its result in rax, not %s\n"
-                         "Write it as: returns rax i64", reg_names[d.result_reg]);
-            /* An optional name: returns rax result: i64 */
-            if (peek(p)->kind == T_WORD && is_punct(peek_at(p, 1), ':')) {
-                next(p);
-                next(p);
-            }
-            d.result_type = parse_type(p, 0);
-            d.has_result = 1;
-            expect_line_end(p, "the result type", "Write it as: returns rax i64");
-        } else if (is_word(t, "changes")) {
-            next(p);
-            for (;;) {
-                Reg r = parse_reg(p, "changes",
-                                  "List the registers it destroys, such as: changes rcx, r11");
-
-                for (i = 0; i < d.nchanges; i++)
-                    if (d.changes[i] == r)
-                        error_at(p->path, t->line, "%s is listed twice in the changes of %s\n"
-                                 "Remove one of them.", reg_names[r], d.name);
-                d.changes[d.nchanges++] = r;   /* at most 16: no register twice */
-                if (!is_punct(peek(p), ','))
-                    break;
-                next(p);
-            }
-            expect_line_end(p, "the registers",
-                            "Separate the registers with commas, as in: changes rcx, r11");
-        } else {
-            break;
-        }
-    }
+    parse_contract_lines(p, &d);
 
     prog->sys = xrealloc(prog->sys, (prog->nsys + 1) * sizeof *prog->sys);
     prog->sys[prog->nsys++] = d;

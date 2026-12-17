@@ -1,0 +1,2 @@
+tests/errors/parse_restore_except_nothing.j10:11: error: expected a register after except
+    Write it as: restore except rax

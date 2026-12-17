@@ -1,0 +1,2 @@
+tests/errors/check_var_write_unlisted.j10:12: error: f writes total, which is not in its changes
+    Add total to the changes of f.

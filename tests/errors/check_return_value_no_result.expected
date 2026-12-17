@@ -1,0 +1,2 @@
+tests/errors/check_return_value_no_result.j10:10: error: f has no result, so return takes no value
+    Write return on its own, or add a returns line to f.

@@ -1,0 +1,18 @@
+program bad
+
+data    total : i64 = 0
+
+functions
+    f(rdi total: i64)
+
+    start()
+
+code
+function f {
+    return
+}
+
+function start {
+
+    call exit(0)
+}

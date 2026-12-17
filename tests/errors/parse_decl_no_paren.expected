@@ -1,0 +1,2 @@
+tests/errors/parse_decl_no_paren.j10:4: error: expected ( after f, found 'rdi'
+    Declare it as: f(), or with arguments: f(rdi x: i64)

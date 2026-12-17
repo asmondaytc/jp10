@@ -12,6 +12,9 @@ function start {
     regs  r12 n : i64
           r13 c : u8
 
+    mov 0, n
+    mov 0, c
+
     cmp 0, n                     #= cmpq $0, %r12
     jg { inc n }                 #= jg .Lstart_skip1 ; incq %r12 ; .Lstart_skip1:
     cmp 0, n                     #= cmpq $0, %r12

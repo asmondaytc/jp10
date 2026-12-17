@@ -1,0 +1,2 @@
+tests/errors/check_reg_name_or_argument.j10:20: error: x has no value here on at least one path: there rdi still holds n, which it came in with
+    x and n are two names for rdi; writing one destroys the other.

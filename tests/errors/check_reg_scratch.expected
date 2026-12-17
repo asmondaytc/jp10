@@ -1,0 +1,2 @@
+tests/errors/check_reg_scratch.j10:15: error: x is in r11, which the scratch work on line 14 destroys
+    Name another scratch register with via on that line, or keep x in another register.

@@ -1,0 +1,17 @@
+program bad
+
+data    big : i64 = 200
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 small : u8
+
+    fit big, small
+    jne { call exit(1) }           # jne is taken when it did not fit:
+    cmp 200, small                 # the path into the block saw it fit, but
+    je { call exit(2) }            # the path past it did not, and small is empty
+    call exit(0)
+}

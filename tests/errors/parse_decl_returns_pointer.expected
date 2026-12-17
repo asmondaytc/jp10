@@ -1,0 +1,2 @@
+tests/errors/parse_decl_returns_pointer.j10:5: error: pointers are not supported yet
+    They come in stage 4.  For now functions return numbers.

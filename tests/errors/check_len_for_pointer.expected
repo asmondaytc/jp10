@@ -1,2 +1,2 @@
 tests/errors/check_len_for_pointer.j10:10: error: argument 2 of write, buf, is a pointer (*u8), but a number was given
-    Pass a string, or a name from the text section.
+    Pass a string, or a name from the text section.  Passing pointers comes in stage 4.

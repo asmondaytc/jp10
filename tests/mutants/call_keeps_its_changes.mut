@@ -1,0 +1,8 @@
+# The check thinks a call destroys nothing it lists in changes.
+file regcheck.c
+old
+    for (i = 0; i < d->nchanges; i++)
+        lose_reg(w, st, d->changes[i], line, BY_CALL, d, counts);
+new
+    (void)counts;
+end

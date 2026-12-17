@@ -1,0 +1,2 @@
+tests/warnings/uses_never_read.j10:7: warning: rate is in the uses of f, but f never reads it
+    Remove it from the list.

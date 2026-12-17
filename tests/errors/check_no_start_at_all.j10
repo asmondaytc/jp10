@@ -1,0 +1,9 @@
+program bad
+
+functions
+    f()
+
+code
+function f {
+    return
+}

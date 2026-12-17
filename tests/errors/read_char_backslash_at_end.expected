@@ -1,2 +1,2 @@
-tests/errors/read_char_backslash_at_end.j10:16: error: this character constant has no closing '
+tests/errors/read_char_backslash_at_end.j10:18: error: this character constant has no closing '
     A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \0 \\ \" \'.

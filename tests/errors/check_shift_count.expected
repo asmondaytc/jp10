@@ -1,2 +1,2 @@
-tests/errors/check_shift_count.j10:16: error: shl 64: the count must be 0 to 63
+tests/errors/check_shift_count.j10:18: error: shl 64: the count must be 0 to 63
     n is i64, so it has 64 bits.

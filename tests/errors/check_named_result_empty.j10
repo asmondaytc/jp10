@@ -1,0 +1,18 @@
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rax result: i64
+
+    start()
+
+code
+function f {
+    cmp 0, n
+    je { mov 1, result }
+}
+
+function start {
+
+    call exit(0)
+}
