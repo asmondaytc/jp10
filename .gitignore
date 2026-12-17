@@ -39,6 +39,12 @@
 /tests/tools/divagree
 /tests/tools/printagree
 /tests/tools/stragree
+/tests/tools/doccheck
+/tests/bits
+/docs/examples/*
+!/docs/examples/*.j10
+!/docs/examples/*.out
+!/docs/examples/run.txt
 
 # Left behind if as or ld ever fails
 *.s

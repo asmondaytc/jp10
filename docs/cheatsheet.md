@@ -1,0 +1,138 @@
+# JP10 cheat sheet
+
+JP10 is source first: `mov from, to`. A jump at the top of a block **skips** it. A negative result means something failed, except from `str_compare`.
+
+## A file, top to bottom
+
+Sections come in this order, each once. Leave out the ones you don’t need.
+
+```
+program tool                         # always the first line
+use print                            # libraries, one to a line
+
+const   SIZE  = 4096                 # a number, takes no space
+struct  Item { id: u32, flags: u32 }
+data    total : i64 = 0              # needs a starting value
+buffers buf   : u8[SIZE]             # starts as zeros
+text    usage = "usage: tool FILE\n" # read only
+
+functions                            # every function, declared once
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    regs  r12 n : i64                # name every register you use
+    ...
+    call exit(0)
+}
+```
+
+## Types
+
+| Kind | Write |
+| --- | --- |
+| Signed | `i8` `i16` `i32` `i64` |
+| Unsigned | `u8` `u16` `u32` `u64` |
+| Pointer | `*u8`, `*Item`, `reads *u8` if it is only read through |
+| Array | `u8[64]`, and `*u8[4]` is four pointers |
+
+## Value or address
+
+| Write | Get |
+| --- | --- |
+| `mov total, x` | The value in `total` |
+| `lea total, p` | The address of `total` |
+| `mov p[0], x` | The value `p` points to |
+| `mov p.flags, x` | A field of what `p` points to |
+| `mov buf[i], x` | Item `i`, counted in items |
+| `add 8, p` | Moves `p` by 8 bytes |
+
+## Instructions
+
+`mov` `lea` `add` `sub` `inc` `dec` `neg` `and` `or` `xor` `not` `shl` `shr` (unsigned) `sar` (signed) `imul` `cmp` `test`
+
+```
+idiv 5, total -> answer, left_over   # signed; div for unsigned
+idiv 5, total -> _, left_over        # remainder only
+fit big, small                       # large into small, if it fits
+je { call exit(1) }                  # it fit: skip
+```
+
+## Jumps
+
+Read `cmp 0, n` then `jg` as “jump if **n** is greater than 0”.
+
+| After `cmp a, b` | Signed | Unsigned, pointers |
+| --- | --- | --- |
+| b less than a | `jl` | `jb` |
+| b less or equal | `jle` | `jbe` |
+| b greater than a | `jg` | `ja` |
+| b greater or equal | `jge` | `jae` |
+| equal, not equal | `je` `jne` | `je` `jne` |
+
+After `test`: `jz` `jnz`. After signed arithmetic: `jo` `jno` (overflow).
+
+| Write | Does |
+| --- | --- |
+| `jge { ... }` | Skips the block when true |
+| `jge { ... } else { ... }` | Goes to `else` when true |
+| `loop { ... }` | Repeats until `break` |
+| `loop { ... } jne` | Goes back when true |
+| `je loop { ... } jne` | May skip it all, then repeats |
+| `je break`, `jg continue` | Leaves, or starts the next round |
+| `loop outer { ... }`, `je break outer` | Leaves a named loop |
+| `if a = 1 && b < 2 { ... }` | Runs when **true**; two or more tests only |
+
+**The check you will write most:**
+
+```
+cmp 0, n
+jge { call exit(1) }                 # no error: skip the exit
+```
+
+## Functions
+
+```
+functions
+    add_tax(rdi price: i64)
+        returns rax result: i64      # named: fill it, then a bare return
+        uses    rate                 # variables it reads
+        changes rdi, sales           # registers and variables it changes
+```
+
+```
+mov add_tax(100), total              # keep the result
+call add_tax(100)                    # throw it away
+preserve rcx, rdx { ... }            # put back at every way out
+```
+
+- A result with no name needs `return VALUE`.
+- A system call destroys `rax`, `rcx`, `r11` and the registers its arguments go in. Always safe across one: `rbx` `rbp` `r12`-`r15`.
+- `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
+
+## Printing and text
+
+```
+call print("n is ", n, "\n")         # any mix, one write
+call eprint("no such file\n")        # standard error
+call print(width(n, 8), hex(n), char(c))
+call print_text("*")                 # adds to the line, no write yet
+```
+
+| `use strings` | Gives |
+| --- | --- |
+| `str_length(s)` | Length |
+| `str_compare(a, b)` | -1, 0 or 1 |
+| `str_copy(from, to, size)` | Bytes copied, -1 if cut short |
+| `str_find(s, c)` | Position from 0, or -1 |
+| `str_to_i64(s, out)`, `str_to_u64(s, out)` | 0 worked, -1 not a number, -2 too big |
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `jp10 build FILE` | Makes the program beside the source |
+| `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shifts and division |
+| `jp10 run FILE ARGS...` | Builds and runs |
+| `jp10 asm FILE` | Shows the assembly under each line |
+| `jp10 check FILE` | Only reports mistakes |

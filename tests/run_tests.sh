@@ -23,6 +23,10 @@
 #  14. --check: each test stops the program on the right line, and good
 #      programs give the same results with it
 #  15. wc against the system's wc
+#  16. The print and strings libraries
+#  17. bits, from docs/getting-started.md
+#  18. The code in docs/: every program builds and runs, and every piece
+#      is in a program that builds
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
@@ -1154,6 +1158,93 @@ if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/l
 else
     bad "a copy of jp10 for the faulty libraries builds"
 fi
+
+# ------------------------------------------------------------------
+# 17. bits, from docs/getting-started.md
+# ------------------------------------------------------------------
+
+# bits_case ARGUMENT STATUS OUTPUT: what bits prints, on its standard
+# output and standard error together, and its status.
+bits_case() {
+    ./tests/bits "$1" > "$OUT/bits.out" 2>&1
+    status=$?
+    if [ "$status" -eq "$2" ] && [ "$(cat "$OUT/bits.out")" = "$3" ]; then
+        ok "bits $1: $3"
+    else
+        bad "bits $1" "status $status, wanted $2" "got:    $(cat "$OUT/bits.out")" "wanted: $3"
+    fi
+}
+if $JP10 build tests/bits.j10 2> "$OUT/bits.err"; then
+    bits_case 0 0 ".... .... .... .... .... .... .... .... .... .... .... .... .... .... .... ...."
+    bits_case 1 0 ".... .... .... .... .... .... .... .... .... .... .... .... .... .... .... ...*"
+    bits_case 4096 0 ".... .... .... .... .... .... .... .... .... .... .... .... ...* .... .... ...."
+    bits_case 18446744073709551615 0 "**** **** **** **** **** **** **** **** **** **** **** **** **** **** **** ****"
+    bits_case 18446744073709551616 1 "bits: too big"
+    bits_case abc 1 "bits: not a number"
+else
+    bad "bits builds" "$(cat "$OUT/bits.err")"
+fi
+
+# ------------------------------------------------------------------
+# 18. The code in docs/
+# ------------------------------------------------------------------
+
+# tests/tools/doccheck sorts every code block of docs/*.md.  A whole
+# program is built and run as docs/examples/run.txt says, and its output
+# compared with docs/examples/NAME.out if there is one.  Any other piece
+# must appear, line for line, in a program under docs/examples, and
+# every one of those is built.  A piece that only shows a form, with ...
+# or a word in capitals no example uses, is skipped and listed.
+mkdir -p "$OUT/docs"
+(ls docs/*.md; echo --; ls docs/examples/*.j10) \
+    | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+while read -r kind where what; do
+    case "$kind" in
+        skip)
+            ok "docs: $where only shows a form, so it is skipped"
+            ;;
+        piece)
+            ok "docs: $where appears in $what"
+            ;;
+        missing)
+            bad "docs: $where appears in a program under docs/examples" "no example holds all of its lines"
+            ;;
+        program)
+            entry=""
+            while read -r name want args; do
+                [ "$name" = "$what" ] && entry="$want $args"
+            done < docs/examples/run.txt
+            if [ -z "$entry" ]; then
+                bad "docs: the program $what ($where) is in docs/examples/run.txt"
+                continue
+            fi
+            set -- $entry
+            want=$1
+            shift
+            if ! $JP10 build "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
+                bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
+                continue
+            fi
+            "$OUT/docs/$what" "$@" > "$OUT/docs.out"
+            status=$?
+            if [ "$status" -ne "$want" ]; then
+                bad "docs: the program $what ($where) exits with $want" "it exited with $status"
+            elif [ -f "docs/examples/$what.out" ] && ! cmp -s "$OUT/docs.out" "docs/examples/$what.out"; then
+                bad "docs: the program $what ($where) prints what docs/examples/$what.out says" \
+                    "$(diff "docs/examples/$what.out" "$OUT/docs.out")"
+            else
+                ok "docs: the program $what ($where) builds, runs and exits with $want"
+            fi
+            ;;
+    esac
+done < "$OUT/docs.list"
+for src in docs/examples/*.j10; do
+    if $JP10 build "$src" 2> "$OUT/docs.err"; then
+        ok "docs: the example ${src#docs/examples/} builds"
+    else
+        bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
+    fi
+done
 
 # ------------------------------------------------------------------
 # 15. wc against the system's wc

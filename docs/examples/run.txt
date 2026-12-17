@@ -1,0 +1,6 @@
+# The whole programs in docs/: NAME STATUS [ARGUMENTS].  NAME.out, if it
+# is here, is what the program must print.
+hello 0
+sum 0
+bits 0 4096
+calls 0

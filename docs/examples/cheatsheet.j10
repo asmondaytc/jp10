@@ -1,0 +1,51 @@
+# The pieces of docs/cheatsheet.md, in a program that builds.
+program cheatsheet
+use print
+
+data    rate  : i64 = 8
+        sales : i64 = 0
+        total : i64 = 17
+        big   : i64 = 300
+
+functions
+    add_tax(rdi price: i64)
+        returns rax result: i64      # named: fill it, then a bare return
+        uses    rate                 # variables it reads
+        changes rdi, sales           # registers and variables it changes
+
+    start()
+
+code
+function add_tax {
+    mov price, result
+    imul rate, price
+    add price, result
+    add 1, sales
+}
+
+function start {
+    regs  r12 answer    : i64
+          r13 left_over : i64
+          r14 small     : i32
+          rbx n         : i64
+          r15 c         : u8
+
+    idiv 5, total -> answer, left_over   # signed; div for unsigned
+    idiv 5, total -> _, left_over        # remainder only
+    fit big, small                       # large into small, if it fits
+    je { call exit(1) }                  # it fit: skip
+
+    mov add_tax(100), total              # keep the result
+    call add_tax(100)                    # throw it away
+
+    mov total, n
+    mov 'A', c
+    call print("n is ", n, "\n")         # any mix, one write
+    call eprint("no such file\n")        # standard error
+    call print(width(n, 8), hex(n), char(c))
+    call print_text("*")                 # adds to the line, no write yet
+
+    cmp 0, n
+    jge { call exit(1) }                 # no error: skip the exit
+    call exit(0)
+}

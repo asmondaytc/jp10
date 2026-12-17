@@ -1,0 +1,89 @@
+# Why JP10 is the way it is
+
+JP10 exists to make assembly pleasant to write without hiding the machine. Almost every choice below follows from one rule.
+
+> A statement only touches registers you named, or ones its published contract lists. Reading a value that something destroyed is an error.
+
+The name is a play on “gas”, the GNU assembler, as fuel. JP-10 is a jet fuel.
+
+## Why that rule
+
+The worst mistakes in assembly are quiet. You keep a value in `rcx`, a system call destroys it, and the program carries on with the wrong number. Nothing tells you.
+
+Most languages solve this by taking the registers away. JP10 leaves them with you and checks the work. The check exists only while building and adds nothing to the program.
+
+## Why it looks the way it does
+
+**Real instruction names.** You learn the processor, not a replacement for it. `fit` is the only made-up one, because no instruction does that job.
+
+**Source first.** `mov from, to` is the order GAS, gdb and the disassembly all use. One order everywhere means nothing has to be turned around in your head.
+
+**No sizes, no `$`, no `%`.** In plain GAS those marks say what the assembler cannot know. Here the declarations already say it. If `total` grows from `i32` to `i64`, you change one line instead of every line that touches it.
+
+**Names for registers, and every one declared.** There are no exceptions, not even `rax`. A register with no name is one nobody is keeping track of.
+
+**Everything declared at the top.** You can see what a program uses before reading its code. It costs some scrolling, and fixing that is the editor’s job.
+
+**A jump skips its block.** In assembly, `jg` goes somewhere when it is true. With braces, the place it goes is past the block. So the jump you write is the jump you get. It takes some getting used to, which is why the programs comment each one.
+
+**Loops without labels.** Inventing `loop1`, `loop2` and `loop3` is bookkeeping. The translator does it.
+
+**`if` only for joined tests.** One test is already a `cmp` and a jump. Two or more would need a tangle of them, so that is where `if` earns its place.
+
+## Why the translator behaves the way it does
+
+**It never fixes your code.** An error is often a sign that the line was not doing what you meant. A quiet fix would hide that. So it explains and stops, and there is no key to apply a fix.
+
+**It never writes a large value into a small place.** Not even if asked. `fit` checks first, and the next line has to deal with the answer.
+
+**It shows everything.** `jp10 asm` prints the real assembly under each line. The one register it borrows, `r11`, is published, and Linux system calls destroy that one anyway.
+
+**It makes assembly, not machine code.** GCC works the same way. The result can be read, checked by hand, and debugged with ordinary tools.
+
+**It has `--check`.** Tests for overflow and bad indexes are worth having while you work. They are not worth carrying in the finished program, because you did not write them.
+
+## Why functions make promises
+
+A function’s declaration says what it takes, gives back, reads and changes. You write it, and the translator checks it. It never fills it in, because a contract that changes itself to match the code is not a contract.
+
+**Failure always looks the same.** A negative number means it failed, from system calls, `print` and the string functions alike. So there is one check to learn. The one exception is `str_compare`, which cannot fail: its -1 means “comes before”.
+
+## Why it stays small
+
+**Something goes in the language only if a library could not do it.** Jumps, loops and the register check have to be built in. Printing a number does not.
+
+**A feature goes in when a real program needed it.** Not when someone can imagine one that might. Every addition looks reasonable on its own day, and that is how programs grow to hundreds of megabytes.
+
+**You pay only for what you call.** A library function you do not use never reaches your program.
+
+**A program names every library in it,** including the ones its libraries use. That comes with stage 7. It stops one small `use` line from bringing in ten things nobody chose.
+
+## Ideas that were turned down
+
+| Idea | Why not |
+| --- | --- |
+| A key that applies the suggested fix | It hides the mistake |
+| Letting a large value be cut down to fit, if you ask | Too easy to lose part of a number |
+| `=` and `==` in place of `mov` and `cmp` | Easy to mix up, and `mov` is clearer |
+| Declarations next to the code that uses them | There would be no one place to look |
+| Writing sizes, as in `movq` | It repeats the declaration, and can disagree with it |
+| Whole formulas on one line | They need hidden registers. A formula worth reusing can be a library function |
+| Guessing a missing length from the types | It would hide a forgotten argument |
+| Making it run everywhere | It is built for one kind of machine and one person’s work. Others are welcome to it |
+
+## Why the testing is so heavy
+
+A translator bug gives a wrong program that looks right. So the tests do not trust the translator:
+
+- **C works out the answers** for random programs, and `jp10` has to agree.
+- **A second checker** judges thousands of random functions by walking every path. It shares no code with `jp10`, and the two must agree on what to refuse and what to accept.
+- **A junk build** fills every destroyed register with garbage. If an answer changes, the check missed something.
+- **Broken copies** of `jp10` are built on purpose. If the tests do not notice one, the tests get fixed.
+
+## What is still open
+
+- **Reading jumps.** If the skipping jump keeps tripping people up, `if` could be allowed with a single test. That would break nothing already written.
+- **Starting values for structs and arrays.** Setting them in code works, but the print library does it 16 times.
+- **`fit` when you already know it fits.** It still needs a block that never runs.
+
+Each is waiting for a real program to need it.

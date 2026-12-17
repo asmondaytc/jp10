@@ -1,0 +1,39 @@
+# The pieces of docs/reference.md, in a program that builds.
+program reference
+
+data    big : i64 = 300
+
+functions
+    f()
+        changes rax
+
+    start()
+
+code
+function f {
+    regs  r12 left : i64
+          rax sent : i64
+    stack keep   : i64
+          digits : u8[24]
+
+    mov 0, sent
+    mov sent, keep
+}
+
+function start {
+    regs  rbx small : i32
+          rdi bits  : u64
+          rax ones  : u64
+
+    fit big, small
+    je { call exit(1) }          # it fit: skip
+
+    mov 255, bits
+    asm reads rdi returns rax changes rcx {
+        popcntq %rdi, %rax
+    }
+    cmp 8, ones
+    je { call exit(2) }          # eight bits: skip the error
+    call f()
+    call exit(0)
+}

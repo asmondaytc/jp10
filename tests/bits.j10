@@ -1,0 +1,48 @@
+program bits
+use print
+use strings
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    regs  rbx n     : u64
+          r12 bit   : u64
+          r13 count : i64
+          rsi at    : *u64
+    stack value : u64
+
+    cmp 2, argc
+    jge {                               # a number was given: skip the usage
+        call eprint("usage: bits NUMBER\n")
+        call exit(1)
+    }
+    lea value, at
+    mov str_to_u64(argv[1], at), count
+    cmp 0, count
+    jge {                               # it is a number: skip the error
+        cmp -2, count
+        jne {                           # not too big: use the other message
+            call eprint("bits: too big\n")
+        } else {
+            call eprint("bits: not a number\n")
+        }
+        call exit(1)
+    }
+    mov value, n
+    mov 63, count
+    loop {
+        mov n, bit
+        shr count, bit                  # this bit, down in the low place
+        and 1, bit
+        je { call print_text("*") } else { call print_text(".") }
+        cmp 0, count
+        je break                        # the last light: leave
+        test 3, count
+        jne { call print_text(" ") }    # mid-group: skip the space
+        dec count
+    }
+    call print("\n")
+    call exit(0)
+}
