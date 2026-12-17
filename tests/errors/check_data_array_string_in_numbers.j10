@@ -1,0 +1,10 @@
+program bad
+data    sizes : u8[2] = { 1, "two" }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

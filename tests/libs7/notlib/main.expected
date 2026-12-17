@@ -1,0 +1,2 @@
+tests/libs7/notlib/main.j10:3: error: tests/libs7/notlib/helper.j10 is a program, not a library
+    use helper found it in the program's folder.  A library starts with: library helper.  Rename the program, or use another name.

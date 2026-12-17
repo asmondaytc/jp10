@@ -1,5 +1,5 @@
 program bad
-use term
+use ncurses
 
 functions
     start()

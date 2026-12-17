@@ -1,0 +1,2 @@
+tests/errors/check_data_array_pointers.j10:2: error: an array of *u8 in data can only start as zeros
+    Put places in buffers.  Only an array of reads *u8 takes strings and text names.

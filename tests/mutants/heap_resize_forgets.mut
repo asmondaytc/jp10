@@ -1,0 +1,8 @@
+# heap_resize forgets what was in the piece when it moves it.
+file lib/heap.j10
+old
+            mov p[i], c
+            mov c, q[i]
+new
+            mov p[i], c
+end

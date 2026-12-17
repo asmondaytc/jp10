@@ -1,0 +1,9 @@
+# A library of its own with the name of one that comes with JP10.
+library print
+
+functions
+    public print_text(rdi s: reads *u8)
+
+code
+function print_text {
+}

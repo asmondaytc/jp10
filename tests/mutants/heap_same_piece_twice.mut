@@ -1,0 +1,8 @@
+# The heap hands out the same piece twice: a free slot stays on the list.
+file lib/heap.j10
+old
+                mov piece as *Head, h
+                mov h.next, b.free
+new
+                mov piece as *Head, h
+end

@@ -1,0 +1,351 @@
+######################################################
+##  heapdrive: the heap and the arena, driven by tests/tools/heapagree
+######################################################
+# It reads requests from standard input, each three i64s: what to do, a
+# piece's number and a size.  For each it writes four u64s of answers to
+# standard output, which heapagree checks against its model in C.
+#
+# Every byte i of piece number id holds (id * 31 + i) & 255, written
+# when the piece is made or grows, and checked when it is freed, resized
+# or looked at, so any overlap or lost contents shows as wrong bytes.
+#
+#   op  does                    answers
+#   0   mode: size 1 for a      -
+#       --check build
+#   1   heap_alloc(size)        p, the 8 bytes before p, the 8 after the
+#                               piece (0 in a --check build), bytes not
+#                               junk (--check)
+#   2   heap_resize(id, size)   q, before, after, wrong bytes kept
+#   3   heap_free(id)           heap_size first, -, -, wrong bytes
+#   4   heap_size(id)           the size
+#   5   the end                 heap_in_use, heap_mapped
+#   6   arena_init(size)        its status
+#   7   arena_alloc(size)       as for 1
+#   8   look at arena piece id  -, -, -, wrong bytes (size: its size)
+#   9   arena_reset             arena_mapped
+#   10  arena_free              its status, arena_mapped
+program heapdrive
+use heap
+use arena
+
+const   MAXREQ = 200000
+        MAXID  = 8192
+        JUNK   = 0xA5
+struct  Req { op: i64, id: i64, size: i64 }
+        Res { a: u64, b: u64, c: u64, d: u64 }
+data    nreq    : i64 = 0
+        checked : i64 = 0               # 1: a --check build
+buffers reqs : Req[MAXREQ]
+        res  : Res[MAXREQ]
+        ptrs : *u8[MAXID]
+        ar   : Arena
+
+functions
+    # Read every request; 0, or -1 if they do not fit or cannot be read.
+    read_all()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
+        changes nreq, reqs
+
+    # Write every answer; 0, or -1.
+    write_all()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r11
+        uses    nreq, res
+
+    # Fill n bytes of piece id.
+    fill(rdi p: *u8, rsi n: i64, rdx id: i64)
+        changes rax, rcx, r11
+
+    # How many of the first n bytes of piece id are wrong.
+    wrong(rdi p: reads *u8, rsi n: i64, rdx id: i64)
+        returns rax bad: i64
+        changes rcx, r8, r11
+
+    # How many of the first n bytes are not junk.
+    not_junk(rdi p: reads *u8, rsi n: i64)
+        returns rax bad: i64
+        changes rcx
+
+    # The 8 bytes before a piece, and the 8 after its n bytes.
+    before(rdi p: *u8)
+        returns rax v: u64
+        changes rdi
+    after(rdi p: *u8, rsi n: i64)
+        returns rax v: u64
+        changes rdi
+
+    start()
+
+code
+function read_all {
+    regs  rsi at   : *u8
+          rsi rq   : *Req
+          rdx left : i64
+          r8  got  : i64
+          r9  n    : i64
+
+    lea reqs, rq
+    mov rq as *u8, at
+    mov MAXREQ * sizeof(Req), left
+    mov 0, n
+    loop {
+        mov read(0, at, left), got
+        cmp 0, got
+        jge { return -1 }              # read: skip the failure
+        je break                       # the end
+        add got, at
+        add got, n
+        sub got, left
+        jg { return -1 }               # room left: skip; too many requests
+    }
+    idiv sizeof(Req), n -> got
+    mov got, nreq
+    return 0
+}
+
+function write_all {
+    regs  rsi at   : reads *u8
+          rsi rs   : reads *Res
+          rdx left : i64
+          r8  sent : i64
+
+    lea res, rs
+    mov rs as reads *u8, at
+    mov nreq, left
+    imul sizeof(Res), left
+    cmp 0, left
+    jle loop {                         # nothing to write: skip
+        mov write(1, at, left), sent
+        cmp 0, sent
+        jg { return -1 }               # wrote some: skip the failure
+        add sent, at
+        sub sent, left
+    } jg                               # more to write: go back
+    return 0
+}
+
+function fill {
+    regs  rax v : u8
+          rcx i : i64
+
+    mov id, i
+    imul 31, i
+    and 0xFF, i
+    fit i, v
+    je { mov 0, v }                    # it always fits after the and: skip
+    mov 0, i
+    cmp n, i
+    jge loop {                         # nothing to fill: skip
+        mov v, p[i]
+        add 1, v
+        inc i
+        cmp n, i
+    } jl                               # more bytes: go back
+}
+
+function wrong {
+    regs  rcx i : i64
+          r8  v : u8
+
+    mov id, i
+    imul 31, i
+    and 0xFF, i
+    fit i, v
+    je { mov 0, v }                    # it always fits after the and: skip
+    mov 0, bad
+    mov 0, i
+    cmp n, i
+    jge loop {                         # nothing to look at: skip
+        cmp v, p[i]
+        je { inc bad }                 # right: skip
+        add 1, v
+        inc i
+        cmp n, i
+    } jl                               # more bytes: go back
+}
+
+function not_junk {
+    regs  rcx i : i64
+
+    mov 0, bad
+    mov 0, i
+    cmp n, i
+    jge loop {                         # nothing to look at: skip
+        cmp JUNK, p[i]
+        je { inc bad }                 # junk: skip
+        inc i
+        cmp n, i
+    } jl                               # more bytes: go back
+}
+
+function before {
+    regs  rdi w : *u64
+
+    lea p + -8, p
+    mov p as *u64, w
+    mov w[0], v
+}
+
+function after {
+    regs  rdi w : *u64
+
+    lea p + n*1, p
+    mov p as *u64, w
+    mov w[0], v
+}
+
+function start {
+    regs  rbx i    : i64
+          r12 q    : *Req
+          r13 r    : *Res
+          r14 p    : *u8
+          r15 id   : i64
+          rbp size : i64
+          rax n    : i64
+          rax got  : *u8
+          rdx a    : *Arena
+    stack keep : i64                   # the bytes a resize keeps
+
+    mov read_all(), n
+    cmp 0, n
+    je { call exit(2) }                # read: skip the failure
+    mov 0, i
+    loop {
+        cmp nreq, i
+        jge break                      # all done
+        lea reqs[i], q
+        lea res[i], r
+        mov 0, r.a
+        mov 0, r.b
+        mov 0, r.c
+        mov 0, r.d
+        mov q.id, id
+        mov q.size, size
+
+        cmp 0, q.op
+        jne { mov size, checked }      # not the mode: skip
+
+        cmp 1, q.op
+        jne {                          # not heap_alloc: skip
+            mov heap_alloc(size), p
+            mov p, ptrs[id]
+            mov p as u64, r.a
+            cmp 0, p
+            je {                       # none: skip
+                mov before(p), r.b
+                cmp 0, checked
+                jne {                  # a --check build: skip
+                    mov after(p, size), r.c
+                }
+                cmp 0, checked
+                je {                   # a normal build: skip
+                    mov not_junk(p, size) as u64, r.d
+                }
+                call fill(p, size, id)
+            }
+        }
+
+        cmp 2, q.op
+        jne {                          # not heap_resize: skip
+            mov ptrs[id], p
+            mov heap_size(p), n
+            cmp size, n
+            jle { mov size, n }        # it shrinks or stays: skip
+            mov n, keep
+            mov heap_resize(p, size), got
+            mov got as u64, r.a
+            cmp 0, got
+            je {                       # none: skip
+                mov got, p
+                mov p, ptrs[id]
+                mov before(p), r.b
+                cmp 0, checked
+                jne {                  # a --check build: skip
+                    mov after(p, size), r.c
+                }
+                mov wrong(p, keep, id) as u64, r.d
+                call fill(p, size, id)
+            }
+        }
+
+        cmp 3, q.op
+        jne {                          # not heap_free: skip
+            mov ptrs[id], p
+            mov heap_size(p), n
+            mov n as u64, r.a
+            mov wrong(p, n, id) as u64, r.d
+            call heap_free(p)
+        }
+
+        cmp 4, q.op
+        jne {                          # not heap_size: skip
+            mov ptrs[id], p
+            mov heap_size(p), n
+            mov n as u64, r.a
+        }
+
+        cmp 5, q.op
+        jne {                          # not the end: skip
+            mov heap_in_use(), n
+            mov n as u64, r.a
+            mov heap_mapped(), n
+            mov n as u64, r.b
+        }
+
+        cmp 6, q.op
+        jne {                          # not arena_init: skip
+            lea ar, a
+            mov arena_init(a, size), n
+            mov n as u64, r.a
+        }
+
+        cmp 7, q.op
+        jne {                          # not arena_alloc: skip
+            lea ar, a
+            mov arena_alloc(a, size), p
+            mov p, ptrs[id]
+            mov p as u64, r.a
+            cmp 0, p
+            je {                       # none: skip
+                mov before(p), r.b
+                mov after(p, size), r.c
+                cmp 0, checked
+                je {                   # a normal build: skip
+                    mov not_junk(p, size) as u64, r.d
+                }
+                call fill(p, size, id)
+            }
+        }
+
+        cmp 8, q.op
+        jne {                          # not a look at an arena piece: skip
+            mov ptrs[id], p
+            mov wrong(p, size, id) as u64, r.d
+        }
+
+        cmp 9, q.op
+        jne {                          # not arena_reset: skip
+            lea ar, a
+            call arena_reset(a)
+            lea ar, a
+            mov arena_mapped(a), n
+            mov n as u64, r.a
+        }
+
+        cmp 10, q.op
+        jne {                          # not arena_free: skip
+            lea ar, a
+            mov arena_free(a), n
+            mov n as u64, r.a
+            lea ar, a
+            mov arena_mapped(a), n
+            mov n as u64, r.b
+        }
+        inc i
+    }
+    mov write_all(), n
+    cmp 0, n
+    je { call exit(3) }                # written: skip the failure
+    call exit(0)
+}

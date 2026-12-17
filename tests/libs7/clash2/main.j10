@@ -1,0 +1,12 @@
+# Two libraries with the same public name.
+program clash2
+use a
+use b
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

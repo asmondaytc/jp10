@@ -15,6 +15,9 @@
  *   program   a whole program, starting with "program NAME": written to
  *             OUT/NAME.j10, for the tests to build and run.  Prints
  *             "program DOC:LINE NAME".
+ *   library   a whole library, starting with "library NAME" (stage 7):
+ *             written to OUT/NAME.j10 too, where the programs that use it
+ *             find it.  Prints "library DOC:LINE NAME".
  *   piece     anything else: every one of its lines must appear, in the
  *             same order and next to each other, in one of the programs
  *             EXAMPLES (their .j10 paths follow a line "--" on standard input),
@@ -231,7 +234,7 @@ int main(int argc, char **argv)
         load(&doc, docs[d]);
         while (l < doc.n) {
             static char *block[MAX_LINES];
-            int n = 0, first, form = 0, is_program = 0;
+            int n = 0, first, form = 0, is_program = 0, is_library = 0;
 
             if (strncmp(doc.lines[l], "```", 3) != 0) {
                 l++;
@@ -263,6 +266,8 @@ int main(int argc, char **argv)
                     block[n++] = doc.lines[l];
                     if (n == 1 && strncmp(t, "program ", 8) == 0)
                         is_program = 1;
+                    if (n == 1 && strncmp(t, "library ", 8) == 0)
+                        is_library = 1;
                 }
                 l++;
             }
@@ -276,7 +281,7 @@ int main(int argc, char **argv)
                 continue;
             if (form) {
                 printf("skip %s:%d\n", docs[d], first);
-            } else if (is_program) {
+            } else if (is_program || is_library) {
                 char name[128], path[1024];
                 FILE *out;
                 int k;
@@ -292,7 +297,8 @@ int main(int argc, char **argv)
                 for (k = first - 1; k < doc.n && strncmp(doc.lines[k], "```", 3) != 0; k++)
                     fputs(doc.lines[k], out);
                 fclose(out);
-                printf("program %s:%d %s\n", docs[d], first, name);
+                printf("%s %s:%d %s\n", is_program ? "program" : "library", docs[d], first,
+                       name);
             } else {
                 for (i = 0; i < nexamples; i++)
                     if (found_in(block, n, &examples[i]))

@@ -1,0 +1,125 @@
+######################################################
+##  menu: choose a fruit with the arrow keys
+######################################################
+# Stage 7's second target: a small full-screen menu.  The arrows move,
+# Enter chooses, q or Ctrl+C leaves.  The terminal is put back in one
+# place, in start, before anything is printed or the program exits.
+program menu
+use print
+use term
+
+const   COUNT = 4
+data    items : reads *u8[COUNT] = { "Apple", "Banana", "Cherry", "Grape" }
+text    title = "Choose a fruit. Arrows move, Enter chooses, q leaves."
+
+functions
+    draw(rbx at: i32)                          # at: the highlighted item
+        returns rax status: i64                # 0, or the error from writing
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13, r14
+        uses    items
+
+    choose()
+        returns rax result: i64                # the item, -1 for q, -2 for Ctrl+C, -3 for an error
+        changes rbx, rcx, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13, r14
+        uses    items
+
+    start()
+
+code
+function draw {
+    regs  r12 i   : i32
+          r13 p   : reads *u8
+          r14 row : i32
+
+    call term_clear()
+    call term_move(0, 2)
+    call print_text(title)
+    mov 0, i
+    loop {
+        mov i, row
+        add 2, row
+        call term_move(row, 4)
+        cmp i, at
+        jne { call term_color(COLOR_BLACK, COLOR_WHITE) }   # not this one: skip
+        mov items[i], p
+        call print_text(p)
+        call term_style_reset()
+        inc i
+        cmp COUNT, i
+    } jl                                       # more items: go back
+    mov term_flush(), status                   # the whole screen in one go
+}
+
+function choose {
+    regs  rbx at  : i32
+          r12 key : i32
+
+    mov 0, at
+    loop {
+        mov draw(at), result
+        cmp 0, result
+        jge {                                  # drawn: skip the error
+            mov -3, result
+            return
+        }
+        mov term_key(), key                    # KEY_RESIZE just goes round again
+        cmp 0, key
+        jge {                                  # a key: skip the error
+            mov -3, result
+            return
+        }
+        cmp KEY_UP, key
+        jne {                                  # not up: skip
+            cmp 0, at
+            jle { dec at }                     # already at the top: skip
+        }
+        cmp KEY_DOWN, key
+        jne {                                  # not down: skip
+            cmp COUNT - 1, at
+            jge { inc at }                     # already at the bottom: skip
+        }
+        cmp KEY_ENTER, key
+        je break                               # chosen
+        cmp 'q', key
+        jne {                                  # not q: skip
+            mov -1, result
+            return
+        }
+        cmp KEY_CTRL_C, key
+        jne {                                  # not Ctrl+C: skip
+            mov -2, result
+            return
+        }
+    }
+    mov at, result
+}
+
+function start {
+    regs  rbx status : i64
+          r12 got    : i64
+          r13 name   : reads *u8
+
+    mov term_start(), status
+    cmp 0, status
+    jge {                                      # a terminal: skip the error
+        call eprint("menu: this needs a terminal\n")
+        call exit(1)
+    }
+    mov choose(), got                          # the one way out of full-screen
+    call term_end()
+    cmp 0, got
+    jl {                                       # nothing chosen: skip
+        mov items[got], name
+        call print("You chose ", name, ".\n")
+        call exit(0)
+    }
+    cmp -1, got
+    jne {                                      # not q: skip
+        call print("Nothing chosen.\n")
+        call exit(0)
+    }
+    cmp -2, got
+    jne { call exit(130) }                     # not Ctrl+C: skip
+    call eprint("menu: cannot use the terminal\n")
+    call exit(1)
+}

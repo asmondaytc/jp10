@@ -1,0 +1,17 @@
+# Two functions with a warning each; the program reaches only the first.
+library quiet
+
+data    spare : i64 = 0
+
+functions
+    public used()
+        uses    spare
+    public unused()
+        uses    spare
+
+code
+function used {
+}
+
+function unused {
+}

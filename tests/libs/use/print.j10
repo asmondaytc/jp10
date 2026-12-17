@@ -1,4 +1,5 @@
-# A faulty print library, for the tests: it uses another library.
+# A print library that uses another library, for the tests: a program
+# that uses print must name strings too (stage 7).
 library print
 use strings
 

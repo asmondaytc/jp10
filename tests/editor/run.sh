@@ -59,6 +59,7 @@ core.add_thread(function()
 end)
 EOF
 
+JP10_FAKE_SCREEN="$OUT/fake-screen" JP10_FAKE_KEYS="$OUT/fake-keys" \
 JP10_EDITOR_OUT="$OUT/results.txt" JP10_EDITOR_WORK="$OUT/work" JP10_EDITOR_ROOT="$ROOT" \
 JP10_EDITOR_KITS=$([ "$WITH" = kits ] && echo 1) JP10_EDITOR_ONLY=$JP10_EDITOR_ONLY \
 LITE_USERDIR="$OUT/user" SDL_VIDEODRIVER=offscreen \

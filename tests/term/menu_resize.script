@@ -1,0 +1,6 @@
+expect Choose
+count \e[2J
+resize 40 120
+wait 400
+count \e[2J
+send \r

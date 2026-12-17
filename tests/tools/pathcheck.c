@@ -661,11 +661,56 @@ static void write_list(FILE *f, const List *l, int d)
         write_node(f, l->items[i], d);
 }
 
+/*
+ * Stage 7: g1 lives in a library, pclib, which uses another library,
+ * pcshared, and changes its public variable pc_count; so f, which may
+ * call g1, lists pc_count in its changes.  Both go in DIR, beside the
+ * programs, where use finds them.
+ */
+static void write_libraries(const char *dir)
+{
+    char path[512];
+    FILE *f;
+
+    snprintf(path, sizeof path, "%s/pcshared.j10", dir);
+    f = fopen(path, "w");
+    if (f == NULL) {
+        fprintf(stderr, "pathcheck: cannot write %s\n", path);
+        exit(2);
+    }
+    fprintf(f, "library pcshared\n\n"
+               "data    public pc_count : i64 = 0\n");
+    fclose(f);
+    snprintf(path, sizeof path, "%s/pclib.j10", dir);
+    f = fopen(path, "w");
+    if (f == NULL) {
+        fprintf(stderr, "pathcheck: cannot write %s\n", path);
+        exit(2);
+    }
+    fprintf(f, "library pclib\n"
+               "use pcshared\n\n"
+               "functions\n"
+               "    public g1()\n"
+               "        changes rbx, rcx\n"
+               "        changes pc_count\n\n"
+               "code\n"
+               "function g1 {\n"
+               "    regs  rbx t0 : i64\n"
+               "          rcx t1 : i64\n"
+               "    mov 1, t0\n"
+               "    mov 1, t1\n"
+               "    add 1, pc_count\n"
+               "}\n");
+    fclose(f);
+}
+
 static void write_program(FILE *f, const List *body)
 {
     int i, j;
 
-    fprintf(f, "program pathcheck\n\n"
+    fprintf(f, "program pathcheck\n"
+               "use pcshared\n"
+               "use pclib\n\n"
                "struct  Odd { a: u8, b: u8, c: u8 }\n\n"
                "data    ma   : i64 = 1\n"
                "        mb   : i64 = 2\n"
@@ -673,7 +718,8 @@ static void write_program(FILE *f, const List *body)
                "buffers odds : Odd[4]\n"
                "        nums : i64[4]\n\n"
                "functions\n");
-    for (i = 0; i < NHELPERS - 1; i++) {      /* getpid is a system call */
+    /* getpid is a system call, and g1 is in a library (stage 7) */
+    for (i = 1; i < NHELPERS - 1; i++) {
         fprintf(f, "    %s()\n", helpers[i].name);
         if (helpers[i].has_result)
             fprintf(f, "        returns rax i64\n");
@@ -684,10 +730,11 @@ static void write_program(FILE *f, const List *body)
     }
     fprintf(f, "    f(rdi p: i64, rsi q: i64)\n"
                "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb, odds, nums\n"
+               "        changes pc_count\n"
                "        uses ma, mbig\n\n"
                "    start()\n\n"
                "code\n");
-    for (i = 0; i < NHELPERS - 1; i++) {
+    for (i = 1; i < NHELPERS - 1; i++) {
         fprintf(f, "function %s {\n    regs", helpers[i].name);
         for (j = 0; j < helpers[i].n; j++)
             fprintf(f, "%s %s t%d : i64\n", j ? "         " : " ",
@@ -1385,6 +1432,7 @@ int main(int argc, char **argv)
         return 2;
     }
     count = atoi(argv[2]);
+    write_libraries(argv[1]);
     seen = malloc((size_t)SEEN_SIZE * sizeof *seen);
     seen_used = malloc(SEEN_SIZE);
     if (seen == NULL || seen_used == NULL)

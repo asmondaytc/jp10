@@ -1,0 +1,17 @@
+# A mistake in a function no program calls yet still shows (stage 7).
+library broken
+
+functions
+    public fine()
+    public later()
+        returns rax n: i64
+
+code
+function fine {
+}
+
+function later {
+    regs  rbx x : i64
+
+    mov x, n
+}

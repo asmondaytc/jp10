@@ -1,0 +1,12 @@
+# With low named too, it builds, and mid reaches low: it exits with 7.
+program named
+use mid
+use low
+
+functions
+    start()
+
+code
+function start {
+    call mid_exit()
+}

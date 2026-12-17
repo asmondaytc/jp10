@@ -47,8 +47,16 @@ void error_at(const char *file, int line, const char *fmt, ...);
  */
 void warning_at(const char *file, int line, const char *fmt, ...);
 
+/* Hold back warnings (stage 7): until hold_warnings(NULL), each one is
+ * added to the text at *into instead of being printed. */
+void hold_warnings(char **into);
+
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
+
+/* A path as messages show it: relative to the folder jp10 runs in. */
+const char *shown_path(const char *path);
+void set_builtin_dir(const char *dir);   /* main.c: where the libraries are */
 
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
@@ -177,6 +185,13 @@ typedef struct StructDef {
     Field *fields;
     int nfields;
 
+    /* Libraries (stage 7) */
+    int is_public;      /* in a library: marked public */
+    const char *lib;    /* a copy of another library's public struct: that
+                           library's name; else NULL */
+    struct StructDef *origin;   /* that copy's original, which types point to */
+    const char *file;   /* the file it is written in */
+
     /* Filled in by check.c: */
     int state;          /* 0 not laid out, 1 laying out, 2 done */
     long long size;
@@ -252,6 +267,7 @@ typedef struct Decl {
     int is_public;              /* in a library: a program may call it */
     const char *lib;            /* a library's public function, as the program
                                    sees it: the library's name, else NULL */
+    struct Decl *origin;        /* that copy's original, in its library */
     int reached;                /* in a library: a program reaches it */
 } Decl;
 
@@ -261,6 +277,10 @@ typedef struct {
     int line;
     char *bytes;
     int len;            /* not counting the zero byte stored after it */
+    int is_public;      /* in a library: marked public (stage 7) */
+    const char *lib;    /* a copy of another library's public entry: that
+                           library's name; else NULL */
+    const char *file;   /* the file it is written in */
 } TextEntry;
 
 /* An argument of a call, or an operand of an instruction, as written. */
@@ -359,6 +379,7 @@ typedef struct Place {
     int is_stack;               /* a stack entry (addr.base == AB_STACK) */
     int is_array;               /* an array or struct used as an address (a
                                    pointer argument, or lea) */
+    int is_text;                /* lea of a text name (stage 7) */
 
     /* Filled in by lower.c: the address, ready to use. */
     int ready;
@@ -395,6 +416,9 @@ typedef struct {
     int line;
     const char *file;           /* the program, or the declarations file */
     Arg value;                  /* a number, or the name of another const */
+    int is_public;              /* in a library: marked public (stage 7) */
+    const char *lib;            /* a copy of another library's public entry:
+                                   that library's name; else NULL */
 
     /* Filled in by check.c: */
     int state;                  /* 0 not worked out, 1 working, 2 done */
@@ -402,16 +426,27 @@ typedef struct {
     unsigned long long number;
 } ConstEntry;
 
-/* data total : i64 = 0 */
+/* data total : i64 = 0, or an array with its starting values in braces:
+ * data fruit : reads *u8[2] = { "Apple", pear } (stage 7) */
 typedef struct {
     char *name;
     int line;
     Type *type;
     Arg init;
+    Arg *items;                 /* the values in braces */
+    int nitems;
+    int has_items;              /* written with braces */
+    int is_public;              /* in a library: marked public (stage 7) */
+    const char *lib;            /* a copy of another library's public entry:
+                                   that library's name; else NULL */
+    const char *file;           /* the file it is written in */
 
     /* Filled in by check.c: */
     int negative;
     unsigned long long number;
+    int *item_negative;         /* each value in braces, if a number */
+    unsigned long long *item_number;
+    TextEntry **item_text;      /* each value, if a string or a text name */
 } DataEntry;
 
 /* regs r12 n : i64 */
@@ -433,6 +468,10 @@ typedef struct {
     int align;          /* the alignment of its type (check.c) */
     int file;           /* which source file (lower.c) */
     int hidden;         /* a copy print made: not followed by the check */
+    int is_public;      /* in a library: marked public (stage 7) */
+    const char *lib;    /* a copy of another library's public entry: that
+                           library's name; else NULL */
+    const char *path;   /* the file it is written in */
 } BufEntry;
 
 
@@ -575,7 +614,9 @@ typedef struct FuncDef {
     Block body;
 
     Decl *decl;         /* its declaration; filled in by check.c */
-    int checked;        /* in a library: checked, because a program reaches it */
+    int checked;        /* checked (every function is, from stage 7) */
+    char *warnings;     /* in a library: its warnings, kept until it is
+                           known whether a program reaches it */
 } FuncDef;
 
 typedef struct Program {
@@ -587,8 +628,12 @@ typedef struct Program {
     char **uses;                /* use lines: the libraries it takes in */
     int *use_lines;
     int nuses;
-    struct Program **libs;      /* those libraries, read by main.c */
+    struct Program **libs;      /* the program: every library it ends up with,
+                                   each after the libraries it uses (main.c) */
     int nlibs;
+    struct Program **used;      /* the libraries its own use lines name, in
+                                   order (main.c) */
+    int checked_names;          /* a library: its names are checked (check.c) */
 
     int functions_line;         /* 0 if there is no functions section */
     int code_line;              /* 0 if there is no code section */
@@ -726,6 +771,9 @@ typedef struct {
     char *bytes;
     int len;
     int file;           /* which source file: 1 the program, then libraries */
+    int elsewhere;      /* another library's public text: only its name */
+    int in_data;        /* a string in an array's starting values: written
+                           with the text section */
 } DataItem;
 
 /* A variable from the data section. */
@@ -736,6 +784,10 @@ typedef struct {
     int negative;
     unsigned long long value;
     int file;
+    int count;                  /* an array: its items, each of bits */
+    int *item_negative;         /* each item's number */
+    unsigned long long *item_value;
+    char **item_label;          /* or the label whose address it holds */
 } DataVar;
 
 typedef struct {

@@ -1,0 +1,2 @@
+tests/libs7/three/unlisted.j10:17: error: sell calls stock_add, which changes total, but total is not in the changes of sell
+    Add total to the changes of sell.

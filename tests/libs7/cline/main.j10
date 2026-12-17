@@ -1,0 +1,10 @@
+program cline
+use sdlish
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

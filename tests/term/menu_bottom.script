@@ -1,0 +1,8 @@
+expect Choose
+send \e[B
+send \e[B
+send \e[B
+send \e[B
+send \e[B
+send \e[B
+send \r

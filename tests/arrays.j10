@@ -1,0 +1,32 @@
+# Arrays in data with their starting values (stage 7): numbers, strings
+# and names from text, and lea of a text name into a reads pointer.
+program arrays
+use print
+
+const   N = 3
+data    fruit : reads *u8[N] = { "Apple", pear, "Plum" }
+        nums  : i16[4] = { 1, -2, N, 'a' }
+        bytes : u8[3] = { 0xFF, 0, 2 * N + 1 }
+text    pear  = "Pear"
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 p : reads *u8
+          rbx i : i64
+
+    lea pear, p
+    call print(p, "\n")
+    mov 0, i
+    loop {
+        mov fruit[i], p
+        call print(p, " ", nums[i], " ", bytes[i], "\n")
+        inc i
+        cmp N, i
+    } jl                               # more items: go back
+    mov 'b', nums[3]
+    call print(nums[3], "\n")
+    call exit(0)
+}

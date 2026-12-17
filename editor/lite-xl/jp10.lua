@@ -28,6 +28,10 @@
 --      config.plugins.jp10.jp10 = "/path/to/jp10"   default: the jp10 next to
 --                                                   editor/, else the one in PATH
 --      config.plugins.jp10.gdb = "/path/to/gdb"     default: the gdb in PATH
+--      config.plugins.jp10.terminal = "xterm"       where F5 and F9 run a program
+--                                                   that uses term (stage 7); default:
+--                                                   xfce4-terminal, x-terminal-emulator
+--                                                   or xterm, the first one installed
 -- =============================================================================
 local core    = require "core"
 local common  = require "core.common"
@@ -38,6 +42,7 @@ local keymap  = require "core.keymap"
 config.plugins.jp10 = common.merge({
   jp10 = false,          -- the jp10 program; false: find it
   output_lines = 10000,  -- the output panel keeps this many lines
+  terminal = false,      -- the terminal for full-screen programs; false: find one
 }, config.plugins.jp10)
 
 -- Where this file really is: it is usually a link in the plugins folder.

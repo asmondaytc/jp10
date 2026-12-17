@@ -1,0 +1,2 @@
+tests/errors/parse_data_array_empty.j10:2: error: sizes has no values between the braces
+    Give one value for each item, or put sizes in buffers, where it starts as zero.

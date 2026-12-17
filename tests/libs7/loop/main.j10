@@ -1,0 +1,13 @@
+# a uses b, b uses c, c uses a.
+program loop
+use a
+use b
+use c
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

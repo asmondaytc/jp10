@@ -1,0 +1,10 @@
+program bad
+data    places : *u8[2] = { "a", "b" }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

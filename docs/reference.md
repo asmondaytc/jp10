@@ -1,18 +1,18 @@
 # JP10 reference
 
-This covers JP10 as it stands after stage 5, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 as it stands after stage 7, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 ## 1. Files and sections
 
-A program is one file ending in `.j10`. A comment runs from `#` to the end of the line. A file has these parts, in this order: the `program` line, the `use` lines, then the sections, each at most once:
+A program is a file ending in `.j10`, together with the libraries it uses (section 15). A comment runs from `#` to the end of the line. A file has these parts, in this order: the `program` or `library` line, the `use` lines, then the sections, each at most once:
 
 | Section | Holds | Becomes |
 | --- | --- | --- |
-| `program NAME` | The first line, always present | Nothing |
+| `program NAME` | The first line, always present (`library NAME` in a library) | Nothing |
 | `use NAME` | One library to a line | The library functions you call |
 | `const` | Named numbers | Nothing, they are written into the code |
 | `struct` | Struct types | Nothing |
-| `data` | Numbers and pointers with a starting value | `.data` |
+| `data` | Numbers and pointers with a starting value, and arrays of them with values in braces | `.data` |
 | `buffers` | Anything that starts as zeros, such as arrays and structs | `.bss` |
 | `text` | Named strings | `.rodata` |
 | `functions` | The declaration of every function | Nothing |
@@ -26,6 +26,7 @@ More entries go on the lines below, without repeating the section’s name.
 - Names in `regs`, `stack` and a function’s arguments belong to that function. Two functions can use the same one.
 - System calls are outside the set, because a call is always followed by `(`. A variable may be called `write`. A function may not.
 - Register names, instruction names, jump names, keywords and `_` cannot be used as names.
+- The public names of every library a program uses join its names. A clash is an error that names both files. A library's private names never clash with anything.
 
 ## 3. Types
 
@@ -60,6 +61,15 @@ More entries go on the lines below, without repeating the section’s name.
 - Sums use `+ - * /` and parentheses. `sizeof(Type)` and `NAME.len` can appear in them. They work anywhere a number goes.
 - Escapes are `\n` `\t` `\0` `\\` `\"` `\'`.
 - Every string has a zero byte after it, which `.len` does not count.
+- `lea usage, p` gives the address of a text entry, a `reads *u8`, since text cannot be changed. `p` must be `reads *u8`.
+
+### Arrays with starting values
+
+An array in `data` gives one value for each item, in braces: `primes : i32[4] = { 2, 3, 5, 7 }`. The count must match the length.
+
+- An array of numbers takes numbers, characters and constants, each of which must fit the item type.
+- An array of `reads *u8` takes strings and text names, whose addresses are stored: `names : reads *u8[2] = { "one", two }`. This is the only place `reads` appears in `data`.
+- Arrays of structs, and of other pointers, cannot have starting values yet: put them in `buffers` and fill them in code.
 
 ## 5. Structs
 
@@ -67,7 +77,7 @@ More entries go on the lines below, without repeating the section’s name.
 - Each field should start at a multiple of its alignment: its own size for a number, 8 for a pointer, its item’s alignment for an array, and its largest field’s for a struct. If one does not, you get a warning, and you add the padding: `_pad: u32`.
 - The whole size should be a multiple of the largest alignment among its fields. That gives a warning too.
 - A struct with no warning has the same layout as in C.
-- There is no way yet to give a struct or array starting values. Fill it in code.
+- There is no way yet to give a struct starting values. Fill it in code. Arrays of numbers and of text can have them (section 4).
 
 ## 6. Instructions
 
@@ -270,6 +280,7 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 | `print_i64_width(n, cols)`, `print_u64_width(n, cols)` | A number lined up to the right |
 | `print_hex(n)` | A `u64` in hexadecimal |
 | `print_char(c)` | The low byte of a `u64` |
+| `print_bytes(p, n)` | `n` bytes from `p`, zero bytes too; nothing if `n` is 0 or less |
 | `print_end()` | Nothing: it writes the line, and gives 0 or the first error |
 
 Each has an `eprint_` twin. Use these inside a loop, where `print` would make a system call every time round.
@@ -301,17 +312,79 @@ Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is l
 | `getuid()` | `u32` |
 | `exit(status)` | Never returns |
 
-Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY` and `O_RDWR`.
+| `creat(path, mode)` | `i32`: a new, empty file, open for writing. `mode` holds the permission bits, such as `0x1A4` for rw-r--r-- |
+| `unlink(path)` | `i32`: the file deleted |
+| `lseek(fd, offset, whence)` | `i64`: the new position. `whence` is `SEEK_SET`, `SEEK_CUR` or `SEEK_END` |
+| `mmap(addr, len, prot, flags, fd, offset)` | `i64`: the address, or below 0. Read it with `as *u8` after the test |
+| `munmap(addr, len)`, `mprotect(addr, len, prot)` | `i32` |
+| `mremap(addr, old_len, new_len, flags)` | `i64`: the address, maybe moved with `MREMAP_MAYMOVE` |
+| `ioctl(fd, request, arg)`, `poll(fds, count, timeout_ms)` | `i32` |
+
+Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY`, `O_RDWR` and `O_APPEND`; for `mmap`, `PROT_NONE`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE` and `MAP_ANONYMOUS`.
+
+**The rule for failing.** A function that gives a pointer gives 0 when it fails. Every other function that can fail gives a negative number, the system's error number where there is one, such as -12 for no memory. `str_compare`'s -1 is the one exception: it means "before".
 
 They are declared in `lib/syscalls.j10`. To add one, add its declaration there.
 
-## 15. Writing a library
+## 15. Libraries, and programs of several files
 
-A library is a file in `lib` that starts with `library NAME` instead of `program NAME`. Functions marked `public` can be called by programs. Everything else in it is private, so its names never clash with a program’s.
+A library is a file that starts with `library NAME` instead of `program NAME`. It has the same sections as a program, but no `start`, and it may have no code at all.
 
-For now, a library cannot use another library. Stage 7 adds that, and the program will have to name every one.
+- `use NAME` looks for `NAME.j10` in the program's folder, and among the libraries that come with JP10. So a program split over several files is the program and its own libraries. The same name in both places is an error.
+- `public` marks what a program may use: a function, or an entry of `const`, `struct`, `data`, `buffers` or `text`, such as `data public seen : i64 = 0`. Everything else is private. `public` in a program is an error.
+- A public declaration may only use public structs.
+- A function that touches a public variable, itself or through a function it calls, lists it in `uses` or `changes`. A library's private variables never appear in its callers' lists.
+- A library has its own `use` lines, and sees only the libraries it names, never the program's names.
+- The program names every library it ends up with, including those its libraries use. A missing one is an error that says which library needs it. Libraries that use each other are an error.
+- A shared declarations file is a library with public entries and no code.
+- Every function of every library is checked. Only those the program reaches go into it, and only those give warnings. `jp10 check` and `jp10 asm` take a library on its own, and then check and list all of it.
+- In the output a public name keeps its own name; a private one gets the library's name in front, such as `print.buf`.
 
-## 16. Commands
+## 16. Memory: use arena, use heap
+
+Both hand out pieces from memory they map with `mmap`. A piece starts at a multiple of 16 and is not cleared. Each piece has a check number in front and at least 8 guard bytes after it.
+
+| `heap` | Gives |
+| --- | --- |
+| `heap_alloc(size)` | A piece, or 0: a size of 0 or less, too big, or no memory |
+| `heap_resize(p, size)` | The piece at its new size, maybe moved, its contents kept up to the smaller size; or 0, and `p` untouched |
+| `heap_free(p)` | Nothing. Stops the program unless `p` is a piece in use |
+| `heap_size(p)` | `i64`: the size `p` was given |
+| `heap_in_use()`, `heap_mapped()` | `i64`: pieces not yet freed, and bytes held from the system |
+
+| `arena` | Gives |
+| --- | --- |
+| `arena_init(a, block)` | `i64`: 0, or -22 for a block size of 0 or less. `a` is a `*Arena`, made with `lea` from `buffers ar : Arena` |
+| `arena_alloc(a, size)` | A piece from the current block, or 0 |
+| `arena_reset(a)` | Nothing: every piece gone, the first block kept |
+| `arena_free(a)` | `i64`: every block given back; 0, or a negative error |
+| `arena_mapped(a)` | `i64`: bytes held from the system |
+
+- Freeing a piece twice, or a pointer the heap never gave out (0 too), stops the program with a message on standard error, then `int3`: gdb stops there, and without gdb the status is 133. So does a piece whose guard bytes were overwritten, when it is freed or resized, and a damaged arena piece at `arena_reset` and `arena_free`.
+- All of them destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
+- **Guard mode.** `jp10 build --check` uses `lib/heap_check.j10` for the heap: each piece ends against a page that cannot be touched, so writing past the end crashes on that line, and so does using a freed piece. New pieces of the heap and the arena hold junk. Guard mode takes two memory mappings for every piece, and stops with a message if it reaches Linux's limit.
+
+## 17. Full-screen programs: use term
+
+`term` needs `use print` too; its output goes through print's line, and `term_flush` writes it.
+
+| Function | Does |
+| --- | --- |
+| `term_start()` | Raw keys and the terminal's other screen. 0, or -25 if not in a terminal |
+| `term_end()` | Puts everything back. Safe to call twice |
+| `term_exit(status)`, `term_fail(message, status)` | Put everything back, then exit; `term_fail` prints the message first |
+| `term_clear()`, `term_move(row, col)` | Clear the screen; move the cursor, from 0, 0 at the top left |
+| `term_color(fg, bg)`, `term_style_reset()` | `COLOR_BLACK` to `COLOR_WHITE`, `+ COLOR_BRIGHT`, or `COLOR_DEFAULT` |
+| `term_cursor_hide()`, `term_cursor_show()` | The cursor |
+| `term_size(rows, cols)` | The window's size, into two `*i32` |
+| `term_flush()` | Writes the screen: 0, or the first error |
+| `term_key()` | One key: a byte, a `KEY_` value, or a negative error |
+
+- The keys with names are `KEY_UP`, `KEY_DOWN`, `KEY_LEFT`, `KEY_RIGHT`, `KEY_HOME`, `KEY_END`, `KEY_INSERT`, `KEY_DELETE`, `KEY_PAGE_UP`, `KEY_PAGE_DOWN`, `KEY_F1` to `KEY_F12`, `KEY_ENTER`, `KEY_ESCAPE`, `KEY_BACKSPACE`, `KEY_TAB` and `KEY_CTRL_C`. `KEY_RESIZE` means the window changed size; `KEY_UNKNOWN` is a sequence `term` does not know.
+- Ctrl+C is a key, not a signal. Put the terminal back on every way out: call `term_end` once, in `start`, after the function that runs the screen returns.
+- The functions with a result destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`; the others destroy `rax` too.
+
+## 18. Commands
 
 | Command | Does |
 | --- | --- |
@@ -319,14 +392,16 @@ For now, a library cannot use another library. Stage 7 adds that, and the progra
 | `jp10 build --check FILE` | Adds tests that stop the program, name the line, and exit with status 101 |
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
-| `jp10 check FILE` | Reports mistakes without building |
+| `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 
-`--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division.
+`--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.
 
-## 17. Limits and weak spots
+## 19. Limits and weak spots
 
 - A function can have 64 numbers and pointers on its stack. Arrays do not count.
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.
 - An index through a plain pointer is never checked, because a pointer does not know its length.
 - The translator trusts declarations of system calls and `asm` blocks.
 - It cannot follow a stack pointer that leaves through `as`, an `asm` block, or a function that keeps it.
+- Pointers cannot be subtracted from each other. Keep positions as numbers, as `tac` does.
+- A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.

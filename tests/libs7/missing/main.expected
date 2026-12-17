@@ -1,0 +1,2 @@
+tests/libs7/missing/main.j10:3: error: the mid library uses low, so this program needs use low too
+    Add a line: use low.  The use lines of a program show every library in it.

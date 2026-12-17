@@ -1,0 +1,180 @@
+######################################################
+##  tac: print the lines of a file, last line first
+######################################################
+# Stage 7's first target.  It reads the whole file into one piece from
+# the heap, which grows as needed, keeps where each line starts in a
+# second piece, and prints the lines from the last to the first.  Like
+# the system's tac, a last line with no newline is printed as it is.
+program tac
+use print
+use heap
+
+const   CHUNK = 65536
+data    whole  : *u8  = 0              # the whole file, from the heap
+        used   : i64  = 0              # bytes in it
+        room   : i64  = 0              # bytes it has room for
+        starts : *i64 = 0              # where each line starts, from the heap
+        count  : i64  = 0              # lines in starts
+        space  : i64  = 0              # lines starts has room for
+
+functions
+    read_all(rbx fd: i32)
+        returns rax i64                # 0, a -errno from read, or -12: no memory
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13
+        changes whole, used, room
+
+    add_start(rdi at: i64)
+        returns rax i64                # 0, or -12: no memory
+        changes rcx, rdx, rsi, r8, r9, r10, r11
+        changes starts, count, space
+
+    find_lines()
+        returns rax i64                # 0, or -12: no memory
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13
+        uses    whole, used
+        changes starts, count, space
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function read_all {
+    regs  r12 got : i64
+          r13 at  : *u8
+
+    loop {
+        mov room, got
+        sub used, got                  # room left
+        cmp CHUNK, got
+        jge {                          # room for a whole chunk: skip the growing
+            mov room, got
+            shl 1, got
+            mov heap_resize(whole, got), at
+            cmp 0, at
+            jne { return -12 }         # it grew: skip the failure
+            mov at, whole
+            mov got, room
+        }
+        mov whole, at
+        mov used, got
+        lea at + got*1, at             # where the next bytes go
+        mov read(fd, at, CHUNK), got
+        cmp 0, got
+        jg { return got }              # read some: skip the return
+        add got, used
+    }
+}
+
+function add_start {
+    regs  r8 size : i64
+          r9 p    : *u8
+
+    mov count, size
+    cmp space, size
+    jl {                               # there is room: skip the growing
+        mov space, size
+        shl 4, size                    # twice as many lines, 8 bytes each
+        preserve rdi
+        mov heap_resize(starts as *u8, size), p
+        restore rdi
+        cmp 0, p
+        jne { return -12 }             # it grew: skip the failure
+        mov p as *i64, starts
+        shl 1, space
+    }
+    mov count, size
+    mov at, starts[size]
+    inc count
+    return 0
+}
+
+function find_lines {
+    regs  r12 i  : i64
+          r13 at : *u8
+          rdx c  : u8
+          rax s  : i64
+
+    cmp 0, used
+    jne { return 0 }                   # not empty: skip the return
+    mov add_start(0), s                # the first line starts at 0
+    cmp 0, s
+    jge { return s }                   # it worked: skip the failure
+    mov whole, at
+    mov 0, i
+    loop {
+        mov at[i], c
+        inc i
+        cmp '\n', c
+        jne {                          # not the end of a line: skip
+            cmp used, i
+            jge {                      # it was the last byte: skip
+                mov add_start(i), s
+                cmp 0, s
+                jge { return s }       # it worked: skip the failure
+                mov whole, at
+            }
+        }
+        cmp used, i
+    } jl                               # more bytes: go back
+    return 0
+}
+
+function start {
+    regs  rbx fd   : i32
+          r12 k    : i64               # the line being written, counting down
+          r13 to   : i64               # where it ends
+          rbp from : i64               # where it starts
+          rdi at   : *u8
+          rsi n    : i64
+          rax s    : i64
+
+    mov 0, fd                          # standard input
+    cmp 2, argc
+    jl {                               # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                          # opened: skip the error
+            call eprint("tac: cannot open ", argv[1], "\n")
+            call exit(1)
+        }
+    }
+    mov heap_alloc(CHUNK), whole
+    mov CHUNK, room
+    mov heap_alloc(8 * 1024) as *i64, starts
+    mov 1024, space
+    if whole = 0 || starts = 0 {
+        call eprint("tac: out of memory\n")
+        call exit(1)
+    }
+    mov read_all(fd), s
+    cmp 0, s
+    jge {                              # read it all: skip the error
+        call eprint("tac: cannot read the file\n")
+        call exit(1)
+    }
+    mov find_lines(), s
+    cmp 0, s
+    jge {                              # found them: skip the error
+        call eprint("tac: out of memory\n")
+        call exit(1)
+    }
+    mov used, to
+    mov count, k
+    loop {
+        cmp 0, k
+        jle break                      # no lines left
+        dec k
+        mov starts[k], from
+        mov to, n
+        sub from, n                    # the line's length
+        mov whole, at
+        lea at + from*1, at
+        call print_bytes(at, n)
+        mov from, to
+    }
+    mov print_end(), s                 # the first failed write, if any
+    cmp 0, s
+    jge { call exit(1) }               # all written: skip this exit
+    call heap_free(whole)
+    call heap_free(starts as *u8)
+    call exit(0)
+}

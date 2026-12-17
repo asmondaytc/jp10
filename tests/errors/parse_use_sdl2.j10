@@ -1,0 +1,10 @@
+program bad
+use sdl2
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

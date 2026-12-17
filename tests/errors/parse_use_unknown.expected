@@ -1,2 +1,2 @@
 tests/errors/parse_use_unknown.j10:2: error: there is no library named printing
-    The libraries are: print, strings.
+    The libraries are: print, strings, arena, heap, term.  Your own go in the program's folder, as printing.j10.

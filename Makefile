@@ -21,7 +21,8 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/contract tests/tools/argorder tests/tools/mutate \
         tests/tools/bytes tests/tools/layout tests/tools/memagree \
         tests/tools/ptragree tests/tools/divagree tests/tools/printagree \
-        tests/tools/stragree tests/tools/doccheck tests/tools/regsagree
+        tests/tools/stragree tests/tools/doccheck tests/tools/regsagree \
+        tests/tools/ptyrun tests/tools/heapagree
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -32,7 +33,8 @@ test: jp10 $(TOOLS)
 clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
-	      tests/calls tests/system tests/preserve
+	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
+	      tests/arrays tests/printbytes
 	rm -rf tests/out
 
 .PHONY: test clean sanitize

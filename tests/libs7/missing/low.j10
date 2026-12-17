@@ -1,0 +1,10 @@
+library low
+
+functions
+    public low_exit()
+        returns never
+
+code
+function low_exit {
+    call exit(7)
+}

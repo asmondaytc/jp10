@@ -37,60 +37,248 @@
 #define JP10_SYSCALLS "lib/syscalls.j10"
 #endif
 
-/* The libraries JP10 has, and those that come later (chapter 11). */
-static const char *const libraries[] = { "print", "strings", NULL };
+/* The libraries that come with JP10, and those that come later (chapter 11). */
+static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
-    { "term", 7 }, { "arena", 7 }, { "heap", 7 }, { "ncurses", 9 }, { "sdl2", 10 },
-    { "gtk3", 11 }, { NULL, 0 }
+    { "ncurses", 9 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
 };
 
+/* --check (chapter 6): a library NAME is read from NAME_check.j10 when the
+ * built-in folder has one, such as the heap's guard mode (chapter 8). */
+static int check_build = 0;
+
+/* Every library read so far, by name, so each is read once. */
+typedef struct {
+    const char *name;
+    Program *prog;
+    int loading;        /* its own use lines are being read: a loop */
+    int top_use;        /* the program's use line it was first reached through */
+    const char *needed_by;      /* the library that uses it, or NULL: the program */
+} Loaded;
+
+static Loaded *loaded;
+static int nloaded;
+static const char **loading_chain;  /* the libraries being read, outermost first */
+static int nchain;
+
+/* The folder of a path, with its / at the end, or "" for no folder. */
+static char *folder_of(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+
+    return xstrndup(path, slash != NULL ? (size_t)(slash - path + 1) : 0);
+}
+
+/* The whole of a file, or NULL if it cannot be read. */
+static char *read_file(const char *path, long *size)
+{
+    FILE *f = fopen(path, "rb");
+    char *text = NULL;
+    long n = 0;
+    int c;
+
+    if (f == NULL)
+        return NULL;
+    while ((c = getc(f)) != EOF) {
+        if ((n & 4095) == 0)
+            text = xrealloc(text, (size_t)n + 4097);
+        text[n++] = (char)c;
+    }
+    fclose(f);
+    if (text == NULL)
+        text = xmalloc(1);
+    text[n] = '\0';
+    *size = n;
+    return text;
+}
+
+/* Two files hold the same text: the same file, found from two folders
+ * (a program in the built-in folder itself).  Standard C cannot ask the
+ * system whether two paths are one file, so the text decides. */
+static int same_text(const char *a, const char *b)
+{
+    long na, nb;
+    char *ta = read_file(a, &na), *tb = read_file(b, &nb);
+    int same = ta != NULL && tb != NULL && na == nb && memcmp(ta, tb, (size_t)na) == 0;
+
+    free(ta);
+    free(tb);
+    return same;
+}
+
+static int file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+
+    if (f == NULL)
+        return 0;
+    fclose(f);
+    return 1;
+}
+
+static char *join(const char *dir, const char *name, const char *ending)
+{
+    char *s = xmalloc(strlen(dir) + strlen(name) + strlen(ending) + 1);
+
+    sprintf(s, "%s%s%s", dir, name, ending);
+    return s;
+}
+
+/* The program's folder, and the built-in folder beside syscalls.j10. */
+static char *program_dir, *builtin_dir;
+
+static Program *load_library(const char *name, const char *from, int line, int top_use,
+                             const char *needed_by, const char *decl_path, Program *top);
+
+/* Read the libraries one file's use lines name, each before the file that
+ * uses it, and add them to the program's list (stage 7). */
+static void load_uses(Program *p, const char *decl_path, Program *top, int top_use)
+{
+    int i;
+
+    p->used = xmalloc((size_t)(p->nuses + 1) * sizeof *p->used);
+    for (i = 0; i < p->nuses; i++)
+        p->used[i] = load_library(p->uses[i], p->src->path, p->use_lines[i],
+                                  p == top ? i : top_use, p == top ? NULL : p->name,
+                                  decl_path, top);
+}
+
 /*
- * Read the libraries a program uses (chapter 5).  They live beside the
- * built-in syscalls.j10, in the folder the Makefile builds in, even when
- * JP10_SYSCALLS points somewhere else.
+ * Find and read one library (chapter 5): in the program's folder and in
+ * the built-in folder.  FROM and LINE are the use line that names it.
  */
-static void load_libraries(Program *prog, const char *decl_path)
+static Program *load_library(const char *name, const char *from, int line, int top_use,
+                             const char *needed_by, const char *decl_path, Program *top)
+{
+    char *mine = join(program_dir, name, ".j10");
+    char *built = join(builtin_dir, name, ".j10");
+    char *path;
+    int in_mine, in_built, i, k;
+    Source *src, *dsrc;
+    TokenList toks, dtoks;
+    Program *lib;
+
+    /* Read once; a library met again while its own use lines are being
+     * read is a loop. */
+    for (i = 0; i < nloaded; i++) {
+        if (strcmp(loaded[i].name, name) != 0)
+            continue;
+        if (loaded[i].loading) {
+            char msg[2048] = "";
+
+            for (k = 0; k < nchain && strcmp(loading_chain[k], name) != 0; k++)
+                ;
+            for (; k < nchain; k++) {
+                strncat(msg, loading_chain[k], sizeof msg - strlen(msg) - 1);
+                strncat(msg, " uses ", sizeof msg - strlen(msg) - 1);
+                strncat(msg, k + 1 < nchain ? loading_chain[k + 1] : name,
+                        sizeof msg - strlen(msg) - 1);
+                if (k + 1 < nchain)
+                    strncat(msg, ", ", sizeof msg - strlen(msg) - 1);
+            }
+            error_at(from, line, "these libraries use each other: %s\n"
+                     "A library cannot use itself, even through others.  Move what they "
+                     "share into a library of its own that both use.", msg);
+        }
+        return loaded[i].prog;
+    }
+
+    in_mine = file_exists(mine);
+    in_built = file_exists(built);
+    if (in_mine && in_built && !same_text(mine, built))
+        error_at(from, line, "there are two %s libraries: %s and %s\n"
+                 "One is in the program's folder and one comes with JP10.  Rename yours, "
+                 "and its library line.", name, shown_path(mine), shown_path(built));
+    if (!in_mine && !in_built) {
+        for (k = 0; later_libraries[k].name != NULL; k++)
+            if (strcmp(later_libraries[k].name, name) == 0)
+                error_at(from, line, "the %s library is not supported yet\n"
+                         "It comes in stage %d.", name, later_libraries[k].stage);
+        {
+            char list[512] = "";
+
+            for (k = 0; libraries[k] != NULL; k++) {
+                strcat(list, k > 0 ? ", " : "");
+                strcat(list, libraries[k]);
+            }
+            error_at(from, line, "there is no library named %s\n"
+                     "The libraries are: %s.  Your own go in the program's folder, "
+                     "as %s.j10.", name, list, name);
+        }
+    }
+    path = in_built ? built : mine;
+    if (in_built && check_build) {
+        char *checked = join(builtin_dir, name, "_check.j10");
+
+        if (file_exists(checked))
+            path = checked;
+    }
+
+    src = source_load(path);
+    toks = read_tokens(src);
+    lib = parse_program(src, &toks);
+    if (!lib->is_library && path == mine)
+        error_at(from, line, "%s is a program, not a library\n"
+                 "use %s found it in the program's folder.  A library starts with: "
+                 "library %s.  Rename the program, or use another name.", mine, name, name);
+    if (!lib->is_library || strcmp(lib->name, name) != 0)
+        error_at(path, lib->line, "this file must start with: library %s\n"
+                 "It is the %s library.", name, name);
+
+    /* A library has the system calls too. */
+    dsrc = source_load(decl_path);
+    dtoks = read_tokens(dsrc);
+    parse_syscalls(lib, &dtoks);
+
+    loaded = xrealloc(loaded, (size_t)(nloaded + 1) * sizeof *loaded);
+    loaded[nloaded].name = name;
+    loaded[nloaded].prog = lib;
+    loaded[nloaded].loading = 1;
+    loaded[nloaded].top_use = top_use;
+    loaded[nloaded].needed_by = needed_by;
+    nloaded++;
+
+    loading_chain = xrealloc(loading_chain, (size_t)(nchain + 1) * sizeof *loading_chain);
+    loading_chain[nchain++] = name;
+    load_uses(lib, decl_path, top, top_use);
+    nchain--;
+    for (i = 0; i < nloaded; i++)
+        if (loaded[i].prog == lib)
+            loaded[i].loading = 0;
+
+    /* After the libraries it uses. */
+    top->libs = xrealloc(top->libs, (size_t)(top->nlibs + 1) * sizeof *top->libs);
+    top->libs[top->nlibs++] = lib;
+    return lib;
+}
+
+/*
+ * Read every library a program ends up with.  A program names them all
+ * (chapter 5): a library another library needs is an error until the
+ * program has its own use line for it.
+ */
+static void load_libraries(Program *prog, const char *path, const char *decl_path)
 {
     int i, k;
 
-    for (i = 0; i < prog->nuses; i++) {
-        const char *name = prog->uses[i];
-        const char *slash = strrchr(JP10_SYSCALLS, '/');
-        size_t dir = slash != NULL ? (size_t)(slash - JP10_SYSCALLS + 1) : 0;
-        char *path = xmalloc(dir + strlen(name) + 8);
-        Source *src, *dsrc;
-        TokenList toks, dtoks;
-        Program *lib;
-        int known = 0;
+    program_dir = folder_of(path);
+    builtin_dir = folder_of(JP10_SYSCALLS);
+    set_builtin_dir(builtin_dir);
+    load_uses(prog, decl_path, prog, 0);
+    if (prog->is_library)
+        return;     /* a library read on its own names only its own */
+    for (i = 0; i < nloaded; i++) {
+        int named = 0;
 
-        for (k = 0; later_libraries[k].name != NULL; k++)
-            if (strcmp(later_libraries[k].name, name) == 0)
-                error_at(prog->src->path, prog->use_lines[i], "the %s library is not "
-                         "supported yet\nIt comes in stage %d.", name,
-                         later_libraries[k].stage);
-        for (k = 0; libraries[k] != NULL; k++)
-            if (strcmp(libraries[k], name) == 0)
-                known = 1;
-        if (!known)
-            error_at(prog->src->path, prog->use_lines[i], "there is no library named %s\n"
-                     "The libraries are: print, strings.", name);
-
-        memcpy(path, JP10_SYSCALLS, dir);
-        sprintf(path + dir, "%s.j10", name);
-        src = source_load(path);
-        toks = read_tokens(src);
-        lib = parse_program(src, &toks);
-        if (!lib->is_library || strcmp(lib->name, name) != 0)
-            error_at(path, lib->line, "this file must start with: library %s\n"
-                     "It is the %s library.", name, name);
-
-        /* A library has the system calls too. */
-        dsrc = source_load(decl_path);
-        dtoks = read_tokens(dsrc);
-        parse_syscalls(lib, &dtoks);
-
-        prog->libs = xrealloc(prog->libs, (size_t)(prog->nlibs + 1) * sizeof *prog->libs);
-        prog->libs[prog->nlibs++] = lib;
+        for (k = 0; k < prog->nuses; k++)
+            if (strcmp(prog->uses[k], loaded[i].name) == 0)
+                named = 1;
+        if (!named)
+            error_at(prog->src->path, prog->use_lines[loaded[i].top_use],
+                     "the %s library uses %s, so this program needs use %s too\n"
+                     "Add a line: use %s.  The use lines of a program show every library "
+                     "in it.", loaded[i].needed_by, loaded[i].name, loaded[i].name,
+                     loaded[i].name);
     }
 }
 
@@ -138,12 +326,13 @@ static Program *read_program(const char *path, Source **src_out)
     prog = parse_program(src, &toks);
     if (prog->is_library && !allow_library)
         error_at(path, prog->line, "%s is a library, not a program\n"
-                 "A program starts with program NAME and has use %s.", path, prog->name);
+                 "A program starts with program NAME and has use %s.  jp10 check and "
+                 "jp10 asm take a library.", path, prog->name);
 
     decl_src = source_load(decl_path);
     decl_toks = read_tokens(decl_src);
     parse_syscalls(prog, &decl_toks);
-    load_libraries(prog, decl_path);
+    load_libraries(prog, path, decl_path);
     if (src_out != NULL)
         *src_out = src;
     return prog;
@@ -270,6 +459,14 @@ int main(int argc, char **argv)
 
             regs_set_top(prog);
             check_program(prog);
+            /* every library it ends up with, and where it was read from
+             * (stage 7): the editor runs a term program in a terminal */
+            {
+                int k;
+
+                for (k = 0; k < prog->nlibs; k++)
+                    printf("use\t%s\t%s\n", prog->libs[k]->name, prog->libs[k]->src->path);
+            }
             /* where the debugger finds the numbers, then the lines */
             regs_places(prog, lower_program(prog), stdout);
             regs_report(prog, stdout);
@@ -308,6 +505,7 @@ int main(int argc, char **argv)
 
         free(output_name(argv[3]));
         source_use_stdin(argv[3]);
+        allow_library = 1;
         low = translate(argv[3], &src);
         write_listing(stdout, low, src);
         return 0;
@@ -321,6 +519,7 @@ int main(int argc, char **argv)
             error_plain("--check works with build, run and asm, not %s\n"
                         "Write it as: jp10 build --check FILE", cmd);
         lower_set_check(1);
+        check_build = 1;
     } else if (argc >= 3) {
         cmd = argv[1];
         path = argv[2];
@@ -333,14 +532,19 @@ int main(int argc, char **argv)
         usage();
     free(output_name(path));    /* refuses a name not ending in .j10 */
 
+    /* check and asm take a library too (stage 7); build and run do not */
     if (strcmp(cmd, "check") == 0) {
+        allow_library = 1;
         translate(path, NULL);
         return 0;
     }
 
     if (strcmp(cmd, "asm") == 0) {
         Source *src;
-        Lowered *low = translate(path, &src);
+        Lowered *low;
+
+        allow_library = 1;
+        low = translate(path, &src);
 
         write_listing(stdout, low, src);
         return 0;

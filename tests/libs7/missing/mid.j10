@@ -1,0 +1,11 @@
+library mid
+use low
+
+functions
+    public mid_exit()
+        returns never
+
+code
+function mid_exit {
+    call low_exit()
+}

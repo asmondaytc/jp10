@@ -1,0 +1,2 @@
+tests/errors/check_lea_text_not_reads.j10:11: error: usage is text, which nothing may change, so its address goes into a reads pointer, and p is not one
+    Declare p as reads *u8.

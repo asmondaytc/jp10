@@ -1,0 +1,12 @@
+# Two libraries that use each other.
+program loop2
+use x
+use y
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

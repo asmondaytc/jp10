@@ -1,0 +1,2 @@
+tests/libs7/private/vault.j10:6: error: the function vault_open is public, but it uses the struct Secret, which is private
+    Make Secret public, or keep vault_open private: a program could not name its type.

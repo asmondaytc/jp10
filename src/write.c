@@ -500,7 +500,8 @@ static void emit_line_strings(Output *out, const Lowered *low, int line, char *d
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if (d->name != NULL || d->line != line || d->file != cur_file || done[i])
+        if (d->name != NULL || d->in_data || d->line != line || d->file != cur_file
+            || done[i])
             continue;
         done[i] = 1;
         if (first)
@@ -545,9 +546,19 @@ static Output build_output(const Lowered *low)
             emit(&out, v->line, 0, ".data", "");
         emit(&out, v->line, 0, ".balign", "%d", v->bits / 8);
         emit(&out, v->line, 0, ".type", "%s, @object", v->name);
-        emit(&out, v->line, 0, ".size", "%s, %d", v->name, v->bits / 8);
+        emit(&out, v->line, 0, ".size", "%s, %d", v->name,
+             v->bits / 8 * (v->count > 0 ? v->count : 1));
         emit_label(&out, v->line, v->name);
-        emit(&out, v->line, 0, sizes[k], "%s%llu", v->negative ? "-" : "", v->value);
+        if (v->count == 0)
+            emit(&out, v->line, 0, sizes[k], "%s%llu", v->negative ? "-" : "", v->value);
+        /* An array: one line for each item, a number or an address */
+        for (j = 0; j < v->count; j++) {
+            if (v->item_label[j] != NULL)
+                emit(&out, v->line, 0, ".quad", "%s", v->item_label[j]);
+            else
+                emit(&out, v->line, 0, sizes[k], "%s%llu", v->item_negative[j] ? "-" : "",
+                     v->item_value[j]);
+        }
     }
 
     /* The buffers: zeros, so they take no room in the file. */
@@ -569,7 +580,7 @@ static Output build_output(const Lowered *low)
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if (d->name == NULL)
+        if ((d->name == NULL && !d->in_data) || d->elsewhere)
             continue;
         cur_file = d->file;
         if (first)

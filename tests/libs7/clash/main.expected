@@ -1,0 +1,2 @@
+tests/libs7/clash/main.j10:6: error: KEY_DOWN is also a public name of the keys library, in tests/libs7/clash/keys.j10 on line 4
+    Give yours another name.

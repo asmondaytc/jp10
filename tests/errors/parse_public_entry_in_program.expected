@@ -1,0 +1,2 @@
+tests/errors/parse_public_entry_in_program.j10:2: error: public is only for libraries
+    Everything in a program belongs to it already.  Remove public.

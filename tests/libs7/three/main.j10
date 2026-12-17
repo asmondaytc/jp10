@@ -1,0 +1,39 @@
+# A program in three files: itself, its shared declarations and its
+# stock library, all found by use in this folder (stage 7).
+program shop
+use print
+use shared
+use stock
+
+functions
+    sell(rbx i: i64, r12 price: i64)
+        changes rax, rdi, rsi, r11
+        changes total, items
+
+    start()
+
+code
+function sell {
+    call stock_add(i, price)
+}
+
+function start {
+    regs  rbx i : i64
+          r12 p : reads *u8
+          r13 n : i64
+
+    call sell(0, 3)
+    call sell(2, 10)
+    call sell(0, 3)
+    call print(shop_name, "\n")
+    mov 0, i
+    loop {
+        mov names[i], p
+        mov stock_count(i), n
+        call print(p, " ", n, "\n")
+        inc i
+        cmp ITEMS, i
+    } jl                                # more items: go back
+    call print("total ", total, "\n")
+    call exit(0)
+}

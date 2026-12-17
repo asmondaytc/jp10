@@ -1,0 +1,18 @@
+# New pieces are not cleared.  In a --check build they hold junk: this
+# exits with 1 there, and with 0 in a normal build, where a fresh mmap
+# gives zeros.
+program junk
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+
+    mov heap_alloc(64), p
+    cmp 0, p[10]
+    je { call exit(1) }                # zero: skip
+    call exit(0)
+}

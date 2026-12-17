@@ -1,0 +1,10 @@
+# Shared declarations for the shop program: a library with public
+# entries and no code (stage 7).
+library shared
+
+const   public ITEMS = 3
+struct  public Item { price: i64, count: i64 }
+data    public total : i64 = 0              # every price added so far
+        public names : reads *u8[ITEMS] = { "pen", "cup", "hat" }
+buffers public items : Item[ITEMS]
+text    public shop_name = "The Corner Shop"

@@ -1,6 +1,6 @@
 # JP10 cheat sheet
 
-JP10 is source first: `mov from, to`. A jump at the top of a block **skips** it. A negative result means something failed, except from `str_compare`.
+JP10 is source first: `mov from, to`. A jump at the top of a block **skips** it. A pointer of 0 means something failed; so does a negative number, except from `str_compare`.
 
 ## A file, top to bottom
 
@@ -127,12 +127,25 @@ call print_text("*")                 # adds to the line, no write yet
 | `str_find(s, c)` | Position from 0, or -1 |
 | `str_to_i64(s, out)`, `str_to_u64(s, out)` | 0 worked, -1 not a number, -2 too big |
 
+## Libraries, memory and the screen
+
+| Write | Means |
+| --- | --- |
+| `use tally` | `tally.j10` in the program's folder, or a library that comes with JP10 |
+| `library tally` | The first line of a library |
+| `public` before a function or an entry | A program may use it; it joins the program's names |
+| `names : reads *u8[2] = { "a", b }` | An array in `data` with starting values |
+| `heap_alloc(n)`, `heap_resize(p, n)`, `heap_free(p)` | Pieces that come and go; 0 means no memory |
+| `arena_init(a, size)`, `arena_alloc(a, n)`, `arena_free(a)` | Many pieces, given back at once |
+| `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |
+| `print_bytes(p, n)` | `n` bytes into the line, zero bytes too |
+
 ## Commands
 
 | Command | Does |
 | --- | --- |
 | `jp10 build FILE` | Makes the program beside the source |
-| `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shifts and division |
+| `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shifts and division; the heap in guard mode |
 | `jp10 run FILE ARGS...` | Builds and runs |
 | `jp10 asm FILE` | Shows the assembly under each line |
-| `jp10 check FILE` | Only reports mistakes |
+| `jp10 check FILE` | Only reports mistakes; FILE may be a library |

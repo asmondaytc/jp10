@@ -1,0 +1,10 @@
+program bad
+data    names : reads *u8[2] = { "one", two }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

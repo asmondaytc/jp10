@@ -46,7 +46,9 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 
 A function’s declaration says what it takes, gives back, reads and changes. You write it, and the translator checks it. It never fills it in, because a contract that changes itself to match the code is not a contract.
 
-**Failure always looks the same.** A negative number means it failed, from system calls, `print` and the string functions alike. So there is one check to learn. The one exception is `str_compare`, which cannot fail: its -1 means “comes before”.
+**Failure always looks the same.** A function that gives a pointer gives 0 when it fails, as `heap_alloc` does: no pointer can be 0, and a negative pointer would be a valid-looking address. Every other function gives a negative number, from system calls, `print` and the string functions alike. So there are two checks to learn, and the type tells you which. The one exception is `str_compare`, which cannot fail: its -1 means “comes before”.
+
+**The heap stops instead of guessing.** Freeing a piece twice, or a pointer it never gave out, stops the program with a message. Ignoring it would hide a bug that later breaks something far away.
 
 ## Why it stays small
 
@@ -56,7 +58,11 @@ A function’s declaration says what it takes, gives back, reads and changes. Yo
 
 **You pay only for what you call.** A library function you do not use never reaches your program.
 
-**A program names every library in it,** including the ones its libraries use. That comes with stage 7. It stops one small `use` line from bringing in ten things nobody chose.
+**A program names every library in it,** including the ones its libraries use. It stops one small `use` line from bringing in ten things nobody chose.
+
+**There is one way to split a program.** The other files are libraries of its own, found by `use` in its folder. A shared declarations file is just a library with no code. Nothing new to learn, and every file reads the same way.
+
+**The terminal is put back in one place.** JP10 will not run hidden code at every `exit`, so a full-screen program says it once: `term_end` in `start`, after the function that runs the screen returns.
 
 ## Ideas that were turned down
 
@@ -83,7 +89,7 @@ A translator bug gives a wrong program that looks right. So the tests do not tru
 ## What is still open
 
 - **Reading jumps.** If the skipping jump keeps tripping people up, `if` could be allowed with a single test. That would break nothing already written.
-- **Starting values for structs and arrays.** Setting them in code works, but the print library does it 16 times.
+- **Starting values for structs.** Arrays of numbers and of text have them now; structs wait for a program that needs them.
 - **`fit` when you already know it fits.** It still needs a block that never runs.
 
 Each is waiting for a real program to need it.

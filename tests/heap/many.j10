@@ -1,0 +1,41 @@
+# Guard mode (--check) needs two memory mappings for every piece, and
+# Linux limits how many a program may have.  This uses up nearly all of
+# them first, cheaply: one large mapping, split page by page with
+# mprotect, touching no memory.  Then the heap cannot make a piece, and
+# must stop with a message that says why, not return 0.
+program many
+use heap
+
+const   PAGE = 4096
+        PAGES = 0x200000                # 8 GiB of address space, never touched
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx base : *u8
+          r12 at   : *u8
+          r13 i    : i64
+          rax got  : i64
+          r14 p    : *u8
+
+    mov mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+    cmp 0, got
+    jge { call exit(2) }               # mapped: skip the failure
+    mov got as *u8, base
+    mov 0, i
+    loop {
+        mov i, got
+        imul PAGE, got
+        mov base, at
+        lea at + got*1, at
+        mov mprotect(at, PAGE, PROT_READ), got
+        cmp 0, got
+        jl break                       # the limit: no more mappings
+        add 2, i
+        cmp PAGES, i
+    } jl                               # more pages: go back
+    mov heap_alloc(16), p
+    call exit(1)                       # it should have stopped
+}

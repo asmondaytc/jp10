@@ -1,0 +1,10 @@
+program both
+use print
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

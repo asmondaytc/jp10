@@ -429,9 +429,12 @@ return function(J)
     if sess.ended then return end
     sess.ended = true
     if sess.pid then os.execute("kill -9 " .. sess.pid .. " 2>/dev/null") end
-    for _, p in ipairs { sess.proc, sess.reader } do
+    -- (not ipairs: a full-screen session has no reader, and ipairs stops at it)
+    for _, key in ipairs { "proc", "reader", "term" } do
+      local p = sess[key]
       if p and p:running() then pcall(p.kill, p) end
     end
+    if sess.tty_file then os.remove(sess.tty_file) end
     if sess.input then sess.input:close(); sess.input = nil end
     for _, path in ipairs(sess.fifos or {}) do os.remove(path) end
     if S == sess then S = nil end
@@ -493,10 +496,99 @@ return function(J)
   -- ---- starting -----------------------------------------------------------------------
   local function name_of(path) return path:match("([^/]*)$") end
 
-  local function begin(doc, binary, gdb)
+  -- A full-screen program (stage 7): a terminal window that only shows the
+  -- program's input and output.  Returns the window's process and its
+  -- terminal's name, such as /dev/pts/3, or nil.
+  local function program_terminal(sess)
+    sess.tty_file = os.tmpname()
+    local script = "tty > " .. J.quoted(sess.tty_file) .. "\n"
+      .. "printf '%s runs here while Lite XL debugs it.\\n' " .. J.quoted(sess.name) .. "\n"
+      .. "exec sleep 2147483647\n"
+    local proc = J.start_terminal(script, sess.name .. " (debugging)")
+    if not proc then return nil end
+    local t0 = system.get_time()
+    while system.get_time() - t0 < 15 do
+      local f = io.open(sess.tty_file, "r")
+      local tty = f and f:read("*l")
+      if f then f:close() end
+      if tty and tty:match("^/dev/") then return proc, tty end
+      if not proc:running() then break end
+      coroutine.yield(0.05)
+    end
+    core.error("jp10: the terminal window did not start")
+    if proc:running() then proc:kill() end
+    return nil
+  end
+
+  -- What every session tells gdb first: its settings, the registers, and
+  -- the breakpoints (or start's first line).
+  local function setup(sess)
+    cmd(sess, "-gdb-set mi-async on")
+    cmd(sess, "-gdb-set pagination off")
+    cmd(sess, "-gdb-set confirm off")
+    -- the program gets the editor's environment, as it would from a shell
+    -- (gdb adds the terminal's size otherwise)
+    console(sess, "unset environment LINES")
+    console(sess, "unset environment COLUMNS")
+    local r = cmd(sess, "-data-list-register-names")
+    local names = r and r.data["register-names"] or {}
+    local want = { eflags = true }
+    for _, n in ipairs(REGS) do want[n] = true end
+    sess.reg_by_number, sess.reg_numbers = {}, ""
+    local nums = {}
+    for i, n in ipairs(names) do
+      if want[n] then sess.reg_by_number[i - 1] = n; table.insert(nums, tostring(i - 1)) end
+    end
+    sess.reg_numbers = table.concat(nums, " ")
+    bp_number = {}
+    local any = false
+    for f, set in pairs(breakpoints) do
+      for line in pairs(set) do
+        if insert_bp(sess, f, line) then any = true end
+      end
+    end
+    if not any then cmd(sess, "-break-insert -t start") end
+  end
+
+  local function begin(doc, binary, gdb, full_screen)
     local file = doc.abs_filename
     local args = J.args_of[file] or ""
     local reads_file = args:match("<%s*%S+%s*$") ~= nil
+    if full_screen then
+      if reads_file then
+        core.error("jp10: %s uses term, so it reads keys from its terminal, not from a file: "
+                   .. "remove the < FILE from its arguments", name_of(binary))
+        return
+      end
+      local sess = { token = 0, results = {}, console = {}, stop_count = 0, doc = doc,
+                     file = file, binary = binary, name = name_of(binary) }
+      local term, tty = program_terminal(sess)
+      if not term then cleanup(sess); return end
+      sess.term = term
+      sess.proc = J.start({ gdb, "--interpreter=mi3", "--quiet", "--nx", binary },
+                          { cwd = dir_of(binary), stdin = process.REDIRECT_PIPE,
+                            stdout = process.REDIRECT_PIPE, stderr = process.REDIRECT_STDOUT })
+      if not sess.proc then
+        core.error("jp10: cannot start gdb")
+        cleanup(sess)
+        return
+      end
+      S = sess
+      core.add_thread(function() reader(sess) end)
+      local view = J.panel_view(J.OUTPUT)
+      J.append_panel(J.OUTPUT, "$ gdb ./" .. sess.name .. (args ~= "" and (" " .. args) or "")
+                     .. "   (its input and output in a terminal window: it uses term)\n")
+      if view then view.title = "output - " .. sess.name .. " - debugging - Shift+F5 stops" end
+      J.set_job({ proc = term, kind = "debug", name = sess.name, in_terminal = true,
+                  reads_file = true })
+      core.add_thread(function()
+        setup(sess)
+        cmd(sess, "-inferior-tty-set " .. tty)
+        cmd(sess, "-exec-arguments " .. args)
+        exec(sess, "-exec-run")
+      end)
+      return
+    end
     local base = os.tmpname()
     os.remove(base)
     local fifo_in, fifo_out = base .. ".in", base .. ".out"
@@ -546,32 +638,7 @@ return function(J)
     core.add_thread(function() J.read_output(sess.reader, view, sess.name, job) end)
 
     core.add_thread(function()
-      cmd(sess, "-gdb-set mi-async on")
-      cmd(sess, "-gdb-set pagination off")
-      cmd(sess, "-gdb-set confirm off")
-      -- the program gets the editor's environment, as it would from a shell
-      -- (gdb adds the terminal's size otherwise)
-      console(sess, "unset environment LINES")
-      console(sess, "unset environment COLUMNS")
-      local r = cmd(sess, "-data-list-register-names")
-      local names = r and r.data["register-names"] or {}
-      local want = { eflags = true }
-      for _, n in ipairs(REGS) do want[n] = true end
-      sess.reg_by_number, sess.reg_numbers = {}, ""
-      local nums = {}
-      for i, n in ipairs(names) do
-        if want[n] then sess.reg_by_number[i - 1] = n; table.insert(nums, tostring(i - 1)) end
-      end
-      sess.reg_numbers = table.concat(nums, " ")
-      -- the breakpoints, or start's first line
-      bp_number = {}
-      local any = false
-      for f, set in pairs(breakpoints) do
-        for line in pairs(set) do
-          if insert_bp(sess, f, line) then any = true end
-        end
-      end
-      if not any then cmd(sess, "-break-insert -t start") end
+      setup(sess)
       cmd(sess, "-exec-arguments " .. args .. (reads_file and "" or (" < " .. fifo_in))
                 .. " > " .. fifo_out .. " 2>&1")
       exec(sess, "-exec-run")
@@ -591,7 +658,9 @@ return function(J)
       core.error("jp10: %s is still running: Shift+F5 stops it", J.job().name)
       return
     end
-    J.build(doc, false, function(ok, binary) if ok then begin(doc, binary, gdb) end end)
+    J.build(doc, false, function(ok, binary)
+      if ok then begin(doc, binary, gdb, J.uses_term(doc.abs_filename)) end
+    end)
   end
 
   local function step(what)

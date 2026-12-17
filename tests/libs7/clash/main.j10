@@ -1,0 +1,14 @@
+# The program's own KEY_DOWN clashes with the keys library's.
+program clash
+use keys
+
+const   LIMIT    = 3                    # keys has a private LIMIT: no clash
+        KEY_DOWN = 2
+
+functions
+    start()
+
+code
+function start {
+    call exit(LIMIT)
+}

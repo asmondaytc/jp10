@@ -67,6 +67,7 @@ typedef struct {
     const TokenList *toks;
     int pos;
     const char *path;
+    int public_entry;   /* the entry being read was marked public (stage 7) */
 } Parser;
 
 /* ------------------------------------------------------------------ */
@@ -587,7 +588,18 @@ static void parse_entries(Parser *p, Program *prog, const char *section,
         skip_newlines(p);
         if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
             break;
+        /* public in front of an entry (stage 7): only in a library */
+        p->public_entry = 0;
+        if (is_word(peek(p), "public")) {
+            Token *t = next(p);
+
+            if (!prog->is_library)
+                error_at(p->path, t->line, "public is only for libraries\n"
+                         "Everything in a program belongs to it already.  Remove public.");
+            p->public_entry = 1;
+        }
         entry(p, prog);
+        p->public_entry = 0;
         count++;
     }
     if (count == 0)
@@ -621,6 +633,7 @@ static void add_const(Parser *p, Program *prog, Token *name)
     c.name = name->text;
     c.line = name->line;
     c.file = p->path;
+    c.is_public = p->public_entry;
     parse_value(p, &c.value, name->text);
     if (c.value.npath > 0 || c.value.as_type != NULL)
         error_at(p->path, c.line, "the value of %s must be a constant\n"
@@ -647,6 +660,8 @@ static void parse_struct_entry(Parser *p, Program *prog)
     memset(&s, 0, sizeof s);
     s.name = name->text;
     s.line = name->line;
+    s.is_public = p->public_entry;
+    s.file = p->path;
     if (!is_punct(t, '{'))
         error_at(p->path, t->line, "expected { after %s, found %s\n"
                  "Write it as: %s { id: u32, flags: u32 }", name->text, describe(t),
@@ -705,14 +720,47 @@ static void parse_data_entry(Parser *p, Program *prog)
     memset(&d, 0, sizeof d);
     d.name = name->text;
     d.line = name->line;
-    d.type = parse_type(p, 0);
+    d.is_public = p->public_entry;
+    d.file = p->path;
+    /* reads is allowed here for an array of strings; check.c refuses it
+     * anywhere else in data */
+    d.type = parse_type(p, 1);
 
     t = next(p);
     if (!is_punct(t, '='))
         error_at(p->path, t->line, "%s has no starting value\n"
                  "Write it as: %s : TYPE = 0.  Space without a starting value goes in "
                  "buffers.", name->text, name->text);
-    parse_value(p, &d.init, name->text);
+    if (is_punct(peek(p), '{')) {
+        /* An array's starting values (stage 7): { 1, 2, 3 }, on one line or
+         * running over several after the { */
+        next(p);
+        d.has_items = 1;
+        for (;;) {
+            Arg a;
+
+            skip_newlines(p);
+            if (is_punct(peek(p), '}') && d.nitems == 0)
+                error_at(p->path, peek(p)->line, "%s has no values between the braces\n"
+                         "Give one value for each item, or put %s in buffers, where it "
+                         "starts as zero.", name->text, name->text);
+            parse_operand(p, &a, "a value");
+            if (a.npath > 0 || a.as_type != NULL || a.kind == A_BYTES || a.kind == A_LEN)
+                error_at(p->path, a.line, "a starting value of %s must be a number, a "
+                         "constant, a string or a name from text\n"
+                         "The translator stores it as it is.", name->text);
+            d.items = xrealloc(d.items, (size_t)(d.nitems + 1) * sizeof *d.items);
+            d.items[d.nitems++] = a;
+            t = next(p);
+            if (is_punct(t, '}'))
+                break;
+            if (!is_punct(t, ','))
+                error_at(p->path, t->line, "expected , or } after a value of %s, found %s\n"
+                         "Separate the values with commas, and end them with }.",
+                         name->text, describe(t));
+        }
+    } else
+        parse_value(p, &d.init, name->text);
     expect_value_end(p, name->text);
 
     prog->datas = xrealloc(prog->datas, (prog->ndatas + 1) * sizeof *prog->datas);
@@ -732,6 +780,8 @@ static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example)
     memset(&b, 0, sizeof b);
     b.name = name->text;
     b.line = name->line;
+    b.is_public = p->public_entry;
+    b.path = p->path;
     b.type = parse_type(p, 0);
     if (is_punct(peek(p), '='))
         error_at(p->path, peek(p)->line, "%s has a starting value, but %s starts as zero\n"
@@ -768,10 +818,13 @@ static void parse_text_entry(Parser *p, Program *prog)
                  "Write it as: %s = \"text\".  The text section holds only strings.",
                  name->text, describe(t), name->text);
 
+    memset(&e, 0, sizeof e);
     e.name = name->text;
     e.line = name->line;
     e.bytes = t->bytes;
     e.len = t->len;
+    e.is_public = p->public_entry;
+    e.file = p->path;
     prog->texts = xrealloc(prog->texts, (prog->ntexts + 1) * sizeof *prog->texts);
     prog->texts[prog->ntexts++] = e;
 
@@ -1832,6 +1885,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
     p.toks = toks;
     p.pos = 0;
     p.path = toks->path;
+    p.public_entry = 0;
 
     /* program NAME, or library NAME (chapter 5) */
     skip_newlines(&p);
@@ -1862,9 +1916,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
         if (!is_word(t, "use"))
             break;
         next(&p);
-        if (prog->is_library)
-            error_at(p.path, t->line, "a library cannot use another library\n"
-                     "Only a program has use lines.");
+        /* (A library may use another library from stage 7.) */
         t = next(&p);
         if (t->kind != T_WORD)
             error_at(p.path, t->line, "expected a library's name after use, found %s\n"
@@ -1903,6 +1955,11 @@ Program *parse_program(const Source *src, const TokenList *toks)
             if (is_word(t, "function"))
                 error_at(p.path, t->line, "a function body must be in the code section\n"
                          "Add a line with code above it.");
+            /* The lines of a C library's description file (chapter 9) */
+            if (is_word(t, "c") || is_word(t, "link"))
+                error_at(p.path, t->line, "calling C is not supported yet\n"
+                         "It comes in stage 8, with description files such as: c SDL_Init(flags: "
+                         "u32) returns i32");
             error_at(p.path, t->line, "expected a section name, found %s\n"
                      "Sections start with const, struct, data, buffers, text, functions "
                      "or code.", describe(t));
@@ -2219,6 +2276,7 @@ void parse_syscalls(Program *prog, const TokenList *toks)
     p.toks = toks;
     p.pos = 0;
     p.path = toks->path;
+    p.public_entry = 0;
 
     for (;;) {
         skip_newlines(&p);

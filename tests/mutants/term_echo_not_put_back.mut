@@ -1,0 +1,8 @@
+# term does not put one setting back: echo stays off after term_end.
+file lib/term.j10
+old
+    mov saved.lflag, raw.lflag
+new
+    and 0xFFFFFFF7, saved.lflag
+    mov saved.lflag, raw.lflag
+end

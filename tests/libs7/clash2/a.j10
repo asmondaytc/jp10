@@ -1,0 +1,3 @@
+library a
+
+data    public counter : i64 = 0

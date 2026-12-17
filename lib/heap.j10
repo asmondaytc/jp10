@@ -1,0 +1,638 @@
+###############################################################
+##  heap.j10: pieces of memory that come and go (chapter 8)
+###############################################################
+# heap_alloc gives a piece of at least the size asked for, starting at
+# a multiple of 16 and not cleared; heap_free gives it back.  It uses
+# only the mmap family of system calls, so it can sit beside C's heap.
+#
+# Each piece has 16 bytes in front of it: its size and a check number,
+# USED while it is given out and FREED after.  After the piece come at
+# least 8 guard bytes, each GUARD, up to the next multiple of 16.  Freeing
+# or resizing a piece checks both, and so does heap_size.
+#
+# Small pieces come from blocks of BLOCK bytes, each holding slots of one
+# size, a power of two from 32 to SMALL.  A block keeps its own list of
+# free slots, and goes back to the system as soon as none is in use.  A
+# larger piece has a mapping of its own, which grows with mremap.
+#
+# Anything wrong, such as freeing a piece twice or a pointer the heap
+# never gave out, stops the program: a message on standard error, then
+# int3, so a debugger stops right there.  Nothing is freed quietly.
+library heap
+
+const   PAGE     = 4096
+        HEADER   = 16                   # the size and the check number
+        BLOCK    = 262144               # bytes in a block of small pieces
+        SMALL    = 65536                # the largest slot in a block
+        MAX_SIZE = 0x400000000000       # 64 TiB: no bookkeeping can overflow
+        USED     = 0x4A50313055534544   # "JP10USED"
+        FREED    = 0x4A50313046524545   # "JP10FREE"
+        GUARD    = 0xFD                 # every guard byte
+        TABLE    = 1024                 # blocks the first table has room for
+
+# Block: one mapping the heap holds, a block of small pieces or one
+# large piece (slot 0); bump is the first slot never handed out yet.
+# Head: what is in front of each piece; next links a free slot to the next.
+struct  Block { start: *u8, end: *u8, slot: i64, used: i64, free: *u8, bump: *u8 }
+        Head  { size: i64, magic: i64, next: *u8 }
+
+data    table  : *Block = 0             # every mapping the heap holds
+        count  : i64 = 0                # blocks in table
+        room   : i64 = 0                # blocks it has room for
+        pieces : i64 = 0                # pieces given out and not freed
+        mapped : i64 = 0                # bytes held from the system
+
+functions
+    # A piece of size bytes, or 0: size 0 or less, too big, or no memory.
+    public heap_alloc(rdi size: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, pieces, mapped
+
+    # The piece made size bytes, keeping what was in it up to the smaller
+    # size: maybe in a new place.  0 if it cannot, and p is untouched.
+    public heap_resize(rdi p: *u8, rsi size: i64)
+        returns rax q: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, pieces, mapped
+
+    # Stops the program unless p is a piece in use.
+    public heap_free(rdi p: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, pieces, mapped
+
+    # The size p was given.
+    public heap_size(rdi p: reads *u8)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    table, count
+
+    public heap_in_use()
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    pieces
+
+    public heap_mapped()
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    mapped
+
+    # The block of a piece in use, with its check number and guard bytes
+    # whole; otherwise it stops the program.  who names the caller.
+    piece_block(rdi p: reads *u8, rsi who: reads *u8)
+        returns rax b: *Block
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    table, count
+
+    # A block of slot-sized slots with one free, or 0.
+    find_room(rdi slot: i64)
+        returns rax b: *Block
+        changes rcx, rdx, r11
+        uses    table, count
+
+    # The smallest slot that holds need bytes.
+    slot_for(rdi need: i64)
+        returns rax slot: i64
+
+    # Add a mapping to the table; 0 if there is no memory for the table.
+    add_block(rdi start: *u8, rsi bytes: i64, rdx slot: i64)
+        returns rax b: *Block
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, mapped
+
+    # Give a mapping back to the system and take it out of the table.
+    remove_block(rdi b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, mapped
+
+    # Free a piece piece_block has checked.
+    release(rdi p: *u8, rsi b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes table, count, room, pieces, mapped
+
+    # Mark the piece in use, and write its guard bytes.
+    set_head(rdi p: *u8, rsi size: i64)
+        changes rcx, rdx, r8
+
+    # 0 if the guard bytes after a piece of size bytes are whole, else -1.
+    guard_broken(rdi p: reads *u8, rsi size: i64)
+        returns rax status: i64
+        changes rcx, rdx
+
+    # Write a text to standard error.
+    say(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r11
+
+    # "heap: WHO: 0x... WHAT", then int3: the debugger stops here.
+    stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
+        returns never
+
+code
+###############################################################
+##  What a program calls
+###############################################################
+function heap_alloc {
+    regs  rbx need  : i64
+          rbx h     : *Head
+          r12 slot  : i64
+          r13 b     : *Block
+          r14 piece : *u8
+          r15 want  : i64
+          rax got   : i64
+          rcx most  : i64
+
+    mov 0, p
+    cmp 0, size
+    jg { return }                       # above 0: skip the failure
+    mov MAX_SIZE, most
+    cmp most, size
+    jle { return }                      # not too big: skip the failure
+    preserve rbx, r12, r13, r14, r15 {
+        mov size, want
+        mov size, need
+        add HEADER + 8, need            # the head, and the least guard bytes
+        cmp SMALL, need
+        jle {                           # it fits a slot: skip the large piece
+            add PAGE - 1, need
+            and -PAGE, need             # whole pages
+            mov mmap(0, need, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            cmp 0, got
+            jge {                       # mapped: skip the failure
+                mov 0, p
+                return
+            }
+            mov got as *u8, piece
+            mov add_block(piece, need, 0), b
+            cmp 0, b
+            jne {                       # in the table: skip the failure
+                call munmap(piece, need)
+                mov 0, p
+                return
+            }
+            mov 1, b.used
+        } else {
+            mov slot_for(need), slot
+            mov find_room(slot), b
+            cmp 0, b
+            jne {                       # a block has room: skip making one
+                mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+                cmp 0, got
+                jge {                   # mapped: skip the failure
+                    mov 0, p
+                    return
+                }
+                mov got as *u8, piece
+                mov add_block(piece, BLOCK, slot), b
+                cmp 0, b
+                jne {                   # in the table: skip the failure
+                    call munmap(piece, BLOCK)
+                    mov 0, p
+                    return
+                }
+            }
+            # a free slot, or the next one never handed out
+            mov b.free, piece
+            cmp 0, piece
+            je {                        # none free: skip to the next new slot
+                mov piece as *Head, h
+                mov h.next, b.free
+            } else {
+                mov b.bump, piece
+                add slot, b.bump
+            }
+            add 1, b.used
+        }
+        add 1, pieces
+        lea piece + HEADER, p
+        call set_head(p, want)
+    }
+}
+
+function heap_resize {
+    regs  rbx b     : *Block
+          r12 h     : *Head
+          r13 have  : i64
+          r14 need  : i64
+          r15 i     : i64
+          rbp want  : i64
+          rax got   : i64
+          rcx c     : u8
+
+    preserve rbx, r12, r13, r14, r15, rbp {
+        mov size, want
+        preserve rdi
+        mov piece_block(p, "heap_resize"), b
+        restore rdi
+        mov p as i64, i
+        sub HEADER, i
+        mov i as *Head, h
+
+        # The room it has: its slot, or its whole mapping.
+        mov b.slot, have
+        cmp 0, have
+        jne {                           # a slot: skip
+            mov b.end as i64, have
+            mov b.start as i64, i
+            sub i, have
+        }
+
+        mov 0, q
+        cmp 0, want
+        jg { return }                   # above 0: skip the failure
+        mov MAX_SIZE, need
+        cmp need, want
+        jle { return }                  # not too big: skip the failure
+        mov want, size
+        mov size, need
+        add HEADER + 8, need
+        cmp have, need
+        jg {                            # it needs more room: skip the change in place
+            call set_head(p, size)
+            mov p, q
+            return
+        }
+
+        # A large piece grows where the system can put it.
+        cmp 0, b.slot
+        jne {                           # in a block: skip
+            add PAGE - 1, need
+            and -PAGE, need
+            mov mremap(b.start, have, need, MREMAP_MAYMOVE), got
+            cmp 0, got
+            jge {                       # it grew: skip the failure
+                mov 0, q
+                return
+            }
+            mov got as *u8, b.start
+            mov got, i
+            add need, i
+            mov i as *u8, b.end
+            add need, mapped
+            sub have, mapped
+            mov b.start, q
+            add HEADER, q
+            call set_head(q, want)
+            return
+        }
+
+        # A small piece: a new one, the contents copied, the old one freed.
+        mov h.size, have                # the bytes to copy
+        preserve rdi
+        mov heap_alloc(want), q
+        restore rdi
+        cmp 0, q
+        jne { return }                  # got one: skip the failure
+        mov 0, i
+        cmp have, i
+        jge loop {                      # nothing to copy: skip
+            mov p[i], c
+            mov c, q[i]
+            inc i
+            cmp have, i
+        } jl                            # more bytes: go back
+        preserve rax
+        call heap_free(p)
+        restore rax
+    }
+}
+
+function heap_free {
+    regs  rsi b : *Block
+
+    preserve rdi
+    mov piece_block(p, "heap_free"), b
+    restore rdi
+    call release(p, b)
+}
+
+function heap_size {
+    regs  rax b  : *Block
+          rdx at : reads *u8
+          rdx h  : reads *Head
+
+    preserve rdi
+    mov piece_block(p, "heap_size"), b
+    restore rdi
+    lea p + -16, at                     # its head
+    mov at as reads *Head, h
+    mov h.size, n
+}
+
+function heap_in_use {
+    mov pieces, n
+}
+
+function heap_mapped {
+    mov mapped, n
+}
+
+###############################################################
+##  The work
+###############################################################
+function piece_block {
+    regs  rcx i    : i64
+          rdx off  : i64
+          r8  mask : i64
+          r9  at   : reads *u8
+          r9  h    : reads *Head
+
+    # The mapping p is in.
+    mov 0, i
+    loop {
+        cmp count, i
+        jl {                            # one more to look at: skip the failure
+            call stop(who, p, "is not a piece in use")
+        }
+        lea table[i], b via r8
+        if p >= b.start && p < b.end {
+            break
+        }
+        inc i
+    }
+
+    # Where a piece of that mapping can start.  p as a number: as cannot
+    # read a reads pointer as one; the heap only does sums with it.
+    asm reads rdi returns rdx {
+        movq %rdi, %rdx
+    }
+    mov b.start as i64, i
+    sub i, off
+    sub HEADER, off                     # from the start of its slot
+    cmp 0, b.slot
+    jne {                               # a block of slots: skip
+        cmp 0, off
+        je { call stop(who, p, "is not a piece in use") }       # the start: skip
+    } else {
+        cmp 0, off
+        jge { call stop(who, p, "is not a piece in use") }      # not in front: skip
+        mov b.slot, mask
+        dec mask
+        test mask, off
+        jz { call stop(who, p, "is not a piece in use") }       # a slot's start: skip
+        cmp b.bump, p
+        jb { call stop(who, p, "is not a piece in use") }       # handed out: skip
+    }
+
+    # Its head, and its guard bytes.
+    lea p + -16, at
+    mov at as reads *Head, h
+    mov FREED, mask
+    cmp mask, h.magic
+    jne { call stop(who, p, "was freed already") }              # not freed: skip
+    mov USED, mask
+    cmp mask, h.magic
+    je {                                # whole: skip
+        call stop(who, p, "has its check number damaged: something wrote past the piece before it")
+    }
+    preserve rax, rdi, rsi
+    mov guard_broken(p, h.size), off
+    restore rax, rdi, rsi
+    cmp 0, off
+    je {                                # whole: skip
+        call stop(who, p, "has been written past its end: its guard bytes are damaged")
+    }
+}
+
+function find_room {
+    regs  rcx i    : i64
+          rdx next : *u8
+
+    mov 0, i
+    loop {
+        cmp count, i
+        jge break                       # none has room
+        lea table[i], b via rdx
+        cmp slot, b.slot
+        jne {                           # another size: skip
+            cmp 0, b.free
+            je { return }               # none freed: skip
+            mov b.bump, next
+            cmp b.end, next
+            jae { return }              # all handed out: skip
+        }
+        inc i
+    }
+    mov 0, b
+}
+
+function slot_for {
+    mov 32, slot
+    cmp need, slot
+    jge loop {                          # 32 holds it: skip
+        shl 1, slot
+        cmp need, slot
+    } jl                                # still too small: go back
+}
+
+function add_block {
+    regs  rbx at    : *u8
+          r12 size  : i64
+          r13 kind  : i64
+          r14 n     : i64                 # blocks the table will have room for
+          r15 more  : i64                 # its bytes
+          rbp old   : i64                 # the bytes it has now
+          rax got   : i64
+
+    preserve rbx, r12, r13, r14, r15, rbp {
+        mov start, at
+        mov bytes, size
+        mov slot, kind
+        cmp room, count
+        jl {                            # room in the table: skip the growing
+            mov room, old
+            imul sizeof(Block), old
+            mov room, n
+            shl 1, n
+            cmp 0, n
+            jne { mov TABLE, n }        # it has a table: skip
+            mov n, more
+            imul sizeof(Block), more
+            cmp 0, table
+            jne {                       # there is a table: skip making one
+                mov mmap(0, more, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            } else {
+                mov mremap(table as *u8, old, more, MREMAP_MAYMOVE), got
+            }
+            cmp 0, got
+            jge {                       # it grew: skip the failure
+                mov 0, b
+                return
+            }
+            mov got as *Block, table
+            add more, mapped
+            sub old, mapped
+            mov n, room
+        }
+        mov count, n
+        lea table[n], b via r8
+        mov at, b.start
+        lea at + size*1, at
+        mov at, b.end
+        mov kind, b.slot
+        mov 0, b.used
+        mov 0, b.free
+        mov b.start, b.bump
+        inc count
+        add size, mapped
+    }
+}
+
+function remove_block {
+    regs  r8  bytes : i64
+          r9  last  : *Block
+          r10 i     : i64
+          rsi start : *u8
+
+    mov b.end as i64, bytes
+    mov b.start as i64, i
+    sub i, bytes
+    mov b.start, start
+    preserve rdi
+    call munmap(start, bytes)
+    restore rdi
+    sub bytes, mapped
+
+    # The last one takes its place.
+    dec count
+    mov count, i
+    lea table[i], last via rdx
+    mov last.start, b.start
+    mov last.end, b.end
+    mov last.slot, b.slot
+    mov last.used, b.used
+    mov last.free, b.free
+    mov last.bump, b.bump
+
+    # No mapping left: the table goes back too.
+    cmp 0, count
+    jne {                               # some left: skip
+        mov room, bytes
+        imul sizeof(Block), bytes
+        mov table as *u8, start
+        call munmap(start, bytes)
+        sub bytes, mapped
+        mov 0, table
+        mov 0, room
+    }
+}
+
+function release {
+    regs  r8 h : *Head
+          r9 x : i64
+
+    sub 1, pieces
+    cmp 0, b.slot
+    jne {                               # in a block: skip
+        call remove_block(b)
+        return
+    }
+    mov p as i64, x
+    sub HEADER, x
+    mov x as *Head, h
+    mov FREED, h.magic
+    mov b.free, h.next
+    mov h as *u8, b.free
+    sub 1, b.used
+    jne { call remove_block(b) }        # others in use: skip, keep the block
+}
+
+function set_head {
+    regs  rcx at  : i64
+          rdx end : i64
+          r8  h   : *Head
+
+    mov p as i64, at
+    sub HEADER, at
+    mov at as *Head, h
+    mov size, h.size
+    mov USED, at
+    mov at, h.magic
+    mov size, end
+    add 8 + 15, end
+    and -16, end                        # the next multiple of 16, past 8 more
+    mov size, at
+    loop {
+        mov GUARD, p[at]
+        inc at
+        cmp end, at
+    } jl                                # more guard bytes: go back
+}
+
+function guard_broken {
+    regs  rcx at  : i64
+          rdx end : i64
+
+    mov 0, status
+    mov size, end
+    add 8 + 15, end
+    and -16, end
+    mov size, at
+    loop {
+        cmp GUARD, p[at]
+        jne break                       # damaged
+        inc at
+        cmp end, at
+    } jl                                # more guard bytes: go back
+    cmp end, at
+    jge { mov -1, status }              # all whole: skip
+}
+
+function say {
+    regs  rsi at : reads *u8
+          rdx n  : i64
+          rcx c  : u8
+
+    mov 0, n
+    loop {
+        mov s[n], c
+        cmp 0, c
+        je break                        # the end of the text
+        inc n
+    }
+    mov s, at
+    call write(2, at, n)
+}
+
+function stop {
+    regs  rbx where : reads *u8
+          r12 bad   : u64
+          r13 shown : reads *u8
+          r14 i     : i64
+          r15 d     : u64
+          rax c     : u8
+    stack hex : u8[19]
+
+    mov p, where
+    asm reads rsi returns r12 {         # p as a number, only to show it
+        movq %rsi, %r12
+    }
+    mov what, shown
+    preserve rdi
+    call say("heap: ")
+    restore rdi
+    call say(who)
+    call say(": 0x")
+    mov 15, i
+    loop {
+        mov bad, d
+        and 15, d
+        shr 4, bad
+        fit d, c
+        je { mov 0, c }                 # it always fits after the and: skip
+        cmp 10, c
+        jb { add 39, c }                # below 10: skip; 'a' is '0' + 49
+        add '0', c
+        mov c, hex[i]
+        dec i
+        cmp 0, i
+    } jge                               # more digits: go back
+    mov ' ', hex[16]
+    lea hex, where
+    call write(2, where, 17)
+    call say(shown)
+    call say("\n")
+    asm {
+        int3
+    }
+    call exit(133)
+}

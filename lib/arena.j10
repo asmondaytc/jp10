@@ -1,0 +1,406 @@
+###############################################################
+##  arena.j10: many pieces, given back all at once (chapter 8)
+###############################################################
+# An arena maps a block of memory and hands out the next piece of it
+# each time; arena_reset and arena_free give everything back at once.
+# Pieces start at a multiple of 16 and are not cleared.  It uses only
+# mmap and munmap.
+#
+# Each block starts with 32 bytes: the next block, its size in bytes,
+# and how far the last block was used (top).  Each piece has 16 bytes in
+# front of it, its size and a check number, and after it at least 8
+# guard bytes up to the next multiple of 16.  arena_reset and arena_free
+# check every piece, and stop the program if one was written past its
+# end: a message on standard error, then int3, so a debugger stops.
+#
+# jp10 build --check reads arena_check.j10 instead, which also fills new
+# pieces with junk.  Keep the two the same apart from that.
+library arena
+
+const   PAGE     = 4096
+        HEADER   = 16                   # a piece's size and check number
+        TOP      = 32                   # a block's next, size and top
+        MAX_SIZE = 0x400000000000       # 64 TiB: no bookkeeping can overflow
+        USED     = 0x4A50313041524E41   # "JP10ARNA"
+        GUARD    = 0xFD                 # every guard byte
+
+# The fields are the arena's own: a program only passes a pointer to it.
+struct  public Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, mapped: i64 }
+        Top   { next: *u8, bytes: i64, top: *u8, _pad: i64 }
+        Head  { size: i64, magic: i64 }
+
+functions
+    # Get ready to hand out pieces from blocks of at least block bytes.
+    # 0, or -22 if block is 0 or less.
+    public arena_init(rdi a: *Arena, rsi block: i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # A piece of size bytes, or 0: size 0 or less, too big, or no memory.
+    public arena_alloc(rdi a: *Arena, rsi size: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Every piece gone: the first block is kept, the others given back.
+    public arena_reset(rdi a: *Arena)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Every block given back.  0, or the first error from munmap.
+    public arena_free(rdi a: *Arena)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The bytes the arena holds from the system.
+    public arena_mapped(rdi a: reads *Arena)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Check every piece of every block; stop if one is damaged.
+    check_all(rdi a: reads *Arena, rsi who: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Give back the blocks from b on; 0, or the first error.
+    unmap_from(rdi b: *u8)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Mark the piece, and write its guard bytes.
+    set_head(rdi p: *u8, rsi size: i64)
+        changes rcx, rdx, r8
+
+    guard_broken(rdi p: reads *u8, rsi size: i64)
+        returns rax status: i64
+        changes rcx, rdx
+
+    say(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r11
+
+    stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
+        returns never
+
+code
+###############################################################
+##  What a program calls
+###############################################################
+function arena_init {
+    mov -22, status
+    cmp 0, block
+    jg { return }                       # above 0: skip the failure
+    add PAGE - 1, block
+    and -PAGE, block                    # whole pages
+    mov 0, a.first
+    mov 0, a.last
+    mov 0, a.next
+    mov 0, a.end
+    mov block, a.block
+    mov 0, a.mapped
+    mov 0, status
+}
+
+function arena_alloc {
+    regs  rbx need  : i64                 # the piece with its head and guard
+          r12 bytes : i64                 # a new block's size
+          r13 blk   : *u8
+          r14 t     : *Top
+          r15 want  : i64
+          rbp ar    : *Arena
+          rax got   : i64
+          rcx most  : i64
+          r8  room  : i64
+          r9  at    : *u8
+
+    mov 0, p
+    cmp 0, size
+    jg { return }                       # above 0: skip the failure
+    mov MAX_SIZE, most
+    cmp most, size
+    jle { return }                      # not too big: skip the failure
+    preserve rbx, r12, r13, r14, r15, rbp {
+        mov a, ar
+        mov size, want
+        mov size, need
+        add 8 + 15, need
+        and -16, need
+        add HEADER, need
+
+        # Room left in this block?
+        mov 0, room
+        cmp 0, ar.next
+        je {                            # no block yet: skip
+            mov ar.end as i64, room
+            mov ar.next as i64, most
+            sub most, room
+        }
+        cmp need, room
+        jge {                           # it fits: skip the new block
+            mov ar.block, bytes
+            mov need, most
+            add TOP + PAGE - 1, most
+            and -PAGE, most
+            cmp most, bytes
+            jge { mov most, bytes }     # the usual size holds it: skip
+            mov mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            cmp 0, got
+            jge {                       # mapped: skip the failure
+                mov 0, p
+                return
+            }
+            mov got as *u8, blk
+            mov blk as *Top, t
+            mov 0, t.next
+            mov bytes, t.bytes
+            mov 0, t.top
+            add bytes, ar.mapped
+
+            # Chain it after the last block, which keeps how far it got.
+            mov ar.last, at
+            cmp 0, at
+            je {                        # no blocks yet: skip
+                mov at as *Top, t
+                mov blk, t.next
+                mov ar.next, t.top
+            } else {
+                mov blk, ar.first
+            }
+            mov blk, ar.last
+            lea blk + TOP, at
+            mov at, ar.next
+            lea blk + bytes*1, at
+            mov at, ar.end
+        }
+
+        # The piece, then the next one's place.
+        mov ar.next, at
+        lea at + HEADER, p
+        lea at + need*1, at
+        mov at, ar.next
+        call set_head(p, want)
+    }
+}
+
+function arena_reset {
+    regs  rbx ar : *Arena
+          r12 t  : *Top
+          r13 b  : *u8
+          r14 n  : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov a, ar
+        call check_all(ar, "arena_reset")
+        mov ar.first, b
+        cmp 0, b
+        jne { return }                  # a block: skip; no blocks, nothing to do
+        mov b as *Top, t
+        mov t.next, b                   # the blocks after the first
+        mov 0, t.next
+        mov 0, t.top
+        call unmap_from(b)
+        mov ar.first, b
+        mov b, ar.last
+        mov b as *Top, t
+        mov t.bytes, n
+        mov n, ar.mapped
+        lea b + n*1, ar.end
+        lea b + TOP, b
+        mov b, ar.next
+    }
+}
+
+function arena_free {
+    regs  rbx ar : *Arena
+
+    preserve rbx {
+        mov a, ar
+        call check_all(ar, "arena_free")
+        mov unmap_from(ar.first), status
+        mov 0, ar.first
+        mov 0, ar.last
+        mov 0, ar.next
+        mov 0, ar.end
+        mov 0, ar.mapped
+    }
+}
+
+function arena_mapped {
+    mov a.mapped, n
+}
+
+###############################################################
+##  The work
+###############################################################
+function check_all {
+    regs  rbx b    : *u8                  # the block
+          r12 at   : *u8                  # a piece's head, then the piece
+          r13 top  : *u8                  # where its pieces end
+          r14 h    : *Head
+          r15 ar   : reads *Arena
+          rbp name : reads *u8
+          rax bad  : i64
+          rcx step : i64
+          rdx t    : *Top
+
+    preserve rbx, r12, r13, r14, r15, rbp {
+        mov a, ar
+        mov who, name
+        mov ar.first, b
+        loop {
+            cmp 0, b
+            je break                    # no more blocks
+            mov b as *Top, t
+            mov t.top, top
+            cmp ar.last, b
+            jne { mov ar.next, top }    # not the last block: skip
+            lea b + TOP, at
+            loop {
+                cmp top, at
+                jae break               # all its pieces looked at
+                mov at as *Head, h
+                mov USED, bad
+                lea at + HEADER, at     # the piece
+                cmp bad, h.magic
+                je {                    # whole: skip
+                    call stop(name, at, "has its check number damaged: something wrote in front of it")
+                }
+                mov guard_broken(at, h.size), bad
+                cmp 0, bad
+                je {                    # whole: skip
+                    call stop(name, at, "has been written past its end: its guard bytes are damaged")
+                }
+                mov h.size, step
+                add 8 + 15, step
+                and -16, step
+                lea at + step*1, at
+            }
+            mov b as *Top, t
+            mov t.next, b
+        }
+    }
+}
+
+function unmap_from {
+    regs  rbx blk   : *u8
+          r12 t     : *Top
+          r12 after : *u8
+          r13 bytes : i64
+          r14 err   : i64
+          rax got   : i32
+
+    preserve rbx, r12, r13, r14 {
+        mov b, blk
+        mov 0, err
+        loop {
+            cmp 0, blk
+            je break                    # no more blocks
+            mov blk as *Top, t
+            mov t.bytes, bytes
+            mov t.next, after
+            mov munmap(blk, bytes), got
+            cmp 0, got
+            jge {                       # given back: skip
+                cmp 0, err
+                jne { mov got, err }    # an error is already kept: skip
+            }
+            mov after, blk
+        }
+        mov err, status
+    }
+}
+
+function set_head {
+    regs  rcx at  : i64
+          rdx end : i64
+          r8  h   : *Head
+
+    mov p as i64, at
+    sub HEADER, at
+    mov at as *Head, h
+    mov size, h.size
+    mov USED, at
+    mov at, h.magic
+    mov size, end
+    add 8 + 15, end
+    and -16, end                        # the next multiple of 16, past 8 more
+    mov size, at
+    loop {
+        mov GUARD, p[at]
+        inc at
+        cmp end, at
+    } jl                                # more guard bytes: go back
+}
+
+function guard_broken {
+    regs  rcx at  : i64
+          rdx end : i64
+
+    mov 0, status
+    mov size, end
+    add 8 + 15, end
+    and -16, end
+    mov size, at
+    loop {
+        cmp GUARD, p[at]
+        jne break                       # damaged
+        inc at
+        cmp end, at
+    } jl                                # more guard bytes: go back
+    cmp end, at
+    jge { mov -1, status }              # all whole: skip
+}
+
+function say {
+    regs  rdx n : i64
+          rcx c : u8
+
+    mov 0, n
+    loop {
+        mov s[n], c
+        cmp 0, c
+        je break                        # the end of the text
+        inc n
+    }
+    call write(2, s, n)
+}
+
+function stop {
+    regs  rbx where : reads *u8
+          r12 bad   : u64
+          r13 shown : reads *u8
+          r14 i     : i64
+          r15 d     : u64
+          rax c     : u8
+    stack hex : u8[19]
+
+    mov p, where
+    asm reads rsi returns r12 {         # p as a number, only to show it
+        movq %rsi, %r12
+    }
+    mov what, shown
+    preserve rdi
+    call say("arena: ")
+    restore rdi
+    call say(who)
+    call say(": 0x")
+    mov 15, i
+    loop {
+        mov bad, d
+        and 15, d
+        shr 4, bad
+        fit d, c
+        je { mov 0, c }                 # it always fits after the and: skip
+        cmp 10, c
+        jb { add 39, c }                # below 10: skip; 'a' is '0' + 49
+        add '0', c
+        mov c, hex[i]
+        dec i
+        cmp 0, i
+    } jge                               # more digits: go back
+    mov ' ', hex[16]
+    lea hex, where
+    call write(2, where, 17)
+    call say(shown)
+    call say("\n")
+    asm {
+        int3
+    }
+    call exit(133)
+}

@@ -1,0 +1,10 @@
+program bad
+data    one : i32 = { 1 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

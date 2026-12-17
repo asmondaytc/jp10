@@ -1,0 +1,4 @@
+library c
+use a
+
+const   public C = 3

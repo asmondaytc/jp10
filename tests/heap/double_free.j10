@@ -1,0 +1,18 @@
+# Freeing the same piece twice stops the program.
+program double_free
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 q : *u8
+
+    mov heap_alloc(40), p
+    mov heap_alloc(40), q              # keeps the block, so p's slot stays
+    call heap_free(p)
+    call heap_free(p)
+    call exit(0)
+}

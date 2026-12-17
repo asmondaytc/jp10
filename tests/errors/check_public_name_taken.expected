@@ -1,2 +1,2 @@
-tests/errors/check_public_name_taken.j10:4: error: print_text is a public function of the print library
+tests/errors/check_public_name_taken.j10:4: error: print_text is also a public name of the print library, in lib/print.j10 on line 34
     Give yours another name.

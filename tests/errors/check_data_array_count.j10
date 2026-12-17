@@ -1,0 +1,10 @@
+program bad
+data    primes : i32[5] = { 2, 3, 5, 7 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

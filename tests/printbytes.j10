@@ -1,0 +1,36 @@
+# print_bytes adds n bytes to the line as they are, zero bytes too, and
+# writes only when the buffer fills (stage 7).
+program printbytes
+use print
+
+buffers big : u8[10000]
+text    three = "a\0b"
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 p : reads *u8
+          rax s : i64
+
+    lea three, p
+    call print_bytes(p, 3)
+    call print_bytes(p, 0)             # nothing
+    call print_bytes(p, -4)            # nothing
+    mov 0, i
+    loop {
+        mov 'x', big[i]
+        inc i
+        cmp 10000, i
+    } jl                               # more bytes: go back
+    call print_bytes(big, 10000)       # more than the buffer holds
+    call print_char('\n')
+    mov print_end(), s
+    cmp 0, s
+    je { call exit(1) }                # written: skip
+    call eprint_bytes(p, 1)
+    call eprint_end()
+    call exit(0)
+}

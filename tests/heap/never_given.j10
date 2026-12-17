@@ -1,0 +1,18 @@
+# Freeing a pointer the heap never gave out stops the program.
+program never_given
+use heap
+
+buffers buf : u8[64]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+
+    mov heap_alloc(40), p
+    lea buf, p
+    call heap_free(p)
+    call exit(0)
+}

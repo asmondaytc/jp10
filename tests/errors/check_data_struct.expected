@@ -1,2 +1,2 @@
-tests/errors/check_data_struct.j10:4: error: one is a struct, and data holds numbers and pointers
+tests/errors/check_data_struct.j10:4: error: one is a struct, and data holds numbers, pointers and arrays of them
     Put one in buffers, where everything starts as zero.

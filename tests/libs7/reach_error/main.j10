@@ -1,0 +1,11 @@
+program reach_error
+use broken
+
+functions
+    start()
+
+code
+function start {
+    call fine()
+    call exit(0)
+}

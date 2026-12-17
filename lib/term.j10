@@ -1,0 +1,619 @@
+###############################################################
+##  term.j10: full-screen programs in a terminal (chapter 9)
+###############################################################
+# Escape codes and system calls; no C.  Output goes through print's
+# buffer, so a whole screen goes out in a few writes: term_flush, which
+# is print_end, writes what is left.
+#
+# term_start keeps the terminal's settings, then turns off echo, line
+# editing and the signal keys (so Ctrl+C arrives as byte 3), and switches
+# to the terminal's other screen.  term_end puts everything back.  Say it
+# once: start calls term_start, then one function that runs the screen
+# and returns, then term_end, and only then prints a message and exits.
+# term_exit and term_fail put the terminal back from anywhere deeper.
+#
+# term_key waits for one key.  After an Escape byte it waits up to 100 ms
+# for more, and once ESC [ or ESC O has come, up to a second for the
+# rest, so Escape alone and an arrow are told apart, also over a slow
+# connection.  While it waits it looks at the window size every 100 ms,
+# and gives KEY_RESIZE when it has changed.
+library term
+use print
+
+const   public KEY_CTRL_C    = 3
+        public KEY_TAB       = 9
+        public KEY_ENTER     = 13
+        public KEY_ESCAPE    = 27
+        public KEY_BACKSPACE = 127
+        public KEY_UP        = 256
+        public KEY_DOWN      = 257
+        public KEY_RIGHT     = 258
+        public KEY_LEFT      = 259
+        public KEY_HOME      = 260
+        public KEY_END       = 261
+        public KEY_INSERT    = 262
+        public KEY_DELETE    = 263
+        public KEY_PAGE_UP   = 264
+        public KEY_PAGE_DOWN = 265
+        public KEY_F1        = 266
+        public KEY_F2        = 267
+        public KEY_F3        = 268
+        public KEY_F4        = 269
+        public KEY_F5        = 270
+        public KEY_F6        = 271
+        public KEY_F7        = 272
+        public KEY_F8        = 273
+        public KEY_F9        = 274
+        public KEY_F10       = 275
+        public KEY_F11       = 276
+        public KEY_F12       = 277
+        public KEY_RESIZE    = 300
+        public KEY_UNKNOWN   = 301
+
+        public COLOR_BLACK   = 0
+        public COLOR_RED     = 1
+        public COLOR_GREEN   = 2
+        public COLOR_YELLOW  = 3
+        public COLOR_BLUE    = 4
+        public COLOR_MAGENTA = 5
+        public COLOR_CYAN    = 6
+        public COLOR_WHITE   = 7
+        public COLOR_BRIGHT  = 8        # added to a colour: its bright form
+        public COLOR_DEFAULT = 16       # the terminal's own colour
+
+        # ioctl requests, and the bits term_start turns off (Linux's)
+        TCGETS      = 0x5401
+        TCSETS      = 0x5402
+        TIOCGWINSZ  = 0x5413
+        KEEP_IFLAG  = 0xFFFFFA14        # all but IGNBRK BRKINT PARMRK ISTRIP INLCR IGNCR ICRNL IXON
+        KEEP_OFLAG  = 0xFFFFFFFE        # all but OPOST
+        KEEP_LFLAG  = 0xFFFF7FB4        # all but ECHO ECHONL ICANON ISIG IEXTEN
+        KEEP_CFLAG  = 0xFFFFFECF        # all but CSIZE PARENB
+        CS8         = 0x30
+        VTIME       = 5
+        VMIN        = 6
+        POLLIN      = 1
+        EINTR       = -4
+
+        TICK        = 100               # ms between looks at the window size
+        WAIT_ESC    = 100               # ms for more after an Escape byte
+        WAIT_SEQ    = 1000              # ms for the rest of ESC [ or ESC O
+        NONE        = -1000             # read_byte: nothing came in time
+        LONGEST     = 16                # bytes of a sequence before it is unknown
+
+# Termios: the kernel's terminal settings.  Winsize: the window size.
+# Pollfd: one file poll waits for.
+struct  Termios { iflag: u32, oflag: u32, cflag: u32, lflag: u32, line: u8, cc: u8[19] }
+        Winsize { rows: u16, cols: u16, xpix: u16, ypix: u16 }
+        Pollfd  { fd: i32, events: i16, revents: i16 }
+
+data    started   : i32 = 0             # 1 between term_start and term_end
+        seen_rows : i32 = 0             # the window size last seen
+        seen_cols : i32 = 0
+        pending   : i32 = -1            # a byte read too early: the next key
+
+buffers saved : Termios                 # the settings term_start found
+        raw   : Termios                 # the settings it uses
+        ws    : Winsize
+        pfd   : Pollfd
+        byte  : u8[1]
+
+functions
+    # Raw keys and the other screen.  0, or -25 if not run in a terminal.
+    public term_start()
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes started, seen_rows, seen_cols, pending, saved, raw, ws
+
+    # Everything put back; safe to call twice.  0, or a negative error.
+    public term_end()
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes started, saved          # (ioctl only reads it)
+
+    # term_end, then exit.
+    public term_exit(rdi status: i32)
+        returns never
+
+    # term_end, then the message on standard error, then exit.
+    public term_fail(rdi message: reads *u8, rsi status: i32)
+        returns never
+
+    # The whole screen cleared, the cursor at the top left.
+    public term_clear()
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The cursor to a row and a column, counted from 0 at the top left.
+    # 0, or -22 for a row or column below 0.
+    public term_move(rdi row: i32, rsi col: i32)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # Colours for what follows: COLOR_ values, + COLOR_BRIGHT for the
+    # bright ones, or COLOR_DEFAULT.  0, or -22 for one that is not.
+    public term_color(rdi fg: i32, rsi bg: i32)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The terminal's own colours again.
+    public term_style_reset()
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    public term_cursor_hide()
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public term_cursor_show()
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # The window's rows and columns.  0, or a negative error.
+    public term_size(rdi rows: *i32, rsi cols: *i32)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes ws
+
+    # Write what is waiting.  0, or the first error since the last flush.
+    public term_flush()
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    # One key: a byte, a KEY_ value, or a negative error.
+    public term_key()
+        returns rax key: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes pending, seen_rows, seen_cols, ws, pfd, byte
+
+    # The work.
+    esc(rdi s: reads *u8)                       # byte 27, then s
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    read_byte(rdi ms: i32)                      # a byte, NONE, or an error
+        returns rax got: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes pfd, byte
+    resized()                                   # 1 if the size changed, else 0
+        returns rax changed: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes seen_rows, seen_cols, ws
+    sequence(rdi first: i32)                    # the rest of ESC [ or ESC O
+        returns rax key: i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes pfd, byte
+
+code
+###############################################################
+##  Starting and ending
+###############################################################
+function term_start {
+    regs  rdi t : *Termios
+          rax r : i32
+          rcx i : i64
+          rdx c : u8
+
+    mov 0, status
+    cmp 0, started
+    je { return }                       # not started yet: skip
+    lea saved, t
+    mov ioctl(0, TCGETS, t as *u8), r
+    cmp 0, r
+    jge {                               # a terminal: skip the failure
+        mov r, status
+        return
+    }
+    lea raw, t
+    mov ioctl(1, TCGETS, t as *u8), r
+    cmp 0, r
+    jge {                               # the output too: skip the failure
+        mov r, status
+        return
+    }
+
+    # A copy of what it found, with the bits for raw keys changed.
+    mov saved.iflag, raw.iflag
+    and KEEP_IFLAG, raw.iflag
+    mov saved.oflag, raw.oflag
+    and KEEP_OFLAG, raw.oflag
+    mov saved.cflag, raw.cflag
+    and KEEP_CFLAG, raw.cflag
+    or  CS8, raw.cflag
+    mov saved.lflag, raw.lflag
+    and KEEP_LFLAG, raw.lflag
+    mov saved.line, raw.line
+    mov 0, i
+    loop {
+        mov saved.cc[i], c
+        mov c, raw.cc[i]
+        inc i
+        cmp 19, i
+    } jl                                # more: go back
+    mov 1, raw.cc[VMIN]                 # read waits for one byte
+    mov 0, raw.cc[VTIME]
+    lea raw, t
+    mov ioctl(0, TCSETS, t as *u8), r
+    cmp 0, r
+    jge {                               # set: skip the failure
+        mov r, status
+        return
+    }
+    mov 1, started
+    mov -1, pending
+    call resized()
+
+    call esc("[?1049h")                 # the other screen
+    call esc("[H")
+    call esc("[2J")
+    mov print_end(), status
+}
+
+function term_end {
+    regs  rdi t : *Termios
+          rax r : i32
+
+    mov 0, status
+    cmp 0, started
+    jne { return }                      # started: skip; nothing to put back
+    call esc("[0m")
+    call esc("[?25h")                   # the cursor shown
+    call esc("[?1049l")                 # the normal screen
+    call print_end()
+    lea saved, t
+    mov ioctl(0, TCSETS, t as *u8), r
+    mov 0, started
+    mov r, status
+}
+
+function term_exit {
+    regs  rbx how  : i32
+
+    mov status, how
+    call term_end()
+    call exit(how)
+}
+
+function term_fail {
+    regs  rbx how  : i32
+          r12 words : reads *u8
+
+    mov status, how
+    mov message, words
+    call term_end()
+    call eprint_text(words)
+    call eprint_end()
+    call exit(how)
+}
+
+###############################################################
+##  The screen
+###############################################################
+function term_clear {
+    call esc("[2J")
+    call esc("[H")
+}
+
+function term_move {
+    regs  rbx r : i64
+          r12 c : i64
+
+    mov -22, status
+    if row < 0 || col < 0 {
+        return
+    }
+    preserve rbx, r12 {
+        mov row, r
+        mov col, c
+        call esc("[")
+        inc r
+        call print_i64(r)
+        call print_char(';')
+        inc c
+        call print_i64(c)
+        call print_char('H')
+    }
+    mov 0, status
+}
+
+function term_color {
+    regs  rbx f : i64
+          r12 b : i64
+
+    mov -22, status
+    if fg < 0 || fg > 16 || bg < 0 || bg > 16 {
+        return
+    }
+    preserve rbx, r12 {
+        # 30 to 37, 90 to 97, or 39; the background 10 more
+        mov fg, f
+        mov bg, b
+        cmp 16, f
+        jne {                           # not the default: to the else
+            mov 39, f
+        } else {
+            cmp 8, f
+            jl {                        # not bright: skip
+                add 90 - 8 - 30, f
+            }
+            add 30, f
+        }
+        cmp 16, b
+        jne {                           # not the default: to the else
+            mov 49, b
+        } else {
+            cmp 8, b
+            jl {                        # not bright: skip
+                add 100 - 8 - 40, b
+            }
+            add 40, b
+        }
+        call esc("[")
+        call print_i64(f)
+        call print_char(';')
+        call print_i64(b)
+        call print_char('m')
+    }
+    mov 0, status
+}
+
+function term_style_reset {
+    call esc("[0m")
+}
+
+function term_cursor_hide {
+    call esc("[?25l")
+}
+
+function term_cursor_show {
+    call esc("[?25h")
+}
+
+function term_size {
+    regs  r8  w : *Winsize
+          r9  r : *i32
+          r10 c : *i32
+          rax got : i32
+
+    mov rows, r
+    mov cols, c
+    lea ws, w
+    mov ioctl(1, TIOCGWINSZ, w as *u8), got
+    cmp 0, got
+    mov got, status                     # (mov leaves the flags alone)
+    jge { return }                      # got it: skip the failure
+    mov ws.rows, r[0]
+    mov ws.cols, c[0]
+}
+
+function term_flush {
+    mov print_end(), status
+}
+
+###############################################################
+##  Keys
+###############################################################
+function term_key {
+    regs  rbx b : i32
+
+    # A byte read too early comes first.
+    mov pending, key
+    cmp 0, key
+    jl {                                # nothing waiting: skip
+        mov -1, pending
+        return
+    }
+
+    preserve rbx {
+        # Wait for a byte, looking at the window size every TICK ms.
+        loop {
+            mov read_byte(TICK), b
+            cmp NONE, b
+            jne break                   # a byte, or an error
+            mov resized(), key
+            cmp 0, key
+            je {                        # the same size: skip
+                mov KEY_RESIZE, key
+                return
+            }
+        }
+        mov b, key
+        cmp 0, key
+        jge { return }                  # a byte: skip; an error goes back
+        cmp KEY_ESCAPE, key
+        je {                            # Escape: skip
+            return
+        }
+
+        # Escape alone, Escape and a key, or a sequence.
+        mov read_byte(WAIT_ESC), b
+        mov KEY_ESCAPE, key
+        cmp NONE, b
+        jne { return }                  # something came: skip; else Escape alone
+        cmp 0, b
+        jge {                           # a byte: skip
+            mov b, key
+            return
+        }
+        if b != '[' && b != 'O' {
+            mov b, pending              # Escape, then that key next
+            return
+        }
+        mov sequence(b), key
+    }
+}
+
+# The rest of ESC [ or ESC O: numbers and ; then one byte from @ to ~.
+function sequence {
+    regs  r12 n    : i32                  # the first number
+          r13 more : i32                  # 1 after a ; (later numbers are ignored)
+          r14 len  : i32
+          r15 c    : i32
+          rbp con  : i32                  # 1 for the Linux console's ESC [ [
+
+    preserve r12, r13, r14, r15, rbp {
+        mov 0, n
+        mov 0, more
+        mov 0, len
+        mov 0, con
+        loop {
+            mov read_byte(WAIT_SEQ), c
+            mov KEY_UNKNOWN, key
+            cmp 0, c
+            jge { return }              # a byte: skip; slow or broken, unknown
+            inc len
+            cmp LONGEST, len
+            jle { return }              # not too long: skip
+            if c >= '0' && c <= '9' {
+                cmp 0, more
+                je {                    # still the first number: skip
+                    continue
+                }
+                cmp 1000, n
+                jle {                   # small enough: skip
+                    continue
+                }
+                imul 10, n
+                sub '0', c
+                add c, n
+                continue
+            }
+            cmp ';', c
+            jne {                       # not a ;: skip
+                mov 1, more
+                continue
+            }
+            cmp '[', c
+            jne {                       # not the console's [: skip
+                mov 1, con
+                continue
+            }
+            if c >= '@' && c <= '~' {
+                break
+            }
+            return                      # something else: unknown
+        }
+        mov KEY_UNKNOWN, key
+
+        # The Linux console's F1 to F5: ESC [ [ A to E
+        cmp 0, con
+        je {                            # not the console: skip
+            if c >= 'A' && c <= 'E' {
+                sub 'A', c
+                add KEY_F1, c
+                mov c, key
+            }
+            return
+        }
+        cmp 'A', c
+        jne { mov KEY_UP, key }         # skip unless A
+        cmp 'B', c
+        jne { mov KEY_DOWN, key }
+        cmp 'C', c
+        jne { mov KEY_RIGHT, key }
+        cmp 'D', c
+        jne { mov KEY_LEFT, key }
+        cmp 'H', c
+        jne { mov KEY_HOME, key }
+        cmp 'F', c
+        jne { mov KEY_END, key }
+        cmp 'P', c
+        jne { mov KEY_F1, key }
+        cmp 'Q', c
+        jne { mov KEY_F2, key }
+        cmp 'R', c
+        jne { mov KEY_F3, key }
+        cmp 'S', c
+        jne { mov KEY_F4, key }
+        cmp '~', c
+        jne {                           # not ~: skip the numbers
+            if n = 1 || n = 7 {
+                mov KEY_HOME, key
+            }
+            if n = 4 || n = 8 {
+                mov KEY_END, key
+            }
+            cmp 2, n
+            jne { mov KEY_INSERT, key }
+            cmp 3, n
+            jne { mov KEY_DELETE, key }
+            cmp 5, n
+            jne { mov KEY_PAGE_UP, key }
+            cmp 6, n
+            jne { mov KEY_PAGE_DOWN, key }
+            if n >= 11 && n <= 15 {     # F1 to F5
+                sub 11, n
+                add KEY_F1, n
+                mov n, key
+            }
+            if n >= 17 && n <= 21 {     # F6 to F10
+                sub 17, n
+                add KEY_F6, n
+                mov n, key
+            }
+            if n >= 23 && n <= 24 {     # F11 and F12
+                sub 23, n
+                add KEY_F11, n
+                mov n, key
+            }
+        }
+    }
+}
+
+function read_byte {
+    regs  rax r : i32
+          rax n : i64
+          rdx c : u8
+          r8  f : *Pollfd
+          r9  t : i32
+
+    mov ms, t
+    mov 0, pfd.fd
+    mov POLLIN, pfd.events
+    mov 0, pfd.revents
+    lea pfd, f
+    loop {
+        mov poll(f as *u8, 1, t), r
+        cmp EINTR, r
+        jne break                       # not interrupted
+    }
+    cmp 0, r
+    jge {                               # an answer: skip; an error goes back
+        mov r, got
+        return
+    }
+    cmp 0, r
+    mov NONE, got                       # (mov leaves the flags alone)
+    jne { return }                      # something came: skip; nothing in time
+    mov read(0, byte, 1), n
+    cmp 0, n
+    jg {                                # a byte: skip
+        mov -5, got                     # the end, or an error: EIO
+        return
+    }
+    mov byte[0], c
+    mov c, got
+}
+
+function resized {
+    regs  r8 w   : *Winsize
+          rax got : i32
+          rcx r  : i32
+          rdx c  : i32
+
+    lea ws, w
+    mov ioctl(1, TIOCGWINSZ, w as *u8), got
+    cmp 0, got
+    mov 0, changed                      # (mov leaves the flags alone)
+    jge { return }                      # got it: skip; no size, no change
+    mov ws.rows, r
+    mov ws.cols, c
+    if r != seen_rows || c != seen_cols {
+        mov 1, changed
+    }
+    mov r, seen_rows
+    mov c, seen_cols
+}
+
+function esc {
+    regs  rbx shown : reads *u8
+
+    preserve rbx {
+        mov s, shown
+        call print_char(27)
+        call print_text(shown)
+    }
+}

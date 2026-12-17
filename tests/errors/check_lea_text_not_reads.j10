@@ -1,0 +1,13 @@
+program bad
+text    usage = "usage: bad FILE"
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 p : *u8
+
+    lea usage, p
+    call exit(0)
+}

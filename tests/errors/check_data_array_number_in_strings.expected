@@ -1,0 +1,2 @@
+tests/errors/check_data_array_number_in_strings.j10:2: error: a starting value of names must be a string or a name from text
+    names holds reads pointers to text.

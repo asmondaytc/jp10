@@ -1,0 +1,12 @@
+# Freeing 0 stops the program too: nothing is freed quietly.
+program zero
+use heap
+
+functions
+    start()
+
+code
+function start {
+    call heap_free(0)
+    call exit(0)
+}

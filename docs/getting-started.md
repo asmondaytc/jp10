@@ -1,6 +1,6 @@
 # Getting started with JP10
 
-This guide builds six programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10.
+This guide builds nine programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10.
 
 ## 1. Hello
 
@@ -283,6 +283,198 @@ function count {
 **`if` is for joined tests.** One test is a `cmp` and a jump. Two or more joined with `&&` or `||` are an `if`, and its block runs when the test is **true**. That is the opposite of a jump at the top, so watch for it.
 
 **A small value goes into a larger one by itself.** `at[0]` is a `u8` and `c` is an `i32`. Every `u8` fits in an `i32`, so `mov` extends it. Going the other way needs `fit`.
+
+## 7. Tac: memory that grows
+
+`tac` prints the lines of a file, last line first. It cannot know how big the file is, so it asks the heap for memory as it goes. The whole program is `tests/tac.j10`. First, the heap on its own:
+
+```
+program grow
+use print
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 q : *u8
+          r13 n : i64
+
+    mov heap_alloc(10), p
+    cmp 0, p
+    jne { call exit(1) }               # got it: skip the exit
+    mov 'J', p[0]
+    mov heap_resize(p, 100000), q
+    cmp 0, q
+    jne { call exit(1) }               # it grew: skip the exit
+    mov q, p                           # the old place is gone now
+    mov heap_size(p), n
+    call print("size ", n, ", first byte ", char(p[0]), "\n")
+    call heap_free(p)
+    mov heap_in_use(), n
+    call print("pieces in use: ", n, "\n")
+    call exit(0)
+}
+```
+
+**A function that gives a pointer gives 0 when it fails.** Every other function that can fail gives a negative number, as `read` and `write` do. So after `heap_alloc` the test is `cmp 0, p`, and after `read` it is `cmp 0, got` with `jge` or `jg`.
+
+**`heap_resize` keeps what was in the piece,** up to the smaller size, but the piece may move. Use the pointer it gives back, never the old one. If it fails, it gives 0 and the old piece is untouched.
+
+**New pieces are not cleared,** and each starts at a multiple of 16. Write before you read.
+
+**Freeing goes wrong loudly.** Freeing a piece twice, or a pointer the heap never gave out, stops the program with a message such as `heap: heap_free: 0x00007f2a1c000010 was freed already`. Under the debugger it stops right there; step out to see your line. Nothing is ever freed quietly.
+
+`tac` keeps the whole file in one piece that doubles when it is full:
+
+```
+        mov room, got
+        sub used, got                  # room left
+        cmp CHUNK, got
+        jge {                          # room for a whole chunk: skip the growing
+            mov room, got
+            shl 1, got
+            mov heap_resize(whole, got), at
+            cmp 0, at
+            jne { return -12 }         # it grew: skip the failure
+            mov at, whole
+            mov got, room
+        }
+```
+
+It notes where each line starts in a second piece, then prints the lines from the last to the first:
+
+```
+        mov whole, at
+        lea at + from*1, at
+        call print_bytes(at, n)
+```
+
+**`print_bytes` adds bytes to the line** without writing them yet, zero bytes included. The library writes 4,096 bytes at a time, so a million short lines take under 2,000 `write` calls. `print_end` at the very end writes the rest and gives back the first error, so one test covers every write:
+
+```
+    mov print_end(), s                 # the first failed write, if any
+    cmp 0, s
+    jge { call exit(1) }               # all written: skip this exit
+```
+
+**`jp10 build --check` puts the heap in guard mode.** Each piece then ends against a page of memory that cannot be touched, so a loop that writes one item too many crashes on that very line, and gdb shows it. New pieces are filled with junk, so a program that counts on zeros fails early. Guard mode is slow and uses a lot of memory, so it is for testing only.
+
+## 8. A menu: full-screen programs
+
+`tests/menu.j10` shows four fruit and lets you choose one with the arrow keys. It uses `term`, which takes over the terminal, so the most important part is giving it back. Say it once, in `start`:
+
+```
+    mov term_start(), status
+    cmp 0, status
+    jge {                                      # a terminal: skip the error
+        call eprint("menu: this needs a terminal\n")
+        call exit(1)
+    }
+    mov choose(), got                          # the one way out of full-screen
+    call term_end()
+```
+
+**Every way out goes through that one line.** `choose` runs the whole screen and returns a number: the item, or why it stopped. Only after `term_end` does `start` print a message or exit, so the shell is always left as it was. From deep inside, `term_exit` and `term_fail` put the terminal back first, then exit.
+
+**Keys are numbers.** A letter is its own code. The arrows and the other special keys have names, such as `KEY_UP` and `KEY_F1`. Ctrl+C is not a signal here, just the key `KEY_CTRL_C`, so the loop can clean up:
+
+```
+        cmp KEY_ENTER, key
+        je break                               # chosen
+        cmp 'q', key
+        jne {                                  # not q: skip
+            mov -1, result
+            return
+        }
+```
+
+**Escape alone and an arrow both start with the same byte.** `term_key` waits a tenth of a second after an Escape for more, and up to a second once an arrow has begun, so both come out right over a slow connection too. When the window changes size, `term_key` gives `KEY_RESIZE`, and the menu simply draws again.
+
+**Drawing goes out together.** `term_move`, `term_color` and `print_text` only add to print's line. `term_flush` writes the whole screen at once:
+
+```
+    mov term_flush(), status                   # the whole screen in one go
+```
+
+**In the editor,** F5 and F9 notice that the program uses `term` and run it in a terminal window of its own. While debugging, gdb, the register panel and the lights stay in Lite XL.
+
+## 9. A program in several files
+
+A program can grow into several files. The other files are libraries of your own, kept in the program's folder; `use` finds them there, as it finds `print` among the libraries that come with JP10. This one keeps a tally:
+
+```
+library tally
+
+const   public MOST = 3
+data    public seen  : i64 = 0                 # how many were added
+        public names : reads *u8[MOST] = { "none", "one", "two" }
+
+functions
+    # Count one more, unless MOST were already counted.
+    public tally_add()
+        changes rax, seen
+    tally_full()
+        returns rax full: i64
+        uses    seen
+
+code
+function tally_add {
+    regs  rax full : i64
+
+    mov tally_full(), full
+    cmp 0, full
+    je { return }                              # room left: skip the return
+    add 1, seen
+}
+
+function tally_full {
+    mov 0, full
+    cmp MOST - 1, seen
+    jl { mov 1, full }                         # below the most: skip
+}
+```
+
+```
+program count
+use print
+use tally
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 p : reads *u8
+          r13 n : i64
+
+    call tally_add()
+    call tally_add()
+    mov seen, n
+    mov names[n], p
+    call print("seen: ", p, "\n")
+    call exit(0)
+}
+```
+
+Put both in one folder, as `tally.j10` and `count.j10`, and `jp10 run count.j10` prints `seen: two`.
+
+**`public` marks what the program may use:** a function, as before, and now also a constant, a variable, a buffer, a struct or a text entry. Public names join the program's own names, so a clash is an error that names both files. Everything else in a library stays private: `tally_full` here, and any name the library adds later.
+
+**A function that touches a public variable lists it.** `tally_add` changes `seen`, so a function of yours that calls `tally_add` lists `seen` in its `changes`, beside `rax`. `start` needs no lists.
+
+**Starting values in braces.** `names` is an array in `data` with one value for each item. Strings and text names give an array of `reads *u8`, since text cannot be changed.
+
+**A shared declarations file** is a library with public entries and no code: constants, structs and variables that every part of a program uses.
+
+**The rules for libraries:**
+
+- A library sees only itself, the system calls and the libraries it uses itself. It never sees the program's names, so it cannot call back into the program.
+- A library may use another library. The program must then name that one too, so its `use` lines show everything in it. A missing one is an error that says which library needs it.
+- Two libraries that use each other are an error, and so is a library of your own with the name of one that comes with JP10.
+- Every function of a library is checked, even one nothing calls yet. Only the ones the program reaches go into it, and only those give warnings.
 
 ## When something is wrong
 

@@ -1,0 +1,66 @@
+# Reads keys in full-screen mode until q, then puts the terminal back and
+# prints the number of each key it read, for tests/tools/ptyrun.
+program keys
+use print
+use term
+
+const   MOST = 200
+data    count : i64 = 0
+buffers codes : i32[MOST]
+
+functions
+    read_keys()
+        returns rax status: i64        # 0, or the error from term_key
+        changes rbx, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes count, codes
+
+    start()
+
+code
+function read_keys {
+    regs  rbx key : i32
+          rcx i   : i64
+
+    loop {
+        mov term_key(), key
+        cmp 0, key
+        jge {                          # a key: skip the error
+            mov key, status
+            return
+        }
+        cmp 'q', key
+        je break                       # the end
+        mov count, i
+        cmp MOST, i
+        jge break                      # no more room
+        mov key, codes[i]
+        inc count
+    }
+    mov 0, status
+}
+
+function start {
+    regs  rbx i : i64
+          r12 s : i64
+
+    mov term_start(), s
+    cmp 0, s
+    jge {                              # a terminal: skip the error
+        call eprint("keys: this needs a terminal\n")
+        call exit(1)
+    }
+    mov read_keys(), s
+    call term_end()
+    mov 0, i
+    loop {
+        cmp count, i
+        jge break                      # all printed
+        call print_i64(codes[i])
+        call print_char(' ')
+        inc i
+    }
+    call print("\n")
+    cmp 0, s
+    je { call exit(1) }                # no error: skip
+    call exit(0)
+}

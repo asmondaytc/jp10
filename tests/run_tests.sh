@@ -32,6 +32,9 @@
 #      with tests/tools/pathcheck on random functions
 #  20. The editor: the real Lite XL with the plugin and no visible window,
 #      alone and beside nasmkit and pascalkit (tests/editor)
+#  21. Stage 7: programs of several files and the library rules, tac
+#      against the system's tac, the heap and the arena against a model in
+#      C, guard mode, and term and menu in a pseudo-terminal
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
@@ -130,6 +133,8 @@ run_program pointers 0
 run_program libnames 0
 run_program greet 0
 run_program never 3
+run_program arrays 0
+run_program printbytes 0
 
 # cat (chapter 12) copies files of every size byte for byte, and a long
 # pipe, in the normal build, the test build and the --check build.
@@ -636,11 +641,27 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
 # same status and output from both.
+# Stage 7 (section 21): the heap against its model, and the terminal
+# put back after menu.  The broken copies run these too.
+check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
+    $1 build tests/heapdrive.j10 2> /dev/null || { why="heapdrive does not build"; return 1; }
+    (cd "$OUT" && ../tools/heapagree ../heapdrive 11 "${2:-5000}") > "$OUT/heap.out" 2>&1 \
+        || { why="$(cat "$OUT/heap.out")"; return 1; }
+    return 0
+}
+
+check_term() {   # JP10: the menu leaves the terminal as it found it
+    $1 build tests/menu.j10 2> /dev/null || { why="menu does not build"; return 1; }
+    tests/tools/ptyrun "$OUT/term.out" tests/term/menu_q.script tests/menu > "$OUT/term.res" 2>&1
+    grep -qx "settings same" "$OUT/term.res" || { why="menu: $(cat "$OUT/term.res")"; return 1; }
+    return 0
+}
+
 check_runs() {
     for item in $RUN_PROGRAMS; do
         name=${item%:*}
@@ -919,7 +940,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths; do
+    for test in errors runs data checks arguments contracts paths heap term; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -987,10 +1008,19 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-command_error "a library given as the program" 1 \
+command_error "a library given to build" 1 \
 "lib/print.j10:16: error: lib/print.j10 is a library, not a program
-    A program starts with program NAME and has use print." \
-    -- $JP10 check lib/print.j10
+    A program starts with program NAME and has use print.  jp10 check and jp10 asm take a library." \
+    -- $JP10 build lib/print.j10
+
+# jp10 check takes a library on its own (stage 7): nothing wrong, nothing said.
+for lib in lib/print.j10 lib/strings.j10; do
+    if $JP10 check "$lib" > "$OUT/libcheck.out" 2>&1 && [ ! -s "$OUT/libcheck.out" ]; then
+        ok "jp10 check takes a library on its own: $lib"
+    else
+        bad "jp10 check takes a library on its own: $lib" "$(cat "$OUT/libcheck.out")"
+    fi
+done
 
 command_error "--check with the check command" 1 \
 "jp10: error: --check works with build, run and asm, not check
@@ -1135,7 +1165,7 @@ cp lib/syscalls.j10 "$OUT/libs/"
 # lib_case CASE PROGRAM STATUS TEXT DESCRIPTION: with the libraries of
 # tests/libs/CASE, jp10 check PROGRAM exits with STATUS and says TEXT.
 lib_case() {
-    rm -f "$OUT/libs/print.j10" "$OUT/libs/strings.j10"
+    cp lib/print.j10 lib/strings.j10 "$OUT/libs/"
     cp tests/libs/$1/*.j10 "$OUT/libs/"
     "$OUT/libs/jp10" check "tests/libs/$2.j10" 2> "$OUT/libs.err"
     status=$?
@@ -1156,8 +1186,8 @@ if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/l
     fi
     lib_case error use_strings 1 "$OUT/libs/strings.j10:10: error: nothing is not declared" \
         "an error in a library names the library's file and line"
-    lib_case use use_print 1 "$OUT/libs/print.j10:3: error: a library cannot use another library" \
-        "a library cannot use another library"
+    lib_case use use_print 1 "tests/libs/use_print.j10:2: error: the print library uses strings, so this program needs use strings too" \
+        "a library may use another library, and the program must name it too"
     lib_case start use_print 1 "$OUT/libs/print.j10:7: error: a library has no start" \
         "a library has no start"
     lib_case header use_print 1 "$OUT/libs/print.j10:2: error: this file must start with: library print" \
@@ -1203,7 +1233,7 @@ fi
 # every one of those is built.  A piece that only shows a form, with ...
 # or a word in capitals no example uses, is skipped and listed.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10) \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10) \
     | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
@@ -1215,6 +1245,13 @@ while read -r kind where what; do
             ;;
         piece)
             ok "docs: $where appears in $what"
+            ;;
+        library)
+            if $JP10 check "$OUT/docs/$what.j10" > "$OUT/docs.err" 2>&1 && [ ! -s "$OUT/docs.err" ]; then
+                ok "docs: the library $what ($where) checks, with nothing to say"
+            else
+                bad "docs: the library $what ($where) checks" "$(cat "$OUT/docs.err")"
+            fi
             ;;
         missing)
             bad "docs: $where appears in a program under docs/examples" "no example holds all of its lines"
@@ -1263,12 +1300,15 @@ done
 # Every program here that checks, line by line: a line that reads a name
 # must be refused exactly where jp10 regs says the name has no value, and
 # a jump exactly where it says the flags are not set for it.
-for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10; do
+for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10 tests/libs7/*/*.j10; do
     case "$src" in tests/errors/*) continue ;; esac
-    [ -f "$src" ] && $JP10 check "$src" > /dev/null 2>&1 && echo "$src"
+    # (a file of declarations only has no lines to compare)
+    [ -f "$src" ] && grep -q '^function ' "$src" && $JP10 check "$src" > /dev/null 2>&1 \
+        && echo "$src"
 done > "$OUT/regs.list"
 mkdir -p "$OUT/regs"
-ls lib/print.j10 lib/strings.j10 >> "$OUT/regs.list"     # the libraries too
+ls lib/print.j10 lib/strings.j10 lib/arena.j10 lib/arena_check.j10 lib/heap.j10 \
+   lib/heap_check.j10 lib/term.j10 >> "$OUT/regs.list"     # the libraries too
 if tests/tools/regsagree "$JP10" "$OUT/regs" $(cat "$OUT/regs.list") > "$OUT/regs.out"; then
     ok "jp10 regs agrees with the register check on every line of $(wc -l < "$OUT/regs.list") programs and libraries: $(tail -1 "$OUT/regs.out")"
 else
@@ -1439,6 +1479,364 @@ if [ "$status" -eq 1 ]; then
     ok "wc writing to /dev/full exits with 1"
 else
     bad "wc writing to /dev/full exits with 1" "it exited with $status"
+fi
+
+# ------------------------------------------------------------------
+# 21. Stage 7: several files, the libraries, tac, the heap, term
+# ------------------------------------------------------------------
+
+# --- Programs of several files: the library rules (chapter 5) ---------
+
+# Each tests/libs7/CASE/NAME.j10 with a NAME.expected must be refused
+# with exactly that message; with a NAME.out it must print that.
+for src in tests/libs7/*/*.j10; do
+    name=${src%.j10}
+    if [ -f "$name.expected" ]; then
+        $JP10 check "$src" > "$OUT/libs7.out" 2> "$OUT/libs7.err"
+        status=$?
+        if [ "$status" -eq 1 ] && cmp -s "$OUT/libs7.err" "$name.expected"; then
+            read -r first < "$name.expected"
+            ok "library rule: ${first#* error: }"
+        else
+            bad "library rule: $src" "status $status" "$(diff "$name.expected" "$OUT/libs7.err")"
+        fi
+    elif [ -f "$name.out" ]; then
+        for build in normal test check; do
+            case $build in
+                normal) $JP10 build "$src" 2> "$OUT/libs7.err" ;;
+                test)   $TEST_ENV $JP10 build "$src" 2> "$OUT/libs7.err" ;;
+                check)  $JP10 build --check "$src" 2> "$OUT/libs7.err" ;;
+            esac
+            if "./$name" > "$OUT/libs7.out" && cmp -s "$OUT/libs7.out" "$name.out"; then
+                ok "a program of several files runs: $src ($build build)"
+            else
+                bad "a program of several files runs: $src ($build build)" \
+                    "$(cat "$OUT/libs7.err")" "$(diff "$name.out" "$OUT/libs7.out")"
+            fi
+        done
+    fi
+done
+
+# A library a library uses, named by the program: mid reaches low.
+$JP10 build tests/libs7/missing/named.j10 2> "$OUT/libs7.err"
+tests/libs7/missing/named
+status=$?
+if [ "$status" -eq 7 ]; then
+    ok "a library that uses a library works when the program names both"
+else
+    bad "a library that uses a library" "exited with $status" "$(cat "$OUT/libs7.err")"
+fi
+
+# Only the reached function of a library gives its warning; on its own,
+# the library gives both.
+$JP10 check tests/libs7/reach/main.j10 2> "$OUT/libs7.err"
+if grep -q "uses of used," "$OUT/libs7.err" && ! grep -q "uses of unused," "$OUT/libs7.err"; then
+    ok "only library functions the program reaches give warnings"
+else
+    bad "only library functions the program reaches give warnings" "$(cat "$OUT/libs7.err")"
+fi
+$JP10 check tests/libs7/reach/quiet.j10 2> "$OUT/libs7.err"
+if grep -q "uses of used," "$OUT/libs7.err" && grep -q "uses of unused," "$OUT/libs7.err"; then
+    ok "jp10 check on a library on its own gives the warnings of every function"
+else
+    bad "jp10 check on a library on its own" "$(cat "$OUT/libs7.err")"
+fi
+if $JP10 asm lib/heap.j10 > "$OUT/libs7.out" 2>&1 && grep -q "heap_alloc:" "$OUT/libs7.out" \
+   && grep -q "function piece_block {" "$OUT/libs7.out"; then
+    ok "jp10 asm lists a library's own lines"
+else
+    bad "jp10 asm lists a library's own lines" "$(head -5 "$OUT/libs7.out")"
+fi
+
+# An error in a library in the program's folder names that file.
+rm -rf "$OUT/three"
+mkdir -p "$OUT/three"
+cp tests/libs7/three/*.j10 "$OUT/three/"
+printf '\nfunction stray {\n}\n' >> "$OUT/three/stock.j10"
+$JP10 check "$OUT/three/main.j10" 2> "$OUT/libs7.err"
+if grep -q "^$OUT/three/stock.j10:4[0-9]: error: stray is not declared" "$OUT/libs7.err"; then
+    ok "an error in a library of the program's folder names the library's file"
+else
+    bad "an error in a library of the program's folder names its file" "$(cat "$OUT/libs7.err")"
+fi
+
+# gdb stops in a library of the program's folder, on its own lines, and
+# the call stack goes back through the program's file.
+$JP10 build tests/libs7/three/main.j10 2> /dev/null
+gdb -q -nx -batch -x tests/libs7/three/main.gdb tests/libs7/three/main > "$OUT/gdb.out" 2>&1
+gdb_shows "Breakpoint 1, stock_add () at tests/libs7/three/stock.j10:" "it stops in the program's own library"
+gdb_shows "in sell () at tests/libs7/three/main.j10:" "the call stack goes back to the program's file"
+gdb_shows "Current source file is tests/libs7/three/stock.j10" "the source file is the library's"
+
+# jp10 regs: the libraries a program ends up with, and a library's own
+# lines, with a public variable of another library.
+want="$(printf 'use\tstock\ttests/libs7/three/stock.j10')"
+regs_has "it names each library the program uses, and its file" $JP10 regs tests/libs7/three/main.j10
+want="$(printf 'data\tsell\ttotal\ti64\ttotal')"
+regs_has "a public variable of a library keeps its own name, for the debugger" \
+    $JP10 regs tests/libs7/three/main.j10
+want="$(printf 'reg\trsi\tprice\tprice\ti64\tgood\t0\targument')"
+regs_has "it reads a library of the program's folder" $JP10 regs tests/libs7/three/stock.j10 29
+
+# The two files of the heap and of the arena declare the same public
+# functions and results.
+for pair in heap arena; do
+    grep -A1 -E '^ *public ' "lib/$pair.j10" | grep -E 'public|returns' > "$OUT/decl1"
+    grep -A1 -E '^ *public ' "lib/${pair}_check.j10" | grep -E 'public|returns' > "$OUT/decl2"
+    if cmp -s "$OUT/decl1" "$OUT/decl2"; then
+        ok "lib/$pair.j10 and lib/${pair}_check.j10 declare the same public functions"
+    else
+        bad "lib/$pair.j10 and lib/${pair}_check.j10 declare the same public functions" \
+            "$(diff "$OUT/decl1" "$OUT/decl2")"
+    fi
+done
+
+# --- tac against the system's tac ---------------------------------
+
+tac_files=""
+for f in *.md docs/*.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*/*/*.j10 \
+         tests/*.expected tests/*/*.expected tests/tools/*.c tests/run_tests.sh Makefile \
+         editor/lite-xl/*.lua editor/lite-xl/jp10/*.lua tests/editor/*.lua; do
+    case "$f" in tests/out/*) continue ;; esac     # made by the tests, not the project
+    [ -f "$f" ] && tac_files="$tac_files $f"
+done
+: > "$OUT/tac-empty"
+printf 'one\ntwo\nno newline' > "$OUT/tac-no-newline"
+i=0
+: > "$OUT/tac-block"
+while [ "$i" -lt 64 ]; do cat lib/heap.j10 >> "$OUT/tac-block"; i=$((i + 1)); done
+tr -d '\n' < "$OUT/tac-block" > "$OUT/tac-line1"
+: > "$OUT/tac-line"
+while [ "$(wc -c < "$OUT/tac-line")" -lt 10485760 ]; do
+    cat "$OUT/tac-line1" "$OUT/tac-line1" "$OUT/tac-line1" "$OUT/tac-line1" >> "$OUT/tac-line"
+done
+printf '\n' >> "$OUT/tac-line"
+printf 'line %d\n' 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 \
+    28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 \
+    58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 \
+    88 89 90 91 92 93 94 95 96 97 98 99 > "$OUT/tac-hundred"
+: > "$OUT/tac-million"
+: > "$OUT/tac-thousand"
+for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-hundred" >> "$OUT/tac-thousand"; done
+: > "$OUT/tac-tenk"
+for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-thousand" >> "$OUT/tac-tenk"; done
+: > "$OUT/tac-hundredk"
+for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-tenk" >> "$OUT/tac-hundredk"; done
+for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-hundredk" >> "$OUT/tac-million"; done
+for build in normal test check; do
+    case $build in
+        normal) $JP10 build tests/tac.j10 2> "$OUT/tac.err" ;;
+        test)   $TEST_ENV $JP10 build tests/tac.j10 2> "$OUT/tac.err" ;;
+        check)  $JP10 build --check tests/tac.j10 2> "$OUT/tac.err" ;;
+    esac
+    count=0
+    differ=""
+    for f in $tac_files "$OUT/tac-empty" "$OUT/tac-no-newline"; do
+        count=$((count + 1))
+        tac "$f" > "$OUT/tac.want"
+        ./tests/tac "$f" > "$OUT/tac.got" && cmp -s "$OUT/tac.want" "$OUT/tac.got" || differ="$differ $f"
+    done
+    if [ -z "$differ" ]; then
+        ok "tac matches the system's tac on $count files, an empty one and one with no newline at the end ($build build)"
+    else
+        bad "tac matches the system's tac ($build build)" "it differs on:$differ"
+    fi
+    for f in tac-line tac-million; do
+        tac "$OUT/$f" > "$OUT/tac.want"
+        if ./tests/tac < "$OUT/$f" > "$OUT/tac.got" && cmp -s "$OUT/tac.want" "$OUT/tac.got"; then
+            ok "tac matches the system's tac on $f, $(wc -c < "$OUT/$f") bytes, from standard input ($build build)"
+        else
+            bad "tac matches the system's tac on $f ($build build)"
+        fi
+    done
+done
+./tests/tac tests/no-such-file > "$OUT/tac.got" 2> "$OUT/tac.err"
+status=$?
+if [ "$status" -eq 1 ] && [ "$(cat "$OUT/tac.err")" = "tac: cannot open tests/no-such-file" ]; then
+    ok "tac on a missing file prints its message and exits with 1"
+else
+    bad "tac on a missing file" "status $status: $(cat "$OUT/tac.err")"
+fi
+./tests/tac tests/tac.j10 > /dev/full
+status=$?
+if [ "$status" -eq 1 ]; then
+    ok "tac writing to /dev/full exits with 1"
+else
+    bad "tac writing to /dev/full exits with 1" "it exited with $status"
+fi
+
+# A million short lines take fewer than 10,000 write calls: gdb counts
+# them (it stops twice for each, going in and coming out).
+$JP10 build tests/tac.j10 2> /dev/null
+printf 'set pagination off\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nset $n = 0\nrun %s > /dev/null\nprint $n\n' \
+    "$OUT/tac-million" > "$OUT/tac.gdb"
+gdb -q -nx -batch -x "$OUT/tac.gdb" tests/tac > "$OUT/gdb.out" 2>&1
+stops=$(grep '^\$1 = ' "$OUT/gdb.out")
+stops=${stops#\$1 = }
+if [ -n "$stops" ] && [ "$((stops / 2))" -gt 0 ] && [ "$((stops / 2))" -lt 10000 ]; then
+    ok "tac writes a million short lines with $((stops / 2)) write calls, fewer than 10,000"
+else
+    bad "tac writes a million short lines with fewer than 10,000 write calls" "$(tail -5 "$OUT/gdb.out")"
+fi
+
+# --- The heap and the arena (chapter 8) ----------------------------
+
+HEAP_REQUESTS=${HEAP_REQUESTS:-100000}
+for build in normal test check; do
+    case $build in
+        normal) $JP10 build tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
+        test)   $TEST_ENV $JP10 build tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
+        check)  $JP10 build --check tests/heapdrive.j10 2> "$OUT/heap.err"; n=30000; mode=check ;;
+    esac
+    if (cd "$OUT" && ../tools/heapagree ../heapdrive 7 "$n" $mode) > "$OUT/heap.out" 2>&1; then
+        ok "the heap and the arena agree with a model in C: $(cat "$OUT/heap.out") ($build build)"
+    else
+        bad "the heap and the arena agree with a model in C ($build build)" "$(cat "$OUT/heap.out")"
+    fi
+done
+
+# heap_stops NAME TEXT: the program stops with that message and int3.
+heap_stops() {
+    $JP10 build "tests/heap/$1.j10" 2> "$OUT/heap.err"
+    "./tests/heap/$1" > /dev/null 2> "$OUT/heap.err"
+    status=$?
+    if [ "$status" -eq 133 ] && grep -qE "^$2\$" "$OUT/heap.err"; then
+        ok "the heap stops the program: $1"
+    else
+        bad "the heap stops the program: $1" "status $status" "$(cat "$OUT/heap.err")"
+    fi
+}
+heap_stops double_free "heap: heap_free: 0x[0-9a-f]{16} was freed already"
+heap_stops never_given "heap: heap_free: 0x[0-9a-f]{16} is not a piece in use"
+heap_stops inside "heap: heap_free: 0x[0-9a-f]{16} is not a piece in use"
+heap_stops zero "heap: heap_free: 0x0000000000000000 is not a piece in use"
+heap_stops past_end "heap: heap_free: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged"
+heap_stops resize_freed "heap: heap_resize: 0x[0-9a-f]{16} is not a piece in use"
+heap_stops arena_past_end "arena: arena_reset: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged"
+
+$JP10 build tests/heap/sizes.j10 2> /dev/null
+tests/heap/sizes
+status=$?
+if [ "$status" -eq 0 ]; then
+    ok "sizes that are 0, negative or too big give 0, and a failed resize keeps the piece"
+else
+    bad "sizes that are 0, negative or too big" "case $status failed"
+fi
+$JP10 build tests/heap/junk.j10 2> /dev/null
+tests/heap/junk
+normal=$?
+$JP10 build --check tests/heap/junk.j10 2> /dev/null
+tests/heap/junk
+checked=$?
+if [ "$normal" -eq 0 ] && [ "$checked" -eq 1 ]; then
+    ok "new pieces are not cleared, and hold junk in a --check build"
+else
+    bad "new pieces hold junk in a --check build" "normal $normal, check $checked"
+fi
+
+# Guard mode: gdb stops on the line that writes past the end, and on the
+# line that uses a freed piece.
+for prog in overrun:17 after_free:14; do
+    name=${prog%:*}
+    line=${prog#*:}
+    $JP10 build --check "tests/heap/$name.j10" 2> /dev/null
+    gdb -q -nx -batch -ex run -ex "bt 1" "tests/heap/$name" > "$OUT/gdb.out" 2>&1
+    gdb_shows "SIGSEGV" "guard mode stops $name"
+    gdb_shows "#0  start () at tests/heap/$name.j10:$line" "guard mode stops $name on line $line"
+done
+$JP10 build --check tests/heap/many.j10 2> /dev/null
+tests/heap/many > /dev/null 2> "$OUT/heap.err"
+status=$?
+if [ "$status" -eq 133 ] \
+   && grep -q "^heap: heap_alloc: Linux's limit on separate memory mappings was reached$" "$OUT/heap.err"; then
+    ok "guard mode stops with a message at Linux's limit on mappings, not as if memory ran out"
+else
+    bad "guard mode at Linux's limit on mappings" "status $status" "$(cat "$OUT/heap.err")"
+fi
+
+# --- term and menu in a pseudo-terminal (chapter 9) ----------------
+
+# term_run PROGRAM SCRIPT STATUS TEXT DESCRIPTION: run it in a
+# pseudo-terminal; it must end with STATUS, its output must hold TEXT,
+# and the terminal's settings must be the same afterwards, byte for byte.
+term_run() {
+    tests/tools/ptyrun "$OUT/term.out" "$2" "$1" > "$OUT/term.res" 2>&1
+    if grep -qx "status $3" "$OUT/term.res" && grep -qx "settings same" "$OUT/term.res" \
+       && grep -qF -- "$4" "$OUT/term.out"; then
+        ok "$5"
+    else
+        bad "$5" "$(cat "$OUT/term.res")" "$(tail -c 200 "$OUT/term.out")"
+    fi
+}
+for build in normal test check; do
+    case $build in
+        normal) $JP10 build tests/menu.j10 2> /dev/null ;;
+        test)   $TEST_ENV $JP10 build tests/menu.j10 2> /dev/null ;;
+        check)  $JP10 build --check tests/menu.j10 2> /dev/null ;;
+    esac
+    term_run tests/menu tests/term/menu_down.script 0 "You chose Cherry." \
+        "menu: down, down and Enter choose Cherry ($build build)"
+    term_run tests/menu tests/term/menu_q.script 0 "Nothing chosen." \
+        "menu: q leaves, and the message comes after the screen is normal ($build build)"
+    term_run tests/menu tests/term/menu_ctrl_c.script 130 "[?1049l" \
+        "menu: Ctrl+C leaves with status 130 ($build build)"
+done
+term_run tests/menu tests/term/menu_top.script 0 "You chose Apple." "menu: up at the top stays at the top"
+term_run tests/menu tests/term/menu_bottom.script 0 "You chose Grape." "menu: down at the bottom stays at the bottom"
+term_run tests/menu tests/term/menu_escape.script 0 "You chose Banana." \
+    "menu: Escape alone, and Escape then a key, are not arrows"
+term_run tests/menu tests/term/menu_slow.script 0 "You chose Cherry." \
+    "menu: an arrow over a slow connection is still an arrow"
+term_run tests/menu tests/term/menu_other.script 0 "You chose Banana." \
+    "menu: other keys do nothing, and Ctrl+Down is Down"
+tests/tools/ptyrun "$OUT/term.out" tests/term/menu_resize.script tests/menu > "$OUT/term.res" 2>&1
+set -- $(grep '^count ' "$OUT/term.res")
+if [ "$#" -eq 4 ] && [ "$4" -gt "$2" ] && grep -qx "settings same" "$OUT/term.res"; then
+    ok "menu: a resize while it waits for a key draws the screen again ($2 then $4 clears)"
+else
+    bad "menu: a resize draws the screen again" "$(cat "$OUT/term.res")"
+fi
+tests/tools/ptyrun "$OUT/term.out" tests/term/menu_down.script tests/menu > "$OUT/term.res" 2>&1
+if grep -qF "$(printf '\033[5;5H\033[30;47mCherry')" "$OUT/term.out"; then
+    ok "menu: the chosen line is drawn black on white"
+else
+    bad "menu: the chosen line is drawn black on white" "$(tail -c 300 "$OUT/term.out")"
+fi
+$JP10 build tests/term/values.j10 2> /dev/null
+if tests/term/values < /dev/null > "$OUT/term.out" && cmp -s "$OUT/term.out" tests/term/values.expected; then
+    ok "term without a terminal: -25 and -22 where they belong, and the codes of a move and colours"
+else
+    bad "term's results without a terminal" "$(od -c "$OUT/term.out" | head -5)"
+fi
+$JP10 build tests/term/fail.j10 2> /dev/null
+term_run tests/term/fail tests/term/fail.script 3 "[?1049lfail: something went wrong" \
+    "an error part way through: term_fail puts the terminal back, then gives the message"
+tests/menu < /dev/null > "$OUT/term.out" 2> "$OUT/term.err"
+status=$?
+if [ "$status" -eq 1 ] && [ "$(cat "$OUT/term.err")" = "menu: this needs a terminal" ]; then
+    ok "menu outside a terminal says so and exits with 1"
+else
+    bad "menu outside a terminal" "status $status: $(cat "$OUT/term.err")"
+fi
+$JP10 build tests/term/keys.j10 2> /dev/null
+term_run tests/term/keys tests/term/keys.script 0 \
+    "97 13 127 9 3 26 256 257 258 259 256 260 261 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 256 266 301 301 27 27 120 257 256 300 " \
+    "term_key: every key, Escape alone, a slow arrow, an unknown sequence and a resize"
+
+# The output of a full screen goes out together: gdb counts every write
+# call of a whole run of menu, in a pseudo-terminal.
+printf 'set pagination off\nset $n = 0\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nrun\nprint $n\n' > "$OUT/menu.gdb"
+$JP10 build tests/menu.j10 2> /dev/null
+tests/tools/ptyrun "$OUT/term.out" tests/term/menu_q.script "$(command -v gdb)" -q -nx -batch \
+    -x "$OUT/menu.gdb" tests/menu > "$OUT/term.res" 2>&1
+writes=$(grep -a '^\$1 = ' "$OUT/term.out" | tr -d '\r')
+writes=${writes#\$1 = }
+# start: the first screen (1); q: nothing more drawn; term_end (1); the
+# message (1).  Each counted twice by gdb.
+if [ -n "$writes" ] && [ "$writes" -le 8 ]; then
+    ok "term output goes out together: the whole menu run takes $((writes / 2)) write calls"
+else
+    bad "term output goes out together" "writes: $writes" "$(tail -c 300 "$OUT/term.out")"
 fi
 
 # ------------------------------------------------------------------

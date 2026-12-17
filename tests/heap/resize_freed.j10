@@ -1,0 +1,16 @@
+# Resizing a freed large piece stops the program.
+program resize_freed
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+
+    mov heap_alloc(100000), p
+    call heap_free(p)
+    mov heap_resize(p, 10), p
+    call exit(0)
+}

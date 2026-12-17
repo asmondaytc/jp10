@@ -1,0 +1,11 @@
+# mid uses low, so the program must name low too.
+program missing
+use mid
+
+functions
+    start()
+
+code
+function start {
+    call mid_exit()
+}

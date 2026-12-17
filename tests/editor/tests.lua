@@ -626,6 +626,7 @@ local T = { check = check, wait = wait, pause = pause, key = key, type_text = ty
             line_of = line_of, put_cursor_on = put_cursor_on, panel_text = panel_text,
             lua_errors = lua_errors, say = say, J = J, WORK = WORK, ROOT = ROOT, KITS = KITS,
             last_commands = last_commands }
+dofile(ROOT .. "/tests/editor/term.lua")(T)
 dofile(ROOT .. "/tests/editor/debug.lua")(T)
 
 check("no Lua error was logged", #lua_errors() == 0, table.concat(lua_errors(), "\n"))

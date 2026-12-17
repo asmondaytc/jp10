@@ -1,0 +1,2 @@
+tests/libs7/clash2/main.j10:4: error: counter is a public name of both the a library (tests/libs7/clash2/a.j10, line 3) and the b library (tests/libs7/clash2/b.j10, line 3)
+    Rename one of them.  Public names of every library a program uses share one set of names.

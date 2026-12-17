@@ -1,0 +1,10 @@
+program bad
+const   public LIMIT = 3
+
+functions
+    start()
+
+code
+function start {
+    call exit(LIMIT)
+}

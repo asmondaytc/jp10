@@ -1,0 +1,22 @@
+# Guard mode (--check): writing one item past the end of a piece whose
+# size is a multiple of 16 stops on that line.
+program overrun
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *i64
+          r12 i : i64
+
+    mov heap_alloc(4 * 8) as *i64, p
+    mov 0, i
+    loop {
+        mov i, p[i]                    # the fifth item is past the end
+        inc i
+        cmp 5, i
+    } jl                               # more items: go back
+    call exit(0)
+}

@@ -1,0 +1,41 @@
+# term's results, without a terminal: -25 from term_start and term_size,
+# -22 for a negative row or a colour that is not one, and the escape
+# codes of a move and a bright colour, written through print's line.
+program values
+use print
+use term
+
+buffers size : i32[2]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx s : i64
+          r12 r : *i32
+          r13 c : *i32
+
+    mov term_start(), s
+    call print_i64(s)
+    call print_char(' ')
+    lea size[0], r
+    lea size[1], c
+    mov term_size(r, c), s
+    call print_i64(s)
+    call print_char(' ')
+    mov term_move(-1, 0), s
+    call print_i64(s)
+    call print_char(' ')
+    mov term_color(17, COLOR_BLACK), s
+    call print_i64(s)
+    call print_char(' ')
+    mov term_move(4, 9), s
+    call term_color(COLOR_RED + COLOR_BRIGHT, COLOR_DEFAULT)
+    call term_style_reset()
+    mov term_end(), s                  # not started: nothing to put back
+    call print_i64(s)
+    call print_char('\n')
+    call print_end()
+    call exit(0)
+}

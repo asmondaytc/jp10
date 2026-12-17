@@ -1,0 +1,9 @@
+program helper
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

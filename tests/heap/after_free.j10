@@ -1,0 +1,16 @@
+# Guard mode (--check): using a piece after freeing it stops on that line.
+program after_free
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+
+    mov heap_alloc(64), p
+    call heap_free(p)
+    mov 1, p[0]
+    call exit(0)
+}

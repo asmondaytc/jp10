@@ -1,0 +1,2 @@
+tests/libs7/loop2/y.j10:2: error: these libraries use each other: x uses y, y uses x
+    A library cannot use itself, even through others.  Move what they share into a library of its own that both use.

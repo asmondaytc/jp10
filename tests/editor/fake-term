@@ -1,0 +1,14 @@
+#!/bin/sh
+# fake-term - a stand-in terminal window for the editor's tests (stage 7).
+#
+# The editor runs a full-screen program as  TERMINAL -e sh -c SCRIPT.  This
+# runs the command after -e in a pseudo-terminal, through tests/tools/ptyrun:
+# the keys come from the script $JP10_FAKE_KEYS, and what the window would
+# show goes to $JP10_FAKE_SCREEN.
+while [ "$#" -gt 0 ] && [ "$1" != "-e" ]; do
+    shift
+done
+shift
+program=$(command -v "$1")
+shift
+exec "$JP10_EDITOR_ROOT/tests/tools/ptyrun" "$JP10_FAKE_SCREEN" "$JP10_FAKE_KEYS" "$program" "$@"

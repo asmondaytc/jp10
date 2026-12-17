@@ -1,0 +1,11 @@
+# vault's public function takes a pointer to its private struct.
+program private
+use vault
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

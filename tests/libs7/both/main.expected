@@ -1,0 +1,2 @@
+tests/libs7/both/main.j10:2: error: there are two print libraries: tests/libs7/both/print.j10 and lib/print.j10
+    One is in the program's folder and one comes with JP10.  Rename yours, and its library line.

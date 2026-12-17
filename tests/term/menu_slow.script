@@ -1,0 +1,10 @@
+expect Choose
+send \e
+wait 50
+send [B
+wait 50
+send \e[
+wait 500
+send B
+wait 50
+send \r

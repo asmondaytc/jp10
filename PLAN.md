@@ -59,6 +59,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Every register that holds a value is declared with a name and a type, register first: `r12 left : i64`. No exceptions, `rax` included
 - Only registers you named, or ones a contract lists, are touched
 - Every function is declared once, in the `functions` section: what it takes, returns, uses and changes. You write it, and the translator checks it
+- A program split over several files is a program and its own libraries, found by `use` in the program's folder. There is no second way to bring in a file (stage 7)
 - Registers are saved only when you say so, with `preserve` and `restore`, as a pair or as a block
 - Linux system calls are part of the language
 - Memory is only requested where you can see the call
@@ -69,6 +70,8 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - A declaration marks a pointer it only reads through with `reads`
 - Decimal arithmetic uses the real instruction names, such as `addsd`
 - In a `term` program, Ctrl+C arrives as an ordinary key
+- An array in `data` may take its starting values in braces (stage 7)
+- A library function that gives a pointer gives 0 when it fails; every other function that can fail gives a negative number
 
 **Still open**
 
@@ -82,6 +85,7 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 - Arrays and structs on the stack are not tracked: reading an item before anything wrote it reads junk.
 - Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
 - A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
+- Heap guard mode (`--check`) needs two memory mappings for every piece, freed ones included, and Linux limits how many a program may have. A program that makes very many pieces stops with a message that says so.
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
 
 ## 3. Program layout and types
@@ -163,7 +167,22 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 
 - An array passed where a pointer to its item type is expected gives its address, as in `read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
 
-**Variables in `data`** hold numbers and pointers; a pointer starts as `0`. Arrays and structs go in `buffers`, where everything starts as zero, or on a function's `stack`.
+**Variables in `data`** hold numbers, pointers and arrays of them; a pointer starts as `0`. Structs, and arrays that start as zero, go in `buffers`, where everything starts as zero, or on a function's `stack`.
+
+**An array in `data`** gives its starting values in braces, one for each item (stage 7):
+
+```
+const   COUNT = 4
+data    primes : i32[5]          = { 2, 3, 5, 7, 11 }
+        fruit  : reads *u8[COUNT] = { "Apple", "Banana", "Cherry", grape }
+text    grape  = "Grape"
+```
+
+- A value is a number, a constant or a sum of constants, as for any starting value; or, in an array of `reads *u8`, a string or a name from `text`, whose address is stored.
+- The count must match the length: too few or too many values is an error that gives both numbers.
+- An array of strings and text names is an array of `reads` pointers: its type must say `reads *u8`, because a string cannot be changed. This is the one place `reads` appears in a `data` type.
+- Structs, and arrays of structs, wait until a program needs them. An array of other pointers can only start as zeros: use `buffers`.
+- The values may run over several lines after the `{`; each line still ends in a comma or the `}`.
 
 **Pointers.** There is no `*p`: write `p[0]`, `p[i]` or `p.field`, which work through a pointer in a register or in memory.
 
@@ -195,7 +214,7 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - Names of parameters and named results belong to their function, like names in `regs`. None of these can match a `const`, `data` or `text` name, or the name of a function.
 - A function cannot have the name of a system call.
 - Keywords, instruction names, jump names and register names cannot be used as names, and neither can `_`.
-- A library's private names are not in this set (chapter 5); its public functions are.
+- A library's private names are not in this set (chapter 5); its public names are.
 
 **Strings**
 
@@ -204,6 +223,7 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - Bytes outside plain ASCII, such as UTF-8 letters, are stored as they are. Outside strings and comments they are an error.
 - Where a function takes a text pointer followed by its length, one string fills both: `call write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
 - If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `call write(1, usage, 5)`. Leaving it out for anything else is an error.
+- Taking the address of a name in `text`, with `lea` or by passing it, gives a `reads *u8`. Putting it in a pointer without `reads` is an error: `lea usage, p` needs `p : reads *u8`.
 
 ## 4. Instructions, jumps and loops
 
@@ -584,7 +604,7 @@ asm reads rdi returns rax changes rcx {
 - Moving the pointer itself, as in `add sizeof(Item), p`, is allowed: it changes the register, not what it points to.
 - Taking a variable's address counts as changing it, unless the address goes into a `reads` pointer, which counts as using it. So writing through a pointer made from a named variable is covered.
 
-**Failure.** A function that can fail and gives back a number says so with a negative result: negative means it failed. System calls already work this way, and so do the libraries.
+**Failure.** A function that gives back a pointer gives 0 when it fails, as `heap_alloc` does. Every other function that can fail says so with a negative result: negative means it failed, and the libraries give the system's error number, such as -12 for no memory. System calls already work this way, and so do the libraries. `str_compare`'s -1 is the one documented exception: it means "before", not failure.
 
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
@@ -645,7 +665,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - The kernel always destroys `rcx` and `r11`.
 - Failure comes back as a negative error number in `rax`. Nothing is checked for you.
 - Lengths and counts are `i64`, the same type their results come back in, so a count from `read` can go straight to `write`.
-- The declarations file may also hold `const` lines, such as `const O_RDONLY = 0`. They are visible in every program and belong to the shared set of names, so a program cannot declare its own `O_RDONLY`. `open(rdi path: reads *u8, rsi flags: i32)` takes a path and flags; creating files comes later.
+- The declarations file may also hold `const` lines, such as `const O_RDONLY = 0`. They are visible in every program and belong to the shared set of names, so a program cannot declare its own `O_RDONLY`. `open(rdi path: reads *u8, rsi flags: i32)` takes a path and flags. Stage 7 adds `creat` (path and mode), `unlink`, `lseek` with `SEEK_SET`, `SEEK_CUR` and `SEEK_END`, and for the libraries `mmap`, `munmap`, `mremap`, `mprotect`, `ioctl` and `poll`, with their constants.
 - File numbers and process ids are `i32`, because `cat` and `wc` keep them in an `i32`: `close`, `dup`, `getpid` and `getppid` return `rax i32`, and `getuid` returns `rax u32`.
 - The table of calls, and constants such as `O_RDONLY`, live in one file that comes with JP10: `lib/syscalls.j10`. It has no header line and is loaded for every program. The Makefile builds its path into `jp10`; the environment variable `JP10_SYSCALLS` can point at another file, which the tests use. Adding a call means adding its declaration there.
 - `len: i64 = buf.len` marks a length as the length of an earlier `*u8` argument. Only a length marked this way can be left out of a call (chapter 3). A pointer and a length without the mark are never paired.
@@ -788,12 +808,15 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     public print_u64_width(rdi n: u64, rsi cols: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public print_bytes(rdi p: reads *u8, rsi n: i64)   # n bytes, zero bytes included
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     public print_end()
         returns rax status: i64                  # 0, or the first -errno from write
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 ```
 
-`eprint_text` to `eprint_end` are the same, writing to standard error.
+`eprint_text` to `eprint_end` are the same, writing to standard error, and so is `eprint_bytes`.
+- `print_bytes` (stage 7) adds `n` bytes to the line, zero bytes included, as they are. With `n` of 0 or less it adds nothing. Like the others it writes only when the buffer fills, so a program that prints many short pieces makes few system calls; the first failed write shows in `print_end`.
 - Decimals (`f64`) are added in stage 8, because printing them correctly is much harder than whole numbers.
 
 **`strings`** covers length, compare, copy, find a character, and turning text into a number.
@@ -826,20 +849,37 @@ cmp 0, status
 jge { call exit(2) }                         # a number: skip this exit
 ```
 
-**Libraries.** A library is a JP10 file that starts with `library NAME` instead of `program`. It has the same sections as a program and no `start`. `print` and `strings` live beside the built-in `syscalls.j10`, as `lib/print.j10`; when `JP10_SYSCALLS` points at another file, libraries still come from the built-in folder.
+**Libraries.** A library is a JP10 file that starts with `library NAME` instead of `program`. It has the same sections as a program and no `start`; it may have no functions or code at all, such as a file of shared declarations. `print` and `strings` live beside the built-in `syscalls.j10`, as `lib/print.j10`; when `JP10_SYSCALLS` points at another file, libraries still come from the built-in folder.
 
-- `use NAME` lines come straight after the `program` line, one library each, each once. An unknown name is an error that lists the libraries there are.
-- A library marks the functions a program may call with `public`, as in `public print_text(rdi s: reads *u8)`. Everything else in it is private: its other functions, data, buffers, structs, constants and text.
-- Private names are not in the program's set of names, so they never clash with a program's names, even when the library grows. In the output they carry the library's name in front, such as `print.buf`. A public name that matches one of the program's names is an error naming the library.
-- A library's own variables stay out of its callers' `uses` and `changes`. Only registers appear there.
+- `use NAME` lines come straight after the `program` or `library` line, one library each, each once. An unknown name is an error that lists the libraries there are.
+- **Where `use` looks (stage 7).** In the folder the program is in, for `NAME.j10`, and in the built-in folder. So a program split over several files is a program and its own libraries; there is no second way to bring in a file. The same library name in both folders is an error that names both files, except when the two are the same file, as when the program is in the built-in folder itself. (Standard C cannot ask whether two paths are one file, so two files with exactly the same text count as one.) A file in the program's folder with the right name that does not start with `library NAME` is an error: "it is a program, not a library". A library a library uses is looked up the same way, from the program's folder.
+- **`public`** marks what a program may use. It stands in front of a function's declaration, and (stage 7) in front of any entry of `const`, `struct`, `data`, `buffers` and `text`, also on the keyword's own line:
+
+```
+library keys
+const   public KEY_UP = 256
+        public KEY_DOWN = 257
+        LIMIT = 9                  # private
+struct  public Pair { a: i64, b: i64 }
+data    public presses : i64 = 0
+```
+
+- Everything without `public` is private: functions, data, buffers, structs, constants and text. `public` in a program is an error.
+- Private names are not in the program's set of names, so they never clash with a program's names, even when the library grows. In the output they carry the library's name in front, such as `print.buf`. Public names keep their own name in the output.
+- **Public names join the program's names.** A public name that matches one of the program's names, or a public name of another library, is an error that names both files and both lines.
+- A public declaration may only name public types: a public function, variable or struct that uses a private struct is an error, because the program could not name that type. Make the struct public, or keep the function private.
+- A library's private variables stay out of its callers' `uses` and `changes`. A public variable is listed like any other, also through the functions that touch it: a function that calls a library function changing `presses` lists `presses` in its own `changes`.
 - Inside a library, a register in `changes` that is never changed gives no warning, so a contract can stay the same while the library grows. The program still lists every one.
-- Errors and warnings in a library name the library's file. A library function the program never reaches is left out of the output and gives no warning. gdb steps into library code on its own source lines. `jp10 asm` lists the program's own lines.
+- **A library sees only itself, the system calls, and the public names of the libraries it uses itself,** not everything the program uses. A library can never see the program's names, so in a program split over several files, data the parts share lives in a library that both use, and a library cannot call back into the program.
+- **Checking (stage 7).** Every function of every library is checked, so a mistake in a function nothing calls yet still shows. Only the functions the program reaches are written to the output, and only those give warnings. Errors and warnings in a library name the library's file. gdb steps into library code on its own source lines. `jp10 asm` lists the program's own lines.
+- `jp10 check LIB.j10` checks a library on its own, every function, with warnings, and `jp10 asm LIB.j10` lists all its lines. `jp10 build` and `jp10 run` still refuse a library, as it is not a program.
 
-**Libraries that use libraries (stage 7).** Until then, a library cannot use another library.
+**Libraries that use libraries (stage 7).**
 
-- A library may use another library, with its own `use` line.
-- The program must name every library it ends up with, including the ones its libraries use. A missing one is an error that says which library needs it. The translator never adds it.
+- A library may use another library, with its own `use` line straight after its `library` line.
+- The program must name every library it ends up with, including the ones its libraries use. A missing one is an error on the program's `use` line that brought it in, saying which library needs it: "the term library uses print, so this program needs use print too". The translator never adds it.
 - So the `use` lines at the top of a program always show everything in it.
+- Two libraries that use each other are an error, and so is a longer loop. The message lists the whole loop: "a uses b, b uses c, c uses a".
 - The editor's declare key may offer to add the line, but only when you press it.
 
 ## 6. Translator
@@ -862,7 +902,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 build --check FILE` | The same, with array limits, signed overflow, shift counts and heap overruns tested while the program runs |
 | `jp10 run FILE ARGS...` | Build, then run, passing on the arguments after the file |
 | `jp10 asm FILE` | Show each source line with the assembly it became |
-| `jp10 check FILE` | Report mistakes without building; the editor uses this |
+| `jp10 check FILE` | Report mistakes without building; the editor uses this. FILE may be a library (stage 7) |
 | `jp10 regs FILE [LINE]` | What each register, stack number and the flags hold just before that line runs, or before every line (stage 6) |
 | `jp10 names FILE` | Every name the code uses that nothing declares, with its line (stage 6) |
 | `jp10 where FILE LINE NAME` | The file and line of the declaration NAME means when used on LINE (stage 6, for the jump key) |
@@ -870,6 +910,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files are deleted afterwards, because gdb only needs the `.j10`. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
 - `jp10 run` ends with the program's exit status.
+- With `--check`, a library NAME is read from `NAME_check.j10` instead, when the built-in folder has one: `heap_check.j10` is the heap's guard mode, and `arena_check.j10` fills new pieces with junk (chapter 8). Its first line is still `library NAME`, and it declares the same public names; a test checks that.
 - `--check` works with `build`, `run` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
 - It tests signed `add`, `sub`, `neg`, `inc`, `dec` and `imul` whose flags no `jo` or `jno` uses (an `i8` `imul` by comparing its result), variable indexes into arrays whose length is known, and variable shift counts that are negative or not below the type's size.
 - It also tests division: `count.j10:12: check: division by 0`, and for `idiv` the lowest number divided by -1, `count.j10:12: check: idiv overflows an i32`, naming the type of the number divided.
@@ -934,6 +975,7 @@ gdb can debug the new language directly, without a plugin or a custom debugger. 
 - The output is one entry per line, for the editor to read. Without LINE it gives every line at once, so the editor asks once per change and the cursor can move without asking again. `jp10 regs --text FILE` reads the text from standard input instead of the file, so unsaved text can be asked about; `jp10 asm --text FILE` and `jp10 where --text FILE LINE NAME` do the same. These are options of the commands, not a change to the language.
 - If the file has a mistake, `jp10 regs` reports the mistake instead.
 
+- First it gives `use LIB FILE` for every library the program ends up with, with the file it was read from (stage 7), so the editor knows a full-screen `term` program and where each library is.
 - Before the lines, it gives where the debugger finds each function's numbers: `stackat FUNC NAME TYPE OFFSET` for a stack number or pointer, OFFSET bytes from the frame's CFA (gdb's "Previous frame's sp"), and `data FUNC NAME TYPE SYMBOL` for each number or pointer in `data` the function lists in `uses` or `changes` (every one, for `start` and functions that never return). Arrays and structs are left out, as they are not one value.
 
 **`jp10 names FILE` (stage 6)** lists every name the code uses that no declaration covers, with its line, because `jp10 check` stops at the first mistake.
@@ -1031,6 +1073,13 @@ A line in the panel shows the real instructions for the line the cursor is on, a
 - The program's input and output go through two named pipes: Ctrl+Alt+I's prompt and Ctrl+D work as for F5, and `< FILE` gives it a file.
 - Breakpoints move with their lines while editing, and are not kept after the editor closes.
 
+**Full-screen programs (stage 7).** A program that uses `term` cannot run in the output panel, so F5 and F9 run it in a real terminal window. The plugin knows from the `use` lines of `jp10 regs`.
+
+- F5 opens a terminal window and runs the program there with the last arguments; at the end the window shows the exit status and waits for Enter. The output panel says where the program is running and gives its status.
+- F9 opens a terminal window that only shows the program's input and output, tied to gdb with `-inferior-tty-set`. gdb stays in the editor, so breakpoints, stepping, the register panel and the lights work as always. Ending the session closes the window.
+- The terminal program is `config.plugins.jp10.terminal`. By default it is the first of `xfce4-terminal`, `x-terminal-emulator` and `xterm` that is installed; if there is none, one clear message. A terminal set there is given the command and its words after `-e`, as `xterm` takes them; `xfce4-terminal` gets them after `-x`.
+- `< FILE` in the arguments is refused for a `term` program, which reads keys from the terminal.
+
 **Fix in nasmkit before copying.** JP10's plugin does these in its own copy, and nasmkit is left as it is:
 
 - [ ] Panels truly read-only, with Enter jumping to the result
@@ -1054,29 +1103,71 @@ Linux hands out memory in whole pages through the `mmap` system call. Anything f
 ```
 use heap
 
-mov alloc(100 * sizeof(Item)) as *Item, items
+mov heap_alloc(100 * sizeof(Item)) as *Item, items
 cmp 0, items
 jne { call exit(1) }         # got memory: skip the exit
 ...
-call free(items)
+call heap_free(items as *u8)
 ```
 
 **Arena first.** It takes one big block and hands out the next piece each time. Most command-line tools need nothing more.
 
-**Then the heap,** with `alloc`, `resize` and `free`. Freeing the same piece twice is caught, as in nasmkit.
+**Then the heap,** with `heap_alloc`, `heap_resize` and `heap_free`. Freeing the same piece twice is caught, as in nasmkit.
 
 **Rules**
 
 - Nothing allocates out of sight. A program only gets memory through a call you can see.
-- Failure returns 0. `mmap` itself returns a negative error number, so the library converts it.
-- Memory goes back to whoever gave it. GTK and SDL memory is freed with their own calls, never with JP10’s `free`.
-- The heap uses only `mmap`, so it can sit beside C’s own heap.
+- Failure returns 0: a size of 0 or less, a size so large that adding the library's bookkeeping would overflow, or no memory. `mmap` itself returns a negative error number, so the library converts it.
+- New pieces are not cleared, and each starts at a multiple of 16. In `--check` builds new pieces are filled with junk, so a program that counts on zeros fails early.
+- Memory goes back to whoever gave it. GTK and SDL memory is freed with their own calls, never with JP10's `heap_free`.
+- The heap and the arena use only the `mmap` family of system calls (`mmap`, `munmap`, `mremap`, `mprotect`), so they can sit beside C's own heap. There is no `brk` and no C.
 - One thread only at first. An SDL sound callback must not allocate.
+- The names start with `arena_` and `heap_`, like `str_` and `print_`.
 
-**Guard mode.** With `jp10 build --check`, the heap library ends each piece against a page of memory that cannot be touched. Running past the end crashes on that line, and gdb stops there.
+**Stopping, never freeing quietly.** Freeing the same piece twice, freeing or resizing a pointer the heap never gave out (0 included), or finding a piece's guard bytes damaged stops the program. A message such as `heap: heap_free: 0x7f2a1c000010 is not a piece in use` goes to standard error, then the library runs `int3`. Under the debugger, gdb stops right there and step out shows the guilty line; without one, the program ends with SIGTRAP, status 133. A library cannot know its caller's line.
 
-- It can miss an overrun of a few bytes, because pieces start on 16-byte boundaries.
-- It uses at least two pages for each piece, so it is for testing only.
+**Guard bytes, in every build.** Each piece has 8 check bytes in front of it and at least 8 after its end, up to the next multiple of 16. Freeing or resizing a piece checks them, and the arena checks all of its pieces at `arena_reset` and `arena_free`. So a run past the end is caught in every build, later than guard mode catches it.
+
+```
+library arena
+struct  public Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, mapped: i64 }  # the library's fields
+
+functions
+    public arena_init(rdi a: *Arena, rsi block: i64)      # block: bytes in each block it maps
+        returns rax status: i64                          # 0, or negative
+    public arena_alloc(rdi a: *Arena, rsi size: i64)
+        returns rax p: *u8                               # 0 if it cannot
+    public arena_reset(rdi a: *Arena)                    # every piece gone; the first block kept
+    public arena_free(rdi a: *Arena)                     # every block given back
+        returns rax status: i64
+    public arena_mapped(rdi a: reads *Arena)             # bytes it holds from the system
+        returns rax n: i64
+
+library heap
+functions
+    public heap_alloc(rdi size: i64)
+        returns rax p: *u8                               # 0: size <= 0, too big, or no memory
+    public heap_resize(rdi p: *u8, rsi size: i64)
+        returns rax q: *u8                               # contents kept; on failure 0, and p untouched
+    public heap_free(rdi p: *u8)                         # stops the program unless p is a piece in use
+    public heap_size(rdi p: reads *u8)
+        returns rax n: i64                               # the size asked for
+    public heap_in_use()
+        returns rax n: i64                               # pieces given out and not freed
+    public heap_mapped()
+        returns rax n: i64                               # bytes held from the system
+```
+
+- Each function changes `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.
+- `heap_resize` keeps what was in the piece, up to the smaller of the two sizes. A size of 0 or less is a failure that leaves the piece as it was.
+- A program keeps an arena in `buffers`, as `ar : Arena`, and passes a pointer made with `lea`. `arena_init` rounds the block size up to whole pages; a piece larger than a block gets a block of its own.
+- Small pieces come from blocks of one size each; a block with no piece in use goes back to the system at once. A large piece has a mapping of its own, and grows with `mremap`, without copying. So after everything is freed, `heap_mapped` gives 0.
+
+**Guard mode.** With `jp10 build --check`, `use heap` reads `lib/heap_check.j10`, whose first line is still `library heap`. Each piece gets its own mapping and ends against a page of memory that cannot be touched. Running past the end crashes on that line (SIGSEGV), and gdb stops there.
+
+- A freed piece becomes untouchable and its address is never reused, so using a piece after freeing it crashes too.
+- It can miss an overrun of a few bytes, because pieces start on 16-byte boundaries. The guard bytes catch those at `heap_free`.
+- It uses at least two pages and two mappings for each piece, so it is for testing only. Linux limits how many separate mappings a program may have (`/proc/sys/vm/max_map_count`). When guard mode runs into that limit, it stops with a message that says so, instead of returning 0 as if memory had run out.
 - It does not cover `data`, `buffers`, `stack` or the arena. Use an array index there, which `--check` tests.
 
 ## 9. Terminal and graphics libraries
@@ -1132,14 +1223,60 @@ c SDL_Delay(ms: u32)
 - **Start with queued sound:** load or make the samples and hand them to `SDL_QueueAudio`. No callback is needed.
 - **Callback sound comes later.** SDL runs an audio callback on another thread, so data it shares with the rest of the program needs `SDL_LockAudioDevice` around it.
 
+### The term library (stage 7)
+
+`term` is JP10 code: escape codes and system calls, no C. It uses `print`, so a program that uses `term` has `use print` too, and its output goes through print's buffer: a whole screen goes out in a few `write` calls, not one for each move or colour. `term_flush` writes it.
+
+```
+library term
+use print
+
+const   public KEY_CTRL_C = 3         public KEY_TAB = 9          public KEY_ENTER = 13
+        public KEY_ESCAPE = 27        public KEY_BACKSPACE = 127
+        public KEY_UP = 256           public KEY_DOWN = 257       public KEY_RIGHT = 258
+        public KEY_LEFT = 259         public KEY_HOME = 260       public KEY_END = 261
+        public KEY_INSERT = 262       public KEY_DELETE = 263     public KEY_PAGE_UP = 264
+        public KEY_PAGE_DOWN = 265    public KEY_F1 = 266  ...    public KEY_F12 = 277
+        public KEY_RESIZE = 300       public KEY_UNKNOWN = 301
+        public COLOR_BLACK = 0  COLOR_RED = 1  COLOR_GREEN = 2  COLOR_YELLOW = 3
+        public COLOR_BLUE = 4   COLOR_MAGENTA = 5  COLOR_CYAN = 6  COLOR_WHITE = 7
+        public COLOR_BRIGHT = 8       public COLOR_DEFAULT = 16
+
+functions
+    public term_start()  returns rax status: i64         # raw keys, its own screen; -25 if not a terminal
+    public term_end()    returns rax status: i64         # everything put back; safe to call twice
+    public term_exit(rdi status: i32)                    returns never
+    public term_fail(rdi message: reads *u8, rsi status: i32)   returns never
+    public term_clear()                                  # the whole screen, cursor to the top left
+    public term_move(rdi row: i32, rsi col: i32)         # from 0, 0 at the top left
+        returns rax status: i64                          # -22 for a negative row or column
+    public term_color(rdi fg: i32, rsi bg: i32)          # COLOR_ values, + COLOR_BRIGHT
+        returns rax status: i64                          # -22 for a colour that is not one
+    public term_style_reset()
+    public term_cursor_hide()
+    public term_cursor_show()
+    public term_size(rdi rows: *i32, rsi cols: *i32)     returns rax status: i64
+    public term_flush()  returns rax status: i64         # print_end
+    public term_key()    returns rax key: i32            # a byte, a KEY_ value, or negative
+```
+
+(The lines are shortened here: in the file, each `public` entry is on its own line, and each function lists what it changes, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.)
+
+- `term_start` keeps the terminal's settings, then turns off echo, line editing and the signal keys, and switches to the terminal's other screen. A program not run in a terminal gets -25.
+- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses (stage 9) has its own `KEY_UP`, so a program uses one of the two libraries, not both.
+- **Keys.** `term_key` waits for one key. A plain byte comes back as it is: letters, digits, Ctrl+C as 3, Ctrl+Z as 26, Enter as 13, Backspace as 127. The arrows, Home, End, Insert, Delete, Page Up, Page Down and F1 to F12 come back as their `KEY_` value, with or without Shift or Ctrl held. A negative number is an error from `read` or `poll`.
+- **Escape against an arrow.** Escape alone and an arrow key both start with byte 27. After a 27, `term_key` waits up to 100 ms for more, as vim does. Once `ESC [` or `ESC O` has arrived, it waits up to 1 second for the rest, so a slow connection still gives an arrow. A sequence it does not know gives `KEY_UNKNOWN`, never stray letters. Escape followed at once by another key gives `KEY_ESCAPE`, and the other key comes next.
+- **Resizing.** No signals are needed: while it waits, `term_key` looks at the window size every 100 ms, and gives `KEY_RESIZE` when it has changed. The program then asks `term_size` and draws again.
+
 ### Leaving the terminal as you found it
 
 `term` and `ncurses` both change terminal settings, so a program must put them back before it ends.
 
-- **Clean-up:** one routine restores the settings, on a normal exit and on errors.
-- **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits. In ncurses, calling `raw` does the same.
-- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Add it when a program needs to notice window resizing or clean up after `kill`.
-- **Not covered:** a crash. Typing `reset` repairs the shell.
+- **One way out.** A full-screen program says it once: `start` calls `term_start`, then one function that runs the whole screen and returns a status, then `term_end`, and only then prints any message and exits. Every way out the program controls goes through that one line. The docs teach this, and `menu` is written this way.
+- **From deep inside,** `term_exit(status)` and `term_fail(message, status)` put the terminal back first, then exit; `term_fail` prints the message on standard error after the screen is normal again.
+- **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits; by custom with status 130, the shell's own value for Ctrl+C. In ncurses, calling `raw` does the same.
+- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals come in stage 9, with ncurses, and threads in stage 10, with SDL's sound callback. Until then no syntax reaches either.
+- **Not covered:** a crash or `kill`. Typing `reset` repairs the shell.
 
 ## 10. Testing
 
@@ -1169,6 +1306,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **The editor (stage 6).** The tests start the real Lite XL with the plugin and no visible window (SDL's offscreen video driver, and a user folder of their own), and check what the panels and the text hold. `LITE_XL` names the program, by default `~/bin/LiteXL-v2.1.8-addons-x86_64.AppImage`; without it, those tests fail with one message. `jp10 regs` is checked against the register check on every line of every program in `tests/`, and against the separate path checker on random functions.
 
+**Stage 7.** `tac` is compared with the system's `tac` on every text file in the project, an empty file, a file with no newline at the end, one line of 10 MB and a million short lines, which must take fewer than 10,000 `write` calls (counted with gdb). `tests/tools/heapagree` sends 100,000 random requests to a JP10 driver program and checks its answers against a model in C: pieces never overlap, contents survive, sizes are right, guard bytes surround each piece, and everything is given back at the end; the same for the arena. `tests/tools/ptyrun` runs `menu` in a pseudo-terminal: it sends keys with delays, resizes the window, and compares the terminal settings before and after, byte for byte. Each library rule has a small folder of files in `tests/libs7`. Broken copies include a heap that hands out the same piece twice, a resize that forgets the contents, and a `term` that does not put one setting back. The editor's tests run full-screen programs in `tests/editor/fake-term`, a stand-in terminal that runs the window's command through `ptyrun`, with F5, F9, the register panel and the lights, and step into a library of the program's own folder.
+
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 
 ## 11. Build order
@@ -1184,7 +1323,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 4. Data | Structs, pointers, arrays, `as`, `stack`, `asm` blocks, program arguments, `--check` | `cat` copies any file correctly |
 | 5. Real tool | `use`, the `print` and `strings` libraries, division | `wc` matches the system’s `wc` on real files |
 | 6. Editor | Build, error marks, debugger, named registers, the declare and jump keys | A bug in `wc` can be found without leaving Lite XL |
-| 7. First libraries | Several source files, a shared declarations file, the term, arena and heap libraries, heap guard mode | A small menu program works, and the shell is normal after Ctrl+C |
+| 7. First libraries | Several source files and shared declarations, as a program's own libraries; public entries; libraries that use libraries; arrays with starting values; the term, arena and heap libraries; heap guard mode; full-screen programs in the editor | `tac` matches the system's `tac` and a full-screen `menu` works, with the terminal the same afterwards, byte for byte (chapter 10) |
 | 8. Calling C | f64, decimal arithmetic and printing, C calls, callbacks, description files, jp10 header | C’s qsort sorts using a JP10 callback, and printf prints an f64 |
 | 9. ncurses | The ncurses description file | A file viewer with search works |
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
@@ -1205,7 +1344,9 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - The last top-level line of `start` must still call something declared `returns never`; a loop at the end does not count. Stage 3 replaces this rule.
 - Still refused as not supported yet: functions other than `start`, results from calls, variables as call arguments, two names for one register, `preserve` and `restore`, pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, `--check`, division and decimals.
 
-**Stage 7: a shared declarations file.** A program can take in a shared declarations file. It is optional, and a single file always stays enough for a whole program. Its syntax is to be settled with Ted when stage 7 starts.
+**Stage 7: several files.** A program split over several files is the program and its own libraries, found by `use` in the program's folder (chapter 5). A shared declarations file is a library with public entries and no code. A single file always stays enough for a whole program.
+
+**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 

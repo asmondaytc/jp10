@@ -1,0 +1,2 @@
+tests/errors/check_data_array_undeclared.j10:2: error: two is not declared
+    Check the spelling, or add it to the text section.

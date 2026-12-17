@@ -1,0 +1,2 @@
+tests/errors/check_data_array_count.j10:2: error: primes has 5 items but 4 starting values
+    Give exactly one value for each item.

@@ -1,2 +1,2 @@
-tests/errors/parse_data_array.j10:3: error: buf is an array, and data holds numbers and pointers
-    Put buf in buffers, where everything starts as zero.
+tests/errors/parse_data_array.j10:3: error: buf is an array, so its starting values go in braces
+    Write one for each item, as in: buf : u8[64] = { 1, 2, ... }.  An array that starts as zeros goes in buffers.

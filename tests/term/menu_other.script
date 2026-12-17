@@ -1,0 +1,9 @@
+expect Choose
+send \eOP
+send \e[H
+send \t
+send \x7f
+send a
+send \e[24~
+send \e[1;5B
+send \r

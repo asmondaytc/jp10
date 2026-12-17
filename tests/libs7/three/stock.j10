@@ -1,0 +1,42 @@
+# The shop's stock: a library that uses another library, and changes
+# its public variables (stage 7).
+library stock
+use shared
+
+functions
+    # A sale of item i at price.
+    public stock_add(rdi i: i64, rsi price: i64)
+        changes rax, rdi, r11
+        changes total, items
+
+    # How many of item i were sold.
+    public stock_count(rdi i: i64)
+        returns rax n: i64
+        changes r11
+        uses    items
+
+    # Where item i is.
+    item_at(rdi i: i64)
+        returns rax at: *Item
+        changes r11, items
+
+code
+function stock_add {
+    regs  rdi at : *Item
+
+    mov item_at(i), at
+    add 1, at.count
+    add price, at.price
+    add price, total
+}
+
+function stock_count {
+    regs  rax at : reads *Item
+
+    lea items[i], at
+    mov at.count, n
+}
+
+function item_at {
+    lea items[i], at
+}

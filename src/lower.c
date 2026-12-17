@@ -140,12 +140,32 @@ static long long current_stack_base;
  * so they never meet a name of the program (chapter 5).  NULL while the
  * program itself is lowered. */
 static const char *current_lib;
+static const Program *current_prog;
+
+/* A name that keeps its own symbol inside a library: one of its public
+ * entries, or another library's public entry it uses (stage 7). */
+static int plain_symbol(const char *name)
+{
+    const Program *p = current_prog;
+    int i;
+
+    for (i = 0; i < p->ndatas; i++)
+        if (strcmp(p->datas[i].name, name) == 0)
+            return p->datas[i].is_public || p->datas[i].lib != NULL;
+    for (i = 0; i < p->nbufs; i++)
+        if (strcmp(p->bufs[i].name, name) == 0)
+            return p->bufs[i].is_public || p->bufs[i].lib != NULL;
+    for (i = 0; i < p->ntexts; i++)
+        if (strcmp(p->texts[i].name, name) == 0)
+            return p->texts[i].is_public || p->texts[i].lib != NULL;
+    return 0;
+}
 
 static const char *symbol(const char *name)
 {
     char *s;
 
-    if (current_lib == NULL || name == NULL)
+    if (current_lib == NULL || name == NULL || plain_symbol(name))
         return name;
     s = xmalloc(strlen(current_lib) + strlen(name) + 2);
     sprintf(s, "%s.%s", current_lib, name);
@@ -330,6 +350,7 @@ static int check_message(Lower *L, int line, const char *text)
 {
     DataItem item;
 
+    memset(&item, 0, sizeof item);
     item.name = NULL;
     item.number = ++L->low->nstrings;
     item.line = line;
@@ -1223,6 +1244,7 @@ static void make_move(Lower *L, const Stmt *s, const ArgMove *m)
         } else {
             DataItem item;
 
+            memset(&item, 0, sizeof item);
             item.name = NULL;
             item.number = ++L->low->nstrings;
             item.line = s->line;
@@ -2073,17 +2095,21 @@ static void lower_one(Lowered *low, const Program *prog, int file)
     int i;
 
     current_lib = prog->is_library ? prog->name : NULL;
+    current_prog = prog;
 
-    /* The text section, in the order it was written. */
+    /* The text section, in the order it was written.  Another library's
+     * public entry is only a name here: that library writes it out. */
     for (i = 0; i < prog->ntexts; i++) {
         DataItem item;
 
+        memset(&item, 0, sizeof item);
         item.name = (char *)symbol(prog->texts[i].name);
         item.number = 0;
         item.line = prog->texts[i].line;
         item.bytes = prog->texts[i].bytes;
         item.len = prog->texts[i].len;
         item.file = file;
+        item.elsewhere = prog->texts[i].lib != NULL;
         text_index[i] = add_data(low, item);
     }
 
@@ -2091,13 +2117,50 @@ static void lower_one(Lowered *low, const Program *prog, int file)
     for (i = 0; i < prog->ndatas; i++) {
         const DataEntry *d = &prog->datas[i];
         DataVar v;
+        int k;
 
+        if (d->lib != NULL)
+            continue;   /* another library's: written out there */
+        memset(&v, 0, sizeof v);
         v.name = (char *)symbol(d->name);
         v.line = d->line;
-        v.bits = d->type->bits;
+        v.bits = d->type->letter == 'a' ? d->type->to->bits : d->type->bits;
         v.negative = d->negative;
         v.value = d->number;
         v.file = file;
+        /* An array: each value, a number or the label of a string */
+        v.count = d->has_items ? d->nitems : 0;
+        if (v.count > 0) {
+            v.item_negative = d->item_negative;
+            v.item_value = d->item_number;
+            v.item_label = xmalloc((size_t)v.count * sizeof *v.item_label);
+            for (k = 0; k < v.count; k++) {
+                const TextEntry *e = d->item_text[k];
+
+                v.item_label[k] = NULL;
+                if (e == NULL)
+                    continue;
+                if (e->name != NULL) {
+                    v.item_label[k] = (char *)symbol(e->name);
+                } else {
+                    /* a string written in the braces: stored in .rodata
+                     * with the text, under a numbered label */
+                    DataItem item;
+                    char *label = xmalloc(32);
+
+                    memset(&item, 0, sizeof item);
+                    item.number = ++low->nstrings;
+                    item.line = d->line;
+                    item.bytes = e->bytes;
+                    item.len = e->len;
+                    item.file = file;
+                    item.in_data = 1;
+                    add_data(low, item);
+                    sprintf(label, ".Lstr%d", item.number);
+                    v.item_label[k] = label;
+                }
+            }
+        }
         low->vars = xrealloc(low->vars, (low->nvars + 1) * sizeof *low->vars);
         low->vars[low->nvars++] = v;
     }
@@ -2106,6 +2169,8 @@ static void lower_one(Lowered *low, const Program *prog, int file)
     for (i = 0; i < prog->nbufs; i++) {
         BufEntry b = prog->bufs[i];
 
+        if (b.lib != NULL)
+            continue;
         b.name = (char *)symbol(b.name);
         b.file = file;
         low->bufs = xrealloc(low->bufs, (low->nbufs + 1) * sizeof *low->bufs);
@@ -2117,8 +2182,8 @@ static void lower_one(Lowered *low, const Program *prog, int file)
         Lower L;
         LFunc f;
 
-        if (prog->is_library && !fd->checked)
-            continue;
+        if (prog->is_library && !fd->decl->reached)
+            continue;   /* nothing reaches it: left out */
         memset(&f, 0, sizeof f);
         f.name = (char *)(prog->is_library && !fd->decl->is_public ? symbol(fd->name)
                                                                     : fd->name);
@@ -2139,6 +2204,7 @@ static void lower_one(Lowered *low, const Program *prog, int file)
         low->funcs[low->nfuncs++] = f;
     }
     current_lib = NULL;
+    current_prog = NULL;
     free(text_index);
 }
 

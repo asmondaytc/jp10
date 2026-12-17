@@ -1,0 +1,12 @@
+# Only the warning of the library function the program reaches shows.
+program reach
+use quiet
+
+functions
+    start()
+
+code
+function start {
+    call used()
+    call exit(0)
+}

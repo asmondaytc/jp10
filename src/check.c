@@ -218,6 +218,9 @@ typedef struct {
 
     const Stmt **loops;     /* the loops around the current line */
     int nloops;
+
+    int lea_source;         /* resolving what lea takes the address of: a
+                               text name is a place then (stage 7) */
 } Ctx;
 
 /* ------------------------------------------------------------------ */
@@ -262,7 +265,10 @@ static StructDef *find_struct(Program *prog, const char *name)
 
     for (i = 0; i < prog->nstructs; i++)
         if (strcmp(prog->structs[i].name, name) == 0)
-            return &prog->structs[i];
+            /* another library's public struct: its types point to the
+             * original, so both sides have the same type */
+            return prog->structs[i].origin != NULL ? prog->structs[i].origin
+                                                   : &prog->structs[i];
     return NULL;
 }
 
@@ -358,6 +364,8 @@ static void check_global_names(Program *prog)
     for (i = 0; i < prog->nconsts; i++) {
         int first = global_line(prog, prog->consts[i].name);
 
+        if (prog->consts[i].lib != NULL)
+            continue;   /* another library's: checked there, and at import */
         check_not_reserved(prog, prog->consts[i].name, prog->consts[i].line);
         if (find_func(prog, prog->consts[i].name) != NULL)
             continue;   /* reported below */
@@ -368,6 +376,8 @@ static void check_global_names(Program *prog)
     for (i = 0; i < prog->ndatas; i++) {
         int first = global_line(prog, prog->datas[i].name);
 
+        if (prog->datas[i].lib != NULL)
+            continue;
         check_not_reserved(prog, prog->datas[i].name, prog->datas[i].line);
         if (find_func(prog, prog->datas[i].name) != NULL)
             continue;   /* reported below */
@@ -379,6 +389,8 @@ static void check_global_names(Program *prog)
         TextEntry *e = &prog->texts[i];
         int first = global_line(prog, e->name);
 
+        if (e->lib != NULL)
+            continue;
         check_not_reserved(prog, e->name, e->line);
         if (strcmp(e->name, "start") == 0)
             error_at(path, e->line, "start is already the name of a function\n"
@@ -392,6 +404,8 @@ static void check_global_names(Program *prog)
     for (i = 0; i < prog->nstructs; i++) {
         int first = global_line(prog, prog->structs[i].name);
 
+        if (prog->structs[i].lib != NULL)
+            continue;
         if (first != prog->structs[i].line)
             error_at(path, prog->structs[i].line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", prog->structs[i].name, first);
@@ -402,6 +416,8 @@ static void check_global_names(Program *prog)
     for (i = 0; i < prog->nbufs; i++) {
         int first = global_line(prog, prog->bufs[i].name);
 
+        if (prog->bufs[i].lib != NULL)
+            continue;
         check_not_reserved(prog, prog->bufs[i].name, prog->bufs[i].line);
         if (first != prog->bufs[i].line)
             error_at(path, prog->bufs[i].line, "%s is already declared, on line %d\n"
@@ -411,15 +427,15 @@ static void check_global_names(Program *prog)
                      "Give the buffer another name.", prog->bufs[i].name);
     }
     for (i = 0; i < prog->nconsts; i++)
-        if (find_func(prog, prog->consts[i].name) != NULL)
+        if (prog->consts[i].lib == NULL && find_func(prog, prog->consts[i].name) != NULL)
             error_at(path, prog->consts[i].line, "%s is already the name of a function\n"
                      "Give the constant another name.", prog->consts[i].name);
     for (i = 0; i < prog->ndatas; i++)
-        if (find_func(prog, prog->datas[i].name) != NULL)
+        if (prog->datas[i].lib == NULL && find_func(prog, prog->datas[i].name) != NULL)
             error_at(path, prog->datas[i].line, "%s is already the name of a function\n"
                      "Give the variable another name.", prog->datas[i].name);
     for (i = 0; i < prog->ntexts; i++)
-        if (find_func(prog, prog->texts[i].name) != NULL
+        if (prog->texts[i].lib == NULL && find_func(prog, prog->texts[i].name) != NULL
             && strcmp(prog->texts[i].name, "start") != 0)
             error_at(path, prog->texts[i].line, "%s is already the name of a function\n"
                      "Give the text entry another name.", prog->texts[i].name);
@@ -1047,22 +1063,114 @@ static void const_value(Program *prog, ConstEntry *c)
     c->state = 2;
 }
 
+/*
+ * An array in data with its starting values in braces (stage 7): numbers
+ * for an array of numbers; strings and text names, whose address is
+ * stored, for an array of reads *u8.  One value for each item.
+ */
+static void check_data_array(Program *prog, DataEntry *d)
+{
+    const char *path = prog->src->path;
+    Type *item = d->type->to;
+    int i;
+
+    if (d->type->letter != 'a')
+        error_at(path, d->line, "%s is %s, so it has one starting value, not braces\n"
+                 "Only an array takes its values in braces.  Write it as: %s : %s = 0",
+                 d->name, type_name(d->type), d->name, type_name(d->type));
+    if (!d->has_items)
+        error_at(path, d->line, "%s is an array, so its starting values go in braces\n"
+                 "Write one for each item, as in: %s : %s = { 1, 2, ... }.  An array that "
+                 "starts as zeros goes in buffers.", d->name, d->name, type_name(d->type));
+    if (item->letter == 's' || item->letter == 'a')
+        error_at(path, d->line, "%s is an array of structs, which cannot have starting "
+                 "values yet\n"
+                 "Put it in buffers, where it starts as zeros, and fill it in start.", d->name);
+    if (is_pointer(item) && !(item->reads && item->to->letter == 'u' && item->to->bits == 8))
+        error_at(path, d->line, "an array of %s in data can only start as zeros\n"
+                 "Put %s in buffers.  Only an array of reads *u8 takes strings and text "
+                 "names.", type_name(item), d->name);
+    if (d->nitems != d->type->count)
+        error_at(path, d->items[d->nitems < d->type->count ? d->nitems - 1 : d->type->count]
+                 .line, "%s has %lld items but %d starting values\n"
+                 "Give exactly one value for each item.", d->name, d->type->count, d->nitems);
+
+    d->item_negative = xmalloc((size_t)d->nitems * sizeof *d->item_negative);
+    d->item_number = xmalloc((size_t)d->nitems * sizeof *d->item_number);
+    d->item_text = xmalloc((size_t)d->nitems * sizeof *d->item_text);
+    for (i = 0; i < d->nitems; i++) {
+        Arg *a = &d->items[i];
+        char low[32], high[32];
+
+        d->item_negative[i] = 0;
+        d->item_number[i] = 0;
+        d->item_text[i] = NULL;
+        if (is_pointer(item)) {
+            /* a string, or a name from text: its address */
+            if (a->kind == A_STRING) {
+                TextEntry *e = xmalloc(sizeof *e);
+
+                memset(e, 0, sizeof *e);
+                e->line = a->line;
+                e->bytes = a->bytes;
+                e->len = a->len;
+                d->item_text[i] = e;     /* no name: a string written here */
+                continue;
+            }
+            if (a->kind == A_NAME && !a->negative && find_text(prog, a->name) != NULL) {
+                d->item_text[i] = find_text(prog, a->name);
+                continue;
+            }
+            if (a->kind == A_NAME && !a->negative && global_line(prog, a->name) == 0)
+                error_at(path, a->line, "%s is not declared\n"
+                         "Check the spelling, or add it to the text section.", a->name);
+            error_at(path, a->line, "a starting value of %s must be a string or a name from "
+                     "text\n"
+                     "%s holds reads pointers to text.", d->name, d->name);
+        }
+        if (a->kind == A_STRING)
+            error_at(path, a->line, "%s holds numbers, so a string cannot go in it\n"
+                     "For strings, declare it as reads *u8[%lld].", d->name, d->type->count);
+        if (!constant_of(prog, a, &d->item_negative[i], &d->item_number[i])) {
+            if (a->kind == A_NAME && global_line(prog, a->name) != 0)
+                error_at(path, a->line, "a starting value of %s must be a constant, but %s is "
+                         "not one\n"
+                         "Write a number, a character or the name of a const.", d->name,
+                         a->name);
+            error_at(path, a->line, "%s is not declared\n"
+                     "Check the spelling, or declare it in the const section.", a->name);
+        }
+        if (!fits(d->item_negative[i], d->item_number[i], item)) {
+            type_range(item, low, high, sizeof low);
+            error_at(path, a->line, "%s does not fit in an item of %s, which is %s\n"
+                     "%s holds %s to %s.", number_text(d->item_negative[i], d->item_number[i]),
+                     d->name, type_name(item), type_name(item), low, high);
+        }
+    }
+}
+
 static void check_consts_and_data(Program *prog)
 {
     const char *path = prog->src->path;
     long long total = 8 * (long long)prog->ndatas;     /* data holds at most 8 bytes each */
     int i;
 
+    /* Another library's public entries were checked in that library. */
     for (i = 0; i < prog->nconsts; i++)
-        const_value(prog, &prog->consts[i]);
+        if (prog->consts[i].lib == NULL)
+            const_value(prog, &prog->consts[i]);
 
     /* Every struct is laid out, in order, so its warnings come once. */
     for (i = 0; i < prog->nstructs; i++) {
+        if (prog->structs[i].lib != NULL)
+            continue;
         check_not_reserved(prog, prog->structs[i].name, prog->structs[i].line);
         layout_struct(prog, &prog->structs[i]);
     }
 
     for (i = 0; i < prog->nbufs; i++) {
+        if (prog->bufs[i].lib != NULL)
+            continue;
         resolve_type(prog, prog->bufs[i].type, 1, path);
         prog->bufs[i].size = type_size(prog->bufs[i].type);
         prog->bufs[i].align = type_align(prog->bufs[i].type);
@@ -1079,11 +1187,25 @@ static void check_consts_and_data(Program *prog)
         DataEntry *d = &prog->datas[i];
         char low[32], high[32];
 
+        if (d->lib != NULL)
+            continue;
         resolve_type(prog, d->type, 1, path);
-        if (is_aggregate(d->type))
-            error_at(path, d->line, "%s is %s, and data holds numbers and pointers\n"
-                     "Put %s in buffers, where everything starts as zero.",
-                     d->name, d->type->letter == 'a' ? "an array" : "a struct", d->name);
+        if (d->type->letter == 's')
+            error_at(path, d->line, "%s is a struct, and data holds numbers, pointers and "
+                     "arrays of them\n"
+                     "Put %s in buffers, where everything starts as zero.", d->name, d->name);
+        if (d->type->letter == 'a' || d->has_items) {
+            check_data_array(prog, d);
+            total += type_size(d->type) + type_align(d->type);
+            if (total > MAX_OBJECT)
+                error_at(path, d->line, "data and buffers come to more than 1 GiB with %s\n"
+                         "Together they may be at most %lld bytes, so that named variables "
+                         "stay at their fixed low addresses.", d->name, MAX_OBJECT);
+            continue;
+        }
+        if (d->type->reads)
+            error_at(path, d->line, "reads in data marks only an array of strings\n"
+                     "Write it as: %s : %s = 0", d->name, type_name(d->type) + 6);
         if (is_pointer(d->type) && !(d->init.kind == A_NUMBER && d->init.value == 0))
             error_at(path, d->line, "a pointer in data starts as 0\n"
                      "Write it as: %s : %s = 0", d->name, type_name(d->type));
@@ -1292,9 +1414,34 @@ static Place resolve_name(Ctx *ctx, const Arg *a, int line)
         }
         return p;
     }
+    if (find_text(prog, a->name) != NULL && ctx->lea_source && a->npath == 0
+        && a->kind == A_NAME) {
+        /* lea usage, p: the address of text, which nothing may write
+         * through, so it is a reads *u8 (stage 7) */
+        Type *arr = xmalloc(sizeof *arr), *byte = xmalloc(sizeof *byte);
+
+        memset(arr, 0, sizeof *arr);
+        memset(byte, 0, sizeof *byte);
+        byte->letter = 'u';
+        byte->bits = 8;
+        arr->letter = 'a';
+        arr->to = byte;
+        arr->count = find_text(prog, a->name)->len + 1;
+        p.kind = P_MEM;
+        p.whole = 1;
+        p.name = a->name;
+        p.type = arr;
+        p.decl_line = find_text(prog, a->name)->line;
+        p.addr.base = AB_SYM;
+        p.addr.sym = a->name;
+        p.addr.reads = 1;
+        p.is_text = 1;
+        return p;
+    }
     if (find_text(prog, a->name) != NULL)
         error_at(ctx->path, line, "%s is a string, and instructions work on numbers\n"
-                 "%s.len is its length.", a->name, a->name);
+                 "%s.len is its length, and lea %s, p gives its address in a reads *u8.",
+                 a->name, a->name, a->name);
     if (find_struct(prog, a->name) != NULL)
         error_at(ctx->path, line, "%s is a type, not a value\n"
                  "For its size, write sizeof(%s).", a->name, a->name);
@@ -1762,6 +1909,10 @@ static void check_lea(Ctx *ctx, Stmt *s)
     want->to = a->type->letter == 'a' ? a->type->to : a->type;
     want->reads = a->addr.reads;
     if (!holds(want, b->type)) {
+        if (a->is_text && !b->type->reads)
+            error_at(ctx->path, s->line, "%s is text, which nothing may change, so its "
+                     "address goes into a reads pointer, and %s is not one\n"
+                     "Declare %s as reads %s.", a->name, b->name, b->name, type_name(b->type));
         if (want->reads && !b->type->reads)
             error_at(ctx->path, s->line, "this address is reached through a reads pointer, "
                      "but %s is not one\n"
@@ -2134,8 +2285,11 @@ static void check_op(Ctx *ctx, Stmt *s)
         check_div(ctx, s);
         return;
     }
-    for (i = 0; i < s->nops; i++)
+    for (i = 0; i < s->nops; i++) {
+        ctx->lea_source = i == 0 && is_op(s, "lea");
         s->places[i] = resolve(ctx, &s->ops[i], s->line);
+        ctx->lea_source = 0;
+    }
     check_op_types(ctx, s);
 
     /* Which scratch registers: r11, or the via register (chapter 4).
@@ -3276,7 +3430,7 @@ static void var_write_place(VarWalk *vw, const Place *p, int line)
 static void var_address_taken(VarWalk *vw, const Place *p, int reads, int line)
 {
     var_address(vw, p, line);
-    if (p->kind == P_MEM && p->addr.base == AB_SYM) {
+    if (p->kind == P_MEM && p->addr.base == AB_SYM && !p->is_text) {
         if (reads)
             var_read(vw, p->addr.sym, line, NULL);
         else
@@ -3341,8 +3495,10 @@ static void var_block(VarWalk *vw, const Block *b)
              * calling itself: that touches nothing new. */
             /* A function that never returns, and a library's own
              * variables, stay out of the caller's lists (chapter 5). */
+            /* (A copy of another library's function lists only its public
+             * variables.) */
             if (!s->decl->is_syscall && s->decl != vw->ctx->decl
-                && !s->decl->never_returns && s->decl->lib == NULL) {
+                && !s->decl->never_returns) {
                 for (j = 0; j < s->decl->nuses; j++)
                     var_read(vw, s->decl->uses[j].name, s->line, s->decl);
                 for (j = 0; j < s->decl->nchange_vars; j++)
@@ -3424,95 +3580,307 @@ static void check_body(Program *prog, FuncDef *f)
     free(ctx.loops);
 }
 
-/* Mark the library functions a block calls, by name. */
-static void mark_calls(Program *lib, const Block *b, const char *only_lib)
+/*
+ * Where a name is declared in a program or library, own or another
+ * library's: its file and line, and that library's name (NULL for its
+ * own).  0 if it is not declared there.
+ */
+static int find_global(Program *prog, const char *name, const char **file, const char **lib)
 {
+    int i;
+
+#define FOUND(f, l, from) do { *file = (f); *lib = (from); return (l); } while (0)
+    for (i = 0; i < prog->nconsts; i++)
+        if (strcmp(prog->consts[i].name, name) == 0)
+            FOUND(prog->consts[i].file, prog->consts[i].line, prog->consts[i].lib);
+    for (i = 0; i < prog->nstructs; i++)
+        if (strcmp(prog->structs[i].name, name) == 0)
+            FOUND(prog->structs[i].file, prog->structs[i].line, prog->structs[i].lib);
+    for (i = 0; i < prog->ndatas; i++)
+        if (strcmp(prog->datas[i].name, name) == 0)
+            FOUND(prog->datas[i].file, prog->datas[i].line, prog->datas[i].lib);
+    for (i = 0; i < prog->nbufs; i++)
+        if (strcmp(prog->bufs[i].name, name) == 0)
+            FOUND(prog->bufs[i].path, prog->bufs[i].line, prog->bufs[i].lib);
+    for (i = 0; i < prog->ntexts; i++)
+        if (strcmp(prog->texts[i].name, name) == 0)
+            FOUND(prog->texts[i].file, prog->texts[i].line, prog->texts[i].lib);
+    for (i = 0; i < prog->ndecls; i++)
+        if (strcmp(prog->decls[i].name, name) == 0)
+            FOUND(prog->decls[i].file, prog->decls[i].line, prog->decls[i].lib);
+#undef FOUND
+    return 0;
+}
+
+/*
+ * A public name of LIB is about to join DST's names (stage 7).  It may
+ * not match one of DST's own names, or another library's public name:
+ * the error names both files.
+ */
+static void public_clash(Program *dst, Program *lib, const char *name, const char *file,
+                         int line, int use_line)
+{
+    const char *other_file, *other_lib;
+    int other = find_global(dst, name, &other_file, &other_lib);
+
+    if (other == 0)
+        return;
+    if (other_lib == NULL)
+        error_at(other_file, other, "%s is also a public name of the %s library, in %s "
+                 "on line %d\n"
+                 "Give yours another name.", name, lib->name, shown_path(file), line);
+    error_at(dst->src->path, use_line, "%s is a public name of both the %s library (%s, "
+             "line %d) and the %s library (%s, line %d)\n"
+             "Rename one of them.  Public names of every library a program uses share one "
+             "set of names.", name, other_lib, shown_path(other_file), other, lib->name,
+             shown_path(file), line);
+}
+
+/* Is NAME a public variable in LIB: one of its own public ones, or one
+ * it has from a library it uses? */
+static int public_variable(const Program *lib, const char *name)
+{
+    int i;
+
+    for (i = 0; i < lib->ndatas; i++)
+        if (strcmp(lib->datas[i].name, name) == 0)
+            return lib->datas[i].is_public || lib->datas[i].lib != NULL;
+    for (i = 0; i < lib->nbufs; i++)
+        if (strcmp(lib->bufs[i].name, name) == 0)
+            return lib->bufs[i].is_public || lib->bufs[i].lib != NULL;
+    return 0;
+}
+
+/* Keep only the public variables of a uses or changes list: a library's
+ * private ones stay out of its callers' lists (chapter 5). */
+static Listed *public_listed(const Program *lib, const Listed *list, int n, int *kept)
+{
+    Listed *out = xmalloc((size_t)n * sizeof *out + 1);
+    int i;
+
+    *kept = 0;
+    for (i = 0; i < n; i++)
+        if (public_variable(lib, list[i].name))
+            out[(*kept)++] = list[i];
+    return out;
+}
+
+/* Bring LIB's public names into DST, a program or another library that
+ * uses it (stage 7).  Copies keep LIB's name in lib, so they are not
+ * checked or written out again. */
+static void import_library(Program *dst, Program *lib, int use_line)
+{
+    int i;
+
+    for (i = 0; i < lib->nconsts; i++) {
+        ConstEntry c = lib->consts[i];
+
+        if (!c.is_public || c.lib != NULL)
+            continue;
+        public_clash(dst, lib, c.name, c.file, c.line, use_line);
+        c.lib = lib->name;
+        dst->consts = xrealloc(dst->consts, (size_t)(dst->nconsts + 1) * sizeof *dst->consts);
+        dst->consts[dst->nconsts++] = c;
+    }
+    for (i = 0; i < lib->nstructs; i++) {
+        StructDef st = lib->structs[i];
+
+        if (!st.is_public || st.lib != NULL)
+            continue;
+        public_clash(dst, lib, st.name, st.file, st.line, use_line);
+        st.lib = lib->name;
+        st.origin = &lib->structs[i];
+        dst->structs = xrealloc(dst->structs, (size_t)(dst->nstructs + 1) * sizeof *dst->structs);
+        dst->structs[dst->nstructs++] = st;
+    }
+    for (i = 0; i < lib->ndatas; i++) {
+        DataEntry d = lib->datas[i];
+
+        if (!d.is_public || d.lib != NULL)
+            continue;
+        public_clash(dst, lib, d.name, d.file, d.line, use_line);
+        d.lib = lib->name;
+        dst->datas = xrealloc(dst->datas, (size_t)(dst->ndatas + 1) * sizeof *dst->datas);
+        dst->datas[dst->ndatas++] = d;
+    }
+    for (i = 0; i < lib->nbufs; i++) {
+        BufEntry b = lib->bufs[i];
+
+        if (!b.is_public || b.lib != NULL)
+            continue;
+        public_clash(dst, lib, b.name, b.path, b.line, use_line);
+        b.lib = lib->name;
+        dst->bufs = xrealloc(dst->bufs, (size_t)(dst->nbufs + 1) * sizeof *dst->bufs);
+        dst->bufs[dst->nbufs++] = b;
+    }
+    for (i = 0; i < lib->ntexts; i++) {
+        TextEntry e = lib->texts[i];
+
+        if (!e.is_public || e.lib != NULL)
+            continue;
+        public_clash(dst, lib, e.name, e.file, e.line, use_line);
+        e.lib = lib->name;
+        dst->texts = xrealloc(dst->texts, (size_t)(dst->ntexts + 1) * sizeof *dst->texts);
+        dst->texts[dst->ntexts++] = e;
+    }
+    for (i = 0; i < lib->ndecls; i++) {
+        Decl d = lib->decls[i];
+
+        if (!d.is_public || d.lib != NULL)
+            continue;
+        public_clash(dst, lib, d.name, d.file, d.line, use_line);
+        d.lib = lib->name;
+        d.def = NULL;
+        d.origin = &lib->decls[i];
+        d.uses = public_listed(lib, d.uses, d.nuses, &d.nuses);
+        d.change_vars = public_listed(lib, d.change_vars, d.nchange_vars, &d.nchange_vars);
+        dst->decls = xrealloc(dst->decls, (size_t)(dst->ndecls + 1) * sizeof *dst->decls);
+        dst->decls[dst->ndecls++] = d;
+    }
+}
+
+/* The private struct a type uses, if any. */
+static const StructDef *private_struct(const Type *t)
+{
+    for (; t != NULL; t = t->to)
+        if (t->letter == 's' && t->sdef != NULL && !t->sdef->is_public)
+            return t->sdef;
+    return NULL;
+}
+
+/* A public declaration may only name public types (stage 7): the program
+ * could not name a private one. */
+static void check_public_types(Program *lib)
+{
+    const char *path = lib->src->path;
+    const StructDef *s;
     int i, j;
+
+#define PRIVATE(T, LINE, WHAT, NAME) \
+    if ((s = private_struct(T)) != NULL) \
+        error_at(path, LINE, "%s %s is public, but it uses the struct %s, which is private\n" \
+                 "Make %s public, or keep %s private: a program could not name its type.", \
+                 WHAT, NAME, s->name, s->name, NAME)
+    for (i = 0; i < lib->ndecls; i++) {
+        Decl *d = &lib->decls[i];
+
+        if (!d->is_public || d->lib != NULL)
+            continue;
+        for (j = 0; j < d->nparams; j++)
+            PRIVATE(d->params[j].type, d->params[j].line, "the function", d->name);
+        if (d->has_result)
+            PRIVATE(d->result_type, d->result_line, "the function", d->name);
+    }
+    for (i = 0; i < lib->ndatas; i++)
+        if (lib->datas[i].is_public && lib->datas[i].lib == NULL)
+            PRIVATE(lib->datas[i].type, lib->datas[i].line, "the variable", lib->datas[i].name);
+    for (i = 0; i < lib->nbufs; i++)
+        if (lib->bufs[i].is_public && lib->bufs[i].lib == NULL)
+            PRIVATE(lib->bufs[i].type, lib->bufs[i].line, "the buffer", lib->bufs[i].name);
+    for (i = 0; i < lib->nstructs; i++)
+        if (lib->structs[i].is_public && lib->structs[i].lib == NULL)
+            for (j = 0; j < lib->structs[i].nfields; j++)
+                PRIVATE(lib->structs[i].fields[j].type, lib->structs[i].fields[j].line,
+                        "the struct", lib->structs[i].name);
+#undef PRIVATE
+}
+
+/* Mark what a function calls in a library as reached, following copies
+ * back to the library's own declaration. */
+static void mark_reached(const Block *b)
+{
+    int i;
 
     for (i = 0; i < b->n; i++) {
         const Stmt *s = &b->stmts[i];
 
-        if (s->kind == S_CALL && s->callee != NULL)
-            for (j = 0; j < lib->ndecls; j++)
-                if (strcmp(lib->decls[j].name, s->callee) == 0
-                    && (only_lib == NULL || (s->decl != NULL && s->decl->lib != NULL
-                                             && strcmp(s->decl->lib, only_lib) == 0)))
-                    lib->decls[j].reached = 1;
-        mark_calls(lib, &s->body, only_lib);
-        mark_calls(lib, &s->other, only_lib);
+        if (s->kind == S_CALL && s->decl != NULL) {
+            Decl *d = s->decl->origin != NULL ? s->decl->origin : s->decl;
+
+            d->reached = 1;
+        }
+        mark_reached(&s->body);
+        mark_reached(&s->other);
     }
+}
+
+/* A file's names, declarations and data, after the public names of the
+ * libraries its own use lines name. */
+static void check_names(Program *p)
+{
+    int i;
+
+    for (i = 0; i < p->nuses; i++)
+        import_library(p, p->used[i], p->use_lines[i]);
+    check_global_names(p);
+    check_functions(p);
+    check_consts_and_data(p);
+    if (p->is_library)
+        check_public_types(p);
+    p->checked_names = 1;
 }
 
 void check_program(Program *prog)
 {
-    int i, j, k, more;
+    int i, k, more;
 
-    /* Each library's names, declarations and data, on its own: it sees
-     * only itself and the system calls (chapter 5). */
-    for (k = 0; k < prog->nlibs; k++) {
-        Program *lib = prog->libs[k];
+    /* Each library on its own, each after the libraries it uses: it sees
+     * only itself, the system calls and the public names of those
+     * (chapter 5). */
+    for (k = 0; k < prog->nlibs; k++)
+        check_names(prog->libs[k]);
+    check_names(prog);
 
-        check_global_names(lib);
-        check_functions(lib);
-        check_consts_and_data(lib);
+    /* The file asked about: every function, with its warnings. */
+    for (i = 0; i < prog->nfuncs; i++) {
+        check_body(prog, &prog->funcs[i]);
+        prog->funcs[i].checked = 1;
+        if (prog->is_library)
+            prog->funcs[i].decl->reached = 1;   /* all of it goes out */
     }
 
-    /* The program sees each library's public functions. */
+    /* Every function of every library is checked (stage 7), so a mistake
+     * shows even in one nothing calls yet.  Its warnings wait until it is
+     * known whether the program reaches it. */
     for (k = 0; k < prog->nlibs; k++) {
         Program *lib = prog->libs[k];
 
-        for (j = 0; j < lib->ndecls; j++) {
-            Decl d = lib->decls[j];
-
-            if (!d.is_public)
-                continue;
-            if (global_line(prog, d.name) != 0)
-                error_at(prog->src->path, global_line(prog, d.name), "%s is a public function "
-                         "of the %s library\n"
-                         "Give yours another name.", d.name, lib->name);
-            for (i = 0; i < prog->ndecls; i++)
-                if (strcmp(prog->decls[i].name, d.name) == 0)
-                    error_at(prog->src->path, prog->decls[i].line, "%s is a public function "
-                             "of the %s library\n"
-                             "Give yours another name.", d.name,
-                             prog->decls[i].lib != NULL ? prog->decls[i].lib : lib->name);
-            d.lib = lib->name;
-            d.def = NULL;
-            prog->decls = xrealloc(prog->decls, (prog->ndecls + 1) * sizeof *prog->decls);
-            prog->decls[prog->ndecls++] = d;
+        for (i = 0; i < lib->nfuncs; i++) {
+            hold_warnings(&lib->funcs[i].warnings);
+            check_body(lib, &lib->funcs[i]);
+            hold_warnings(NULL);
+            lib->funcs[i].checked = 1;
         }
     }
 
-    check_global_names(prog);
-    check_functions(prog);
-    check_consts_and_data(prog);
-    for (i = 0; i < prog->nfuncs; i++) {
-        check_body(prog, &prog->funcs[i]);
-        prog->funcs[i].checked = 1;     /* (a library read on its own: all of it) */
-    }
+    /* What the program reaches, following calls through the libraries.
+     * Only those functions go out, and only they give warnings. */
+    for (i = 0; i < prog->nfuncs; i++)
+        mark_reached(&prog->funcs[i].body);
+    do {
+        more = 0;
+        for (k = 0; k < prog->nlibs; k++) {
+            Program *lib = prog->libs[k];
 
-    /* Each library: only the functions the program reaches, following the
-     * calls inside the library.  The others are not checked, give no
-     * warning, and are left out of the output. */
-    for (k = 0; k < prog->nlibs; k++) {
-        Program *lib = prog->libs[k];
-
-        for (i = 0; i < prog->nfuncs; i++)
-            mark_calls(lib, &prog->funcs[i].body, lib->name);
-        do {
-            more = 0;
             for (i = 0; i < lib->nfuncs; i++) {
                 FuncDef *f = &lib->funcs[i];
 
-                if (!f->decl->reached || f->checked)
+                if (!f->decl->reached || f->checked == 2)
                     continue;
-                f->checked = 1;
-                check_body(lib, f);
-                mark_calls(lib, &f->body, NULL);
+                f->checked = 2;     /* followed */
+                mark_reached(&f->body);
                 more = 1;
             }
-        } while (more);
-    }
+        }
+    } while (more);
+    for (k = 0; k < prog->nlibs; k++)
+        for (i = 0; i < prog->libs[k]->nfuncs; i++) {
+            FuncDef *f = &prog->libs[k]->funcs[i];
+
+            f->checked = 1;
+            if (f->decl->reached && f->warnings != NULL)
+                fputs(f->warnings, stderr);
+        }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3928,9 +4296,14 @@ void regs_places(const Program *prog, const Lowered *low, FILE *out)
                 used = strcmp(d->uses[j].name, v->name) == 0;
             for (j = 0; j < d->nchange_vars && !used; j++)
                 used = strcmp(d->change_vars[j].name, v->name) == 0;
-            if (used)       /* a library's data is lib.name in the output */
+            /* a library's private data is lib.name in the output; public
+             * names, and other libraries' public names, keep their own */
+            if (used) {
+                int plain = !prog->is_library || v->is_public || v->lib != NULL;
+
                 fprintf(out, "data\t%s\t%s\t%s\t%s%s%s\n", f->name, v->name, type_text(v->type),
-                        prog->is_library ? prog->name : "", prog->is_library ? "." : "", v->name);
+                        plain ? "" : prog->name, plain ? "" : ".", v->name);
+            }
         }
     }
 }

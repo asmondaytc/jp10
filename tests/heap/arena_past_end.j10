@@ -1,0 +1,22 @@
+# Writing past the end of an arena piece damages its guard bytes;
+# arena_reset notices and stops the program.
+program arena_past_end
+use arena
+
+buffers ar : Arena
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx a : *Arena
+          r12 p : *u8
+
+    lea ar, a
+    call arena_init(a, 4096)
+    mov arena_alloc(a, 24), p
+    mov 1, p[24]
+    call arena_reset(a)
+    call exit(0)
+}

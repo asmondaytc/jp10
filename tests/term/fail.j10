@@ -1,0 +1,28 @@
+# An error part way through a full-screen program: term_fail puts the
+# terminal back, then prints the message, then exits with the status.
+program fail
+use print
+use term
+
+functions
+    deep()
+        returns never
+
+    start()
+
+code
+function deep {
+    call term_fail("fail: something went wrong\n", 3)
+}
+
+function start {
+    regs  rbx s : i64
+
+    mov term_start(), s
+    cmp 0, s
+    jge { call exit(1) }               # a terminal: skip
+    call term_clear()
+    call print_text("working")
+    call term_flush()
+    call deep()
+}

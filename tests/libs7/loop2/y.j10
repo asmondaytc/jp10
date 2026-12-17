@@ -1,0 +1,4 @@
+library y
+use x
+
+const   public Y = 2

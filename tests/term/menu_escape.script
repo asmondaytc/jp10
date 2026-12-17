@@ -1,0 +1,7 @@
+expect Choose
+send \e
+wait 300
+send \ex
+wait 300
+send \e[B
+send \r

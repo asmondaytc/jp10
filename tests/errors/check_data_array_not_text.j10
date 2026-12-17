@@ -1,0 +1,11 @@
+program bad
+const   TWO = 2
+data    names : reads *u8[2] = { "one", TWO }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -68,6 +68,20 @@ static int capture(const char *cmd, char *buf, size_t size)
     return status == -1 ? -1 : (status >> 8) & 0xFF;
 }
 
+/* The file being compared, and where its copy goes: beside it, so that a
+ * program finds the libraries of its own folder (stage 7). */
+static const char *cur_file;
+static char copy_path[1024];
+
+static void set_copy_path(const char *file)
+{
+    const char *slash = strrchr(file, '/');
+    int dir = slash != NULL ? (int)(slash - file + 1) : 0;
+
+    cur_file = file;
+    snprintf(copy_path, sizeof copy_path, "%.*sregsagree-copy.j10", dir, file);
+}
+
 /* The copy with TEXT put in before line AT; does the check refuse that
  * line?  (Only an error on that very line counts.) */
 static int refused_at(const char *text, int at)
@@ -76,7 +90,7 @@ static int refused_at(const char *text, int at)
     FILE *f;
     int i;
 
-    snprintf(path, sizeof path, "%s/regsagree.j10", out_dir);
+    snprintf(path, sizeof path, "%s", copy_path);
     f = fopen(path, "w");
     if (f == NULL) {
         fprintf(stderr, "regsagree: cannot write %s\n", path);
@@ -134,6 +148,7 @@ static void one_file(const char *file)
     while (fgets(buf, sizeof buf, f) != NULL && nlines < MAX_LINES)
         lines[nlines++] = dup(buf);
     fclose(f);
+    set_copy_path(file);
 
     for (line = 1; line <= nlines; line++) {
         char cmd[2048], out[16384], *p, *save;
@@ -210,6 +225,7 @@ static void one_file(const char *file)
     }
     /* a file with statements but nothing compared means the test went
      * blind, as it once did when jp10 regs added lines before "at" */
+    remove(copy_path);
     if (compared == before) {
         wrong++;
         printf("%s: nothing was compared\n", file);

@@ -1,0 +1,46 @@
+# Sizes that are 0, negative, or so large that adding the bookkeeping
+# would overflow give 0, and so does a resize to one; the piece is left
+# as it was.  Exits with 0 when all is well.
+program sizes
+use heap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 q : *u8
+          r13 n : i64
+
+    mov heap_alloc(0), p
+    cmp 0, p
+    je { call exit(1) }                # 0: skip the failure
+    mov heap_alloc(-5), p
+    cmp 0, p
+    je { call exit(2) }
+    mov 0x7FFFFFFFFFFFFFFF, n
+    mov heap_alloc(n), p
+    cmp 0, p
+    je { call exit(3) }
+    mov 0x7FFFFFFFFFFFFFF0, n
+    mov heap_alloc(n), p
+    cmp 0, p
+    je { call exit(4) }
+    mov heap_alloc(10), p
+    mov 42, p[9]
+    mov heap_resize(p, 0), q
+    cmp 0, q
+    je { call exit(5) }
+    mov 0x7FFFFFFFFFFFFFFF, n
+    mov heap_resize(p, n), q
+    cmp 0, q
+    je { call exit(6) }
+    cmp 42, p[9]
+    je { call exit(7) }                # kept: skip the failure
+    mov heap_size(p), n
+    cmp 10, n
+    je { call exit(8) }
+    call heap_free(p)
+    call exit(0)
+}

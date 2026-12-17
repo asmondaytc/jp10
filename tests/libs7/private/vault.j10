@@ -1,0 +1,12 @@
+library vault
+
+struct  Secret { code_number: i64 }
+
+functions
+    public vault_open(rdi s: *Secret)
+        returns rax n: i64
+
+code
+function vault_open {
+    mov s.code_number, n
+}

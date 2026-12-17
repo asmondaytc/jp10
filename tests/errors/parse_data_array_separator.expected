@@ -1,0 +1,2 @@
+tests/errors/parse_data_array_separator.j10:2: error: expected , or } after a value of sizes, found the number 2
+    Separate the values with commas, and end them with }.

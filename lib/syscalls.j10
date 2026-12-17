@@ -57,3 +57,60 @@ syscall 2 open(rdi path: reads *u8, rsi flags: i32)
 const O_RDONLY = 0
 const O_WRONLY = 1
 const O_RDWR   = 2
+const O_APPEND = 0x400
+
+# Creating, deleting and moving in files (stage 7).  creat makes a file,
+# or empties one that is there, and opens it for writing; mode holds the
+# permission bits, such as 0x1A4 for rw-r--r--.  lseek moves to a
+# position: from the start, from where it is, or from the end; it gives
+# the new position, or below 0 for an error.
+syscall 85 creat(rdi path: reads *u8, rsi mode: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 87 unlink(rdi path: reads *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 8 lseek(rdi fd: i32, rsi offset: i64, rdx whence: i32)
+    returns rax i64
+    changes rcx, r11
+
+const SEEK_SET = 0
+const SEEK_CUR = 1
+const SEEK_END = 2
+
+# Memory in whole pages (chapter 8).  mmap and mremap give the address
+# as an i64, or below 0 for an error: test it, then read it with as *u8.
+syscall 9 mmap(rdi addr: *u8, rsi len: i64, rdx prot: i32, r10 flags: i32, r8 fd: i32, r9 offset: i64)
+    returns rax i64
+    changes rcx, r11
+
+syscall 11 munmap(rdi addr: *u8, rsi len: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 25 mremap(rdi addr: *u8, rsi old_len: i64, rdx new_len: i64, r10 flags: i32)
+    returns rax i64
+    changes rcx, r11
+
+syscall 10 mprotect(rdi addr: *u8, rsi len: i64, rdx prot: i32)
+    returns rax i32
+    changes rcx, r11
+
+const PROT_NONE      = 0
+const PROT_READ      = 1
+const PROT_WRITE     = 2
+const MAP_PRIVATE    = 0x02
+const MAP_ANONYMOUS  = 0x20
+const MREMAP_MAYMOVE = 1
+
+# Terminals and waiting (stage 7, for term).  ioctl's request says what
+# arg points to; poll waits up to timeout_ms for one of count files.
+syscall 16 ioctl(rdi fd: i32, rsi request: u32, rdx arg: *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 7 poll(rdi fds: *u8, rsi count: u64, rdx timeout_ms: i32)
+    returns rax i32
+    changes rcx, r11

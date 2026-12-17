@@ -1,0 +1,23 @@
+# A function that calls a library function changing a public variable
+# lists that variable too: here sell does not.
+program unlisted
+use print
+use shared
+use stock
+
+functions
+    sell(rbx i: i64, r12 price: i64)
+        changes rax, rdi, rsi, r11
+        changes items
+
+    start()
+
+code
+function sell {
+    call stock_add(i, price)
+}
+
+function start {
+    call sell(0, 3)
+    call exit(0)
+}

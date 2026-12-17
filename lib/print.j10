@@ -48,6 +48,8 @@ functions
     public print_end()
         returns rax status: i64                      # 0, or the first -errno
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+    public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
 
     public eprint_text(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
@@ -66,11 +68,15 @@ functions
     public eprint_end()
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+    public eprint_bytes(rdi p: reads *u8, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
 
     # The work, for either output.
     put_text(rdi s: reads *u8, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
     put_byte(rdi c: u8, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    put_bytes(rdi p: reads *u8, rsi n: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
     put_signed(rdi n: i64, r8 cols: i64, r9 o: *Out)
         changes rax, rcx, rdx, rsi, rdi, r8, r10, r11
@@ -173,6 +179,14 @@ function print_end {
     mov 0, o.error                      # the next print starts fresh
 }
 
+function print_bytes {
+    regs  r9 o : *Out
+
+    lea out, o
+    mov 1, o.fd
+    call put_bytes(p, n, o)
+}
+
 ###############################################################
 ##  Standard error: the same, with err
 ###############################################################
@@ -264,6 +278,14 @@ function eprint_end {
     mov 0, o.error
 }
 
+function eprint_bytes {
+    regs  r9 o : *Out
+
+    lea err, o
+    mov 2, o.fd
+    call put_bytes(p, n, o)
+}
+
 ###############################################################
 ##  The work
 ###############################################################
@@ -306,6 +328,30 @@ function put_byte {
     mov c, o.bytes[used]
     inc used
     mov used, o.used
+}
+
+# n bytes as they are, zero bytes included; nothing if n is 0 or less.
+function put_bytes {
+    regs  rax c    : u8
+          rcx used : i64
+
+    cmp 0, n
+    jle loop {                          # nothing to add: skip the loop
+        mov o.used, used
+        cmp SIZE, used
+        jne {                           # room left: skip the flush
+            preserve rdi, rsi {
+                call flush(o)
+            }
+            mov 0, used
+        }
+        mov p[0], c
+        mov c, o.bytes[used]
+        inc used
+        mov used, o.used
+        add 1, p
+        dec n
+    } jg                                # more bytes: go back
 }
 
 # char(c): the low byte of any number.

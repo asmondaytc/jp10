@@ -1,0 +1,3 @@
+library b
+
+text    public counter = "a text, not a number"

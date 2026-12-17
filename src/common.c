@@ -10,23 +10,34 @@
 #include "jp10.h"
 
 /*
- * Print the text made from fmt.  The first line follows "error: ", and
- * every later line (what to do next) is indented by four spaces.
+ * Make the text of a message from fmt.  The first line follows "error: ",
+ * and every later line (what to do next) is indented by four spaces.
  */
-static void print_message(const char *fmt, va_list ap)
+static void make_message(char *out, size_t size, const char *fmt, va_list ap)
 {
     char text[2048];
     const char *p;
+    size_t n = 0;
 
     vsnprintf(text, sizeof text, fmt, ap);
-
-    for (p = text; *p != '\0'; p++) {
-        fputc(*p, stderr);
-        if (*p == '\n' && p[1] != '\0')
-            fputs("    ", stderr);
+    for (p = text; *p != '\0' && n + 6 < size; p++) {
+        out[n++] = *p;
+        if (*p == '\n' && p[1] != '\0') {
+            memcpy(out + n, "    ", 4);
+            n += 4;
+        }
     }
     if (p == text || p[-1] != '\n')
-        fputc('\n', stderr);
+        out[n++] = '\n';
+    out[n] = '\0';
+}
+
+static void print_message(const char *fmt, va_list ap)
+{
+    char text[4096];
+
+    make_message(text, sizeof text, fmt, ap);
+    fputs(text, stderr);
 }
 
 void error_at(const char *file, int line, const char *fmt, ...)
@@ -40,14 +51,35 @@ void error_at(const char *file, int line, const char *fmt, ...)
     exit(1);
 }
 
+/* Warnings held back (stage 7): while this is set, warning_at adds its
+ * text here instead of printing it. */
+static char **held_warnings;
+
+void hold_warnings(char **into)
+{
+    held_warnings = into;
+}
+
 void warning_at(const char *file, int line, const char *fmt, ...)
 {
+    char head[1024], text[4096];
     va_list ap;
 
-    fprintf(stderr, "%s:%d: warning: ", file, line);
+    snprintf(head, sizeof head, "%s:%d: warning: ", file, line);
     va_start(ap, fmt);
-    print_message(fmt, ap);
+    make_message(text, sizeof text, fmt, ap);
     va_end(ap);
+    if (held_warnings != NULL) {
+        size_t old = *held_warnings != NULL ? strlen(*held_warnings) : 0;
+
+        *held_warnings = xrealloc(*held_warnings, old + strlen(head) + strlen(text) + 1);
+        (*held_warnings)[old] = '\0';
+        strcat(*held_warnings, head);
+        strcat(*held_warnings, text);
+        return;
+    }
+    fputs(head, stderr);
+    fputs(text, stderr);
 }
 
 void error_plain(const char *fmt, ...)
@@ -59,6 +91,42 @@ void error_plain(const char *fmt, ...)
     print_message(fmt, ap);
     va_end(ap);
     exit(1);
+}
+
+/* A path for the text of a message: shorter when it is inside the folder
+ * jp10 runs in (PWD), so messages stay the same on every machine.  Only
+ * for reading; the file:line in front of a message stays as it is. */
+static const char *builtin_dir;     /* the built-in libraries' folder, with its / */
+
+void set_builtin_dir(const char *dir)
+{
+    builtin_dir = dir;
+}
+
+const char *shown_path(const char *path)
+{
+    const char *here = getenv("PWD");
+    size_t n = here != NULL ? strlen(here) : 0;
+
+    /* A library that comes with JP10: by its folder's own name, such as
+     * lib/print.j10, wherever that folder is (a copy of jp10 for the tests
+     * has its own). */
+    if (builtin_dir != NULL && strncmp(path, builtin_dir, strlen(builtin_dir)) == 0) {
+        size_t d = strlen(builtin_dir);
+        const char *last = builtin_dir + d - 1;
+        char *shown;
+
+        while (last > builtin_dir && last[-1] != '/')
+            last--;
+        shown = xmalloc((size_t)(builtin_dir + d - last) + strlen(path + d) + 1);
+        memcpy(shown, last, (size_t)(builtin_dir + d - last));
+        strcpy(shown + (builtin_dir + d - last), path + d);
+        return shown;
+    }
+
+    if (n > 0 && strncmp(path, here, n) == 0 && path[n] == '/')
+        return path + n + 1;
+    return path;
 }
 
 void *xmalloc(size_t size)

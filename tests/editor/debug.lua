@@ -309,7 +309,7 @@ return function(T)
     check("the library's source is read-only", T.J.doc_text(v.doc) == before)
     local text = rows_text()
     check("in a library the panel shows the library's own names and states, from jp10 regs",
-          text:find("print.j10:91  print_text  stopped", 1, true)
+          text:find("print.j10:%d+  print_text  stopped")
           and text:find("rdi%s+s%s+reads %*u8%s+= 0x") and text:find("r9%s+o%s+%*Out%s+empty"), text)
     step_key("ctrl+shift+f10")
     -- (gdb's finish stops just after the call; that instruction may belong

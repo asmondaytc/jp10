@@ -1,0 +1,5 @@
+library keys
+
+const   public KEY_UP   = 256
+        public KEY_DOWN = 257
+        LIMIT = 9

@@ -1,0 +1,2 @@
+tests/errors/check_data_array_string_in_numbers.j10:2: error: sizes holds numbers, so a string cannot go in it
+    For strings, declare it as reads *u8[2].
