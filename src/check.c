@@ -3863,3 +3863,67 @@ static void where_found(const Program *prog, int line, const char *name, FILE *o
 #undef FOUND
     fprintf(out, "-\n");
 }
+
+/* ------------------------------------------------------------------ */
+/* jp10 regs: where the debugger finds each function's numbers        */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Before the lines, jp10 regs gives, for each function of the program:
+ *
+ *   stackat FUNC NAME TYPE OFFSET   a stack number or pointer, OFFSET
+ *                                   bytes from the frame's CFA (gdb's
+ *                                   "frame at"): the stack pointer on entry
+ *                                   is 8 below it, the frame lies under that
+ *   data FUNC NAME TYPE SYMBOL      a number or pointer in data that the
+ *                                   function uses or changes (start, and
+ *                                   functions that never return: every one)
+ *
+ * Arrays and structs are left out: they are not one value.
+ */
+static int one_value(const Type *t)
+{
+    return t != NULL && (t->letter == 'i' || t->letter == 'u' || t->letter == '*');
+}
+
+void regs_places(const Program *prog, const Lowered *low, FILE *out)
+{
+    int i, k, j;
+
+    for (i = 0; i < prog->nfuncs; i++) {
+        const FuncDef *f = &prog->funcs[i];
+        const LFunc *lf = NULL;
+        const Decl *d = NULL;
+
+        for (k = 0; k < low->nfuncs; k++)
+            if (low->funcs[k].file == 1 && strcmp(low->funcs[k].name, f->name) == 0)
+                lf = &low->funcs[k];
+        for (k = 0; k < prog->ndecls; k++)
+            if (strcmp(prog->decls[k].name, f->name) == 0)
+                d = &prog->decls[k];
+        if (lf == NULL || d == NULL)
+            continue;
+        for (k = 0; k < f->nstack; k++) {
+            const BufEntry *b = &f->stack[k];
+
+            if (b->hidden || !one_value(b->type))
+                continue;
+            fprintf(out, "stackat\t%s\t%s\t%s\t%lld\n", f->name, b->name, type_text(b->type),
+                    -8 - (long long)lf->frame + lf->stack_base + b->offset);
+        }
+        for (k = 0; k < prog->ndatas; k++) {
+            const DataEntry *v = &prog->datas[k];
+            int used = d->never_returns || strcmp(f->name, "start") == 0;
+
+            if (!one_value(v->type))
+                continue;
+            for (j = 0; j < d->nuses && !used; j++)
+                used = strcmp(d->uses[j].name, v->name) == 0;
+            for (j = 0; j < d->nchange_vars && !used; j++)
+                used = strcmp(d->change_vars[j].name, v->name) == 0;
+            if (used)
+                fprintf(out, "data\t%s\t%s\t%s\t%s\n", f->name, v->name, type_text(v->type),
+                        v->name);
+        }
+    }
+}

@@ -744,6 +744,8 @@ typedef struct {
     int is_entry;       /* the program starts here; it never returns */
     int file;           /* which source file it is in (1: the program) */
     int frame;          /* bytes of stack space it reserves */
+    long long stack_base;   /* bytes from the stack pointer (after the
+                               frame is reserved) to the first stack name */
     Step *steps;
     int nsteps;
 } LFunc;
@@ -766,6 +768,11 @@ typedef struct {
 } Lowered;
 
 Lowered *lower_program(const Program *prog);
+
+/* jp10 regs (stage 6): where each function's stack names and data are,
+ * for the debugger. */
+void regs_places(const Program *prog, const Lowered *low, FILE *out);
+
 
 /* The test-only build (chapter 10): junk in registers, contract checks. */
 void lower_set_test_build(int on);

@@ -16,6 +16,7 @@
 --      marks.lua     jp10 check and jp10 names on save; the marks and F4
 --      declare.lua   the declare key (F2) and the jump key (F12)
 --      regpanel.lua  the register panel, from jp10 regs, and the instructions line
+--      debug.lua     debugging through gdb: breakpoints, stepping, values, lights
 --
 --  The editor never works out JP10's rules itself: names, types and registers
 --  come from jp10.  It never changes your text, except what you type at the
@@ -26,6 +27,7 @@
 --  Settings (in your init.lua):
 --      config.plugins.jp10.jp10 = "/path/to/jp10"   default: the jp10 next to
 --                                                   editor/, else the one in PATH
+--      config.plugins.jp10.gdb = "/path/to/gdb"     default: the gdb in PATH
 -- =============================================================================
 local core    = require "core"
 local common  = require "core.common"
@@ -76,7 +78,8 @@ function J.bind(stroke, name)
   table.insert(J.keys, { stroke, name })
 end
 
-for _, name in ipairs { "proc", "panel", "syntax", "build", "marks", "declare", "regpanel" } do
+for _, name in ipairs { "proc", "panel", "syntax", "build", "marks", "declare", "regpanel",
+                        "debug" } do
   local ok, mod = pcall(dofile, base .. PATHSEP .. "jp10" .. PATHSEP .. name .. ".lua")
   if ok then ok, mod = pcall(mod, J) end
   if not ok then core.error("jp10: cannot load %s.lua: %s", name, tostring(mod)) end
@@ -101,6 +104,13 @@ end
 J.keys_in_front = keys_in_front
 keys_in_front()
 core.add_thread(keys_in_front)
+-- Another plugin may put its own keys in front again later (nasmkit does
+-- when its debugger starts): JP10's go back in front before every key.
+local on_key_pressed = keymap.on_key_pressed
+function keymap.on_key_pressed(...)
+  keys_in_front()
+  return on_key_pressed(...)
+end
 
 -- For the tests: require "plugins.jp10"
 return J

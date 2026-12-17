@@ -934,6 +934,8 @@ gdb can debug the new language directly, without a plugin or a custom debugger. 
 - The output is one entry per line, for the editor to read. Without LINE it gives every line at once, so the editor asks once per change and the cursor can move without asking again. `jp10 regs --text FILE` reads the text from standard input instead of the file, so unsaved text can be asked about; `jp10 asm --text FILE` and `jp10 where --text FILE LINE NAME` do the same. These are options of the commands, not a change to the language.
 - If the file has a mistake, `jp10 regs` reports the mistake instead.
 
+- Before the lines, it gives where the debugger finds each function's numbers: `stackat FUNC NAME TYPE OFFSET` for a stack number or pointer, OFFSET bytes from the frame's CFA (gdb's "Previous frame's sp"), and `data FUNC NAME TYPE SYMBOL` for each number or pointer in `data` the function lists in `uses` or `changes` (every one, for `start` and functions that never return). Arrays and structs are left out, as they are not one value.
+
 **`jp10 names FILE` (stage 6)** lists every name the code uses that no declaration covers, with its line, because `jp10 check` stops at the first mistake.
 
 **`jp10 where FILE LINE NAME` (stage 6)** prints the file and line of the declaration NAME means when it is used on LINE: the names of the function holding that line first, then the program's, the system calls' and the libraries'. It prints `-` when nothing declares it. A second line, `free` and a list, gives the registers that no name of that function uses, for the declare key's `regs` entries. It reads only the parsed file, so it works while the file still has a mistake, such as the very name being declared.
@@ -1017,6 +1019,17 @@ A line in the panel shows the real instructions for the line the cursor is on, a
 - One undo removes the whole declaration.
 - **Jump key.** It goes to the declaration of the name under the cursor, or to the top sections if there is none. The same key goes back.
 - Names that are not declared are marked when the file is saved.
+
+**Debugging (second half of stage 6).**
+
+- F9 saves, builds and starts the program under gdb with the arguments of the last run. It stops at the first breakpoint, or at `start`'s first line when there is none. While stopped, F9 continues.
+- F10 is gdb's `next`, Shift+F10 its `step` (into a library too), Ctrl+Shift+F10 its `finish`, which stops just after the call; that instruction may belong to the next line. Ctrl+Shift+F9 pauses a running program where it is. Shift+F5 ends the session.
+- The stop's line has a bar, and the cursor goes to it. The register panel then shows the state of that line, the instructions line still follows the cursor, and stepping never moves the focus out of the code.
+- A value shows only where `jp10 regs` says the register or number holds one. What the last step changed has a bar at its left and bright text. A flip is not a step: it does not change what is marked.
+- Stopped in a library, its source opens read-only, and the panel says `jp10 regs` gives no names there and shows the registers as they are.
+- The flags' lights are lit only where the flags are set; destroyed or mixed flags leave them dark and say so. Clicking a flag light flips that flag; clicking a bit flips it in the chosen register, stack number or data number. Nothing flips where there is no value.
+- The program's input and output go through two named pipes: Ctrl+Alt+I's prompt and Ctrl+D work as for F5, and `< FILE` gives it a file.
+- Breakpoints move with their lines while editing, and are not kept after the editor closes.
 
 **Fix in nasmkit before copying.** JP10's plugin does these in its own copy, and nasmkit is left as it is:
 

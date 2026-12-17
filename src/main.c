@@ -264,6 +264,8 @@ int main(int argc, char **argv)
             Program *prog = read_program(path, NULL);
 
             check_program(prog);
+            /* where the debugger finds the numbers, then the lines */
+            regs_places(prog, lower_program(prog), stdout);
             regs_report(prog, stdout);
         }
         return 0;

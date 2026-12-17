@@ -176,10 +176,11 @@ return function(J)
       doc = J.last_doc
       if not doc then return end
     end
-    local view = core.root_view:open_doc(doc)
+    -- a library's source is read-only, before its view becomes the active one
     if doc.abs_filename and J.is_library_file and J.is_library_file(doc.abs_filename) then
       J.make_readonly(doc)
     end
+    local view = core.root_view:open_doc(doc)
     line = math.max(1, math.min(line or 1, #doc.lines))
     doc:set_selection(line, 1 + #(doc.lines[line]:match("^%s*")))
     view:scroll_to_line(line, true, true)

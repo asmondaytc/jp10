@@ -77,6 +77,8 @@ return function(J)
 
   -- Read a program's output into the panel, a slice of time at a go, so a
   -- program that prints without end neither slows the editor nor fills memory.
+  -- (the debugger reads its program's output the same way: J.read_output;
+  -- j.note, if set, says how it ended instead of the exit status)
   local function read_output(proc, view, name, j)
     local pending, lines = {}, 0
     local limit = function() return require("core.config").plugins.jp10.output_lines end
@@ -129,7 +131,9 @@ return function(J)
     flush()
     local rc = proc:returncode() or -1
     local note
-    if j.stopped then
+    if j.note then
+      note = j.note()
+    elseif j.stopped then
       note = "stopped"
     elseif rc < 0 then
       note = "ended by signal " .. (-rc)
@@ -138,12 +142,16 @@ return function(J)
     else
       note = "exited with " .. rc
     end
-    local doc = view.doc
-    local tail = doc.lines[#doc.lines]
-    J.append_panel(OUTPUT, (tail ~= "" and "\n" or "") .. note .. "\n")
-    set_title(view, "output - " .. name .. " - " .. note)
+    if note then
+      local doc = view.doc
+      local tail = doc.lines[#doc.lines]
+      J.append_panel(OUTPUT, (tail ~= "" and "\n" or "") .. note .. "\n")
+      set_title(view, "output - " .. name .. " - " .. note)
+    end
     if job == j then job = nil end
   end
+  J.read_output = read_output
+  J.set_job = function(j) job = j end
 
   -- Run BINARY with ARGS (shell words, maybe ending in "< FILE").
   local function run_program(binary, args, file)
@@ -165,6 +173,9 @@ return function(J)
     core.add_thread(function() read_output(proc, view, name, j) end)
   end
   J.run_program = run_program
+
+  J.build = build
+  J.args_of = args_of
 
   local function run(doc, args)
     if busy() then

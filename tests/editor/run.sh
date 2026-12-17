@@ -60,7 +60,7 @@ end)
 EOF
 
 JP10_EDITOR_OUT="$OUT/results.txt" JP10_EDITOR_WORK="$OUT/work" JP10_EDITOR_ROOT="$ROOT" \
-JP10_EDITOR_KITS=$([ "$WITH" = kits ] && echo 1) \
+JP10_EDITOR_KITS=$([ "$WITH" = kits ] && echo 1) JP10_EDITOR_ONLY=$JP10_EDITOR_ONLY \
 LITE_USERDIR="$OUT/user" SDL_VIDEODRIVER=offscreen \
     "$LITE_XL" "$OUT/work" > "$OUT/lite-xl.log" 2>&1 &
 lite=$!
@@ -82,14 +82,22 @@ if ! grep -q '^done$' "$OUT/results.txt" 2> /dev/null; then
     echo "FAIL the tests ran to their end"
     echo "      $(tail -5 "$OUT/lite-xl.log")"
 fi
-pid=$(sed -n 's/^pid //p' "$OUT/results.txt" 2> /dev/null)
-if [ -n "$pid" ]; then
+# Every program the tests left running (a program, a program under gdb,
+# gdb itself) must have been stopped when the editor closed.
+pids=$(sed -n 's/^pid //p' "$OUT/results.txt" 2> /dev/null)
+if [ -n "$pids" ]; then
     sleep 1
-    if kill -0 "$pid" 2> /dev/null; then
-        kill -9 "$pid"
+    left=""
+    for pid in $pids; do
+        if kill -0 "$pid" 2> /dev/null; then
+            kill -9 "$pid"
+            left="$left $pid"
+        fi
+    done
+    if [ -n "$left" ]; then
         echo "FAIL nothing is left running when the editor closes"
-        echo "      the program $pid was still running"
+        echo "      still running:$left"
     else
-        echo "pass nothing is left running when the editor closes"
+        echo "pass nothing is left running when the editor closes ($(echo $pids | wc -w) programs)"
     fi
 fi

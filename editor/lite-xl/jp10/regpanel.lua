@@ -97,6 +97,28 @@ return function(J)
     return blocks
   end
 
+  -- Where the debugger finds each function's stack numbers and data:
+  -- places[func] = { stack = { {name, type, offset} }, data = { {name, type, symbol} } }
+  function J.parse_places(out)
+    local places = {}
+    for line in out:gmatch("[^\n]+") do
+      local f = {}
+      for field in (line .. "\t"):gmatch("(.-)\t") do table.insert(f, field) end
+      if f[1] == "stackat" or f[1] == "data" then
+        local p = places[f[2]] or { stack = {}, data = {} }
+        places[f[2]] = p
+        if f[1] == "stackat" then
+          table.insert(p.stack, { name = f[3], type = f[4], offset = tonumber(f[5]) })
+        else
+          table.insert(p.data, { name = f[3], type = f[4], symbol = f[5] })
+        end
+      elseif f[1] == "at" then
+        break
+      end
+    end
+    return places
+  end
+
   local function parse_asm(out)
     local asm, cur = {}, nil
     for line in out:gmatch("[^\n]*") do
@@ -126,6 +148,7 @@ return function(J)
     if rc == 0 then
       local aout, _, arc = J.capture({ jp10, "asm", "--text", file }, text, dir_of(file))
       info.blocks = parse_blocks(out)
+      info.places = J.parse_places(out)
       if arc == 0 then info.asm = parse_asm(aout) end
       info.old = false
     else
@@ -209,7 +232,11 @@ return function(J)
   end
 
   -- The rows for line LINE of DOC.
-  function J.reg_rows(doc, line, show_unnamed)
+  -- The rows for line LINE of DOC.  SNAP, while the program is stopped on
+  -- that line, gives the values: a register or number shows its value only
+  -- where jp10 regs says it holds one.  ASM_LINE is the line whose
+  -- instructions are shown (the cursor's).
+  function J.reg_rows(doc, line, show_unnamed, snap, asm_line)
     local rows = {}
     local function add(text, color, extra)
       local r = extra or {}
@@ -217,6 +244,7 @@ return function(J)
       table.insert(rows, r)
       return r
     end
+    asm_line = asm_line or line
     local name = doc.filename and doc.filename:match("([^/]*)$") or "?"
     local info = doc.jp10_info
     if not info then
@@ -228,6 +256,12 @@ return function(J)
     if info.old then
       add("old: " .. info.old, style.warn, { place = tonumber(info.old:match(":(%d+):")) })
     end
+    local changed = snap and snap.changed or {}
+    -- a good register or number: its value while stopped, else where it was set
+    local function shown_value(e, value)
+      if snap and e.state == "good" and value then return "= " .. J.value_text(value, e.type) end
+      return note_text(e)
+    end
     local block = info.blocks[line]
     if not block then
       add(name .. ":" .. line, dim or style.accent)
@@ -235,14 +269,16 @@ return function(J)
     else
       local b = parse_block(block)
       add(name .. ":" .. line .. "  " .. b.func
-          .. (b.from ~= line and ("  (as on line " .. b.from .. ")") or ""), dim or style.accent)
+          .. (b.from ~= line and ("  (as on line " .. b.from .. ")") or "")
+          .. (snap and "  stopped" or ""), dim or style.accent)
       if b.never then
         add("this line never runs: no path reaches it", dim or style.warn)
       else
         local fl = b.flags or { state = "none" }
+        local fc = changed.flags or nil
         if fl.state == "set" then
           add("flags  set by line " .. fl.line .. " (" .. fl.op .. "): " .. fl.jumps, dim,
-              { place = fl.line, flags = true })
+              { place = fl.line, flags = true, changed = fc })
         elseif fl.state == "destroyed" then
           add("flags  destroyed by line " .. fl.line .. " (" .. fl.op .. "): no jump",
               dim or style.warn, { place = fl.line, flags = true })
@@ -256,18 +292,36 @@ return function(J)
           if e.names ~= "-" then
             local shown = (e.state == "good" and e.holder ~= "-") and e.holder or e.names
             local c = dim or (e.state == "good" and style.text or style.dim)
+            local value = snap and snap.regs[e.reg]
             add(fit(e.reg, 5) .. fit(shown, 9) .. fit(e.type ~= "-" and e.type or "", 11)
-                .. note_text(e), c,
-                { place = e.line ~= 0 and e.line or nil, reg = e.reg, names = e.names })
+                .. shown_value(e, value), c,
+                { place = e.line ~= 0 and e.line or nil, reg = e.reg, names = e.names,
+                  key = "reg:" .. e.reg, type = e.type, label = e.reg .. " " .. shown,
+                  value = snap and e.state == "good" and value or nil,
+                  changed = changed["reg:" .. e.reg] and e.state == "good" or nil })
           else
             table.insert(unnamed, e)
           end
         end
-        if #b.stack > 0 then add("stack", dim or style.dim) end
+        -- the function's numbers: on its stack, and in data
+        local places = info.places and info.places[b.func]
+        local data = places and places.data or {}
+        if #b.stack > 0 or #data > 0 then add("variables", dim or style.dim) end
         for _, e in ipairs(b.stack) do
-          add("     " .. fit(e.name, 9) .. fit(e.type, 11) .. note_text(e),
+          local v = snap and snap.vars[e.name]
+          add("     " .. fit(e.name, 9) .. fit(e.type, 11) .. shown_value(e, v and v.value),
               dim or (e.state == "good" and style.text or style.dim),
-              { place = e.line ~= 0 and e.line or nil, names = e.name })
+              { place = e.line ~= 0 and e.line or nil, names = e.name, key = "var:" .. e.name,
+                type = e.type, label = e.name, addr = v and v.addr,
+                value = snap and e.state == "good" and v and v.value or nil,
+                changed = changed["var:" .. e.name] and e.state == "good" or nil })
+        end
+        for _, d in ipairs(data) do
+          local v = snap and snap.vars[d.name]
+          local text = (v and v.value) and ("= " .. J.value_text(v.value, d.type)) or "data"
+          add("     " .. fit(d.name, 9) .. fit(d.type, 11) .. text, dim,
+              { names = d.name, key = "var:" .. d.name, type = d.type, label = d.name,
+                addr = v and v.addr, value = v and v.value, changed = changed["var:" .. d.name] })
         end
         add("no name (Ctrl+Alt+H " .. (show_unnamed and "hides)" or "shows)"), dim or style.dim)
         if show_unnamed then
@@ -277,7 +331,8 @@ return function(J)
               table.insert(empty, e.reg)
             else
               add(fit(e.reg, 5) .. fit("-", 20) .. note_text(e), dim or style.dim,
-                  { place = e.line ~= 0 and e.line or nil, reg = e.reg })
+                  { place = e.line ~= 0 and e.line or nil, reg = e.reg, key = "reg:" .. e.reg,
+                    type = "u64", label = e.reg })
             end
           end
           if #empty > 0 then
@@ -286,14 +341,35 @@ return function(J)
         end
       end
     end
-    local a = info.asm and info.asm[line]
+    local a = info.asm and info.asm[asm_line]
     if a then
-      add("line " .. line .. ": " .. a.source:gsub("^%s+", ""), dim or style.accent,
-          { place = line, instr = true })
+      add("line " .. asm_line .. ": " .. a.source:gsub("^%s+", ""), dim or style.accent,
+          { place = asm_line, instr = true })
       if #a.code == 0 then add("    no instructions", style.dim, { instr = true }) end
       for _, c in ipairs(a.code) do add("    " .. c, dim or style.syntax["function"], { instr = true }) end
     else
-      add("line " .. line .. ": no instructions", style.dim, { instr = true })
+      add("line " .. asm_line .. ": no instructions", style.dim, { instr = true })
+    end
+    return rows
+  end
+
+  -- Stopped in a library: jp10 regs covers only the program, so the
+  -- registers are shown raw, and said to be.
+  function J.library_rows(snap)
+    local rows = {}
+    local file = (snap.file or "?"):match("([^/]*)$")
+    table.insert(rows, { text = file .. ":" .. tostring(snap.line) .. "  " .. tostring(snap.func)
+                         .. "  stopped", color = style.accent })
+    table.insert(rows, { text = "a library: jp10 regs gives no names here,", color = style.dim })
+    table.insert(rows, { text = "so the registers are shown as they are", color = style.dim })
+    for _, r in ipairs { "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
+                         "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15" } do
+      local v = snap.regs[r]
+      if v then
+        table.insert(rows, { text = fit(r, 5) .. string.format("0x%x", v), color = style.text,
+                             reg = r, key = "reg:" .. r, type = "u64", label = r, value = v,
+                             changed = snap.changed["reg:" .. r] })
+      end
     end
     return rows
   end
@@ -390,21 +466,47 @@ return function(J)
   function RegPanel:build_rows()
     local doc = J.current_doc
     if not doc then self.rows = {}; return end
-    local line = doc:get_selection()
+    local cursor = doc:get_selection()
+    local S = J.debug_session and J.debug_session()
+    local snap = S and not S.running and S.snap
     self.rows = light_rows()
     self.first_info_row = #self.rows + 1
-    for _, r in ipairs(J.reg_rows(doc, line, self.show_unnamed)) do table.insert(self.rows, r) end
-    -- the name under the cursor selects its row, unless one was clicked
-    if core.active_view ~= self then
-      self.selected = nil
+    local info_rows
+    if snap and snap.file == doc.abs_filename then
+      info_rows = J.reg_rows(doc, snap.line, self.show_unnamed, snap, cursor)
+    elseif snap and snap.file then
+      info_rows = J.library_rows(snap)
+    else
+      info_rows = J.reg_rows(doc, cursor, self.show_unnamed)
+    end
+    for _, r in ipairs(info_rows) do table.insert(self.rows, r) end
+    -- the name under the cursor chooses its row (not when stepping moved
+    -- the cursor); a click chooses one too; the choice stays while stepping
+    local sc = J.stop_cursor
+    local moved_by_step = sc and sc.doc == doc and sc.line == cursor
+    if core.active_view ~= self and not moved_by_step then
       local word = J.word_at_cursor and J.word_at_cursor(doc)
-      if word then
-        for i, r in ipairs(self.rows) do
-          if r.names then
-            for n in r.names:gmatch("[^/]+") do if n == word then self.selected = i end end
+      if word and word ~= self.last_word then
+        for _, r in ipairs(self.rows) do
+          if r.names and r.key then
+            for n in r.names:gmatch("[^/]+") do if n == word then self.chosen = r.key end end
           end
         end
       end
+      self.last_word = word
+    end
+    self.selected = nil
+    for i, r in ipairs(self.rows) do
+      if self.chosen and r.key == self.chosen then self.selected = i end
+    end
+  end
+
+  -- The chosen register or variable, as the lights show it.
+  function J.selected_item()
+    local p = J.reg_panel()
+    if not (p and p.chosen) then return nil end
+    for _, r in ipairs(p.rows) do
+      if r.key == p.chosen then return r end
     end
   end
 
@@ -420,15 +522,26 @@ return function(J)
       if i == self.selected then
         renderer.draw_rect(self.position.x, y, self.size.x, h, style.line_highlight)
       end
+      if r.changed then
+        -- changed by the last step: a bar at the left, and the text bright
+        renderer.draw_rect(self.position.x, y, math.max(3, math.floor(4 * SCALE)), h, style.accent)
+      end
       if r.kind then
         draw_lights_row(r, x, y, h, width, self.light_hits)
       else
-        renderer.draw_text(font(), r.text, x, y + (h - font():get_height()) / 2, r.color)
+        renderer.draw_text(font(), r.text, x, y + (h - font():get_height()) / 2,
+                           r.changed and style.accent or r.color)
       end
       y = y + h
     end
     core.pop_clip_rect()
     self:draw_scrollbar()
+  end
+
+  -- The middle of row I on the screen (for the tests' clicks).
+  function J.reg_row_y(i)
+    local p = J.reg_panel()
+    return p.position.y + style.padding.y - p.scroll.y + (i - 1) * row_h() + row_h() / 2
   end
 
   function RegPanel:row_at(y)
@@ -445,9 +558,17 @@ return function(J)
 
   function RegPanel:on_mouse_pressed(button, x, y, clicks)
     if RegPanel.super.on_mouse_pressed(self, button, x, y, clicks) then return true end
+    -- a light: flip it in the stopped program
+    for _, hit in ipairs(self.light_hits or {}) do
+      if (x - hit.x) ^ 2 + (y - hit.y) ^ 2 <= hit.r ^ 2 then
+        if J.flip then J.flip(hit) end
+        return true
+      end
+    end
     local i = self:row_at(y)
     if i then
       self.selected = i
+      if self.rows[i].key then self.chosen = self.rows[i].key end
       if clicks == 2 then self:open_row(i) end
     end
     return true
@@ -476,9 +597,11 @@ return function(J)
   command.add(function() return panel and core.active_view == panel end, {
     ["jp10:regs-up"] = function()
       panel.selected = math.max(1, (panel.selected or 2) - 1)
+      panel.chosen = panel.rows[panel.selected].key or panel.chosen
     end,
     ["jp10:regs-down"] = function()
       panel.selected = math.min(#panel.rows, (panel.selected or 0) + 1)
+      panel.chosen = panel.rows[panel.selected].key or panel.chosen
     end,
     ["jp10:regs-open"] = function() panel:open_row(panel.selected) end,
   })

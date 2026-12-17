@@ -141,6 +141,10 @@ end
 
 say("version " .. VERSION)
 
+-- The first half's tests; JP10_EDITOR_ONLY=debug leaves them out (while
+-- working on the debugger).
+local function first_half()
+
 -- ---- the plugin loads -----------------------------------------------------------
 check("the plugin loads with no error", #lua_errors() == 0, table.concat(lua_errors(), "\n"))
 check("the register panel is docked", wait(function() return J.reg_panel() ~= nil end))
@@ -559,7 +563,7 @@ end
 -- ---- the other kits beside it -----------------------------------------------------------------------
 -- Every JP10 key.
 local JP10_KEYS = { "f7", "shift+f7", "f5", "ctrl+shift+f5", "shift+f5", "f4", "shift+f4", "f2",
-                    "f12" }
+                    "f12", "f8", "f9", "ctrl+shift+f9" }
 do
   local function no_jp10_in(path, what)
     local f = io.open(path, "w"); f:write("\n"); f:close()
@@ -613,14 +617,27 @@ do
   config.plugins.jp10.jp10 = saved
 end
 
+end
+if os.getenv("JP10_EDITOR_ONLY") ~= "debug" then first_half() end
+
+-- The second half's tests: debugging (tests/editor/debug.lua).
+local T = { check = check, wait = wait, pause = pause, key = key, type_text = type_text,
+            command_for = command_for, read_file = read_file, copy = copy, open = open,
+            line_of = line_of, put_cursor_on = put_cursor_on, panel_text = panel_text,
+            lua_errors = lua_errors, say = say, J = J, WORK = WORK, ROOT = ROOT, KITS = KITS,
+            last_commands = last_commands }
+dofile(ROOT .. "/tests/editor/debug.lua")(T)
+
 check("no Lua error was logged", #lua_errors() == 0, table.concat(lua_errors(), "\n"))
 
 -- ---- nothing is left running -------------------------------------------------------------------------
+-- (the debugger's tests left a session running too: a run is started
+-- beside it, so both must be stopped)
 do
-  local path = copy("tests/editor/spin.j10")
-  open(path)
-  key("f5")
-  local ok = wait(function() return J.job() and J.job().proc:running() end, 20)
+  local path = copy("tests/editor/spin.j10", "spin2.j10")
+  local _, _, rc = J.capture({ ROOT .. "/jp10", "build", path }, nil, WORK)
+  J.run_program(path:gsub("%.j10$", ""), "", path)
+  local ok = rc == 0 and wait(function() return J.job() and J.job().proc:running() end, 20)
   check("a program that never ends is running when the editor closes", ok)
   if ok then say("pid " .. J.job().proc:pid()) end
 end

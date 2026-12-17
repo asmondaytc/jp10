@@ -1962,6 +1962,7 @@ static void lower_function(Lower *L, const FuncDef *fd)
                  "too many\nPut large arrays in buffers.", fd->name, stack_bytes);
     frame = (int)(L->stack_base + stack_bytes);
     L->f->frame = frame;
+    L->f->stack_base = L->stack_base;
 
     /* start's program arguments (chapter 5): Linux leaves the count at
      * the stack pointer and the list of pointers straight after it. */
