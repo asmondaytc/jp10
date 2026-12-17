@@ -1,0 +1,2 @@
+tests/errors/check_buffers_too_big.j10:4: error: data and buffers come to more than 1 GiB with two
+    Together they may be at most 1073741824 bytes, so that named variables stay at their fixed low addresses.

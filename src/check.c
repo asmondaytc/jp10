@@ -82,6 +82,32 @@ static const char *type_name(const Type *t)
     return b;
 }
 
+/* How to point at a type: *Item for a struct, and for an array a
+ * pointer to its item, since a pointer to a whole array is not supported
+ * (chapter 3). */
+static const char *pointer_to(const Type *t)
+{
+    static char buf[2][140];
+    static int which = 0;
+    char *b = buf[which++ % 2];
+
+    snprintf(b, 140, "*%s", type_name(t->letter == 'a' ? t->to : t));
+    return b;
+}
+
+/* For an array of pointers, the note that *u8[4] is not a pointer. */
+static const char *array_note(const Type *t)
+{
+    static char buf[300];
+
+    if (t->letter != 'a' || t->to->letter != '*')
+        return "";
+    snprintf(buf, sizeof buf, "  %s is an array of %lld pointers.  A pointer to a whole array "
+             "is not supported: point to its item type, or to a struct that holds the array.",
+             type_name(t), t->count);
+    return buf;
+}
+
 /* The same type, ignoring reads on the outermost pointer. */
 static int same_type(const Type *a, const Type *b)
 {
@@ -398,6 +424,10 @@ static void resolve_type(Program *prog, Type *t, int need_layout, const char *pa
 static long long type_size(const Type *t);
 static int type_align(const Type *t);
 
+/* The largest array or struct, and the most data and buffers together:
+ * 1 GiB, so named variables stay below 2 GiB (chapter 3). */
+#define MAX_OBJECT (1LL << 30)
+
 /* A name that belongs to one function: a parameter, a named result or a
  * name in regs.  It may not hide a const, data or text name, or a
  * function, and it is not a word JP10 keeps. */
@@ -447,15 +477,18 @@ static void check_decl(Program *prog, Decl *d)
         resolve_type(prog, d->params[i].type, 0, path);
         if (is_aggregate(d->params[i].type))
             error_at(path, d->params[i].line, "%s is %s, which does not fit in a register\n"
-                     "Pass a pointer to it instead, such as: %s *%s", d->params[i].name,
+                     "Pass a pointer to it instead, such as: %s %s: %s%s", d->params[i].name,
                      type_name(d->params[i].type), reg_names[d->params[i].reg],
-                     type_name(d->params[i].type));
+                     d->params[i].name, pointer_to(d->params[i].type),
+                     array_note(d->params[i].type));
     }
     if (d->has_result) {
         resolve_type(prog, d->result_type, 0, path);
         if (is_aggregate(d->result_type))
             error_at(path, d->result_line, "a result cannot be %s, which does not fit in a "
-                     "register\nReturn a pointer to it instead.", type_name(d->result_type));
+                     "register\nReturn a pointer to it instead, such as %s.%s",
+                     type_name(d->result_type), pointer_to(d->result_type),
+                     array_note(d->result_type));
     }
 
     /* Program arguments: the count, an i64, and the list, a **u8. */
@@ -606,7 +639,7 @@ static void collect_locals(Ctx *ctx)
     Program *prog = ctx->prog;
     FuncDef *f = ctx->func;
     Decl *d = ctx->decl;
-    int i, j;
+    int i, j, notes = 0;
 
     ctx->nlocals = 0;
     ctx->locals = xmalloc((size_t)(d->nparams + 1 + f->nregs) * sizeof *ctx->locals);
@@ -634,8 +667,9 @@ static void collect_locals(Ctx *ctx)
         resolve_type(prog, r->type, 0, ctx->path);
         if (is_aggregate(r->type))
             error_at(ctx->path, r->line, "%s is %s, which does not fit in a register\n"
-                     "Put it on the stack instead, or keep a pointer to it in %s.",
-                     r->name, type_name(r->type), reg_names[r->reg]);
+                     "Put it on the stack instead, or keep a pointer to it in %s, such as "
+                     "%s.%s", r->name, type_name(r->type), reg_names[r->reg],
+                     pointer_to(r->type), array_note(r->type));
         check_local_name(prog, r->name, r->line, "regs");
         if (r->reg == RSP)
             error_at(ctx->path, r->line, "rsp cannot be named in regs\n"
@@ -661,6 +695,14 @@ static void collect_locals(Ctx *ctx)
             if (strcmp(f->stack[j].name, b->name) == 0)
                 error_at(ctx->path, b->line, "%s is already declared, on line %d\n"
                          "Give one of them another name.", b->name, f->stack[j].line);
+
+        /* The check follows every stack number and pointer: refuse more
+         * than it can follow, rather than leave some out. */
+        if (!is_aggregate(b->type) && ++notes > MAX_STACK_NOTES)
+            error_at(ctx->path, b->line, "%s has more than %d numbers and pointers on its "
+                     "stack\n"
+                     "The check follows each one.  Put some of them in a struct or an array "
+                     "on the stack.", ctx->func->name, MAX_STACK_NOTES);
 
         /* Its place among the stack names, aligned like a field. */
         b->size = type_size(b->type);
@@ -827,6 +869,11 @@ static void resolve_type(Program *prog, Type *t, int need_layout, const char *pa
                      "Write it as: u8[64]", n.negative ? "-" : "", n.value);
         t->count = (long long)n.value;
         resolve_type(prog, t->to, 1, path);
+        /* Named variables live at fixed addresses below 2 GiB (chapter 3). */
+        if (type_size(t->to) > MAX_OBJECT / t->count)
+            error_at(path, t->line, "this array is more than 1 GiB\n"
+                     "An array or struct may be at most %lld bytes, so that named variables "
+                     "stay at their fixed low addresses.", MAX_OBJECT);
         break;
     }
     case 's':
@@ -889,6 +936,10 @@ static void layout_struct(Program *prog, StructDef *s)
                    "alignment, %d\n"
                    "Add a padding field at the end, such as: _pad: u8[%lld], so that items in "
                    "an array stay aligned.", s->name, offset, align, align - offset % align);
+    if (offset > MAX_OBJECT)
+        error_at(path, s->line, "%s is more than 1 GiB\n"
+                 "An array or struct may be at most %lld bytes, so that named variables stay "
+                 "at their fixed low addresses.", s->name, MAX_OBJECT);
     s->size = offset;
     s->align = align;
     s->state = 2;
@@ -976,6 +1027,7 @@ static void const_value(Program *prog, ConstEntry *c)
 static void check_consts_and_data(Program *prog)
 {
     const char *path = prog->src->path;
+    long long total = 8 * (long long)prog->ndatas;     /* data holds at most 8 bytes each */
     int i;
 
     for (i = 0; i < prog->nconsts; i++)
@@ -991,6 +1043,13 @@ static void check_consts_and_data(Program *prog)
         resolve_type(prog, prog->bufs[i].type, 1, path);
         prog->bufs[i].size = type_size(prog->bufs[i].type);
         prog->bufs[i].align = type_align(prog->bufs[i].type);
+        /* data and buffers together, with room for alignment */
+        total += prog->bufs[i].size + prog->bufs[i].align;
+        if (total > MAX_OBJECT)
+            error_at(path, prog->bufs[i].line, "data and buffers come to more than 1 GiB "
+                     "with %s\n"
+                     "Together they may be at most %lld bytes, so that named variables stay at "
+                     "their fixed low addresses.", prog->bufs[i].name, MAX_OBJECT);
     }
 
     for (i = 0; i < prog->ndatas; i++) {
@@ -1667,10 +1726,10 @@ static void check_lea(Ctx *ctx, Stmt *s)
                  "lea takes a place in memory: a variable, an item or a field.", a->name);
     if (b->kind == P_CONST || !is_pointer(b->type))
         error_at(ctx->path, s->line, "the address goes into a pointer, and %s is %s\n"
-                 "Declare %s as a pointer, such as *%s.", b->kind == P_CONST ? "a constant"
+                 "Declare %s as a pointer, such as %s.%s", b->kind == P_CONST ? "a constant"
                  : b->name, b->kind == P_CONST ? "a number" : type_name(b->type),
-                 b->kind == P_CONST ? "it" : b->name,
-                 type_name(a->type->letter == 'a' ? a->type->to : a->type));
+                 b->kind == P_CONST ? "it" : b->name, pointer_to(a->type),
+                 b->kind == P_CONST ? "" : array_note(b->type));
 
     /* The address of an array is a pointer to its first item. */
     want = xmalloc(sizeof *want);

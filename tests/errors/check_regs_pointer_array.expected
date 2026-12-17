@@ -1,0 +1,2 @@
+tests/errors/check_regs_pointer_array.j10:8: error: p is *u8[64], which does not fit in a register
+    Put it on the stack instead, or keep a pointer to it in rbx, such as **u8.  *u8[64] is an array of 64 pointers.  A pointer to a whole array is not supported: point to its item type, or to a struct that holds the array.

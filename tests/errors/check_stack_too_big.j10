@@ -5,7 +5,8 @@ functions
 
 code
 function start {
-    stack big : u8[3000000000]
-
+    stack a : u8[900000000]
+          b : u8[900000000]
+          c : u8[900000000]
     call exit(0)
 }

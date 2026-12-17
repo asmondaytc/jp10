@@ -590,6 +590,11 @@ void check_program(Program *prog);
  * check.c calls it once for each function, after its own checks. */
 void regcheck_function(Program *prog, FuncDef *f);
 
+/* The most numbers and pointers one function may keep on its stack: the
+ * check keeps a note on each, in every copy of what it knows. */
+#define MAX_STACK_NOTES 64
+#define SLOTS (REG_COUNT + MAX_STACK_NOTES)
+
 /* Shared by check.c and regcheck.c. */
 int decl_changes_reg(const Decl *d, Reg r);
 
@@ -634,8 +639,6 @@ typedef enum {
     L_RAW,          /* a line of an asm block, as written */
     L_PUSHF,        /* --check: keep the flags on the stack */
     L_POPF,         /* --check: bring them back */
-    L_PUSH,         /* --check: keep a register on the stack */
-    L_POP,          /* --check: bring it back */
     L_CHECK_FAIL    /* --check: report a failed test and stop (status 101):
                        data is the message before the value, data2 the one
                        after it, src the value (LO_NONE: no value), and

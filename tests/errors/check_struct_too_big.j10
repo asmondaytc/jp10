@@ -1,0 +1,12 @@
+program bad
+
+struct  Half { bytes: u8[600000000] }
+        Huge { a: Half, b: Half }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

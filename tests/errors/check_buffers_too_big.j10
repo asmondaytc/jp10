@@ -1,0 +1,12 @@
+program bad
+
+buffers one : u8[600000000]
+        two : u8[600000000]
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

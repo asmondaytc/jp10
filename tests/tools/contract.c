@@ -13,7 +13,10 @@
  * returns early from inside preserve blocks.
  *
  * f stores register values in the variables it changes and in its
- * result, so what it gives back depends on what it reads.
+ * result, so what it gives back depends on what it reads.  It also keeps
+ * values in a number on its stack, and through pointers (a second name,
+ * q_REG, for each register it lists) into an array on its stack and a
+ * buffer, and reads them back.
  *
  * start runs f twice.  Each time it first fills every register with a
  * value, different junk each time, and sets every variable.  After each
@@ -150,7 +153,7 @@ static void body(int d, int depth, int in_pair)
     int count = 1 + (int)rnd(4), i;
 
     for (i = 0; i < count; i++) {
-        unsigned k = rnd(depth >= 2 ? 6 : 10);
+        unsigned k = rnd(depth >= 2 ? 6 : 12);
         int a = pick_free(), b = pick_free(), v = (int)rnd(NVARS), r;
 
         switch (k) {
@@ -293,6 +296,42 @@ static void body(int d, int depth, int in_pair)
                 fprintf(out, "} jnz\n");
             }
             break;
+        case 9:
+            /* a number on the stack, written and read back */
+            if (a >= 0 && b >= 0) {
+                indent(d);
+                fprintf(out, "mov %s, s0\n", name(a));
+                indent(d);
+                fprintf(out, "add s0, %s\n", name(b));
+            }
+            break;
+        case 10: {
+            /* a pointer into the stack array or the buffer, in a register
+             * f lists: write through it, read back, and give the register
+             * its number name again */
+            int p = -1, tries, k2 = (int)rnd(3);
+
+            for (tries = 0; tries < 100 && p < 0; tries++) {
+                r = (int)rnd(NREGS);
+                if (changes[r])
+                    p = r;
+            }
+            if (p < 0 || b < 0 || b == p)
+                break;
+            indent(d);
+            fprintf(out, "lea %s, q_%s\n", rnd(2) ? "sarr" : "bz", regs[p]);
+            if (rnd(2)) {
+                indent(d);
+                fprintf(out, "lea q_%s + 8, q_%s\n", regs[p], regs[p]);
+            }
+            indent(d);
+            fprintf(out, "mov %s, q_%s[%d]\n", name(b), regs[p], k2);
+            indent(d);
+            fprintf(out, "add q_%s[%d], %s\n", regs[p], k2, name(b));
+            indent(d);
+            fprintf(out, "mov %u, %s\n", rnd(1000), name(p));
+            break;
+        }
         case 8:
             if (!in_pair && a >= 0) {
                 indent(d);
@@ -353,6 +392,7 @@ static void program(int k, const char *dir)
     for (v = 0; v < NVARS; v++)
         fprintf(out, "        saved%d : i64 = 0\n", v);
     fprintf(out, "        saved_result : i64 = 0\n");
+    fprintf(out, "\nbuffers bz : i64[4]\n");
     fprintf(out, "\nfunctions\n");
     fprintf(out, "    save()\n        changes r11");
     for (v = 0; v < NVARS; v++)
@@ -391,8 +431,7 @@ static void program(int k, const char *dir)
                 fprintf(out, "%sv%d", first ? "        changes " : ", ", v);
                 first = 0;
             }
-        if (!first)
-            fprintf(out, "\n");
+        fprintf(out, "%sbz\n", first ? "        changes " : ", ");
         first = 1;
         for (v = 0; v < NVARS; v++)
             if (!var_changes[v]) {
@@ -437,7 +476,15 @@ static void program(int k, const char *dir)
                     name(r));
             first = 0;
         }
+        /* A pointer name for every register f lists, parameters too. */
+        for (r = 0; r < NREGS; r++)
+            if (changes[r]) {
+                fprintf(out, "%s%s q_%s : *i64\n", first ? "    regs  " : "          ",
+                        regs[r], regs[r]);
+                first = 0;
+            }
     }
+    fprintf(out, "    stack s0   : i64\n          sarr : i64[4]\n");
     refill(1);
     body(1, 0, 0);
     if (bad_read) {

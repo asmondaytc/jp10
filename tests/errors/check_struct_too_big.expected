@@ -1,0 +1,2 @@
+tests/errors/check_struct_too_big.j10:4: error: Huge is more than 1 GiB
+    An array or struct may be at most 1073741824 bytes, so that named variables stay at their fixed low addresses.

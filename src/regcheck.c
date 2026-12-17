@@ -46,10 +46,8 @@
 typedef enum { R_EMPTY, R_GOOD, R_LOST } RegKind;
 
 /* The notes: one for each register, then one for each stack number or
- * pointer.  Stack names after the first MAX_STACK_NOTES are not
- * followed, like arrays and structs on the stack. */
-#define MAX_STACK_NOTES 48
-#define SLOTS (REG_COUNT + MAX_STACK_NOTES)
+ * pointer.  check.c refuses a function with more than MAX_STACK_NOTES of
+ * them, so none is ever left out. */
 
 /* What destroyed a register. */
 typedef enum {
@@ -149,7 +147,7 @@ typedef struct {
     /* A count that goes up at every copy and every result stored, so a
      * restore can tell whether a result came after its copy. */
     long stamp;
-    int nstack;             /* stack names with notes */
+    int *slot_of;           /* each stack name's note, or -1 */
 } Walk;
 
 /* ------------------------------------------------------------------ */
@@ -362,12 +360,11 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
 /* The note of a stack number or pointer, or -1 when it has none. */
 static int stack_slot(const Walk *w, const Place *p)
 {
-    if (p->kind != P_MEM || p->addr.base != AB_STACK || !p->whole
-        || p->addr.stack >= w->nstack)
+    if (p->kind != P_MEM || p->addr.base != AB_STACK || !p->whole)
         return -1;
     if (p->type->letter == 'a' || p->type->letter == 's')
         return -1;
-    return REG_COUNT + p->addr.stack;
+    return w->slot_of[p->addr.stack];
 }
 
 static void read_place(Walk *w, State *st, const Place *p, int line);
@@ -1390,8 +1387,18 @@ void regcheck_function(Program *prog, FuncDef *f)
         st.r[d->params[i].reg].line = 0;
         st.r[d->params[i].reg].valued = 1;
     }
-    /* Stack numbers and pointers start empty, like registers. */
-    w.nstack = f->nstack < MAX_STACK_NOTES ? f->nstack : MAX_STACK_NOTES;
+    /* Stack numbers and pointers start empty, like registers.  Arrays and
+     * structs on the stack have no note (chapter 11, known weak areas). */
+    {
+        int n = 0;
+
+        w.slot_of = xmalloc((size_t)f->nstack * sizeof *w.slot_of + 1);
+        for (i = 0; i < f->nstack; i++) {
+            const Type *t = f->stack[i].type;
+
+            w.slot_of[i] = (t->letter == 'a' || t->letter == 's') ? -1 : REG_COUNT + n++;
+        }
+    }
     for (i = REG_COUNT; i < SLOTS; i++)
         st.r[i].kind = R_EMPTY;
     st.flags = no_flags(0, NULL);
@@ -1429,4 +1436,5 @@ void regcheck_function(Program *prog, FuncDef *f)
 
     free(w.loops);
     free(w.blocks);
+    free(w.slot_of);
 }

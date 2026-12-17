@@ -9,7 +9,8 @@
 #   3. gdb: source lines, stepping, and the call stack
 #   4. Each kind of line becomes the assembly chapter 4 says
 #   5. Agreement with C: programs written by tests/tools/agree, struct
-#      layouts by tests/tools/layout, memory by tests/tools/memagree
+#      layouts by tests/tools/layout, memory by tests/tools/memagree,
+#      lea and pointer compares by tests/tools/ptragree
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -24,6 +25,7 @@
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
 MEMORY_PROGRAMS=${MEMORY_PROGRAMS:-100}
+POINTER_PROGRAMS=${POINTER_PROGRAMS:-50}
 OUT=tests/out
 pass=0
 fail=0
@@ -81,6 +83,7 @@ run_program system 0
 run_program preserve 0
 run_program restores 0
 run_program asm_block 35
+run_program pointers 0
 
 # cat (chapter 12) copies files of every size byte for byte, and a long
 # pipe, in the normal build, the test build and the --check build.
@@ -164,6 +167,16 @@ if [ "$status" -eq 0 ] && cmp -s "$OUT/run.out" tests/hello.expected; then
     ok "jp10 run prints Hello World and passes on status 0"
 else
     bad "jp10 run" "status $status, output: $(cat "$OUT/run.out")"
+fi
+
+# jp10 run passes on the arguments after the file, each as it is.
+cp tests/cat.j10 "$OUT/it's.txt"
+$JP10 run tests/cat.j10 "$OUT/it's.txt" > "$OUT/run.out"
+status=$?
+if [ "$status" -eq 0 ] && cmp -s "$OUT/run.out" tests/cat.j10; then
+    ok "jp10 run passes its arguments on to the program"
+else
+    bad "jp10 run passes its arguments on to the program" "status $status"
 fi
 
 $JP10 run tests/text.j10 > /dev/null
@@ -265,6 +278,21 @@ else
     bad "gdb: three more frames of fact, each at its call on line 32" "$(cat "$OUT/gdb.out")"
 fi
 gdb_shows "in start () at tests/calls.j10:44" "the call stack ends in start, at its call on line 44"
+
+# cat: step from start into copy and back out, on the source lines.
+if $JP10 build tests/cat.j10 2> "$OUT/cat.err"; then
+    gdb -q -nx -batch -x tests/cat.gdb tests/cat > "$OUT/gdb.out" 2>&1
+    gdb_shows "Breakpoint 1, start () at tests/cat.j10:38" "cat stops at the start of start"
+    gdb_shows "45${tab}        mov open(argv[1], O_RDONLY), fd" "next goes to the open of the file named"
+    gdb_shows "52${tab}    mov copy(fd), result" "next goes to the call of copy"
+    gdb_shows "copy () at tests/cat.j10:24" "step goes into copy, to its first line"
+    gdb_shows "in start () at tests/cat.j10:52" "the call stack shows start at its call of copy"
+    gdb_shows "29${tab}            mov write(1, at, left), sent" "next goes through copy into its inner loop"
+    gdb_shows "start () at tests/cat.j10:53" "finish comes back to start, after the call"
+    gdb_shows "55${tab}    call exit(0)" "next goes on to the exit"
+else
+    bad "cat builds for gdb" "$(cat "$OUT/cat.err")"
+fi
 
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
@@ -393,6 +421,44 @@ for kind in normal junk check; do
     fi
 done
 
+# Pointers: tests/tools/ptragree writes lea p + n*S + K with every index
+# type and scale, and pointer compares with every unsigned jump and every
+# relation of if, each checked against the answer C works out.
+mkdir -p "$OUT/ptr"
+ptr_cases=$(tests/tools/ptragree "$OUT/ptr" $POINTER_PROGRAMS)
+for kind in normal junk check; do
+    ptr_fail=0
+    i=1
+    while [ "$i" -le "$POINTER_PROGRAMS" ]; do
+        src="$OUT/ptr/ptr$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/ptr.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/ptr.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/ptr.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "pointer program $i builds ($kind)" "$(cat "$OUT/ptr.err")"
+            ptr_fail=1
+        else
+            "$src" 2> "$OUT/ptr.err"
+            status=$?
+            if [ "$status" -ne 0 ]; then
+                n=0
+                while read -r line; do
+                    n=$((n + 1))
+                    [ "$n" -eq "$status" ] && case_text=$line
+                done < "$src.cases"
+                bad "pointer program $i ($kind build)" "case $status: $case_text" "see $src.j10"
+                ptr_fail=1
+            fi
+        fi
+        i=$((i + 1))
+    done
+    if [ "$ptr_fail" -eq 0 ]; then
+        ok "lea and pointer compares agree with C: $ptr_cases cases in $POINTER_PROGRAMS programs ($kind build)"
+    fi
+done
+
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
@@ -464,7 +530,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -512,6 +578,13 @@ check_data() {
         src="$OUT/mem/mem$i"
         $1 build "$src.j10" 2> /dev/null || { why="memory program $i does not build"; return 1; }
         "$src" 2> /dev/null || { why="memory program $i failed case $?"; return 1; }
+        i=$((i + 1))
+    done
+    i=1
+    while [ "$i" -le "$POINTER_PROGRAMS" ]; do
+        src="$OUT/ptr/ptr$i"
+        $1 build "$src.j10" 2> /dev/null || { why="pointer program $i does not build"; return 1; }
+        "$src" 2> /dev/null || { why="pointer program $i failed case $?"; return 1; }
         i=$((i + 1))
     done
     return 0
@@ -771,7 +844,7 @@ command_error "a file name with a ' in it" 1 \
 
 command_error "an unknown command" 2 \
 "usage: jp10 build FILE   translate, assemble and link
-       jp10 run FILE     build, then run
+       jp10 run FILE     build, then run; arguments after FILE go to it
        jp10 asm FILE     show each source line with its assembly
        jp10 check FILE   report mistakes without building
        build, run and asm take --check before FILE: tests while it runs" \
@@ -815,7 +888,7 @@ for src in tests/checks/*.j10; do
 done
 
 # Good programs give the same output and status with --check.
-for name in hello text escapes sum flow names calls system preserve restores asm_block; do
+for name in hello text escapes sum flow names calls system preserve restores asm_block pointers; do
     $JP10 build tests/$name.j10 2> /dev/null && "./tests/$name" > "$OUT/plain.out" 2>&1
     plain=$?
     if ! $JP10 build --check tests/$name.j10 2> "$OUT/check.err"; then

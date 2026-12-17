@@ -369,20 +369,8 @@ static void check_index(Lower *L, int line, const Place *p, Reg r)
     snprintf(after, sizeof after, " is outside %s, which has %lld items\n",
              a->index_array != NULL ? a->index_array : p->name, a->index_length);
     push_flags(L, line);
-    if (a->index_length <= 0x7FFFFFFFLL) {
-        op2(L, L_CMP, line, 64, imm_op(0, (unsigned long long)a->index_length, 64), reg_op(r, 64));
-    } else {
-        /* Too long for a constant in the instruction: borrow a register. */
-        Reg t = r == RAX ? RCX : RAX;
-
-        op1(L, L_PUSH, line, 64, reg_op(t, 64));
-        L->pushed += 8;
-        op2(L, L_MOV, line, 64, imm_op(0, (unsigned long long)a->index_length, 64),
-            reg_op(t, 64));
-        op2(L, L_CMP, line, 64, reg_op(t, 64), reg_op(r, 64));
-        op1(L, L_POP, line, 64, reg_op(t, 64));     /* pop leaves the flags */
-        L->pushed -= 8;
-    }
+    /* Every length fits in the instruction: check.c keeps arrays to 1 GiB. */
+    op2(L, L_CMP, line, 64, imm_op(0, (unsigned long long)a->index_length, 64), reg_op(r, 64));
     fail = check_fail(L, line, before, after, reg_op(r, 64), 64, type_signed(a->index));
     jump(L, line, "jae", fail);
     free(fail);

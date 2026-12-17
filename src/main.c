@@ -2,7 +2,7 @@
  * main.c - the jp10 command.
  *
  *   jp10 build FILE   translate, assemble and link
- *   jp10 run FILE     build, then run
+ *   jp10 run FILE ARGS...   build, then run it with ARGS
  *   jp10 asm FILE     show each source line with the assembly it became
  *   jp10 check FILE   report mistakes without building
  *
@@ -144,7 +144,7 @@ static char *build(const char *path)
 static void usage(void)
 {
     fputs("usage: jp10 build FILE   translate, assemble and link\n"
-          "       jp10 run FILE     build, then run\n"
+          "       jp10 run FILE     build, then run; arguments after FILE go to it\n"
           "       jp10 asm FILE     show each source line with its assembly\n"
           "       jp10 check FILE   report mistakes without building\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
@@ -156,20 +156,26 @@ int main(int argc, char **argv)
 {
     const char *cmd, *path;
 
-    if (argc == 4 && strcmp(argv[2], "--check") == 0) {
+    int first_arg;      /* run: where the program's own arguments start */
+
+    if (argc >= 4 && strcmp(argv[2], "--check") == 0) {
         cmd = argv[1];
         path = argv[3];
+        first_arg = 4;
         if (strcmp(cmd, "build") != 0 && strcmp(cmd, "run") != 0 && strcmp(cmd, "asm") != 0)
             error_plain("--check works with build, run and asm, not %s\n"
                         "Write it as: jp10 build --check FILE", cmd);
         lower_set_check(1);
-    } else if (argc == 3) {
+    } else if (argc >= 3) {
         cmd = argv[1];
         path = argv[2];
+        first_arg = 3;
     } else {
         usage();
         return 2;
     }
+    if (argc > first_arg && strcmp(cmd, "run") != 0)
+        usage();
     free(output_name(path));    /* refuses a name not ending in .j10 */
 
     if (strcmp(cmd, "check") == 0) {
@@ -192,11 +198,33 @@ int main(int argc, char **argv)
 
     if (strcmp(cmd, "run") == 0) {
         char *prog = build(path);
-        char *line = xmalloc(strlen(prog) + 10);
-        int status;
+        size_t size = strlen(prog) + 10;
+        char *line;
+        int status, i;
 
+        for (i = first_arg; i < argc; i++)
+            size += 4 * strlen(argv[i]) + 3;
+        line = xmalloc(size);
         /* A name without a / would be looked up in PATH, not here. */
         sprintf(line, strchr(prog, '/') != NULL ? "'%s'" : "'./%s'", prog);
+        /* Each argument in single quotes, a ' in it written as '\'' */
+        for (i = first_arg; i < argc; i++) {
+            const char *c;
+            char *end = line + strlen(line);
+
+            *end++ = ' ';
+            *end++ = '\'';
+            for (c = argv[i]; *c != '\0'; c++) {
+                if (*c == '\'') {
+                    memcpy(end, "'\\''", 4);
+                    end += 4;
+                } else {
+                    *end++ = *c;
+                }
+            }
+            *end++ = '\'';
+            *end = '\0';
+        }
         status = run_command(line);
         if (status < 0)
             error_plain("could not run %s\nCheck that the file was built.", prog);

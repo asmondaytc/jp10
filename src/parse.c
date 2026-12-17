@@ -1852,7 +1852,11 @@ static Type *new_type(char letter, int bits)
  * A type: i8 ... u64, a pointer such as *u8 or reads *u8, a struct's name,
  * or any of these with an array length: u8[64], Item[COUNT].
  */
-static Type *parse_type(Parser *p, int allow_reads)
+/*
+ * A type without an array suffix: a number, a struct, or pointers to
+ * one: i32, Item, *u8, **u8, reads *Item.
+ */
+static Type *parse_base_type(Parser *p, int allow_reads)
 {
     Token *t = next(p);
     int reads = 0;
@@ -1869,9 +1873,9 @@ static Type *parse_type(Parser *p, int allow_reads)
     if (is_punct(t, '*')) {
         ty = new_type('*', 64);
         ty->reads = reads;
-        ty->to = parse_type(p, 0);
+        ty->to = parse_base_type(p, 0);
         ty->line = t->line;
-        return ty;     /* *u8[4] points to a whole u8[4] */
+        return ty;
     }
 
     if (t->kind == T_WORD) {
@@ -1897,6 +1901,18 @@ static Type *parse_type(Parser *p, int allow_reads)
                  "Types are i8 i16 i32 i64, u8 u16 u32 u64, a pointer such as *u8, a "
                  "struct's name, or an array such as u8[64].", describe(t));
     ty->line = t->line;
+    return ty;
+}
+
+/*
+ * A type, with an optional array suffix that applies to everything
+ * before it: u8[64] is 64 bytes, and *u8[4] is an array of four
+ * pointers.  A pointer to a whole array cannot be written: a pointer to
+ * the item type does that job (chapter 3).
+ */
+static Type *parse_type(Parser *p, int allow_reads)
+{
+    Type *ty = parse_base_type(p, allow_reads);
 
     /* An array: TYPE[LENGTH] */
     if (is_punct(peek(p), '[')) {
@@ -1905,7 +1921,7 @@ static Type *parse_type(Parser *p, int allow_reads)
 
         next(p);
         arr->to = ty;
-        arr->line = t->line;
+        arr->line = ty->line;
         arr->count_expr = parse_sum(p);
         close = next(p);
         if (!is_punct(close, ']'))

@@ -24,12 +24,14 @@
 /tests/cat
 /tests/items
 /tests/asm_block
+/tests/pointers
 /tests/checks/*
 !/tests/checks/*.j10
 !/tests/checks/*.expected
 /tests/tools/bytes
 /tests/tools/layout
 /tests/tools/memagree
+/tests/tools/ptragree
 
 # Left behind if as or ld ever fails
 *.s

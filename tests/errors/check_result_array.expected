@@ -1,2 +1,2 @@
 tests/errors/check_result_array.j10:5: error: a result cannot be u8[4], which does not fit in a register
-    Return a pointer to it instead.
+    Return a pointer to it instead, such as *u8.

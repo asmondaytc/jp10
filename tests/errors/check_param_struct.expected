@@ -1,2 +1,2 @@
 tests/errors/check_param_struct.j10:6: error: one is Item, which does not fit in a register
-    Pass a pointer to it instead, such as: rdi *Item
+    Pass a pointer to it instead, such as: rdi one: *Item

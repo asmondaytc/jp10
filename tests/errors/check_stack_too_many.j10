@@ -1,0 +1,74 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    stack s0 : i64
+          s1 : i64
+          s2 : i64
+          s3 : i64
+          s4 : i64
+          s5 : i64
+          s6 : i64
+          s7 : i64
+          s8 : i64
+          s9 : i64
+          s10 : i64
+          s11 : i64
+          s12 : i64
+          s13 : i64
+          s14 : i64
+          s15 : i64
+          s16 : i64
+          s17 : i64
+          s18 : i64
+          s19 : i64
+          s20 : i64
+          s21 : i64
+          s22 : i64
+          s23 : i64
+          s24 : i64
+          s25 : i64
+          s26 : i64
+          s27 : i64
+          s28 : i64
+          s29 : i64
+          s30 : i64
+          s31 : i64
+          s32 : i64
+          s33 : i64
+          s34 : i64
+          s35 : i64
+          s36 : i64
+          s37 : i64
+          s38 : i64
+          s39 : i64
+          s40 : i64
+          s41 : i64
+          s42 : i64
+          s43 : i64
+          s44 : i64
+          s45 : i64
+          s46 : i64
+          s47 : i64
+          s48 : i64
+          s49 : i64
+          s50 : i64
+          s51 : i64
+          s52 : i64
+          s53 : i64
+          s54 : i64
+          s55 : i64
+          s56 : i64
+          s57 : i64
+          s58 : i64
+          s59 : i64
+          s60 : i64
+          s61 : i64
+          s62 : i64
+          s63 : i64
+          s64 : i64
+    call exit(0)
+}

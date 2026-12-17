@@ -1,0 +1,31 @@
+# An array of pointers: *u8[2] holds two pointers to bytes.
+program pointers
+
+buffers list : *u8[2]
+        one  : u8[2]
+        two  : u8[2]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 i : i64
+
+    mov 'A', one[0]
+    mov '\n', one[1]
+    mov 'B', two[0]
+    mov '\n', two[1]
+    lea one, p
+    mov p, list[0]
+    lea two, p
+    mov p, list[1]
+    mov 1, i
+    call write(1, list[i], 2)
+    call write(1, list[0], 2)
+    mov list[i], p
+    mov p[0], one[0]
+    call write(1, list[0], 2)
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_stack_too_many.j10:72: error: start has more than 64 numbers and pointers on its stack
+    The check follows each one.  Put some of them in a struct or an array on the stack.

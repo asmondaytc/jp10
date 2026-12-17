@@ -339,14 +339,6 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         emit(out, s->line, 0, "popfq", "");
         emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "-8");
         break;
-    case L_PUSH:
-        emit(out, s->line, 0, "pushq", "%s", operand(&s->dst));
-        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "8");
-        break;
-    case L_POP:
-        emit(out, s->line, 0, "popq", "%s", operand(&s->dst));
-        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "-8");
-        break;
     case L_CHECK_FAIL:
         /* The value is already in rsi.  The messages, and how to print
          * the value, go in rdi, rdx and ecx. */

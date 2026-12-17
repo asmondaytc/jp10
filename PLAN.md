@@ -157,6 +157,9 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 
 **Arrays** have one dimension: `u8[64]`, `Item[COUNT]`. Depth comes from arrays of structs and structs holding arrays.
 
+- The length applies to everything written before it: `*u8[4]` is an array of four pointers. A pointer to a whole array is not supported; point to the item type, or to a struct that holds the array.
+- Named variables live at fixed low addresses, below 2 GiB. So an array or struct may be at most 1 GiB, and `data` and `buffers` together may be at most 1 GiB too. Anything larger is an error.
+
 - An array passed where a pointer to its item type is expected gives its address, as in `read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
 
 **Variables in `data`** hold numbers and pointers; a pointer starts as `0`. Arrays and structs go in `buffers`, where everything starts as zero, or on a function's `stack`.
@@ -430,6 +433,8 @@ Still to design at the start of stage 8: decimal constants, the scratch `xmm` re
 - **Pointer steps:** `add` on a pointer adds exactly the number written. A constant that is not a multiple of the item size gives a warning, which catches a forgotten `sizeof`.
 - **An index of any integer type** works. One smaller than 64 bits is extended first, because the top half of its register may hold junk: a signed index is sign-extended and an unsigned one zero-extended, into `r11`, the way mixed sizes are. A 64-bit index already in a register needs no `r11`, unless the item size is odd.
 - **`lea`** has two forms. `lea PLACE, dst` gives the address of any place: `lea buf, at`, `lea items[i].flags, p`. `lea p + n*S + K, dst`, with `S` being 1, 2, 4 or 8 and `+ K` optional, is plain byte arithmetic on a pointer and gives the same pointer type. `lea` into memory goes through `r11`.
+- **At most one variable index, and one pointer loaded from memory, in each place.** To reach `a[i].b[j]`, make a pointer to `a[i]` first with `lea`.
+- **Two scratch registers:** when the address needs one and the line's own work needs one, the address uses the `via` register and the line's own work uses `r11`.
 - **A pointer into the function's own stack** may not be returned, and may not be stored in `data`, `buffers` or through a pointer. Storing it in a named variable or struct on the same function's stack is allowed. A copy left in a register is harmless: a register in `changes` counts as destroyed for the caller.
 
 ### Array limits
@@ -642,6 +647,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - `stack` and `regs` come at the top of the function, before its first line of code, in either order, each once.
 - A `stack` entry may be of any type. Each is aligned like its type, in the same stack space as the `preserve` copies.
 - A number or pointer on the stack starts out empty, like a register: reading it before it has a value is an error. Arrays and structs on the stack are not tracked.
+- The check follows every number and pointer on a function's stack, up to 64 of them. More than 64 is an error, never a silent gap.
 - Taking the address of a stack number or pointer into a pointer without `reads` makes it count as holding a value from then on, because other code may fill it in. Taking it into a `reads` pointer while it is still empty is an error.
 - The test build fills stack numbers and pointers with junk on entry.
 
@@ -690,7 +696,7 @@ preserve rcx, rdx {          # the block: restored at the closing brace
 **What the translator checks**
 
 - Restoring a register that was not preserved on every path to that line is an error.
-- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore loses a result only if the result was stored after the copy was made and nothing has read it since. It is an error only when every path reaching the restore loses an unread result; using a result on one branch only is normal. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
+- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore loses a result only if the result was stored after the copy was made and nothing has read it since. It is an error only when every path reaching the restore loses an unread result; using a result on one branch only is normal. Each register is judged on its own. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
 - A restored register counts as good again, if it was good when preserved.
 - A register that holds its starting value again at every exit can be left out of `changes`, wherever it was preserved.
 
@@ -753,7 +759,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | --- | --- |
 | `jp10 build FILE` | Translate, assemble and link |
 | `jp10 build --check FILE` | The same, with array limits, signed overflow, shift counts and heap overruns tested while the program runs |
-| `jp10 run FILE` | Build, then run |
+| `jp10 run FILE ARGS...` | Build, then run, passing on the arguments after the file |
 | `jp10 asm FILE` | Show each source line with the assembly it became |
 | `jp10 check FILE` | Report mistakes without building; the editor uses this |
 | `jp10 regs FILE LINE` | What each register holds at that line |
@@ -763,7 +769,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - `jp10 run` ends with the program's exit status.
 - `--check` works with `build`, `run` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
 - It tests signed `add`, `sub`, `neg`, `inc`, `dec` and `imul` whose flags no `jo` or `jno` uses (an `i8` `imul` by comparing its result), variable indexes into arrays whose length is known, and variable shift counts that are negative or not below the type's size.
-- The tests change no register, flag or stack value the program can see: the flags are kept with `pushfq` and `popfq`, a register they need is saved with `push` and `pop`, stack operands allow for those bytes, and the call stack information for gdb follows them.
+- The tests change no register, flag or stack value the program can see: the flags are kept with `pushfq` and `popfq`, stack operands allow for those bytes, and the call stack information for gdb follows them.
 - Named arrays with a variable index are written as absolute addresses, such as `items+4(,%r11,1)`, because programs are linked at a fixed low address. Stage 8 links C programs with `-no-pie` for the same reason.
 - `jp10 check` prints nothing when there is nothing wrong.
 - `jp10 asm` prints each source line with its number, followed by the assembly it became, indented. `.file` and `.loc` are left out, because they only repeat the line numbers. A string written in a call is stored straight after that line's instructions, in `.rodata`, and the code goes on in `.text`; the listing shows both section lines:
@@ -963,7 +969,11 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **A test-only build.** With the environment variable `JP10_TEST_BUILD=1`, `jp10` makes a build for the tests, and says so on stderr every time, so it can never be left on without notice. It fills with junk every register a call or system call may change, except the result, right after the call; `r11` after each line that uses it; and at a function's start, the registers the check calls empty that are in its `changes` (in `start`, every register but `rsp`). Around each call to your own functions it checks `rsp` and every register the function's contract keeps, and stops the program with status 99 if one changed. Results must be the same with and without the junk.
 
-**The register check in both directions.** `tests/tools/pathcheck` writes thousands of small functions with branches, `else`, `if` with `&&` and `||`, loops with and without names, `break`, `continue`, `return`, calls and kept results, `fit` with `je` and `jne`, two names, and `preserve` and `restore` in every form, of one register or several. It works out on its own, sharing no code with `jp10`, whether each must be accepted or refused: it walks every path, going round each loop up to four times. `jp10` must agree on every one. `make test` uses 5,000; a run of 20,000 agreed on all of them. `tests/tools/contract` writes functions with random contracts and runs each one twice, with different junk in the registers it must keep: after each run every register and variable the function does not list must be as it was, and both runs must give the same results. One in five also reads a register it must keep, which `jp10` must refuse. `tests/tools/argorder` checks every order of up to four arguments already in each other's registers, and calls mixing sizes, memory and constants, against C.
+**The register check in both directions.** `tests/tools/pathcheck` writes thousands of small functions with branches, `else`, `if` with `&&` and `||`, loops with and without names, `break`, `continue`, `return`, calls and kept results, `fit` with `je` and `jne`, two names, and `preserve` and `restore` in every form, of one register or several. It works out on its own, sharing no code with `jp10`, whether each must be accepted or refused: it walks every path, going round each loop up to four times. `jp10` must agree on every one. `make test` uses 5,000; a run of 20,000 agreed on all of them. `tests/tools/contract` writes functions with random contracts and runs each one twice, with different junk in the registers it must keep: after each run every register and variable the function does not list must be as it was, and both runs must give the same results. One in five also reads a register it must keep, which `jp10` must refuse. The functions also keep values in a number and an array on their stack and in a buffer, through pointers in the registers they list.
+
+**Data against C.** `tests/tools/layout` compares struct layouts with C's. `tests/tools/memagree` checks reads and writes of items of every size, through every kind of place and index, against a model in C, with guard bytes on both sides. `tests/tools/ptragree` checks `lea p + n*S + K` and pointer compares with every unsigned jump and every relation of `if`. A gdb script steps through `cat`, into `copy` and back.
+
+`tests/tools/argorder` checks every order of up to four arguments already in each other's registers, and calls mixing sizes, memory and constants, against C.
 
 **Broken copies.** `make test` builds copies of `jp10` with one deliberate mistake each, made by a small C tool that replaces one exact piece of text, and expects the tests to catch every one. A later change to the source may need these replacements updated.
 
@@ -990,7 +1000,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 
-**Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory: to reach `a[i].b[j]`, make a pointer to `a[i]` first with `lea`. (To be settled with Ted.) Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
+**Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory (chapter 4, settled). Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 
