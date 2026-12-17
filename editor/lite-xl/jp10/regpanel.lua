@@ -6,11 +6,16 @@
 --
 --      wc.j10:27  count
 --      flags  set by line 26 (cmp): je jne jl jle jg jge ...
+--      jne: skips the rest of line 28 when c is not '\n'
 --      rax  c      i32   good        line 26
 --      rcx  left   i64   good        on entry
 --      r11  -            destroyed   line 25  the scratch work
 --      line 27: cmp '\n', c
 --          cmpl $10, %eax
+--
+--  On a line with a jump, a row says what it will do, in jp10's words worked
+--  out from the compare that set the flags; stopped there while debugging,
+--  it adds whether it will this time.
 --
 --  It follows the cursor in the unsaved text: after each change, one call
 --  to jp10 regs --text and one to jp10 asm --text give every line.  If the
@@ -215,6 +220,8 @@ return function(J)
                                 line = tonumber(f[5]), why = f[6] })
       elseif f[1] == "flags" then
         b.flags = { state = f[2], line = tonumber(f[3]), op = f[4], jumps = f[5] }
+      elseif f[1] == "jump" then
+        b.jump = f[2]           -- what the jump on this line will do, from jp10
       end
     end
     return b
@@ -287,6 +294,18 @@ return function(J)
           add("flags  different on different paths: no jump", dim or style.warn, { flags = true })
         else
           add("flags  not set: no jump", dim or style.dim, { flags = true })
+        end
+        -- A jump on this very line, in words from jp10 (worked out from the
+        -- compare, never from a comment); stopped here, whether it will.
+        if b.jump and b.from == line then
+          local text = b.jump
+          local name = text:match("^(%w+):")
+          local l = snap and J.lights and J.lights()
+          if l and l.flags and name then
+            local yes = (" " .. l.taken .. " "):find(" " .. name .. " ", 1, true)
+            text = text .. (yes and "  (this time it will)" or "  (this time it will not)")
+          end
+          add(text, dim or style.text, { place = fl.line, jump = true })
         end
         local unnamed = {}
         for _, e in ipairs(b.regs) do

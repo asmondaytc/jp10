@@ -251,7 +251,7 @@ function start {
             mov ptrs[id], p
             mov heap_size(p), n
             cmp size, n
-            jle { mov size, n }        # it shrinks or stays: skip
+            jle { mov size, n }        # it grows or stays: skip; keep only the new size
             mov n, keep
             mov heap_resize(p, size), got
             mov got as u64, r.a

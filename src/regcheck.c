@@ -977,6 +977,231 @@ static void note_state(Walk *w, int line, const State *st)
     nnoted++;
 }
 
+/* ------------------------------------------------------------------ */
+/* What a jump will do, in words (jp10 regs, for the editor)           */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The operands of the instruction on LINE, as they are written there:
+ * "cmp COUNT - 1, at" gives "COUNT - 1" and "at".  A comment, and a via
+ * at the end, are left out.  The words come from the compare itself,
+ * never from a comment.
+ */
+static void written_operands(const Program *prog, int line, char *a, char *b, size_t size)
+{
+    const char *t = prog->src->lines[line - 1];
+    char buf[1024];
+    size_t n = 0;
+    int depth = 0, quote = 0, comma = -1;
+    size_t i;
+
+    a[0] = b[0] = '\0';
+    while (*t == ' ' || *t == '\t')
+        t++;
+    while (*t != '\0' && *t != ' ' && *t != '\t')
+        t++;                            /* the instruction's name */
+    while (*t == ' ' || *t == '\t')
+        t++;
+    for (; *t != '\0' && n + 1 < sizeof buf; t++) {
+        if (quote != 0) {
+            if (*t == '\\' && t[1] != '\0')
+                buf[n++] = *t++;
+            else if (*t == quote)
+                quote = 0;
+        } else if (*t == '\'' || *t == '"') {
+            quote = *t;
+        } else if (*t == '#') {
+            break;
+        } else if (*t == '(' || *t == '[') {
+            depth++;
+        } else if (*t == ')' || *t == ']') {
+            depth--;
+        } else if (*t == ',' && depth == 0 && comma < 0) {
+            comma = (int)n;
+        }
+        buf[n++] = *t;
+    }
+    buf[n] = '\0';
+    /* " via r8" at the end is not an operand */
+    for (i = 0; i + 5 <= n; i++)
+        if (strncmp(buf + i, " via ", 5) == 0 && (comma < 0 || (int)i > comma))
+            buf[i] = '\0';
+    if (comma < 0) {
+        snprintf(a, size, "%s", buf);
+    } else {
+        buf[comma] = '\0';
+        snprintf(a, size, "%s", buf);
+        snprintf(b, size, "%s", buf + comma + 1);
+    }
+    /* trim both */
+    {
+        char *pp[2];
+        int k;
+
+        pp[0] = a;
+        pp[1] = b;
+        for (k = 0; k < 2; k++) {
+            char *s0 = pp[k], *e;
+
+            while (*s0 == ' ' || *s0 == '\t')
+                memmove(s0, s0 + 1, strlen(s0));
+            e = s0 + strlen(s0);
+            while (e > s0 && (e[-1] == ' ' || e[-1] == '\t'))
+                *--e = '\0';
+        }
+    }
+}
+
+static int jump_is(const char *jump, const char *a, const char *b)
+{
+    return strcmp(jump, a) == 0 || (b != NULL && strcmp(jump, b) == 0);
+}
+
+/* When JUMP is taken, after the flags SETTER made: "fd is 0 or more". */
+static void jump_condition(const Program *prog, const Stmt *setter, const char *jump,
+                           char *out, size_t size)
+{
+    char a[1024], b[1024];
+    const char *op = setter->op;
+    const char *subject;
+
+    written_operands(prog, setter->line, a, b, sizeof a);
+    subject = b[0] != '\0' ? b : a;     /* what the flags are about */
+
+    if (jump_is(jump, "jo", NULL) || jump_is(jump, "jno", NULL)) {
+        snprintf(out, size, "the %s on line %d %s", op, setter->line,
+                 jump[1] == 'o' ? "overflowed" : "did not overflow");
+        return;
+    }
+    if (strcmp(op, "fit") == 0) {
+        snprintf(out, size, "%s %s in %s", a, jump_is(jump, "je", NULL) ? "fitted" : "did not fit",
+                 b);
+        return;
+    }
+    if (strcmp(op, "cmp") == 0) {
+        /* cmp A, B: B compared with A */
+        if (jump_is(jump, "je", "jz"))        snprintf(out, size, "%s is %s", b, a);
+        else if (jump_is(jump, "jne", "jnz")) snprintf(out, size, "%s is not %s", b, a);
+        else if (jump_is(jump, "jl", NULL))   snprintf(out, size, "%s is less than %s", b, a);
+        else if (jump_is(jump, "jle", NULL))  snprintf(out, size, "%s is %s or less", b, a);
+        else if (jump_is(jump, "jg", NULL))   snprintf(out, size, "%s is more than %s", b, a);
+        else if (jump_is(jump, "jge", NULL))  snprintf(out, size, "%s is %s or more", b, a);
+        else if (jump_is(jump, "jb", NULL))   snprintf(out, size, "%s is below %s", b, a);
+        else if (jump_is(jump, "jbe", NULL))  snprintf(out, size, "%s is %s or below", b, a);
+        else if (jump_is(jump, "ja", NULL))   snprintf(out, size, "%s is above %s", b, a);
+        else                                  snprintf(out, size, "%s is %s or above", b, a);
+        return;
+    }
+    if (strcmp(op, "test") == 0) {
+        if (jump_is(jump, "je", "jz"))
+            snprintf(out, size, "%s has none of the bits of %s", b, a);
+        else if (jump_is(jump, "jne", "jnz"))
+            snprintf(out, size, "%s has some of the bits of %s", b, a);
+        else if (jump_is(jump, "jl", NULL) || jump_is(jump, "jge", NULL)
+                 || jump_is(jump, "jg", NULL) || jump_is(jump, "jle", NULL)) {
+            const char *rel = jump_is(jump, "jl", NULL) ? "is less than 0"
+                            : jump_is(jump, "jge", NULL) ? "is 0 or more"
+                            : jump_is(jump, "jg", NULL) ? "is more than 0" : "is 0 or less";
+            snprintf(out, size, "%s, keeping only the bits of %s, %s", b, a, rel);
+        } else if (jump_is(jump, "ja", NULL) || jump_is(jump, "jbe", NULL)) {
+            snprintf(out, size, "%s has %s of the bits of %s", b,
+                     jump_is(jump, "ja", NULL) ? "some" : "none", a);
+        } else {
+            snprintf(out, size, "%s", jump_is(jump, "jae", NULL) ? "always" : "never");
+        }
+        return;
+    }
+    /* sub A, B and add A, B: below and above are about the carry */
+    if ((strcmp(op, "sub") == 0 || strcmp(op, "add") == 0)
+        && (jump_is(jump, "jb", NULL) || jump_is(jump, "jae", NULL)
+            || jump_is(jump, "ja", NULL) || jump_is(jump, "jbe", NULL))) {
+        if (strcmp(op, "sub") == 0) {
+            const char *rel = jump_is(jump, "jb", NULL) ? "below" : jump_is(jump, "jae", NULL)
+                              ? "the same or above" : jump_is(jump, "ja", NULL) ? "above"
+                              : "the same or below";
+            snprintf(out, size, "%s was %s %s before line %d took it away", b, rel, a,
+                     setter->line);
+        } else {
+            snprintf(out, size, "the add on line %d %s", setter->line,
+                     jump_is(jump, "jb", NULL) ? "went past the top and wrapped round"
+                     : jump_is(jump, "jae", NULL) ? "did not go past the top"
+                     : jump_is(jump, "ja", NULL) ? "did not wrap round, and gave more than 0"
+                     : "wrapped round, or gave 0");
+        }
+        return;
+    }
+    /* and, or, xor: no carry */
+    if ((strcmp(op, "and") == 0 || strcmp(op, "or") == 0 || strcmp(op, "xor") == 0)
+        && (jump_is(jump, "jb", NULL) || jump_is(jump, "jae", NULL))) {
+        snprintf(out, size, "%s", jump_is(jump, "jae", NULL) ? "always" : "never");
+        return;
+    }
+    /* Everything else is about the result it left: add, sub, and, or,
+     * xor, neg, inc, dec. */
+    if (jump_is(jump, "je", "jz"))        snprintf(out, size, "%s is 0", subject);
+    else if (jump_is(jump, "jne", "jnz")) snprintf(out, size, "%s is not 0", subject);
+    else if (jump_is(jump, "jl", NULL))   snprintf(out, size, "%s is less than 0", subject);
+    else if (jump_is(jump, "jle", NULL))  snprintf(out, size, "%s is 0 or less", subject);
+    else if (jump_is(jump, "jg", NULL))   snprintf(out, size, "%s is more than 0", subject);
+    else if (jump_is(jump, "jge", NULL))  snprintf(out, size, "%s is 0 or more", subject);
+    else if (jump_is(jump, "ja", NULL))   snprintf(out, size, "%s is not 0", subject);
+    else                                  snprintf(out, size, "%s is 0", subject);
+}
+
+/* Lines FROM to TO in words: "line 41" or "lines 41-44". */
+static void lines_text(int from, int to, char *out, size_t size)
+{
+    if (to <= from)
+        snprintf(out, size, "line %d", from);
+    else
+        snprintf(out, size, "lines %d-%d", from, to);
+}
+
+/* The lines a block's own statements are on: from its first to the line
+ * before its }, or its own line when it is all on one. */
+static void block_lines(const Block *b, int open_line, char *out, size_t size)
+{
+    int first = b->n > 0 ? b->stmts[0].line : open_line;
+    int last = b->close_line > first ? b->close_line - 1 : first;
+
+    if (b->close_line == open_line) {
+        snprintf(out, size, "the rest of line %d", open_line);
+        return;
+    }
+    lines_text(first, last, out, size);
+}
+
+/*
+ * Add what the jump on LINE will do to the note jp10 regs prints there:
+ * "jump\tjge: skips lines 41-44 when fd is 0 or more".  WHERE says what
+ * the taken jump does, such as "skips lines 41-44".  Only when the flags
+ * are set by one line on every path; otherwise the check refuses the
+ * jump anyway.
+ */
+static void note_jump(Walk *w, int line, const State *st, const char *jump, const char *where)
+{
+    char cond[2400];
+    int i;
+
+    if (regs_line < 0 || w->quiet > 0 || w->prog != regs_top || !st->reachable)
+        return;
+    if (st->flags.setter == NULL || st->flags.mixed)
+        return;
+    for (i = 0; i < nnoted; i++) {
+        Noted *n = &noted[i];
+        Text t = { NULL, 0, 0 };
+
+        if (n->line != line || n->func != w->func)
+            continue;
+        if (strstr(n->text, "jump\t") != NULL)
+            return;             /* the first one wins */
+        jump_condition(w->prog, st->flags.setter, jump, cond, sizeof cond);
+        tprintf(&t, "%sjump\t%s: %s when %s\n", n->text, jump, where, cond);
+        n->text = t.s;
+        return;
+    }
+}
+
 /* Why a register was destroyed, in words. */
 static const char *lost_reason(const RegInfo *ri)
 {
@@ -1358,6 +1583,11 @@ static State walk_loop(Walk *w, Stmt *s, State in)
     int idx;
 
     if (s->jump != NULL) {
+        char where[200], lines[100];
+
+        block_lines(&s->body, s->line, lines, sizeof lines);
+        snprintf(where, sizeof where, "skips the loop, %s,", lines);
+        note_jump(w, s->line, &in, s->jump, where);
         check_jump(w, s->jump, s->line, &in);
         jump_sides(w, s->jump, in, &taken, &fall);
     } else {
@@ -1390,8 +1620,14 @@ static State walk_loop(Walk *w, Stmt *s, State in)
     w->loops[idx].breaks = unreachable();
     w->loops[idx].continues = unreachable();
     end = walk_body(w, &s->body, top);
-    if (s->bottom != NULL)
+    if (s->bottom != NULL) {
+        char where[100];
+
+        snprintf(where, sizeof where, "goes back to line %d",
+                 s->body.n > 0 ? s->body.stmts[0].line : s->line);
+        note_jump(w, s->body.close_line, &end, s->bottom, where);
         check_jump(w, s->bottom, s->body.close_line, &end);
+    }
 
     out = w->loops[idx].breaks;
     out = merge(out, taken);                /* the jump at the top skipped it */
@@ -1424,7 +1660,19 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
     case S_PRINT:
         return walk_block(w, &s->body, st);
 
-    case S_JUMP:
+    case S_JUMP: {
+        char where[200], lines[100];
+
+        if (s->has_else) {
+            int first = s->other.n > 0 ? s->other.stmts[0].line : s->else_line;
+
+            snprintf(where, sizeof where, "goes to the else, line %d,", first);
+        } else {
+            block_lines(&s->body, s->line, lines, sizeof lines);
+            snprintf(where, sizeof where, "skips %s", lines);
+        }
+        note_jump(w, s->line, &in, s->jump, where);
+    }
         check_jump(w, s->jump, s->line, &in);
         jump_sides(w, s->jump, in, &taken, &fall);
         if (s->has_else)
@@ -1440,6 +1688,15 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         State edge;
 
         if (s->jump != NULL) {
+            const Stmt *lp = s->target;
+            char where[100];
+
+            if (s->kind == S_BREAK)
+                snprintf(where, sizeof where, "leaves the loop");
+            else
+                snprintf(where, sizeof where, "goes back to line %d",
+                         lp != NULL && lp->body.n > 0 ? lp->body.stmts[0].line : s->line);
+            note_jump(w, s->line, &in, s->jump, where);
             check_jump(w, s->jump, s->line, &in);
             jump_sides(w, s->jump, in, &taken, &fall);
         } else {

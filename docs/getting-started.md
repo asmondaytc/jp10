@@ -91,6 +91,8 @@ call exit(0)                  movl  $0, %edi
 
 When the two are equal, `je` jumps to the label, past the exit, and the program goes on with `call exit(0)`. When they differ, it does not jump, and the exit inside the block runs.
 
+**The editor says it in words.** Put the cursor on a jump in Lite XL, and the register panel adds one row saying what the jump will do. For the `je` above it says `je: skips the rest of line 21 when total is 5050`; for the `jle` at the bottom of the loop, `jle: goes back to line 15 when n is LAST or less`. The words come from `jp10`, worked out from the compare that set the flags, never from your comment, so when the two disagree, believe the panel. While debugging, stopped on the jump, the row also says whether it will happen this time.
+
 ## 3. Bits: a small real tool
 
 `bits 4096` prints a number as a row of lights, one for each bit:

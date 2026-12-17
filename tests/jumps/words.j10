@@ -1,0 +1,68 @@
+# Every kind of jump, for the words jp10 regs gives each one: what it
+# does, worked out from the compare that set the flags (the editor shows
+# them).  tests/jumps/words.expected holds the jump lines it must give.
+program words
+
+data    total : i64 = 0
+        big   : i64 = 300
+        small : u8  = 0
+
+functions
+    start(r14 argc: i64)
+
+code
+function start {
+    regs  r12 n : i64
+          r13 u : u64
+
+    mov argc, n
+    mov 7, u
+    cmp 3, n
+    je { inc n }
+    cmp 3, n
+    jne { inc n }
+    cmp 3, n
+    jl { inc n }
+    cmp 3, n
+    jle { inc n }
+    cmp 3, n
+    jg { inc n }
+    cmp 3, n
+    jge {
+        inc n
+        dec n
+    }
+    cmp 3, u
+    jb { inc u }
+    cmp 3, u
+    jbe { inc u }
+    cmp 3, u
+    ja { inc u }
+    cmp 3, u
+    jae { inc u } else { dec u }
+    test 4, u
+    jz { inc u }
+    test 4, u
+    jnz { inc u }
+    sub 2, u
+    jb { inc u }
+    sub 2, n
+    jg { inc n }
+    add n, total
+    jno { inc n }
+    and 6, n
+    jne { inc n }
+    fit big, small
+    je { inc n }
+    fit big, small
+    jne { inc n }
+    cmp 0, n
+    jle loop {
+        dec n
+        cmp 5, n
+        je break
+        cmp 9, n
+        jg continue
+    } jg
+    call exit(0)
+}

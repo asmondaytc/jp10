@@ -1327,6 +1327,15 @@ else
     bad "jp10 regs agrees with the path checker" "$(head -20 "$OUT/regpaths.out")"
 fi
 
+# What a jump will do, in words worked out from the compare that set the
+# flags (the editor's panel shows them): every kind of jump and compare.
+$JP10 regs tests/jumps/words.j10 | awk -F'\t' '/^at/{l=$2} /^jump/{print l"\t"$2}' > "$OUT/jumps.out"
+if cmp -s "$OUT/jumps.out" tests/jumps/words.expected; then
+    ok "jp10 regs says in words what each of $(wc -l < tests/jumps/words.expected) jumps does"
+else
+    bad "jp10 regs says in words what each jump does" "$(diff tests/jumps/words.expected "$OUT/jumps.out")"
+fi
+
 # One line, every line, unsaved text, and lines outside or never run.
 regs_has() {    # NAME COMMAND... : the output holds the line in $want
     name=$1

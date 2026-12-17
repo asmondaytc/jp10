@@ -394,6 +394,10 @@ return function(T)
     local l = J.lights()
     check("wc-bug step 5: on the je line the lights say the je is taken",
           sess().snap.line == cl + 1 and l and l.taken:find("je", 1, true) == 1, l and l.taken)
+    text = rows_text()
+    check("wc-bug step 5: the panel says in words what the je does, and that it will this time",
+          text:find("je: skips lines " .. (cl + 2) .. "-" .. (cl + 3) .. " when inside is 0  (this time it will)",
+                    1, true) ~= nil, text)
     -- 6: F10: the word was skipped
     step_key("f10")
     text = rows_text()

@@ -398,6 +398,14 @@ do
   check("a register with no value says so, with no number", rows:find("empty: rbx", 1, true) ~= nil, rows)
   check("the panel shows the real instructions for the line",
         rows:find("line 27: cmp '\\n', c", 1, true) and rows:find("cmpl $10, %eax", 1, true), rows)
+  rows = rows_text(doc, 28)
+  check("on a jump, a row says in words what it does, from the compare",
+        rows:find("jne: skips the rest of line 28 when c is not '\\n'", 1, true) ~= nil, rows)
+  rows = rows_text(doc, 40)
+  check("on a jump at the bottom of a loop, a row says where it goes back to",
+        rows:find("jne: goes back to line 26 when left is not 0", 1, true) ~= nil, rows)
+  rows = rows_text(doc, 27)
+  check("a line with no jump has no such row", not rows:find(": skips", 1, true), rows)
   rows = rows_text(doc, 63)
   check("destroyed flags say by which line, and that no jump may use them",
         rows:find("flags  destroyed by line 62", 1, true) and rows:find("no jump", 1, true), rows)

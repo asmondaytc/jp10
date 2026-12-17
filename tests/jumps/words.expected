@@ -1,0 +1,22 @@
+21	je: skips the rest of line 21 when n is 3
+23	jne: skips the rest of line 23 when n is not 3
+25	jl: skips the rest of line 25 when n is less than 3
+27	jle: skips the rest of line 27 when n is 3 or less
+29	jg: skips the rest of line 29 when n is more than 3
+31	jge: skips lines 32-33 when n is 3 or more
+36	jb: skips the rest of line 36 when u is below 3
+38	jbe: skips the rest of line 38 when u is 3 or below
+40	ja: skips the rest of line 40 when u is above 3
+42	jae: goes to the else, line 42, when u is 3 or above
+44	jz: skips the rest of line 44 when u has none of the bits of 4
+46	jnz: skips the rest of line 46 when u has some of the bits of 4
+48	jb: skips the rest of line 48 when u was below 2 before line 47 took it away
+50	jg: skips the rest of line 50 when n is more than 0
+52	jno: skips the rest of line 52 when the add on line 51 did not overflow
+54	jne: skips the rest of line 54 when n is not 0
+56	je: skips the rest of line 56 when big fitted in small
+58	jne: skips the rest of line 58 when big did not fit in small
+60	jle: skips the loop, lines 61-65, when n is 0 or less
+63	je: leaves the loop when n is 5
+65	jg: goes back to line 61 when n is more than 9
+66	jg: goes back to line 61 when n is more than 9
