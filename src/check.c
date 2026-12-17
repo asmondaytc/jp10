@@ -108,6 +108,12 @@ static const char *array_note(const Type *t)
     return buf;
 }
 
+/* A type as written, for jp10 regs: a copy that stays. */
+const char *type_text(const Type *t)
+{
+    return xstrdup(type_name(t));
+}
+
 /* The same type, ignoring reads on the outermost pointer. */
 static int same_type(const Type *a, const Type *b)
 {
@@ -3505,4 +3511,355 @@ void check_program(Program *prog)
             }
         } while (more);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* jp10 names: every name the code uses that nothing declares         */
+/* ------------------------------------------------------------------ */
+
+/*
+ * jp10 check stops at its first mistake, so the editor asks this for
+ * every name that has no declaration (stage 6).  It looks only at the
+ * parsed program: the program's own names, the public functions of the
+ * libraries it uses, the system calls and their constants, and in each
+ * function its arguments, result, regs and stack names.
+ */
+typedef struct {
+    const Program *prog;
+    const FuncDef *func;    /* NULL outside a function */
+    FILE *out;
+    char **seen;            /* "line name", each printed once */
+    int nseen;
+} Names;
+
+static int is_global_name(const Program *prog, const char *name)
+{
+    int i, k;
+
+    for (i = 0; i < prog->nconsts; i++)
+        if (strcmp(prog->consts[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->nstructs; i++)
+        if (strcmp(prog->structs[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->ndatas; i++)
+        if (strcmp(prog->datas[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->nbufs; i++)
+        if (strcmp(prog->bufs[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->ntexts; i++)
+        if (strcmp(prog->texts[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->ndecls; i++)
+        if (strcmp(prog->decls[i].name, name) == 0) return 1;
+    for (i = 0; i < prog->nsys; i++)
+        if (strcmp(prog->sys[i].name, name) == 0) return 1;
+    for (k = 0; k < prog->nlibs; k++)
+        for (i = 0; i < prog->libs[k]->ndecls; i++)
+            if (prog->libs[k]->decls[i].is_public
+                && strcmp(prog->libs[k]->decls[i].name, name) == 0)
+                return 1;
+    return 0;
+}
+
+static int is_local_name(const FuncDef *f, const char *name)
+{
+    const Decl *d;
+    int i;
+
+    if (f == NULL)
+        return 0;
+    d = f->decl;
+    for (i = 0; i < f->nregs; i++)
+        if (strcmp(f->regs[i].name, name) == 0) return 1;
+    for (i = 0; i < f->nstack; i++)
+        if (strcmp(f->stack[i].name, name) == 0) return 1;
+    if (d == NULL)
+        return 0;
+    for (i = 0; i < d->nparams; i++)
+        if (strcmp(d->params[i].name, name) == 0) return 1;
+    return d->result_name != NULL && strcmp(d->result_name, name) == 0;
+}
+
+static void name_used(Names *n, const char *name, int line)
+{
+    char key[300];
+    int i;
+
+    if (name == NULL || is_reserved_word(name) || reg_lookup(name) != REG_NONE)
+        return;
+    if (is_local_name(n->func, name) || is_global_name(n->prog, name))
+        return;
+    snprintf(key, sizeof key, "%d %s", line, name);
+    for (i = 0; i < n->nseen; i++)
+        if (strcmp(n->seen[i], key) == 0)
+            return;
+    n->seen = xrealloc(n->seen, (size_t)(n->nseen + 1) * sizeof *n->seen);
+    n->seen[n->nseen++] = xstrdup(key);
+    fprintf(n->out, "%s:%d: %s\n", n->prog->src->path, line, name);
+}
+
+static void names_in_type(Names *n, const Type *t, int line);
+
+static void names_in_expr(Names *n, const Expr *e, int line)
+{
+    if (e == NULL)
+        return;
+    if (e->kind == E_NAME || e->kind == E_LEN)
+        name_used(n, e->name, e->line != 0 ? e->line : line);
+    if (e->kind == E_SIZEOF)
+        names_in_type(n, e->type, e->line != 0 ? e->line : line);
+    names_in_expr(n, e->a, line);
+    names_in_expr(n, e->b, line);
+}
+
+static void names_in_type(Names *n, const Type *t, int line)
+{
+    if (t == NULL)
+        return;
+    if (t->letter == 's')
+        name_used(n, t->sname, t->line != 0 ? t->line : line);
+    if (t->letter == 'a')
+        names_in_expr(n, t->count_expr, line);
+    if (t->to != NULL)
+        names_in_type(n, t->to, line);
+}
+
+static void names_in_arg(Names *n, const Arg *a, int line)
+{
+    int i;
+
+    if (a == NULL)
+        return;
+    if (a->line != 0)
+        line = a->line;
+    switch (a->kind) {
+    case A_NAME:
+    case A_LEN:
+    case A_BYTES:
+        name_used(n, a->name, line);
+        break;
+    default:
+        break;
+    }
+    for (i = 0; i < a->npath; i++)
+        if (a->path[i].is_index)
+            names_in_arg(n, a->path[i].index, a->path[i].line);
+    names_in_expr(n, a->expr, line);
+    names_in_arg(n, a->index, line);
+    names_in_type(n, a->as_type, line);
+    names_in_expr(n, a->cols, line);
+}
+
+static void names_in_cond(Names *n, const Cond *c)
+{
+    int i;
+
+    if (c == NULL)
+        return;
+    if (c->kind == C_TEST) {
+        names_in_arg(n, &c->left, c->line);
+        names_in_arg(n, &c->right, c->line);
+    }
+    for (i = 0; i < c->nkids; i++)
+        names_in_cond(n, c->kids[i]);
+}
+
+static void names_in_block(Names *n, const Block *b)
+{
+    int i, j;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        switch (s->kind) {
+        case S_CALL:
+            if (strcmp(s->callee, "print") != 0 && strcmp(s->callee, "eprint") != 0)
+                name_used(n, s->callee, s->line);
+            for (j = 0; j < s->nargs; j++)
+                names_in_arg(n, &s->args[j], s->line);
+            if (s->has_dest)
+                names_in_arg(n, &s->dest, s->line);
+            names_in_type(n, s->result_as, s->line);
+            break;
+        case S_OP:
+            for (j = 0; j < s->nops; j++)
+                names_in_arg(n, &s->ops[j], s->line);
+            for (j = 0; j < 2; j++)
+                if (s->has_answer[j])
+                    names_in_arg(n, &s->answer[j], s->line);
+            break;
+        case S_IF:
+            names_in_cond(n, s->cond);
+            break;
+        case S_RETURN:
+            if (s->has_value)
+                names_in_arg(n, &s->value, s->line);
+            break;
+        case S_ASM:
+            for (j = 0; j < s->asm_decl->nuses; j++)
+                name_used(n, s->asm_decl->uses[j].name, s->asm_decl->uses[j].line);
+            for (j = 0; j < s->asm_decl->nchange_vars; j++)
+                name_used(n, s->asm_decl->change_vars[j].name,
+                          s->asm_decl->change_vars[j].line);
+            break;
+        default:
+            break;
+        }
+        names_in_block(n, &s->body);
+        names_in_block(n, &s->other);
+    }
+}
+
+void names_report(const Program *prog, FILE *out)
+{
+    Names n;
+    int i, j;
+
+    memset(&n, 0, sizeof n);
+    n.prog = prog;
+    n.out = out;
+
+    /* The top: types, sums, and the lists of each declaration. */
+    for (i = 0; i < prog->nconsts; i++)
+        if (prog->consts[i].file == NULL)
+            names_in_arg(&n, &prog->consts[i].value, prog->consts[i].line);
+    for (i = 0; i < prog->nstructs; i++)
+        for (j = 0; j < prog->structs[i].nfields; j++)
+            names_in_type(&n, prog->structs[i].fields[j].type, prog->structs[i].fields[j].line);
+    for (i = 0; i < prog->ndatas; i++) {
+        names_in_type(&n, prog->datas[i].type, prog->datas[i].line);
+        names_in_arg(&n, &prog->datas[i].init, prog->datas[i].line);
+    }
+    for (i = 0; i < prog->nbufs; i++)
+        names_in_type(&n, prog->bufs[i].type, prog->bufs[i].line);
+    for (i = 0; i < prog->ndecls; i++) {
+        const Decl *d = &prog->decls[i];
+
+        for (j = 0; j < d->nparams; j++)
+            names_in_type(&n, d->params[j].type, d->params[j].line);
+        if (d->has_result)
+            names_in_type(&n, d->result_type, d->result_line);
+        for (j = 0; j < d->nuses; j++)
+            name_used(&n, d->uses[j].name, d->uses[j].line);
+        for (j = 0; j < d->nchange_vars; j++)
+            name_used(&n, d->change_vars[j].name, d->change_vars[j].line);
+    }
+
+    /* Each function: its declaration, its regs and stack, its body. */
+    for (i = 0; i < prog->nfuncs; i++) {
+        FuncDef *f = &prog->funcs[i];
+
+        for (j = 0; j < prog->ndecls; j++)
+            if (strcmp(prog->decls[j].name, f->name) == 0)
+                f->decl = &prog->decls[j];
+        if (f->decl == NULL)
+            name_used(&n, f->name, f->line);
+        n.func = f;
+        for (j = 0; j < f->nregs; j++)
+            names_in_type(&n, f->regs[j].type, f->regs[j].line);
+        for (j = 0; j < f->nstack; j++)
+            names_in_type(&n, f->stack[j].type, f->stack[j].line);
+        names_in_block(&n, &f->body);
+        n.func = NULL;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* jp10 where: the declaration a name refers to                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * For the editor's jump key (stage 6): the name NAME, used on LINE,
+ * means what?  The names of the function holding LINE come first (its
+ * arguments, result, regs and stack), then the program's own, then the
+ * system calls and their constants, then the libraries' public
+ * functions.  Prints "FILE:LINE", or "-" when nothing declares it.
+ *
+ * A second line, "free" and a list, gives the registers no name of the
+ * function holding LINE uses, for the declare key's regs entries.
+ */
+static void where_found(const Program *prog, int line, const char *name, FILE *out);
+
+void where_report(const Program *prog, int line, const char *name, FILE *out)
+{
+    int i, k, r;
+
+    where_found(prog, line, name, out);
+    for (i = 0; i < prog->nfuncs; i++) {
+        const FuncDef *f = &prog->funcs[i];
+        int used[REG_COUNT] = { 0 };
+
+        if (line < f->line || line > f->end_line)
+            continue;
+        used[RSP] = 1;
+        for (k = 0; k < f->nregs; k++)
+            used[f->regs[k].reg] = 1;
+        for (k = 0; k < prog->ndecls; k++) {
+            const Decl *d = &prog->decls[k];
+            int p;
+
+            if (strcmp(d->name, f->name) != 0)
+                continue;
+            for (p = 0; p < d->nparams; p++)
+                used[d->params[p].reg] = 1;
+            if (d->has_result && d->result_name != NULL)
+                used[d->result_reg] = 1;
+        }
+        fprintf(out, "free\t");
+        for (r = 0, k = 0; r < REG_COUNT; r++)
+            if (!used[r])
+                fprintf(out, "%s%s", k++ ? " " : "", reg_names[r]);
+        fprintf(out, "\n");
+    }
+}
+
+static void where_found(const Program *prog, int line, const char *name, FILE *out)
+{
+    const char *path = prog->src->path;
+    int i, k;
+
+#define FOUND(file, at) do { fprintf(out, "%s:%d\n", (file), (at)); return; } while (0)
+    for (i = 0; i < prog->nfuncs; i++) {
+        const FuncDef *f = &prog->funcs[i];
+        const Decl *d = NULL;
+
+        if (line < f->line || line > f->end_line)
+            continue;
+        for (k = 0; k < prog->ndecls; k++)
+            if (strcmp(prog->decls[k].name, f->name) == 0)
+                d = &prog->decls[k];
+        for (k = 0; k < f->nregs; k++)
+            if (strcmp(f->regs[k].name, name) == 0) FOUND(path, f->regs[k].line);
+        for (k = 0; k < f->nstack; k++)
+            if (!f->stack[k].hidden && strcmp(f->stack[k].name, name) == 0)
+                FOUND(path, f->stack[k].line);
+        if (d != NULL) {
+            for (k = 0; k < d->nparams; k++)
+                if (strcmp(d->params[k].name, name) == 0) FOUND(path, d->params[k].line);
+            if (d->result_name != NULL && strcmp(d->result_name, name) == 0)
+                FOUND(path, d->result_line);
+        }
+    }
+    for (i = 0; i < prog->nconsts; i++)
+        if (strcmp(prog->consts[i].name, name) == 0)
+            FOUND(prog->consts[i].file != NULL ? prog->consts[i].file : path,
+                  prog->consts[i].line);
+    for (i = 0; i < prog->nstructs; i++)
+        if (strcmp(prog->structs[i].name, name) == 0) FOUND(path, prog->structs[i].line);
+    for (i = 0; i < prog->ndatas; i++)
+        if (strcmp(prog->datas[i].name, name) == 0) FOUND(path, prog->datas[i].line);
+    for (i = 0; i < prog->nbufs; i++)
+        if (strcmp(prog->bufs[i].name, name) == 0) FOUND(path, prog->bufs[i].line);
+    for (i = 0; i < prog->ntexts; i++)
+        if (strcmp(prog->texts[i].name, name) == 0) FOUND(path, prog->texts[i].line);
+    for (i = 0; i < prog->ndecls; i++)
+        if (prog->decls[i].lib == NULL && strcmp(prog->decls[i].name, name) == 0)
+            FOUND(prog->decls[i].file != NULL ? prog->decls[i].file : path, prog->decls[i].line);
+    for (i = 0; i < prog->nsys; i++)
+        if (strcmp(prog->sys[i].name, name) == 0)
+            FOUND(prog->sys[i].file, prog->sys[i].line);
+    for (k = 0; k < prog->nlibs; k++)
+        for (i = 0; i < prog->libs[k]->ndecls; i++)
+            if (prog->libs[k]->decls[i].is_public
+                && strcmp(prog->libs[k]->decls[i].name, name) == 0)
+                FOUND(prog->libs[k]->decls[i].file, prog->libs[k]->decls[i].line);
+#undef FOUND
+    fprintf(out, "-\n");
 }

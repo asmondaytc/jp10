@@ -23,6 +23,18 @@
 /* Loading the file                                                   */
 /* ------------------------------------------------------------------ */
 
+/*
+ * The text that "--text" gives instead of the file (stage 6): the
+ * editor sends text that is not saved yet on standard input.  NULL for
+ * none.
+ */
+static const char *text_for = NULL;
+
+void source_use_stdin(const char *path)
+{
+    text_for = path;
+}
+
 Source *source_load(const char *path)
 {
     FILE *f;
@@ -31,8 +43,9 @@ Source *source_load(const char *path)
     size_t size = 0, cap = 0, n;
     char chunk[4096];
     char *p, *start;
+    int from_stdin = text_for != NULL && strcmp(text_for, path) == 0;
 
-    f = fopen(path, "rb");
+    f = from_stdin ? stdin : fopen(path, "rb");
     if (f == NULL)
         error_plain("cannot open %s\nCheck the file name and that you can read it.",
                     path);
@@ -46,7 +59,8 @@ Source *source_load(const char *path)
         memcpy(text + size, chunk, n);
         size += n;
     }
-    fclose(f);
+    if (!from_stdin)
+        fclose(f);
     if (text == NULL)
         text = xmalloc(1);
     text[size] = '\0';

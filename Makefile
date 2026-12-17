@@ -21,7 +21,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/contract tests/tools/argorder tests/tools/mutate \
         tests/tools/bytes tests/tools/layout tests/tools/memagree \
         tests/tools/ptragree tests/tools/divagree tests/tools/printagree \
-        tests/tools/stragree tests/tools/doccheck
+        tests/tools/stragree tests/tools/doccheck tests/tools/regsagree
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<

@@ -112,6 +112,9 @@ typedef struct {
 } TokenList;
 
 Source *source_load(const char *path);
+
+/* --text (stage 6): the file at PATH is read from standard input. */
+void source_use_stdin(const char *path);
 TokenList read_tokens(const Source *src);
 
 /* ------------------------------------------------------------------ */
@@ -630,6 +633,21 @@ void regcheck_function(Program *prog, FuncDef *f);
  * check keeps a note on each, in every copy of what it knows. */
 #define MAX_STACK_NOTES 64
 #define SLOTS (REG_COUNT + MAX_STACK_NOTES)
+
+/* jp10 regs (stage 6): ask for the state just before LINE runs, before
+ * check_program; then print what the register check found there. */
+void regs_request(int line);
+void regs_report(const Program *prog, FILE *out);
+
+/* A type as it is written, such as *u8 or Item[4]. */
+const char *type_text(const Type *t);
+
+/* jp10 names (stage 6): every name the code uses that nothing declares. */
+void names_report(const Program *prog, FILE *out);
+
+/* jp10 where (stage 6): the file and line that declare NAME, as used on
+ * LINE; nothing if none does. */
+void where_report(const Program *prog, int line, const char *name, FILE *out);
 
 /* Shared by check.c and regcheck.c. */
 int decl_changes_reg(const Decl *d, Reg r);

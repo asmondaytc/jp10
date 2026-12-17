@@ -27,6 +27,11 @@
 #  17. bits, from docs/getting-started.md
 #  18. The code in docs/: every program builds and runs, and every piece
 #      is in a program that builds
+#  19. jp10 regs, jp10 names and jp10 where, for the editor: regs agrees
+#      with the register check on every line of every program here, and
+#      with tests/tools/pathcheck on random functions
+#  20. The editor: the real Lite XL with the plugin and no visible window,
+#      alone and beside nasmkit and pascalkit (tests/editor)
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
@@ -977,6 +982,8 @@ command_error "an unknown command" 2 \
        jp10 run FILE     build, then run; arguments after FILE go to it
        jp10 asm FILE     show each source line with its assembly
        jp10 check FILE   report mistakes without building
+       for the editor: jp10 regs FILE [LINE], jp10 names FILE,
+       jp10 where FILE LINE NAME
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
@@ -1244,6 +1251,135 @@ for src in docs/examples/*.j10; do
     else
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
+done
+
+# ------------------------------------------------------------------
+# 19. jp10 regs and jp10 names, for the editor (stage 6)
+# ------------------------------------------------------------------
+
+# Every program here that checks, line by line: a line that reads a name
+# must be refused exactly where jp10 regs says the name has no value, and
+# a jump exactly where it says the flags are not set for it.
+for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10; do
+    case "$src" in tests/errors/*) continue ;; esac
+    [ -f "$src" ] && $JP10 check "$src" > /dev/null 2>&1 && echo "$src"
+done > "$OUT/regs.list"
+mkdir -p "$OUT/regs"
+if tests/tools/regsagree "$JP10" "$OUT/regs" $(cat "$OUT/regs.list") > "$OUT/regs.out"; then
+    ok "jp10 regs agrees with the register check on every line of $(wc -l < "$OUT/regs.list") programs: $(tail -1 "$OUT/regs.out")"
+else
+    bad "jp10 regs agrees with the register check on every line" "$(head -20 "$OUT/regs.out")"
+fi
+
+# 1,000 random functions: what every path brings to each line, worked
+# out by tests/tools/pathcheck its own way.
+REGS_PROGRAMS=${REGS_PROGRAMS:-1000}
+rm -rf "$OUT/regpaths"
+mkdir -p "$OUT/regpaths"
+tests/tools/pathcheck --regs "$OUT/regpaths" "$REGS_PROGRAMS" > /dev/null
+if tests/tools/regsagree --paths "$JP10" "$OUT/regpaths" "$REGS_PROGRAMS" > "$OUT/regpaths.out"; then
+    ok "jp10 regs agrees with the path checker on $REGS_PROGRAMS random functions: $(tail -1 "$OUT/regpaths.out")"
+else
+    bad "jp10 regs agrees with the path checker" "$(head -20 "$OUT/regpaths.out")"
+fi
+
+# One line, every line, unsaved text, and lines outside or never run.
+regs_has() {    # NAME COMMAND... : the output holds the line in $want
+    name=$1
+    shift
+    "$@" > "$OUT/regs1.out" 2>&1
+    if grep -qxF "$want" "$OUT/regs1.out"; then
+        ok "jp10 regs: $name"
+    else
+        bad "jp10 regs: $name" "wanted the line: $want
+got: $(head -5 "$OUT/regs1.out")"
+    fi
+}
+want="$(printf 'at\t27\tcount\t27\t22')"
+regs_has "one line names its function and where the function starts" $JP10 regs tests/wc.j10 27
+want="$(printf 'reg\trax\tc\tc\ti32\tgood\t26\t')"
+regs_has "a register holds the name written on the line before" $JP10 regs tests/wc.j10 27
+want="$(printf 'reg\trdx\t-\t-\t-\tdestroyed\t58\tthe arguments of read')"
+regs_has "a destroyed register says by which line and why" $JP10 regs tests/wc.j10 63
+want="$(printf 'flags\tdestroyed\t62\tthe call\t')"
+regs_has "destroyed flags say by which line" $JP10 regs tests/wc.j10 63
+want="$(printf 'at\t63\tstart\t63\t43')"
+regs_has "every line at once holds the same as one line" $JP10 regs tests/wc.j10
+want="outside	1"
+regs_has "a line outside every function says so" $JP10 regs tests/wc.j10 1
+awk 'NR == 27 { print "        mov 7, c" } { print }' tests/wc.j10 > "$OUT/regs-unsaved.j10"
+want="$(printf 'reg\trax\tc\tc\ti32\tgood\t27\t')"
+regs_has "--text reads the unsaved text from standard input" \
+    sh -c "$JP10 regs --text tests/wc.j10 28 < '$OUT/regs-unsaved.j10'"
+want="never"
+line=$(sed -n 's/^[^:]*:\([0-9]*\): warning: this line can never run$/\1/p' tests/warnings/after_break.expected)
+regs_has "a line no path reaches says it never runs" $JP10 regs tests/warnings/after_break.j10 "$line"
+want="tests/errors/check_name_unknown.j10:8: usage"
+regs_has "jp10 names lists a name nothing declares" $JP10 names tests/errors/check_name_unknown.j10
+if [ -z "$($JP10 names tests/wc.j10)" ]; then
+    ok "jp10 names lists nothing for a program that declares every name"
+else
+    bad "jp10 names lists nothing for wc" "$($JP10 names tests/wc.j10)"
+fi
+printf 'program x\n\ncode\nfunction start {\n    mov a, b\n    call nothing(c)\n}\n' > "$OUT/names.j10"
+want="$OUT/names.j10:6: c"
+regs_has "jp10 names goes on past the first unknown name" $JP10 names "$OUT/names.j10"
+want="tests/wc.j10:23"
+regs_has "jp10 where finds a register's name in the function holding the line" \
+    $JP10 where tests/wc.j10 27 c
+want="-"
+regs_has "jp10 where finds nothing for a name of another function" $JP10 where tests/wc.j10 27 fd
+want="tests/wc.j10:8"
+regs_has "jp10 where finds a variable" $JP10 where tests/wc.j10 27 lines
+want="$(printf 'free\trbx rdx rdi rbp r8 r9 r10 r11 r12 r13 r14 r15')"
+regs_has "jp10 where lists the registers the function gives no name" $JP10 where tests/wc.j10 27 c
+want="$(pwd)/lib/syscalls.j10:20"
+regs_has "jp10 where finds a system call in the declarations file" $JP10 where tests/wc.j10 66 exit
+$JP10 asm --text tests/wc.j10 < "$OUT/regs-unsaved.j10" > "$OUT/asm-text.out" 2>&1
+if grep -q 'mov 7, c' "$OUT/asm-text.out"; then
+    ok "jp10 asm --text lists the unsaved text"
+else
+    bad "jp10 asm --text lists the unsaved text" "$(head -5 "$OUT/asm-text.out")"
+fi
+
+# ------------------------------------------------------------------
+# 20. The editor (stage 6)
+# ------------------------------------------------------------------
+
+# The real Lite XL runs the plugin with no visible window: once with the
+# plugin alone, once beside nasmkit and pascalkit, both at the same time.  Each prints
+# "pass WHAT" or "FAIL WHAT" and the details (tests/editor/run.sh).
+sh tests/editor/run.sh "$JP10" "$OUT/editor" > "$OUT/editor.txt" 2>&1 &
+alone=$!
+sh tests/editor/run.sh "$JP10" "$OUT/editor-kits" kits > "$OUT/editor-kits.txt" 2>&1 &
+beside=$!
+wait $alone
+wait $beside
+for kind in alone kits; do
+    if [ $kind = alone ]; then file="$OUT/editor.txt"; label="editor"
+    else file="$OUT/editor-kits.txt"; label="editor, beside nasmkit and pascalkit"; fi
+    what=""
+    detail=""
+    while IFS= read -r line; do
+        case "$line" in
+            "version "*) echo "note  $label: Lite XL ${line#version }" ;;
+            "pass "*) ok "$label: ${line#pass }" ;;
+            "skip "*) echo "note  $label: ${line#skip }" ;;
+            "FAIL "*)
+                [ -n "$what" ] && bad "$label: $what" "$detail"
+                what=${line#FAIL }
+                detail=""
+                ;;
+            "      "*) detail="$detail${detail:+
+}${line#      }" ;;
+            done) ;;
+        esac
+        case "$line" in
+            "FAIL "*|"      "*) ;;
+            *) [ -n "$what" ] && bad "$label: $what" "$detail"; what="" ;;
+        esac
+    done < "$file"
+    [ -n "$what" ] && bad "$label: $what" "$detail"
 done
 
 # ------------------------------------------------------------------

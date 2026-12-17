@@ -1,0 +1,12 @@
+# spin: runs until it is stopped, printing nothing (for the editor's tests)
+program spin
+
+functions
+    start()
+
+code
+function start {
+    loop {
+        call getpid()
+    }
+}

@@ -34,6 +34,20 @@
  * Otherwise it must be accepted.  Everything else about the programs is
  * kept valid: f lists every register and variable in its changes, types
  * always fit, and each restore follows its own preserve in the same block.
+ *
+ *   pathcheck --regs DIR COUNT
+ *
+ * (stage 6) writes COUNT programs it accepts, and for each DIR/pathN.regs:
+ * for every line of f that starts a statement, what every path brings to
+ * it, in its own words, for jp10 regs to be compared with:
+ *
+ *   LINE never              no path reaches it
+ *   LINE NAME good          every path brings NAME's value in its register
+ *   LINE NAME not           some path does not
+ *   LINE flags none         some path brings no flags, or two paths bring
+ *                           flags set by different lines
+ *   LINE flags SET MASK     every path brings the flags line SET made; MASK
+ *                           is the jumps they suit, as bits: je jne jl jg
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -176,7 +190,13 @@ struct Node {
     int group;              /* if: tests from here on are in ( ) with the other joint */
     int reads, changes;     /* asm: registers, as bits */
     int returns;            /* asm: a name, or -1 */
+    int id;                 /* its number, for --regs */
+    long offset;            /* where it starts in the file, for --regs */
 };
+
+/* --regs: every node, by number. */
+static Node **all_nodes;
+static int nall_nodes;
 
 static const char *const jump_text[4] = { "je", "jne", "jl", "jg" };
 static const char *const rel_text[6] = { "=", "!=", "<", "<=", ">", ">=" };
@@ -190,6 +210,11 @@ static Node *new_node(Kind k)
     n->kind = k;
     n->jump = -1;
     n->bottom = -1;
+    n->id = nall_nodes;
+    all_nodes = realloc(all_nodes, (size_t)(nall_nodes + 1) * sizeof *all_nodes);
+    if (all_nodes == NULL)
+        exit(2);
+    all_nodes[nall_nodes++] = n;
     return n;
 }
 
@@ -493,10 +518,11 @@ static void write_blocks(FILE *f, const Node *n, int d)
     fprintf(f, "}\n");
 }
 
-static void write_node(FILE *f, const Node *n, int d)
+static void write_node(FILE *f, Node *n, int d)
 {
     int i;
 
+    n->offset = ftell(f);
     indent(f, d);
     switch (n->kind) {
     case K_MOVK: fprintf(f, "mov %d, %s\n", n->k, names[n->a].name); break;
@@ -711,7 +737,8 @@ typedef enum {
     G_LOOP_ENTER,   /* a loop is entered from before it */
     G_LOOP_TOP,     /* the first line of a loop: counts the times round */
     G_END,          /* a way out of f */
-    G_READ_REG      /* an asm block reads a register: any name will do */
+    G_READ_REG,     /* an asm block reads a register: any name will do */
+    G_LINE          /* --regs: a statement starts here (arg: its node) */
 } GKind;
 
 /* The jumps, as bits: je jne jl jg. */
@@ -730,6 +757,15 @@ typedef struct {
 
 static GStep *steps;
 static int nsteps, ncopies, nloops, nsetters;
+
+/* --regs: the node being built, the node each setter is in, and what the
+ * walk found at the start of each node. */
+static int building;
+static int setter_node[4096];
+#define MAX_NODES 4096
+static unsigned char line_seen[MAX_NODES];
+static unsigned short line_bad[MAX_NODES];     /* names, as bits: not good */
+static int line_flags[MAX_NODES];              /* the setter, 0 none, -1 two */
 
 static int new_step(GKind k, int arg)
 {
@@ -786,6 +822,7 @@ static int set_flags(int tail, int allowed)
 
     steps[t].setter = ++nsetters;
     steps[t].mask = allowed;
+    setter_node[nsetters] = building;
     return t;
 }
 
@@ -815,6 +852,8 @@ static int build_node(const Node *n, int tail)
 
     if (tail < 0)
         return -1;      /* the line cannot be reached */
+    building = n->id;
+    tail = chain(tail, new_step(G_LINE, n->id));
 
     switch (n->kind) {
     case K_MOVK:
@@ -1242,6 +1281,19 @@ static void walk(int at, PathState st)
                 return;
             st.rounds[s->arg]++;
             break;
+        case G_LINE: {
+            int nm;
+
+            for (nm = 0; nm < (int)(sizeof names / sizeof names[0]); nm++)
+                if (st.reg[names[nm].reg] != nm)
+                    line_bad[s->arg] |= (unsigned short)(1u << nm);
+            if (!line_seen[s->arg])
+                line_flags[s->arg] = st.flags;
+            else if (line_flags[s->arg] != st.flags)
+                line_flags[s->arg] = -1;
+            line_seen[s->arg] = 1;
+            break;
+        }
         case G_END:
             return;
         }
@@ -1249,13 +1301,87 @@ static void walk(int at, PathState st)
     }
 }
 
+/* --regs: the jumps the flags of setter number N suit. */
+static int steps_mask_of_setter(int n)
+{
+    int i;
+
+    for (i = 0; i < nsteps; i++)
+        if (steps[i].kind == G_FLAGS_SET && steps[i].setter == n)
+            return steps[i].mask;
+    return 0;
+}
+
+/* --regs: the line each node starts on, from where it starts in the file. */
+static void node_lines(const char *path, int *line_of)
+{
+    FILE *f = fopen(path, "r");
+    long pos = 0;
+    int line = 1, c, i;
+
+    for (i = 0; i < nall_nodes; i++)
+        line_of[i] = 0;
+    if (f == NULL)
+        exit(2);
+    /* The nodes were written in no particular order of number, so for each
+     * byte, look for nodes starting there; files are small. */
+    for (;;) {
+        for (i = 0; i < nall_nodes; i++)
+            if (all_nodes[i]->offset == pos && line_of[i] == 0)
+                line_of[i] = line;
+        c = fgetc(f);
+        if (c == EOF)
+            break;
+        if (c == '\n')
+            line++;
+        pos++;
+    }
+    fclose(f);
+}
+
+/* --regs: what the walk found, in its own words (see the top). */
+static void write_regs_file(const char *path, const char *program)
+{
+    static int line_of[MAX_NODES];
+    FILE *f;
+    int i, nm;
+
+    node_lines(program, line_of);
+    f = fopen(path, "w");
+    if (f == NULL)
+        exit(2);
+    for (i = 0; i < nall_nodes; i++) {
+        if (line_of[i] == 0)
+            continue;       /* made, but not written: not in f */
+        if (!line_seen[i]) {
+            fprintf(f, "%d never\n", line_of[i]);
+            continue;
+        }
+        for (nm = 0; nm < (int)(sizeof names / sizeof names[0]); nm++)
+            fprintf(f, "%d %s %s\n", line_of[i], names[nm].name,
+                    line_bad[i] >> nm & 1 ? "not" : "good");
+        if (line_flags[i] <= 0)
+            fprintf(f, "%d flags none\n", line_of[i]);
+        else
+            fprintf(f, "%d flags %d %d\n", line_of[i],
+                    line_of[setter_node[line_flags[i]]],
+                    steps_mask_of_setter(line_flags[i]));
+    }
+    fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     int count, k, i;
-    int refuse = 0;
+    int refuse = 0, regs_mode = 0, written = 0;
 
+    if (argc == 4 && strcmp(argv[1], "--regs") == 0) {
+        regs_mode = 1;
+        argv++;
+        argc--;
+    }
     if (argc != 3) {
-        fprintf(stderr, "usage: pathcheck DIR COUNT\n");
+        fprintf(stderr, "usage: pathcheck [--regs] DIR COUNT\n");
         return 2;
     }
     count = atoi(argv[2]);
@@ -1264,7 +1390,7 @@ int main(int argc, char **argv)
     if (seen == NULL || seen_used == NULL)
         return 2;
 
-    for (k = 1; k <= count; k++) {
+    for (k = 1; regs_mode ? written < count : k <= count; k++) {
         List body = { NULL, 0 };
         PathState st;
         char path[512];
@@ -1273,6 +1399,10 @@ int main(int argc, char **argv)
 
         loop_names = 0;
         nloop_stack = 0;
+        nall_nodes = 0;
+        memset(line_seen, 0, sizeof line_seen);
+        memset(line_bad, 0, sizeof line_bad);
+        memset(line_flags, 0, sizeof line_flags);
 
         /* Most of the time every name starts with a value, so that more
          * programs get far enough to fail late, or not at all. */
@@ -1332,6 +1462,33 @@ int main(int argc, char **argv)
                     bad = 1;
         }
         refuse += bad;
+        if (nall_nodes > MAX_NODES || nsetters >= 4096) {
+            fprintf(stderr, "pathcheck: program %d is too big\n", k);
+            return 2;
+        }
+        if (regs_mode) {
+            if (bad) {
+                free(steps);
+                continue;
+            }
+            written++;
+            snprintf(path, sizeof path, "%s/path%d.j10", argv[1], written);
+            f = fopen(path, "w");
+            if (f == NULL) {
+                fprintf(stderr, "pathcheck: cannot write %s\n", path);
+                return 2;
+            }
+            write_program(f, &body);
+            fclose(f);
+            {
+                char rpath[512];
+
+                snprintf(rpath, sizeof rpath, "%s/path%d.regs", argv[1], written);
+                write_regs_file(rpath, path);
+            }
+            free(steps);
+            continue;
+        }
 
         snprintf(path, sizeof path, "%s/path%d.j10", argv[1], k);
         f = fopen(path, "w");
@@ -1347,6 +1504,9 @@ int main(int argc, char **argv)
         fclose(f);
         free(steps);
     }
-    printf("%d %d\n", count - refuse, refuse);
+    if (regs_mode)
+        printf("%d %d\n", written, refuse);     /* written, and left out */
+    else
+        printf("%d %d\n", count - refuse, refuse);
     return 0;
 }

@@ -40,6 +40,7 @@
 /tests/tools/printagree
 /tests/tools/stragree
 /tests/tools/doccheck
+/tests/tools/regsagree
 /tests/bits
 /docs/examples/*
 !/docs/examples/*.j10

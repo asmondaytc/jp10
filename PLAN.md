@@ -114,7 +114,7 @@ text    usage = "usage: count FILE"
         hello = "hi\n"
 ```
 
-**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name: an `i64` and a `**u8`, in any registers but `rsp`, with any names, as in `start(r14 argc: i64, r15 argv: **u8)`. `argv[i]` is a `*u8`. Leave them out if the program takes none, and write `start()`. `start` never returns, so it has no `uses`, `changes` or `return`, and it may read and write any variable. No path may reach its closing `}`: every path must end in a call declared `returns never`, such as `exit` (chapter 5).
+**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name: an `i64` and a `**u8`, in any registers but `rsp`, with any names, as in `start(r14 argc: i64, r15 argv: **u8)`. `argv[i]` is a `*u8`. Leave them out if the program takes none, and write `start()`; a program may also take just the count, `start(r14 argc: i64)`. `start` never returns, so it has no `uses`, `changes` or `return`, and it may read and write any variable. No path may reach its closing `}`: every path must end in a call declared `returns never`, such as `exit` (chapter 5).
 
 **A number type is one letter and a size in bits.** There are only three letters.
 
@@ -863,7 +863,9 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 run FILE ARGS...` | Build, then run, passing on the arguments after the file |
 | `jp10 asm FILE` | Show each source line with the assembly it became |
 | `jp10 check FILE` | Report mistakes without building; the editor uses this |
-| `jp10 regs FILE LINE` | What each register holds at that line |
+| `jp10 regs FILE [LINE]` | What each register, stack number and the flags hold just before that line runs, or before every line (stage 6) |
+| `jp10 names FILE` | Every name the code uses that nothing declares, with its line (stage 6) |
+| `jp10 where FILE LINE NAME` | The file and line of the declaration NAME means when used on LINE (stage 6, for the jump key) |
 
 - `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files are deleted afterwards, because gdb only needs the `.j10`. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
@@ -923,7 +925,18 @@ gdb can debug the new language directly, without a plugin or a custom debugger. 
 - `.type` and `.size`: where each function starts and ends
 - `.cfi_startproc` and `.cfi_endproc`: the call stack (plus stack changes once functions push or reserve space)
 
-**Names instead of registers.** The translator also writes a small map file saying, for example, that `n` is in `r12` on lines 14 to 30. The register panel can then show `n (r12) = 42`, and mark destroyed registers as such. Teaching gdb itself the names is possible later, but is much more work.
+**Names instead of registers.** `jp10 regs FILE LINE` answers what the editor needs, at any line, so there is no separate map file. The register panel can then show `n (r12) = 42`, and mark destroyed registers as such. Teaching gdb itself the names is possible later, but is much more work.
+
+**`jp10 regs` (stage 6)**
+
+- It shows the state **just before that line runs**, which is also where the debugger stops on it. A line with no statement, such as a blank line, a comment or a `}` that closes nothing to run, shows the state at the next statement. A line no path reaches says it never runs.
+- For each register: its name in that function (or none), its type, and whether it is good, empty or destroyed, with the line that wrote or destroyed it and why. Where paths differ, it gives one line it knows and says "on some paths". Then the function's stack numbers and pointers the same way, then the flags: set by which line and good for which jumps, destroyed by which line, or different on different paths.
+- The output is one entry per line, for the editor to read. Without LINE it gives every line at once, so the editor asks once per change and the cursor can move without asking again. `jp10 regs --text FILE` reads the text from standard input instead of the file, so unsaved text can be asked about; `jp10 asm --text FILE` and `jp10 where --text FILE LINE NAME` do the same. These are options of the commands, not a change to the language.
+- If the file has a mistake, `jp10 regs` reports the mistake instead.
+
+**`jp10 names FILE` (stage 6)** lists every name the code uses that no declaration covers, with its line, because `jp10 check` stops at the first mistake.
+
+**`jp10 where FILE LINE NAME` (stage 6)** prints the file and line of the declaration NAME means when it is used on LINE: the names of the function holding that line first, then the program's, the system calls' and the libraries'. It prints `-` when nothing declares it. A second line, `free` and a list, gives the registers that no name of that function uses, for the declare key's `regs` entries. It reads only the parsed file, so it works while the file still has a mistake, such as the very name being declared.
 
 **From the nasmkit plugin**
 
@@ -941,6 +954,37 @@ Copy what is needed into the new project first. Pull out a shared core only afte
 
 **Let the translator answer the editor’s questions.** Hover, go to definition and error marks should call `check` and `regs`, not work it out again in Lua. Then the editor and the language cannot disagree.
 
+**The editor plugin (stage 6)** is Lua, for Lite XL, with nothing to install except Lite XL, gdb and `jp10`. It works without nasmkit, and both work when installed together: JP10's commands apply only to `.j10` files and JP10's own panels, and go in front of nasmkit's on the keys they share, so in an `.asm` file nasmkit gets the key as before.
+
+| Key | Does |
+| --- | --- |
+| F7 | Build |
+| Shift+F7 | Build with `--check` |
+| F5 | Run, with the last arguments |
+| Ctrl+Shift+F5 | Run, asking for the arguments first |
+| Shift+F5 | Stop the program, or the debugger |
+| Ctrl+Alt+I | Type a line of input for the program |
+| F4, Shift+F4 | Next and previous mistake |
+| F2 | Declare the name under the cursor |
+| F12 | Jump to its declaration; again to go back |
+| Ctrl+Alt+H | Show or hide the registers with no name |
+| F8 | Breakpoint on or off |
+| F9 | Start debugging, or continue |
+| F10 | Next line, while debugging |
+| Shift+F10 | Step into |
+| Ctrl+Shift+F10 | Step out |
+| Ctrl+Shift+F9 | Pause |
+
+- Xfce takes Ctrl+F1 to F12, the Alt+F keys, and Ctrl+Alt with D, F, L, T, Delete, Escape, Home, End, the arrows and the keypad, so none of those is used. Lite XL's own F10 (line wrapping) still works outside a debugging session.
+- Build, run and debug save the file first.
+- The register panel is docked on the right, always open. The output panel is at the bottom and opens when something is built or run.
+- **Output.** There is no time limit; Shift+F5 stops a program. The output panel keeps only the last 10,000 lines, and says when it has dropped some, so a program that prints without end neither slows the editor nor fills memory.
+- **Input.** Arguments may end with `< FILE`, and then standard input comes from that file. Otherwise the program reads from a pipe: Ctrl+Alt+I opens a one-line prompt, Enter sends the line, and Ctrl+D in the prompt ends the input. The same works while debugging. Panels never take typing; Enter on a panel line that names a place goes there.
+- **Mistakes** are marked when a file is saved: `jp10 check`'s error and warnings, and every name `jp10 names` lists. A red mark sits in the gutter, and when the cursor is on the line the whole message shows in a box under it, with the line that says what to do. F4 and Shift+F4 go through them.
+- **Colours** follow the theme: instructions, jumps, keywords, types, registers, numbers, strings and comments. The raw lines of an `asm` block show on a slightly tinted background, coloured as AT&T GAS.
+- **Stepping into a library** opens its source, such as `lib/print.j10`, read-only.
+- Nothing is left running when the editor closes. A missing `jp10` or `gdb` gives one clear message.
+
 **Register panel (stage 6).** It stays open beside the code at all times.
 
 - While editing, it lists what `jp10` knows at the cursor's line: each register's name and type, and whether it is good, empty or destroyed, and by which line.
@@ -950,29 +994,37 @@ Copy what is needed into the new project first. Pull out a shared core only afte
 Lights, at the top of the panel:
 
 - One row for the flags: zero, sign, carry and overflow. Beside it, the jumps that would be taken right now.
-- One row for the selected register: one light per bit, as wide as its type, in groups of four, highest bit on the left. Beside it, the name, register, type, and the value in decimal and hex. 64 bits may wrap onto a second line.
+- One row for the selected register: one light per bit, as wide as its type, in groups of four, highest bit on the left. Beside it, the name, register, type, and the value in decimal and hex. 64 bits take two rows.
+- The lights are drawn as lights: round, lit or dark. Not 0 and 1.
 - Select a register by clicking it in the list, or by putting the cursor on its name in the code. It stays selected while stepping.
 - While the program is stopped, clicking a light flips that bit or flag in the running program.
 
 Stepping is one key, and the panel updates without taking the cursor out of the code.
 
-A line in the panel shows the real instructions for the line the cursor is on.
+A line in the panel shows the real instructions for the line the cursor is on, also while debugging.
+
+**Variables (second half of stage 6).** Below the registers, the panel lists the function's stack numbers, and the numbers and pointers in `data` that the function uses. Their values and changes show the same way as the registers', and selecting one shows it in the lights.
+
+- While editing, the panel follows the cursor using the unsaved text, through `jp10 regs --text`. If the file has a mistake, it shows the last information it had, greyed, under a heading that says it is old.
+- When the flags are destroyed or a register has no value, the panel says so, and never shows a number as if it meant something.
 
 **Declaring and finding names (stage 6).** Declarations stay at the top of the file (chapter 2), so the editor brings them to you instead of making you scroll.
 
-- **Declare key.** With the cursor on a name that is not declared, it opens a one-line prompt. You type the declaration, and it goes into the right section while your cursor and view stay where they are. If the section does not exist yet, it is created in the right place in the order.
-- It covers `const`, `data`, `buffers`, `text`, `regs`, and a function's `uses` and `changes` lists. For `regs` it shows which registers are free.
+- **Declare key (F2).** With the cursor on a name that is not declared, it opens a one-line prompt. You type the whole entry, and its first word says where it goes: `const N = 5`, `data total : i64 = 0`, `buffers buf : u8[64]`, `text usage = "..."`, `use print`, `regs r12 n : i64`, `stack keep : i64`, `uses rate` or `changes rcx`. It goes into the right place while your cursor and view stay where they are: at the end of its section, indented like the entries above it. If the section does not exist yet, it is created in the right place in the order. `regs`, `stack`, `uses` and `changes` go to the function the cursor is in.
+- The name under the cursor shows in the prompt as a hint, not as typed text. Tab fills it in. For `regs` the prompt shows which registers are free.
+- `struct` is left out, because a struct often takes several lines.
 - It never guesses a type, a value or a register, and it never adds anything you did not type.
 - One undo removes the whole declaration.
 - **Jump key.** It goes to the declaration of the name under the cursor, or to the top sections if there is none. The same key goes back.
 - Names that are not declared are marked when the file is saved.
 
-**Fix in nasmkit before copying**
+**Fix in nasmkit before copying.** JP10's plugin does these in its own copy, and nasmkit is left as it is:
 
-- [ ] Rename limited to the program’s own files
 - [ ] Panels truly read-only, with Enter jumping to the result
-- [ ] Breakpoints that follow edits
-- [ ] A Pause command
+- [ ] Breakpoints that follow edits (second half)
+- [ ] A Pause command (second half)
+
+Rename, snippets, hover and the outline stay out, and so do breakpoints kept after the editor closes.
 
 ## 8. Memory
 
@@ -1101,6 +1153,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 **Broken copies.** `make test` builds copies of `jp10` with one deliberate mistake each, made by a small C tool that replaces one exact piece of text, and expects the tests to catch every one. A later change to the source may need these replacements updated.
 
 **wc against the system's wc.** The stage 5 `wc` is compared with the system's `wc`, run with `LC_ALL=C`, on every `.c`, `.h`, `.j10`, `.md` and `.expected` file in the project, an empty file, a file with no newline at the end, and a long pipe. The three numbers must match; the spacing need not. A missing file gives a message and status 1, and so does writing to `/dev/full`.
+
+**The editor (stage 6).** The tests start the real Lite XL with the plugin and no visible window (SDL's offscreen video driver, and a user folder of their own), and check what the panels and the text hold. `LITE_XL` names the program, by default `~/bin/LiteXL-v2.1.8-addons-x86_64.AppImage`; without it, those tests fail with one message. `jp10 regs` is checked against the register check on every line of every program in `tests/`, and against the separate path checker on random functions.
 
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 

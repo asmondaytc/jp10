@@ -33,6 +33,7 @@
  * function's own stack, so that no such address is returned or stored
  * outside the stack.
  */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -901,6 +902,170 @@ static void check_exit(Walk *w, State *st, int line, const char *where)
 
 static State walk_block(Walk *w, Block *b, State in);
 
+/* ------------------------------------------------------------------ */
+/* jp10 regs: the state just before a line runs (stage 6)             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * While the reporting walk runs, the state just before each line is
+ * written out as text and kept: jp10 regs then prints the text for the
+ * line asked about, or for every line.  A line no path reaches "never
+ * runs".  regs_line is -1 when nothing was asked (the usual case), 0 for
+ * every line.
+ */
+typedef struct {
+    int line;               /* the line the state is from */
+    const FuncDef *func;    /* the function it is in */
+    char *text;             /* what jp10 regs prints for it */
+} Noted;
+
+static int regs_line = -1;
+static Noted *noted;
+static int nnoted;
+
+void regs_request(int line)
+{
+    regs_line = line;
+}
+
+static char *state_text(const Walk *w, const State *st);
+
+/* Text that grows as it is written to, for state_text. */
+typedef struct {
+    char *s;
+    size_t len, cap;
+} Text;
+
+static void tprintf(Text *t, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+
+    va_start(ap, fmt);
+    n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    if (t->len + (size_t)n + 1 > t->cap) {
+        t->cap = (t->len + (size_t)n + 1) * 2;
+        t->s = xrealloc(t->s, t->cap);
+    }
+    va_start(ap, fmt);
+    vsnprintf(t->s + t->len, (size_t)n + 1, fmt, ap);
+    va_end(ap);
+    t->len += (size_t)n;
+}
+
+static void note_state(Walk *w, int line, const State *st)
+{
+    int i;
+
+    if (regs_line < 0 || w->quiet > 0 || w->prog->is_library || line <= 0)
+        return;
+    for (i = 0; i < nnoted; i++)
+        if (noted[i].line == line && noted[i].func == w->func)
+            return;         /* the first state wins */
+    noted = xrealloc(noted, (size_t)(nnoted + 1) * sizeof *noted);
+    noted[nnoted].line = line;
+    noted[nnoted].func = w->func;
+    noted[nnoted].text = st->reachable ? state_text(w, st) : xstrdup("never\n");
+    nnoted++;
+}
+
+/* Why a register was destroyed, in words. */
+static const char *lost_reason(const RegInfo *ri)
+{
+    static char buf[200];
+
+    switch (ri->by) {
+    case BY_CALL:
+        snprintf(buf, sizeof buf, "%s", ri->callee != NULL ? ri->callee->name : "a call");
+        break;
+    case BY_ARGS:
+        snprintf(buf, sizeof buf, "the arguments of %s", ri->callee->name);
+        break;
+    case BY_SCRATCH: snprintf(buf, sizeof buf, "the scratch work"); break;
+    case BY_VIA:     snprintf(buf, sizeof buf, "via"); break;
+    case BY_SHIFT:   snprintf(buf, sizeof buf, "a shift by a variable"); break;
+    case BY_ASM:     snprintf(buf, sizeof buf, "the asm block"); break;
+    case BY_DIV:     snprintf(buf, sizeof buf, "the division"); break;
+    case BY_NAME:
+        if (ri->name2 != NULL)
+            snprintf(buf, sizeof buf, "%s or %s, on some paths", ri->name, ri->name2);
+        else
+            snprintf(buf, sizeof buf, "%s", ri->name != NULL ? ri->name : "another name");
+        break;
+    }
+    return buf;
+}
+
+/* One note: its state, the line, and why. */
+static void print_note(Text *out, const RegInfo *ri)
+{
+    if (ri->kind == R_GOOD)
+        tprintf(out, "\tgood\t%d\t%s", ri->line, ri->line == 0 ? "argument" : "");
+    else if (ri->kind == R_EMPTY)
+        tprintf(out, "\tempty\t0\t");
+    else
+        tprintf(out, "\tdestroyed\t%d\t%s", ri->line, lost_reason(ri));
+}
+
+/* The names a register has in the function, and the type of the one
+ * that holds its value (or of the first, when none does). */
+static void reg_names_of(const FuncDef *f, Reg r, const RegInfo *ri, char *names, size_t size,
+                         const char **type)
+{
+    const Decl *d = f->decl;
+    int i;
+
+    names[0] = '\0';
+    *type = NULL;
+#define ADD_NAME(n, t) do {                                                     \
+        size_t len = strlen(names);                                          \
+        if (ri->kind == R_GOOD && ri->name != NULL && strcmp(ri->name, n) == 0)  \
+            *type = type_text(t);                                              \
+        if (*type == NULL && names[0] == '\0')                                  \
+            *type = type_text(t);                                              \
+        snprintf(names + len, size - len, "%s%s", len ? "/" : "", n);          \
+    } while (0)
+    for (i = 0; i < d->nparams; i++)
+        if (d->params[i].reg == r)
+            ADD_NAME(d->params[i].name, d->params[i].type);
+    if (d->has_result && d->result_name != NULL && d->result_reg == r)
+        ADD_NAME(d->result_name, d->result_type);
+    for (i = 0; i < f->nregs; i++)
+        if (f->regs[i].reg == r)
+            ADD_NAME(f->regs[i].name, f->regs[i].type);
+#undef ADD_NAME
+    if (names[0] == '\0')
+        snprintf(names, size, "-");
+}
+
+/* A statement no path reaches, and everything inside it. */
+static void note_never(Walk *w, const Stmt *s)
+{
+    static State none;
+    int i;
+
+    note_state(w, s->line, &none);
+    for (i = 0; i < s->body.n; i++)
+        note_never(w, &s->body.stmts[i]);
+    for (i = 0; i < s->other.n; i++)
+        note_never(w, &s->other.stmts[i]);
+    if (s->body.close_line > 0)
+        note_state(w, s->body.close_line, &none);
+    if (s->other.close_line > 0)
+        note_state(w, s->other.close_line, &none);
+}
+
+/* A block, and the state at its closing }. */
+static State walk_body(Walk *w, Block *b, State in)
+{
+    State out = walk_block(w, b, in);
+
+    if (b->close_line > 0)
+        note_state(w, b->close_line, &out);
+    return out;
+}
+
 static void lose_scratch(Walk *w, State *st, const Stmt *s)
 {
     int i;
@@ -1217,7 +1382,7 @@ static State walk_loop(Walk *w, Stmt *s, State in)
     /* Once more, reporting what it finds. */
     w->loops[idx].breaks = unreachable();
     w->loops[idx].continues = unreachable();
-    end = walk_block(w, &s->body, top);
+    end = walk_body(w, &s->body, top);
     if (s->bottom != NULL)
         check_jump(w, s->bottom, s->body.close_line, &end);
 
@@ -1233,6 +1398,8 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
 {
     State st = in, taken, fall;
     int i;
+
+    note_state(w, s->line, &in);
 
     switch (s->kind) {
     case S_CALL:
@@ -1254,8 +1421,8 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         check_jump(w, s->jump, s->line, &in);
         jump_sides(w, s->jump, in, &taken, &fall);
         if (s->has_else)
-            return merge(walk_block(w, &s->body, fall), walk_block(w, &s->other, taken));
-        return merge(walk_block(w, &s->body, fall), taken);
+            return merge(walk_body(w, &s->body, fall), walk_body(w, &s->other, taken));
+        return merge(walk_body(w, &s->body, fall), taken);
 
     case S_LOOP:
         return walk_loop(w, s, in);
@@ -1293,8 +1460,8 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         st.flags = no_flags(s->line, "the if");
         lost = st;
         if (s->has_else)
-            return merge(walk_block(w, &s->body, lost), walk_block(w, &s->other, lost));
-        return merge(walk_block(w, &s->body, lost), lost);
+            return merge(walk_body(w, &s->body, lost), walk_body(w, &s->other, lost));
+        return merge(walk_body(w, &s->body, lost), lost);
     }
 
     case S_RETURN: {
@@ -1353,7 +1520,7 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
             w->blocks = xrealloc(w->blocks, (w->nblocks + 1) * sizeof *w->blocks);
             idx = w->nblocks++;
             w->blocks[idx] = ob;
-            st = walk_block(w, &s->body, st);
+            st = walk_body(w, &s->body, st);
             if (st.reachable)
                 close_block(w, &st, &w->blocks[idx], s->body.close_line);
             w->nblocks--;
@@ -1373,6 +1540,7 @@ static State walk_block(Walk *w, Block *b, State in)
 
     for (i = 0; i < b->n; i++) {
         if (!in.reachable) {
+            note_never(w, &b->stmts[i]);
             if (!warned && w->quiet == 0)
                 warning_at(w->path, b->stmts[i].line, "this line can never run\n"
                            "The lines before it always leave the block: a break, a "
@@ -1391,6 +1559,100 @@ static State walk_block(Walk *w, Block *b, State in)
 /* ------------------------------------------------------------------ */
 /* The whole function                                                 */
 /* ------------------------------------------------------------------ */
+
+/* The state as text: a line for each register, each stack name, and
+ * the flags. */
+static char *state_text(const Walk *w, const State *st)
+{
+    const FuncDef *f = w->func;
+    Text text = { NULL, 0, 0 }, *out = &text;
+    int i;
+
+    for (i = 0; i < REG_COUNT; i++) {
+        char names[200];
+        const char *type;
+
+        if (i == RSP)
+            continue;
+        reg_names_of(f, (Reg)i, &st->r[i], names, sizeof names, &type);
+        /* the register, its names, the one that holds its value, its type */
+        tprintf(out, "reg\t%s\t%s\t%s\t%s", reg_names[i], names,
+                st->r[i].kind == R_GOOD && st->r[i].name != NULL ? st->r[i].name : "-",
+                type != NULL ? type : "-");
+        print_note(out, &st->r[i]);
+        tprintf(out, "\n");
+    }
+    for (i = 0; i < f->nstack; i++) {
+        const BufEntry *b = &f->stack[i];
+
+        if (b->hidden || w->slot_of[i] < 0)
+            continue;
+        tprintf(out, "stack\t%s\t%s", b->name, type_text(b->type));
+        print_note(out, &st->r[w->slot_of[i]]);
+        tprintf(out, "\n");
+    }
+    if (st->flags.setter != NULL && st->flags.setter != &mixed_marker) {
+        int j, first = 1;
+
+        tprintf(out, "flags\tset\t%d\t%s\t", st->flags.setter->line,
+                st->flags.setter->kind == S_OP ? st->flags.setter->op : "");
+        for (j = 0; j < NJUMPS; j++)
+            if (st->flags.allowed & (1u << j)) {
+                tprintf(out, "%s%s", first ? "" : " ", jump_names[j]);
+                first = 0;
+            }
+        tprintf(out, "\n");
+    } else if (st->flags.mixed || st->flags.setter == &mixed_marker) {
+        tprintf(out, "flags\tmixed\t0\t\t\n");
+    } else if (st->flags.lost_line != 0) {
+        tprintf(out, "flags\tdestroyed\t%d\t%s\t\n", st->flags.lost_line,
+                st->flags.lost_by != NULL ? st->flags.lost_by : "");
+    } else {
+        tprintf(out, "flags\tnone\t0\t\t\n");
+    }
+    return text.s;
+}
+
+/* One line: the state at the first statement at or after it, in the
+ * function that holds it.  Returns 0 for a line outside every function. */
+static int report_line(const Program *prog, int line, FILE *out)
+{
+    const FuncDef *f = NULL;
+    const Noted *best = NULL;
+    int i;
+
+    for (i = 0; i < prog->nfuncs; i++)
+        if (prog->funcs[i].line <= line && line <= prog->funcs[i].end_line)
+            f = &prog->funcs[i];
+    if (f == NULL)
+        return 0;
+    for (i = 0; i < nnoted; i++)
+        if (noted[i].func == f && noted[i].line >= line
+            && (best == NULL || noted[i].line < best->line))
+            best = &noted[i];
+    if (best == NULL)
+        return 0;
+    /* the line asked, the function, the line the state is from, and the
+     * line the function starts on */
+    fprintf(out, "at\t%d\t%s\t%d\t%d\n", line, f->name, best->line, f->line);
+    fputs(best->text, out);
+    return 1;
+}
+
+/* What the register check found just before the line asked about, or
+ * before every line. */
+void regs_report(const Program *prog, FILE *out)
+{
+    int line;
+
+    if (regs_line > 0) {
+        if (!report_line(prog, regs_line, out))
+            fprintf(out, "outside\t%d\n", regs_line);
+        return;
+    }
+    for (line = 1; line <= prog->src->nlines; line++)
+        report_line(prog, line, out);
+}
 
 void regcheck_function(Program *prog, FuncDef *f)
 {
@@ -1440,7 +1702,9 @@ void regcheck_function(Program *prog, FuncDef *f)
         st.r[i].kind = R_EMPTY;
     st.flags = no_flags(0, NULL);
 
+    note_state(&w, f->line, &st);
     st = walk_block(&w, &f->body, st);
+    note_state(&w, f->end_line, &st);
 
     /* Reaching the closing }. */
     if (st.reachable) {

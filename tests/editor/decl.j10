@@ -1,0 +1,31 @@
+# decl: names to declare, one of each kind (for the editor's tests)
+program decl
+
+data    total : i64 = 0
+
+functions
+    add_one(rdi n: i64)
+        returns rax i64
+        uses    total
+
+    start()
+
+code
+function add_one {
+    regs  rax r : i64
+
+    mov n, r
+    add STEP, r
+    add limit, r
+    lea buf, k
+    lea greeting, k
+    mov k, keep
+    add rate, r
+
+    return r
+}
+
+function start {
+    call add_one(5)
+    call exit(0)
+}

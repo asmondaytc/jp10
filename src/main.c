@@ -5,6 +5,15 @@
  *   jp10 run FILE ARGS...   build, then run it with ARGS
  *   jp10 asm FILE     show each source line with the assembly it became
  *   jp10 check FILE   report mistakes without building
+ *   jp10 regs FILE [LINE]   what the registers, stack numbers and flags
+ *                         hold just before that line runs, or before
+ *                         every line (for the editor)
+ *   jp10 names FILE   every name the code uses that nothing declares
+ *   jp10 where FILE LINE NAME   the file and line that declare NAME, as
+ *                         it is used on LINE (for the editor's jump key)
+ *
+ * regs and asm take --text before FILE: the text comes from standard
+ * input instead of the file, so the editor can ask about unsaved text.
  *
  * build, run and asm also take --check before the file: array limits,
  * signed overflow and shift counts are then tested while the program
@@ -85,8 +94,19 @@ static void load_libraries(Program *prog, const char *decl_path)
     }
 }
 
+/* Steps 1 and 2, with the declarations file and the libraries. */
+static Program *read_program(const char *path, Source **src_out);
+
 /* Steps 1 to 4: from a file name to the lowered program. */
 static Lowered *translate(const char *path, Source **src_out)
+{
+    Program *prog = read_program(path, src_out);
+
+    check_program(prog);                /* step 3 */
+    return lower_program(prog);         /* step 4 */
+}
+
+static Program *read_program(const char *path, Source **src_out)
 {
     const char *decl_path = getenv("JP10_SYSCALLS");
     Source *src, *decl_src;
@@ -120,11 +140,9 @@ static Lowered *translate(const char *path, Source **src_out)
     decl_toks = read_tokens(decl_src);
     parse_syscalls(prog, &decl_toks);
     load_libraries(prog, decl_path);
-
-    check_program(prog);                /* step 3 */
     if (src_out != NULL)
         *src_out = src;
-    return lower_program(prog);         /* step 4 */
+    return prog;
 }
 
 /* Run a shell command; return its exit status, or -1 if it did not run. */
@@ -208,6 +226,8 @@ static void usage(void)
           "       jp10 run FILE     build, then run; arguments after FILE go to it\n"
           "       jp10 asm FILE     show each source line with its assembly\n"
           "       jp10 check FILE   report mistakes without building\n"
+          "       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n"
+          "       jp10 where FILE LINE NAME\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
     exit(2);
@@ -218,6 +238,72 @@ int main(int argc, char **argv)
     const char *cmd, *path;
 
     int first_arg;      /* run: where the program's own arguments start */
+
+    /* jp10 regs [--text] FILE [LINE] (stage 6): without LINE, every line */
+    if (argc >= 2 && strcmp(argv[1], "regs") == 0) {
+        int text = argc >= 3 && strcmp(argv[2], "--text") == 0;
+        int at = text ? 3 : 2;      /* where FILE is */
+        long line = 0;
+
+        if (argc != at + 1 && argc != at + 2)
+            usage();
+        path = argv[at];
+        if (argc == at + 2) {
+            char *end;
+
+            line = strtol(argv[at + 1], &end, 10);
+            if (*end != '\0' || line < 1)
+                error_plain("%s is not a line number\nWrite it as: jp10 regs FILE 12",
+                            argv[at + 1]);
+        }
+        free(output_name(path));
+        if (text)
+            source_use_stdin(path);
+        regs_request((int)line);
+        {
+            Program *prog = read_program(path, NULL);
+
+            check_program(prog);
+            regs_report(prog, stdout);
+        }
+        return 0;
+    }
+    /* jp10 names FILE (stage 6) */
+    if (argc == 3 && strcmp(argv[1], "names") == 0) {
+        free(output_name(argv[2]));
+        names_report(read_program(argv[2], NULL), stdout);
+        return 0;
+    }
+    /* jp10 where [--text] FILE LINE NAME (stage 6) */
+    if (argc >= 2 && strcmp(argv[1], "where") == 0) {
+        int text = argc == 6 && strcmp(argv[2], "--text") == 0;
+        int at = text ? 3 : 2;
+        char *end;
+        long line;
+
+        if (argc != at + 3)
+            usage();
+        line = strtol(argv[at + 1], &end, 10);
+        if (*end != '\0' || line < 1)
+            error_plain("%s is not a line number\nWrite it as: jp10 where FILE 12 NAME",
+                        argv[at + 1]);
+        free(output_name(argv[at]));
+        if (text)
+            source_use_stdin(argv[at]);
+        where_report(read_program(argv[at], NULL), (int)line, argv[at + 2], stdout);
+        return 0;
+    }
+    /* jp10 asm --text FILE (stage 6) */
+    if (argc == 4 && strcmp(argv[1], "asm") == 0 && strcmp(argv[2], "--text") == 0) {
+        Source *src;
+        Lowered *low;
+
+        free(output_name(argv[3]));
+        source_use_stdin(argv[3]);
+        low = translate(argv[3], &src);
+        write_listing(stdout, low, src);
+        return 0;
+    }
 
     if (argc >= 4 && strcmp(argv[2], "--check") == 0) {
         cmd = argv[1];

@@ -1,0 +1,12 @@
+# yes: prints y lines until it is stopped (for the editor's tests)
+program yes
+
+functions
+    start()
+
+code
+function start {
+    loop {
+        call write(1, "y\n")
+    }
+}
