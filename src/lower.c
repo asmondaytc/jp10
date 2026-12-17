@@ -1271,6 +1271,26 @@ static int assign_slots(Block *b, int next)
     return next;
 }
 
+/*
+ * A return at the very end jumps to the way out, which comes next anyway:
+ * leave that jump out.  Only labels may lie between them, since a label
+ * is no instruction.
+ */
+static void drop_jump_to(Lower *L, const char *label_text)
+{
+    LFunc *f = L->f;
+    int i = f->nsteps - 1;
+
+    while (i >= 0 && f->steps[i].kind == L_LABEL)
+        i--;
+    if (i >= 0 && f->steps[i].kind == L_JUMP && strcmp(f->steps[i].cond, "jmp") == 0
+        && strcmp(f->steps[i].label, label_text) == 0) {
+        free(f->steps[i].label);
+        memmove(&f->steps[i], &f->steps[i + 1], (size_t)(f->nsteps - i - 1) * sizeof *f->steps);
+        f->nsteps--;
+    }
+}
+
 /* Is this register empty on entry to the function (chapter 5)? */
 static int empty_on_entry(const Decl *d, Reg r)
 {
@@ -1322,6 +1342,7 @@ static void lower_function(Lower *L, const FuncDef *fd)
     /* The way out: every return jumps here.  start never leaves. */
     if (!L->f->is_entry) {
         out = exit_label(L);
+        drop_jump_to(L, out);
         label(L, fd->end_line, out);
         free(out);
         if (frame > 0) {

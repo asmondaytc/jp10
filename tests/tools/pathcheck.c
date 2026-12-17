@@ -6,24 +6,29 @@
  *
  * writes DIR/pathN.j10 for N = 1 ... COUNT, and DIR/pathN.want holding
  * "accept" or "refuse".  Each program has one function, f, made of random
- * lines: moves, adds, compares, shifts, calls, memory to memory moves
- * through r11 and via, two names for one register, jumps on blocks, else,
- * loops, break, continue, return, preserve blocks and preserve/restore
- * pairs.
+ * lines: moves, adds, compares, inc, shifts, calls (some keeping their
+ * result), memory to memory moves through r11 and via, fit with je or
+ * jne, two names for one register, jumps on blocks, else, if with && and
+ * ||, loops with and without names, break, continue, return, preserve
+ * blocks and preserve/restore pairs, of one or more registers or of every
+ * named register, with restore by name, bare, or with except.
  *
  * The answer is worked out here, its own way: the function becomes a
  * graph of small steps, and every path through it is walked, going round
  * each loop up to four times.  A program must be refused when some path
- * reads a name whose register is empty, destroyed, or holding another
- * name, or reaches a jump with flags that some path destroyed or that
- * different paths set on different lines (chapter 4).  Otherwise it must
- * be accepted.
  *
- * Everything else about the programs is kept valid: f lists every
- * register and variable in its changes, so no contract can fail, and a
- * restore always follows its own preserve in the same block.
+ *   - reads a name whose register is empty, destroyed, or holding another
+ *     name,
+ *   - reaches a jump whose flags it cannot use: none, ones different paths
+ *     set on different lines, or ones of the wrong kind (after fit only je
+ *     and jne; after an unsigned compare or inc, no jl or jg), or
+ *   - restores a register holding a call's result that nothing has read
+ *     (chapter 5; even when the copy holds that same result).
+ *
+ * Otherwise it must be accepted.  Everything else about the programs is
+ * kept valid: f lists every register and variable in its changes, types
+ * always fit, and each restore follows its own preserve in the same block.
  */
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,60 +52,71 @@ static unsigned rnd(unsigned n)
 /* The registers and names of f                                       */
 /* ------------------------------------------------------------------ */
 
-/* Registers, numbered here, with their JP10 names. */
-enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, NREGS };
+enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, R13, NREGS };
 static const char *const reg_text[NREGS] = {
-    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12"
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12", "r13"
 };
 
-/* The names f uses: two parameters, and regs.  x and y share rbx. */
 typedef struct {
     const char *name;
     int reg;
-    int is_param;
 } Name;
 
+/* x and y share rbx.  All are i64 except c, a u8 for fit. */
 static const Name names[] = {
-    { "p", RDI, 1 }, { "q", RSI, 1 },
-    { "x", RBX, 0 }, { "y", RBX, 0 }, { "z", R12, 0 }, { "w", RCX, 0 },
-    { "s", R11, 0 }, { "v", RAX, 0 }
+    { "p", RDI }, { "q", RSI }, { "x", RBX }, { "y", RBX }, { "z", R12 },
+    { "w", RCX }, { "s", R11 }, { "v", RAX }, { "c", R13 }
 };
-#define NNAMES 8
+#define NNAMES 9
+#define NWIDE 8         /* names 0 ... 7 are i64 */
+#define C 8             /* the u8 */
+#define S 6             /* the name in r11 */
 
-/* The helper functions f can call, and the registers each changes. */
+/* The registers named in f: what a bare preserve saves. */
+static const int named_regs[] = { RDI, RSI, RBX, R12, RCX, R11, RAX, R13 };
+#define NNAMED 8
+
+/* The functions f can call, and the registers each changes. */
 static const struct {
     const char *name;
     int changes[3];
     int n;
+    int has_result;     /* returns rax */
 } helpers[] = {
-    { "g1", { RBX, RCX }, 2 },
-    { "g2", { R12 }, 1 },
-    { "g3", { RAX, RDX, R11 }, 3 }
+    { "g1", { RBX, RCX }, 2, 0 },
+    { "g2", { R12 }, 1, 0 },
+    { "g3", { RAX, RDX, R11 }, 3, 0 },
+    { "g4", { RCX }, 1, 1 },
+    { "getpid", { RCX, R11 }, 2, 1 }
 };
-#define NHELPERS 3
+#define NHELPERS 5
+#define G4 3
+#define GETPID 4
 
 /* ------------------------------------------------------------------ */
 /* The program, as a tree                                             */
 /* ------------------------------------------------------------------ */
 
 typedef enum {
-    K_MOVK,         /* mov 5, a           writes a */
-    K_MOV,          /* mov a, b           reads a, writes b */
-    K_ADD,          /* add a, b           reads a and b, writes b; sets flags */
-    K_INC,          /* inc a              reads and writes a; sets flags */
-    K_CMP,          /* cmp 5, a           reads a; sets flags */
-    K_SHL,          /* shl 1, a           reads and writes a; destroys flags */
-    K_MEM,          /* mov ma, mb         destroys r11 */
-    K_VIA,          /* mov ma, mb via rdx destroys rdx */
-    K_CALL,         /* call gN()          destroys its changes and the flags */
-    K_GETPID,       /* call getpid()      destroys rax, rcx, r11 and the flags */
-    K_JUMP,         /* J { A }  or  J { A } else { B } */
-    K_LOOP,         /* [J] loop { A } [J] */
-    K_BREAK,        /* [J] break */
-    K_CONTINUE,     /* [J] continue */
+    K_MOVK,         /* mov 5, a */
+    K_MOV,          /* mov a, b */
+    K_ADD,          /* add a, b */
+    K_INC,          /* inc a */
+    K_CMP,          /* cmp 5, a */
+    K_SHL,          /* shl 1, a */
+    K_MEM,          /* mov ma, mb */
+    K_VIA,          /* mov ma, mb via rdx */
+    K_CALL,         /* call g() */
+    K_KEEP,         /* mov g(), b: keeps the result */
+    K_FIT,          /* fit mbig, c, then je or jne { A } [else { B }] */
+    K_JUMP,         /* J { A } [else { B }] */
+    K_IF,           /* if TESTS { A } [else { B }] */
+    K_LOOP,         /* [J] loop [name] { A } [J] */
+    K_BREAK,        /* [J] break [name] */
+    K_CONTINUE,     /* [J] continue [name] */
     K_RETURN,       /* return */
-    K_PBLOCK,       /* preserve REG { A } */
-    K_PAIR          /* preserve REG / A / restore REG, all in one block */
+    K_PBLOCK,       /* preserve LIST { A } */
+    K_PAIR          /* preserve LIST / A / restore ..., in one block */
 } Kind;
 
 typedef struct Node Node;
@@ -110,16 +126,34 @@ typedef struct {
     int n;
 } List;
 
+/* One test of an if: a REL b, each a name, or a constant when -1. */
+typedef struct {
+    int a, b, rel, ka, kb;
+} Test;
+
 struct Node {
     Kind kind;
-    int a, b;           /* names, or a helper, or a register */
-    int jump;           /* the jump before a block, or -1 */
-    int bottom;         /* a loop's jump after its }, or -1 */
+    int a, b;               /* names; or a helper and a name */
+    int k;                  /* a constant */
+    int jump;               /* the jump before a block, or -1 */
+    int bottom;             /* a loop's jump after its }, or -1 */
     int has_else;
     List body, other;
+    int name;               /* a loop's name number, or 0 */
+    Node *target;           /* break, continue: the loop */
+    int write_name;         /* break, continue: write the loop's name */
+    int mask;               /* preserve: the registers, as bits */
+    int all;                /* preserve with no list */
+    int restore_kind;       /* pair: 0 by name, 1 bare, 2 except */
+    int restore_mask;       /* pair: what the restore puts back */
+    Test tests[4];          /* if */
+    int ntests;
+    int joint;              /* if: 0 &&, 1 || */
+    int group;              /* if: tests from here on are in ( ) with the other joint */
 };
 
 static const char *const jump_text[4] = { "je", "jne", "jl", "jg" };
+static const char *const rel_text[6] = { "=", "!=", "<", "<=", ">", ">=" };
 
 static Node *new_node(Kind k)
 {
@@ -141,10 +175,15 @@ static void add(List *l, Node *n)
     l->items[l->n++] = n;
 }
 
-/* A random list of lines.  'loops' says how many loops are around it. */
-static void gen_list(List *l, int depth, int loops);
+/* The loops around the line being made, innermost last. */
+static Node *loop_stack[16];
+static int nloop_stack;
+static int loop_names;
 
-/* Turn every preserve/restore pair inside a list into a preserve block. */
+static void gen_list(List *l, int depth);
+
+/* Turn every preserve/restore pair inside a list into a preserve block:
+ * an enclosing pair's restore must find its own copy on every path. */
 static void no_pairs(List *l)
 {
     int i;
@@ -157,80 +196,188 @@ static void no_pairs(List *l)
     }
 }
 
-static Node *gen_node(int depth, int loops)
+/* One to three of f's named registers, as bits. */
+static int some_registers(void)
+{
+    int mask = 0, n = 1 + (int)rnd(3), i;
+
+    for (i = 0; i < n; i++)
+        mask |= 1 << named_regs[rnd(NNAMED)];
+    return mask;
+}
+
+static int all_named(void)
+{
+    int mask = 0, i;
+
+    for (i = 0; i < NNAMED; i++)
+        mask |= 1 << named_regs[i];
+    return mask;
+}
+
+static int wide(void)
+{
+    return (int)rnd(NWIDE);
+}
+
+static Node *gen_node(int depth)
 {
     unsigned r = rnd(100);
     Node *n;
 
     if (depth >= 3)
-        r = rnd(60);    /* no more blocks */
+        r = rnd(55);    /* no more blocks */
 
-    if (r < 10) { n = new_node(K_MOVK); n->a = (int)rnd(NNAMES); return n; }
-    if (r < 20) { n = new_node(K_MOV); n->a = (int)rnd(NNAMES); n->b = (int)rnd(NNAMES); return n; }
-    if (r < 27) { n = new_node(K_ADD); n->a = (int)rnd(NNAMES); n->b = (int)rnd(NNAMES); return n; }
-    if (r < 32) { n = new_node(K_INC); n->a = (int)rnd(NNAMES); return n; }
-    if (r < 42) { n = new_node(K_CMP); n->a = (int)rnd(NNAMES); return n; }
-    if (r < 45) { n = new_node(K_SHL); n->a = (int)rnd(NNAMES); return n; }
-    if (r < 48) return new_node(K_MEM);
-    if (r < 50) return new_node(K_VIA);
-    if (r < 55) { n = new_node(K_CALL); n->a = (int)rnd(NHELPERS); return n; }
-    if (r < 57) return new_node(K_GETPID);
-    if (r < 60) {
-        if (loops > 0 && rnd(4) != 0) {
+    if (r < 8) { n = new_node(K_MOVK); n->a = (int)rnd(NNAMES); n->k = (int)rnd(9); return n; }
+    if (r < 16) {
+        n = new_node(K_MOV);
+        n->a = (int)rnd(NNAMES);
+        n->b = n->a == C ? (rnd(2) ? C : wide()) : wide();  /* only c goes into c */
+        return n;
+    }
+    if (r < 22) {
+        n = new_node(K_ADD);
+        n->a = (int)rnd(NNAMES);
+        n->b = n->a == C ? (rnd(3) == 0 ? C : wide()) : wide();
+        if (n->a == C && n->b == S)
+            n->b = 2;       /* add c, s would need r11 while s is in it */
+        return n;
+    }
+    if (r < 26) { n = new_node(K_INC); n->a = (int)rnd(NNAMES); return n; }
+    if (r < 34) { n = new_node(K_CMP); n->a = (int)rnd(NNAMES); n->k = (int)rnd(9); return n; }
+    if (r < 36) { n = new_node(K_SHL); n->a = (int)rnd(NNAMES); return n; }
+    if (r < 38) return new_node(K_MEM);
+    if (r < 40) return new_node(K_VIA);
+    if (r < 44) { n = new_node(K_CALL); n->a = (int)rnd(NHELPERS); return n; }
+    if (r < 48) {
+        n = new_node(K_KEEP);
+        n->a = rnd(2) ? G4 : GETPID;
+        n->b = wide();
+        return n;
+    }
+    if (r < 52) {
+        if (nloop_stack > 0 && rnd(4) != 0) {
             n = new_node(rnd(2) ? K_BREAK : K_CONTINUE);
             if (rnd(2))
                 n->jump = (int)rnd(4);
+            /* The innermost loop, or a named one further out. */
+            n->target = loop_stack[nloop_stack - 1];
+            if (rnd(3) == 0) {
+                Node *t = loop_stack[rnd((unsigned)nloop_stack)];
+
+                if (t->name != 0)
+                    n->target = t;
+            }
+            n->write_name = n->target->name != 0
+                            && (n->target != loop_stack[nloop_stack - 1] || rnd(2));
             return n;
         }
-        n = new_node(K_RETURN);
+        return new_node(K_RETURN);
+    }
+    if (r < 55) {
+        n = new_node(K_FIT);
+        n->jump = (int)rnd(2);      /* je or jne */
+        n->has_else = rnd(3) == 0;
+        gen_list(&n->body, depth + 1);
+        if (n->has_else)
+            gen_list(&n->other, depth + 1);
         return n;
     }
-    if (r < 75) {
+    if (r < 66) {
         n = new_node(K_JUMP);
         n->jump = (int)rnd(4);
         n->has_else = rnd(3) == 0;
-        gen_list(&n->body, depth + 1, loops);
+        gen_list(&n->body, depth + 1);
         if (n->has_else)
-            gen_list(&n->other, depth + 1, loops);
+            gen_list(&n->other, depth + 1);
         return n;
     }
-    if (r < 87) {
+    if (r < 72) {
+        int i;
+
+        n = new_node(K_IF);
+        n->ntests = 2 + (int)rnd(3);
+        n->joint = (int)rnd(2);
+        n->group = n->ntests >= 3 && rnd(2) ? n->ntests - 2 : n->ntests;
+        for (i = 0; i < n->ntests; i++) {
+            Test *t = &n->tests[i];
+
+            t->rel = (int)rnd(6);
+            t->a = wide();
+            t->b = rnd(3) == 0 ? -1 : wide();
+            t->kb = (int)rnd(9);
+            if (rnd(4) == 0 && t->b >= 0) {     /* a constant on the left */
+                t->ka = (int)rnd(9);
+                t->a = -1;
+            }
+        }
+        n->has_else = (int)rnd(2);
+        gen_list(&n->body, depth + 1);
+        if (n->has_else)
+            gen_list(&n->other, depth + 1);
+        return n;
+    }
+    if (r < 84) {
         n = new_node(K_LOOP);
         if (rnd(3) == 0)
             n->jump = (int)rnd(4);
         if (rnd(2))
             n->bottom = (int)rnd(4);
-        gen_list(&n->body, depth + 1, loops + 1);
+        if (rnd(2))
+            n->name = ++loop_names;
+        loop_stack[nloop_stack++] = n;
+        gen_list(&n->body, depth + 1);
+        nloop_stack--;
         /* Most loops need a way out. */
         if (n->bottom < 0 && rnd(4) != 0) {
             Node *b = new_node(K_BREAK);
 
             b->jump = (int)rnd(4);
+            b->target = n;
             add(&n->body, b);
         }
         return n;
     }
-    if (r < 94) {
+    if (r < 92) {
         n = new_node(K_PBLOCK);
-        n->a = (int)rnd(NREGS);
-        gen_list(&n->body, depth + 1, loops);
+        n->all = rnd(5) == 0;
+        n->mask = n->all ? all_named() : some_registers();
+        gen_list(&n->body, depth + 1);
         return n;
     }
     n = new_node(K_PAIR);
-    n->a = (int)rnd(NREGS);
-    gen_list(&n->body, depth + 1, loops);
-    /* No plain preserve anywhere inside a pair: its restore must find its
-     * own copy on every path. */
+    n->all = rnd(5) == 0;
+    n->mask = n->all ? all_named() : some_registers();
+    n->restore_kind = (int)rnd(3);
+    n->restore_mask = n->mask;
+    if (n->restore_kind == 2) {
+        /* except: leave out one register the preserve saved, if it saved
+         * more than one. */
+        int r2, saved = 0;
+
+        for (r2 = 0; r2 < NREGS; r2++)
+            if (n->mask & (1 << r2))
+                saved++;
+        if (saved < 2) {
+            n->restore_kind = 0;
+        } else {
+            do {
+                r2 = (int)rnd(NREGS);
+            } while (!(n->mask & (1 << r2)));
+            n->restore_mask = n->mask & ~(1 << r2);
+        }
+    }
+    gen_list(&n->body, depth + 1);
     no_pairs(&n->body);
     return n;
 }
 
-static void gen_list(List *l, int depth, int loops)
+static void gen_list(List *l, int depth)
 {
     int count = 1 + (int)rnd(depth == 0 ? 6 : 3), i;
 
     for (i = 0; i < count; i++)
-        add(l, gen_node(depth, loops));
+        add(l, gen_node(depth));
 }
 
 /* ------------------------------------------------------------------ */
@@ -245,42 +392,101 @@ static void indent(FILE *f, int d)
 
 static void write_list(FILE *f, const List *l, int d);
 
+static void write_regs(FILE *f, int mask)
+{
+    int r, first = 1;
+
+    for (r = 0; r < NREGS; r++)
+        if (mask & (1 << r)) {
+            fprintf(f, "%s%s", first ? " " : ", ", reg_text[r]);
+            first = 0;
+        }
+}
+
+static void write_operand(FILE *f, int name, int k)
+{
+    if (name < 0)
+        fprintf(f, "%d", k);
+    else
+        fprintf(f, "%s", names[name].name);
+}
+
+/* The blocks of a jump, fit or if: { A } [else { B }] */
+static void write_blocks(FILE *f, const Node *n, int d)
+{
+    write_list(f, &n->body, d + 1);
+    indent(f, d);
+    if (n->has_else) {
+        fprintf(f, "} else {\n");
+        write_list(f, &n->other, d + 1);
+        indent(f, d);
+    }
+    fprintf(f, "}\n");
+}
+
 static void write_node(FILE *f, const Node *n, int d)
 {
+    int i;
+
     indent(f, d);
     switch (n->kind) {
-    case K_MOVK:   fprintf(f, "mov %u, %s\n", rnd(9), names[n->a].name); break;
-    case K_MOV:    fprintf(f, "mov %s, %s\n", names[n->a].name, names[n->b].name); break;
-    case K_ADD:    fprintf(f, "add %s, %s\n", names[n->a].name, names[n->b].name); break;
-    case K_INC:    fprintf(f, "inc %s\n", names[n->a].name); break;
-    case K_CMP:    fprintf(f, "cmp %u, %s\n", rnd(9), names[n->a].name); break;
-    case K_SHL:    fprintf(f, "shl 1, %s\n", names[n->a].name); break;
-    case K_MEM:    fprintf(f, "mov ma, mb\n"); break;
-    case K_VIA:    fprintf(f, "mov ma, mb via rdx\n"); break;
-    case K_CALL:   fprintf(f, "call %s()\n", helpers[n->a].name); break;
-    case K_GETPID: fprintf(f, "call getpid()\n"); break;
+    case K_MOVK: fprintf(f, "mov %d, %s\n", n->k, names[n->a].name); break;
+    case K_MOV:  fprintf(f, "mov %s, %s\n", names[n->a].name, names[n->b].name); break;
+    case K_ADD:  fprintf(f, "add %s, %s\n", names[n->a].name, names[n->b].name); break;
+    case K_INC:  fprintf(f, "inc %s\n", names[n->a].name); break;
+    case K_CMP:  fprintf(f, "cmp %d, %s\n", n->k, names[n->a].name); break;
+    case K_SHL:  fprintf(f, "shl 1, %s\n", names[n->a].name); break;
+    case K_MEM:  fprintf(f, "mov ma, mb\n"); break;
+    case K_VIA:  fprintf(f, "mov ma, mb via rdx\n"); break;
+    case K_CALL: fprintf(f, "call %s()\n", helpers[n->a].name); break;
+    case K_KEEP: fprintf(f, "mov %s(), %s\n", helpers[n->a].name, names[n->b].name); break;
     case K_RETURN: fprintf(f, "return\n"); break;
     case K_BREAK:
     case K_CONTINUE:
         if (n->jump >= 0)
             fprintf(f, "%s ", jump_text[n->jump]);
-        fprintf(f, "%s\n", n->kind == K_BREAK ? "break" : "continue");
+        fprintf(f, "%s", n->kind == K_BREAK ? "break" : "continue");
+        if (n->write_name)
+            fprintf(f, " L%d", n->target->name);
+        fprintf(f, "\n");
+        break;
+    case K_FIT:
+        fprintf(f, "fit mbig, c\n");
+        indent(f, d);
+        fprintf(f, "%s {\n", jump_text[n->jump]);
+        write_blocks(f, n, d);
         break;
     case K_JUMP:
         fprintf(f, "%s {\n", jump_text[n->jump]);
-        write_list(f, &n->body, d + 1);
-        indent(f, d);
-        if (n->has_else) {
-            fprintf(f, "} else {\n");
-            write_list(f, &n->other, d + 1);
-            indent(f, d);
+        write_blocks(f, n, d);
+        break;
+    case K_IF:
+        /* Tests before 'group' are joined by one joint; the rest are in
+         * parentheses, joined by the other. */
+        fprintf(f, "if ");
+        for (i = 0; i < n->ntests; i++) {
+            const Test *t = &n->tests[i];
+
+            if (i > 0)
+                fprintf(f, " %s ", (i > n->group ? !n->joint : n->joint) ? "||" : "&&");
+            if (i == n->group)
+                fprintf(f, "(");
+            write_operand(f, t->a, t->ka);
+            fprintf(f, " %s ", rel_text[t->rel]);
+            write_operand(f, t->b, t->kb);
         }
-        fprintf(f, "}\n");
+        if (n->group < n->ntests)
+            fprintf(f, ")");
+        fprintf(f, " {\n");
+        write_blocks(f, n, d);
         break;
     case K_LOOP:
         if (n->jump >= 0)
             fprintf(f, "%s ", jump_text[n->jump]);
-        fprintf(f, "loop {\n");
+        if (n->name != 0)
+            fprintf(f, "loop L%d {\n", n->name);
+        else
+            fprintf(f, "loop {\n");
         write_list(f, &n->body, d + 1);
         indent(f, d);
         if (n->bottom >= 0)
@@ -289,16 +495,32 @@ static void write_node(FILE *f, const Node *n, int d)
             fprintf(f, "}\n");
         break;
     case K_PBLOCK:
-        fprintf(f, "preserve %s {\n", reg_text[n->a]);
+        fprintf(f, "preserve");
+        if (!n->all)
+            write_regs(f, n->mask);
+        fprintf(f, " {\n");
         write_list(f, &n->body, d + 1);
         indent(f, d);
         fprintf(f, "}\n");
         break;
     case K_PAIR:
-        fprintf(f, "preserve %s\n", reg_text[n->a]);
+        fprintf(f, "preserve");
+        if (!n->all)
+            write_regs(f, n->mask);
+        fprintf(f, "\n");
         write_list(f, &n->body, d);
         indent(f, d);
-        fprintf(f, "restore %s\n", reg_text[n->a]);
+        if (n->restore_kind == 1) {
+            fprintf(f, "restore\n");
+        } else if (n->restore_kind == 2) {
+            fprintf(f, "restore except");
+            write_regs(f, n->mask & ~n->restore_mask);
+            fprintf(f, "\n");
+        } else {
+            fprintf(f, "restore");
+            write_regs(f, n->restore_mask);
+            fprintf(f, "\n");
+        }
         break;
     }
 }
@@ -316,27 +538,33 @@ static void write_program(FILE *f, const List *body)
     int i, j;
 
     fprintf(f, "program pathcheck\n\n"
-               "data    ma : i64 = 1\n"
-               "        mb : i64 = 2\n\n"
+               "data    ma   : i64 = 1\n"
+               "        mb   : i64 = 2\n"
+               "        mbig : i64 = 300\n\n"
                "functions\n");
-    for (i = 0; i < NHELPERS; i++) {
-        fprintf(f, "    %s()\n        changes", helpers[i].name);
+    for (i = 0; i < NHELPERS - 1; i++) {      /* getpid is a system call */
+        fprintf(f, "    %s()\n", helpers[i].name);
+        if (helpers[i].has_result)
+            fprintf(f, "        returns rax i64\n");
+        fprintf(f, "        changes");
         for (j = 0; j < helpers[i].n; j++)
             fprintf(f, "%s %s", j ? "," : "", reg_text[helpers[i].changes[j]]);
         fprintf(f, "\n\n");
     }
     fprintf(f, "    f(rdi p: i64, rsi q: i64)\n"
-               "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, mb\n"
-               "        uses ma\n\n"
+               "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb\n"
+               "        uses ma, mbig\n\n"
                "    start()\n\n"
                "code\n");
-    for (i = 0; i < NHELPERS; i++) {
+    for (i = 0; i < NHELPERS - 1; i++) {
         fprintf(f, "function %s {\n    regs", helpers[i].name);
         for (j = 0; j < helpers[i].n; j++)
             fprintf(f, "%s %s t%d : i64\n", j ? "         " : " ",
                     reg_text[helpers[i].changes[j]], j);
         for (j = 0; j < helpers[i].n; j++)
             fprintf(f, "    mov 1, t%d\n", j);
+        if (helpers[i].has_result)
+            fprintf(f, "    return 7\n");
         fprintf(f, "}\n\n");
     }
     fprintf(f, "function f {\n"
@@ -345,7 +573,8 @@ static void write_program(FILE *f, const List *body)
                "          r12 z : i64\n"
                "          rcx w : i64\n"
                "          r11 s : i64\n"
-               "          rax v : i64\n\n");
+               "          rax v : i64\n"
+               "          r13 c : u8\n\n");
     write_list(f, body, 1);
     fprintf(f, "}\n\n"
                "function start {\n"
@@ -361,26 +590,32 @@ static void write_program(FILE *f, const List *body)
 typedef enum {
     G_READ,         /* read a name: its register must hold it */
     G_WRITE,        /* a name is written */
+    G_KEEP,         /* a name is written with a call's result */
     G_LOSE,         /* a register is destroyed */
-    G_FLAGS_SET,    /* the flags are set by this step's line */
+    G_FLAGS_SET,    /* the flags are set; mask: the jumps they suit */
     G_FLAGS_LOSE,   /* the flags are destroyed */
     G_JUMP,         /* needs the flags; two ways on */
+    G_FORK,         /* two ways on, without the flags (an if) */
     G_GOTO,         /* one way on */
-    G_SAVE_PAIR,    /* preserve REG: the copy for its restore */
-    G_LOAD_PAIR,    /* restore REG */
-    G_SAVE_BLOCK,   /* a preserve block begins: its own copy */
-    G_LOAD_BLOCK,   /* the block's copy is put back */
-    G_LOOP_ENTER,   /* a loop is entered from before it: no times round yet */
+    G_SAVE,         /* preserve: copy registers (mask) into copy number arg */
+    G_LOAD,         /* restore: put registers (mask) back from copy arg */
+    G_LOOP_ENTER,   /* a loop is entered from before it */
     G_LOOP_TOP,     /* the first line of a loop: counts the times round */
     G_END           /* a way out of f */
 } GKind;
 
+/* The jumps, as bits: je jne jl jg. */
+#define ALL_JUMPS 0xF
+#define EQ_JUMPS 0x3
+
 typedef struct {
     GKind kind;
-    int arg;        /* a name, a register, a copy number or a loop number */
-    int next;       /* the next step */
-    int other;      /* G_JUMP: where it goes when taken */
+    int arg;        /* a name, a register, a copy or a loop */
+    int mask;       /* G_SAVE, G_LOAD: registers; G_FLAGS_SET: jumps */
+    int next;
+    int other;      /* G_JUMP, G_FORK: the other way */
     int setter;     /* G_FLAGS_SET: which line */
+    int jump;       /* G_JUMP: which jump */
 } GStep;
 
 static GStep *steps;
@@ -391,22 +626,18 @@ static int new_step(GKind k, int arg)
     steps = realloc(steps, (size_t)(nsteps + 1) * sizeof *steps);
     if (steps == NULL)
         exit(2);
+    memset(&steps[nsteps], 0, sizeof steps[nsteps]);
     steps[nsteps].kind = k;
     steps[nsteps].arg = arg;
     steps[nsteps].next = -1;
     steps[nsteps].other = -1;
-    steps[nsteps].setter = 0;
     return nsteps++;
 }
 
-/*
- * Building the graph.  Each piece of code is built with a "tail": the
- * step whose next is still to be filled in, or -1 when the code always
- * leaves (break, continue, return).
- */
 typedef struct {
-    int top;        /* the loop's first step */
-    int *breaks;    /* steps waiting to go to the loop's end */
+    const Node *loop;
+    int top;
+    int *breaks;
     int nbreaks;
     int blocks;     /* preserve blocks open when the loop began */
 } GLoop;
@@ -414,8 +645,9 @@ typedef struct {
 static GLoop gloops[16];
 static int ngloops;
 static int open_blocks[16];     /* copy numbers of open preserve blocks */
+static int open_masks[16];
 static int nopen;
-static int ends[256];           /* steps waiting to go to the end of f */
+static int ends[256];
 static int nends;
 
 /* Link the tail to a new step and make it the tail. */
@@ -431,24 +663,45 @@ static int leave_blocks(int tail, int down_to)
 {
     int i;
 
-    for (i = nopen - 1; i >= down_to; i--)
-        tail = chain(tail, new_step(G_LOAD_BLOCK, open_blocks[i]));
+    for (i = nopen - 1; i >= down_to; i--) {
+        tail = chain(tail, new_step(G_LOAD, open_blocks[i]));
+        steps[tail].mask = open_masks[i];
+    }
     return tail;
+}
+
+static int set_flags(int tail, int allowed)
+{
+    int t = chain(tail, new_step(G_FLAGS_SET, 0));
+
+    steps[t].setter = ++nsetters;
+    steps[t].mask = allowed;
+    return t;
 }
 
 static int build_list(const List *l, int tail);
 
-static int build_jump(int tail, int jump_kind_unused, int *taken)
+/* A block and an else block (or the way past), and where they meet.
+ * 'into' leads into the first block, 'other' into the else or past. */
+static int build_two(const Node *n, int into, int other)
 {
-    int j = chain(tail, new_step(G_JUMP, jump_kind_unused));
+    int body_end = build_list(&n->body, into), other_end, join;
 
-    *taken = j;
-    return j;
+    if (n->has_else)
+        other_end = build_list(&n->other, other);
+    else
+        other_end = other;
+    join = new_step(G_GOTO, 0);
+    if (body_end >= 0)
+        steps[body_end].next = join;
+    if (other_end >= 0)
+        steps[other_end].next = join;
+    return (body_end >= 0 || other_end >= 0) ? join : -1;
 }
 
 static int build_node(const Node *n, int tail)
 {
-    int i, j, t;
+    int i, j;
 
     if (tail < 0)
         return -1;      /* the line cannot be reached */
@@ -462,21 +715,17 @@ static int build_node(const Node *n, int tail)
     case K_ADD:
         tail = chain(tail, new_step(G_READ, n->a));
         tail = chain(tail, new_step(G_READ, n->b));
+        if (n->a == C && n->b != C)
+            tail = chain(tail, new_step(G_LOSE, R11));      /* c is extended in r11 */
         tail = chain(tail, new_step(G_WRITE, n->b));
-        t = chain(tail, new_step(G_FLAGS_SET, 0));
-        steps[t].setter = ++nsetters;
-        return t;
+        return set_flags(tail, n->b == C ? EQ_JUMPS : ALL_JUMPS);
     case K_INC:
         tail = chain(tail, new_step(G_READ, n->a));
         tail = chain(tail, new_step(G_WRITE, n->a));
-        t = chain(tail, new_step(G_FLAGS_SET, 0));
-        steps[t].setter = ++nsetters;
-        return t;
+        return set_flags(tail, n->a == C ? EQ_JUMPS : ALL_JUMPS);   /* unsigned: no jl, jg */
     case K_CMP:
         tail = chain(tail, new_step(G_READ, n->a));
-        t = chain(tail, new_step(G_FLAGS_SET, 0));
-        steps[t].setter = ++nsetters;
-        return t;
+        return set_flags(tail, n->a == C ? EQ_JUMPS : ALL_JUMPS);
     case K_SHL:
         tail = chain(tail, new_step(G_READ, n->a));
         tail = chain(tail, new_step(G_WRITE, n->a));
@@ -486,13 +735,13 @@ static int build_node(const Node *n, int tail)
     case K_VIA:
         return chain(tail, new_step(G_LOSE, RDX));
     case K_CALL:
+    case K_KEEP:
         for (i = 0; i < helpers[n->a].n; i++)
             tail = chain(tail, new_step(G_LOSE, helpers[n->a].changes[i]));
-        return chain(tail, new_step(G_FLAGS_LOSE, 0));
-    case K_GETPID:
-        tail = chain(tail, new_step(G_LOSE, RAX));
-        tail = chain(tail, new_step(G_LOSE, RCX));
-        tail = chain(tail, new_step(G_LOSE, R11));
+        if (n->a == GETPID || helpers[n->a].has_result)
+            tail = chain(tail, new_step(G_LOSE, RAX));  /* the number, or the result */
+        if (n->kind == K_KEEP)
+            tail = chain(tail, new_step(G_KEEP, n->b));
         return chain(tail, new_step(G_FLAGS_LOSE, 0));
     case K_RETURN:
         tail = leave_blocks(tail, 0);
@@ -500,12 +749,18 @@ static int build_node(const Node *n, int tail)
         return -1;
     case K_BREAK:
     case K_CONTINUE: {
-        GLoop *lp = &gloops[ngloops - 1];
+        GLoop *lp = NULL;
         int fall = -1, edge;
 
+        for (i = ngloops - 1; i >= 0; i--)
+            if (gloops[i].loop == n->target) {
+                lp = &gloops[i];
+                break;
+            }
         if (n->jump >= 0) {
-            build_jump(tail, n->jump, &j);
-            fall = j;       /* not taken: carries on */
+            j = chain(tail, new_step(G_JUMP, 0));
+            steps[j].jump = n->jump;
+            fall = j;
             edge = new_step(G_GOTO, 0);
             steps[j].other = edge;
         } else {
@@ -520,44 +775,68 @@ static int build_node(const Node *n, int tail)
         }
         return fall;
     }
-    case K_JUMP: {
-        int body_end, other_end, join;
+    case K_FIT: {
+        /* fit mbig, c: r11 is destroyed and the flags are fit's.  The way
+         * where the value fitted has c written: je taken, or jne not. */
+        int written, plain;
 
-        build_jump(tail, n->jump, &j);
-        body_end = build_list(&n->body, j);         /* not taken: the block */
-        if (n->has_else) {
-            int start = new_step(G_GOTO, 0);
-
-            steps[j].other = start;                 /* taken: the else block */
-            other_end = build_list(&n->other, start);
-        } else {
-            other_end = new_step(G_GOTO, 0);        /* taken: past the block */
-            steps[j].other = other_end;
+        tail = chain(tail, new_step(G_LOSE, R11));
+        tail = set_flags(tail, EQ_JUMPS);
+        j = chain(tail, new_step(G_JUMP, 0));
+        steps[j].jump = n->jump;
+        written = new_step(G_WRITE, C);
+        plain = new_step(G_GOTO, 0);
+        if (n->jump == 0) {             /* je: taken when it fitted */
+            steps[j].other = written;
+            steps[j].next = plain;
+            return build_two(n, plain, written);
         }
-        join = new_step(G_GOTO, 0);
-        if (body_end >= 0)
-            steps[body_end].next = join;
-        if (other_end >= 0)
-            steps[other_end].next = join;
-        return (body_end >= 0 || other_end >= 0) ? join : -1;
+        steps[j].other = plain;         /* jne: taken when it did not */
+        steps[j].next = written;
+        return build_two(n, written, plain);
+    }
+    case K_JUMP: {
+        int other = new_step(G_GOTO, 0);
+
+        j = chain(tail, new_step(G_JUMP, 0));
+        steps[j].jump = n->jump;
+        steps[j].other = other;         /* taken: the else block, or past */
+        return build_two(n, j, other);
+    }
+    case K_IF: {
+        int other = new_step(G_GOTO, 0);
+
+        /* Every operand of every test is read; the flags are destroyed. */
+        for (i = 0; i < n->ntests; i++) {
+            if (n->tests[i].a >= 0)
+                tail = chain(tail, new_step(G_READ, n->tests[i].a));
+            if (n->tests[i].b >= 0)
+                tail = chain(tail, new_step(G_READ, n->tests[i].b));
+        }
+        tail = chain(tail, new_step(G_FLAGS_LOSE, 0));
+        j = chain(tail, new_step(G_FORK, 0));
+        steps[j].other = other;
+        return build_two(n, j, other);
     }
     case K_LOOP: {
         GLoop *lp;
-        int top, body_end, out, skip = -1;
+        int top, body_end, out, skip = -1, t;
 
-        if (n->jump >= 0) {
-            build_jump(tail, n->jump, &j);
-            skip = new_step(G_GOTO, 0);             /* taken: past the loop */
-            steps[j].other = skip;
-            tail = j;
-        }
         if (nloops >= 16) {
             fprintf(stderr, "pathcheck: too many loops\n");
             exit(2);
         }
+        if (n->jump >= 0) {
+            j = chain(tail, new_step(G_JUMP, 0));
+            steps[j].jump = n->jump;
+            skip = new_step(G_GOTO, 0);
+            steps[j].other = skip;
+            tail = j;
+        }
         tail = chain(tail, new_step(G_LOOP_ENTER, nloops));
         top = chain(tail, new_step(G_LOOP_TOP, nloops++));
         lp = &gloops[ngloops++];
+        lp->loop = n;
         lp->top = top;
         lp->breaks = NULL;
         lp->nbreaks = 0;
@@ -566,8 +845,9 @@ static int build_node(const Node *n, int tail)
         out = new_step(G_GOTO, 0);
         if (body_end >= 0) {
             if (n->bottom >= 0) {
-                build_jump(body_end, n->bottom, &j);
-                steps[j].other = top;               /* taken: round again */
+                j = chain(body_end, new_step(G_JUMP, 0));
+                steps[j].jump = n->bottom;
+                steps[j].other = top;
                 steps[j].next = out;
             } else {
                 steps[body_end].next = top;
@@ -586,25 +866,37 @@ static int build_node(const Node *n, int tail)
         int copy = ncopies++, end;
 
         if (copy >= 16) {
-            fprintf(stderr, "pathcheck: too many preserve blocks\n");
+            fprintf(stderr, "pathcheck: too many preserves\n");
             exit(2);
         }
-
-        tail = chain(tail, new_step(G_SAVE_BLOCK, copy));
-        steps[tail].other = n->a;                   /* the register */
-        open_blocks[nopen++] = copy;
+        tail = chain(tail, new_step(G_SAVE, copy));
+        steps[tail].mask = n->mask;
+        open_blocks[nopen] = copy;
+        open_masks[nopen++] = n->mask;
         end = build_list(&n->body, tail);
         nopen--;
         if (end < 0)
             return -1;
-        return chain(end, new_step(G_LOAD_BLOCK, copy));
+        tail = chain(end, new_step(G_LOAD, copy));
+        steps[tail].mask = n->mask;
+        return tail;
     }
-    case K_PAIR:
-        tail = chain(tail, new_step(G_SAVE_PAIR, n->a));
+    case K_PAIR: {
+        int copy = ncopies++;
+
+        if (copy >= 16) {
+            fprintf(stderr, "pathcheck: too many preserves\n");
+            exit(2);
+        }
+        tail = chain(tail, new_step(G_SAVE, copy));
+        steps[tail].mask = n->mask;
         tail = build_list(&n->body, tail);
         if (tail < 0)
             return -1;
-        return chain(tail, new_step(G_LOAD_PAIR, n->a));
+        tail = chain(tail, new_step(G_LOAD, copy));
+        steps[tail].mask = n->restore_mask;
+        return tail;
+    }
     }
     return tail;
 }
@@ -622,24 +914,31 @@ static int build_list(const List *l, int tail)
 /* Walking every path                                                 */
 /* ------------------------------------------------------------------ */
 
-/* What a register holds on one path. */
 enum { EMPTY = -1, LOST = -2 };     /* otherwise: the number of a name */
 
 typedef struct {
-    signed char reg[NREGS];
-    signed char pair[NREGS];        /* copies made by preserve REG */
-    signed char block[16][NREGS];   /* copies made by preserve blocks */
-    signed char block_reg[16];
+    signed char reg[NREGS];         /* what each register holds */
+    short result[NREGS];            /* a call's result nothing has read:
+                                       the step that stored it, or 0 */
+    signed char copy[16][NREGS];    /* the copies preserve made */
+    short copy_result[16][NREGS];
     int flags;                      /* the setter, or 0 for none */
+    int allowed;                    /* the jumps those flags suit */
     unsigned char rounds[16];       /* times round each loop */
 } PathState;
+
+#define ROUNDS 4
+
+static int bad;
+static long walked;
+static int jump_setter[16384];      /* the setter each jump found first */
 
 /*
  * Paths that reach the same step with exactly the same state go on the
  * same way, so each (step, state) is walked once.  This keeps nested
  * loops and branches from taking forever, without leaving any path out.
  */
-#define SEEN_SIZE (1 << 20)
+#define SEEN_SIZE (1 << 21)
 static struct { int at; unsigned long long hash; PathState st; } *seen;
 static unsigned char *seen_used;
 
@@ -654,7 +953,6 @@ static unsigned long long hash_state(int at, const PathState *st)
     return h;
 }
 
-/* 1 if this (step, state) was walked before; otherwise remember it. */
 static int seen_before(int at, const PathState *st)
 {
     unsigned long long h = hash_state(at, st);
@@ -672,70 +970,87 @@ static int seen_before(int at, const PathState *st)
     return 0;
 }
 
-#define ROUNDS 4
-
-static int bad;                     /* some path read or jumped wrongly */
-static long walked;
-static int jump_setter[4096];       /* the flags each jump found: a setter,
-                                       0 when not yet reached, -1 for "two
-                                       different" or "none" */
-
 static void walk(int at, PathState st)
 {
+    int r;
+
     while (at >= 0 && !bad) {
         GStep *s = &steps[at];
 
         if (seen_before(at, &st))
             return;
-        if (++walked > 4000000) {
+        if (++walked > 8000000) {
             fprintf(stderr, "pathcheck: too many paths\n");
             exit(2);
         }
         switch (s->kind) {
         case G_READ:
-            if (st.reg[names[s->arg].reg] != s->arg) {
+            r = names[s->arg].reg;
+            if (st.reg[r] != s->arg) {
                 bad = 1;
                 return;
             }
+            st.result[r] = 0;       /* the result has been read */
             break;
         case G_WRITE:
-            st.reg[names[s->arg].reg] = (signed char)s->arg;
+            r = names[s->arg].reg;
+            st.reg[r] = (signed char)s->arg;
+            st.result[r] = 0;
+            break;
+        case G_KEEP:
+            r = names[s->arg].reg;
+            st.reg[r] = (signed char)s->arg;
+            st.result[r] = (short)at;
             break;
         case G_LOSE:
             st.reg[s->arg] = LOST;
+            st.result[s->arg] = 0;
             break;
         case G_FLAGS_SET:
             st.flags = s->setter;
+            st.allowed = s->mask;
             break;
         case G_FLAGS_LOSE:
             st.flags = 0;
+            st.allowed = 0;
             break;
         case G_JUMP: {
-            /* Every path to a jump must bring flags set by the same line. */
-            int *seen = &jump_setter[at];
+            int *first = &jump_setter[at];
 
-            if (st.flags == 0 || (*seen != 0 && *seen != st.flags)) {
+            /* Every path must bring flags set by the same line, of a kind
+             * this jump can use. */
+            if (st.flags == 0 || (*first != 0 && *first != st.flags)
+                || !(st.allowed & (1 << s->jump))) {
                 bad = 1;
                 return;
             }
-            *seen = st.flags;
-            walk(s->other, st);     /* taken */
-            break;                  /* not taken: carry on with next */
+            *first = st.flags;
+            walk(s->other, st);
+            break;
         }
+        case G_FORK:
+            walk(s->other, st);
+            break;
         case G_GOTO:
             break;
-        case G_SAVE_PAIR:
-            st.pair[s->arg] = st.reg[s->arg];
+        case G_SAVE:
+            for (r = 0; r < NREGS; r++)
+                if (s->mask & (1 << r)) {
+                    st.copy[s->arg][r] = st.reg[r];
+                    st.copy_result[s->arg][r] = st.result[r];
+                }
             break;
-        case G_LOAD_PAIR:
-            st.reg[s->arg] = st.pair[s->arg];
-            break;
-        case G_SAVE_BLOCK:
-            st.block_reg[s->arg] = (signed char)s->other;
-            st.block[s->arg][s->other] = st.reg[s->other];
-            break;
-        case G_LOAD_BLOCK:
-            st.reg[st.block_reg[s->arg]] = st.block[s->arg][st.block_reg[s->arg]];
+        case G_LOAD:
+            for (r = 0; r < NREGS; r++)
+                if (s->mask & (1 << r)) {
+                    /* Throwing away a result nothing has read. */
+                    if (st.result[r] != 0) {
+                        bad = 1;
+                        return;
+                    }
+                    st.reg[r] = st.copy[s->arg][r];
+                    st.result[r] = st.copy_result[s->arg][r];
+                }
             break;
         case G_LOOP_ENTER:
             st.rounds[s->arg] = 0;
@@ -762,6 +1077,10 @@ int main(int argc, char **argv)
         return 2;
     }
     count = atoi(argv[2]);
+    seen = malloc((size_t)SEEN_SIZE * sizeof *seen);
+    seen_used = malloc(SEEN_SIZE);
+    if (seen == NULL || seen_used == NULL)
+        return 2;
 
     for (k = 1; k <= count; k++) {
         List body = { NULL, 0 };
@@ -770,15 +1089,19 @@ int main(int argc, char **argv)
         FILE *f;
         int start, tail, end;
 
+        loop_names = 0;
+        nloop_stack = 0;
+
         /* Most of the time every name starts with a value, so that more
          * programs get far enough to fail late, or not at all. */
         if (rnd(5) != 0) {
-            static const int first[] = { 2, 4, 5, 6, 7 };   /* x z w s v */
+            static const int first[] = { 2, 4, 5, 6, 7, 8 };    /* x z w s v c */
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < 6; i++) {
                 Node *n = new_node(K_MOVK);
 
                 n->a = first[i];
+                n->k = (int)rnd(9);
                 add(&body, n);
             }
             if (rnd(4) != 0) {
@@ -788,7 +1111,7 @@ int main(int argc, char **argv)
                 add(&body, n);
             }
         }
-        gen_list(&body, 0, 0);
+        gen_list(&body, 0);
 
         /* The graph. */
         nsteps = ncopies = nloops = nsetters = nends = nopen = ngloops = 0;
@@ -800,6 +1123,10 @@ int main(int argc, char **argv)
             steps[tail].next = end;
         for (i = 0; i < nends; i++)
             steps[ends[i]].next = end;
+        if (nsteps > 16000) {
+            fprintf(stderr, "pathcheck: program %d is too big\n", k);
+            return 2;
+        }
 
         /* Walk it. */
         memset(&st, 0, sizeof st);
@@ -807,21 +1134,10 @@ int main(int argc, char **argv)
             st.reg[i] = EMPTY;
         st.reg[RDI] = 0;        /* p */
         st.reg[RSI] = 1;        /* q */
-        st.flags = 0;
         bad = 0;
         walked = 0;
         memset(jump_setter, 0, sizeof jump_setter);
-        if (seen == NULL) {
-            seen = malloc((size_t)SEEN_SIZE * sizeof *seen);
-            seen_used = malloc(SEEN_SIZE);
-            if (seen == NULL || seen_used == NULL)
-                return 2;
-        }
         memset(seen_used, 0, SEEN_SIZE);
-        if (nsteps > 4000) {
-            fprintf(stderr, "pathcheck: program %d is too big\n", k);
-            return 2;
-        }
         walk(start, st);
         refuse += bad;
 

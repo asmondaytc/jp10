@@ -1,0 +1,7 @@
+# The check lets a register that has no value be read.
+file regcheck.c
+old
+    if (ri->kind == R_GOOD && strcmp(ri->name, name) == 0) {
+new
+    if (ri->kind == R_EMPTY || (ri->kind == R_GOOD && strcmp(ri->name, name) == 0)) {
+end

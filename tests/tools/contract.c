@@ -12,11 +12,22 @@
  * between a preserve and its restore.  It calls helpers, loops, and
  * returns early from inside preserve blocks.
  *
- * start gives every register but rsp a known value, sets every variable,
- * calls f, and then checks every register and variable f does not list:
- * each must be as it was.  A wrong one exits with its own number.  The
- * test build adds junk in registers and checks rsp and the kept registers
- * around every call; it stops with 99 if a contract is broken.
+ * f stores register values in the variables it changes and in its
+ * result, so what it gives back depends on what it reads.
+ *
+ * start runs f twice.  Each time it first fills every register with a
+ * value, different junk each time, and sets every variable.  After each
+ * run it checks every register and variable f does not list: each must be
+ * as it was.  After the second run, f's variables and result must be the
+ * same as after the first: a function that wrongly read a register it
+ * must keep would have read different junk.  A wrong one exits with its
+ * own number.  The test build adds its own junk and checks rsp and the
+ * kept registers around every call; it stops with 99 if one is broken.
+ *
+ * One program in five also reads a register f must keep and never wrote,
+ * into what it gives back.  jp10 must refuse those (DIR/contractN.want
+ * says "refuse").  A broken check that accepted one would be caught by
+ * the second run, which reads different junk.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -150,7 +161,11 @@ static void body(int d, int depth, int in_pair)
             }
             break;
         case 1:
-            if (var_changes[v]) {
+            /* What f gives back depends on its registers. */
+            if (var_changes[v] && a >= 0) {
+                indent(d);
+                fprintf(out, rnd(2) ? "mov %s, v%d\n" : "add %s, v%d\n", name(a), v);
+            } else if (var_changes[v]) {
                 indent(d);
                 fprintf(out, "add 1, v%d\n", v);
             }
@@ -300,6 +315,8 @@ static void program(int k, const char *dir)
 {
     char path[512];
     int r, v, h, i;
+    int bad_read = rnd(5) == 0;
+    FILE *want;
 
     /* The contract. */
     memset(changes, 0, sizeof changes);
@@ -333,7 +350,17 @@ static void program(int k, const char *dir)
     fprintf(out, "program contract\n\ndata");
     for (v = 0; v < NVARS; v++)
         fprintf(out, "%s v%d : i64 = %d\n", v ? "       " : "   ", v, 100 + v);
+    for (v = 0; v < NVARS; v++)
+        fprintf(out, "        saved%d : i64 = 0\n", v);
+    fprintf(out, "        saved_result : i64 = 0\n");
     fprintf(out, "\nfunctions\n");
+    fprintf(out, "    save()\n        changes r11");
+    for (v = 0; v < NVARS; v++)
+        fprintf(out, ", saved%d", v);
+    fprintf(out, "\n        uses v0");
+    for (v = 1; v < NVARS; v++)
+        fprintf(out, ", v%d", v);
+    fprintf(out, "\n\n");
     for (h = 0; h < 2; h++) {
         int first = 1;
 
@@ -377,6 +404,11 @@ static void program(int k, const char *dir)
     }
     fprintf(out, "\n    start()\n\ncode\n");
 
+    fprintf(out, "function save {\n");
+    for (v = 0; v < NVARS; v++)
+        fprintf(out, "    mov v%d, saved%d\n", v, v);
+    fprintf(out, "}\n\n");
+
     for (h = 0; h < 2; h++) {
         int first = 1;
 
@@ -408,30 +440,92 @@ static void program(int k, const char *dir)
     }
     refill(1);
     body(1, 0, 0);
+    if (bad_read) {
+        /* Read a register f must keep and never wrote: its value is the
+         * caller's junk. */
+        int kr = pick_kept();
+
+        for (v = 0; v < NVARS && !var_changes[v]; v++)
+            ;
+        if (kr >= 0 && v < NVARS)
+            fprintf(out, "    add %s, v%d\n", name(kr), v);
+        else if (kr >= 0 && has_result)
+            fprintf(out, "    add %s, result\n", name(kr));
+        else
+            bad_read = 0;
+    }
     fprintf(out, "}\n\n");
 
-    /* start: known values everywhere, the call, then every kept thing. */
+    /* start: run f twice, with different junk in every register. */
     fprintf(out, "function start {\n");
     for (r = 0; r < NREGS; r++)
         fprintf(out, "%s%s k_%s : i64\n", r ? "          " : "    regs  ", regs[r], regs[r]);
-    for (r = 0; r < NREGS; r++)
-        fprintf(out, "    mov %d, k_%s\n", 1000 + r, regs[r]);
-    fprintf(out, "    call f(");
-    for (i = 0; i < nparams; i++)
-        fprintf(out, "%s%d", i ? ", " : "", 5 + i);
-    fprintf(out, ")\n");
-    for (r = 0; r < NREGS; r++) {
-        if (changes[r] || is_param(r) || (has_result && r == result_reg))
-            continue;
-        fprintf(out, "    cmp %d, k_%s\n    je { call exit(%d) }\n", 1000 + r, regs[r], 1 + r);
-    }
-    for (v = 0; v < NVARS; v++) {
-        if (var_changes[v])
-            continue;
-        fprintf(out, "    cmp %d, v%d\n    je { call exit(%d) }\n", 100 + v, v, 20 + v);
+    {
+        long long junk[2][NREGS];
+        int run;
+
+        for (run = 0; run < 2; run++)
+            for (r = 0; r < NREGS; r++)
+                /* Within 32 bits with their sign, so that comparing them
+                 * needs no scratch register: start names r11 too. */
+                junk[run][r] = (long long)rnd(1u << 31) * (rnd(2) ? 1 : -1) + r;
+
+        for (run = 0; run < 2; run++) {
+            fprintf(out, "\n    # run %d\n", run + 1);
+            for (r = 0; r < NREGS; r++)
+                fprintf(out, "    mov %lld, k_%s\n", junk[run][r], regs[r]);
+            for (v = 0; v < NVARS; v++)
+                fprintf(out, "    mov %d, v%d\n", 100 + v, v);
+            if (has_result)
+                fprintf(out, "    mov f(");
+            else
+                fprintf(out, "    call f(");
+            for (i = 0; i < nparams; i++)
+                fprintf(out, "%s%d", i ? ", " : "", 5 + i);
+            if (has_result)
+                fprintf(out, "), k_%s\n", regs[result_reg]);
+            else
+                fprintf(out, ")\n");
+
+            /* Everything f keeps is as it was. */
+            for (r = 0; r < NREGS; r++) {
+                if (changes[r] || is_param(r) || (has_result && r == result_reg))
+                    continue;
+                fprintf(out, "    cmp %lld, k_%s\n    je { call exit(%d) }\n",
+                        junk[run][r], regs[r], 1 + r);
+            }
+            for (v = 0; v < NVARS; v++) {
+                if (var_changes[v])
+                    continue;
+                fprintf(out, "    cmp %d, v%d\n    je { call exit(%d) }\n", 100 + v, v, 20 + v);
+            }
+
+            if (run == 0) {
+                /* Keep what the first run gave back. */
+                if (has_result)
+                    fprintf(out, "    mov k_%s, saved_result\n", regs[result_reg]);
+                fprintf(out, "    call save()\n");
+            } else {
+                /* The second run, with other junk, gives back the same. */
+                if (has_result)
+                    fprintf(out, "    cmp saved_result, k_%s\n    je { call exit(30) }\n",
+                            regs[result_reg]);
+                for (v = 0; v < NVARS; v++)
+                    if (var_changes[v])
+                        fprintf(out, "    cmp saved%d, v%d\n    je { call exit(%d) }\n",
+                                v, v, 31 + v);
+            }
+        }
     }
     fprintf(out, "    call exit(0)\n}\n");
     fclose(out);
+
+    snprintf(path, sizeof path, "%s/contract%d.want", dir, k);
+    want = fopen(path, "w");
+    if (want == NULL)
+        exit(2);
+    fprintf(want, "%s\n", bad_read ? "refuse" : "accept");
+    fclose(want);
 }
 
 int main(int argc, char **argv)

@@ -363,7 +363,7 @@ check_paths() {
             why="$OUT/paths/path$i.j10 must be ${want}ed, and jp10 ${got}d it"
             return 1
         fi
-        if [ "$got" = refuse ] && ! grep -qE "has no value|destroy|needs the flags" "$OUT/path.err"; then
+        if [ "$got" = refuse ] && ! grep -qE "has no value|destroy|needs the flags|can follow|cannot follow|cannot be used|: use j|throw away" "$OUT/path.err"; then
             why="$OUT/paths/path$i.j10 was refused for another reason: $(grep error "$OUT/path.err")"
             return 1
         fi
@@ -378,10 +378,22 @@ check_contracts() {
     i=1
     while [ "$i" -le "$CONTRACT_PROGRAMS" ]; do
         src="$OUT/contracts/contract$i.j10"
-        $1 build "$src" 2> "$OUT/contract.err" || { why="$src is refused: $(grep error "$OUT/contract.err")"; return 1; }
+        read -r want < "$OUT/contracts/contract$i.want"
+        if [ "$want" = refuse ]; then
+            # It reads a register it must keep: refused, or caught by its
+            # two runs reading different junk below.
+            if ! $1 build "$src" 2> "$OUT/contract.err"; then
+                grep -q "has no value" "$OUT/contract.err" || { why="$src was refused for another reason: $(grep error "$OUT/contract.err")"; return 1; }
+                i=$((i + 1))
+                continue
+            fi
+        else
+            $1 build "$src" 2> "$OUT/contract.err" || { why="$src is refused: $(grep error "$OUT/contract.err")"; return 1; }
+        fi
         "${src%.j10}"
         status=$?
-        [ "$status" -eq 0 ] || { why="$src broke its contract (status $status)"; return 1; }
+        [ "$status" -eq 0 ] || { why="$src broke its contract, or gave different results with different junk (status $status)"; return 1; }
+        [ "$want" = accept ] || { why="$src reads a register it must keep, and was accepted"; return 1; }
         $TEST_ENV $1 build "$src" 2> /dev/null || { why="$src does not build as a test build"; return 1; }
         "${src%.j10}"
         status=$?
@@ -462,7 +474,7 @@ fi
 mkdir -p "$OUT/contracts"
 tests/tools/contract "$OUT/contracts" $CONTRACT_PROGRAMS
 if check_contracts "$JP10"; then
-    ok "$CONTRACT_PROGRAMS generated functions keep their contracts, in both builds"
+    ok "$CONTRACT_PROGRAMS generated functions keep their contracts, and give the same results with different junk in the registers they keep, in both builds"
 else
     bad "contracts kept" "$why"
 fi
