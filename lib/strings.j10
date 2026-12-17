@@ -25,8 +25,9 @@ functions
         returns rax at: i64
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 
-    # 0 worked, -1 not a number, -2 too big.  On failure, out is left
-    # as it was.
+    # 0 worked, -1 not a number, -2 too big.  A number already too big
+    # gives -2 even if something that is not a digit comes later.  On
+    # failure, out is left as it was.
     public str_to_i64(rdi s: reads *u8, rsi out: *i64)
         returns rax status: i32
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11

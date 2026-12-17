@@ -33,6 +33,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - The translator is written in C and outputs GAS in AT&T format
 - Lite XL and the debugger work with it
 - It covers plain terminal, ncurses, SDL (graphics, input and sound) and GTK programs
+- Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
 
 **How it reads**
 
@@ -817,7 +818,7 @@ functions
 
 - Each lists the registers it changes in its `changes` line, the same for all of them: `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11`.
 - `str_copy` takes the source first, like `mov`. It never writes past `size` bytes: it copies what fits, ends it with a zero byte, and returns the bytes copied, not counting the zero byte, or -1 if the text did not all fit. With a size of 0 or less it writes nothing and returns -1.
-- `str_to_i64` reads an optional `-`, then at least one digit, and nothing else: no spaces, no `+`, no hex. `str_to_u64` takes no `-`. When it fails, the number at `out` is left unchanged.
+- `str_to_i64` reads an optional `-`, then at least one digit, and nothing else: no spaces, no `+`, no hex. `str_to_u64` takes no `-`. A number already too big gives -2 even if something that is not a digit comes later. When it fails, the number at `out` is left unchanged.
 
 ```
 mov str_to_i64(argv[1], n_at), status        # n_at: a *i64 made with lea
@@ -833,6 +834,13 @@ jge { call exit(2) }                         # a number: skip this exit
 - A library's own variables stay out of its callers' `uses` and `changes`. Only registers appear there.
 - Inside a library, a register in `changes` that is never changed gives no warning, so a contract can stay the same while the library grows. The program still lists every one.
 - Errors and warnings in a library name the library's file. A library function the program never reaches is left out of the output and gives no warning. gdb steps into library code on its own source lines. `jp10 asm` lists the program's own lines.
+
+**Libraries that use libraries (stage 7).** Until then, a library cannot use another library.
+
+- A library may use another library, with its own `use` line.
+- The program must name every library it ends up with, including the ones its libraries use. A missing one is an error that says which library needs it. The translator never adds it.
+- So the `use` lines at the top of a program always show everything in it.
+- The editor's declare key may offer to add the line, but only when you press it.
 
 ## 6. Translator
 
@@ -933,6 +941,23 @@ Copy what is needed into the new project first. Pull out a shared core only afte
 
 **Let the translator answer the editor’s questions.** Hover, go to definition and error marks should call `check` and `regs`, not work it out again in Lua. Then the editor and the language cannot disagree.
 
+**Register panel (stage 6).** It stays open beside the code at all times.
+
+- While editing, it lists what `jp10` knows at the cursor's line: each register's name and type, and whether it is good, empty or destroyed, and by which line.
+- While debugging, it also shows each register's value. The ones the last step changed stand out.
+- Registers with a name in the current function come first. The rest can be shown or hidden.
+
+Lights, at the top of the panel:
+
+- One row for the flags: zero, sign, carry and overflow. Beside it, the jumps that would be taken right now.
+- One row for the selected register: one light per bit, as wide as its type, in groups of four, highest bit on the left. Beside it, the name, register, type, and the value in decimal and hex. 64 bits may wrap onto a second line.
+- Select a register by clicking it in the list, or by putting the cursor on its name in the code. It stays selected while stepping.
+- While the program is stopped, clicking a light flips that bit or flag in the running program.
+
+Stepping is one key, and the panel updates without taking the cursor out of the code.
+
+A line in the panel shows the real instructions for the line the cursor is on.
+
 **Declaring and finding names (stage 6).** Declarations stay at the top of the file (chapter 2), so the editor brings them to you instead of making you scroll.
 
 - **Declare key.** With the cursor on a name that is not declared, it opens a one-line prompt. You type the declaration, and it goes into the right section while your cursor and view stay where they are. If the section does not exist yet, it is created in the right place in the order.
@@ -992,6 +1017,8 @@ call free(items)
 ## 9. Terminal and graphics libraries
 
 The translator learns how to call C once. Each library is then a description file it reads, not code built into it. A program names what it needs, and one that names nothing stays tiny.
+
+From stage 7 a library may use another library, and the program must name every library it ends up with, including those (chapter 5). The translator never adds a missing one: the error says which library needs it.
 
 ```
 program snake
