@@ -1,0 +1,2 @@
+tests/errors/check_length_too_long.j10:8: error: the string is 313 bytes long, which does not fit in len of write, a u8
+    Write a shorter string, or pass the length yourself.

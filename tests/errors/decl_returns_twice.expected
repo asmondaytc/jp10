@@ -1,0 +1,2 @@
+tests/errors/decl_returns_twice.syscalls:3: error: exit already has a returns line
+    A system call has one result.  Remove one of the lines.

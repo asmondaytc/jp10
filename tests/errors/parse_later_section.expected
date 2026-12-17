@@ -1,0 +1,2 @@
+tests/errors/parse_later_section.j10:3: error: the data section is not supported yet
+    Stage 1 has only the text, functions and code sections.

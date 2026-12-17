@@ -1,0 +1,2 @@
+tests/errors/decl_returns_never_extra.syscalls:2: error: expected the end of the line after returns never, found 'ever'
+    Write it as: returns never

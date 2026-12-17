@@ -1,0 +1,2 @@
+tests/errors/check_name_is_function.j10:8: error: write is a function, not a value
+    Pass a number, a string, or a name from the text section.

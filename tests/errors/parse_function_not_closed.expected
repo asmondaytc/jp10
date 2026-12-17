@@ -1,0 +1,2 @@
+tests/errors/parse_function_not_closed.j10:7: error: function start has no closing }
+    Add a } on the line after its last statement.

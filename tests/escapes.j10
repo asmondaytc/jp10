@@ -1,0 +1,13 @@
+program escapes
+
+text    all = "tab:\t|quote:\"|single:\'|backslash:\\|zero:\0|newline:\n"
+
+functions
+    start()
+
+code
+function start {
+    call write(1, all)
+    call write(1, "café # not a comment\n")
+    call exit(-1)                           # Linux keeps the low byte: 255
+}

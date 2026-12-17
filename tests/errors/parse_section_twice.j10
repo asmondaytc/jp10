@@ -1,0 +1,4 @@
+program bad
+
+text    a = "a"
+text    b = "b"

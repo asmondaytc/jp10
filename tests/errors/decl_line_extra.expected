@@ -1,0 +1,2 @@
+tests/errors/decl_line_extra.syscalls:1: error: expected the end of the line after the arguments, found 'returns'
+    Put returns and changes on lines of their own.

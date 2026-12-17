@@ -1,0 +1,16 @@
+program text
+
+text    greeting = "Hello from the text section\n"
+        short    = "cut short\n"
+
+functions
+    start()
+
+code
+function start {
+    call write(1, greeting)                 # the length comes from greeting
+    call write(1, short, 4)                 # a written length is used as it is
+    call write(1, "\n", 1)
+    call write(1, greeting, greeting.len)   # the same, with .len
+    call exit(7)
+}

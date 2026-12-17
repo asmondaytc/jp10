@@ -1,0 +1,2 @@
+tests/errors/decl_wrong_register.syscalls:1: error: argument 1 of exit must be in rdi, not rsi
+    System call arguments go in rdi, rsi, rdx, r10, r8 and r9, in that order.

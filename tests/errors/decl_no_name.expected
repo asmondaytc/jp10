@@ -1,0 +1,2 @@
+tests/errors/decl_no_name.syscalls:1: error: expected a name after the system call number, found '('
+    Write it as: syscall 1 write(...)

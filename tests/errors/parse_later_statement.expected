@@ -1,0 +1,2 @@
+tests/errors/parse_later_statement.j10:8: error: mov is not supported yet
+    Stage 1 code can only use call, as in: call write(1, "Hello\n")

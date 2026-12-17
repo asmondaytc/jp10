@@ -1,0 +1,8 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+}

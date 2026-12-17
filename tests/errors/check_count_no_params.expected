@@ -1,0 +1,2 @@
+tests/errors/check_count_no_params.j10:8: error: getpid takes no arguments, but 1 was given
+    Write it as: call getpid()

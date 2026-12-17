@@ -1,0 +1,2 @@
+tests/errors/parse_no_program.j10:2: error: the file must start with: program NAME
+    Add a first line such as: program hello

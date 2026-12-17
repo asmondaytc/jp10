@@ -1,0 +1,12 @@
+program bad
+
+text    usage = "a"
+        usage = "b"
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

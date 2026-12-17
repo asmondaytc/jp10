@@ -1,0 +1,2 @@
+tests/errors/check_text_name_for_number.j10:10: error: argument 1 of exit, status, is a number (i32), but code0 is a string
+    Pass a number here.  For its length, write NAME.len.

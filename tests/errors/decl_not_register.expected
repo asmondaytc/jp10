@@ -1,0 +1,2 @@
+tests/errors/decl_not_register.syscalls:1: error: expected a register for argument 1 of exit, found 'status'
+    System call arguments go in rdi, rsi, rdx, r10, r8 and r9, in that order.

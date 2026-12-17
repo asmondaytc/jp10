@@ -1,0 +1,2 @@
+tests/errors/read_bad_character.j10:8: error: the character ; has no meaning here
+    Remove it.  Comments start with #.

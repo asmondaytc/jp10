@@ -1,0 +1,6 @@
+tests/errors/check_no_code.j10:1: error: the program has no code section
+    Add one at the end:
+    code
+    function start {
+        call exit(0)
+    }

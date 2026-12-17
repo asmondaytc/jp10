@@ -1,0 +1,4 @@
+syscall 60 exit(rdi status: i32)
+    returns never
+syscall 60 exit(rdi status: i32)
+    returns never

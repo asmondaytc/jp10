@@ -1,0 +1,1 @@
+syscall 9 mmap(rdi a: i64, rsi b: i64, rdx c: i64, r10 d: i64, r8 e: i64, r9 f: i64, rax g: i64)

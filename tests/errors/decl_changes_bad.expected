@@ -1,0 +1,2 @@
+tests/errors/decl_changes_bad.syscalls:2: error: expected a register for changes, found 'rflags'
+    List the registers it destroys, such as: changes rcx, r11

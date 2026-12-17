@@ -1,0 +1,2 @@
+tests/errors/check_call_unknown.j10:8: error: writ is not declared
+    Check the spelling.  The system calls are: write, exit.

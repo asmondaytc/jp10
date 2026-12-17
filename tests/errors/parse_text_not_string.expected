@@ -1,0 +1,2 @@
+tests/errors/parse_text_not_string.j10:3: error: the value of usage must be a string, but it is the number 5
+    Write it as: usage = "text".  The text section holds only strings.

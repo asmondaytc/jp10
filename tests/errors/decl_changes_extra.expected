@@ -1,0 +1,2 @@
+tests/errors/decl_changes_extra.syscalls:2: error: expected the end of the line after the registers, found 'r11'
+    Separate the registers with commas, as in: changes rcx, r11

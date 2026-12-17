@@ -1,0 +1,2 @@
+tests/errors/decl_len_mark_twice.syscalls:1: error: buf already has its length in len
+    Remove one of the two marks.

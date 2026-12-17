@@ -1,0 +1,10 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    call write(1, usage, usage.size)
+    call exit(0)
+}

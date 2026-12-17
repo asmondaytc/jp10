@@ -1,0 +1,5 @@
+tests/errors/check_start_no_body.j10:4: error: start has no body
+    Add it to the code section:
+    function start {
+        call exit(0)
+    }

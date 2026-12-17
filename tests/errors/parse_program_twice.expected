@@ -1,0 +1,2 @@
+tests/errors/parse_program_twice.j10:2: error: program can only appear once, on the first line
+    Remove this line.

@@ -1,0 +1,2 @@
+tests/errors/decl_twice.syscalls:3: error: exit is already declared, on line 1
+    Remove one of the two declarations.

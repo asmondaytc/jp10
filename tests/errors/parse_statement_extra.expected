@@ -1,0 +1,2 @@
+tests/errors/parse_statement_extra.j10:8: error: expected the end of the line after the call, found 'call'
+    Put each statement on a line of its own.

@@ -1,0 +1,3 @@
+syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: u8 = buf.len)
+syscall 60 exit(rdi status: i32)
+    returns never

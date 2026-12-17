@@ -1,0 +1,2 @@
+tests/errors/check_too_small.j10:8: error: -2147483649 does not fit in status, argument 1 of exit, which is i32
+    i32 holds -2147483648 to 2147483647.

@@ -1,0 +1,180 @@
+/*
+ * main.c - the jp10 command.
+ *
+ *   jp10 build FILE   translate, assemble and link
+ *   jp10 run FILE     build, then run
+ *   jp10 asm FILE     show each source line with the assembly it became
+ *   jp10 check FILE   report mistakes without building
+ *
+ * The five steps run in order: read, parse, check, lower, write.  Then
+ * "as" and "ld" turn the .s file into a program.
+ *
+ * The system calls are declared in one file that comes with JP10.  Its
+ * path is built in by the Makefile (JP10_SYSCALLS), and the environment
+ * variable of the same name can point somewhere else; the tests use
+ * that to try broken declaration files.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "jp10.h"
+
+#ifndef JP10_SYSCALLS
+#define JP10_SYSCALLS "lib/syscalls.j10"
+#endif
+
+/* Steps 1 to 4: from a file name to the lowered program. */
+static Lowered *translate(const char *path, Source **src_out)
+{
+    const char *decl_path = getenv("JP10_SYSCALLS");
+    Source *src, *decl_src;
+    TokenList toks, decl_toks;
+    Program *prog;
+
+    if (decl_path == NULL || decl_path[0] == '\0')
+        decl_path = JP10_SYSCALLS;
+
+    /* Step 1 and 2 for the program itself, then for the declarations. */
+    src = source_load(path);
+    toks = read_tokens(src);
+    prog = parse_program(src, &toks);
+
+    decl_src = source_load(decl_path);
+    decl_toks = read_tokens(decl_src);
+    parse_syscalls(prog, &decl_toks);
+
+    check_program(prog);                /* step 3 */
+    if (src_out != NULL)
+        *src_out = src;
+    return lower_program(prog);         /* step 4 */
+}
+
+/* Run a shell command; return its exit status, or -1 if it did not run. */
+static int run_command(const char *cmd)
+{
+    int status;
+
+    fflush(stdout);
+    fflush(stderr);
+    status = system(cmd);
+    if (status == -1)
+        return -1;
+    /*
+     * On Linux the status holds the exit code in its second byte, and a
+     * signal number in its low seven bits if the program was killed.
+     * (sys/wait.h has macros for this, but it is not standard C.)
+     */
+    if ((status & 0x7F) != 0)
+        return 128 + (status & 0x7F);
+    return (status >> 8) & 0xFF;
+}
+
+/* The program's name: the source path without ".j10". */
+static char *output_name(const char *path)
+{
+    size_t n = strlen(path);
+
+    if (n <= 4 || strcmp(path + n - 4, ".j10") != 0)
+        error_plain("%s does not end in .j10\nJP10 source files end in .j10.", path);
+    if (strchr(path, '\'') != NULL)
+        error_plain("the file name %s contains a ' character\n"
+                    "Rename the file without it.", path);
+    return xstrndup(path, n - 4);
+}
+
+/* Translate, assemble and link.  Returns the program's path. */
+static char *build(const char *path)
+{
+    Lowered *low = translate(path, NULL);
+    char *base = output_name(path);
+    size_t n = strlen(base);
+    char *s_file = xmalloc(n + 3), *o_file = xmalloc(n + 3);
+    char *cmd = xmalloc(3 * n + 100);
+    FILE *f;
+
+    sprintf(s_file, "%s.s", base);
+    sprintf(o_file, "%s.o", base);
+
+    f = fopen(s_file, "w");
+    if (f == NULL)
+        error_plain("cannot write %s\nCheck that you can write to that folder.", s_file);
+    write_gas(f, low);                  /* step 5 */
+    if (fclose(f) != 0)
+        error_plain("cannot write %s\nCheck that the disk is not full.", s_file);
+
+    /*
+     * No -g for as: the .loc lines already say which source line each
+     * instruction came from, and -g would point gdb at the .s file.
+     */
+    sprintf(cmd, "as --64 -o '%s' '%s'", o_file, s_file);
+    if (run_command(cmd) != 0)
+        error_plain("as could not assemble %s\nThis is a bug in jp10.  "
+                    "The file has been kept, so you can look at it.", s_file);
+
+    sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
+    if (run_command(cmd) != 0)
+        error_plain("ld could not link %s\nThis is a bug in jp10.  "
+                    "The files have been kept, so you can look at them.", o_file);
+
+    remove(s_file);
+    remove(o_file);
+    free(s_file);
+    free(o_file);
+    free(cmd);
+    return base;
+}
+
+static void usage(void)
+{
+    fputs("usage: jp10 build FILE   translate, assemble and link\n"
+          "       jp10 run FILE     build, then run\n"
+          "       jp10 asm FILE     show each source line with its assembly\n"
+          "       jp10 check FILE   report mistakes without building\n", stderr);
+    exit(2);
+}
+
+int main(int argc, char **argv)
+{
+    const char *cmd, *path;
+
+    if (argc != 3)
+        usage();
+    cmd = argv[1];
+    path = argv[2];
+    free(output_name(path));    /* refuses a name not ending in .j10 */
+
+    if (strcmp(cmd, "check") == 0) {
+        translate(path, NULL);
+        return 0;
+    }
+
+    if (strcmp(cmd, "asm") == 0) {
+        Source *src;
+        Lowered *low = translate(path, &src);
+
+        write_listing(stdout, low, src);
+        return 0;
+    }
+
+    if (strcmp(cmd, "build") == 0) {
+        build(path);
+        return 0;
+    }
+
+    if (strcmp(cmd, "run") == 0) {
+        char *prog = build(path);
+        char *line = xmalloc(strlen(prog) + 10);
+        int status;
+
+        /* A name without a / would be looked up in PATH, not here. */
+        sprintf(line, strchr(prog, '/') != NULL ? "'%s'" : "'./%s'", prog);
+        status = run_command(line);
+        if (status < 0)
+            error_plain("could not run %s\nCheck that the file was built.", prog);
+        return status;
+    }
+
+    usage();
+    return 2;
+}

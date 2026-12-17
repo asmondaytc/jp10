@@ -1,0 +1,2 @@
+tests/errors/read_hex.j10:8: error: 0x1: hex and binary numbers are not supported yet
+    Write the number in decimal for now.

@@ -1,0 +1,967 @@
+# JP10: project map
+
+Dec 16, 2026 · Ted
+
+**Using this file.** This is the design JP10 is built from. Chapter 2 holds the settled decisions, and chapter 11 gives the order to build in. Build one stage at a time. Where this file and the code disagree, or something is missing, ask Ted; do not guess or change the language.
+
+## 1. Goal and core rule
+
+JP10 is assembly language with its worst habits fixed, for writing Linux programs. You write real instructions, without the labels, bookkeeping and silent mistakes. It is built for one person’s work on x86-64 Linux. Others are welcome to use it, but portability never shapes a decision.
+
+**The core rule**
+
+> A statement only touches registers you named, or ones its published contract lists. Reading a value that a contract destroyed is an error.
+
+Every feature has to pass that rule. JP10 has one published scratch register, `r11`, for steps the processor cannot do in one instruction (chapter 4). A statement that would need a second one is refused, with a message saying why.
+
+**Out of scope**
+
+- Other processors or operating systems
+- An optimizer, or automatic choice of registers
+- Classes, garbage collection, exceptions
+- A package manager or a large standard library
+- Whole formulas on one line, such as `total = a*b + c*d`. A formula worth reusing becomes a function in a library
+
+## 2. Decisions
+
+**Settled**
+
+**The project**
+
+- The language is JP10, the command is `jp10`, and source files end in `.j10`
+- It is its own project, separate from nasmkit
+- The translator is written in C and outputs GAS in AT&T format
+- Lite XL and the debugger work with it
+- It covers plain terminal, ncurses, SDL (graphics, input and sound) and GTK programs
+
+**How it reads**
+
+- Real instruction names, source first as in AT&T format: `mov from, to`
+- A function’s result is moved like any other value: `mov read(fd, buf, n), left`. Use `call` when there is no result to keep
+- Blocks use braces `{ }`, and comments start with `#`
+- A jump at the top of a block skips it; a jump at the bottom repeats it
+- `loop` must be followed by `{ }`, and the translator makes the labels
+- `if` is only for tests joined with `&&` or `||`
+- Memory to memory just works: `mov x, y` copies `x` to `y`, checks both types, and uses `r11` to do it
+- Conversions use `as`: `mov q as *Item, p`
+- Adding to a pointer adds plain bytes: `add sizeof(Item), p`
+- A large value never goes into a smaller place unless `fit` has checked it. `as` cannot override this
+- The translator explains problems and stops. It never changes your code
+- Made-up instruction names are kept to a minimum. So far there is one: `fit`
+
+**Data and registers**
+
+- A number type is a letter and a size: `i` signed, `u` unsigned, `f` decimal. If every value fits, it just works; if not, use `fit`
+- Programs have separate sections, and every variable is declared with its size
+- Short strings can be written right in the code; reusable ones go in the read-only `text` section
+- Every register that holds a value is declared with a name and a type, register first: `r12 left : i64`. No exceptions, `rax` included
+- Only registers you named, or ones a contract lists, are touched
+- Every function is declared once, in the `functions` section: what it takes, returns, uses and changes. You write it, and the translator checks it
+- Registers are saved only when you say so, with `preserve` and `restore`, as a pair or as a block
+- Linux system calls are part of the language
+- Memory is only requested where you can see the call
+- Division names both answers: `idiv 5, total -> answer, left_over`
+- Printing and strings are libraries written in JP10, ready before `wc` in stage 5
+- Overflow is tested with the real jumps `jo` and `jno`, and `--check` tests signed arithmetic for you
+- A register can have two names, but writing one name destroys the other
+- A declaration marks a pointer it only reads through with `reads`
+- Decimal arithmetic uses the real instruction names, such as `addsd`
+- In a `term` program, Ctrl+C arrives as an ordinary key
+
+**Still open**
+
+Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works with both. SDL3 and GTK 4 can be added later as separate library files.
+
+**Known weak areas**
+
+- A pointer that runs past the end of its data is only caught in the heap, and only with `--check` (chapter 8).
+- Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
+- A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
+- `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
+
+## 3. Program layout and types
+
+Each section of the source maps to one section of the finished program.
+
+```
+program count
+
+const   BUFSIZE = 65536              # a number, no storage
+struct  Item { id: u32, flags: u32 }
+data    total : u64 = 0              # .data
+buffers buf   : u8[BUFSIZE]          # .bss
+text    usage = "usage: count FILE"  # .rodata, usage.len is known
+
+functions                            # what each function does (chapter 5)
+    start(r14 argc: i64, r15 argv: **u8)
+
+code                                 # .text
+function start {
+    call write(1, "Hello World\n")
+    call exit(0)
+}
+```
+
+**Sections** come in the order shown: `const`, `struct`, `data`, `buffers`, `text`, `functions`, `code`. Each one appears at most once. A section with several entries continues on the lines below without repeating its keyword:
+
+```
+text    usage = "usage: count FILE"
+        hello = "hi\n"
+```
+
+**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name. Leave them out if the program takes none, and write `start()`. `start` never returns, so it needs no `changes` line. Its last line must call something declared `returns never`, such as `exit` (chapter 5); stage 3 replaces this rule with a check of every path.
+
+**A number type is one letter and a size in bits.** There are only three letters.
+
+| Letter | Means | Sizes |
+| --- | --- | --- |
+| `i` | Whole number, signed | `i8` `i16` `i32` `i64` |
+| `u` | Whole number, unsigned | `u8` `u16` `u32` `u64` |
+| `f` | Decimal, always signed | `f32` `f64` |
+
+Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and totals, `f64` for decimals, and `u8` for bytes. The others are there when you want them, or when a library or file needs an exact size.
+
+| Size | `i` holds | `u` holds |
+| --- | --- | --- |
+| 8 | -128 to 127 | 0 to 255 |
+| 16 | -32,768 to 32,767 | 0 to 65,535 |
+| 32 | About ±2.1 billion | 0 to about 4.3 billion |
+| 64 | About ±9.2 quintillion | 0 to about 18.4 quintillion |
+
+`f32` keeps about 7 digits and `f64` about 15. Both live in `xmm` registers.
+
+**Built from those**
+
+| Kind | Example | Notes |
+| --- | --- | --- |
+| Pointer | `*Item`, `*u8`, `**u8` | 8 bytes; knows what it points to |
+| Array | `u8[64]` | Fixed size, in `data`, `buffers` or a struct |
+| Struct | `Item` | Fields stay in the order written |
+
+**Type rules**
+
+- **If every possible value fits, it just works. If not, use `fit`.** A `u8` always fits in an `i32`, so that is automatic. An `i32` may not fit in a `u8` or a `u32`, so that needs `fit`.
+- A constant that is out of range is an error: 255 does not go into an `i8`, and the message says what does.
+- Comparing follows the same rule: the smaller range is extended to the larger. `i64` against `u64` is refused, because neither holds the other.
+- `as` never changes the size. It only says to read the same bits another way, such as one pointer type as another, or a `u32` as an `i32`.
+- Struct padding is never added silently. A misaligned field gives a warning, and you add the padding.
+
+**Character constants** such as `'\n'` are numbers and fit any integer type.
+
+**Constants** can be worked out from others, as in `100 * sizeof(Item)`. The translator does the sum, so the program only sees the answer.
+
+**Strings**
+
+- Every string is stored with a zero byte after it, which `usage.len` does not count. Linux and C need that byte: without it, opening a named file fails.
+- Escapes are `\n`, `\t`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
+- Bytes outside plain ASCII, such as UTF-8 letters, are stored as they are. Outside strings and comments they are an error.
+- Where a function takes a text pointer followed by its length, one string fills both: `call write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
+- If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `call write(1, usage, 5)`. Leaving it out for anything else is an error.
+
+## 4. Instructions, jumps and loops
+
+JP10 uses the real instruction names in AT&T order, source first: `mov from, to`. The output, raw `asm` blocks and gdb’s own display all read the same way. Most lines become exactly one instruction. In these examples `p` is in `rdi`, `n` in `rsi`, `r` in `rax`, and `flags` is at offset 4.
+
+| You write | It becomes |
+| --- | --- |
+| `mov 0, r` | `movl $0, %eax` |
+| `mov p.flags, r` | `movl 4(%rdi), %eax` |
+| `mov argv[n], r` | `movq (%r15,%rsi,8), %rax`, with `argv` in `r15` |
+| `add 1, r` | `addq $1, %rax` |
+| `lea p + n*8, r` | `leaq (%rdi,%rsi,8), %rax` |
+| `cmp 0, n` | `cmpq $0, %rsi` |
+| `test 1, p.flags` | `testl $1, 4(%rdi)` |
+| `mov x, y` | With both in memory, two `mov`s: `x` to `r11`, then `r11` to `y` |
+| `mov read(…), left` | Load the arguments, make the call, then move `rax` to `left` |
+
+**Reading `cmp` and `sub`.** Both work on the second value. `cmp 0, n` then `jg` jumps if **n** is greater than 0. `sub a, b` takes `a` away from `b`.
+
+**Instructions in version 1:** `mov`, `lea`, `add`, `sub`, `inc`, `dec`, `neg`, `and`, `or`, `xor`, `not`, `shl`, `shr`, `sar`, `imul`, `div`, `idiv`, `cmp`, `test`.
+
+JP10 adds one of its own: `fit`, for storing a value in a smaller place safely.
+
+`imul` is used for signed and unsigned alike, because the part that is kept is the same. The processor’s separate `mul` is left out.
+
+### Memory to memory
+
+The processor cannot use two memory operands in one instruction, so JP10 does it in two, through `r11`. This works for `mov`, `add`, `sub`, `cmp`, `test`, `and`, `or` and `xor`, with the same rules for all of them.
+
+```
+data    fromInt : i32 = 5
+        toInt   : i32 = 0
+        big     : i64 = 0
+
+mov fromInt, toInt           # movl fromInt, %r11d ; movl %r11d, toInt
+add fromInt, toInt           # movl fromInt, %r11d ; addl %r11d, toInt
+mov fromInt, big             # the sign is extended to 64 bits
+mov big, toInt               # error: toInt is too small. Use fit
+mov fromInt, toInt via rax   # use rax instead of r11
+```
+
+| From and to | Result |
+| --- | --- |
+| Same type | Copied |
+| Every value fits: `i32` to `i64`, `u8` to `i32` | Extended automatically |
+| Some values do not fit: `i64` to `i32`, `i32` to `u32` | Refused. Use `fit` |
+| Same size, read another way: `u32` to `i32` | Allowed with `as` |
+| Whole number to decimal, or back | Refused until stage 8. It is a real conversion, so it gets its own instruction |
+| Whole struct or array | Refused: copy the fields, or use a loop |
+
+**Mixed sizes use the same scratch register.** When a small value meets a large one, the small one is extended in `r11` first. This is also true when one of them is already in a register.
+
+| You write | What happens |
+| --- | --- |
+| `add small, big` | `small` is extended in `r11`, then added to `big` |
+| `cmp small, big` | `small` is extended in `r11`, then compared |
+| `cmp big, small` | The same: nothing is stored, so either order is safe |
+| `add big, small` | Refused: the answer would have to go into `small` |
+
+The scratch is used only when the answer is sure to be right. The variables themselves never change size.
+
+**Why `r11`.** This is the published contract for every memory-to-memory instruction, so the core rule still holds. Every system call already destroys `r11`, so it is a poor place to keep a value anyway. The function’s `changes` line must list it, and using it while it holds something you still need is an error.
+
+### Large to small: fit
+
+No instruction writes a large value into a smaller place. The only way to make a value smaller is `fit`, which checks the value first.
+
+```
+fit big, toInt
+je { call exit(1) }          # it fitted: skip the error
+```
+
+- If the value fits, it is stored and `je` is taken.
+- If it does not fit, **nothing is written** and `jne` is taken.
+- A `je` or `jne` must follow, so the failure cannot be ignored. Leaving it out is an error.
+- A constant that is too big, such as `mov 300, oneByte`, is caught by the translator.
+
+From i64 to i32 it becomes four instructions, plus the jump you write. Other sizes are similar, and all use only `r11`:
+
+```
+movslq big(%rip), %r11       # the low half, sign extended
+cmpq   %r11, big(%rip)       # still the same number?
+jne    skip
+movl   %r11d, toInt(%rip)
+```
+
+**To cut a number down on purpose,** for example to keep only the low byte, say so with `and 0xFF, x` first. After that, `fit` into a `u8` always succeeds.
+
+### Jumps and blocks
+
+The jump is taken when its condition is true. **At the top it goes past the block. At the bottom it goes back to the start.** The jump you write is the jump you get.
+
+| You write | What it does |
+| --- | --- |
+| `jg { … }` | May skip the block; runs it at most once |
+| `jg { … } else { … }` | The jump goes to the `else` block |
+| `loop { … }` | Repeats until something leaves it |
+| `loop { … } jg` | Runs once, then repeats while greater |
+| `jle loop { … } jg` | May skip it entirely, otherwise repeats |
+
+```
+functions
+    count_done(rdi p: *Item, rsi n: u64)
+        returns rax found: u64
+        changes rdi, rsi
+
+code
+function count_done {
+    mov 0, found
+    cmp 0, n
+    je loop {                # nothing to count: skip the loop
+        test 1, p.flags
+        jz { add 1, found }  # bit not set: skip the add
+        add sizeof(Item), p
+        sub 1, n
+    } jne                    # more items: go back
+}
+```
+
+**`loop` is a keyword and must be followed by `{ }`.** The translator makes the labels, numbering them in each function: `count_done_loop1`, `count_done_loop2`. You never write or see a label, except in the output of `jp10 asm`.
+
+**Leaving a loop**
+
+- `break` leaves the nearest loop. `continue` goes back to its first line.
+- A jump can do either: `jle break`, `je continue`.
+- To leave an outer loop, name it: `loop outer { … }`, then `je break outer`.
+
+**Signed or unsigned.** Use `jl`, `jle`, `jg`, `jge` for signed values, and `jb`, `jbe`, `ja`, `jae` for unsigned ones and pointers. `je` and `jne` suit both, and `jz` and `jnz` are the same two jumps under names that read better after `test`. The translator knows each type, so the wrong kind is an error.
+
+**Joined tests.** `if` is only for tests joined with `&&` or `||`. It runs its block when the test is **true**, the opposite of a jump. Here `=` means equal and `!=` not equal.
+
+```
+if c = ' ' || c = 9 { mov 0, inword }
+```
+
+It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and can have an `else`. The types decide between signed and unsigned.
+
+**Flags** are tracked like a register. A jump must follow something that set them, with nothing in between that changes them.
+
+| Instruction | Flags afterwards |
+| --- | --- |
+| `cmp`, `test`, `add`, `sub`, `and`, `or`, `xor`, `neg` | Set, ready for a jump |
+| `fit` | Set for `je` and `jne` only |
+| `inc`, `dec` | Set, but not for `jb`, `jbe`, `ja` or `jae` |
+| `mov`, `lea`, `not`, `preserve`, `restore` | Left alone |
+| `imul` | Set for `jo` and `jno` only |
+| `div`, `idiv`, shifts, running a function | Destroyed: a jump after them is an error |
+| Any line with a variable index into an odd-sized item | Destroyed first, because finding the item takes an `imul` |
+
+The last row matters. Such a line between a `cmp` and its jump gave the wrong answer in a test, so the translator must refuse it.
+
+### Overflow
+
+A signed result that does not fit its type wraps around: the largest `i32` plus 1 becomes a large negative number. `jo` jumps if that happened, and `jno` jumps if it did not.
+
+```
+add price, total
+jno { call exit(1) }         # it fit: skip the exit
+```
+
+- Both must follow a signed `add`, `sub`, `neg`, `inc`, `dec` or `imul`. Anywhere else they are an error.
+- `jp10 build --check` tests every one of those instructions that has no `jo` or `jno` of its own. An overflow stops the program and prints the file and line. The test does not change the flags.
+- A normal build adds no test.
+- Unsigned arithmetic is never tested, because code such as a hash wraps it on purpose.
+- `imul` on `i8` is a special case. The processor does it in a larger size and reports no overflow, so `jo` is refused there and `--check` compares the result instead.
+
+### Decimal arithmetic, stage 8
+
+Decimals use the processor’s own instruction names, because these behave differently from `add` and `cmp`. Plain `mov` still copies a decimal to a place of the same type.
+
+| Job | `f64` | `f32` |
+| --- | --- | --- |
+| Arithmetic | `addsd`, `subsd`, `mulsd`, `divsd` | `addss`, `subss`, `mulss`, `divss` |
+| Compare | `ucomisd` | `ucomiss` |
+| From a whole number | `cvtsi2sd` | `cvtsi2ss` |
+| To a whole number, cut toward zero | `cvttsd2si` | `cvttss2si` |
+
+- Decimal arithmetic leaves the flags alone, so a jump needs a compare first.
+- Decimal compares use the unsigned jumps: `ja`, `jae`, `jb` and `jbe`.
+- A decimal can be “not a number”, the result of 0 divided by 0. Comparing one makes `jb`, `jbe` and `je` jump as if true. `ja` and `jae` do not jump.
+- So the translator refuses `jb`, `jbe`, `je` and `jne` after a decimal compare, unless a `jp` has dealt with that case first. Swapping the two values lets you use `ja` or `jae` instead.
+
+Still to design at the start of stage 8: decimal constants, the scratch `xmm` register for memory to memory, and whole numbers too large for `cvttsd2si`.
+
+### Addresses
+
+- **Indexing:** `argv[1]` and `at[n]` count items. Any item size works; sizes other than 1, 2, 4 and 8 use r11.
+- **Pointer steps:** `add` on a pointer adds exactly the number written. A constant that is not a multiple of the item size gives a warning, which catches a forgotten `sizeof`.
+
+### Array limits
+
+- A constant index past the end, such as `buf[70000]`, is always an error.
+- A variable index is not checked in a normal build, because that would add code you did not write.
+- `jp10 build --check` adds a test before each variable index into a named array. A bad one stops the program and prints the file, line and index. The test saves and restores the flags, so your jumps still work.
+- An index through a plain pointer cannot be checked, because a pointer does not know its length.
+
+### Refused, with the reason
+
+- `mov x, y` in memory while `r11` holds a value you still need: name another register with `via`.
+- `cmp left, 0`: a constant cannot come second. Write `cmp 0, left`.
+- `jb` after comparing signed values: use `jl`.
+- `mov total, small` when `total` is the larger type: use `fit`.
+
+### Other steps done through r11
+
+These also have no single instruction. Each one uses `r11` and nothing else, under the same contract.
+
+| You write | Why it needs help |
+| --- | --- |
+| `imul rate, total` | `imul` cannot store its result in memory |
+| `lea buf, first` | `lea` cannot either |
+| `mov 0x123456789AB, big` | A 64-bit constant cannot go straight to memory |
+| `mov items[n].flags, r` | An index scales only by 1, 2, 4 or 8, and an `Item` can be any size |
+
+**The limit is one scratch register.** If `r11` alone is enough, the line works. If it needs two, it is refused until you name the second with `via`. Examples are `mov x, items[n].flags` with `x` in memory and an odd-sized item, or `items[n]` when both `items` and `n` are in memory.
+
+### Division
+
+Dividing whole numbers gives two answers, so `idiv` names both:
+
+```
+idiv 5, total -> answer, left_over     # both: 17 / 5 gives 3 and 2
+idiv 5, total -> answer                # quotient only
+idiv 5, total -> _, left_over          # remainder only
+```
+
+- It divides `total` by 5, in the same order as `sub 5, total`. `total` itself does not change.
+- The first place is always the quotient and the second is always the remainder. `_` means that answer is not wanted.
+- The answer is cut toward zero, and the remainder keeps the sign of the number divided: -17 / 5 gives -3 and -2.
+- Use `idiv` for signed types and `div` for unsigned ones. The wrong one is an error.
+- It uses `rax` and `rdx`, plus `r11` for a constant, and all of them count as changed. The translator prepares `rdx`, which is the step people forget.
+- Dividing by a constant 0 is an error. Dividing by a variable that is 0 stops the program, so test it first. So does dividing the lowest possible number by -1. The answers follow the same size rules as mov.
+
+**Shifting by a variable** needs the count in `cl`, so `shl n, x` counts `rcx` as changed. Shifting by a constant does not.
+
+## 5. Registers and contracts
+
+Every function is declared once, in the `functions` section at the top of the program. The declaration says what goes in, what comes out, and everything it touches. System calls, library functions and raw assembly use the same form.
+
+```
+data    rate  : i64 = 8
+        sales : i64 = 0
+
+functions
+    add_tax(rdi price: i64)
+        returns rax result: i64
+        uses    rate             # reads this variable
+        changes rdi, sales       # changes this register and this variable
+
+code
+function add_tax {
+    mov price, result
+    imul rate, price
+    add price, result
+    add 1, sales
+}
+```
+
+**Using it**
+
+```
+mov add_tax(cost), total         # keep the result
+call exit(0)                     # no result to keep
+```
+
+- The result follows the same size rules as any `mov`.
+- Functions cannot be nested: `mov f(g(x)), y` is refused, because the inner result would need a hidden place to wait.
+- The body does not repeat the declaration. It is just `function add_tax { … }`, using the names declared above.
+
+**What each line means**
+
+| Line | Lists |
+| --- | --- |
+| `returns` | The register and type of the result, with a name if you want one |
+| `uses` | Variables in `data` and `buffers` that it only reads |
+| `changes` | Registers and variables it may change, including through functions it runs |
+
+**System calls and raw assembly**
+
+```
+syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
+    returns rax i64
+    changes rcx, r11
+
+syscall 60 exit(rdi status: i32)
+    returns never
+
+asm reads rdi changes rax {
+    popcntq %rdi, %rax           # raw GAS
+}
+```
+
+**Pointers that only read.** `reads` before a pointer type means the function never writes through it. Passing `buf` to `write` then counts as using `buf`, not changing it.
+
+- Without `reads`, the pointer may change what it points to. Forgetting the mark causes a needless complaint, never a missed change.
+- In your own functions, writing through a `reads` pointer is an error. So is copying it, or passing it on, to a pointer without the mark.
+- For system calls, `asm` blocks and C libraries, the translator takes your word for it.
+
+**Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
+
+**Plain register names** appear only where the register itself is the subject: declarations, `changes`, `preserve`, `restore`, `via` and `asm` blocks. Everywhere else you use the name you gave it. A register used with `via` counts as changed.
+
+**Two names for one register.** `regs` may give a register more than one name. Writing through one name destroys the value under the others, and reading a destroyed one is an error.
+
+```
+regs  rax count : i64
+      rax sent  : i64
+
+mov 10, count
+mov 0, sent                  # count is now destroyed
+add 1, count                 # error: count was destroyed by sent, one line up
+```
+
+**You write the declaration, and the translator holds you to it.** If the code touches something that is not listed, it names it and stops. It never adds it for you. Something listed but never touched gives a warning. The result register is not listed under changes, because returns already names it. A library’s own private variables are not listed either.
+
+**What it can be sure of**
+
+- Every register, and every variable used by name.
+- Taking a variable’s address, with `lea` or by passing it, counts as changing it, because the code that receives it could write there. A pointer marked `reads` counts as using it instead.
+
+**What it cannot see**
+
+- Where a pointer handed in from outside leads. The function that passed it has already listed that variable as changed.
+- A pointer that runs past the end of its data.
+- The inside of an `asm` block, or of a C library.
+
+| Contract on | Who checks it |
+| --- | --- |
+| A function | The translator, against the body |
+| A system call | Written once in a table, from the kernel’s rules |
+| A library routine | You, when you describe it |
+| An `asm` block | Nobody: the translator trusts what you wrote |
+
+**How the check works.** The translator follows each register through the function and marks it good or destroyed. Where two paths meet, it counts as destroyed if either path destroyed it. Loops are repeated until nothing changes. A register starts out empty, so reading one before giving it a value is an error too.
+
+**System calls**
+
+- The number goes in `rax`; arguments go in `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.
+- The kernel always destroys `rcx` and `r11`.
+- Failure comes back as a negative error number in `rax`. Nothing is checked for you.
+- Lengths are `i64`, the same type results come back in, so a count from `read` can go straight to `write`.
+- The table of calls, and constants such as `O_RDONLY`, live in one file that comes with JP10: `lib/syscalls.j10`. It has no header line and is loaded for every program. The Makefile builds its path into `jp10`; the environment variable `JP10_SYSCALLS` can point at another file, which the tests use. Adding a call means adding its declaration there.
+- `len: i64 = buf.len` marks a length as the length of an earlier `*u8` argument. Only a length marked this way can be left out of a call (chapter 3). A pointer and a length without the mark are never paired.
+- `returns never` marks a call that does not come back, such as `exit`. It has no result and no `changes` line. `exit` is system call 60, not `exit_group` (231); for a program with one thread they do the same.
+
+**The trap to solve early: argument order.** In `call write(a, b, c)`, a value you pass may already sit in a register that another argument needs. The translator has to order the moves safely. A true swap uses the processor’s xchg, which needs no extra register.
+
+**Stack.** Locals that do not fit in registers go in a `stack` section of the function. Its size is known, and the pointer is restored at every exit. Calls into C libraries also need 16-byte alignment, which chapter 9 covers.
+
+```
+function show {
+    stack digits : u8[24]
+          saved  : i64
+    regs  r9 at  : *u8
+    ...
+}
+```
+
+### Preserve and restore
+
+`preserve` copies registers to memory, and `restore` copies them back. Each register costs one plain `mov` in each direction.
+
+```
+preserve rcx, rdx            # the pair: restore where you choose
+mov write(1, at, left), n
+restore rcx, rdx
+
+preserve rcx, rdx {          # the block: restored at the closing brace
+    mov write(1, at, left), n
+}
+```
+
+| Form | Saves or restores |
+| --- | --- |
+| `preserve rcx, rdx` | Just those registers |
+| `preserve` | Every register named in this function |
+| `restore rcx` | Just that one, from its last `preserve` |
+| `restore` | Everything the last `preserve` saved |
+| `restore except rax` | The same, but leaves `rax` alone |
+| `preserve … { }` | Saves at the start, restores on every way out |
+
+**The block form** can be any length. It also restores on an early `return`, `break` or `continue`. Blocks can sit inside each other, and each keeps its own copies.
+
+**Where the copies live.** In the function’s own stack space, so nested calls, recursion and threads never overwrite each other’s copies.
+
+**What the translator checks**
+
+- Restoring a register that was not preserved on every path to that line is an error.
+- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block.
+- A restored register counts as good again, if it was good when preserved.
+- A register preserved at the top and restored at every exit can be left out of `changes`.
+
+### Printing and strings
+
+Assembly has no way to print a number, so JP10 comes with two small libraries written in JP10 itself.
+
+```
+use print
+use strings
+
+call print("count: ", count, "\n")
+```
+
+**How `print` works.** It is the one function that takes any number of arguments of any type, so the translator turns it into a series of ordinary calls, chosen by type:
+
+```
+print_text("count: ")        # text
+print_i64(count)             # a signed number, extended to i64
+print_text("\n")
+print_end()                  # write the whole line with one system call
+```
+
+`jp10 asm` shows these calls, and all of them are JP10 code in the library. Unsigned numbers use `print_u64`. A hand-written test printed 0, negative numbers, and the largest and smallest `i64` correctly.
+
+**Choosing how a value looks**
+
+| Inside `print` | Shows |
+| --- | --- |
+| `count` | The number, always as a number, even for a `u8` |
+| `char(c)` | The character with that code: 65 shows as `A` |
+| `width(count, 8)` | The number lined up to the right in 8 columns |
+| `hex(address)` | The number in hexadecimal |
+
+These words mean something only inside `print`.
+
+- A `*u8`, such as `argv[1]`, prints as text up to its zero byte.
+- `print` changes `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, so list them in `changes`.
+- A line longer than the library’s buffer is written in pieces.
+- `eprint` does the same for error messages.
+- Decimals (`f64`) are added in stage 8, because printing them correctly is much harder than whole numbers.
+
+**`strings`** covers length, compare, copy, find a character, and turning text into a number.
+
+## 6. Translator
+
+One C program reads the source and writes a `.s` file. `as` and `ld` do the rest.
+
+1. **Read:** split the text into words, numbers and strings, each with its line number.
+2. **Parse:** build the program as a tree, and report mistakes at the right line.
+3. **Check:** names, types, sizes, then registers against contracts.
+4. **Lower:** turn each statement into simple steps such as “load this field into that register”.
+5. **Write:** print those steps as GAS. This is the only file that knows how GAS spells things.
+
+Each step is its own C file and uses only the output of the step before it. Changing assembler later means replacing step 5 and nothing else.
+
+**Commands**
+
+| Command | Does |
+| --- | --- |
+| `jp10 build FILE` | Translate, assemble and link |
+| `jp10 build --check FILE` | The same, with array limits, signed overflow and heap overruns tested while the program runs |
+| `jp10 run FILE` | Build, then run |
+| `jp10 asm FILE` | Show each source line with the assembly it became |
+| `jp10 check FILE` | Report mistakes without building; the editor uses this |
+| `jp10 regs FILE LINE` | What each register holds at that line |
+
+- `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files are deleted afterwards, because gdb only needs the `.j10`. The name after `program` does not have to match the file name.
+- The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
+- `jp10 run` ends with the program's exit status.
+- `jp10 check` prints nothing when there is nothing wrong.
+- `jp10 asm` prints each source line with its number, followed by the assembly it became, indented. `.file` and `.loc` are left out, because they only repeat the line numbers. A string written in a call is stored straight after that line's instructions, in `.rodata`, and the code goes on in `.text`; the listing shows both section lines:
+
+```
+   8      call write(1, "Hello World\n")
+                movl     $1, %edi
+                leaq     .Lstr1(%rip), %rsi
+                movq     $12, %rdx
+                movl     $1, %eax
+                syscall
+                .section .rodata
+            .Lstr1:
+                .asciz   "Hello World\n"
+                .text
+```
+
+**Error messages** use `file:line: error: message`, the form Lite XL and most other tools already understand. Each one should say what to do next:
+
+```
+count.j10:14: error: n is in rcx, which write() on line 12 destroys.
+                   Put it in rbx, rbp or r12-r15, or preserve it first.
+```
+
+The translator reports the first error and stops. A word from a later stage gives an error saying it is not supported yet, and a word it does not know gives a different one.
+
+**The translator never changes your code.** It explains the problem and stops. An error is often a sign that the line was not doing what you meant, and a quiet fix would hide that. There is no “apply fix” key in the editor either.
+
+A size error shows both declarations, so you can see which one is wrong:
+
+```
+count.j10:14: error: big does not fit in toInt
+    big   : i64   declared on line 3
+    toInt : i32   declared on line 4, also used on lines 9 and 22
+    Widen toInt, or use fit to check the value.
+```
+
+## 7. Debugger and Lite XL
+
+gdb can debug the new language directly, without a plugin or a custom debugger. A hand-written sample of the expected GAS output was tested in gdb 15. Breakpoints, stepping over and into functions, and the call stack all showed lines of the original source.
+
+**What the translator must write for that**
+
+- `.file` and `.loc`: which source line each instruction came from
+- `.type` and `.size`: where each function starts and ends
+- `.cfi_startproc` and `.cfi_endproc`: the call stack (plus stack changes once functions push or reserve space)
+
+**Names instead of registers.** The translator also writes a small map file saying, for example, that `n` is in `r12` on lines 14 to 30. The register panel can then show `n (r12) = 42`, and mark destroyed registers as such. Teaching gdb itself the names is possible later, but is much more work.
+
+**From the nasmkit plugin**
+
+| Part | Reuse |
+| --- | --- |
+| Panels, output, run with a time limit | As it is |
+| Error marks and F4 | Nearly as it is; the message format matches |
+| Debugger session, registers, breakpoints | Mostly; step over uses gdb’s own `next` |
+| Build, hover, rename, outline | Rewritten: they are tied to `.asm` files and NASM syntax |
+| Snippets | The engine stays; the snippets are new |
+
+**Disassembly style.** The nasmkit debugger tells gdb to use Intel format. Leave that setting out here, so gdb shows AT&T and matches the source.
+
+Copy what is needed into the new project first. Pull out a shared core only after both plugins work, when it is clear what they really share.
+
+**Let the translator answer the editor’s questions.** Hover, go to definition and error marks should call `check` and `regs`, not work it out again in Lua. Then the editor and the language cannot disagree.
+
+**Fix in nasmkit before copying**
+
+- [ ] Rename limited to the program’s own files
+- [ ] Panels truly read-only, with Enter jumping to the result
+- [ ] Breakpoints that follow edits
+- [ ] A Pause command
+
+## 8. Memory
+
+Linux hands out memory in whole pages through the `mmap` system call. Anything finer is a library written in JP10, not part of the language.
+
+| Need | Use | Who frees it |
+| --- | --- | --- |
+| Size known in advance | `data` or `buffers` | Nobody; it lasts the whole run |
+| Small and temporary | `stack` in a function | Automatic at exit |
+| One big block | `mmap` and `munmap` directly | You |
+| Many pieces, finished with together | `arena` library | You, all at once |
+| Pieces that come and go separately | `heap` library | You, one at a time |
+
+```
+use heap
+
+mov alloc(100 * sizeof(Item)) as *Item, items
+cmp 0, items
+jne { call exit(1) }         # got memory: skip the exit
+...
+call free(items)
+```
+
+**Arena first.** It takes one big block and hands out the next piece each time. Most command-line tools need nothing more.
+
+**Then the heap,** with `alloc`, `resize` and `free`. Freeing the same piece twice is caught, as in nasmkit.
+
+**Rules**
+
+- Nothing allocates out of sight. A program only gets memory through a call you can see.
+- Failure returns 0. `mmap` itself returns a negative error number, so the library converts it.
+- Memory goes back to whoever gave it. GTK and SDL memory is freed with their own calls, never with JP10’s `free`.
+- The heap uses only `mmap`, so it can sit beside C’s own heap.
+- One thread only at first. An SDL sound callback must not allocate.
+
+**Guard mode.** With `jp10 build --check`, the heap library ends each piece against a page of memory that cannot be touched. Running past the end crashes on that line, and gdb stops there.
+
+- It can miss an overrun of a few bytes, because pieces start on 16-byte boundaries.
+- It uses at least two pages for each piece, so it is for testing only.
+- It does not cover `data`, `buffers`, `stack` or the arena. Use an array index there, which `--check` tests.
+
+## 9. Terminal and graphics libraries
+
+The translator learns how to call C once. Each library is then a description file it reads, not code built into it. A program names what it needs, and one that names nothing stays tiny.
+
+```
+program snake
+use sdl2
+```
+
+| Library | Gives you | Needs C? | Built from |
+| --- | --- | --- | --- |
+| `term` | Colours, cursor, single keys, window size | No | JP10 code: escape codes and system calls |
+| `ncurses` | Full-screen text, windows, menus | Yes | Description file |
+| `sdl2` | Windows, drawing, keyboard, mouse, game controllers, sound, timers | Yes | Description file |
+| `gtk3` | Desktop windows, buttons, menus, dialogs, and Cairo drawing | Yes | Description file |
+
+### Description files
+
+These hold the same contracts as chapter 5, without register names, because C fixes those.
+
+```
+library sdl2
+link    pkg-config sdl2
+
+const   SDL_INIT_VIDEO = 0x20
+const   SDL_INIT_AUDIO = 0x10
+struct  SDL_Rect { x: i32, y: i32, w: i32, h: i32 }
+
+c SDL_Init(flags: u32) returns i32
+c SDL_Delay(ms: u32)
+```
+
+**Most of each file can be generated.** `gcc -aux-info` lists every function a C header declares. A test on `ncurses.h` gave 552 in one run. A small `jp10 header` tool would turn that list into `c` lines, and add constants and struct layouts. That is how all of SDL gets covered without typing it in.
+
+**Some things need a hand-written line.** A few common calls, such as `SDL_LoadWAV` and `g_signal_connect`, are C macros and not real functions. The description file points them at the function underneath.
+
+### What the translator must handle
+
+- **Registers:** every C call destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and all `xmm` registers. It keeps `rbx`, `rbp` and `r12`-`r15`.
+- **Stack:** lined up to 16 bytes at every C call.
+- **More than six arguments:** the rest go on the stack.
+- **`f64` and `f32`:** needed first, because Cairo draws with them.
+- **Variable arguments:** `printf` and `printw` also need the number of `xmm` arguments in `rax`.
+- **Callbacks:** GTK and SDL call your functions. A function marked `callback` must leave `rbx`, `rbp` and `r12`-`r15` as it found them, and the translator checks that.
+- **Start and finish:** C has to start first and shut down last. In a program that uses C, `start` runs as C’s `main`, and `exit` becomes C’s `exit`. In a test, the plain system call lost everything `printf` had not yet written.
+
+### Sound
+
+- **Start with queued sound:** load or make the samples and hand them to `SDL_QueueAudio`. No callback is needed.
+- **Callback sound comes later.** SDL runs an audio callback on another thread, so data it shares with the rest of the program needs `SDL_LockAudioDevice` around it.
+
+### Leaving the terminal as you found it
+
+`term` and `ncurses` both change terminal settings, so a program must put them back before it ends.
+
+- **Clean-up:** one routine restores the settings, on a normal exit and on errors.
+- **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits. In ncurses, calling `raw` does the same.
+- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Add it when a program needs to notice window resizing or clean up after `kill`.
+- **Not covered:** a crash. Typing `reset` repairs the shell.
+
+## 10. Testing
+
+A translator bug gives a wrong program that looks right, so tests start with the first statement, not at the end.
+
+- **Runs correctly:** small programs with known output and exit status.
+- **Translates as promised:** the assembly for each statement compared with the table in chapter 4. This is what keeps “predictable” true.
+- **Refuses correctly:** one small program per error, checking the line and the message. These matter most, because the language’s value is in what it refuses.
+- **Agrees with C:** random arithmetic, comparisons and size changes, run in both and compared. Signed and unsigned edge cases hide here.
+- **Debugs correctly:** a scripted gdb session that stops at set lines.
+
+`make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
+
+## 11. Build order
+
+Stage 5 is the decision point: if `wc` is not clearly nicer to write than the nasmkit version, stop or rethink the design.
+
+| Stage | Adds | Finished when |
+| --- | --- | --- |
+| 0. On paper | Chapter 2 decided; `hello`, `cat` and `wc` written by hand in the language | They read well, with no rule bent to make them work |
+| 1. Hello | Sections, the functions list with just start, strings, system calls, line information | Hello World runs, and gdb stops on its source lines |
+| 2. Numbers | Integer types, `data` and `regs`, instructions, memory to memory, `fit`, jumps, `loop`, `if` | A counting loop matches the same code in C |
+| 3. Contracts | Functions, calls, the destroyed-register check, preserve and restore | Every refusal in chapters 4 and 5 has a passing test |
+| 4. Data | Structs, pointers, arrays, `as`, `stack`, `asm` blocks, program arguments, `--check` | `cat` copies any file correctly |
+| 5. Real tool | `use`, the `print` and `strings` libraries, division | `wc` matches the system’s `wc` on real files |
+| 6. Editor | Build, error marks, debugger, named registers | A bug in `wc` can be found without leaving Lite XL |
+| 7. First libraries | Several source files, the term, arena and heap libraries, heap guard mode | A small menu program works, and the shell is normal after Ctrl+C |
+| 8. Calling C | f64, decimal arithmetic and printing, C calls, callbacks, description files, jp10 header | C’s qsort sorts using a JP10 callback, and printf prints an f64 |
+| 9. ncurses | The ncurses description file | A file viewer with search works |
+| 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
+| 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
+
+**Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
+
+Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
+
+**Main risks**
+
+- **It grows into a weaker C.** The core rule is the defence: any feature that needs a hidden register stays out.
+- **The kit becomes the hobby.** Stage 5 is a tool to use, not a demo.
+- **The syntax is fixed too early.** Stage 0 costs an evening; changing it after stage 6 costs a rewrite.
+
+## 12. Sample program: cat
+
+This is the reference for how the language should read. A hand translation to GAS copied a large binary and a long pipe exactly.
+
+```
+#########################
+##  cat: copy a file   ##
+#########################
+program cat
+
+const   BUFSIZE = 65536
+buffers buf : u8[BUFSIZE]
+
+functions
+    copy(rbx fd: i32)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11, r12, r13
+        changes buf
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function copy {
+    regs  r12 left : i64
+          r13 at   : *u8
+          rax sent : i64
+
+    loop {
+        mov read(fd, buf, BUFSIZE), left
+        cmp 0, left
+        jg { return left }         # got data: skip the return
+        lea buf, at
+        loop {
+            mov write(1, at, left), sent
+            cmp 0, sent
+            jge { return sent }    # no error: skip the return
+            add sent, at
+            sub sent, left
+        } jg                       # more to write: go back
+    }
+}
+
+function start {
+    regs  rbx fd     : i32
+          rax result : i64
+
+    mov 0, fd                      # standard input
+    cmp 2, argc
+    jl {                           # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                      # opened: skip the error
+            call write(2, "cat: cannot open file\n")
+            call exit(1)
+        }
+    }
+    mov copy(fd), result
+    cmp 0, result
+    jge { call exit(1) }           # no error: skip this exit
+    call exit(0)
+}
+```
+
+## 13. Sample program: wc
+
+This is the stage 5 target. A hand translation to GAS gave the same counts as the system’s `wc` on all 989 source and text files it was tried on.
+
+```
+###############################################
+##  wc: count lines, words and bytes in a file
+###############################################
+program wc
+use print
+
+const   BUFSIZE = 65536
+data    lines  : i64 = 0
+        words  : i64 = 0
+        bytes  : i64 = 0
+        inside : i32 = 0               # 1 while inside a word
+buffers buf    : u8[BUFSIZE]
+
+functions
+    count(rsi at: reads *u8, rcx left: i64)  # left must be above 0
+        changes rax, rcx, rsi
+        changes lines, words, inside
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function count {
+    regs  rax c : i32
+
+    loop {
+        mov at[0], c
+        cmp '\n', c
+        jne { add 1, lines }           # not a new line: skip
+        if c = ' ' || (c >= 9 && c <= 13) {
+            mov 0, inside
+        } else {
+            cmp 0, inside
+            jne {                      # already in a word: skip
+                mov 1, inside
+                add 1, words
+            }
+        }
+        add 1, at
+        sub 1, left
+    } jne                              # more bytes: go back
+}
+
+function start {
+    regs  rbx fd  : i32
+          r12 got : i64
+
+    mov 0, fd                          # standard input
+    cmp 2, argc
+    jl {                               # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                          # opened: skip the error
+            call eprint("wc: cannot open ", argv[1], "\n")
+            call exit(1)
+        }
+    }
+    loop {
+        mov read(fd, buf, BUFSIZE), got
+        cmp 0, got
+        jle break                      # end of file, or an error
+        add got, bytes
+        call count(buf, got)
+    }
+    cmp 0, got
+    jge { call exit(1) }               # no error: skip this exit
+    call print(width(lines, 8), width(words, 8), width(bytes, 8), "\n")
+    call exit(0)
+}
+```

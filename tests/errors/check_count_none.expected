@@ -1,0 +1,2 @@
+tests/errors/check_count_none.j10:8: error: exit takes 1 argument (status), but 0 were given
+    Give exactly 1.

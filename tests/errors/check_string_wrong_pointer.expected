@@ -1,0 +1,2 @@
+tests/errors/check_string_wrong_pointer.j10:8: error: argument 2 of write, buf, is *i32, but a string was given
+    A string can only be passed as *u8.

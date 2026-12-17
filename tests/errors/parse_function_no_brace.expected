@@ -1,0 +1,2 @@
+tests/errors/parse_function_no_brace.j10:7: error: expected { after function start, found the end of the line
+    Write it as: function start {

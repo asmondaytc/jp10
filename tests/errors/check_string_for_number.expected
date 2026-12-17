@@ -1,0 +1,2 @@
+tests/errors/check_string_for_number.j10:8: error: argument 1 of exit, status, is a number (i32), but the argument is a string
+    Pass a number here.

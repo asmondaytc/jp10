@@ -1,0 +1,2 @@
+tests/errors/decl_no_number.syscalls:1: error: expected the system call number after syscall, found 'write'
+    Write it as: syscall 1 write(...)

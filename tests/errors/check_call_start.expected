@@ -1,0 +1,2 @@
+tests/errors/check_call_start.j10:8: error: calling your own functions is not supported yet
+    In stage 1 call can only run a system call: write, exit.

@@ -1,0 +1,261 @@
+/*
+ * read.c - step 1: split the source text into tokens.
+ *
+ * A token is a word, a number, a string, one punctuation character or
+ * the end of a line.  Each one keeps its line number, so later steps can
+ * report errors at the right line.  Comments (# to the end of the line)
+ * are dropped here.
+ */
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "jp10.h"
+
+/* ------------------------------------------------------------------ */
+/* Loading the file                                                   */
+/* ------------------------------------------------------------------ */
+
+Source *source_load(const char *path)
+{
+    FILE *f;
+    Source *src;
+    char *text = NULL;
+    size_t size = 0, cap = 0, n;
+    char chunk[4096];
+    char *p, *start;
+
+    f = fopen(path, "rb");
+    if (f == NULL)
+        error_plain("cannot open %s\nCheck the file name and that you can read it.",
+                    path);
+
+    /* Read the whole file, however long it is. */
+    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) {
+        if (size + n + 1 > cap) {
+            cap = (size + n + 1) * 2;
+            text = xrealloc(text, cap);
+        }
+        memcpy(text + size, chunk, n);
+        size += n;
+    }
+    fclose(f);
+    if (text == NULL)
+        text = xmalloc(1);
+    text[size] = '\0';
+
+    src = xmalloc(sizeof *src);
+    src->path = path;
+    src->text = text;
+    src->size = size;
+    src->nlines = 0;
+    src->lines = NULL;
+
+    /* Keep a copy of every line, for the listing made by "jp10 asm". */
+    start = text;
+    for (p = text; ; p++) {
+        if (*p == '\n' || (p == text + size && p > start)) {
+            src->lines = xrealloc(src->lines, (src->nlines + 1) * sizeof *src->lines);
+            src->lines[src->nlines++] = xstrndup(start, (size_t)(p - start));
+            start = p + 1;
+        }
+        if (p >= text + size)
+            break;
+    }
+    return src;
+}
+
+/* ------------------------------------------------------------------ */
+/* Making tokens                                                      */
+/* ------------------------------------------------------------------ */
+
+/* The punctuation characters the language uses, in this stage or later. */
+static const char punctuation[] = "(){}[],:=.*-+/<>!&|";
+
+static int is_word_start(int c)
+{
+    return isalpha(c) || c == '_';
+}
+
+static int is_word_char(int c)
+{
+    return isalnum(c) || c == '_';
+}
+
+static void add_token(TokenList *list, Token t)
+{
+    list->tok = xrealloc(list->tok, (list->count + 1) * sizeof *list->tok);
+    list->tok[list->count++] = t;
+}
+
+static Token new_token(TokenKind kind, int line)
+{
+    Token t;
+
+    memset(&t, 0, sizeof t);
+    t.kind = kind;
+    t.line = line;
+    return t;
+}
+
+/*
+ * Read a string starting at the opening quote *p.  Works out the escapes,
+ * moves p past the closing quote, and returns the token.
+ */
+static Token read_string(const char *path, const char **pp, int line)
+{
+    const char *p = *pp + 1;      /* skip the opening quote */
+    Token t = new_token(T_STRING, line);
+    char *bytes = xmalloc(strlen(p) + 1);
+    int len = 0;
+
+    for (;;) {
+        unsigned char c = (unsigned char)*p;
+
+        if (c == '"')
+            break;
+        if (c == '\n' || c == '\0')
+            error_at(path, line, "this string has no closing \"\n"
+                     "Add a \" at the end of the string, on the same line.\n"
+                     "To put a line break inside a string, write \\n.");
+        if (c == '\\') {
+            char e = p[1];
+
+            switch (e) {
+            case 'n':  bytes[len++] = '\n'; break;
+            case 't':  bytes[len++] = '\t'; break;
+            case '0':  bytes[len++] = '\0'; break;
+            case '\\': bytes[len++] = '\\'; break;
+            case '"':  bytes[len++] = '"';  break;
+            case '\'': bytes[len++] = '\''; break;
+            default:
+                if (e == '\n' || e == '\0')
+                    error_at(path, line, "this string has no closing \"\n"
+                             "Add a \" at the end of the string, on the same line.\n"
+                             "To put a line break inside a string, write \\n.");
+                error_at(path, line, "\\%c is not an escape JP10 knows\n"
+                         "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                         "To write a backslash itself, use \\\\.", e);
+            }
+            p += 2;
+            continue;
+        }
+        bytes[len++] = (char)c;
+        p++;
+    }
+
+    t.bytes = bytes;
+    t.len = len;
+    t.text = "a string";
+    *pp = p + 1;                  /* skip the closing quote */
+    return t;
+}
+
+/* Read a number starting at *pp; move pp past it. */
+static Token read_number(const char *path, const char **pp, int line)
+{
+    const char *start = *pp, *p = *pp;
+    Token t = new_token(T_NUMBER, line);
+    unsigned long long value = 0;
+    int too_big = 0;
+
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X' || p[1] == 'b' || p[1] == 'B')) {
+        while (is_word_char((unsigned char)*p))
+            p++;
+        error_at(path, line, "%.*s: hex and binary numbers are not supported yet\n"
+                 "Write the number in decimal for now.",
+                 (int)(p - start), start);
+    }
+
+    while (isdigit((unsigned char)*p)) {
+        int d = *p - '0';
+
+        /* Would value * 10 + d go past the largest 64-bit number? */
+        if (value > (18446744073709551615ULL - (unsigned long long)d) / 10)
+            too_big = 1;
+        value = value * 10 + (unsigned long long)d;
+        p++;
+    }
+
+    if (is_word_char((unsigned char)*p)) {
+        while (is_word_char((unsigned char)*p))
+            p++;
+        error_at(path, line, "%.*s is not a number or a name\n"
+                 "A name must start with a letter or _, and a number holds only digits.",
+                 (int)(p - start), start);
+    }
+
+    if (too_big)
+        error_at(path, line, "%.*s is too large for any type\n"
+                 "The largest number JP10 holds is 18446744073709551615, in a u64.",
+                 (int)(p - start), start);
+
+    t.text = xstrndup(start, (size_t)(p - start));
+    t.value = value;
+    *pp = p;
+    return t;
+}
+
+TokenList read_tokens(const Source *src)
+{
+    TokenList list;
+    const char *p = src->text;
+    int line = 1;
+
+    list.path = src->path;
+    list.tok = NULL;
+    list.count = 0;
+
+    for (;;) {
+        unsigned char c = (unsigned char)*p;
+
+        if (c == '\0' && p == src->text + src->size) {
+            add_token(&list, new_token(T_NEWLINE, line));
+            add_token(&list, new_token(T_EOF, line));
+            break;
+        }
+
+        if (c == '\n') {
+            add_token(&list, new_token(T_NEWLINE, line));
+            line++;
+            p++;
+        } else if (c == ' ' || c == '\t' || c == '\r') {
+            p++;
+        } else if (c == '#') {
+            /* A comment runs to the end of the line. */
+            while (*p != '\n' && *p != '\0')
+                p++;
+        } else if (is_word_start(c)) {
+            const char *start = p;
+            Token t = new_token(T_WORD, line);
+
+            while (is_word_char((unsigned char)*p))
+                p++;
+            t.text = xstrndup(start, (size_t)(p - start));
+            add_token(&list, t);
+        } else if (isdigit(c)) {
+            add_token(&list, read_number(src->path, &p, line));
+        } else if (c == '"') {
+            add_token(&list, read_string(src->path, &p, line));
+        } else if (c == '\'') {
+            error_at(src->path, line, "character constants such as 'a' are not supported yet\n"
+                     "Use the character's number for now, such as 10 for '\\n'.");
+        } else if (c != '\0' && strchr(punctuation, c) != NULL) {
+            /* (strchr would also find the zero that ends the list) */
+            Token t = new_token(T_PUNCT, line);
+
+            t.text = xstrndup(p, 1);
+            add_token(&list, t);
+            p++;
+        } else if (c > 32 && c < 127) {
+            error_at(src->path, line, "the character %c has no meaning here\n"
+                     "Remove it.  Comments start with #.", c);
+        } else {
+            error_at(src->path, line, "a byte 0x%02X that is not plain text was found outside a string\n"
+                     "Remove it.  Letters outside plain ASCII may only appear inside \"...\" or a # comment.",
+                     c);
+        }
+    }
+    return list;
+}

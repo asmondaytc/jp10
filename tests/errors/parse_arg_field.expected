@@ -1,0 +1,2 @@
+tests/errors/parse_arg_field.j10:8: error: only .len can follow usage, but found 'size'
+    Fields are not supported yet.  usage.len gives the length of a text string.

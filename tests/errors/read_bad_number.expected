@@ -1,0 +1,2 @@
+tests/errors/read_bad_number.j10:8: error: 12abc is not a number or a name
+    A name must start with a letter or _, and a number holds only digits.

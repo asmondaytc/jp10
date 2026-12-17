@@ -1,0 +1,2 @@
+tests/errors/decl_changes_twice.syscalls:2: error: rcx is listed twice in the changes of write
+    Remove one of them.

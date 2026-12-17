@@ -1,0 +1,2 @@
+tests/errors/decl_len_mark_bad.syscalls:1: error: expected NAME.len after =, found the number 12
+    Mark a length as: rdx len: i64 = buf.len

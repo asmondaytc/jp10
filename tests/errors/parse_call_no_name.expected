@@ -1,0 +1,2 @@
+tests/errors/parse_call_no_name.j10:8: error: expected a function name after call, found the number 5
+    Write it as: call exit(0)

@@ -1,0 +1,2 @@
+tests/errors/check_start_declared_twice.j10:5: error: start is already declared, on line 4
+    Remove this line.

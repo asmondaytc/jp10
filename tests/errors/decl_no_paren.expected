@@ -1,0 +1,2 @@
+tests/errors/decl_no_paren.syscalls:1: error: expected ( after exit, found 'rdi'
+    Write it as: syscall 60 exit(rdi name: type, ...)

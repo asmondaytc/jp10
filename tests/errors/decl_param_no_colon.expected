@@ -1,0 +1,2 @@
+tests/errors/decl_param_no_colon.syscalls:1: error: expected : after status, found 'i32'
+    Write each argument as: rdi fd: i32

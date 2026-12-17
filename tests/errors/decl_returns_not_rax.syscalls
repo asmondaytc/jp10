@@ -1,0 +1,2 @@
+syscall 1 write(rdi fd: i32)
+    returns rdx i64

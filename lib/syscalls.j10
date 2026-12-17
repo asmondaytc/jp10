@@ -1,0 +1,21 @@
+#############################################################
+##  syscalls.j10: the Linux system calls JP10 programs use
+#############################################################
+# Each declaration follows the kernel's rules (chapter 5):
+#   - arguments go in rdi, rsi, rdx, r10, r8, r9, in that order
+#   - the result comes back in rax
+#   - the kernel always destroys rcx and r11
+#
+# "len: i64 = buf.len" marks len as the length of buf.  A call may leave
+# it out when it passes a string for buf:  call write(1, "Hello\n")
+#
+# "returns never" marks a call that does not come back, such as exit.
+#
+# To add a system call, add its declaration here.
+
+syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
+    returns rax i64
+    changes rcx, r11
+
+syscall 60 exit(rdi status: i32)
+    returns never

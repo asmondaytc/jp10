@@ -1,0 +1,2 @@
+tests/errors/decl_returns_not_rax.syscalls:2: error: a system call returns its result in rax, not rdx
+    Write it as: returns rax i64

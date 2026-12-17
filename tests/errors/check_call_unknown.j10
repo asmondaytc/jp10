@@ -1,0 +1,10 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    call writ(1, "Hello\n")
+    call exit(0)
+}

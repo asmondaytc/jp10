@@ -1,0 +1,2 @@
+tests/errors/parse_section_twice.j10:4: error: there is already a text section, on line 3
+    Put everything for text in one section.

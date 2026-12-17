@@ -1,0 +1,11 @@
+program bad
+
+text    code0 = "0"
+
+functions
+    start()
+
+code
+function start {
+    call exit(code0)
+}

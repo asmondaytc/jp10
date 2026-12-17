@@ -1,0 +1,4 @@
+tests/errors/check_no_functions.j10:1: error: the program has no functions section
+    Add one after the program line:
+    functions
+        start()

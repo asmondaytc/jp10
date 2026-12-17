@@ -1,0 +1,3 @@
+syscall 60 exit(rdi status: i32)
+    returns never
+    returns rax i64

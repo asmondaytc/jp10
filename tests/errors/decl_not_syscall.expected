@@ -1,0 +1,2 @@
+tests/errors/decl_not_syscall.syscalls:1: error: expected syscall, found 'function'
+    Each declaration in this file starts with: syscall NUMBER name(...)

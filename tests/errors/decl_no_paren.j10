@@ -1,0 +1,10 @@
+program hello
+
+functions
+    start()
+
+code
+function start {
+    call write(1, "Hello World\n")
+    call exit(0)
+}

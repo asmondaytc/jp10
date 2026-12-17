@@ -1,0 +1,2 @@
+tests/errors/parse_program_no_name.j10:1: error: expected the program's name after program, found the end of the line
+    Write it as: program hello

@@ -1,0 +1,2 @@
+tests/errors/decl_returns_extra.syscalls:2: error: expected the end of the line after the result type, found 'i64'
+    Write it as: returns rax i64

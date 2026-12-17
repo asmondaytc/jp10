@@ -1,0 +1,2 @@
+tests/errors/parse_code_not_function.j10:7: error: expected function NAME {, found 'start'
+    Each function in the code section starts with: function NAME {

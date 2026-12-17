@@ -1,0 +1,2 @@
+tests/errors/parse_close_extra.j10:9: error: expected the end of the line after }, found 'start'
+    Put the closing } on a line of its own.

@@ -1,0 +1,13 @@
+# Built by make
+/jp10
+/jp10-sanitize
+
+# Built by the tests
+/tests/out/
+/tests/hello
+/tests/text
+/tests/escapes
+
+# Left behind if as or ld ever fails
+*.s
+*.o

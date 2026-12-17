@@ -1,0 +1,2 @@
+tests/errors/parse_program_extra.j10:1: error: expected the end of the line after the program's name, found 'world'
+    The first line is only: program NAME

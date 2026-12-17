@@ -1,0 +1,3 @@
+tests/errors/read_string_unclosed.j10:8: error: this string has no closing "
+    Add a " at the end of the string, on the same line.
+    To put a line break inside a string, write \n.

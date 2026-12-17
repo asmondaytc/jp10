@@ -1,0 +1,2 @@
+tests/errors/decl_too_many.syscalls:1: error: mmap has more than 6 arguments
+    A system call takes at most 6.

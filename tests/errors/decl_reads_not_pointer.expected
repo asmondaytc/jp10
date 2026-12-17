@@ -1,0 +1,2 @@
+tests/errors/decl_reads_not_pointer.syscalls:1: error: reads must be followed by a pointer type, found 'u8'
+    Write it as: reads *u8

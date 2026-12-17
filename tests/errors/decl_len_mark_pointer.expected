@@ -1,0 +1,2 @@
+tests/errors/decl_len_mark_pointer.syscalls:1: error: len is a pointer, so it cannot hold a length
+    Declare the length as a number, as in: rdx len: i64 = buf.len

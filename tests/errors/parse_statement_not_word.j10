@@ -1,0 +1,10 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    5
+    call exit(0)
+}

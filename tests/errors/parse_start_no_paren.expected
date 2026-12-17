@@ -1,0 +1,2 @@
+tests/errors/parse_start_no_paren.j10:4: error: expected ( after start, found the end of the line
+    Declare it as: start()

@@ -1,0 +1,2 @@
+tests/errors/check_start_defined_twice.j10:11: error: function start already has a body, on line 7
+    Remove one of them.

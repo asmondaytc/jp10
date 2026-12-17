@@ -1,0 +1,31 @@
+   1  program hello
+   2  
+   3  functions
+   4      start()
+   5  
+   6  code
+   7  function start {
+                .text
+                .globl   start
+                .type    start, @function
+            start:
+                .cfi_startproc
+                .cfi_undefined %rip
+   8      call write(1, "Hello World\n")
+                movl     $1, %edi
+                leaq     .Lstr1(%rip), %rsi
+                movq     $12, %rdx
+                movl     $1, %eax
+                syscall
+                .section .rodata
+            .Lstr1:
+                .asciz   "Hello World\n"
+                .text
+   9      call exit(0)
+                movl     $0, %edi
+                movl     $60, %eax
+                syscall
+  10  }
+                .cfi_endproc
+                .size    start, .-start
+                .section .note.GNU-stack,"",@progbits

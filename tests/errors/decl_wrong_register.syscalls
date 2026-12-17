@@ -1,0 +1,1 @@
+syscall 60 exit(rsi status: i32)

@@ -1,0 +1,2 @@
+tests/errors/check_too_large.j10:8: error: 3000000000 does not fit in status, argument 1 of exit, which is i32
+    i32 holds -2147483648 to 2147483647.

@@ -1,0 +1,2 @@
+tests/errors/parse_call_no_paren.j10:8: error: expected ( after exit, found the number 0
+    Write it as: call exit(...), even with no arguments.

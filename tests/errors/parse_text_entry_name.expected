@@ -1,0 +1,2 @@
+tests/errors/parse_text_entry_name.j10:3: error: expected a name for a text entry, found a string
+    Write each entry as: name = "text"

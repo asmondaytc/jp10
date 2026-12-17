@@ -1,0 +1,2 @@
+tests/errors/read_zero_byte.j10:2: error: a byte 0x00 that is not plain text was found outside a string
+    Remove it.  Letters outside plain ASCII may only appear inside "..." or a # comment.

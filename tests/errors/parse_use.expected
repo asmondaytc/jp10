@@ -1,0 +1,2 @@
+tests/errors/parse_use.j10:2: error: use is not supported yet
+    Stage 1 programs cannot use libraries.

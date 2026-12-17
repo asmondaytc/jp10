@@ -1,0 +1,2 @@
+tests/errors/decl_param_no_name.syscalls:1: error: expected a name after rdi, found ':'
+    Write each argument as: rdi fd: i32

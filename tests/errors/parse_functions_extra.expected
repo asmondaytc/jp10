@@ -1,0 +1,2 @@
+tests/errors/parse_functions_extra.j10:3: error: expected the end of the line after functions, found 'start'
+    Put each declaration on the lines below functions.

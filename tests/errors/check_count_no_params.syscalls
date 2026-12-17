@@ -1,0 +1,4 @@
+syscall 39 getpid()
+    returns rax i32
+syscall 60 exit(rdi status: i32)
+    returns never

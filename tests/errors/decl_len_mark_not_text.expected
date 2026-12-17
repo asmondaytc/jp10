@@ -1,0 +1,2 @@
+tests/errors/decl_len_mark_not_text.syscalls:1: error: fd is not a *u8, so it has no .len
+    Only a text pointer (*u8) has a length.

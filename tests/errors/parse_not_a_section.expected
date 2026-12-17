@@ -1,0 +1,2 @@
+tests/errors/parse_not_a_section.j10:3: error: expected a section name, found 'hello'
+    Sections start with text, functions or code.

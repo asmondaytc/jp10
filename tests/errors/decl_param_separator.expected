@@ -1,0 +1,2 @@
+tests/errors/decl_param_separator.syscalls:1: error: expected , or ) after argument 1 of write, found 'rsi'
+    Separate the arguments with commas and close the list with ).

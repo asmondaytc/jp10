@@ -1,0 +1,2 @@
+tests/errors/parse_text_extra.j10:3: error: expected the end of the line after the string, found a string
+    Put each text entry on a line of its own.

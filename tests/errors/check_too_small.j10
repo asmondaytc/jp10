@@ -1,0 +1,9 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    call exit(-2147483649)
+}

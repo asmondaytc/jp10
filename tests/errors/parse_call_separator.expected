@@ -1,0 +1,2 @@
+tests/errors/parse_call_separator.j10:8: error: expected , or ) after argument 1, found '+'
+    Separate the arguments with commas and close the list with ).

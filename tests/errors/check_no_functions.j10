@@ -1,0 +1,6 @@
+program bad
+
+code
+function start {
+    call exit(0)
+}

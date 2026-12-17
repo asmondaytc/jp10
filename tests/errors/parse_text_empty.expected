@@ -1,0 +1,2 @@
+tests/errors/parse_text_empty.j10:3: error: the text section is empty
+    Add an entry such as: usage = "usage: count FILE", or remove the line.

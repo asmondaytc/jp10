@@ -1,0 +1,2 @@
+tests/errors/parse_function_outside_code.j10:6: error: a function body must be in the code section
+    Add a line with code above it.

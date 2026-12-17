@@ -1,0 +1,2 @@
+tests/errors/parse_arg_as.j10:8: error: as is not supported yet
+    Stage 1 arguments are passed without conversions.

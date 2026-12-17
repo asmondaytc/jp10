@@ -1,0 +1,2 @@
+tests/errors/decl_returns_not_register.syscalls:2: error: expected a register for the result, found 'i64'
+    A system call returns its result in rax, or is marked: returns never

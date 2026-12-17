@@ -1,0 +1,1 @@
+syscall write(rdi fd: i32)
