@@ -1,0 +1,12 @@
+program bad
+
+const   N = 0 - 4
+buffers buf : u8[N]
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

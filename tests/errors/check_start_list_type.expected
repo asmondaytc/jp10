@@ -1,0 +1,2 @@
+tests/errors/check_start_list_type.j10:4: error: the list of start must be **u8, not *u8
+    Write them as: start(r14 argc: i64, r15 argv: **u8)

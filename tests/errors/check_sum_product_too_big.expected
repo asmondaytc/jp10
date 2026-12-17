@@ -1,0 +1,2 @@
+tests/errors/check_sum_product_too_big.j10:3: error: this sum does not fit in 64 bits
+    A constant runs from -9223372036854775808 to 18446744073709551615.

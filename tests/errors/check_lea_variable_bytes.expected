@@ -1,0 +1,2 @@
+tests/errors/check_lea_variable_bytes.j10:14: error: n is a variable, so lea needs its size
+    Write: lea p + n*1, q

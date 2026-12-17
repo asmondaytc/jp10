@@ -1,0 +1,19 @@
+program bad
+
+struct  Node { next: *Node, v: u32, pad: u32 }
+buffers nodes : Node[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i32
+          r12 j : i32
+          r13 n : u32
+
+    mov 0, i
+    mov 0, j
+    mov nodes[i].next[j].next.v, n
+    call exit(0)
+}

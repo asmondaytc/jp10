@@ -1,0 +1,2 @@
+tests/errors/parse_regs_twice.j10:10: error: regs must come once, at the top of the function
+    Put all its entries in one regs.

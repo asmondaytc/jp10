@@ -1,0 +1,16 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx n : i64
+
+    mov 0, n
+    call getpid()
+    asm reads rcx {
+        nop
+    }
+    call exit(0)
+}

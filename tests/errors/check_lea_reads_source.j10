@@ -1,0 +1,20 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+
+functions
+    f(rdi p: reads *Item)
+        changes rsi
+
+    start()
+
+code
+function f {
+    regs  rsi q : *u32
+
+    lea p.flags, q
+}
+
+function start {
+    call exit(0)
+}

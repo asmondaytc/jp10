@@ -1,0 +1,13 @@
+program warn
+
+struct  Pair { tag: u8, value: u32 }
+buffers pairs : Pair[4]
+
+functions
+    start()
+
+code
+function start {
+    mov 5, pairs[1].value
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_pointer_sub_pointer.j10:13: error: taking one pointer from another is refused for now
+    Keep a count in a number instead.

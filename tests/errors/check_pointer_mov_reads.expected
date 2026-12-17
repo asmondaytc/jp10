@@ -1,0 +1,2 @@
+tests/errors/check_pointer_mov_reads.j10:13: error: p is a reads pointer, and q is not
+    Copying it would let something write through it.  Declare q as reads *u8.

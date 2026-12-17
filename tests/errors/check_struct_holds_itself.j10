@@ -1,0 +1,11 @@
+program bad
+
+struct  Node { next: Node, v: u32 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

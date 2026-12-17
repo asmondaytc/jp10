@@ -1,0 +1,8 @@
+# An index narrower than 64 bits is used as it is, without extending it.
+file lower.c
+old
+            extend(L, line, type_signed(idx), idx->type->bits, place_op(idx, 0), 64,
+                   reg_op(B, 64));
+new
+            op2(L, L_MOV, line, 64, place_op(idx, 64), reg_op(B, 64));
+end

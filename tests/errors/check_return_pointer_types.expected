@@ -1,0 +1,2 @@
+tests/errors/check_return_pointer_types.j10:11: error: q (*u32) does not fit in the result of f (*u8)
+    Use as to read it as another type of the same size.

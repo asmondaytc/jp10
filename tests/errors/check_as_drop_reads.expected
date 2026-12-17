@@ -1,0 +1,2 @@
+tests/errors/check_as_drop_reads.j10:13: error: as cannot drop reads: p is a reads pointer
+    Write: as reads *u8

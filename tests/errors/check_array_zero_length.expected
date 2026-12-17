@@ -1,0 +1,2 @@
+tests/errors/check_array_zero_length.j10:3: error: an array needs a length above 0, not 0
+    Write it as: u8[64]

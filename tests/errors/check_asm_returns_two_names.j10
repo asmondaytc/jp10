@@ -1,0 +1,15 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rax a : i64
+          rax b : i64
+
+    asm returns rax {
+        movl $5, %eax
+    }
+    call exit(0)
+}

@@ -1,0 +1,19 @@
+# An 8-bit imul is done in 32 bits: --check compares the answer.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i8
+          r12 m : i8
+
+    mov -8, n
+    mov 16, m
+    imul m, n
+    mov -8, n
+    mov 17, m
+    imul m, n
+    call exit(0)
+}

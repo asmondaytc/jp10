@@ -1,2 +1,2 @@
 tests/errors/check_return_sign.j10:11: error: n (u32) does not fit in the result of f (i32)
-    Reading the same bits as another type needs as, which comes in stage 4.  Use fit to check the value.
+    To read the same bits as another type, use as.  Use fit to check the value.

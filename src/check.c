@@ -3,6 +3,10 @@
  *
  * It looks at one line at a time:
  *   - every name is declared, and no name hides another
+ *   - struct layouts, with warnings for padding C would add; constant
+ *     sums; array lengths
+ *   - every place in memory: fields, items, pointers, its address and
+ *     the scratch registers that address needs (chapter 4)
  *   - every function is declared once, has one body, and has a sound
  *     contract: parameters, result, uses and changes
  *   - every operand fits the instruction: sizes, signs and constants
@@ -12,6 +16,8 @@
  *   - return, preserve and restore are written correctly
  *   - every variable a function reads or writes is in its uses or changes
  *   - fit is followed by je or jne; break and continue are inside a loop
+ *   - pointers, lea, as and reads are used as chapters 3 and 5 say, and
+ *     an asm block's lists are sound
  *
  * Then regcheck.c follows every path of each function for registers and
  * flags.
@@ -43,27 +49,60 @@ static int is_text_pointer(const Type *t)
     return t->letter == '*' && t->to->letter == 'u' && t->to->bits == 8;
 }
 
-/* Write a type the way it is written in the source: i32, *u8, **u8 */
+static int is_pointer(const Type *t)
+{
+    return t->letter == '*';
+}
+
+/* An array or a struct: something that cannot be moved whole. */
+static int is_aggregate(const Type *t)
+{
+    return t->letter == 'a' || t->letter == 's';
+}
+
+/* Write a type the way it is written in the source: i32, *u8, u8[64], Item */
 static const char *type_name(const Type *t)
 {
-    static char buf[4][80];
+    static char buf[8][120];
     static int which = 0;
-    char *b = buf[which++ % 4];     /* a few at once can be in one message */
+    char *b = buf[which++ % 8];     /* a few at once can be in one message */
+    char tmp[100];
 
     if (t->letter == '*') {
-        char tmp[64];
-
         snprintf(tmp, sizeof tmp, "%s", type_name(t->to));
-        snprintf(b, 80, "*%s", tmp);
+        snprintf(b, 120, "%s*%s", t->reads ? "reads " : "", tmp);
+    } else if (t->letter == 'a') {
+        snprintf(tmp, sizeof tmp, "%s", type_name(t->to));
+        snprintf(b, 120, "%s[%lld]", tmp, t->count);
+    } else if (t->letter == 's') {
+        snprintf(b, 120, "%s", t->sname);
     } else {
-        snprintf(b, 80, "%c%d", t->letter, t->bits);
+        snprintf(b, 120, "%c%d", t->letter, t->bits);
     }
     return b;
+}
+
+/* The same type, ignoring reads on the outermost pointer. */
+static int same_type(const Type *a, const Type *b)
+{
+    if (a->letter != b->letter)
+        return 0;
+    switch (a->letter) {
+    case '*': return same_type(a->to, b->to) && a->to->reads == b->to->reads;
+    case 'a': return a->count == b->count && same_type(a->to, b->to);
+    case 's': return a->sdef == b->sdef;
+    default:  return a->bits == b->bits;
+    }
 }
 
 /* The smallest and largest value of a number type, as text. */
 static void type_range(const Type *t, char *low, char *high, size_t size)
 {
+    if (is_pointer(t)) {
+        snprintf(low, size, "0");
+        snprintf(high, size, "0 (the only constant a pointer takes)");
+        return;
+    }
     if (t->letter == 'u') {
         snprintf(low, size, "0");
         if (t->bits == 64)
@@ -76,9 +115,14 @@ static void type_range(const Type *t, char *low, char *high, size_t size)
     }
 }
 
-/* Does the number (negative, value) fit in the number type t? */
+/* Does the number (negative, value) fit in the number type t?  A pointer
+ * takes only 0 (chapter 3). */
 static int fits(int negative, unsigned long long value, const Type *t)
 {
+    if (is_pointer(t))
+        return value == 0;
+    if (is_aggregate(t))
+        return 0;
     if (t->letter == 'u') {
         if (negative)
             return 0;
@@ -89,9 +133,18 @@ static int fits(int negative, unsigned long long value, const Type *t)
     return value <= (1ULL << (t->bits - 1)) - 1;
 }
 
-/* Does type b hold every value of type a? */
+/*
+ * Does type b hold every value of type a?  For numbers, the rules of
+ * chapter 3.  A pointer holds a pointer to the same type, and a reads
+ * pointer also holds one without reads, but not the other way round.
+ */
 static int holds(const Type *a, const Type *b)
 {
+    if (is_pointer(a) || is_pointer(b))
+        return is_pointer(a) && is_pointer(b) && same_type(a->to, b->to)
+               && (!a->reads || b->reads);
+    if (is_aggregate(a) || is_aggregate(b))
+        return 0;
     if (a->letter == b->letter)
         return a->bits <= b->bits;
     if (a->letter == 'u' && b->letter == 'i')
@@ -171,6 +224,26 @@ static DataEntry *find_data(Program *prog, const char *name)
 
 /* A register name of the function being checked: a parameter, a named
  * result, or a name in regs. */
+static StructDef *find_struct(Program *prog, const char *name)
+{
+    int i;
+
+    for (i = 0; i < prog->nstructs; i++)
+        if (strcmp(prog->structs[i].name, name) == 0)
+            return &prog->structs[i];
+    return NULL;
+}
+
+static BufEntry *find_buf(Program *prog, const char *name)
+{
+    int i;
+
+    for (i = 0; i < prog->nbufs; i++)
+        if (strcmp(prog->bufs[i].name, name) == 0)
+            return &prog->bufs[i];
+    return NULL;
+}
+
 static RegEntry *find_local(Ctx *ctx, const char *name)
 {
     int i;
@@ -209,9 +282,13 @@ static int global_line(Program *prog, const char *name)
     DataEntry *d = find_data(prog, name);
     TextEntry *t = find_text(prog, name);
     Decl *f = find_func(prog, name);
+    StructDef *s = find_struct(prog, name);
+    BufEntry *b = find_buf(prog, name);
 
     if (c != NULL) return c->line;
+    if (s != NULL) return s->line;
     if (d != NULL) return d->line;
+    if (b != NULL) return b->line;
     if (t != NULL) return t->line;
     if (f != NULL) return f->line;
     return 0;
@@ -280,6 +357,27 @@ static void check_global_names(Program *prog)
             error_at(path, e->line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", e->name, first);
     }
+    for (i = 0; i < prog->nstructs; i++) {
+        int first = global_line(prog, prog->structs[i].name);
+
+        if (first != prog->structs[i].line)
+            error_at(path, prog->structs[i].line, "%s is already declared, on line %d\n"
+                     "Give one of them another name.", prog->structs[i].name, first);
+        if (find_func(prog, prog->structs[i].name) != NULL)
+            error_at(path, prog->structs[i].line, "%s is already the name of a function\n"
+                     "Give the struct another name.", prog->structs[i].name);
+    }
+    for (i = 0; i < prog->nbufs; i++) {
+        int first = global_line(prog, prog->bufs[i].name);
+
+        check_not_reserved(prog, prog->bufs[i].name, prog->bufs[i].line);
+        if (first != prog->bufs[i].line)
+            error_at(path, prog->bufs[i].line, "%s is already declared, on line %d\n"
+                     "Give one of them another name.", prog->bufs[i].name, first);
+        if (find_func(prog, prog->bufs[i].name) != NULL)
+            error_at(path, prog->bufs[i].line, "%s is already the name of a function\n"
+                     "Give the buffer another name.", prog->bufs[i].name);
+    }
     for (i = 0; i < prog->nconsts; i++)
         if (find_func(prog, prog->consts[i].name) != NULL)
             error_at(path, prog->consts[i].line, "%s is already the name of a function\n"
@@ -296,6 +394,9 @@ static void check_global_names(Program *prog)
 }
 
 static const char *type_name(const Type *t);
+static void resolve_type(Program *prog, Type *t, int need_layout, const char *path);
+static long long type_size(const Type *t);
+static int type_align(const Type *t);
 
 /* A name that belongs to one function: a parameter, a named result or a
  * name in regs.  It may not hide a const, data or text name, or a
@@ -316,7 +417,7 @@ static void check_listed_var(Program *prog, const Decl *d, const Listed *v, cons
 {
     const char *path = prog->src->path;
 
-    if (find_data(prog, v->name) != NULL)
+    if (find_data(prog, v->name) != NULL || find_buf(prog, v->name) != NULL)
         return;
     if (find_const(prog, v->name) != NULL)
         error_at(path, v->line, "%s is a constant, so it cannot be in %s\n"
@@ -326,7 +427,7 @@ static void check_listed_var(Program *prog, const Decl *d, const Listed *v, cons
                  "Text strings never change, and reading them needs no listing.  "
                  "Remove %s.", v->name, list, v->name);
     error_at(path, v->line, "%s in the %s of %s is not declared\n"
-             "%s lists variables from the data section.  Check the spelling.",
+             "%s lists variables from the data and buffers sections.  Check the spelling.",
              v->name, list, d->name, list);
 }
 
@@ -340,6 +441,38 @@ static void check_decl(Program *prog, Decl *d)
     if (find_syscall(prog, d->name) != NULL)
         error_at(path, d->line, "%s is the name of a system call\n"
                  "Give the function another name.", d->name);
+
+    /* Registers hold numbers and pointers. */
+    for (i = 0; i < d->nparams; i++) {
+        resolve_type(prog, d->params[i].type, 0, path);
+        if (is_aggregate(d->params[i].type))
+            error_at(path, d->params[i].line, "%s is %s, which does not fit in a register\n"
+                     "Pass a pointer to it instead, such as: %s *%s", d->params[i].name,
+                     type_name(d->params[i].type), reg_names[d->params[i].reg],
+                     type_name(d->params[i].type));
+    }
+    if (d->has_result) {
+        resolve_type(prog, d->result_type, 0, path);
+        if (is_aggregate(d->result_type))
+            error_at(path, d->result_line, "a result cannot be %s, which does not fit in a "
+                     "register\nReturn a pointer to it instead.", type_name(d->result_type));
+    }
+
+    /* Program arguments: the count, an i64, and the list, a **u8. */
+    if (strcmp(d->name, "start") == 0) {
+        for (i = 0; i < d->nparams; i++) {
+            const Type *t = d->params[i].type;
+            int ok = i == 0 ? (t->letter == 'i' && t->bits == 64)
+                            : (is_pointer(t) && is_pointer(t->to) && t->to->to->letter == 'u'
+                               && t->to->to->bits == 8);
+
+            if (!ok)
+                error_at(path, d->params[i].line, "%s of start must be %s, not %s\n"
+                         "Write them as: start(r14 argc: i64, r15 argv: **u8)",
+                         i == 0 ? "the count" : "the list", i == 0 ? "i64" : "**u8",
+                         type_name(t));
+        }
+    }
 
     for (i = 0; i < d->nparams; i++) {
         Param *pa = &d->params[i];
@@ -498,6 +631,11 @@ static void collect_locals(Ctx *ctx)
     for (i = 0; i < f->nregs; i++) {
         RegEntry *r = &f->regs[i];
 
+        resolve_type(prog, r->type, 0, ctx->path);
+        if (is_aggregate(r->type))
+            error_at(ctx->path, r->line, "%s is %s, which does not fit in a register\n"
+                     "Put it on the stack instead, or keep a pointer to it in %s.",
+                     r->name, type_name(r->type), reg_names[r->reg]);
         check_local_name(prog, r->name, r->line, "regs");
         if (r->reg == RSP)
             error_at(ctx->path, r->line, "rsp cannot be named in regs\n"
@@ -508,7 +646,29 @@ static void collect_locals(Ctx *ctx)
                          "Give one of them another name.", r->name, ctx->locals[j].line);
         ctx->locals[ctx->nlocals++] = *r;
     }
-    (void)type_name;
+
+    /* The stack section: names that belong to this function too. */
+    for (i = 0; i < f->nstack; i++) {
+        BufEntry *b = &f->stack[i];
+
+        resolve_type(prog, b->type, 1, ctx->path);
+        check_local_name(prog, b->name, b->line, "stack");
+        for (j = 0; j < ctx->nlocals; j++)
+            if (strcmp(ctx->locals[j].name, b->name) == 0)
+                error_at(ctx->path, b->line, "%s is already declared, on line %d\n"
+                         "Give one of them another name.", b->name, ctx->locals[j].line);
+        for (j = 0; j < i; j++)
+            if (strcmp(f->stack[j].name, b->name) == 0)
+                error_at(ctx->path, b->line, "%s is already declared, on line %d\n"
+                         "Give one of them another name.", b->name, f->stack[j].line);
+
+        /* Its place among the stack names, aligned like a field. */
+        b->size = type_size(b->type);
+        b->align = type_align(b->type);
+        f->stack_size = (f->stack_size + b->align - 1) / b->align * b->align;
+        b->offset = f->stack_size;
+        f->stack_size += b->size;
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -516,6 +676,223 @@ static void collect_locals(Ctx *ctx)
 /* ------------------------------------------------------------------ */
 
 static void const_value(Program *prog, ConstEntry *c);
+static void resolve_type(Program *prog, Type *t, int need_layout, const char *path);
+static long long type_size(const Type *t);
+
+/* A number with its sign, for constant sums. */
+typedef struct {
+    int negative;
+    unsigned long long value;
+} Num;
+
+static Num make_num(int negative, unsigned long long value)
+{
+    Num n;
+
+    n.negative = negative && value != 0;
+    n.value = value;
+    return n;
+}
+
+/* Too large or too small for 64 bits. */
+static void sum_too_big(const char *path, int line)
+{
+    error_at(path, line, "this sum does not fit in 64 bits\n"
+             "A constant runs from -9223372036854775808 to 18446744073709551615.");
+}
+
+static Num num_add(Num a, Num b, const char *path, int line)
+{
+    if (a.negative == b.negative) {
+        unsigned long long limit = a.negative ? 0x8000000000000000ULL : ~0ULL;
+
+        if (a.value > limit - b.value)
+            sum_too_big(path, line);
+        return make_num(a.negative, a.value + b.value);
+    }
+    if (a.value >= b.value)
+        return make_num(a.negative, a.value - b.value);
+    return make_num(b.negative, b.value - a.value);
+}
+
+static Num num_mul(Num a, Num b, const char *path, int line)
+{
+    int negative = a.negative != b.negative;
+    unsigned long long limit = negative ? 0x8000000000000000ULL : ~0ULL;
+
+    if (b.value != 0 && a.value > limit / b.value)
+        sum_too_big(path, line);
+    return make_num(negative, a.value * b.value);
+}
+
+/* Work out a constant sum (chapter 3). */
+static Num eval_expr(Program *prog, Expr *e, const char *path)
+{
+    Num a, b;
+
+    switch (e->kind) {
+    case E_NUM:
+        return make_num(0, e->value);
+    case E_NAME: {
+        ConstEntry *c = find_const(prog, e->name);
+
+        if (c == NULL) {
+            if (global_line(prog, e->name) != 0)
+                error_at(path, e->line, "%s is not a constant, so it cannot be in a sum\n"
+                         "A sum is made of numbers, constants, .len and sizeof.", e->name);
+            error_at(path, e->line, "%s is not declared\n"
+                     "Check the spelling, or declare it in the const section.", e->name);
+        }
+        const_value(prog, c);
+        return make_num(c->negative, c->number);
+    }
+    case E_LEN: {
+        TextEntry *t = find_text(prog, e->name);
+
+        if (t == NULL)
+            error_at(path, e->line, "%s is not a text string, so it has no .len\n"
+                     "Only names from the text section have a length.", e->name);
+        return make_num(0, (unsigned long long)t->len);
+    }
+    case E_SIZEOF:
+        resolve_type(prog, e->type, 1, path);
+        return make_num(0, (unsigned long long)type_size(e->type));
+    case E_NEG:
+        a = eval_expr(prog, e->a, path);
+        if (!a.negative && a.value > 0x8000000000000000ULL)
+            sum_too_big(path, e->line);
+        return make_num(!a.negative, a.value);
+    case E_ADD:
+    case E_SUB:
+        a = eval_expr(prog, e->a, path);
+        b = eval_expr(prog, e->b, path);
+        if (e->kind == E_SUB)
+            b = make_num(!b.negative, b.value);
+        return num_add(a, b, path, e->line);
+    case E_MUL:
+        return num_mul(eval_expr(prog, e->a, path), eval_expr(prog, e->b, path), path, e->line);
+    case E_DIV:
+        a = eval_expr(prog, e->a, path);
+        b = eval_expr(prog, e->b, path);
+        if (b.value == 0)
+            error_at(path, e->line, "this sum divides by 0\n"
+                     "Check the constants it uses.");
+        return make_num(a.negative != b.negative, a.value / b.value);  /* toward zero */
+    }
+    return make_num(0, 0);
+}
+
+/* ------------------------------------------------------------------ */
+/* Struct layout (chapter 3)                                          */
+/* ------------------------------------------------------------------ */
+
+static int type_align(const Type *t)
+{
+    switch (t->letter) {
+    case '*': return 8;
+    case 'a': return type_align(t->to);
+    case 's': return t->sdef->align;
+    default:  return t->bits / 8;
+    }
+}
+
+static long long type_size(const Type *t)
+{
+    switch (t->letter) {
+    case '*': return 8;
+    case 'a': return t->count * type_size(t->to);
+    case 's': return t->sdef->size;
+    default:  return t->bits / 8;
+    }
+}
+
+static void layout_struct(Program *prog, StructDef *s);
+
+/*
+ * Find what a type names: a struct's definition and an array's length.
+ * need_layout: its size must be known (a pointer's target need not be,
+ * so a struct can point to its own kind).
+ */
+static void resolve_type(Program *prog, Type *t, int need_layout, const char *path)
+{
+    switch (t->letter) {
+    case '*':
+        resolve_type(prog, t->to, 0, path);
+        break;
+    case 'a': {
+        Num n = eval_expr(prog, t->count_expr, path);
+
+        if (n.negative || n.value == 0 || n.value > 0x7FFFFFFFFFFFULL)
+            error_at(path, t->line, "an array needs a length above 0, not %s%llu\n"
+                     "Write it as: u8[64]", n.negative ? "-" : "", n.value);
+        t->count = (long long)n.value;
+        resolve_type(prog, t->to, 1, path);
+        break;
+    }
+    case 's':
+        if (t->sdef == NULL) {
+            t->sdef = find_struct(prog, t->sname);
+            if (t->sdef == NULL)
+                error_at(path, t->line, "%s is not a type\n"
+                         "Types are i8 ... i64, u8 ... u64, pointers, arrays, and the "
+                         "structs in the struct section.", t->sname);
+        }
+        if (need_layout)
+            layout_struct(prog, t->sdef);
+        break;
+    default:
+        break;
+    }
+}
+
+/*
+ * Lay out a struct: its fields in the order written, with no padding
+ * added.  A field that is not aligned, and a size that is not a multiple
+ * of the alignment, give warnings (chapter 3).
+ */
+static void layout_struct(Program *prog, StructDef *s)
+{
+    const char *path = prog->src->path;
+    long long offset = 0;
+    int align = 1, i, j;
+
+    if (s->state == 2)
+        return;
+    if (s->state == 1)
+        error_at(path, s->line, "%s holds itself\n"
+                 "A struct cannot hold its own kind; it can hold a pointer to it.", s->name);
+    s->state = 1;
+
+    for (i = 0; i < s->nfields; i++) {
+        Field *f = &s->fields[i];
+        int a;
+
+        check_not_reserved(prog, f->name, f->line);
+        for (j = 0; j < i; j++)
+            if (strcmp(s->fields[j].name, f->name) == 0)
+                error_at(path, f->line, "%s already has a field named %s, on line %d\n"
+                         "Give each field its own name.", s->name, f->name, s->fields[j].line);
+        resolve_type(prog, f->type, 1, path);
+        a = type_align(f->type);
+        if (offset % a != 0)
+            warning_at(path, f->line, "%s starts at byte %lld of %s, which is not a multiple "
+                       "of its alignment, %d\n"
+                       "Add a padding field before it, such as: _pad%d: u8[%lld]",
+                       f->name, offset, s->name, a, i, a - offset % a);
+        f->offset = offset;
+        offset += type_size(f->type);
+        if (a > align)
+            align = a;
+    }
+    if (offset % align != 0)
+        warning_at(path, s->line, "%s is %lld bytes, which is not a multiple of its "
+                   "alignment, %d\n"
+                   "Add a padding field at the end, such as: _pad: u8[%lld], so that items in "
+                   "an array stay aligned.", s->name, offset, align, align - offset % align);
+    s->size = offset;
+    s->align = align;
+    s->state = 2;
+}
 
 /*
  * The value of an operand that must be a constant: a number, name.len,
@@ -537,7 +914,14 @@ static int constant_of(Program *prog, const Arg *a, int *negative, unsigned long
         *value = (unsigned long long)e->len;
         return 1;
     }
-    if (a->kind == A_NAME) {
+    if (a->kind == A_EXPR) {
+        Num n = eval_expr(prog, a->expr, prog->src->path);
+
+        *negative = n.negative;
+        *value = n.value;
+        return 1;
+    }
+    if (a->kind == A_NAME && a->npath == 0) {
         ConstEntry *c = find_const(prog, a->name);
 
         if (c == NULL)
@@ -559,7 +943,7 @@ static int constant_of(Program *prog, const Arg *a, int *negative, unsigned long
 /* Work out a const, following other consts it is made from. */
 static void const_value(Program *prog, ConstEntry *c)
 {
-    const char *path = prog->src->path;
+    const char *path = c->file != NULL ? c->file : prog->src->path;
     const Arg *a = &c->value;
 
     if (c->state == 2)
@@ -597,9 +981,30 @@ static void check_consts_and_data(Program *prog)
     for (i = 0; i < prog->nconsts; i++)
         const_value(prog, &prog->consts[i]);
 
+    /* Every struct is laid out, in order, so its warnings come once. */
+    for (i = 0; i < prog->nstructs; i++) {
+        check_not_reserved(prog, prog->structs[i].name, prog->structs[i].line);
+        layout_struct(prog, &prog->structs[i]);
+    }
+
+    for (i = 0; i < prog->nbufs; i++) {
+        resolve_type(prog, prog->bufs[i].type, 1, path);
+        prog->bufs[i].size = type_size(prog->bufs[i].type);
+        prog->bufs[i].align = type_align(prog->bufs[i].type);
+    }
+
     for (i = 0; i < prog->ndatas; i++) {
         DataEntry *d = &prog->datas[i];
         char low[32], high[32];
+
+        resolve_type(prog, d->type, 1, path);
+        if (is_aggregate(d->type))
+            error_at(path, d->line, "%s is %s, and data holds numbers and pointers\n"
+                     "Put %s in buffers, where everything starts as zero.",
+                     d->name, d->type->letter == 'a' ? "an array" : "a struct", d->name);
+        if (is_pointer(d->type) && !(d->init.kind == A_NUMBER && d->init.value == 0))
+            error_at(path, d->line, "a pointer in data starts as 0\n"
+                     "Write it as: %s : %s = 0", d->name, type_name(d->type));
 
         if (d->init.kind == A_LEN && find_text(prog, d->init.name) == NULL)
             error_at(path, d->line, "%s is not a text string, so it has no .len\n"
@@ -711,16 +1116,43 @@ static const char *two_declarations(Ctx *ctx, const Place *a, const Place *b, in
     return buf;
 }
 
-/* Find where an operand lives: a constant, a register in regs, or memory. */
-static Place resolve(Ctx *ctx, const Arg *a, int line)
+static Place resolve(Ctx *ctx, const Arg *a, int line);
+
+static BufEntry *find_stack(Ctx *ctx, const char *name, int *index)
+{
+    int i;
+
+    for (i = 0; i < ctx->func->nstack; i++)
+        if (strcmp(ctx->func->stack[i].name, name) == 0) {
+            *index = i;
+            return &ctx->func->stack[i];
+        }
+    return NULL;
+}
+
+static Place *copy_place(const Place *p)
+{
+    Place *c = xmalloc(sizeof *c);
+
+    *c = *p;
+    return c;
+}
+
+/* The name alone: a constant, a register, or a variable in data, buffers
+ * or on the stack. */
+static Place resolve_name(Ctx *ctx, const Arg *a, int line)
 {
     Program *prog = ctx->prog;
     Place p;
     RegEntry *r;
     DataEntry *d;
+    BufEntry *b, *st;
+    int si = 0;
 
     memset(&p, 0, sizeof p);
     p.reg = REG_NONE;
+    p.addr.length = -1;
+    p.addr.reg = REG_NONE;
 
     if (a->kind == A_LEN && find_text(prog, a->name) == NULL) {
         if (global_line(prog, a->name) != 0 || find_local(ctx, a->name) != NULL)
@@ -729,7 +1161,7 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
         error_at(ctx->path, line, "%s is not declared\n"
                  "Check the spelling, or add it to the text section.", a->name);
     }
-    if (constant_of(prog, a, &p.negative, &p.value)) {
+    if (a->npath == 0 && constant_of(prog, a, &p.negative, &p.value)) {
         p.kind = P_CONST;
         return p;
     }
@@ -743,7 +1175,9 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
         error_at(ctx->path, line, "%s is a function, not a value\n"
                  "Keep its result with mov %s(...), x, and then use x.", a->name, a->name);
     d = find_data(prog, a->name);
-    if (a->negative && (r != NULL || d != NULL))
+    b = find_buf(prog, a->name);
+    st = find_stack(ctx, a->name, &si);
+    if (a->negative && (r != NULL || d != NULL || b != NULL || st != NULL))
         error_at(ctx->path, line, "-%s: only a constant can follow a minus sign\n"
                  "To change the sign of a variable, use neg.", a->name);
     if (r != NULL) {
@@ -754,22 +1188,343 @@ static Place resolve(Ctx *ctx, const Arg *a, int line)
         p.decl_line = r->line;
         return p;
     }
-    if (d != NULL) {
+    if (d != NULL || b != NULL || st != NULL) {
         p.kind = P_MEM;
-        p.type = d->type;
-        p.name = d->name;
-        p.decl_line = d->line;
+        p.whole = 1;
+        p.name = a->name;
+        if (st != NULL) {
+            p.type = st->type;
+            p.decl_line = st->line;
+            p.addr.base = AB_STACK;
+            p.addr.stack = si;
+            p.is_stack = 1;
+        } else {
+            p.type = d != NULL ? d->type : b->type;
+            p.decl_line = d != NULL ? d->line : b->line;
+            p.addr.base = AB_SYM;
+            p.addr.sym = a->name;
+        }
+        if (p.type->letter == 'a') {
+            p.addr.length = p.type->count;
+            p.addr.array = a->name;
+        }
         return p;
     }
     if (find_text(prog, a->name) != NULL)
         error_at(ctx->path, line, "%s is a string, and instructions work on numbers\n"
                  "%s.len is its length.", a->name, a->name);
+    if (find_struct(prog, a->name) != NULL)
+        error_at(ctx->path, line, "%s is a type, not a value\n"
+                 "For its size, write sizeof(%s).", a->name, a->name);
     if (reg_lookup(a->name) != REG_NONE)
         error_at(ctx->path, line, "%s is a register, so it needs a name\n"
                  "Declare it in regs, such as: regs %s n : i64, then write n.",
                  a->name, a->name);
     error_at(ctx->path, line, "%s is not declared\n"
-             "Check the spelling, or declare it in regs, data or const.", a->name);
+             "Check the spelling, or declare it in regs, data, buffers, stack or const.",
+             a->name);
+    return p;
+}
+
+/* What a pointer points to: memory reached through a register (AB_REG)
+ * or through a pointer loaded from memory (AB_LOAD). */
+static Place through_pointer(const Place *ptr)
+{
+    Place m;
+
+    memset(&m, 0, sizeof m);
+    m.kind = P_MEM;
+    m.reg = REG_NONE;
+    m.name = ptr->name;
+    m.decl_line = ptr->decl_line;
+    m.type = ptr->type->to;
+    m.addr.length = -1;
+    m.addr.reg = REG_NONE;
+    m.addr.reads = ptr->type->reads;
+    if (ptr->kind == P_REG) {
+        m.addr.base = AB_REG;
+        m.addr.reg = ptr->reg;
+        m.addr.reg_name = ptr->name;
+    } else {
+        m.addr.base = AB_LOAD;
+        m.addr.load = copy_place(ptr);
+    }
+    return m;
+}
+
+/* One step along a place: .field or [index]. */
+static void step(Ctx *ctx, Place *p, const Access *acc)
+{
+    const char *path = ctx->path;
+    Type *t = p->type;
+
+    if (p->kind == P_CONST)
+        error_at(path, acc->line, "a constant has no %s\n"
+                 "Only variables have fields and items.", acc->is_index ? "items" : "fields");
+
+    /* Through a pointer: p.field and p[i] mean what it points to. */
+    if (is_pointer(t)) {
+        Type *to = t->to;
+        int reads = t->reads;
+
+        if (!acc->is_index && to->letter != 's')
+            error_at(path, acc->line, "%s points to %s, which has no fields\n"
+                     "Use %s[0] for what it points to.", p->name, type_name(to), p->name);
+        *p = through_pointer(p);
+        p->addr.reads = reads;
+        if (acc->is_index) {
+            /* p[i]: the item i places along; a pointer does not know its length */
+            p->type = to;
+            p->whole = 0;
+            p->addr.length = -1;
+            goto index_item;
+        }
+        t = p->type;
+    } else if (p->kind == P_REG) {
+        error_at(path, acc->line, "%s is %s, so it has no %s\n"
+                 "Only arrays have items, structs fields, and pointers both.", p->name,
+                 type_name(t), acc->is_index ? "items" : "fields");
+    }
+
+    if (!acc->is_index) {
+        int i;
+        StructDef *s;
+
+        if (t->letter != 's')
+            error_at(path, acc->line, "%s is %s, so it has no fields\n"
+                     "Only structs have fields.", p->name, type_name(t));
+        s = t->sdef;
+        layout_struct(ctx->prog, s);
+        for (i = 0; i < s->nfields; i++)
+            if (strcmp(s->fields[i].name, acc->field) == 0)
+                break;
+        if (i == s->nfields)
+            error_at(path, acc->line, "%s has no field named %s\n"
+                     "Check the spelling in struct %s.", s->name, acc->field, s->name);
+        p->addr.disp += s->fields[i].offset;
+        p->type = s->fields[i].type;
+        p->whole = 0;
+        if (p->type->letter == 'a') {
+            p->addr.length = p->type->count;
+            p->addr.array = acc->field;
+        } else {
+            p->addr.length = -1;
+        }
+        return;
+    }
+
+    if (t->letter != 'a')
+        error_at(path, acc->line, "%s is %s, so it has no items\n"
+                 "Only arrays and pointers have items.", p->name, type_name(t));
+    p->type = t->to;
+    p->whole = 0;
+
+index_item: {
+        Place idx = resolve(ctx, acc->index, acc->line);
+        long long size = type_size(p->type);
+
+        if (idx.kind == P_CONST) {
+            if (p->addr.length >= 0 && (idx.negative || idx.value >= (unsigned long long)p->addr.length))
+                error_at(path, acc->line, "index %s is outside %s, which has %lld items\n"
+                         "The items are 0 to %lld.", number_text(idx.negative, idx.value),
+                         p->addr.array, p->addr.length, p->addr.length - 1);
+            if (idx.value > 0x7FFFFFFFFFFFULL)
+                error_at(path, acc->line, "index %s is too far for any address\n"
+                         "Check the index.", number_text(idx.negative, idx.value));
+            p->addr.disp += (idx.negative ? -1 : 1) * (long long)idx.value * size;
+        } else {
+            if (!is_number_type(idx.type))
+                error_at(path, acc->line, "%s is %s, but an index must be a whole number\n"
+                         "Use an integer variable as the index.", idx.name,
+                         type_name(idx.type));
+            if (p->addr.index != NULL)
+                error_at(path, acc->line, "this place has two variable indexes\n"
+                         "Make a pointer to the first part with lea, then index that.");
+            p->addr.index = copy_place(&idx);
+            p->addr.index_length = p->addr.length;
+            p->addr.index_array = p->addr.array;
+            p->addr.scale = size;
+            p->addr.odd = !(size == 1 || size == 2 || size == 4 || size == 8);
+        }
+        if (p->type->letter == 'a') {
+            p->addr.length = p->type->count;
+        } else {
+            p->addr.length = -1;
+        }
+    }
+}
+
+/* X as T: the same bits, read as another type of the same size. */
+static void apply_as(Ctx *ctx, Place *p, Type *as, int line)
+{
+    const char *path = ctx->path;
+
+    resolve_type(ctx->prog, as, 0, path);
+    if (p->kind == P_CONST)
+        error_at(path, line, "a constant needs no as\n"
+                 "as reads a variable's bits as another type.  Write the constant itself.");
+    if (is_aggregate(p->type) || is_aggregate(as))
+        error_at(path, line, "as cannot read %s as %s\n"
+                 "as works on numbers and pointers of the same size.", type_name(p->type),
+                 type_name(as));
+    if (type_size(p->type) != type_size(as))
+        error_at(path, line, "%s is %lld bytes, and %s is %lld\n"
+                 "as never changes the size: it only reads the same bits another way.  "
+                 "To change the size, use mov or fit.", type_name(p->type),
+                 type_size(p->type), type_name(as), type_size(as));
+    if (is_pointer(p->type) && p->type->reads && is_pointer(as) && !as->reads)
+        error_at(path, line, "as cannot drop reads: %s is a reads pointer\n"
+                 "Write: as reads %s", p->name, type_name(as));
+    if (is_pointer(p->type) && p->type->reads && !is_pointer(as))
+        error_at(path, line, "as cannot read a reads pointer as a number\n"
+                 "That would let something write through it later.");
+    p->type = as;
+}
+
+/* How many scratch registers an address needs (chapter 4). */
+static void count_needs(Place *p)
+{
+    Addr *a = &p->addr;
+    int index_needs = 0;
+
+    if (p->kind != P_MEM)
+        return;
+    if (a->index != NULL) {
+        Place *i = a->index;
+
+        index_needs = !(i->kind == P_REG && i->type->bits == 64 && !a->odd);
+    }
+    if (a->base == AB_LOAD) {
+        count_needs(a->load);
+        if (a->load->addr.needs > 1)
+            a->needs = 3;       /* refused by the caller */
+        else
+            a->needs = 1 + index_needs;
+    } else {
+        a->needs = index_needs;
+    }
+}
+
+/* lea p + n*S + K: plain bytes added to a pointer. */
+static Place resolve_bytes(Ctx *ctx, const Arg *a, int line)
+{
+    Arg base;
+    Place ptr, m;
+
+    memset(&base, 0, sizeof base);
+    base.kind = A_NAME;
+    base.name = a->name;
+    base.line = a->line;
+    ptr = resolve_name(ctx, &base, line);
+    if (ptr.kind == P_CONST || !is_pointer(ptr.type))
+        error_at(ctx->path, line, "%s is not a pointer, so lea cannot add bytes to it\n"
+                 "For the address of a variable, write: lea %s, p", a->name, a->name);
+    m = through_pointer(&ptr);
+    if (a->expr != NULL) {
+        Num n;
+
+        if (a->expr->kind == E_NAME && find_const(ctx->prog, a->expr->name) == NULL
+            && (find_local(ctx, a->expr->name) != NULL || global_line(ctx->prog, a->expr->name)))
+            error_at(ctx->path, line, "%s is a variable, so lea needs its size\n"
+                     "Write: lea %s + %s*1, q", a->expr->name, a->name, a->expr->name);
+        n = eval_expr(ctx->prog, a->expr, ctx->path);
+        m.addr.disp = n.negative ? -(long long)n.value : (long long)n.value;
+    }
+    if (a->index != NULL) {
+        Place idx = resolve(ctx, a->index, line);
+
+        if (idx.kind == P_CONST) {
+            m.addr.disp += (idx.negative ? -1 : 1) * (long long)idx.value * a->scale;
+        } else {
+            if (!is_number_type(idx.type))
+                error_at(ctx->path, line, "%s is %s, but an index must be a whole number\n"
+                         "Use an integer variable.", idx.name, type_name(idx.type));
+            m.addr.index = copy_place(&idx);
+            m.addr.index_length = -1;
+            m.addr.scale = a->scale;
+        }
+    }
+    count_needs(&m);
+    return m;
+}
+
+/* A place as written, for messages: items[i].flags, p.next[2] */
+static char *place_text(const Arg *a, int upto)
+{
+    char buf[400];
+    size_t n;
+    int i;
+
+    snprintf(buf, sizeof buf, "%s", a->name);
+    for (i = 0; i < upto; i++) {
+        const Access *acc = &a->path[i];
+
+        n = strlen(buf);
+        if (!acc->is_index) {
+            snprintf(buf + n, sizeof buf - n, ".%s", acc->field);
+        } else if (acc->index->kind == A_NUMBER) {
+            snprintf(buf + n, sizeof buf - n, "[%s]",
+                     number_text(acc->index->negative, acc->index->value));
+        } else if (acc->index->kind == A_NAME) {
+            char *inner = place_text(acc->index, acc->index->npath);
+
+            snprintf(buf + n, sizeof buf - n, "[%s]", inner);
+            free(inner);
+        } else {
+            snprintf(buf + n, sizeof buf - n, "[...]");
+        }
+    }
+    return xstrdup(buf);
+}
+
+/* A name in a sum must be a constant: a variable of the function is
+ * caught here, where its name is known (chapter 3). */
+static void sum_has_no_variables(Ctx *ctx, const Expr *e, int line)
+{
+    int si;
+
+    if (e == NULL)
+        return;
+    if (e->kind == E_NAME && (find_local(ctx, e->name) != NULL
+                              || find_stack(ctx, e->name, &si) != NULL))
+        error_at(ctx->path, line, "%s is a variable, so it cannot be in a sum\n"
+                 "A sum is made of numbers, constants, .len and sizeof.  To add a variable, "
+                 "use add.", e->name);
+    sum_has_no_variables(ctx, e->a, line);
+    sum_has_no_variables(ctx, e->b, line);
+}
+
+/*
+ * Find where an operand lives: a constant, a register in regs, or a place
+ * in memory with its address.
+ */
+static Place resolve(Ctx *ctx, const Arg *a, int line)
+{
+    Place p;
+    int i;
+
+    if (a->kind == A_BYTES)
+        return resolve_bytes(ctx, a, line);
+    if (a->kind == A_EXPR)
+        sum_has_no_variables(ctx, a->expr, line);
+    if (a->kind == A_NAME && a->npath > 0 && find_const(ctx->prog, a->name) != NULL)
+        error_at(ctx->path, line, "%s is a constant, so it has no fields or items\n"
+                 "Only variables have fields and items.", a->name);
+    p = resolve_name(ctx, a, line);
+    for (i = 0; i < a->npath; i++) {
+        /* Messages name the place as far as it goes: items[i].id */
+        if (i > 0)
+            p.name = place_text(a, i);
+        step(ctx, &p, &a->path[i]);
+    }
+    if (a->npath > 0 && p.kind == P_MEM)
+        p.name = place_text(a, a->npath);
+    if (a->as_type != NULL)
+        apply_as(ctx, &p, a->as_type, line);
+    count_needs(&p);
+    if (p.kind == P_MEM && p.addr.needs > 2)
+        error_at(ctx->path, line, "reaching this place needs more than two scratch registers\n"
+                 "Load the pointer into a register of its own first.");
     return p;
 }
 
@@ -812,6 +1567,8 @@ static int scratch_needed(const Stmt *s)
         return 0;
     if (is_op(s, "fit"))
         return 1;
+    if (is_op(s, "lea"))
+        return b->kind == P_MEM;                /* lea cannot store in memory */
 
     if (is_op(s, "cmp") || is_op(s, "test")) {
         if (a->kind == P_CONST)
@@ -859,23 +1616,190 @@ static int scratch_needed(const Stmt *s)
  */
 static void scratch_clash(Ctx *ctx, int line, Reg scratch, const Place *p, const char *what)
 {
-    if (scratch == REG_NONE || p->kind != P_REG || p->reg != scratch)
+    if (scratch == REG_NONE)
+        return;
+    if (p->kind == P_MEM) {
+        /* The registers an address reads: its pointer and its index. */
+        if (p->addr.base == AB_REG && p->addr.reg == scratch)
+            error_at(ctx->path, line, "%s needs %s as its scratch register, but the pointer "
+                     "%s is in %s\n"
+                     "Name another scratch register with via, or keep %s in another register.",
+                     what, reg_names[scratch], p->addr.reg_name, reg_names[scratch],
+                     p->addr.reg_name);
+        if (p->addr.index != NULL)
+            scratch_clash(ctx, line, scratch, p->addr.index, what);
+        if (p->addr.base == AB_LOAD)
+            scratch_clash(ctx, line, scratch, p->addr.load, what);
+        return;
+    }
+    if (p->kind != P_REG || p->reg != scratch)
         return;
     error_at(ctx->path, line, "%s needs %s as its scratch register, but %s is in %s\n"
              "Name another scratch register with via, or keep %s in another register.",
              what, reg_names[scratch], p->name, reg_names[scratch], p->name);
 }
 
+/* Does any register this place reads equal r? */
+static int place_uses_reg(const Place *p, Reg r)
+{
+    if (p->kind == P_REG)
+        return p->reg == r;
+    if (p->kind != P_MEM)
+        return 0;
+    if (p->addr.base == AB_REG && p->addr.reg == r)
+        return 1;
+    if (p->addr.index != NULL && place_uses_reg(p->addr.index, r))
+        return 1;
+    return p->addr.base == AB_LOAD && place_uses_reg(p->addr.load, r);
+}
+
+/* lea PLACE, p  and  lea p + n*S + K, q (chapter 4) */
+static void check_lea(Ctx *ctx, Stmt *s)
+{
+    Place *a = &s->places[0], *b = &s->places[1];
+    Type *want;
+
+    if (a->kind == P_CONST)
+        error_at(ctx->path, s->line, "lea needs a place, not a constant\n"
+                 "Write it as: lea buf, at");
+    if (a->kind == P_REG)
+        error_at(ctx->path, s->line, "%s is in a register, so it has no address\n"
+                 "lea takes a place in memory: a variable, an item or a field.", a->name);
+    if (b->kind == P_CONST || !is_pointer(b->type))
+        error_at(ctx->path, s->line, "the address goes into a pointer, and %s is %s\n"
+                 "Declare %s as a pointer, such as *%s.", b->kind == P_CONST ? "a constant"
+                 : b->name, b->kind == P_CONST ? "a number" : type_name(b->type),
+                 b->kind == P_CONST ? "it" : b->name,
+                 type_name(a->type->letter == 'a' ? a->type->to : a->type));
+
+    /* The address of an array is a pointer to its first item. */
+    want = xmalloc(sizeof *want);
+    memset(want, 0, sizeof *want);
+    want->letter = '*';
+    want->bits = 64;
+    want->to = a->type->letter == 'a' ? a->type->to : a->type;
+    want->reads = a->addr.reads;
+    if (!holds(want, b->type)) {
+        if (want->reads && !b->type->reads)
+            error_at(ctx->path, s->line, "this address is reached through a reads pointer, "
+                     "but %s is not one\n"
+                     "Declare %s as reads %s.", b->name, b->name, type_name(b->type));
+        error_at(ctx->path, s->line, "this address is %s, which does not fit in %s (%s)\n"
+                 "Declare %s as %s, or use as to read it as another pointer type.",
+                 type_name(want), b->name, type_name(b->type), b->name, type_name(want));
+    }
+    if (b->kind == P_MEM && b->addr.reads)
+        error_at(ctx->path, s->line, "%s is reached through a reads pointer, so nothing can "
+                 "be written there\nPut the address in a register.", b->name);
+}
+
+/* What a pointer may do: mov, cmp, add, sub and lea (chapter 3). */
+static void check_pointer_op(Ctx *ctx, Stmt *s)
+{
+    Place *a = &s->places[0], *b = &s->places[1];
+    const char *op = s->op;
+    int line = s->line;
+
+    if (!(is_op(s, "mov") || is_op(s, "cmp") || is_op(s, "add") || is_op(s, "sub")))
+        error_at(ctx->path, line, "%s does not work on pointers\n"
+                 "A pointer can be moved, compared, stepped with add and sub, or made with "
+                 "lea.", op);
+    if (is_op(s, "cmp")) {
+        if (a->kind == P_CONST) {
+            if (!fits(a->negative, a->value, b->type))
+                error_at(ctx->path, line, "a pointer can only be compared with 0, or with "
+                         "another pointer\nWrite: cmp 0, %s", b->name);
+            return;
+        }
+        if (!is_pointer(a->type) || !is_pointer(b->type) || !same_type(a->type->to, b->type->to))
+            error_at(ctx->path, line, "%s (%s) and %s (%s) cannot be compared\n"
+                     "A pointer can only be compared with 0, or with another pointer to the "
+                     "same type.", a->name, type_name(a->type), b->name, type_name(b->type));
+        return;
+    }
+    if (b->kind == P_CONST)
+        error_at(ctx->path, line, "the second operand of %s must be a variable\n"
+                 "The answer goes there, so it cannot be a constant.", op);
+    if (is_op(s, "add") || is_op(s, "sub")) {
+        long long size;
+
+        if (!is_pointer(b->type))
+            error_at(ctx->path, line, "%s is a pointer, and %s is %s\n"
+                     "A pointer can be added to a pointer, not to a number.",
+                     a->name, b->name, type_name(b->type));
+        if (a->kind != P_CONST && is_pointer(a->type))
+            error_at(ctx->path, line, "%s one pointer %s another is refused for now\n"
+                     "Keep a count in a number instead.", is_op(s, "add") ? "adding" : "taking",
+                     is_op(s, "add") ? "to" : "from");
+        size = type_size(b->type->to);
+        if (a->kind == P_CONST && size > 0 && a->value % (unsigned long long)size != 0)
+            warning_at(ctx->path, line, "%s steps %s by %s bytes, but it points to %s, which "
+                       "is %lld bytes\n"
+                       "add on a pointer adds bytes.  If you meant items, write %s * "
+                       "sizeof(%s).", op, b->name, number_text(a->negative, a->value),
+                       type_name(b->type->to), size, number_text(0, a->value),
+                       type_name(b->type->to));
+        return;
+    }
+    /* mov */
+    if (a->kind == P_CONST) {
+        if (!fits(a->negative, a->value, b->type))
+            error_at(ctx->path, line, "a pointer takes only the constant 0\n"
+                     "For an address, use lea.");
+        return;
+    }
+    if (!holds(a->type, b->type)) {
+        if (is_pointer(a->type) && is_pointer(b->type) && a->type->reads && !b->type->reads)
+            error_at(ctx->path, line, "%s is a reads pointer, and %s is not\n"
+                     "Copying it would let something write through it.  Declare %s as %s.",
+                     a->name, b->name, b->name, type_name(a->type));
+        error_at(ctx->path, line, "%s (%s) does not fit in %s (%s)\n"
+                 "Use as to read it as another type of the same size.", a->name,
+                 type_name(a->type), b->name, type_name(b->type));
+    }
+}
+
 static void check_op_types(Ctx *ctx, Stmt *s)
 {
     const char *op = s->op;
     Place *a = &s->places[0], *b = &s->places[1];
-    int line = s->line;
+    int line = s->line, i;
+
+    if (is_op(s, "lea")) {
+        check_lea(ctx, s);
+        return;
+    }
+    for (i = 0; i < s->nops; i++)
+        if (s->places[i].kind != P_CONST && is_aggregate(s->places[i].type))
+            error_at(ctx->path, line, "%s is %s, which cannot be used whole\n"
+                     "Work on its fields or items, one at a time.", s->places[i].name,
+                     type_name(s->places[i].type));
+    /* Nothing is written through a reads pointer (chapter 5). */
+    {
+        const Place *dst = &s->places[s->nops - 1];
+
+        if (!(is_op(s, "cmp") || is_op(s, "test")) && dst->kind == P_MEM && dst->addr.reads) {
+            /* The reads pointer: in a register, or loaded from memory. */
+            const char *ptr = dst->addr.base == AB_REG ? dst->addr.reg_name
+                              : dst->addr.base == AB_LOAD ? dst->addr.load->name : dst->name;
+
+            error_at(ctx->path, line, "%s is a reads pointer, so nothing can be written "
+                     "through it\nOnly read through %s, or declare it without reads.",
+                     ptr, ptr);
+        }
+    }
 
     if (s->nops == 1) {
         if (a->kind == P_CONST)
             error_at(ctx->path, line, "%s needs a variable, not a constant\n"
                      "Write it as: %s x", op, op);
+        if (is_pointer(a->type))
+            error_at(ctx->path, line, "%s does not work on pointers\n"
+                     "Step a pointer with add or sub.", op);
+        return;
+    }
+    if ((a->kind != P_CONST && is_pointer(a->type)) || (b->kind != P_CONST && is_pointer(b->type))) {
+        check_pointer_op(ctx, s);
         return;
     }
 
@@ -940,8 +1864,8 @@ static void check_op_types(Ctx *ctx, Stmt *s)
     if (!holds(a->type, b->type)) {
         if (a->type->bits == b->type->bits)
             error_at(ctx->path, line, "%s does not fit in %s\n%s\n"
-                     "Reading the same bits as another type needs as, which comes in "
-                     "stage 4.  Use fit to check the value.",
+                     "To read the same bits as another type, use as.  "
+                     "Use fit to check the value.",
                      a->name, b->name, two_declarations(ctx, a, b, line));
         if (is_signed(a->type) && !is_signed(b->type))
             error_at(ctx->path, line, "%s does not fit in %s\n%s\n"
@@ -962,8 +1886,17 @@ static void check_op(Ctx *ctx, Stmt *s)
         s->places[i] = resolve(ctx, &s->ops[i], s->line);
     check_op_types(ctx, s);
 
-    /* Which scratch registers: r11, or the via register (chapter 4). */
+    /* Which scratch registers: r11, or the via register (chapter 4).
+     * Addresses take theirs first, then the line's own work. */
     n = scratch_needed(s);
+    s->nown = n;
+    for (i = 0; i < s->nops; i++)
+        if (s->places[i].kind == P_MEM)
+            n += s->places[i].addr.needs;
+    if (n > 2)
+        error_at(ctx->path, s->line, "this line needs %d scratch registers\n"
+                 "There can be two: r11 and one named with via.  Put one of the values in a "
+                 "register first.", n);
     s->nscratch = n;
     s->scratch[0] = s->scratch[1] = REG_NONE;
     if (s->via != REG_NONE) {
@@ -976,11 +1909,16 @@ static void check_op(Ctx *ctx, Stmt *s)
         if (n == 0)
             error_at(ctx->path, s->line, "this line needs no scratch register\n"
                      "Remove via %s.", reg_names[s->via]);
-        for (i = 0; i < s->nops; i++)
+        for (i = 0; i < s->nops; i++) {
             if (s->places[i].kind == P_REG && s->places[i].reg == s->via)
                 error_at(ctx->path, s->line, "via %s is the register of %s\n"
                          "The scratch register must be one this line does not use.",
                          reg_names[s->via], s->places[i].name);
+            if (place_uses_reg(&s->places[i], s->via))
+                error_at(ctx->path, s->line, "via %s is a register the address of %s reads\n"
+                         "The scratch register must be one this line does not use.",
+                         reg_names[s->via], s->places[i].name);
+        }
         if (n == 1) {
             s->scratch[0] = s->via;
         } else {
@@ -988,16 +1926,20 @@ static void check_op(Ctx *ctx, Stmt *s)
             s->scratch[1] = s->via;
         }
     } else if (n == 2) {
+        if (s->nown == 2)
+            error_at(ctx->path, s->line, "this line needs two scratch registers\n"
+                     "Both values are 8 bits and in memory, so each is extended first.  "
+                     "Name the second with via, as in: %s a, b via rax", s->op);
         error_at(ctx->path, s->line, "this line needs two scratch registers\n"
-                 "Both values are 8 bits and in memory, so each is extended first.  "
-                 "Name the second with via, as in: %s a, b via rax", s->op);
+                 "Its addresses and its own work each need one.  Name the second with via, "
+                 "as in: %s a, b via rax", s->op);
     } else if (n == 1) {
         s->scratch[0] = R11;
     }
 
     /* r11 cannot be an operand of a line that uses it as scratch. */
     for (i = 0; i < s->nops; i++)
-        if (s->scratch[0] == R11)
+        if (s->scratch[0] == R11 || s->scratch[1] == R11)
             scratch_clash(ctx, s->line, R11, &s->places[i], "this line");
 
     /* Shifting a value in rcx by a count elsewhere: loading cl would
@@ -1034,6 +1976,31 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
     if (l->kind == P_CONST && r->kind == P_CONST)
         error_at(ctx->path, c->line, "this test compares two constants\n"
                  "One of them must be a variable.");
+    if ((l->kind != P_CONST && is_aggregate(l->type)) || (r->kind != P_CONST && is_aggregate(r->type)))
+        error_at(ctx->path, c->line, "a test compares numbers and pointers\n"
+                 "Compare one field or item at a time.");
+    {
+        /* An address that needs a scratch register, and the compare's
+         * own scratch work, share r11: if has no via. */
+        int addr = (l->kind == P_MEM ? l->addr.needs : 0) + (r->kind == P_MEM ? r->addr.needs : 0);
+        int own;
+
+        if (l->kind == P_CONST || r->kind == P_CONST) {
+            const Place *k = l->kind == P_CONST ? l : r;
+
+            v = l->kind == P_CONST ? r : l;
+            own = v->type->bits == 64 && !fits_imm32(k->negative, k->value);
+        } else {
+            own = l->type->bits != r->type->bits || (l->kind == P_MEM && r->kind == P_MEM);
+        }
+        if (addr + own > 1)
+            error_at(ctx->path, c->line, "this test needs two scratch registers, and if has "
+                     "no via\n"
+                     "Compare with cmp and a jump, which can name one with via, or put a "
+                     "value in a register first.");
+        if (addr + own > 0)
+            *scratch = 1;
+    }
 
     if (l->kind == P_CONST || r->kind == P_CONST) {
         const Place *k = l->kind == P_CONST ? l : r;
@@ -1043,10 +2010,13 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
             constant_too_big(ctx, c->line, k, v, ", so the test would always give the same answer");
         c->is_signed = is_signed(v->type);
         c->bits = v->type->bits;
-        if (v->type->bits == 64 && !fits_imm32(k->negative, k->value))
-            *scratch = 1;
         return;
     }
+    if (is_pointer(l->type) != is_pointer(r->type)
+        || (is_pointer(l->type) && !same_type(l->type->to, r->type->to)))
+        error_at(ctx->path, c->line, "%s (%s) and %s (%s) cannot be compared\n"
+                 "A pointer can only be compared with 0, or with another pointer to the "
+                 "same type.", l->name, type_name(l->type), r->name, type_name(r->type));
 
     if (!holds(l->type, r->type) && !holds(r->type, l->type))
         error_at(ctx->path, c->line, "%s and %s cannot be compared\n%s\n"
@@ -1056,8 +2026,6 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
     v = holds(l->type, r->type) ? r : l;    /* the larger type */
     c->is_signed = is_signed(v->type);
     c->bits = v->type->bits;
-    if (l->type->bits != r->type->bits || (l->kind == P_MEM && r->kind == P_MEM))
-        *scratch = 1;
 }
 
 /* No test of an if that uses r11 as scratch may read a value in r11. */
@@ -1181,6 +2149,11 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
             error_at(path, s->line, "argument %d of %s, %s, is %s, but a string was given\n"
                      "A string can only be passed as *u8.",
                      argno, callee, pa->name, type_name(pa->type));
+        if (!s->decl->is_syscall && !pa->type->reads)
+            error_at(path, s->line, "argument %d of %s, %s, is not a reads pointer, but a "
+                     "string was given\n"
+                     "A string cannot be changed.  Declare %s as reads *u8.",
+                     argno, callee, pa->name, pa->name);
         if (a->kind == A_STRING) {
             v->kind = V_INLINE;
             v->arg = a;
@@ -1191,13 +2164,47 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
         return;
     }
 
-    /* A number or a variable. */
+    /* A number, a variable, or an array passed as a pointer to its item. */
     v->place = resolve(ctx, a, s->line);
-    if (!is_number_type(pa->type))
-        error_at(path, s->line, "argument %d of %s, %s, is a pointer (%s), but a %s was given\n"
-                 "Pass a string, or a name from the text section.  Passing pointers "
-                 "comes in stage 4.", argno, callee, pa->name, type_name(pa->type),
-                 v->place.kind == P_CONST ? "number" : "variable");
+    if (v->place.kind == P_MEM && v->place.addr.needs > 0)
+        error_at(path, s->line, "argument %d of %s is reached through a scratch register\n"
+                 "Put it in a variable or register of its own first.", argno, callee);
+    if (v->place.kind != P_CONST && v->place.type->letter == 'a' && is_pointer(pa->type)) {
+        Type want;
+
+        memset(&want, 0, sizeof want);
+        want.letter = '*';
+        want.bits = 64;
+        want.to = v->place.type->to;
+        want.reads = v->place.addr.reads;
+        if (!holds(&want, pa->type))
+            error_at(path, s->line, "%s is %s, and argument %d of %s, %s, is %s\n"
+                     "An array is passed as a pointer to its items: %s.",
+                     v->place.name, type_name(v->place.type), argno, callee, pa->name,
+                     type_name(pa->type), type_name(&want));
+        v->kind = V_ADDRESS;
+        return;
+    }
+    if (v->place.kind != P_CONST && is_aggregate(v->place.type))
+        error_at(path, s->line, "%s is %s, which cannot be passed whole\n"
+                 "Pass a pointer to it: lea %s into a pointer first.", v->place.name,
+                 type_name(v->place.type), v->place.name);
+    if (is_pointer(pa->type) && v->place.kind == P_CONST && !fits(v->place.negative,
+                                                                  v->place.value, pa->type))
+        error_at(path, s->line, "argument %d of %s, %s, is a pointer (%s), but a number was "
+                 "given\n"
+                 "Pass a pointer, an array or a string.  The only number a pointer takes "
+                 "is 0.", argno, callee, pa->name, type_name(pa->type));
+    if (is_pointer(pa->type) && v->place.kind != P_CONST && !is_pointer(v->place.type))
+        error_at(path, s->line, "argument %d of %s, %s, is a pointer (%s), but %s is a number (%s)\n"
+                 "Pass a pointer, an array or a string.", argno, callee, pa->name,
+                 type_name(pa->type), v->place.name, type_name(v->place.type));
+    if (!is_pointer(pa->type) && v->place.kind != P_CONST && is_pointer(v->place.type))
+        error_at(path, s->line, "argument %d of %s, %s, is a number (%s), but %s is a "
+                 "pointer (%s)\n"
+                 "To pass its bits as a number, write: %s as u64", argno, callee, pa->name,
+                 type_name(pa->type), v->place.name, type_name(v->place.type),
+                 v->place.name);
 
     if (v->place.kind == P_CONST) {
         char low[32], high[32];
@@ -1217,10 +2224,20 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 
     v->kind = V_PLACE;
     if (!holds(v->place.type, pa->type)) {
+        if (is_pointer(v->place.type) && is_pointer(pa->type) && v->place.type->reads
+            && !pa->type->reads)
+            error_at(path, s->line, "%s is a reads pointer, and argument %d of %s, %s, is "
+                     "not\n"
+                     "Passing it on would let %s write through it.", v->place.name, argno,
+                     callee, pa->name, callee);
+        if (is_pointer(v->place.type) || is_pointer(pa->type))
+            error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
+                     "Use as to read it as another type of the same size.", v->place.name,
+                     type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
         if (v->place.type->bits == pa->type->bits)
             error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
-                     "Reading the same bits as another type needs as, which comes in "
-                     "stage 4.  Use fit to check the value first.", v->place.name,
+                     "To read the same bits as another type, use as.  "
+                     "Use fit to check the value first.", v->place.name,
                      type_name(v->place.type), param_text(s->decl, i), type_name(pa->type));
         error_at(path, s->line, "%s (%s) does not fit in %s, which is %s\n"
                  "Use fit to put it into a variable of type %s first.", v->place.name,
@@ -1254,12 +2271,24 @@ static void check_dest(Ctx *ctx, Stmt *s)
     res->type = d->result_type;
     res->name = d->result_name != NULL ? d->result_name : "the result";
     res->decl_line = d->result_line != 0 ? d->result_line : d->line;
+    if (s->result_as != NULL)
+        apply_as(ctx, res, s->result_as, s->line);
+    if (is_aggregate(dst->type))
+        error_at(ctx->path, s->line, "%s is %s, which cannot hold a result\n"
+                 "Keep the result in a field or an item.", dst->name, type_name(dst->type));
+    if (dst->kind == P_MEM && dst->addr.reads)
+        error_at(ctx->path, s->line, "%s is reached through a reads pointer, so nothing can "
+                 "be written there\nKeep the result somewhere else.", dst->name);
 
     if (!holds(res->type, dst->type)) {
+        if (is_pointer(res->type) || is_pointer(dst->type))
+            error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
+                     "Use as to read it as another type of the same size.", d->name,
+                     type_name(res->type), dst->name, type_name(dst->type));
         if (res->type->bits == dst->type->bits)
             error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
-                     "Reading the same bits as another type needs as, which comes in "
-                     "stage 4.  Use fit to check the value.", d->name,
+                     "To read the same bits as another type, use as.  "
+                     "Use fit to check the value.", d->name,
                      type_name(res->type), dst->name, type_name(dst->type));
         error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
                  "Widen %s, or keep the result in a variable of type %s and use fit.", d->name,
@@ -1270,9 +2299,22 @@ static void check_dest(Ctx *ctx, Stmt *s)
     /* Extending the result into memory goes through r11. */
     s->nscratch = 0;
     s->scratch[0] = s->scratch[1] = REG_NONE;
-    if (dst->kind == P_MEM && res->type->bits != dst->type->bits) {
-        s->nscratch = 1;
-        s->scratch[0] = R11;
+    if (dst->kind == P_MEM) {
+        int n = dst->addr.needs + (res->type->bits != dst->type->bits);
+
+        s->nown = res->type->bits != dst->type->bits;
+        if (n > 1)
+            error_at(ctx->path, s->line, "keeping this result needs two scratch registers\n"
+                     "Keep it in a register first, then move it.");
+        if (n == 1) {
+            /* The address must not use the result's register. */
+            if (place_uses_reg(dst, res->reg))
+                error_at(ctx->path, s->line, "the address of %s uses %s, where the result "
+                         "comes back\nKeep the pointer or index in another register.",
+                         dst->name, reg_names[res->reg]);
+            s->nscratch = 1;
+            s->scratch[0] = R11;
+        }
     }
 }
 
@@ -1379,6 +2421,20 @@ static void check_return(Ctx *ctx, Stmt *s)
     res->decl_line = d->result_line;
 
     *v = resolve(ctx, &s->value, s->line);
+    s->nscratch = s->nown = 0;
+    s->scratch[0] = s->scratch[1] = REG_NONE;
+    if (v->kind == P_MEM && v->addr.needs > 0) {
+        /* The address is made in r11, so r11 counts as changed. */
+        if (v->addr.needs > 1)
+            error_at(ctx->path, s->line, "returning this place needs two scratch registers\n"
+                     "Put the value in a register first, then return it.");
+        scratch_clash(ctx, s->line, R11, v, "this return");
+        s->nscratch = 1;
+        s->scratch[0] = R11;
+    }
+    if (v->kind != P_CONST && is_aggregate(v->type))
+        error_at(ctx->path, s->line, "%s is %s, which cannot be returned whole\n"
+                 "Return a pointer to it, or one of its fields.", v->name, type_name(v->type));
     if (v->kind == P_CONST) {
         char low[32], high[32];
 
@@ -1391,10 +2447,16 @@ static void check_return(Ctx *ctx, Stmt *s)
         return;
     }
     if (!holds(v->type, res->type)) {
+        if (is_pointer(v->type) || is_pointer(res->type))
+            error_at(ctx->path, s->line, "%s (%s) does not fit in the result of %s (%s)\n"
+                     "%s", v->name, type_name(v->type), d->name, type_name(res->type),
+                     is_pointer(v->type) && v->type->reads && is_pointer(res->type)
+                     ? "A reads pointer cannot be returned as one without reads."
+                     : "Use as to read it as another type of the same size.");
         if (v->type->bits == res->type->bits)
             error_at(ctx->path, s->line, "%s (%s) does not fit in the result of %s (%s)\n"
-                     "Reading the same bits as another type needs as, which comes in "
-                     "stage 4.  Use fit to check the value.", v->name, type_name(v->type),
+                     "To read the same bits as another type, use as.  "
+                     "Use fit to check the value.", v->name, type_name(v->type),
                      d->name, type_name(res->type));
         error_at(ctx->path, s->line, "%s (%s) does not fit in the result of %s (%s)\n"
                  "Use fit to put it into a variable of type %s first.", v->name,
@@ -1479,9 +2541,71 @@ static void check_loop_name(Ctx *ctx, const Stmt *s, const Block *b)
     }
 }
 
+/*
+ * An asm block (chapter 5): its lists are checked like a function's.
+ * The register in returns needs exactly one regs name, which holds the
+ * value after the block.
+ */
+static void check_asm(Ctx *ctx, Stmt *s)
+{
+    Decl *d = s->asm_decl;
+    int i, j;
+
+    for (i = 0; i < d->nreads; i++) {
+        if (d->reads[i] == RSP)
+            error_at(ctx->path, s->line, "rsp cannot be in reads\n"
+                     "It always holds the stack pointer, which the block may use as it is.");
+        for (j = 0; j < i; j++)
+            if (d->reads[j] == d->reads[i])
+                error_at(ctx->path, s->line, "%s is listed twice in reads\n"
+                         "List each register once.", reg_names[d->reads[i]]);
+    }
+    for (i = 0; i < d->nchanges; i++) {
+        if (d->changes[i] == RSP)
+            error_at(ctx->path, d->change_line[i], "rsp cannot be in changes\n"
+                     "The block must leave rsp as it found it.");
+        for (j = 0; j < i; j++)
+            if (d->changes[j] == d->changes[i])
+                error_at(ctx->path, d->change_line[i], "%s is listed twice in changes\n"
+                         "List each register once.", reg_names[d->changes[i]]);
+    }
+    for (i = 0; i < d->nuses; i++)
+        check_listed_var(ctx->prog, d, &d->uses[i], "uses");
+    for (i = 0; i < d->nchange_vars; i++)
+        check_listed_var(ctx->prog, d, &d->change_vars[i], "changes");
+
+    s->asm_result_name = NULL;
+    if (d->has_result) {
+        const char *found = NULL;
+
+        if (d->result_reg == RSP)
+            error_at(ctx->path, d->result_line, "an asm block cannot return in rsp\n"
+                     "Name another register.");
+        for (i = 0; i < ctx->nlocals; i++)
+            if (ctx->locals[i].reg == d->result_reg) {
+                if (found != NULL)
+                    error_at(ctx->path, d->result_line, "%s has two names, %s and %s, so "
+                             "the value it returns has no single name\n"
+                             "Keep one name for %s in this function.",
+                             reg_names[d->result_reg], found, ctx->locals[i].name,
+                             reg_names[d->result_reg]);
+                found = ctx->locals[i].name;
+            }
+        if (found == NULL)
+            error_at(ctx->path, d->result_line, "%s has no name in this function, so the "
+                     "value it returns cannot be used\n"
+                     "Name it in regs, such as: regs %s n : i64", reg_names[d->result_reg],
+                     reg_names[d->result_reg]);
+        s->asm_result_name = found;
+    }
+}
+
 static void check_stmt(Ctx *ctx, Stmt *s)
 {
     switch (s->kind) {
+    case S_ASM:
+        check_asm(ctx, s);
+        break;
     case S_CALL:
         check_call(ctx, s);
         break;
@@ -1624,16 +2748,46 @@ static void var_write(VarWalk *vw, const char *name, int line, const Decl *via)
              "Add %s to the changes of %s.", d->name, name, name, d->name);
 }
 
+/* The variables an address reads: an index, a pointer loaded from memory. */
+static void var_read_place(VarWalk *vw, const Place *p, int line);
+
+static void var_address(VarWalk *vw, const Place *p, int line)
+{
+    if (p->kind != P_MEM)
+        return;
+    if (p->addr.index != NULL)
+        var_read_place(vw, p->addr.index, line);
+    if (p->addr.base == AB_LOAD)
+        var_read_place(vw, p->addr.load, line);
+}
+
+/* A place in data or buffers is named in uses or changes; stack names
+ * belong to the function, and memory behind a pointer is the pointer's. */
 static void var_read_place(VarWalk *vw, const Place *p, int line)
 {
-    if (p->kind == P_MEM)
-        var_read(vw, p->name, line, NULL);
+    var_address(vw, p, line);
+    if (p->kind == P_MEM && p->addr.base == AB_SYM)
+        var_read(vw, p->addr.sym, line, NULL);
 }
 
 static void var_write_place(VarWalk *vw, const Place *p, int line)
 {
-    if (p->kind == P_MEM)
-        var_write(vw, p->name, line, NULL);
+    var_address(vw, p, line);
+    if (p->kind == P_MEM && p->addr.base == AB_SYM)
+        var_write(vw, p->addr.sym, line, NULL);
+}
+
+/* Taking the address of a variable: into a reads pointer it is a use,
+ * into any other pointer a change (chapter 5). */
+static void var_address_taken(VarWalk *vw, const Place *p, int reads, int line)
+{
+    var_address(vw, p, line);
+    if (p->kind == P_MEM && p->addr.base == AB_SYM) {
+        if (reads)
+            var_read(vw, p->addr.sym, line, NULL);
+        else
+            var_write(vw, p->addr.sym, line, NULL);
+    }
 }
 
 static void var_cond(VarWalk *vw, const Cond *c)
@@ -1658,7 +2812,10 @@ static void var_block(VarWalk *vw, const Block *b)
 
         switch (s->kind) {
         case S_OP:
-            if (s->nops == 1) {
+            if (is_op(s, "lea")) {
+                var_address_taken(vw, &s->places[0], s->places[1].type->reads, s->line);
+                var_write_place(vw, &s->places[1], s->line);
+            } else if (s->nops == 1) {
                 var_read_place(vw, &s->places[0], s->line);
                 var_write_place(vw, &s->places[0], s->line);
             } else {
@@ -1673,9 +2830,13 @@ static void var_block(VarWalk *vw, const Block *b)
             var_cond(vw, s->cond);
             break;
         case S_CALL:
-            for (j = 0; j < s->decl->nparams; j++)
+            for (j = 0; j < s->decl->nparams; j++) {
                 if (s->values[j].kind == V_PLACE)
                     var_read_place(vw, &s->values[j].place, s->line);
+                if (s->values[j].kind == V_ADDRESS)
+                    var_address_taken(vw, &s->values[j].place,
+                                      s->decl->params[j].type->reads, s->line);
+            }
             /* What the function it calls uses and changes, unless it is
              * calling itself: that touches nothing new. */
             if (!s->decl->is_syscall && s->decl != vw->ctx->decl) {
@@ -1690,6 +2851,12 @@ static void var_block(VarWalk *vw, const Block *b)
         case S_RETURN:
             if (s->has_value)
                 var_read_place(vw, &s->dest_place, s->line);
+            break;
+        case S_ASM:
+            for (j = 0; j < s->asm_decl->nuses; j++)
+                var_read(vw, s->asm_decl->uses[j].name, s->line, NULL);
+            for (j = 0; j < s->asm_decl->nchange_vars; j++)
+                var_write(vw, s->asm_decl->change_vars[j].name, s->line, NULL);
             break;
         default:
             break;

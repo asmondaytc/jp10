@@ -1,0 +1,2 @@
+tests/errors/check_lea_unlisted_change.j10:15: error: f writes buf, which is not in its changes
+    Add buf to the changes of f.

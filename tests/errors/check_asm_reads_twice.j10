@@ -1,0 +1,15 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rdi n : i64
+
+    mov 0, n
+    asm reads rdi, rdi {
+        nop
+    }
+    call exit(0)
+}

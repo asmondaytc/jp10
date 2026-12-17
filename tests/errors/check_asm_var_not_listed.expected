@@ -1,0 +1,2 @@
+tests/errors/check_asm_var_not_listed.j10:12: error: f reads rate, which is not in its uses or changes
+    Add rate to the uses of f, or to its changes if it also writes rate.

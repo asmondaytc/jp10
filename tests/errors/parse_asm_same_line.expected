@@ -1,0 +1,2 @@
+tests/errors/parse_asm_same_line.j10:8: error: the lines of an asm block start on the line after {
+    Put each GAS line on a line of its own, and } alone on the last.

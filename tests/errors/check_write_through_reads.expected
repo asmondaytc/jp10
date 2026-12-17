@@ -1,0 +1,2 @@
+tests/errors/check_write_through_reads.j10:10: error: p is a reads pointer, so nothing can be written through it
+    Only read through p, or declare it without reads.

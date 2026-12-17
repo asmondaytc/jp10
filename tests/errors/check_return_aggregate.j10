@@ -1,0 +1,20 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+buffers items : Item[4]
+        buf   : u8[4]
+
+functions
+    f()
+        returns rax i64
+
+    start()
+
+code
+function f {
+    return items[0]
+}
+
+function start {
+    call exit(0)
+}

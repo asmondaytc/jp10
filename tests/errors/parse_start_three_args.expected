@@ -1,0 +1,2 @@
+tests/errors/parse_start_three_args.j10:4: error: start takes at most two arguments
+    The count and the list: start(r14 argc: i64, r15 argv: **u8)

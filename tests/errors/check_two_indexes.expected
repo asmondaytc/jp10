@@ -1,0 +1,2 @@
+tests/errors/check_two_indexes.j10:17: error: this place has two variable indexes
+    Make a pointer to the first part with lea, then index that.

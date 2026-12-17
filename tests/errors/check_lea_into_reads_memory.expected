@@ -1,0 +1,2 @@
+tests/errors/check_lea_into_reads_memory.j10:14: error: p[0] is reached through a reads pointer, so nothing can be written there
+    Put the address in a register.

@@ -1,0 +1,17 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx n : i64
+          rbx m : i64
+
+    mov 0, n
+    asm changes rcx {
+        xorl %ecx, %ecx
+    }
+    mov n, m
+    call exit(0)
+}

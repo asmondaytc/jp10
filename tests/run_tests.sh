@@ -8,7 +8,8 @@
 #   2. jp10 run and jp10 asm
 #   3. gdb: source lines, stepping, and the call stack
 #   4. Each kind of line becomes the assembly chapter 4 says
-#   5. Agreement with C: programs written by tests/tools/agree
+#   5. Agreement with C: programs written by tests/tools/agree, struct
+#      layouts by tests/tools/layout, memory by tests/tools/memagree
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -17,8 +18,12 @@
 #  11. Arguments loaded in a safe order: tests/tools/argorder
 #  12. Broken copies of jp10 are caught: tests/mutants
 #  13. Errors from the jp10 command itself
+#  14. --check: each test stops the program on the right line, and good
+#      programs give the same results with it
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
+LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
+MEMORY_PROGRAMS=${MEMORY_PROGRAMS:-100}
 OUT=tests/out
 pass=0
 fail=0
@@ -74,6 +79,80 @@ run_program names 0
 run_program calls 0
 run_program system 0
 run_program preserve 0
+run_program restores 0
+run_program asm_block 35
+
+# cat (chapter 12) copies files of every size byte for byte, and a long
+# pipe, in the normal build, the test build and the --check build.
+# tests/tools/bytes writes the files.
+cat_build() {
+    case "$1" in
+        normal) $JP10 build tests/cat.j10 ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cat.j10 ;;
+        check)  $JP10 build --check tests/cat.j10 ;;
+    esac
+}
+for kind in normal junk check; do
+    if ! cat_build $kind 2> "$OUT/cat.err"; then
+        bad "cat builds ($kind)" "$(cat "$OUT/cat.err")"
+        continue
+    fi
+    failed=""
+    for size in 0 1 65535 65536 65537 3000017; do
+        tests/tools/bytes "$OUT/cat.in" $size $size
+        if ! ./tests/cat "$OUT/cat.in" > "$OUT/cat.out" || ! cmp -s "$OUT/cat.in" "$OUT/cat.out"; then
+            failed="$failed $size"
+        fi
+    done
+    if [ -z "$failed" ]; then
+        ok "cat copies files of 0, 1, 65535, 65536, 65537 and 3000017 bytes exactly ($kind build)"
+    else
+        bad "cat copies files exactly ($kind build)" "wrong for sizes:$failed"
+    fi
+
+    tests/tools/bytes "$OUT/pipe.want" 20000000 7
+    tests/tools/bytes - 20000000 7 | ./tests/cat > "$OUT/pipe.out"
+    if cmp -s "$OUT/pipe.want" "$OUT/pipe.out"; then
+        ok "cat copies a 20 MB pipe from standard input exactly ($kind build)"
+    else
+        bad "cat copies a long pipe ($kind build)" "the output differs"
+    fi
+    rm -f "$OUT/pipe.want" "$OUT/pipe.out" "$OUT/cat.in" "$OUT/cat.out"
+done
+
+./tests/cat tests/no-such-file > "$OUT/cat.out" 2> "$OUT/cat.err"
+status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$OUT/cat.out" ] \
+   && [ "$(cat "$OUT/cat.err")" = "cat: cannot open file" ]; then
+    ok "cat on a missing file prints its message and exits with 1"
+else
+    bad "cat on a missing file" "status $status, stderr: $(cat "$OUT/cat.err")"
+fi
+./tests/cat tests/cat.j10 > /dev/full
+status=$?
+if [ "$status" -eq 1 ]; then
+    ok "cat writing to /dev/full exits with 1"
+else
+    bad "cat writing to /dev/full exits with 1" "it exited with $status"
+fi
+
+# items (chapter 4's sample of an odd-sized struct): exits 0 when it
+# counts 5 done items, in every build.
+for kind in normal junk check; do
+    case "$kind" in
+        normal) $JP10 build tests/items.j10 2> "$OUT/items.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/items.j10 2> "$OUT/items.err" ;;
+        check)  $JP10 build --check tests/items.j10 2> "$OUT/items.err" ;;
+    esac
+    ./tests/items
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        ok "items counts 5 done items ($kind build)"
+    else
+        bad "items counts 5 done items ($kind build)" "it exited with $status" \
+            "$(cat "$OUT/items.err")"
+    fi
+done
 
 # ------------------------------------------------------------------
 # 2. jp10 run and jp10 asm
@@ -93,6 +172,17 @@ if [ "$status" -eq 7 ]; then
     ok "jp10 run passes on the program's exit status"
 else
     bad "jp10 run passes on the program's exit status" "wanted 7, got $status"
+fi
+
+# An asm block's lines go out as written, with their comments removed
+# but a # in a string or a character constant kept.
+$JP10 asm tests/asm_block.j10 > "$OUT/asm_block.lst"
+if grep -qx "                movl \$'#, %edi" "$OUT/asm_block.lst" \
+   && grep -qx '                .ascii "#not a comment"' "$OUT/asm_block.lst" \
+   && grep -qx "                jmp 1f" "$OUT/asm_block.lst"; then
+    ok "jp10 asm shows an asm block's lines without their comments"
+else
+    bad "jp10 asm shows an asm block's lines without their comments" "$(cat "$OUT/asm_block.lst")"
 fi
 
 $JP10 asm tests/hello.j10 > "$OUT/hello.asm"
@@ -234,6 +324,75 @@ if [ "$agree_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
     ok "agreement with C: $cases cases in $programs programs"
 fi
 
+# Struct layouts: tests/tools/layout writes each struct twice, in JP10
+# and in C, padded so jp10 gives no warning.  Both programs write the
+# same bytes, or a field is at the wrong offset.
+mkdir -p "$OUT/layout"
+tests/tools/layout "$OUT/layout" $LAYOUT_PROGRAMS > /dev/null
+layout_fail=0
+i=1
+while [ "$i" -le "$LAYOUT_PROGRAMS" ]; do
+    src="$OUT/layout/layout$i"
+    if ! $JP10 build "$src.j10" 2> "$OUT/layout.err" || [ -s "$OUT/layout.err" ]; then
+        bad "layout program $i builds with no warning" "$(cat "$OUT/layout.err")"
+        layout_fail=1
+    elif ! gcc -std=c99 -w -o "$src.c.out" "$src.c"; then
+        bad "layout program $i: the C version builds"
+        layout_fail=1
+    else
+        "$src" > "$OUT/layout.j10.bytes"
+        "$src.c.out" > "$OUT/layout.c$i.bytes"
+        if ! cmp -s "$OUT/layout.j10.bytes" "$OUT/layout.c$i.bytes"; then
+            bad "layout program $i lays out its structs as C does" "see $src.j10 and $src.c"
+            layout_fail=1
+        fi
+    fi
+    i=$((i + 1))
+done
+if [ "$layout_fail" -eq 0 ]; then
+    ok "struct layouts agree with C: offsets and sizes in $LAYOUT_PROGRAMS programs"
+fi
+
+# Memory: tests/tools/memagree writes reads and writes of items of every
+# size through every kind of place and index; each program exits with
+# the number of the first case that disagrees with the C model.  Each
+# runs in the normal build, the test build and the --check build.
+mkdir -p "$OUT/mem"
+mem_cases=$(tests/tools/memagree "$OUT/mem" $MEMORY_PROGRAMS)
+for kind in normal junk check; do
+    mem_fail=0
+    i=1
+    while [ "$i" -le "$MEMORY_PROGRAMS" ]; do
+        src="$OUT/mem/mem$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/mem.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/mem.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/mem.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "memory program $i builds ($kind)" "$(cat "$OUT/mem.err")"
+            mem_fail=1
+        else
+            "$src" 2> "$OUT/mem.err"
+            status=$?
+            if [ "$status" -ne 0 ]; then
+                n=0
+                while read -r line; do
+                    n=$((n + 1))
+                    [ "$n" -eq "$status" ] && case_text=$line
+                done < "$src.cases"
+                bad "memory program $i ($kind build)" "case $status: $case_text" \
+                    "$(cat "$OUT/mem.err")" "see $src.j10"
+                mem_fail=1
+            fi
+        fi
+        i=$((i + 1))
+    done
+    if [ "$mem_fail" -eq 0 ]; then
+        ok "memory agrees with C: $mem_cases cases in $MEMORY_PROGRAMS programs ($kind build)"
+    fi
+done
+
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
@@ -305,7 +464,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -326,6 +485,45 @@ check_runs() {
             [ "$status" -eq "$want" ] || { why="$name ($build build) exited with $status, not $want"; return 1; }
             cmp -s "$OUT/runs.out" "tests/$name.expected" || { why="$name ($build build) printed something else"; return 1; }
         done
+    done
+    return 0
+}
+
+# Data: items, cat on a file that crosses its buffer, the struct layouts
+# and the memory programs, in the normal build.
+check_data() {
+    $1 build tests/items.j10 2> /dev/null || { why="items does not build"; return 1; }
+    ./tests/items || { why="items exited with $?"; return 1; }
+    $1 build tests/cat.j10 2> /dev/null || { why="cat does not build"; return 1; }
+    tests/tools/bytes "$OUT/cat.in" 70001 3
+    ./tests/cat "$OUT/cat.in" > "$OUT/cat.out" && cmp -s "$OUT/cat.in" "$OUT/cat.out" \
+        || { why="cat copied 70001 bytes wrongly"; return 1; }
+    i=1
+    while [ "$i" -le "$LAYOUT_PROGRAMS" ]; do
+        src="$OUT/layout/layout$i"
+        $1 build "$src.j10" 2> /dev/null || { why="layout program $i does not build"; return 1; }
+        "$src" > "$OUT/layout.j10.bytes"
+        cmp -s "$OUT/layout.j10.bytes" "$OUT/layout.c$i.bytes" \
+            || { why="layout program $i lays out its structs unlike C"; return 1; }
+        i=$((i + 1))
+    done
+    i=1
+    while [ "$i" -le "$MEMORY_PROGRAMS" ]; do
+        src="$OUT/mem/mem$i"
+        $1 build "$src.j10" 2> /dev/null || { why="memory program $i does not build"; return 1; }
+        "$src" 2> /dev/null || { why="memory program $i failed case $?"; return 1; }
+        i=$((i + 1))
+    done
+    return 0
+}
+
+# --check: every test program stops with its message, or runs to the end.
+check_checks() {
+    for src in tests/checks/*.j10; do
+        name=${src%.j10}
+        $1 build --check "$src" 2> /dev/null || { why="${name#tests/checks/} does not build"; return 1; }
+        "./$name" > /dev/null 2> "$OUT/check.err"
+        cmp -s "$OUT/check.err" "$name.expected" || { why="${name#tests/checks/} stopped otherwise"; return 1; }
     done
     return 0
 }
@@ -513,7 +711,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in runs errors arguments contracts paths; do
+    for test in errors runs data checks arguments contracts paths; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -575,8 +773,75 @@ command_error "an unknown command" 2 \
 "usage: jp10 build FILE   translate, assemble and link
        jp10 run FILE     build, then run
        jp10 asm FILE     show each source line with its assembly
-       jp10 check FILE   report mistakes without building" \
+       jp10 check FILE   report mistakes without building
+       build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
+
+command_error "--check with the check command" 1 \
+"jp10: error: --check works with build, run and asm, not check
+    Write it as: jp10 build --check FILE" \
+    -- $JP10 check --check tests/hello.j10
+
+# ------------------------------------------------------------------
+# 14. --check
+# ------------------------------------------------------------------
+
+# Each tests/checks/NAME.j10 is built with --check.  If NAME.expected
+# holds a message, the program must stop with it on stderr and status
+# 101; if it is empty, the program must run to the end with status 0.
+for src in tests/checks/*.j10; do
+    name=${src%.j10}
+    short=${name#tests/checks/}
+    if ! $JP10 build --check "$src" 2> "$OUT/check.err"; then
+        bad "check $short builds" "$(cat "$OUT/check.err")"
+        continue
+    fi
+    "./$name" > /dev/null 2> "$OUT/check.err"
+    status=$?
+    if [ -s "$name.expected" ]; then
+        want=101
+    else
+        want=0
+    fi
+    if [ "$status" -ne "$want" ]; then
+        bad "check $short exits with $want" "it exited with $status: $(cat "$OUT/check.err")"
+    elif ! cmp -s "$OUT/check.err" "$name.expected"; then
+        bad "check $short" "$(diff "$name.expected" "$OUT/check.err")"
+    elif [ "$want" -eq 101 ]; then
+        ok "check $short: $(cat "$name.expected")"
+    else
+        ok "check $short: runs to the end"
+    fi
+done
+
+# Good programs give the same output and status with --check.
+for name in hello text escapes sum flow names calls system preserve restores asm_block; do
+    $JP10 build tests/$name.j10 2> /dev/null && "./tests/$name" > "$OUT/plain.out" 2>&1
+    plain=$?
+    if ! $JP10 build --check tests/$name.j10 2> "$OUT/check.err"; then
+        bad "$name builds with --check" "$(cat "$OUT/check.err")"
+        continue
+    fi
+    "./tests/$name" > "$OUT/check.out" 2>&1
+    status=$?
+    if [ "$status" -eq "$plain" ] && cmp -s "$OUT/plain.out" "$OUT/check.out"; then
+        ok "$name gives the same output and status with --check"
+    else
+        bad "$name gives the same output and status with --check" \
+            "status $plain without, $status with" "$(diff "$OUT/plain.out" "$OUT/check.out")"
+    fi
+done
+
+# The tests leave no trace: with --check, jp10 asm shows pushfq before
+# each test and popfq after it, in matching pairs.
+$JP10 asm --check tests/checks/flags_kept.j10 > "$OUT/check.lst"
+pushes=$(grep -c "pushfq" "$OUT/check.lst")
+pops=$(grep -c "popfq" "$OUT/check.lst")
+if [ "$pushes" -gt 0 ] && [ "$pushes" -eq "$pops" ]; then
+    ok "--check keeps the flags around each of its $pushes tests"
+else
+    bad "--check keeps the flags around each test" "$pushes pushfq, $pops popfq"
+fi
 
 # ------------------------------------------------------------------
 

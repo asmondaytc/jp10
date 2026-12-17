@@ -1,2 +1,2 @@
 tests/errors/check_dest_sign.j10:16: error: the result of f (i64) does not fit in u (u64)
-    Reading the same bits as another type needs as, which comes in stage 4.  Use fit to check the value.
+    To read the same bits as another type, use as.  Use fit to check the value.

@@ -1,0 +1,13 @@
+program warn
+
+struct  Item { id: u32, flags: u32, size: u32, tag: u8 }
+buffers items : Item[4]
+
+functions
+    start()
+
+code
+function start {
+    mov 5, items[1].tag
+    call exit(0)
+}

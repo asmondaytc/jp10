@@ -1,0 +1,2 @@
+tests/errors/check_dest_address_result_reg.j10:22: error: the address of buf[k] uses rax, where the result comes back
+    Keep the pointer or index in another register.

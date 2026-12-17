@@ -1,0 +1,2 @@
+tests/errors/check_regs_array.j10:8: error: buf is u8[4], which does not fit in a register
+    Put it on the stack instead, or keep a pointer to it in r12.

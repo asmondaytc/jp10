@@ -1,0 +1,16 @@
+# --check's tests do not keep the flags around their compares.
+file write.c
+old
+    case L_PUSHF:
+        emit(out, s->line, 0, "pushfq", "");
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "8");
+        break;
+    case L_POPF:
+        emit(out, s->line, 0, "popfq", "");
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "-8");
+        break;
+new
+    case L_PUSHF:
+    case L_POPF:
+        break;
+end

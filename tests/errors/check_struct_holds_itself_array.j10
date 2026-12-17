@@ -1,0 +1,11 @@
+program bad
+
+struct  Node { kids: Node[2] }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_array_arg_unlisted_change.j10:13: error: f writes buf, which is not in its changes
+    Add buf to the changes of f.

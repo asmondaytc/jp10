@@ -1,0 +1,2 @@
+tests/errors/check_struct_unknown_type.j10:3: error: Thing is not a type
+    Types are i8 ... i64, u8 ... u64, pointers, arrays, and the structs in the struct section.

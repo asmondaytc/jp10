@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u8
+
+    mov 5 as u8, n
+    call exit(0)
+}

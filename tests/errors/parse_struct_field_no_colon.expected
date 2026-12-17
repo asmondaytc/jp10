@@ -1,0 +1,2 @@
+tests/errors/parse_struct_field_no_colon.j10:3: error: expected : after id, found 'u32'
+    Write each field as: id: u32

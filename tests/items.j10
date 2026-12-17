@@ -1,0 +1,50 @@
+program items
+
+const   COUNT = 10
+struct  Item { id: u32, flags: u32, size: u32 }    # 12 bytes: an odd size
+buffers items : Item[COUNT]
+
+functions
+    fill()
+        changes rcx, r11, items
+
+    count_done(rdi p: reads *Item, rsi n: i64)
+        returns rax found: i64
+        changes rdi, rsi
+
+    start()
+
+code
+function fill {
+    regs  rcx i : u32
+
+    mov 0, i
+    loop {
+        mov i, items[i].id
+        mov i, items[i].flags
+        and 1, items[i].flags      # the odd ones are done
+        inc i
+        cmp COUNT, i
+    } jb                           # more items: go back
+}
+
+function count_done {
+    mov 0, found
+    cmp 0, n
+    je loop {                      # nothing to count: skip the loop
+        test 1, p.flags
+        jz { inc found }           # bit not set: skip the count
+        add sizeof(Item), p
+        sub 1, n
+    } jne                          # more items: go back
+}
+
+function start {
+    regs  r12 done : i64
+
+    call fill()
+    mov count_done(items, COUNT), done
+    cmp 5, done
+    je { call exit(1) }            # right answer: skip the error
+    call exit(0)
+}

@@ -1,0 +1,16 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+
+functions
+    f(rdi one: Item)
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    call exit(0)
+}

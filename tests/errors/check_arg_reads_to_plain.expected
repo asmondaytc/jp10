@@ -1,0 +1,2 @@
+tests/errors/check_arg_reads_to_plain.j10:15: error: s is a reads pointer, and argument 1 of f, s, is not
+    Passing it on would let f write through it.

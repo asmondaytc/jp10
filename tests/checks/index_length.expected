@@ -1,0 +1,1 @@
+tests/checks/index_length.j10:21: check: index 8 is outside cells, which has 8 items

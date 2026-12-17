@@ -1,0 +1,2 @@
+tests/errors/parse_lea_scale.j10:14: error: the index of lea is counted in 1, 2, 4 or 8 bytes, not the number 3
+    Write it as: lea p + n*8, q.  For other item sizes, use lea p[n], q.

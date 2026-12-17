@@ -1,0 +1,21 @@
+program bad
+
+struct  Keep { p: *u8 }
+buffers keep : Keep[1]
+
+functions
+    f()
+        changes r11, keep
+
+    start()
+
+code
+function f {
+    stack buf : u8[16]
+
+    lea buf, keep[0].p
+}
+
+function start {
+    call exit(0)
+}

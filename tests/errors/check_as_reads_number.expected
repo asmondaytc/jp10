@@ -1,0 +1,2 @@
+tests/errors/check_as_reads_number.j10:13: error: as cannot read a reads pointer as a number
+    That would let something write through it later.

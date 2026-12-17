@@ -1,0 +1,20 @@
+program bad
+
+functions
+    f(rdi out: **u8)
+        changes rax
+
+    start()
+
+code
+function f {
+    regs  rax p : *u8
+    stack buf : u8[16]
+
+    lea buf, p
+    mov p, out[0]
+}
+
+function start {
+    call exit(0)
+}

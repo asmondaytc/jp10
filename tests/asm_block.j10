@@ -1,0 +1,19 @@
+# An asm block: its comments are removed, but a # inside "..." or after
+# a ' (a GAS character constant) is kept.  Exits with 35, the code of #.
+program asm_block
+
+functions
+    start()
+
+code
+function start {
+    regs  rdi status : i32
+
+    asm returns rdi {
+        movl $'#, %edi           # the character #
+        jmp 1f                   # skip the string
+        .ascii "#not a comment"
+1:
+    }
+    call exit(status)
+}

@@ -1,0 +1,16 @@
+program bad
+
+buffers f : u8[4]
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    call exit(0)
+}

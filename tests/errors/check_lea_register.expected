@@ -1,0 +1,2 @@
+tests/errors/check_lea_register.j10:12: error: n is in a register, so it has no address
+    lea takes a place in memory: a variable, an item or a field.

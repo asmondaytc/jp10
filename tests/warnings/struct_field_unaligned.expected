@@ -1,0 +1,4 @@
+tests/warnings/struct_field_unaligned.j10:3: warning: value starts at byte 1 of Pair, which is not a multiple of its alignment, 4
+    Add a padding field before it, such as: _pad1: u8[3]
+tests/warnings/struct_field_unaligned.j10:3: warning: Pair is 5 bytes, which is not a multiple of its alignment, 4
+    Add a padding field at the end, such as: _pad: u8[3], so that items in an array stay aligned.

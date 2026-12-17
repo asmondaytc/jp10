@@ -1,0 +1,18 @@
+# --check stops on a shift count of the type's size or more.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i32
+          rcx c : u8
+
+    mov 1, n
+    mov 31, c
+    shl c, n
+    mov 40, c
+    shl c, n
+    call exit(0)
+}

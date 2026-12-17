@@ -1,0 +1,2 @@
+tests/errors/check_dest_aggregate.j10:19: error: buf is u8[4], which cannot hold a result
+    Keep the result in a field or an item.

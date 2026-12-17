@@ -1,0 +1,11 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    asm reads rdi
+        nop
+    call exit(0)
+}

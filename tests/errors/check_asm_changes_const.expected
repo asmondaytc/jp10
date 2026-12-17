@@ -1,0 +1,2 @@
+tests/errors/check_asm_changes_const.j10:10: error: RATE is a constant, so it cannot be in changes
+    changes lists data variables.  Remove RATE.

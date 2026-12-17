@@ -1,0 +1,2 @@
+tests/errors/check_asm_changes_twice.j10:8: error: rcx is listed twice in changes
+    List each register once.

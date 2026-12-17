@@ -1,0 +1,2 @@
+tests/errors/parse_lea_one_operand.j10:10: error: lea takes two operands
+    Write it as: lea SOURCE, DESTINATION

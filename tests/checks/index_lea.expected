@@ -1,0 +1,1 @@
+tests/checks/index_lea.j10:17: check: index 4 is outside nums, which has 4 items

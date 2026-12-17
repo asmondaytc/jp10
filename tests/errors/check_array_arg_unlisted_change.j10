@@ -1,0 +1,18 @@
+program bad
+
+buffers buf : u8[4]
+
+functions
+    f()
+        changes rax, rcx, rdx, rsi, rdi, r11
+
+    start()
+
+code
+function f {
+    call read(0, buf, 4)
+}
+
+function start {
+    call exit(0)
+}

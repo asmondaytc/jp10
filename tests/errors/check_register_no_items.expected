@@ -1,0 +1,2 @@
+tests/errors/check_register_no_items.j10:12: error: n is i64, so it has no items
+    Only arrays have items, structs fields, and pointers both.

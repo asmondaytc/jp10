@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    asm reads rsp {
+        nop
+    }
+    call exit(0)
+}

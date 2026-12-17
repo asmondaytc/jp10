@@ -5,6 +5,11 @@ functions
 
 code
 function start {
-    lea total, n
+    regs  rax n : i64
+          rbx d : i64
+
+    mov 10, n
+    mov 3, d
+    idiv d, n
     call exit(0)
 }

@@ -1,3 +1,11 @@
 program bad
 
 data    buf : u8[64] = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

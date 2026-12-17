@@ -1,0 +1,2 @@
+tests/errors/parse_asm_not_closed.j10:8: error: the asm block on this line has no closing }
+    Put } alone on the line after its last GAS line.

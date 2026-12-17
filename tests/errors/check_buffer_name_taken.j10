@@ -1,0 +1,12 @@
+program bad
+
+data    buf : i64 = 0
+buffers buf : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

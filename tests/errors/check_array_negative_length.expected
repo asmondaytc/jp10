@@ -1,0 +1,2 @@
+tests/errors/check_array_negative_length.j10:4: error: an array needs a length above 0, not -4
+    Write it as: u8[64]

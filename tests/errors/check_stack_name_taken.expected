@@ -1,0 +1,2 @@
+tests/errors/check_stack_name_taken.j10:9: error: n is already declared, on line 8
+    Give one of them another name.

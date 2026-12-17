@@ -1,0 +1,20 @@
+program bad
+
+buffers buf : u8[4]
+
+functions
+    f()
+        changes rax
+
+    start()
+
+code
+function f {
+    regs  rax p : *u8
+
+    lea buf, p
+}
+
+function start {
+    call exit(0)
+}

@@ -41,3 +41,19 @@ syscall 110 getppid()
 syscall 102 getuid()
     returns rax u32
     changes rcx, r11
+
+# Files.  read fills buf with up to count bytes and returns how many it
+# read: 0 at the end of the file, below 0 for an error.  open returns a
+# file number, or below 0 for an error.
+syscall 0 read(rdi fd: i32, rsi buf: *u8, rdx count: i64)
+    returns rax i64
+    changes rcx, r11
+
+syscall 2 open(rdi path: reads *u8, rsi flags: i32)
+    returns rax i32
+    changes rcx, r11
+
+# The flags of open.
+const O_RDONLY = 0
+const O_WRONLY = 1
+const O_RDWR   = 2

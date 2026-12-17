@@ -1,0 +1,2 @@
+tests/errors/check_asm_destroys_name.j10:15: error: n is in rcx, which the asm block on line 12 destroys
+    The block lists rcx in changes.  Keep n in another register, or preserve it first.

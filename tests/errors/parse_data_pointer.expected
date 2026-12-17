@@ -1,2 +1,2 @@
-tests/errors/parse_data_pointer.j10:3: error: pointers are not supported yet
-    They come in stage 4.  Use i8 ... i64 or u8 ... u64.
+tests/errors/parse_data_pointer.j10:3: error: a pointer in data starts as 0
+    Write it as: at : *u8 = 0

@@ -1,0 +1,2 @@
+tests/errors/check_struct_holds_itself_array.j10:3: error: Node holds itself
+    A struct cannot hold its own kind; it can hold a pointer to it.

@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    asm uses rate {
+        nop
+    }
+    call exit(0)
+}

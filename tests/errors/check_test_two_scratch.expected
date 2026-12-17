@@ -1,0 +1,2 @@
+tests/errors/check_test_two_scratch.j10:17: error: this test needs two scratch registers, and if has no via
+    Compare with cmp and a jump, which can name one with via, or put a value in a register first.

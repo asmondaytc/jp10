@@ -1,0 +1,16 @@
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i16
+          r12 m : i16
+
+    mov 181, n
+    mov 181, m
+    imul m, n
+    imul 2, n
+    call exit(0)
+}

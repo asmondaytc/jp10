@@ -1,0 +1,14 @@
+program bad
+
+const   COUNT = 4
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov COUNT.x, n
+    call exit(0)
+}

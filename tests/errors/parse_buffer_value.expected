@@ -1,0 +1,2 @@
+tests/errors/parse_buffer_value.j10:3: error: buf has a starting value, but a buffer starts as zero
+    Remove the = and the value, or put buf in data.

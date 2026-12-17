@@ -1,0 +1,2 @@
+tests/errors/check_dest_reads.j10:18: error: p[0] is reached through a reads pointer, so nothing can be written there
+    Keep the result somewhere else.

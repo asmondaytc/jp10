@@ -1,0 +1,12 @@
+program bad
+
+const   Z = 0
+        A = 10 / Z
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

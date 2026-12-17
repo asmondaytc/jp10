@@ -1,2 +1,0 @@
-tests/errors/parse_start_arguments.j10:4: error: program arguments for start are not supported yet
-    They come in stage 4.  Declare it as start() for now.

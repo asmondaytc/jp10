@@ -1,6 +1,0 @@
-program bad
-
-functions
-    f()
-        returns rax *u8
-    start()

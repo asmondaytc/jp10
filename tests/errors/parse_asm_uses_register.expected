@@ -1,0 +1,2 @@
+tests/errors/parse_asm_uses_register.j10:8: error: uses lists variables, not registers
+    Put rax in reads.

@@ -1,2 +1,2 @@
-tests/errors/parse_later_statement.j10:8: error: lea is not supported yet
-    It comes in stage 4.
+tests/errors/parse_later_statement.j10:13: error: idiv is not supported yet
+    It comes in stage 5.

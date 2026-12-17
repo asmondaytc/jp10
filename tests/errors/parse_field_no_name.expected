@@ -1,0 +1,2 @@
+tests/errors/parse_field_no_name.j10:13: error: expected a field name after ., found ','
+    Write it as: p.flags

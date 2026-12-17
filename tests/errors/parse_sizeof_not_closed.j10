@@ -1,0 +1,14 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov sizeof(Item, n
+    call exit(0)
+}

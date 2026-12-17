@@ -1,0 +1,23 @@
+program bad
+
+struct  Wide { v: i64 }
+buffers wides : Wide[4]
+
+functions
+    f()
+        returns rax i32
+
+    start()
+
+code
+function f {
+    return 0
+}
+
+function start {
+    regs  rbx i : i32
+
+    mov 0, i
+    mov f(), wides[i].v
+    call exit(0)
+}

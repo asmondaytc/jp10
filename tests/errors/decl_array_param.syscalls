@@ -1,0 +1,1 @@
+syscall 60 exit(rdi status: u8[4])

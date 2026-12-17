@@ -1,0 +1,2 @@
+tests/errors/parse_sizeof_no_paren.j10:12: error: expected ( after sizeof, found 'Item'
+    Write it as: sizeof(Item)

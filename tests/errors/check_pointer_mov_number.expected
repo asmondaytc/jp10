@@ -1,0 +1,2 @@
+tests/errors/check_pointer_mov_number.j10:12: error: n (u64) does not fit in p (*u8)
+    Use as to read it as another type of the same size.

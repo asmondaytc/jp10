@@ -1,0 +1,2 @@
+tests/errors/check_sum_divides_by_zero.j10:4: error: this sum divides by 0
+    Check the constants it uses.

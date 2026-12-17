@@ -1,2 +1,2 @@
-tests/errors/parse_data_bad_type.j10:3: error: expected a type, found 'int'
-    Types are i8 i16 i32 i64, u8 u16 u32 u64, or a pointer such as *u8.
+tests/errors/parse_data_bad_type.j10:3: error: int is not a type
+    Types are i8 ... i64, u8 ... u64, pointers, arrays, and the structs in the struct section.

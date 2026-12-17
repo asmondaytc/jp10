@@ -8,6 +8,7 @@
  *   .file / .loc        which source line each instruction came from
  *   .section / .text    which part of the program each line goes in
  *   .data               the variables of the data section
+ *   .bss                the buffers, which start as zeros
  *   .type / .size       where each function starts and ends
  *   .cfi_startproc /
  *   .cfi_endproc        so gdb can show the call stack
@@ -165,6 +166,33 @@ static int fits_imm32(int negative, unsigned long long value)
     return negative ? value <= 0x80000000ULL : value <= 0x7FFFFFFFULL;
 }
 
+/* An address: total(%rip), items+4(,%r11,4), 8(%rsp), -2(%rbx,%rcx,8) */
+static void address(char *b, size_t size, const LOperand *o)
+{
+    char disp[64] = "";
+
+    if (o->name != NULL) {
+        if (o->disp > 0)
+            snprintf(disp, sizeof disp, "+%lld", o->disp);
+        else if (o->disp < 0)
+            snprintf(disp, sizeof disp, "%lld", o->disp);
+        if (o->index == REG_NONE)
+            snprintf(b, size, "%s%s(%%rip)", o->name, disp);
+        else
+            /* With an index, the absolute address: the program is linked
+             * at a fixed low address (chapter 6). */
+            snprintf(b, size, "%s%s(,%s,%d)", o->name, disp, gas_reg64[o->index], o->scale);
+        return;
+    }
+    if (o->disp != 0)
+        snprintf(disp, sizeof disp, "%lld", o->disp);
+    if (o->index == REG_NONE)
+        snprintf(b, size, "%s(%s)", disp, gas_reg64[o->base]);
+    else
+        snprintf(b, size, "%s(%s,%s,%d)", disp, gas_reg64[o->base], gas_reg64[o->index],
+                 o->scale);
+}
+
 /* One operand as GAS writes it: $5, %r12d, total(%rip) */
 static const char *operand(const LOperand *o)
 {
@@ -180,7 +208,7 @@ static const char *operand(const LOperand *o)
         snprintf(b, 300, "%s", reg_name(o->reg, o->bits));
         break;
     case LO_MEM:
-        snprintf(b, 300, "%s(%%rip)", o->name);
+        address(b, 300, o);
         break;
     case LO_STACK:
         snprintf(b, 300, "%d(%%rsp)", o->offset);
@@ -290,6 +318,145 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
     case L_LABEL:
         emit_label(out, s->line, label_text(s->label));
         break;
+    case L_LEA:
+        emit(out, s->line, 0, "leaq", "%s, %s", operand(&s->src), operand(&s->dst));
+        break;
+    case L_RAW: {
+        /* A line of an asm block, as written, comments removed and its
+         * indent left to the listing. */
+        const char *text = s->text;
+
+        while (*text == ' ' || *text == '\t')
+            text++;
+        emit(out, s->line, 0, text, "");
+        break;
+    }
+    case L_PUSHF:
+        emit(out, s->line, 0, "pushfq", "");
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "8");
+        break;
+    case L_POPF:
+        emit(out, s->line, 0, "popfq", "");
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "-8");
+        break;
+    case L_PUSH:
+        emit(out, s->line, 0, "pushq", "%s", operand(&s->dst));
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "8");
+        break;
+    case L_POP:
+        emit(out, s->line, 0, "popq", "%s", operand(&s->dst));
+        emit(out, s->line, 0, ".cfi_adjust_cfa_offset", "-8");
+        break;
+    case L_CHECK_FAIL:
+        /* The value is already in rsi.  The messages, and how to print
+         * the value, go in rdi, rdx and ecx. */
+        emit(out, s->line, 0, "leaq", "%s(%%rip), %%rdi", data_label(&low->data[s->data]));
+        if (s->data2 >= 0)
+            emit(out, s->line, 0, "leaq", "%s(%%rip), %%rdx", data_label(&low->data[s->data2]));
+        else
+            emit(out, s->line, 0, "xorl", "%%edx, %%edx");
+        emit(out, s->line, 0, "movl", "$%d, %%ecx", s->bits);
+        emit(out, s->line, 0, "jmp", ".Ljp10_check_fail");
+        break;
+    }
+}
+
+/*
+ * --check's failure routine, shared by every test (chapter 6):
+ *   rdi  the message before the value, ending in a zero byte
+ *   rsi  the value
+ *   rdx  the message after it, or 0
+ *   ecx  0: print the value unsigned, 1: signed, 2: no value
+ * It writes them to standard error and stops with status 101.
+ */
+static void emit_check_routine(Output *out)
+{
+    static const char *const lines[] = {
+        "movq %rsi, %r12",
+        "movq %rdx, %r13",
+        "movl %ecx, %r14d",
+        "call .Ljp10_check_puts",
+        "cmpl $2, %r14d",
+        "je .Ljp10_check_after",
+        /* The digits, made from the right in 32 bytes of stack. */
+        "subq $32, %rsp",
+        "leaq 32(%rsp), %rsi",
+        "movq %r12, %rax",
+        "xorl %r15d, %r15d",
+        "cmpl $1, %r14d",
+        "jne .Ljp10_check_digits",
+        "testq %rax, %rax",
+        "jns .Ljp10_check_digits",
+        "negq %rax",
+        "movl $1, %r15d",
+        ".Ljp10_check_digits:",
+        "movl $10, %ecx",
+        ".Ljp10_check_digit:",
+        "xorl %edx, %edx",
+        "divq %rcx",
+        "addb $48, %dl",
+        "decq %rsi",
+        "movb %dl, (%rsi)",
+        "testq %rax, %rax",
+        "jnz .Ljp10_check_digit",
+        "testl %r15d, %r15d",
+        "jz .Ljp10_check_number",
+        "decq %rsi",
+        "movb $45, (%rsi)",
+        ".Ljp10_check_number:",
+        "leaq 32(%rsp), %rdx",
+        "subq %rsi, %rdx",
+        "movl $2, %edi",
+        "movl $1, %eax",
+        "syscall",
+        ".Ljp10_check_after:",
+        "testq %r13, %r13",
+        "jz .Ljp10_check_stop",
+        "movq %r13, %rdi",
+        "call .Ljp10_check_puts",
+        ".Ljp10_check_stop:",
+        "movl $101, %edi",
+        "movl $60, %eax",
+        "syscall",
+        /* Write the string at rdi, up to its zero byte, to standard error. */
+        ".Ljp10_check_puts:",
+        "movq %rdi, %rsi",
+        "xorl %edx, %edx",
+        ".Ljp10_check_length:",
+        "cmpb $0, (%rsi,%rdx)",
+        "je .Ljp10_check_write",
+        "incq %rdx",
+        "jmp .Ljp10_check_length",
+        ".Ljp10_check_write:",
+        "movl $2, %edi",
+        "movl $1, %eax",
+        "syscall",
+        "ret",
+        NULL
+    };
+    int i;
+
+    emit(out, 0, 0, ".text", "");
+    emit_label(out, 0, ".Ljp10_check_fail");
+    for (i = 0; lines[i] != NULL; i++) {
+        size_t n = strlen(lines[i]);
+
+        if (lines[i][n - 1] == ':') {
+            char name[64];
+
+            snprintf(name, sizeof name, "%.*s", (int)n - 1, lines[i]);
+            emit_label(out, 0, name);
+        } else {
+            char op[16];
+            const char *space = strchr(lines[i], ' ');
+
+            if (space == NULL) {
+                emit(out, 0, 0, lines[i], "");
+            } else {
+                snprintf(op, sizeof op, "%.*s", (int)(space - lines[i]), lines[i]);
+                emit(out, 0, 0, op, "%s", space + 1);
+            }
+        }
     }
 }
 
@@ -361,6 +528,19 @@ static Output build_output(const Lowered *low)
         emit(&out, v->line, 0, sizes[k], "%s%llu", v->negative ? "-" : "", v->value);
     }
 
+    /* The buffers: zeros, so they take no room in the file. */
+    for (i = 0; i < low->nbufs; i++) {
+        const BufEntry *b = &low->bufs[i];
+
+        if (i == 0)
+            emit(&out, b->line, 0, ".bss", "");
+        emit(&out, b->line, 0, ".balign", "%d", b->align);
+        emit(&out, b->line, 0, ".type", "%s, @object", b->name);
+        emit(&out, b->line, 0, ".size", "%s, %lld", b->name, b->size);
+        emit_label(&out, b->line, b->name);
+        emit(&out, b->line, 0, ".zero", "%lld", b->size);
+    }
+
     /* The text section, each entry under its own line. */
     first = 1;
     for (i = 0; i < low->ndata; i++) {
@@ -414,6 +594,9 @@ static Output build_output(const Lowered *low)
         emit(&out, f->end_line, 0, ".cfi_endproc", "");
         emit(&out, f->end_line, 0, ".size", "%s, .-%s", f->name, f->name);
     }
+
+    if (low->checks)
+        emit_check_routine(&out);
 
     /* The stack does not need to be executable.  This belongs to no
      * source line, so "jp10 asm" shows it at the end. */

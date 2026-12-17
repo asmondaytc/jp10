@@ -1,0 +1,21 @@
+program bad
+
+functions
+    f()
+        returns rax *u8
+        changes rcx
+
+    start()
+
+code
+function f {
+    regs  rcx p : *u8
+    stack buf : u8[16]
+
+    lea buf, p
+    return p
+}
+
+function start {
+    call exit(0)
+}

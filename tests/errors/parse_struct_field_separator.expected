@@ -1,0 +1,2 @@
+tests/errors/parse_struct_field_separator.j10:3: error: expected , or } after the field id, found '='
+    Separate the fields with commas, or put each on a line of its own.

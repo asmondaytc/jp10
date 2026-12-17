@@ -1,0 +1,2 @@
+tests/errors/check_arg_pointer_to_number.j10:11: error: argument 1 of exit, status, is a number (i32), but p is a pointer (*u8)
+    To pass its bits as a number, write: p as u64

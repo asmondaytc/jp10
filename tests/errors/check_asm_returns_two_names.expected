@@ -1,0 +1,2 @@
+tests/errors/check_asm_returns_two_names.j10:11: error: rax has two names, a and b, so the value it returns has no single name
+    Keep one name for rax in this function.

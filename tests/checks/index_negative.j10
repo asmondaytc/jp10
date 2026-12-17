@@ -1,0 +1,21 @@
+# --check stops on index -1, after good indexes 0 and 15.
+program check
+
+buffers buf : u8[16]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 c : u8
+
+    mov 0, i
+    mov 7, buf[i]
+    mov 15, i
+    mov buf[i], c
+    mov -1, i
+    mov buf[i], c
+    call exit(0)
+}

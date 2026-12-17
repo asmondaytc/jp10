@@ -1,0 +1,18 @@
+# A program that tests overflow itself with jo is left alone, even with a
+# line between the add and the jump.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i32
+          r12 m : i32
+
+    mov 2147483647, n
+    add 1, n
+    mov 5, m
+    jo { call exit(3) }         # it overflowed: skip this exit
+    call exit(0)
+}

@@ -1,0 +1,18 @@
+# A negative count, kept on the stack, is a very large one.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u64
+    stack c : i64
+
+    mov 1, n
+    mov 63, c
+    shr c, n
+    mov -1, c
+    shr c, n
+    call exit(0)
+}

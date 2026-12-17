@@ -1,0 +1,15 @@
+program check
+
+data    n : i16 = -32767
+
+functions
+    start()
+
+code
+function start {
+    neg n
+    neg n
+    dec n
+    neg n
+    call exit(0)
+}

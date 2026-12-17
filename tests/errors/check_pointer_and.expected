@@ -1,0 +1,2 @@
+tests/errors/check_pointer_and.j10:11: error: and does not work on pointers
+    A pointer can be moved, compared, stepped with add and sub, or made with lea.

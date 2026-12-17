@@ -1,0 +1,2 @@
+tests/errors/check_pointer_inc.j10:11: error: inc does not work on pointers
+    Step a pointer with add or sub.

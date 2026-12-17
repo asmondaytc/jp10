@@ -26,6 +26,12 @@
  * preserve keeps a copy of the notes, and restore brings them back.  At
  * every way out of the function, each register that is not the result
  * and not in changes must hold its starting value again.
+ *
+ * Numbers and pointers on the stack get notes too, kept after the
+ * registers: they start empty, and nothing but their own name writes
+ * them.  The walk also follows which registers hold an address on the
+ * function's own stack, so that no such address is returned or stored
+ * outside the stack.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +45,12 @@
 
 typedef enum { R_EMPTY, R_GOOD, R_LOST } RegKind;
 
+/* The notes: one for each register, then one for each stack number or
+ * pointer.  Stack names after the first MAX_STACK_NOTES are not
+ * followed, like arrays and structs on the stack. */
+#define MAX_STACK_NOTES 48
+#define SLOTS (REG_COUNT + MAX_STACK_NOTES)
+
 /* What destroyed a register. */
 typedef enum {
     BY_CALL,        /* a call or system call that changes it */
@@ -46,7 +58,8 @@ typedef enum {
     BY_SCRATCH,     /* the scratch work of r11 */
     BY_VIA,         /* the via register */
     BY_SHIFT,       /* a shift by a variable puts its count in cl */
-    BY_NAME         /* a write through another name for the register */
+    BY_NAME,        /* a write through another name for the register */
+    BY_ASM          /* an asm block that lists it in changes */
 } LostBy;
 
 typedef struct {
@@ -64,6 +77,12 @@ typedef struct {
     int result_line;        /* it holds a call's result nothing has read: the
                                line of the call, or 0 */
     const char *result_of;  /* the function that result came from */
+    long result_stamp;      /* when that result was stored (see Walk.stamp) */
+    int stack_addr;         /* it holds an address on this function's stack:
+                               the line that made it, or 0 */
+    int valued;             /* it holds some name's value on every path,
+                               though perhaps not the same name's: an asm
+                               block may read it */
 } RegInfo;
 
 /* The flags, as the walk sees them. */
@@ -79,11 +98,12 @@ typedef struct {
 /* Everything known at one point of the function. */
 typedef struct {
     int reachable;
-    RegInfo r[REG_COUNT];
+    RegInfo r[SLOTS];
     Flags flags;
     const Stmt *saved_by[REG_COUNT];    /* the latest plain preserve that saved
                                            each register, NULL or MIXED */
     RegInfo saved[REG_COUNT];           /* its copy */
+    long saved_stamp[REG_COUNT];        /* when the copy was made */
     const Stmt *last_plain;             /* the latest plain preserve line */
 } State;
 
@@ -103,6 +123,7 @@ typedef struct {
 typedef struct {
     const Stmt *stmt;
     RegInfo copy[REG_COUNT];
+    long stamp;             /* when the copies were made */
 } OpenBlock;
 
 typedef struct {
@@ -124,6 +145,11 @@ typedef struct {
     /* After fit: the notes as they were before it wrote its destination. */
     int fit_pending;
     State fit_old;
+
+    /* A count that goes up at every copy and every result stored, so a
+     * restore can tell whether a result came after its copy. */
+    long stamp;
+    int nstack;             /* stack names with notes */
 } Walk;
 
 /* ------------------------------------------------------------------ */
@@ -180,7 +206,7 @@ static void mark_changed(Walk *w, State *st, Reg r, int line, int counts)
     ri->original = 0;
     if (ri->changed_line == 0)
         ri->changed_line = line;
-    if (counts)
+    if (counts && (int)r < REG_COUNT)
         w->touched[r] = 1;
 }
 
@@ -192,6 +218,8 @@ static void write_reg(Walk *w, State *st, Reg r, const char *name, int line, int
     st->r[r].name = name;
     st->r[r].line = line;
     st->r[r].result_line = 0;
+    st->r[r].stack_addr = 0;
+    st->r[r].valued = 1;
 }
 
 /* Something destroys a register. */
@@ -210,6 +238,8 @@ static void lose_reg(Walk *w, State *st, Reg r, int line, LostBy by, const Decl 
     ri->name = NULL;
     ri->name2 = NULL;
     ri->result_line = 0;
+    ri->stack_addr = 0;
+    ri->valued = 0;
 }
 
 /* The registers a destroying call keeps, for the advice in a message. */
@@ -240,7 +270,7 @@ static const char *kept_by(const Decl *d)
 static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
 {
     RegInfo *ri = &st->r[r];
-    const char *reg = reg_names[r];
+    const char *reg = (int)r < REG_COUNT ? reg_names[r] : "its stack place";
 
     if (ri->kind == R_GOOD && strcmp(ri->name, name) == 0) {
         ri->result_line = 0;        /* the result has been read */
@@ -321,19 +351,96 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
                  "A shift by a variable puts its count in cl.  Keep %s in another "
                  "register, or keep the count in rcx.", name, reg, ri->line, name);
         break;
+    case BY_ASM:
+        error_at(w->path, line, "%s is in %s, which the asm block on line %d destroys\n"
+                 "The block lists %s in changes.  Keep %s in another register, or "
+                 "preserve it first.", name, reg, ri->line, reg, name);
+        break;
     }
+}
+
+/* The note of a stack number or pointer, or -1 when it has none. */
+static int stack_slot(const Walk *w, const Place *p)
+{
+    if (p->kind != P_MEM || p->addr.base != AB_STACK || !p->whole
+        || p->addr.stack >= w->nstack)
+        return -1;
+    if (p->type->letter == 'a' || p->type->letter == 's')
+        return -1;
+    return REG_COUNT + p->addr.stack;
+}
+
+static void read_place(Walk *w, State *st, const Place *p, int line);
+
+/* An address reads the registers it is made from: the pointer, the
+ * index, and whatever reaches a pointer loaded from memory. */
+static void read_address(Walk *w, State *st, const Place *p, int line)
+{
+    if (p->kind != P_MEM)
+        return;
+    if (p->addr.base == AB_REG)
+        read_name(w, st, p->addr.reg, p->addr.reg_name, line);
+    if (p->addr.base == AB_LOAD)
+        read_place(w, st, p->addr.load, line);
+    if (p->addr.index != NULL)
+        read_place(w, st, p->addr.index, line);
 }
 
 static void read_place(Walk *w, State *st, const Place *p, int line)
 {
+    int slot = stack_slot(w, p);
+
     if (p->kind == P_REG)
         read_name(w, st, p->reg, p->name, line);
+    read_address(w, st, p, line);
+    if (slot >= 0)
+        read_name(w, st, (Reg)slot, p->name, line);
 }
 
+/* Writing a place.  Its address was read before the line's own work. */
 static void write_place(Walk *w, State *st, const Place *p, int line)
 {
+    int slot = stack_slot(w, p);
+
     if (p->kind == P_REG)
         write_reg(w, st, p->reg, p->name, line, 1);
+    if (slot >= 0)
+        write_reg(w, st, (Reg)slot, p->name, line, 0);
+}
+
+/* The line that made the stack address a place holds, or 0. */
+static int stack_addr_of(const Walk *w, const State *st, const Place *p)
+{
+    int slot = stack_slot(w, p);
+
+    if (p->kind == P_REG)
+        return st->r[p->reg].stack_addr;
+    if (slot >= 0)
+        return st->r[slot].stack_addr;
+    return 0;
+}
+
+/* Copying a value from one place to another carries its stack address;
+ * a stack address may only be stored on the stack itself (chapter 4). */
+static void carry_stack_addr(Walk *w, State *st, const Place *dst, int made, int line)
+{
+    int slot = stack_slot(w, dst);
+
+    if (made == 0)
+        return;
+    if (dst->kind == P_MEM && dst->addr.base != AB_STACK) {
+        if (w->quiet == 0)
+            error_at(w->path, line, "this stores an address on the stack of %s, made on "
+                     "line %d, outside the stack\n"
+                     "The stack is given back when %s returns, so the address would "
+                     "point to nothing.  Keep it in a register or on the stack.",
+                     w->decl->name, made, w->decl->name);
+        return;
+    }
+    if (dst->kind == P_REG)
+        st->r[dst->reg].stack_addr = made;
+    else if (slot >= 0)
+        st->r[slot].stack_addr = made;
 }
 
 /* ------------------------------------------------------------------ */
@@ -372,13 +479,20 @@ static RegInfo merge_reg(RegInfo a, RegInfo b)
     }
     out.original = a.original && b.original;
     out.changed_line = a.changed_line != 0 ? a.changed_line : b.changed_line;
-    if (a.result_line != 0) {
+    /* An unread result counts only when every path has one: a restore is
+     * an error only when every path to it would lose a result.  The
+     * earliest of the two decides whether it came after a copy. */
+    if (a.result_line != 0 && b.result_line != 0) {
         out.result_line = a.result_line;
         out.result_of = a.result_of;
+        out.result_stamp = a.result_stamp < b.result_stamp ? a.result_stamp : b.result_stamp;
     } else {
-        out.result_line = b.result_line;
-        out.result_of = b.result_of;
+        out.result_line = 0;
+        out.result_of = NULL;
+        out.result_stamp = 0;
     }
+    out.stack_addr = a.stack_addr != 0 ? a.stack_addr : b.stack_addr;
+    out.valued = a.valued && b.valued;
     return out;
 }
 
@@ -411,14 +525,18 @@ static State merge(State a, State b)
         return a;
     /* A copy that one path lacks is no copy at all (NULL); copies from
      * different preserve lines are MIXED. */
-    for (i = 0; i < REG_COUNT; i++) {
+    for (i = 0; i < SLOTS; i++)
         a.r[i] = merge_reg(a.r[i], b.r[i]);
+    for (i = 0; i < REG_COUNT; i++) {
         if (a.saved_by[i] == NULL || b.saved_by[i] == NULL)
             a.saved_by[i] = NULL;
         else if (a.saved_by[i] != b.saved_by[i])
             a.saved_by[i] = MIXED;
-        else if (a.saved_by[i] != MIXED)
+        else if (a.saved_by[i] != MIXED) {
             a.saved[i] = merge_reg(a.saved[i], b.saved[i]);
+            if (b.saved_stamp[i] > a.saved_stamp[i])
+                a.saved_stamp[i] = b.saved_stamp[i];
+        }
     }
     if (a.last_plain == NULL || b.last_plain == NULL)
         a.last_plain = NULL;
@@ -430,8 +548,9 @@ static State merge(State a, State b)
 
 static int same_reg(RegInfo a, RegInfo b)
 {
-    if (a.kind != b.kind || a.original != b.original
-        || (a.result_line != 0) != (b.result_line != 0))
+    if (a.kind != b.kind || a.original != b.original || a.valued != b.valued
+        || (a.result_line != 0) != (b.result_line != 0)
+        || (a.stack_addr != 0) != (b.stack_addr != 0))
         return 0;
     if (a.kind == R_GOOD)
         return strcmp(a.name, b.name) == 0;
@@ -446,6 +565,9 @@ static int same_state(const State *a, const State *b)
         return 0;
     if (!a->reachable)
         return 1;
+    for (i = REG_COUNT; i < SLOTS; i++)
+        if (!same_reg(a->r[i], b->r[i]))
+            return 0;
     for (i = 0; i < REG_COUNT; i++) {
         if (!same_reg(a->r[i], b->r[i]) || a->saved_by[i] != b->saved_by[i])
             return 0;
@@ -525,7 +647,7 @@ static Flags flags_after_op(const Stmt *s, Flags in)
     const Place *dst = &s->places[s->nops - 1];
     int sig;
 
-    if (is_op(s, "mov") || is_op(s, "not"))
+    if (is_op(s, "mov") || is_op(s, "not") || is_op(s, "lea"))
         return in;
     if (is_shift(s))
         return no_flags(s->line, op);
@@ -579,8 +701,13 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
                  "Put a cmp or test before the jump.", jump);
     }
 
-    if (f.allowed & bit)
+    if (f.allowed & bit) {
+        /* --check leaves out its own overflow test where the program
+         * tests overflow itself (chapter 6). */
+        if (bit & J_OVERFLOW)
+            ((Stmt *)setter)->overflow_used = 1;
         return;
+    }
 
     if (is_op(setter, "fit"))
         error_at(w->path, line, "only je or jne can follow fit\n"
@@ -620,12 +747,13 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
 /* preserve and restore                                               */
 /* ------------------------------------------------------------------ */
 
-/* Put a register back from a copy, unless that throws away a result. */
-static void put_back(Walk *w, State *st, Reg r, RegInfo copy, int line)
+/* Put a register back from a copy, unless that throws away a result
+ * stored after the copy was made, which nothing has read since. */
+static void put_back(Walk *w, State *st, Reg r, RegInfo copy, long copy_stamp, int line)
 {
     RegInfo *ri = &st->r[r];
 
-    if (ri->result_line != 0 && w->quiet == 0)
+    if (ri->result_line != 0 && ri->result_stamp > copy_stamp && w->quiet == 0)
         error_at(w->path, line, "restoring %s here would throw away the result of %s "
                  "from line %d, which nothing has read\n"
                  "Read the result first, or keep it in a register this restore leaves "
@@ -639,7 +767,7 @@ static void close_block(Walk *w, State *st, const OpenBlock *b, int line)
     int i;
 
     for (i = 0; i < b->stmt->nsaved; i++)
-        put_back(w, st, b->stmt->saved[i], b->copy[b->stmt->saved[i]], line);
+        put_back(w, st, b->stmt->saved[i], b->copy[b->stmt->saved[i]], b->stamp, line);
 }
 
 /* Leaving blocks on the way out: close every block from the innermost
@@ -712,7 +840,7 @@ static void do_restore(Walk *w, State *st, Stmt *s)
                      reg_names[r]);
         }
         s->from[r] = (Stmt *)by;
-        put_back(w, st, r, st->saved[r], s->line);
+        put_back(w, st, r, st->saved[r], st->saved_stamp[r], s->line);
     }
 }
 
@@ -739,6 +867,12 @@ static void check_exit(Walk *w, State *st, int line, const char *where)
 
     if (d->has_result && d->result_name != NULL)
         read_name(w, st, d->result_reg, d->result_name, line);
+    if (d->has_result && st->r[d->result_reg].stack_addr != 0)
+        error_at(w->path, line, "%s returns an address on its own stack, made on line %d\n"
+                 "The stack is given back when %s returns, so the address would point "
+                 "to nothing.  Put what it points to in data or buffers, or let the "
+                 "caller pass a pointer.", d->name, st->r[d->result_reg].stack_addr,
+                 d->name);
 
     for (i = 0; i < REG_COUNT; i++) {
         Reg r = (Reg)i;
@@ -773,18 +907,75 @@ static void lose_scratch(Walk *w, State *st, const Stmt *s)
                      s->scratch[i] == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
 }
 
+/* Does reaching this place count items of an odd size?  The imul that
+ * finds the bytes destroys the flags (chapter 4). */
+static int place_odd(const Place *p)
+{
+    if (p->kind != P_MEM)
+        return 0;
+    if (p->addr.index != NULL && p->addr.odd)
+        return 1;
+    return p->addr.base == AB_LOAD && place_odd(p->addr.load);
+}
+
+static int stmt_odd(const Stmt *s)
+{
+    int i;
+
+    for (i = 0; i < s->nops; i++)
+        if (place_odd(&s->places[i]))
+            return 1;
+    return 0;
+}
+
+/* lea PLACE, p: reads only the registers of the address. */
+static void walk_lea(Walk *w, State *st, Stmt *s)
+{
+    Place *a = &s->places[0], *b = &s->places[1];
+    int slot = stack_slot(w, a), made = 0;
+
+    read_address(w, st, a, s->line);
+    if (slot >= 0) {
+        /* Taking the address of a stack number or pointer (chapter 5):
+         * into a reads pointer it must have a value; into any other
+         * pointer, other code may fill it in, so it counts as holding
+         * one from here on. */
+        if (b->type->reads)
+            read_name(w, st, (Reg)slot, a->name, s->line);
+        else if (st->r[slot].kind != R_GOOD)
+            write_reg(w, st, (Reg)slot, a->name, s->line, 0);
+    }
+    if (a->addr.base == AB_STACK)
+        made = s->line;
+    else if (a->addr.base == AB_REG)
+        made = st->r[a->addr.reg].stack_addr;
+    if (b->kind == P_MEM)
+        read_address(w, st, b, s->line);
+    lose_scratch(w, st, s);
+    write_place(w, st, b, s->line);
+    carry_stack_addr(w, st, b, made, s->line);
+}
+
 static void walk_op(Walk *w, State *st, Stmt *s)
 {
     Place *a = &s->places[0], *b = &s->places[1];
     int line = s->line;
 
-    if (s->nops == 1) {
-        read_place(w, st, a, line);
-        write_place(w, st, a, line);
-    } else if (is_op(s, "mov")) {
+    if (is_op(s, "lea")) {
+        walk_lea(w, st, s);
+    } else if (s->nops == 1) {
         read_place(w, st, a, line);
         lose_scratch(w, st, s);
+        write_place(w, st, a, line);
+    } else if (is_op(s, "mov")) {
+        int made;
+
+        read_place(w, st, a, line);
+        made = a->kind == P_CONST ? 0 : stack_addr_of(w, st, a);
+        read_address(w, st, b, line);
+        lose_scratch(w, st, s);
         write_place(w, st, b, line);
+        carry_stack_addr(w, st, b, made, line);
     } else if (is_op(s, "cmp") || is_op(s, "test")) {
         read_place(w, st, a, line);
         read_place(w, st, b, line);
@@ -794,9 +985,11 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX))
             lose_reg(w, st, RCX, line, BY_SHIFT, NULL, 1);
         read_place(w, st, b, line);
+        lose_scratch(w, st, s);
         write_place(w, st, b, line);
     } else if (is_op(s, "fit")) {
         read_place(w, st, a, line);
+        read_address(w, st, b, line);
         lose_scratch(w, st, s);
         /* The destination is written only when the value fits: the jump
          * that must follow decides which path that is. */
@@ -805,16 +998,54 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         write_place(w, st, b, line);
     } else {
         /* add, sub, and, or, xor, imul */
+        int made;
+
         read_place(w, st, a, line);
         read_place(w, st, b, line);
+        made = stack_addr_of(w, st, b);     /* stepping a pointer keeps it */
         lose_scratch(w, st, s);
         /* An 8-bit imul widens a source register in place: the value
          * stays, but the register no longer holds its starting bits. */
         if (is_op(s, "imul") && b->type->bits == 8 && a->kind == P_REG)
             mark_changed(w, st, a->reg, line, 1);
         write_place(w, st, b, line);
+        carry_stack_addr(w, st, b, made, line);
     }
+    if (stmt_odd(s))
+        st->flags = no_flags(line, "the index of an odd-sized item");
     st->flags = flags_after_op(s, st->flags);
+}
+
+/* An asm block (chapter 5): what it reads must hold values; what it
+ * changes is destroyed; the register in returns holds its one name. */
+static void walk_asm(Walk *w, State *st, Stmt *s)
+{
+    const Decl *d = s->asm_decl;
+    int i;
+
+    for (i = 0; i < d->nreads; i++) {
+        RegInfo *ri = &st->r[d->reads[i]];
+
+        if (ri->valued) {
+            ri->result_line = 0;
+            continue;
+        }
+        if (w->quiet > 0)
+            continue;
+        if (ri->kind == R_EMPTY || ri->by == BY_NAME)
+            error_at(w->path, s->line, "the asm block reads %s, which has no value here\n"
+                     "Nothing writes %s before this line on at least one path to it.",
+                     reg_names[d->reads[i]], reg_names[d->reads[i]]);
+        error_at(w->path, s->line, "the asm block reads %s, which has no value here: "
+                 "line %d destroyed it\n"
+                 "Write %s again before the block.", reg_names[d->reads[i]], ri->line,
+                 reg_names[d->reads[i]]);
+    }
+    for (i = 0; i < d->nchanges; i++)
+        lose_reg(w, st, d->changes[i], s->line, BY_ASM, NULL, 1);
+    if (d->has_result)
+        write_reg(w, st, d->result_reg, s->asm_result_name, s->line, 1);
+    st->flags = no_flags(s->line, "the asm block");
 }
 
 static void walk_test(Walk *w, State *st, Cond *c)
@@ -837,9 +1068,12 @@ static void walk_call(Walk *w, State *st, Stmt *s)
     Reg dest_reg = (s->has_dest && s->dest_place.kind == P_REG) ? s->dest_place.reg : REG_NONE;
 
     /* Every argument is read before any parameter register is written. */
-    for (i = 0; i < d->nparams; i++)
+    for (i = 0; i < d->nparams; i++) {
         if (s->values[i].kind == V_PLACE)
             read_place(w, st, &s->values[i].place, line);
+        if (s->values[i].kind == V_ADDRESS)
+            read_address(w, st, &s->values[i].place, line);
+    }
 
     /* Loading the parameter registers. */
     for (i = 0; i < d->nparams; i++) {
@@ -871,6 +1105,9 @@ static void walk_call(Walk *w, State *st, Stmt *s)
             write_reg(w, st, dest_reg, s->dest_place.name, line, counts);
         } else {
             lose_reg(w, st, d->result_reg, line, BY_CALL, d, counts);
+            /* The address it goes to is made after the call. */
+            if (s->has_dest)
+                read_address(w, st, &s->dest_place, line);
             /* Moving the result where it goes may need r11. */
             lose_scratch(w, st, s);
             if (s->has_dest)
@@ -879,6 +1116,7 @@ static void walk_call(Walk *w, State *st, Stmt *s)
         if (dest_reg != REG_NONE) {
             st->r[dest_reg].result_line = line;
             st->r[dest_reg].result_of = d->name;
+            st->r[dest_reg].result_stamp = ++w->stamp;
         }
     }
     st->flags = no_flags(line, "the call");
@@ -977,6 +1215,10 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         walk_op(w, &st, s);
         return st;
 
+    case S_ASM:
+        walk_asm(w, &st, s);
+        return st;
+
     case S_JUMP:
         check_jump(w, s->jump, s->line, &in);
         jump_sides(w, s->jump, in, &taken, &fall);
@@ -1028,9 +1270,14 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         Decl *d = w->decl;
 
         if (s->has_value) {
+            int made;
+
             read_place(w, &st, &s->dest_place, s->line);
+            made = s->dest_place.kind == P_CONST ? 0 : stack_addr_of(w, &st, &s->dest_place);
+            lose_scratch(w, &st, s);
             /* Moving the value into the result register. */
             write_reg(w, &st, d->result_reg, "the value being returned", s->line, 1);
+            st.r[d->result_reg].stack_addr = made;
         }
         for (i = 0; i < w->nblocks && w->quiet == 0; i++) {
             const Stmt *b = w->blocks[i].stmt;
@@ -1055,9 +1302,12 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
 
     case S_PRESERVE:
         if (!s->has_block) {
+            long stamp = ++w->stamp;
+
             for (i = 0; i < s->nsaved; i++) {
                 st.saved_by[s->saved[i]] = s;
                 st.saved[s->saved[i]] = st.r[s->saved[i]];
+                st.saved_stamp[s->saved[i]] = stamp;
             }
             st.last_plain = s;
             return st;
@@ -1066,6 +1316,7 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
             int idx;
 
             ob.stmt = s;
+            ob.stamp = ++w->stamp;
             for (i = 0; i < REG_COUNT; i++)
                 ob.copy[i] = st.r[i];
             w->blocks = xrealloc(w->blocks, (w->nblocks + 1) * sizeof *w->blocks);
@@ -1137,7 +1388,12 @@ void regcheck_function(Program *prog, FuncDef *f)
         st.r[d->params[i].reg].kind = R_GOOD;
         st.r[d->params[i].reg].name = d->params[i].name;
         st.r[d->params[i].reg].line = 0;
+        st.r[d->params[i].reg].valued = 1;
     }
+    /* Stack numbers and pointers start empty, like registers. */
+    w.nstack = f->nstack < MAX_STACK_NOTES ? f->nstack : MAX_STACK_NOTES;
+    for (i = REG_COUNT; i < SLOTS; i++)
+        st.r[i].kind = R_EMPTY;
     st.flags = no_flags(0, NULL);
 
     st = walk_block(&w, &f->body, st);

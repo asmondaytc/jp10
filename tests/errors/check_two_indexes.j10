@@ -1,0 +1,19 @@
+program bad
+
+struct  Row { cells: u8[8] }
+buffers grid : Row[8]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 j : i64
+          r13 n : u8
+
+    mov 0, i
+    mov 0, j
+    mov grid[i].cells[j], n
+    call exit(0)
+}

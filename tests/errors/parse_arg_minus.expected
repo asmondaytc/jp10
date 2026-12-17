@@ -1,2 +1,0 @@
-tests/errors/parse_arg_minus.j10:8: error: expected a number or a constant after -, found '('
-    Only a number or a constant can follow a minus sign, as in -1.

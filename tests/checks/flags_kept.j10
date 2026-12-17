@@ -1,0 +1,33 @@
+# The tests of --check change no flag and no register: a compare before
+# indexed lines is still good after them.  Exits 0.
+program check
+
+buffers nums  : i64[4]
+        words : u16[8]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i32
+          r12 n : i64
+          r13 m : i64
+          r14 j : u8
+    stack w : u16[4]
+
+    mov 2, i
+    mov 3, j
+    mov 5, n
+    mov 9, m
+    cmp n, m                      # m - n: positive, not equal
+    mov 7, nums[i]
+    mov 1, words[j]
+    mov nums[i], m
+    mov 4, w[j]
+    jg { call exit(1) }           # m was greater: skip this exit
+    cmp 7, m
+    mov words[j], w[2] via rax
+    je { call exit(2) }           # m is 7: skip this exit
+    call exit(0)
+}

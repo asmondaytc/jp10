@@ -1,0 +1,2 @@
+tests/errors/parse_sum_not_closed.j10:10: error: expected ) to close the sum, found ','
+    Each ( needs a ).

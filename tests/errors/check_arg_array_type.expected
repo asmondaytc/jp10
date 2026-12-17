@@ -1,0 +1,2 @@
+tests/errors/check_arg_array_type.j10:14: error: items is Item[4], and argument 2 of read, buf, is *u8
+    An array is passed as a pointer to its items: *Item.

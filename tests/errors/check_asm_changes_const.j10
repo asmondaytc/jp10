@@ -1,0 +1,14 @@
+program bad
+
+const   RATE = 5
+
+functions
+    start()
+
+code
+function start {
+    asm changes RATE {
+        nop
+    }
+    call exit(0)
+}

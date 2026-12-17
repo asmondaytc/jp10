@@ -1,0 +1,2 @@
+tests/warnings/pointer_step_bytes.j10:13: warning: add steps p by 2 bytes, but it points to u32, which is 4 bytes
+    add on a pointer adds bytes.  If you meant items, write 2 * sizeof(u32).

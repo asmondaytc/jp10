@@ -1,0 +1,14 @@
+program bad
+
+buffers buf : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u8
+
+    mov buf["x"], n
+    call exit(0)
+}

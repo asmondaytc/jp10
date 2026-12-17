@@ -1,0 +1,2 @@
+tests/errors/parse_index_string.j10:12: error: an index must be a number, a constant or a variable
+    Put the value in a variable of its own first.

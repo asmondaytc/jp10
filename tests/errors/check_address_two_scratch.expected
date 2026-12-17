@@ -1,0 +1,2 @@
+tests/errors/check_address_two_scratch.j10:15: error: this line needs two scratch registers
+    Its addresses and its own work each need one.  Name the second with via, as in: mov a, b via rax

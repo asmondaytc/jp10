@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    stack n : i64
+          n : i32
+
+    call exit(0)
+}

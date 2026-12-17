@@ -1,2 +1,0 @@
-tests/errors/parse_arg_sizeof.j10:8: error: sizeof is not supported yet
-    It comes in stage 4, with structs.  Write the number itself for now.

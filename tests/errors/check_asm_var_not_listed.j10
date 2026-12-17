@@ -1,0 +1,19 @@
+program bad
+
+data    rate : i64 = 0
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+    asm uses rate {
+        nop
+    }
+}
+
+function start {
+    call exit(0)
+}

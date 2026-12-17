@@ -1,0 +1,2 @@
+tests/errors/check_asm_reads_rsp.j10:8: error: rsp cannot be in reads
+    It always holds the stack pointer, which the block may use as it is.

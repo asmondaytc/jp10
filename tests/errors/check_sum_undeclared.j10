@@ -1,0 +1,11 @@
+program bad
+
+const   A = nothing + 1
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

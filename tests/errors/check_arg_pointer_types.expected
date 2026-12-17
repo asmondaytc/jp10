@@ -1,0 +1,2 @@
+tests/errors/check_arg_pointer_types.j10:16: error: q (*u32) does not fit in s, argument 1 of f, which is *u8
+    Use as to read it as another type of the same size.

@@ -1,0 +1,2 @@
+tests/errors/check_struct_field_twice.j10:3: error: Item already has a field named id, on line 3
+    Give each field its own name.

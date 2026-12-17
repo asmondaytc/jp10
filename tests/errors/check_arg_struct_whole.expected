@@ -1,0 +1,2 @@
+tests/errors/check_arg_struct_whole.j10:17: error: items[0] is Item, which cannot be passed whole
+    Pass a pointer to it: lea items[0] into a pointer first.

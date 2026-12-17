@@ -1,0 +1,16 @@
+program bad
+
+functions
+    f()
+        returns rax u8[4]
+
+    start()
+
+code
+function f {
+    return 0
+}
+
+function start {
+    call exit(0)
+}

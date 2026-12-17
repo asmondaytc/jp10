@@ -1,0 +1,18 @@
+program bad
+
+functions
+    f(rdi p: reads *u8)
+        changes rsi
+
+    start()
+
+code
+function f {
+    regs  rsi q : *u8
+
+    mov p as *u8, q
+}
+
+function start {
+    call exit(0)
+}

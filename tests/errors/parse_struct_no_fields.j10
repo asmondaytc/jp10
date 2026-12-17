@@ -1,0 +1,11 @@
+program bad
+
+struct  Empty { }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

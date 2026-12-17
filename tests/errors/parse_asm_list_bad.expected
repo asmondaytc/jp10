@@ -1,0 +1,2 @@
+tests/errors/parse_asm_list_bad.j10:8: error: expected a name, found the number 5
+    List names separated by commas.

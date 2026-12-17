@@ -1,0 +1,20 @@
+program bad
+
+struct  Odd { a: u8, b: u8, c: u8 }
+buffers odds : Odd[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 n : i64
+
+    mov 1, i
+    mov 5, n
+    cmp 3, n
+    mov 7, odds[i].b
+    jg { call exit(1) }
+    call exit(0)
+}

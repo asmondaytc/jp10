@@ -1,0 +1,2 @@
+tests/errors/check_arg_string_not_reads.j10:13: error: argument 1 of f, s, is not a reads pointer, but a string was given
+    A string cannot be changed.  Declare s as reads *u8.

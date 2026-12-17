@@ -1,0 +1,2 @@
+tests/errors/check_scratch_pointer_r11.j10:16: error: this line needs r11 as its scratch register, but the pointer p is in r11
+    Name another scratch register with via, or keep p in another register.

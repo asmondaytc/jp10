@@ -1,0 +1,19 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+data    at : *Item = 0
+
+functions
+    f(rdi i: i32)
+        returns rax u32
+
+    start()
+
+code
+function f {
+    return at[i].id
+}
+
+function start {
+    call exit(0)
+}

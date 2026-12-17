@@ -1,0 +1,1 @@
+tests/checks/overflow_imul.j10:14: check: imul overflows an i16

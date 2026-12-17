@@ -1,0 +1,2 @@
+tests/errors/parse_sum_variable.j10:12: error: n is a variable, so it cannot be in a sum
+    A sum is made of numbers, constants, .len and sizeof.  To add a variable, use add.

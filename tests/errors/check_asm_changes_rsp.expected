@@ -1,0 +1,2 @@
+tests/errors/check_asm_changes_rsp.j10:8: error: rsp cannot be in changes
+    The block must leave rsp as it found it.

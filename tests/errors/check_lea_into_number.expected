@@ -1,0 +1,2 @@
+tests/errors/check_lea_into_number.j10:14: error: the address goes into a pointer, and n is i64
+    Declare n as a pointer, such as *u8.

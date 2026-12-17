@@ -1,0 +1,1 @@
+tests/checks/shift_negative.j10:16: check: shift count -1 is too large for a u64

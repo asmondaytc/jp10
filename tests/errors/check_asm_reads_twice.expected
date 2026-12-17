@@ -1,0 +1,2 @@
+tests/errors/check_asm_reads_twice.j10:11: error: rdi is listed twice in reads
+    List each register once.

@@ -1,0 +1,2 @@
+tests/warnings/struct_size_unaligned.j10:3: warning: Item is 13 bytes, which is not a multiple of its alignment, 4
+    Add a padding field at the end, such as: _pad: u8[3], so that items in an array stay aligned.

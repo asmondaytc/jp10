@@ -1,0 +1,56 @@
+#########################
+##  cat: copy a file   ##
+#########################
+program cat
+
+const   BUFSIZE = 65536
+buffers buf : u8[BUFSIZE]
+
+functions
+    copy(rbx fd: i32)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11, r12, r13
+        changes buf
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function copy {
+    regs  r12 left : i64
+          r13 at   : *u8
+          rax sent : i64
+
+    loop {
+        mov read(fd, buf, BUFSIZE), left
+        cmp 0, left
+        jg { return left }         # got data: skip the return
+        lea buf, at
+        loop {
+            mov write(1, at, left), sent
+            cmp 0, sent
+            jge { return sent }    # no error: skip the return
+            add sent, at
+            sub sent, left
+        } jg                       # more to write: go back
+    }
+}
+
+function start {
+    regs  rbx fd     : i32
+          rax result : i64
+
+    mov 0, fd                      # standard input
+    cmp 2, argc
+    jl {                           # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                      # opened: skip the error
+            call write(2, "cat: cannot open file\n")
+            call exit(1)
+        }
+    }
+    mov copy(fd), result
+    cmp 0, result
+    jge { call exit(1) }           # no error: skip this exit
+    call exit(0)
+}

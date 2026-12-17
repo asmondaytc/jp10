@@ -1,0 +1,2 @@
+tests/errors/check_lea_constant.j10:10: error: lea needs a place, not a constant
+    Write it as: lea buf, at

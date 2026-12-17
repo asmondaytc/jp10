@@ -1,0 +1,2 @@
+tests/errors/check_index_outside.j10:14: error: index 4 is outside buf, which has 4 items
+    The items are 0 to 3.

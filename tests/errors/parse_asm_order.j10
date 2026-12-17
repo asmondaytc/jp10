@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    asm changes rcx reads rdi {
+        nop
+    }
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_return_two_scratch.j10:14: error: returning this place needs two scratch registers
+    Put the value in a register first, then return it.

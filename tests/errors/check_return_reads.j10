@@ -1,0 +1,16 @@
+program bad
+
+functions
+    f(rdi q: reads *u8)
+        returns rax *u8
+
+    start()
+
+code
+function f {
+    return q
+}
+
+function start {
+    call exit(0)
+}

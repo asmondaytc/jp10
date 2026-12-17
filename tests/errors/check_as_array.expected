@@ -1,0 +1,2 @@
+tests/errors/check_as_array.j10:14: error: as cannot read u8[4] as u32
+    as works on numbers and pointers of the same size.

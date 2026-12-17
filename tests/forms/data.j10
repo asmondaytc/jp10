@@ -1,0 +1,79 @@
+# Chapter 4, Addresses: fields, items, indexes of every size, odd item
+# sizes, pointers kept in memory, the stack, lea, as, sizeof, an asm
+# block and the program arguments.  Written by hand from chapter 4.
+program data
+
+struct  Item { id: u32, flags: u32, size: u32 }
+        Pair { lo: u16, hi: u16 }
+
+data    at    : *Item = 0
+        count : i16 = 0
+
+buffers items : Item[8]
+        nums  : i64[8]
+        bytes : u8[16]
+
+functions
+    walk(rdi p: *Item, rsi n: u64)
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r11, r8, items, nums, bytes, at
+        uses count
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function walk {
+    regs  rcx i  : i32
+          rdx w  : u8
+          r8  q  : *u32
+          r8  b  : *u8
+    stack pair : Pair
+          k    : i64
+
+    mov 0, r                     #= movl $0, %eax
+    mov p.flags, r               #= movl 4(%rdi), %eax
+    test 1, p.flags              #= testl $1, 4(%rdi)
+    mov p[2].size, r             #= movl 32(%rdi), %eax
+    mov nums[n], r               #= movq nums(,%rsi,8), %rax
+    mov 0, i                     #= movl $0, %ecx
+    mov nums[i], r               #= movslq %ecx, %r11 ; movq nums(,%r11,8), %rax
+    mov 3, w                     #= movb $3, %dl
+    mov bytes[w], w              #= movzbq %dl, %r11 ; movb bytes(,%r11,1), %dl
+    mov items[n].flags, r        #= imulq $12, %rsi, %r11 ; movl items+4(,%r11,1), %eax
+    mov items[i].id, r           #= movslq %ecx, %r11 ; imulq $12, %r11, %r11 ; movl items(,%r11,1), %eax
+    mov p[n].size, r             #= imulq $12, %rsi, %r11 ; movl 8(%rdi,%r11,1), %eax
+    mov at[1].flags, r           #= movq at(%rip), %r11 ; movl 16(%r11), %eax
+    mov at[i].size, r via rdx    #= movq at(%rip), %r11 ; movslq %ecx, %rdx ; imulq $12, %rdx, %rdx ; movl 8(%r11,%rdx,1), %eax
+    mov 7, pair.hi               #= movw $7, 2(%rsp)
+    mov 9, k                     #= movq $9, 8(%rsp)
+    lea items, p                 #= leaq items(%rip), %rdi
+    lea items[2].flags, q        #= leaq items+28(%rip), %r8
+    lea p + n*8, p               #= leaq (%rdi,%rsi,8), %rdi
+    lea p + 4, p                 #= leaq 4(%rdi), %rdi
+    lea items[i], p              #= movslq %ecx, %r11 ; imulq $12, %r11, %r11 ; leaq items(,%r11,1), %rdi
+    lea items, at                #= leaq items(%rip), %r11 ; movq %r11, at(%rip)
+    lea bytes, b                 #= leaq bytes(%rip), %r8
+    add sizeof(Item), p          #= addq $12, %rdi
+    mov b as u64, n              #= movq %r8, %rsi
+    mov n as i64, nums[2]        #= movq %rsi, nums+16(%rip)
+    mov count, nums[count] via rdx   #= movswq count(%rip), %rdx ; movswq count(%rip), %r11 ; movq %r11, nums(,%rdx,8)
+    asm reads rdi returns rax changes rcx {
+        movq %rdi, %rax
+        xorl %ecx, %ecx          #  the comment is not passed on
+    }
+    mov 0, i                     #= movl $0, %ecx
+    mov 0, n                     #= movl $0, %esi
+}
+
+function start {
+    regs  rbx first : *u8
+          rdi p     : *Item
+          rsi n     : u64
+
+    mov argv[1], first           #= movq 8(%r15), %rbx
+    mov 0, n                     #= movl $0, %esi
+    mov argv[n], first           #= movq (%r15,%rsi,8), %rbx
+    lea items, p                 #= leaq items(%rip), %rdi
+    call walk(p, n)              #= call walk
+    call exit(0)
+}

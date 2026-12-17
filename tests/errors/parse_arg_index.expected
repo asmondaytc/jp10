@@ -1,2 +1,0 @@
-tests/errors/parse_arg_index.j10:8: error: indexing such as argv[...] is not supported yet
-    Arrays come in stage 4.

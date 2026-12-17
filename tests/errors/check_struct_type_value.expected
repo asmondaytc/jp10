@@ -1,0 +1,2 @@
+tests/errors/check_struct_type_value.j10:12: error: Item is a type, not a value
+    For its size, write sizeof(Item).

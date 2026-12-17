@@ -1,0 +1,2 @@
+tests/errors/check_asm_reads_destroyed.j10:12: error: the asm block reads rcx, which has no value here: line 11 destroyed it
+    Write rcx again before the block.

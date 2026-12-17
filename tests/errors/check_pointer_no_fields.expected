@@ -1,0 +1,2 @@
+tests/errors/check_pointer_no_fields.j10:12: error: p points to u8, which has no fields
+    Use p[0] for what it points to.

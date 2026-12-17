@@ -1,0 +1,2 @@
+tests/errors/check_asm_uses_undeclared.j10:8: error: rate in the uses of the asm block is not declared
+    uses lists variables from the data and buffers sections.  Check the spelling.

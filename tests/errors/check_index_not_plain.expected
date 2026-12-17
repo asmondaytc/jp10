@@ -1,0 +1,2 @@
+tests/errors/check_index_not_plain.j10:16: error: an index must be a number, a constant or a variable
+    Put the value in a variable of its own first.

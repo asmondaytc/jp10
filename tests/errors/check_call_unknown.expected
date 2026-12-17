@@ -1,2 +1,2 @@
 tests/errors/check_call_unknown.j10:8: error: writ is not declared
-    Check the spelling, or declare it in the functions section.  The system calls are: write, exit, close, dup, getpid, getppid, getuid.
+    Check the spelling, or declare it in the functions section.  The system calls are: write, exit, close, dup, getpid, getppid, getuid, read, open.

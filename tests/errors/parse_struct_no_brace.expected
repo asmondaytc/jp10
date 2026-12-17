@@ -1,0 +1,2 @@
+tests/errors/parse_struct_no_brace.j10:3: error: expected { after Item, found 'id'
+    Write it as: Item { id: u32, flags: u32 }

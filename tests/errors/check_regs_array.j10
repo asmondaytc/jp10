@@ -1,0 +1,11 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 buf : u8[4]
+
+    call exit(0)
+}

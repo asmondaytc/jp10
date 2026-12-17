@@ -1,0 +1,2 @@
+tests/errors/check_no_such_field.j10:14: error: Item has no field named nope
+    Check the spelling in struct Item.

@@ -1,0 +1,2 @@
+tests/errors/check_number_no_items.j10:14: error: items[0].id is u32, so it has no items
+    Only arrays and pointers have items.

@@ -1,0 +1,11 @@
+program bad
+
+const   A = 18446744073709551615 + 1
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

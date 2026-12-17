@@ -1,0 +1,2 @@
+tests/errors/check_pointer_add_pointer.j10:13: error: adding one pointer to another is refused for now
+    Keep a count in a number instead.

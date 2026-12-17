@@ -1,12 +1,15 @@
 /*
  * parse.c - step 2: build the program as a tree.
  *
- * Stage 3 understands this much of a source file:
+ * Stage 4 understands this much of a source file:
  *
  *   program NAME
  *
- *   const   NAME = 100                 (a number, a character or a const)
- *   data    NAME : i64 = 0             (i8 ... i64, u8 ... u64)
+ *   const   NAME = 100                 (a sum of numbers, characters,
+ *           SIZE = sizeof(Item) * 4     consts, NAME.len and sizeof)
+ *   struct  Item { id: u32, flags: u32 }
+ *   data    NAME : i64 = 0             (numbers, and pointers that start 0)
+ *   buffers buf : u8[64]               (anything; starts as zeros)
  *   text    NAME = "string"
  *
  *   functions
@@ -21,6 +24,7 @@
  *   function start {
  *       regs  r12 n : i64              (once, at the top; two names may
  *             r12 m : u8                share a register)
+ *       stack digits : u8[24]          (once, at the top, before or after regs)
  *
  *       mov 1, n                       (an instruction, maybe with via REG)
  *       fit big, small
@@ -33,6 +37,11 @@
  *       return  or  return VALUE
  *       preserve rcx, rdx  /  restore  /  restore except rax
  *       preserve rcx { ... }
+ *       lea items[i].flags, p          (an address)
+ *       mov p[2].size as i32, n        (places: fields, items; as)
+ *       asm reads rdi returns rax changes rcx {
+ *           raw GAS lines              (read.c keeps them as they are)
+ *       }
  *   }
  *
  * Each section after the first entry continues on the lines below.
@@ -119,6 +128,7 @@ static const char *describe(const Token *t)
     case T_NEWLINE: return "the end of the line";
     case T_EOF:     return "the end of the file";
     case T_STRING:  return "a string";
+    case T_RAW:     return "a line of GAS";
     case T_NUMBER:  snprintf(buf, sizeof buf, "the number %s", t->text); return buf;
     case T_PUNCT:   snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
     case T_WORD:    snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
@@ -143,8 +153,28 @@ static void expect_line_end(Parser *p, const char *after, const char *hint)
 
 /* Defined with the declarations file, below. */
 static Type *parse_type(Parser *p, int allow_reads);
+static Type *new_type(char letter, int bits);
 static Reg parse_reg(Parser *p, const char *what, const char *hint);
 static const Reg syscall_arg_regs[MAX_SYSCALL_PARAMS];
+
+/* A system call takes and returns numbers and pointers to numbers:
+ * the declarations file has no structs. */
+static void syscall_type(Parser *p, const Decl *d, const Type *ty)
+{
+    const Type *t = ty;
+
+    if (!d->is_syscall)
+        return;
+    while (t->letter == '*')
+        t = t->to;
+    if (t->letter == 's')
+        error_at(p->path, t->line, "expected a type, found '%s'\n"
+                 "Types are i8 i16 i32 i64, u8 u16 u32 u64, or a pointer such as *u8.",
+                 t->sname);
+    if (t->letter == 'a')
+        error_at(p->path, t->line, "a system call cannot take an array\n"
+                 "Take a pointer to its items, such as *u8.");
+}
 
 static int in_list(const char *const *list, const char *word)
 {
@@ -160,7 +190,7 @@ static int in_list(const char *const *list, const char *word)
 static const char *const one_operand_ops[] = { "inc", "dec", "neg", "not", NULL };
 static const char *const two_operand_ops[] = {
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "imul", "fit", NULL
+    "shl", "shr", "sar", "imul", "fit", "lea", NULL
 };
 
 /* The jumps of JP10 (chapter 4). */
@@ -175,18 +205,15 @@ static const char *const foreign_jumps[] = {
     "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz", NULL
 };
 
-/* Sections that come in later stages. */
-static const char *const later_sections[] = { "struct", "buffers", NULL };
-
 /* Statements that come in later stages, and the stage of each (chapter 11). */
 static const char *const later_statements[] = {
-    "lea", "div", "idiv", "stack", "asm", "jp",
+    "div", "idiv", "jp",
     "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
     "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
     NULL
 };
 static const int later_stage[] = {
-    4, 5, 5, 4, 4, 8,
+    5, 5, 8,
     8, 8, 8, 8, 8, 8, 8, 8,
     8, 8, 8, 8, 8, 8
 };
@@ -206,7 +233,7 @@ static const char *const keywords[] = {
     "program", "const", "struct", "data", "buffers", "text", "functions", "code",
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
-    "sizeof", "as", "return", "preserve", "restore", NULL
+    "sizeof", "as", "return", "preserve", "restore", "stack", "asm", NULL
 };
 
 int is_reserved_word(const char *word)
@@ -227,8 +254,8 @@ static int starts_new_part(const Token *t)
 {
     if (t->kind != T_WORD)
         return 0;
-    return in_list(later_sections, t->text)
-        || is_word(t, "program") || is_word(t, "use") || is_word(t, "const")
+    return is_word(t, "program") || is_word(t, "use") || is_word(t, "const")
+        || is_word(t, "struct") || is_word(t, "buffers")
         || is_word(t, "data") || is_word(t, "text") || is_word(t, "functions")
         || is_word(t, "code") || is_word(t, "function");
 }
@@ -237,67 +264,181 @@ static int starts_new_part(const Token *t)
 /* Operands                                                           */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Constant sums (chapter 3)                                          */
+/* ------------------------------------------------------------------ */
+
+static Expr *new_expr(ExprKind kind, int line)
+{
+    Expr *e = xmalloc(sizeof *e);
+
+    memset(e, 0, sizeof *e);
+    e->kind = kind;
+    e->line = line;
+    return e;
+}
+
+static Expr *parse_sum(Parser *p);
+
+/* A number, a constant, name.len, sizeof(T), -x, or ( sum ) */
+static Expr *parse_term_expr(Parser *p)
+{
+    Token *t = next(p);
+    Expr *e;
+
+    if (is_punct(t, '-')) {
+        e = new_expr(E_NEG, t->line);
+        e->a = parse_term_expr(p);
+        return e;
+    }
+    if (is_punct(t, '(')) {
+        e = parse_sum(p);
+        t = next(p);
+        if (!is_punct(t, ')'))
+            error_at(p->path, t->line, "expected ) to close the sum, found %s\n"
+                     "Each ( needs a ).", describe(t));
+        return e;
+    }
+    if (t->kind == T_NUMBER) {
+        e = new_expr(E_NUM, t->line);
+        e->value = t->value;
+        e->text = t->text;
+        return e;
+    }
+    if (is_word(t, "sizeof")) {
+        Token *u = next(p);
+
+        if (!is_punct(u, '('))
+            error_at(p->path, u->line, "expected ( after sizeof, found %s\n"
+                     "Write it as: sizeof(Item)", describe(u));
+        e = new_expr(E_SIZEOF, t->line);
+        e->type = parse_type(p, 0);
+        u = next(p);
+        if (!is_punct(u, ')'))
+            error_at(p->path, u->line, "expected ) after the type, found %s\n"
+                     "sizeof takes a type, as in: sizeof(Item)", describe(u));
+        return e;
+    }
+    if (t->kind == T_WORD) {
+        if (is_punct(peek(p), '.') && is_word(peek_at(p, 1), "len")) {
+            next(p);
+            next(p);
+            e = new_expr(E_LEN, t->line);
+            e->name = t->text;
+            return e;
+        }
+        e = new_expr(E_NAME, t->line);
+        e->name = t->text;
+        return e;
+    }
+    error_at(p->path, t->line, "expected a number or a constant, found %s\n"
+             "A sum is made of numbers, constants, name.len and sizeof(TYPE).",
+             describe(t));
+    return NULL;
+}
+
+static Expr *parse_product(Parser *p)
+{
+    Expr *e = parse_term_expr(p);
+
+    while (is_punct(peek(p), '*') || is_punct(peek(p), '/')) {
+        Token *t = next(p);
+        Expr *op = new_expr(t->text[0] == '*' ? E_MUL : E_DIV, t->line);
+
+        op->a = e;
+        op->b = parse_term_expr(p);
+        e = op;
+    }
+    return e;
+}
+
+static Expr *parse_sum(Parser *p)
+{
+    Expr *e = parse_product(p);
+
+    while (is_punct(peek(p), '+') || is_punct(peek(p), '-')) {
+        Token *t = next(p);
+        Expr *op = new_expr(t->text[0] == '+' ? E_ADD : E_SUB, t->line);
+
+        op->a = e;
+        op->b = parse_product(p);
+        e = op;
+    }
+    return e;
+}
+
+/* A sum that turned out to be a single number or name becomes an
+ * ordinary argument; anything more stays a sum. */
+static void arg_from_expr(Arg *a, Expr *e)
+{
+    a->line = e->line;
+    if (e->kind == E_NUM) {
+        a->kind = A_NUMBER;
+        a->value = e->value;
+        a->text = e->text;
+    } else if (e->kind == E_NEG && e->a->kind == E_NUM) {
+        a->kind = A_NUMBER;
+        a->negative = e->a->value != 0;
+        a->value = e->a->value;
+        a->text = e->a->text;
+    } else if (e->kind == E_NAME) {
+        a->kind = A_NAME;
+        a->name = e->name;
+    } else if (e->kind == E_NEG && e->a->kind == E_NAME) {
+        a->kind = A_NAME;
+        a->negative = 1;
+        a->name = e->a->name;
+    } else if (e->kind == E_LEN) {
+        a->kind = A_LEN;
+        a->name = e->name;
+    } else {
+        a->kind = A_EXPR;
+        a->expr = e;
+    }
+}
+
+static int is_operator(const Token *t)
+{
+    return is_punct(t, '+') || is_punct(t, '-') || is_punct(t, '*') || is_punct(t, '/');
+}
+
+/* ------------------------------------------------------------------ */
+/* Operands                                                           */
+/* ------------------------------------------------------------------ */
+
 /*
- * One operand or argument: a number, a string, a name, name.len, or a
- * minus sign before a number or a name.  'what' names it in messages,
- * such as "argument 2".
+ * One operand or argument: a number, a string, a constant sum, or a place:
+ * a name followed by any number of .field and [index], as in items[i].id.
+ * Any of them may end with "as TYPE".  'what' names it in messages, such
+ * as "argument 2".
  */
 static void parse_operand(Parser *p, Arg *a, const char *what)
 {
     /* An argument of a call is named "argument N"; anything else is an
      * operand of an instruction or a value. */
     int in_call = strncmp(what, "argument", 8) == 0;
-    Token *t = next(p);
+    Token *t = peek(p);
 
     memset(a, 0, sizeof *a);
     a->line = t->line;
 
-    if (is_punct(t, '-')) {
-        Token *n = next(p);
-
-        if (n->kind == T_NUMBER) {
-            a->kind = A_NUMBER;
-            a->negative = (n->value != 0);
-            a->value = n->value;
-            a->text = n->text;
-            return;
-        }
-        if (n->kind == T_WORD && !is_punct(peek(p), '(') && !is_punct(peek(p), '.')
-            && !is_punct(peek(p), '[')) {
-            a->kind = A_NAME;
-            a->negative = 1;
-            a->name = n->text;
-            return;
-        }
-        error_at(p->path, n->line, "expected a number or a constant after -, found %s\n"
-                 "Only a number or a constant can follow a minus sign, as in -1.",
-                 describe(n));
-    }
-
-    if (t->kind == T_NUMBER) {
-        a->kind = A_NUMBER;
-        a->value = t->value;
-        a->text = t->text;
-        return;
-    }
-
     if (t->kind == T_STRING) {
+        next(p);
         a->kind = A_STRING;
         a->bytes = t->bytes;
         a->len = t->len;
         return;
     }
 
-    if (is_punct(t, '*'))
-        error_at(p->path, t->line, "pointers are not supported yet\n"
-                 "They come in stage 4.");
+    if (is_punct(t, '*')) {
+        next(p);
+        error_at(p->path, t->line, "there is no *p in JP10\n"
+                 "Write p[0] for what p points to, or p.field for one of its fields.");
+    }
 
-    if (t->kind == T_WORD) {
-        Token *after = peek(p);
+    if (t->kind == T_WORD && !is_word(t, "sizeof")) {
+        Token *after = peek_at(p, 1);
 
-        if (is_word(t, "sizeof"))
-            error_at(p->path, t->line, "sizeof is not supported yet\n"
-                     "It comes in stage 4, with structs.  Write the number itself for now.");
         if (is_punct(after, '(') && in_call)
             error_at(p->path, t->line, "%s(...) cannot be used inside another call\n"
                      "Functions cannot be nested, because the inner result would need "
@@ -306,49 +447,113 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
         if (is_punct(after, '('))
             error_at(p->path, t->line, "only mov can keep the result of a call\n"
                      "Write: mov %s(...), x, and then use x.", t->text);
-        if (is_punct(after, '['))
-            error_at(p->path, t->line, "indexing such as %s[...] is not supported yet\n"
-                     "Arrays come in stage 4.", t->text);
-        if (is_word(after, "as"))
-            error_at(p->path, t->line, "as is not supported yet\n"
-                     "It comes in stage 4.  To check a value as it changes type, use fit.");
-        if (is_punct(after, '.')) {
-            Token *field;
 
-            next(p);    /* the dot */
-            field = next(p);
-            if (!is_word(field, "len"))
-                error_at(p->path, field->line, "only .len can follow %s, but found %s\n"
-                         "Fields are not supported yet.  %s.len gives the length "
-                         "of a text string.", t->text, describe(field), t->text);
-            a->kind = A_LEN;
+        /* A place: name { .field | [index] } */
+        if (is_punct(after, '[') || (is_punct(after, '.') && !is_word(peek_at(p, 2), "len"))) {
+            next(p);
+            a->kind = A_NAME;
             a->name = t->text;
-            return;
+            for (;;) {
+                Access acc;
+                Token *u = peek(p);
+
+                memset(&acc, 0, sizeof acc);
+                acc.line = u->line;
+                if (is_punct(u, '.')) {
+                    Token *f;
+
+                    next(p);
+                    f = next(p);
+                    if (f->kind != T_WORD)
+                        error_at(p->path, f->line, "expected a field name after ., found %s\n"
+                                 "Write it as: p.flags", describe(f));
+                    acc.field = f->text;
+                } else if (is_punct(u, '[')) {
+                    Token *close;
+
+                    next(p);
+                    acc.is_index = 1;
+                    acc.index = xmalloc(sizeof *acc.index);
+                    parse_operand(p, acc.index, "an index");
+                    if (acc.index->kind == A_STRING || acc.index->npath > 0
+                        || acc.index->as_type != NULL)
+                        error_at(p->path, u->line, "an index must be a number, a constant or "
+                                 "a variable\n"
+                                 "Put the value in a variable of its own first.");
+                    close = next(p);
+                    if (!is_punct(close, ']'))
+                        error_at(p->path, close->line, "expected ] after the index, found %s\n"
+                                 "Write it as: buf[i]", describe(close));
+                } else {
+                    break;
+                }
+                a->path = xrealloc(a->path, (size_t)(a->npath + 1) * sizeof *a->path);
+                a->path[a->npath++] = acc;
+            }
+            if (is_operator(peek(p)))
+                error_at(p->path, peek(p)->line, "a sum can only be made of constants\n"
+                         "%s is a variable.  Use add or sub on a register instead.", a->name);
+        } else {
+            Expr *e = parse_sum(p);
+
+            arg_from_expr(a, e);
         }
-        a->kind = A_NAME;
-        a->name = t->text;
-        return;
+    } else {
+        Expr *e;
+
+        if (t->kind != T_NUMBER && !is_punct(t, '-') && !is_punct(t, '(')
+            && !is_word(t, "sizeof"))
+            error_at(p->path, t->line, "expected %s, found %s\n"
+                     "It can be a number, a constant sum, a variable, a string in a call, "
+                     "or a text name's .len.", what, describe(t));
+        e = parse_sum(p);
+        arg_from_expr(a, e);
     }
 
-    error_at(p->path, t->line, "expected %s, found %s\n"
-             "It can be a number, a name, a string in a call, or a text name's .len.",
-             what, describe(t));
+    /* X as TYPE */
+    if (is_word(peek(p), "as")) {
+        next(p);
+        a->as_type = parse_type(p, 1);
+    }
 }
 
-/* A number type for data and regs: i8 ... u64.  Later kinds are refused. */
-static Type *parse_number_type(Parser *p)
+/* lea's byte form: p + n*S + K, or p + K.  The first word is the pointer.
+ * A name without *S is taken as a constant; check.c says so if it is not. */
+static void parse_lea_bytes(Parser *p, Arg *a)
 {
-    Token *t = peek(p);
-    Type *ty;
+    Token *base = next(p);
+    Token *t;
 
-    if (is_punct(t, '*'))
-        error_at(p->path, t->line, "pointers are not supported yet\n"
-                 "They come in stage 4.  Use i8 ... i64 or u8 ... u64.");
-    ty = parse_type(p, 0);
-    if (is_punct(peek(p), '['))
-        error_at(p->path, peek(p)->line, "arrays are not supported yet\n"
-                 "They come in stage 4.");
-    return ty;
+    memset(a, 0, sizeof *a);
+    a->kind = A_BYTES;
+    a->line = base->line;
+    a->name = base->text;
+    next(p);    /* the + */
+
+    t = peek(p);
+    if (t->kind == T_WORD && is_punct(peek_at(p, 1), '*')) {
+        Token *s;
+
+        next(p);
+        next(p);    /* the * */
+        a->index = xmalloc(sizeof *a->index);
+        memset(a->index, 0, sizeof *a->index);
+        a->index->kind = A_NAME;
+        a->index->name = t->text;
+        a->index->line = t->line;
+        s = next(p);
+        if (s->kind != T_NUMBER || !(s->value == 1 || s->value == 2 || s->value == 4
+                                     || s->value == 8))
+            error_at(p->path, s->line, "the index of lea is counted in 1, 2, 4 or 8 bytes, "
+                     "not %s\n"
+                     "Write it as: lea p + n*8, q.  For other item sizes, use lea p[n], q.",
+                     describe(s));
+        a->scale = (int)s->value;
+        if (!is_punct(peek(p), '+'))
+            return;
+        next(p);
+    }
+    a->expr = parse_sum(p);
 }
 
 /* The value of a const, or the starting value of a data variable. */
@@ -361,19 +566,12 @@ static void parse_value(Parser *p, Arg *a, const char *name)
 }
 
 /* ------------------------------------------------------------------ */
-/* The const, data and text sections                                  */
+/* The const, struct, data, buffers and text sections                 */
 /* ------------------------------------------------------------------ */
 
-/* After a value: the end of the line.  Sums come in stage 4. */
 static void expect_value_end(Parser *p, const char *name)
 {
-    Token *t = peek(p);
-
-    if (is_punct(t, '+') || is_punct(t, '-') || is_punct(t, '*') || is_punct(t, '/')
-        || is_punct(t, '('))
-        error_at(p->path, t->line, "sums of constants are not supported yet\n"
-                 "They come in stage 4, with sizeof.  Write the value of %s as one "
-                 "number for now.", name);
+    (void)name;
     expect_line_end(p, "the value", "Put each entry on a line of its own.");
 }
 
@@ -406,9 +604,8 @@ static Token *entry_name(Parser *p, const char *example)
     return name;
 }
 
-static void parse_const_entry(Parser *p, Program *prog)
+static void add_const(Parser *p, Program *prog, Token *name)
 {
-    Token *name = entry_name(p, "LAST = 100");
     Token *t = next(p);
     ConstEntry c;
 
@@ -422,11 +619,76 @@ static void parse_const_entry(Parser *p, Program *prog)
     memset(&c, 0, sizeof c);
     c.name = name->text;
     c.line = name->line;
+    c.file = p->path;
     parse_value(p, &c.value, name->text);
+    if (c.value.npath > 0 || c.value.as_type != NULL)
+        error_at(p->path, c.line, "the value of %s must be a constant\n"
+                 "A constant is made from numbers, characters, other constants and "
+                 "sizeof.", name->text);
     expect_value_end(p, name->text);
 
     prog->consts = xrealloc(prog->consts, (prog->nconsts + 1) * sizeof *prog->consts);
     prog->consts[prog->nconsts++] = c;
+}
+
+static void parse_const_entry(Parser *p, Program *prog)
+{
+    add_const(p, prog, entry_name(p, "LAST = 100"));
+}
+
+/* struct Item { id: u32, flags: u32 }, on one line or several. */
+static void parse_struct_entry(Parser *p, Program *prog)
+{
+    Token *name = entry_name(p, "Item { id: u32, flags: u32 }");
+    Token *t = next(p);
+    StructDef s;
+
+    memset(&s, 0, sizeof s);
+    s.name = name->text;
+    s.line = name->line;
+    if (!is_punct(t, '{'))
+        error_at(p->path, t->line, "expected { after %s, found %s\n"
+                 "Write it as: %s { id: u32, flags: u32 }", name->text, describe(t),
+                 name->text);
+    for (;;) {
+        Field f;
+        Token *fn, *colon;
+
+        skip_newlines(p);
+        if (is_punct(peek(p), '}')) {
+            next(p);
+            break;
+        }
+        fn = next(p);
+        if (fn->kind != T_WORD)
+            error_at(p->path, fn->line, "expected a field name, found %s\n"
+                     "Write each field as: name: type", describe(fn));
+        colon = next(p);
+        if (!is_punct(colon, ':'))
+            error_at(p->path, colon->line, "expected : after %s, found %s\n"
+                     "Write each field as: %s: u32", fn->text, describe(colon), fn->text);
+        memset(&f, 0, sizeof f);
+        f.name = fn->text;
+        f.line = fn->line;
+        f.type = parse_type(p, 0);
+        s.fields = xrealloc(s.fields, (size_t)(s.nfields + 1) * sizeof *s.fields);
+        s.fields[s.nfields++] = f;
+        skip_newlines(p);
+        if (is_punct(peek(p), ',')) {
+            next(p);
+            continue;
+        }
+        if (!is_punct(peek(p), '}') && peek(p)->kind != T_WORD)
+            error_at(p->path, peek(p)->line, "expected , or } after the field %s, found %s\n"
+                     "Separate the fields with commas, or put each on a line of its own.",
+                     f.name, describe(peek(p)));
+    }
+    if (s.nfields == 0)
+        error_at(p->path, s.line, "the struct %s has no fields\n"
+                 "Add at least one, as in: %s { id: u32 }", s.name, s.name);
+    expect_line_end(p, "}", "Put each struct on a line of its own.");
+    prog->structs = xrealloc(prog->structs, (size_t)(prog->nstructs + 1) * sizeof *prog->structs);
+    prog->structs[prog->nstructs++] = s;
 }
 
 static void parse_data_entry(Parser *p, Program *prog)
@@ -442,19 +704,46 @@ static void parse_data_entry(Parser *p, Program *prog)
     memset(&d, 0, sizeof d);
     d.name = name->text;
     d.line = name->line;
-    d.type = parse_number_type(p);
+    d.type = parse_type(p, 0);
 
     t = next(p);
     if (!is_punct(t, '='))
         error_at(p->path, t->line, "%s has no starting value\n"
-                 "Write it as: %s : %c%d = 0.  Space without a starting value goes in "
-                 "buffers, which comes in stage 4.",
-                 name->text, name->text, d.type->letter, d.type->bits);
+                 "Write it as: %s : TYPE = 0.  Space without a starting value goes in "
+                 "buffers.", name->text, name->text);
     parse_value(p, &d.init, name->text);
     expect_value_end(p, name->text);
 
     prog->datas = xrealloc(prog->datas, (prog->ndatas + 1) * sizeof *prog->datas);
     prog->datas[prog->ndatas++] = d;
+}
+
+/* buffers buf : u8[64], and the entries of a function's stack */
+static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example)
+{
+    Token *name = entry_name(p, example);
+    Token *t = next(p);
+    BufEntry b;
+
+    if (!is_punct(t, ':'))
+        error_at(p->path, t->line, "expected : after %s, found %s\n"
+                 "Write it as: %s", name->text, describe(t), example);
+    memset(&b, 0, sizeof b);
+    b.name = name->text;
+    b.line = name->line;
+    b.type = parse_type(p, 0);
+    if (is_punct(peek(p), '='))
+        error_at(p->path, peek(p)->line, "%s has a starting value, but %s starts as zero\n"
+                 "Remove the = and the value, or put %s in data.", name->text,
+                 strncmp(example, "buf ", 4) == 0 ? "a buffer" : "the stack", name->text);
+    expect_line_end(p, "the type", "Put each entry on a line of its own.");
+    *list = xrealloc(*list, (size_t)(*n + 1) * sizeof **list);
+    (*list)[(*n)++] = b;
+}
+
+static void parse_buffers_entry(Parser *p, Program *prog)
+{
+    parse_buf(p, &prog->bufs, &prog->nbufs, "buf : u8[64]");
 }
 
 static void parse_text_entry(Parser *p, Program *prog)
@@ -545,10 +834,8 @@ static void parse_contract_lines(Parser *p, Decl *d)
                 next(p);
                 next(p);
             }
-            if (!d->is_syscall && (is_punct(peek(p), '*') || is_word(peek(p), "reads")))
-                error_at(p->path, peek(p)->line, "pointers are not supported yet\n"
-                         "They come in stage 4.  For now functions return numbers.");
-            d->result_type = parse_type(p, 0);
+            d->result_type = parse_type(p, 1);
+            syscall_type(p, d, d->result_type);
             d->has_result = 1;
             expect_line_end(p, "the result type", "Write it as: returns rax i64");
         } else if (is_word(t, "changes")) {
@@ -660,10 +947,26 @@ static void parse_functions_section(Parser *p, Program *prog)
                      name->text, describe(t), name->text, name->text);
 
         if (is_word(name, "start")) {
-            t = next(p);
-            if (!is_punct(t, ')'))
-                error_at(p->path, t->line, "program arguments for start are not supported yet\n"
-                         "They come in stage 4.  Declare it as start() for now.");
+            /* Program arguments: start(r14 argc: i64, r15 argv: **u8) */
+            if (!is_punct(peek(p), ')')) {
+                for (;;) {
+                    if (d.nparams == 2)
+                        error_at(p->path, peek(p)->line, "start takes at most two arguments\n"
+                                 "The count and the list: start(r14 argc: i64, r15 argv: **u8)");
+                    parse_param(p, &d, d.nparams + 1,
+                                "Write them as: start(r14 argc: i64, r15 argv: **u8)");
+                    t = next(p);
+                    if (is_punct(t, ')'))
+                        break;
+                    if (!is_punct(t, ','))
+                        error_at(p->path, t->line, "expected , or ) after argument %d of start, "
+                                 "found %s\n"
+                                 "Write them as: start(r14 argc: i64, r15 argv: **u8)",
+                                 d.nparams, describe(t));
+                }
+            } else {
+                next(p);
+            }
             expect_line_end(p, "start()", "Put each declaration on a line of its own.");
 
             /* start never returns, so it has no returns, uses or changes. */
@@ -806,11 +1109,15 @@ static void parse_op(Parser *p, Stmt *s)
 
     /* mov f(...), place keeps the result of a call. */
     if (strcmp(op->text, "mov") == 0 && peek(p)->kind == T_WORD
-        && is_punct(peek_at(p, 1), '(')) {
+        && !is_word(peek(p), "sizeof") && is_punct(peek_at(p, 1), '(')) {
         Token *t;
 
         s->kind = S_CALL;
         parse_call(p, s);
+        if (is_word(peek(p), "as")) {
+            next(p);
+            s->result_as = parse_type(p, 1);
+        }
         t = next(p);
         if (!is_punct(t, ','))
             error_at(p->path, t->line, "expected , after the call, found %s\n"
@@ -828,6 +1135,16 @@ static void parse_op(Parser *p, Stmt *s)
         error_at(p->path, op->line, "%s needs %s\n"
                  "Write it as: %s %s", op->text, want == 1 ? "an operand" : "two operands",
                  op->text, want == 1 ? "x" : example2);
+
+    /* lea's byte form: lea p + n*8 + 4, q */
+    if (strcmp(op->text, "lea") == 0 && peek(p)->kind == T_WORD && is_punct(peek_at(p, 1), '+')) {
+        parse_lea_bytes(p, &s->ops[0]);
+        s->nops = 1;
+        if (!is_punct(peek(p), ','))
+            error_at(p->path, peek(p)->line, "lea takes two operands\n"
+                     "Write it as: lea p + n*8, q");
+        next(p);
+    }
 
     for (;;) {
         char what[40];
@@ -1093,6 +1410,117 @@ static void parse_restore(Parser *p, Stmt *s)
     expect_stmt_end(p, "restore");
 }
 
+/* A list of variable names after uses or changes, in an asm block. */
+static void asm_vars(Parser *p, Listed **list, int *n, Decl *d, int allow_regs)
+{
+    for (;;) {
+        Token *w = next(p);
+        Reg reg = w->kind == T_WORD ? reg_lookup(w->text) : REG_NONE;
+
+        if (w->kind != T_WORD)
+            error_at(p->path, w->line, "expected a name, found %s\n"
+                     "List names separated by commas.", describe(w));
+        if (reg != REG_NONE) {
+            if (!allow_regs)
+                error_at(p->path, w->line, "uses lists variables, not registers\n"
+                         "Put %s in reads.", w->text);
+            d->change_line[d->nchanges] = w->line;
+            d->changes[d->nchanges++] = reg;
+        } else {
+            Listed v;
+
+            v.name = w->text;
+            v.line = w->line;
+            *list = xrealloc(*list, (size_t)(*n + 1) * sizeof **list);
+            (*list)[(*n)++] = v;
+        }
+        if (!is_punct(peek(p), ','))
+            return;
+        next(p);
+    }
+}
+
+/* asm reads rdi returns rax uses rate changes rcx, total { raw lines } */
+static void parse_asm(Parser *p, Stmt *s)
+{
+    static const char *const order[4] = { "reads", "returns", "uses", "changes" };
+    Decl *d = xmalloc(sizeof *d);
+    int last = -1, i;
+    Token *t;
+
+    next(p);    /* asm */
+    s->kind = S_ASM;
+    memset(d, 0, sizeof *d);
+    d->name = "the asm block";
+    d->line = s->line;
+    d->file = p->path;
+    d->result_reg = REG_NONE;
+    s->asm_decl = d;
+
+    for (;;) {
+        int which = -1;
+
+        t = peek(p);
+        for (i = 0; i < 4; i++)
+            if (is_word(t, order[i]))
+                which = i;
+        if (which < 0)
+            break;
+        if (which <= last)
+            error_at(p->path, t->line, "%s is out of place in this asm block\n"
+                     "Write the parts in this order, each once: reads, returns, uses, changes.",
+                     t->text);
+        last = which;
+        next(p);
+        if (which == 0) {
+            for (;;) {
+                Reg r = parse_reg(p, "reads", "List the registers the block reads, such as: "
+                                  "reads rdi, rsi");
+
+                d->reads[d->nreads++ % REG_COUNT] = r;
+                if (!is_punct(peek(p), ','))
+                    break;
+                next(p);
+            }
+        } else if (which == 1) {
+            d->result_reg = parse_reg(p, "returns", "Write it as: returns rax");
+            d->has_result = 1;
+            d->result_line = t->line;
+        } else if (which == 2) {
+            asm_vars(p, &d->uses, &d->nuses, d, 0);
+        } else {
+            asm_vars(p, &d->change_vars, &d->nchange_vars, d, 1);
+        }
+    }
+
+    t = next(p);
+    if (!is_punct(t, '{'))
+        error_at(p->path, t->line, "expected {, or reads, returns, uses or changes, found %s\n"
+                 "Write it as: asm reads rdi returns rax changes rcx {", describe(t));
+    if (!at_line_end(p))
+        error_at(p->path, peek(p)->line, "the lines of an asm block start on the line after {\n"
+                 "Put each GAS line on a line of its own, and } alone on the last.");
+    skip_newlines(p);
+    while (peek(p)->kind == T_RAW) {
+        Token *raw = next(p);
+
+        s->raw = xrealloc(s->raw, (size_t)(s->nraw + 1) * sizeof *s->raw);
+        s->raw_line = xrealloc(s->raw_line, (size_t)(s->nraw + 1) * sizeof *s->raw_line);
+        s->raw[s->nraw] = raw->text;
+        s->raw_line[s->nraw++] = raw->line;
+        skip_newlines(p);
+    }
+    t = next(p);
+    if (!is_punct(t, '}'))
+        error_at(p->path, s->line, "the asm block on this line has no closing }\n"
+                 "Put } alone on the line after its last GAS line.");
+    if (s->nraw == 0)
+        error_at(p->path, s->line, "this asm block has no lines\n"
+                 "Put the GAS lines between { and }.");
+    s->body.close_line = t->line;
+    expect_stmt_end(p, "}");
+}
+
 /* if TEST { ... } [else { ... }] */
 static void parse_if(Parser *p, Stmt *s)
 {
@@ -1136,6 +1564,8 @@ static void parse_statement(Parser *p, Block *b)
         parse_if(p, &s);
     } else if (is_word(t, "return")) {
         parse_return(p, &s);
+    } else if (is_word(t, "asm")) {
+        parse_asm(p, &s);
     } else if (is_word(t, "preserve")) {
         parse_preserve(p, &s);
     } else if (is_word(t, "restore")) {
@@ -1143,9 +1573,9 @@ static void parse_statement(Parser *p, Block *b)
     } else if (is_word(t, "else")) {
         error_at(p->path, t->line, "else must follow the } of a jump block or an if\n"
                  "Write it on the same line: } else {");
-    } else if (is_word(t, "regs")) {
-        error_at(p->path, t->line, "regs must come once, at the top of the function\n"
-                 "Move it above the first statement.");
+    } else if (is_word(t, "regs") || is_word(t, "stack")) {
+        error_at(p->path, t->line, "%s must come once, at the top of the function\n"
+                 "Move it above the first statement.", t->text);
     } else if (t->kind == T_WORD && in_list(foreign_jumps, t->text)) {
         error_at(p->path, t->line, "%s is not part of JP10\n"
                  "To leave a loop use break, and to go back to its first line use continue.",
@@ -1208,7 +1638,7 @@ static void parse_regs(Parser *p, FuncDef *f)
             error_at(p->path, t->line, "expected : after %s, found %s\n"
                      "Write it as: regs %s %s : i64", r.name, describe(t),
                      reg_names[r.reg], r.name);
-        r.type = parse_number_type(p);
+        r.type = parse_type(p, 1);
         expect_line_end(p, "the type", "Put each register on a line of its own.");
 
         f->regs = xrealloc(f->regs, (f->nregs + 1) * sizeof *f->regs);
@@ -1217,6 +1647,18 @@ static void parse_regs(Parser *p, FuncDef *f)
         /* Another entry starts with a register name. */
         skip_newlines(p);
         if (peek(p)->kind != T_WORD || reg_lookup(peek(p)->text) == REG_NONE)
+            break;
+    }
+}
+
+/* stack NAME : TYPE, with more entries on the lines below. */
+static void parse_stack(Parser *p, FuncDef *f)
+{
+    next(p);    /* stack */
+    for (;;) {
+        parse_buf(p, &f->stack, &f->nstack, "digits : u8[24]");
+        skip_newlines(p);
+        if (peek(p)->kind != T_WORD || !is_punct(peek_at(p, 1), ':'))
             break;
     }
 }
@@ -1245,9 +1687,23 @@ static void parse_function(Parser *p, Program *prog)
     f.name = name->text;
     f.line = keyword->line;
 
-    skip_newlines(p);
-    if (is_word(peek(p), "regs"))
-        parse_regs(p, &f);
+    /* regs and stack, at the top, in either order, each once. */
+    for (;;) {
+        skip_newlines(p);
+        if (is_word(peek(p), "regs")) {
+            if (f.regs != NULL)
+                error_at(p->path, peek(p)->line, "regs must come once, at the top of the "
+                         "function\nPut all its entries in one regs.");
+            parse_regs(p, &f);
+        } else if (is_word(peek(p), "stack")) {
+            if (f.stack != NULL)
+                error_at(p->path, peek(p)->line, "stack must come once, at the top of the "
+                         "function\nPut all its entries in one stack.");
+            parse_stack(p, &f);
+        } else {
+            break;
+        }
+    }
 
     {
         char owner[300];
@@ -1338,12 +1794,9 @@ Program *parse_program(const Source *src, const TokenList *toks)
                 error_at(p.path, t->line, "a function body must be in the code section\n"
                          "Add a line with code above it.");
             error_at(p.path, t->line, "expected a section name, found %s\n"
-                     "Sections start with const, data, text, functions or code.",
-                     describe(t));
+                     "Sections start with const, struct, data, buffers, text, functions "
+                     "or code.", describe(t));
         }
-        if (in_list(later_sections, t->text))
-            error_at(p.path, t->line, "the %s section is not supported yet\n"
-                     "It comes in stage 4.", t->text);
 
         if (seen_line[which] != 0)
             error_at(p.path, t->line, "there is already a %s section, on line %d\n"
@@ -1351,13 +1804,18 @@ Program *parse_program(const Source *src, const TokenList *toks)
                      section_order[which], seen_line[which], section_order[which]);
         if (which < last)
             error_at(p.path, t->line, "the %s section must come before the %s section\n"
-                     "Sections go in this order: const, data, text, functions, code.",
+                     "Sections go in this order: const, struct, data, buffers, text, "
+                     "functions, code.",
                      section_order[which], section_order[last]);
         seen_line[which] = t->line;
         last = which;
 
         if (is_word(t, "const"))
             parse_entries(&p, prog, "const", parse_const_entry);
+        else if (is_word(t, "struct"))
+            parse_entries(&p, prog, "struct", parse_struct_entry);
+        else if (is_word(t, "buffers"))
+            parse_entries(&p, prog, "buffers", parse_buffers_entry);
         else if (is_word(t, "data"))
             parse_entries(&p, prog, "data", parse_data_entry);
         else if (is_word(t, "text"))
@@ -1384,18 +1842,21 @@ static Type *new_type(char letter, int bits)
 {
     Type *ty = xmalloc(sizeof *ty);
 
+    memset(ty, 0, sizeof *ty);      /* no struct, no length, no reads */
     ty->letter = letter;
     ty->bits = bits;
-    ty->reads = 0;
-    ty->to = NULL;
     return ty;
 }
 
-/* A type: i8 ... u64, a pointer such as *u8, or reads *u8. */
+/*
+ * A type: i8 ... u64, a pointer such as *u8 or reads *u8, a struct's name,
+ * or any of these with an array length: u8[64], Item[COUNT].
+ */
 static Type *parse_type(Parser *p, int allow_reads)
 {
     Token *t = next(p);
     int reads = 0;
+    Type *ty = NULL;
 
     if (allow_reads && is_word(t, "reads")) {
         reads = 1;
@@ -1406,11 +1867,11 @@ static Type *parse_type(Parser *p, int allow_reads)
     }
 
     if (is_punct(t, '*')) {
-        Type *ty = new_type('*', 64);
-
+        ty = new_type('*', 64);
         ty->reads = reads;
         ty->to = parse_type(p, 0);
-        return ty;
+        ty->line = t->line;
+        return ty;     /* *u8[4] points to a whole u8[4] */
     }
 
     if (t->kind == T_WORD) {
@@ -1420,16 +1881,43 @@ static Type *parse_type(Parser *p, int allow_reads)
         if ((w[0] == 'i' || w[0] == 'u')
             && (strcmp(w + 1, "8") == 0 || strcmp(w + 1, "16") == 0
                 || strcmp(w + 1, "32") == 0 || strcmp(w + 1, "64") == 0))
-            return new_type(w[0], bits);
-        if (strcmp(w, "f32") == 0 || strcmp(w, "f64") == 0)
+            ty = new_type(w[0], bits);
+        else if (strcmp(w, "f32") == 0 || strcmp(w, "f64") == 0)
             error_at(p->path, t->line, "decimal types such as %s are not supported yet\n"
-                     "Use a whole number type: i8 i16 i32 i64 u8 u16 u32 u64.", w);
+                     "They come in stage 8.  Use a whole number type: i8 i16 i32 i64 u8 "
+                     "u16 u32 u64.", w);
+        else if (!is_reserved_word(w)) {
+            /* a struct's name, found by check.c */
+            ty = new_type('s', 0);
+            ty->sname = t->text;
+        }
     }
+    if (ty == NULL)
+        error_at(p->path, t->line, "expected a type, found %s\n"
+                 "Types are i8 i16 i32 i64, u8 u16 u32 u64, a pointer such as *u8, a "
+                 "struct's name, or an array such as u8[64].", describe(t));
+    ty->line = t->line;
 
-    error_at(p->path, t->line, "expected a type, found %s\n"
-             "Types are i8 i16 i32 i64, u8 u16 u32 u64, or a pointer such as *u8.",
-             describe(t));
-    return NULL;
+    /* An array: TYPE[LENGTH] */
+    if (is_punct(peek(p), '[')) {
+        Type *arr = new_type('a', 0);
+        Token *close;
+
+        next(p);
+        arr->to = ty;
+        arr->line = t->line;
+        arr->count_expr = parse_sum(p);
+        close = next(p);
+        if (!is_punct(close, ']'))
+            error_at(p->path, close->line, "expected ] after the length, found %s\n"
+                     "Write it as: u8[64]", describe(close));
+        if (is_punct(peek(p), '['))
+            error_at(p->path, peek(p)->line, "an array has one length\n"
+                     "For more, use an array of structs, as in: Row[8] with "
+                     "struct Row { cells: u8[8] }");
+        return arr;
+    }
+    return ty;
 }
 
 /* A register name, or an error that says which one is wanted. */
@@ -1446,8 +1934,7 @@ static Reg parse_reg(Parser *p, const char *what, const char *hint)
 
 /*
  * One parameter: rdi fd: i32.  A system call may also mark a length as
- * the .len of an earlier text pointer: rdx len: i64 = buf.len.  Your own
- * functions take numbers only, until pointers come in stage 4.
+ * the .len of an earlier text pointer: rdx len: i64 = buf.len.
  */
 static void parse_param(Parser *p, Decl *d, int number, const char *order_hint)
 {
@@ -1475,10 +1962,8 @@ static void parse_param(Parser *p, Decl *d, int number, const char *order_hint)
         error_at(p->path, t->line, "expected : after %s, found %s\n"
                  "Write each argument as: rdi fd: i32", pa->name, describe(t));
 
-    if (!d->is_syscall && (is_punct(peek(p), '*') || is_word(peek(p), "reads")))
-        error_at(p->path, peek(p)->line, "pointers are not supported yet\n"
-                 "They come in stage 4.  For now functions take numbers.");
-    pa->type = parse_type(p, d->is_syscall);
+    pa->type = parse_type(p, 1);
+    syscall_type(p, d, pa->type);
     pa->length_of = -1;
 
     /* A length marked as the .len of an earlier text pointer:
@@ -1558,9 +2043,14 @@ static void parse_syscall(Parser *p, Program *prog)
     d.is_syscall = 1;
     d.result_reg = REG_NONE;
 
+    if (is_word(t, "const")) {
+        add_const(p, prog, entry_name(p, "const O_RDONLY = 0"));
+        return;
+    }
     if (!is_word(t, "syscall"))
-        error_at(p->path, t->line, "expected syscall, found %s\n"
-                 "Each declaration in this file starts with: syscall NUMBER name(...)",
+        error_at(p->path, t->line, "expected syscall or const, found %s\n"
+                 "Each declaration in this file starts with: syscall NUMBER name(...), or "
+                 "const NAME = value",
                  describe(t));
     d.line = t->line;
 

@@ -1,0 +1,2 @@
+tests/errors/decl_array_param.syscalls:1: error: a system call cannot take an array
+    Take a pointer to its items, such as *u8.

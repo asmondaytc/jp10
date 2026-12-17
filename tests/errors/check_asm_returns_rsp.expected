@@ -1,0 +1,2 @@
+tests/errors/check_asm_returns_rsp.j10:8: error: an asm block cannot return in rsp
+    Name another register.

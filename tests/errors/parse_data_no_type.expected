@@ -1,0 +1,2 @@
+tests/errors/parse_data_no_type.j10:3: error: expected a type, found '='
+    Types are i8 i16 i32 i64, u8 u16 u32 u64, a pointer such as *u8, a struct's name, or an array such as u8[64].

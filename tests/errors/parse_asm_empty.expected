@@ -1,0 +1,2 @@
+tests/errors/parse_asm_empty.j10:8: error: this asm block has no lines
+    Put the GAS lines between { and }.

@@ -1,0 +1,2 @@
+tests/errors/check_pointer_shift.j10:11: error: shl does not work on pointers
+    A pointer can be moved, compared, stepped with add and sub, or made with lea.

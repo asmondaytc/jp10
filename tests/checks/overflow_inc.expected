@@ -1,0 +1,1 @@
+tests/checks/overflow_inc.j10:12: check: inc overflows an i8

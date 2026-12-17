@@ -1,0 +1,14 @@
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i8
+
+    mov 126, n
+    inc n
+    inc n
+    call exit(0)
+}

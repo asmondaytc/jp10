@@ -1,0 +1,2 @@
+tests/errors/check_pointer_add_to_number.j10:13: error: p is a pointer, and n is i64
+    A pointer can be added to a pointer, not to a number.

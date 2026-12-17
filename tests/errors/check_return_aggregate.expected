@@ -1,0 +1,2 @@
+tests/errors/check_return_aggregate.j10:15: error: items[0] is Item, which cannot be returned whole
+    Return a pointer to it, or one of its fields.

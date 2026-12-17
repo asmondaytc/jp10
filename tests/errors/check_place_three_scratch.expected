@@ -1,0 +1,2 @@
+tests/errors/check_place_three_scratch.j10:17: error: reaching this place needs more than two scratch registers
+    Load the pointer into a register of its own first.

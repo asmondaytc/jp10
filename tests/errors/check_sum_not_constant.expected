@@ -1,0 +1,2 @@
+tests/errors/check_sum_not_constant.j10:3: error: total is not a constant, so it cannot be in a sum
+    A sum is made of numbers, constants, .len and sizeof.

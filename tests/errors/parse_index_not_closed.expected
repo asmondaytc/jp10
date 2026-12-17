@@ -1,0 +1,2 @@
+tests/errors/parse_index_not_closed.j10:12: error: expected ] after the index, found ','
+    Write it as: buf[i]

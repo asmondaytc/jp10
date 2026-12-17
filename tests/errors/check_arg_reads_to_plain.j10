@@ -1,0 +1,20 @@
+program bad
+
+functions
+    f(rdi s: *u8)
+
+    g(rdi s: reads *u8)
+
+    start()
+
+code
+function f {
+}
+
+function g {
+    call f(s)
+}
+
+function start {
+    call exit(0)
+}

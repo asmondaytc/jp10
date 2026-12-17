@@ -1,0 +1,22 @@
+program bad
+
+data    keep : *u8 = 0
+
+functions
+    f()
+        changes rax, keep
+
+    start()
+
+code
+function f {
+    regs  rax p : *u8
+    stack buf : u8[16]
+
+    lea buf, p
+    mov p, keep
+}
+
+function start {
+    call exit(0)
+}

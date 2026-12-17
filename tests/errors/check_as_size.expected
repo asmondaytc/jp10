@@ -1,0 +1,2 @@
+tests/errors/check_as_size.j10:12: error: i64 is 8 bytes, and i32 is 4
+    as never changes the size: it only reads the same bits another way.  To change the size, use mov or fit.

@@ -1,0 +1,2 @@
+tests/errors/check_data_pointer_value.j10:3: error: a pointer in data starts as 0
+    Write it as: at : *u8 = 0

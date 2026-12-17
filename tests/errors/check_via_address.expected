@@ -1,0 +1,2 @@
+tests/errors/check_via_address.j10:15: error: via rcx is a register the address of items[i].id reads
+    The scratch register must be one this line does not use.

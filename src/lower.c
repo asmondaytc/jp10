@@ -12,6 +12,11 @@
  *     symbol table.
  *   - A system call loads each argument into the register its declaration
  *     names, puts the call's number in rax, and makes the call.
+ *   - A place in memory gets its address ready first: a pointer loaded
+ *     from memory, and an index extended to 64 bits (and multiplied, for
+ *     items of an odd size), each in a scratch register.
+ *   - --check adds tests of array limits, overflow and shift counts that
+ *     change no register and no flag (chapter 6).
  *
  * This file knows registers and sizes, but not how GAS spells anything.
  */
@@ -33,7 +38,6 @@ typedef struct {
     const Program *prog;
     const FuncDef *def;
     const int *text_index;      /* the data item of each text entry */
-    int inline_count;           /* strings written in calls, numbered from 1 */
     int loops, jumps, ifs, fits;    /* label numbers, per function */
 
     OpenBlock *blocks;          /* the preserve blocks around this line */
@@ -44,6 +48,14 @@ typedef struct {
     int test_slots;             /* test build: the first of 16 slots for a
                                    copy of the registers around a call */
     unsigned junk;              /* test build: counts junk values */
+
+    long long stack_base;       /* bytes from rsp to the first stack name */
+    int pushed;                 /* --check: bytes pushed for now, which move
+                                   every rsp-based address */
+    Step *fails;                /* --check: the failure exits, put after the
+                                   function */
+    char **fail_labels;
+    int nfails;
 } Lower;
 
 /* The test-only build (chapter 10): junk in registers, and contract checks. */
@@ -52,6 +64,14 @@ static int test_build = 0;
 void lower_set_test_build(int on)
 {
     test_build = on;
+}
+
+/* --check (chapter 6). */
+static int check_build = 0;
+
+void lower_set_check(int on)
+{
+    check_build = on;
 }
 
 /* ------------------------------------------------------------------ */
@@ -111,6 +131,16 @@ static LOperand imm_op(int negative, unsigned long long value, int bits)
     return o;
 }
 
+/* Where each stack name of the function being lowered starts, above the
+ * stack pointer.  Set by lower_function. */
+static const FuncDef *current_def;
+static long long current_stack_base;
+
+static long long stack_name_offset(int i)
+{
+    return current_stack_base + current_def->stack[i].offset;
+}
+
 /* An operand where check.c found it, used at the given size. */
 static LOperand place_op(const Place *p, int bits)
 {
@@ -130,9 +160,47 @@ static LOperand place_op(const Place *p, int bits)
         break;
     case P_MEM:
         o.kind = LO_MEM;
-        o.name = p->name;
+        o.base = REG_NONE;
+        o.index = REG_NONE;
+        o.scale = 1;
+        o.disp = p->addr.disp;
+        switch (p->addr.base) {
+        case AB_SYM:
+            o.name = p->addr.sym;
+            break;
+        case AB_STACK:
+            o.base = RSP;
+            o.disp += stack_name_offset(p->addr.stack);
+            break;
+        case AB_REG:
+            o.base = p->addr.reg;
+            break;
+        case AB_LOAD:
+            o.base = p->base_reg;      /* loaded by prepare_place */
+            break;
+        }
+        if (p->addr.index != NULL) {
+            if (p->ready) {
+                o.index = p->index_reg;
+                o.scale = p->index_scale;
+            } else {
+                /* A 64-bit register needs no preparing. */
+                o.index = p->addr.index->reg;
+                o.scale = (int)p->addr.scale;
+            }
+        }
         break;
     }
+    return o;
+}
+
+/* An operand moved by what --check has pushed. */
+static LOperand pushed_op(const Lower *L, LOperand o)
+{
+    if (o.kind == LO_MEM && o.base == RSP)
+        o.disp += L->pushed;
+    if (o.kind == LO_STACK)
+        o.offset += L->pushed;
     return o;
 }
 
@@ -228,6 +296,213 @@ static int type_signed(const Place *p)
 }
 
 /* ------------------------------------------------------------------ */
+/* --check (chapter 6)                                                */
+/* ------------------------------------------------------------------ */
+
+static int add_data(Lowered *low, DataItem d);
+
+/* A message of a failure exit, kept with the strings of its line. */
+static int check_message(Lower *L, int line, const char *text)
+{
+    DataItem item;
+
+    item.name = NULL;
+    item.number = ++L->low->nstrings;
+    item.line = line;
+    item.bytes = xstrdup(text);
+    item.len = (int)strlen(text);
+    return add_data(L->low, item);
+}
+
+/*
+ * A failure exit, written after the function: it prints the message
+ * before, the value (if it has one), the message after, and stops with
+ * status 101.  The value is read where it is when the test fails.
+ */
+static char *check_fail(Lower *L, int line, const char *before, const char *after,
+                        LOperand value, int from_bits, int is_signed)
+{
+    Step st = new_step(L_CHECK_FAIL, line, value.kind == LO_NONE ? 2 : is_signed);
+    char *name = label_name(L, "check", L->nfails + 1, "");
+
+    st.src = value;
+    st.from_bits = from_bits;
+    st.data = check_message(L, line, before);
+    st.data2 = after != NULL ? check_message(L, line, after) : -1;
+    L->fails = xrealloc(L->fails, (L->nfails + 1) * sizeof *L->fails);
+    L->fail_labels = xrealloc(L->fail_labels, (L->nfails + 1) * sizeof *L->fail_labels);
+    L->fails[L->nfails] = st;
+    L->fail_labels[L->nfails++] = xstrdup(name);
+    L->low->checks = 1;
+    return name;
+}
+
+static void push_flags(Lower *L, int line)
+{
+    add_step(L, new_step(L_PUSHF, line, 64));
+    L->pushed += 8;
+}
+
+static void pop_flags(Lower *L, int line)
+{
+    add_step(L, new_step(L_POPF, line, 64));
+    L->pushed -= 8;
+}
+
+/* The beginning of every --check message: count.j10:14: check: */
+static void check_prefix(Lower *L, char *buf, size_t size, int line, const char *rest)
+{
+    snprintf(buf, size, "%s:%d: check: %s", L->low->path, line, rest);
+}
+
+/* The index, now 64 bits in r, must be 0 to the array's length - 1.
+ * Compared unsigned, a negative index is a very large one. */
+static void check_index(Lower *L, int line, const Place *p, Reg r)
+{
+    const Addr *a = &p->addr;
+    char before[600], after[600];
+    char *fail;
+
+    if (!check_build || a->index_length < 0)
+        return;
+    check_prefix(L, before, sizeof before, line, "index ");
+    snprintf(after, sizeof after, " is outside %s, which has %lld items\n",
+             a->index_array != NULL ? a->index_array : p->name, a->index_length);
+    push_flags(L, line);
+    if (a->index_length <= 0x7FFFFFFFLL) {
+        op2(L, L_CMP, line, 64, imm_op(0, (unsigned long long)a->index_length, 64), reg_op(r, 64));
+    } else {
+        /* Too long for a constant in the instruction: borrow a register. */
+        Reg t = r == RAX ? RCX : RAX;
+
+        op1(L, L_PUSH, line, 64, reg_op(t, 64));
+        L->pushed += 8;
+        op2(L, L_MOV, line, 64, imm_op(0, (unsigned long long)a->index_length, 64),
+            reg_op(t, 64));
+        op2(L, L_CMP, line, 64, reg_op(t, 64), reg_op(r, 64));
+        op1(L, L_POP, line, 64, reg_op(t, 64));     /* pop leaves the flags */
+        L->pushed -= 8;
+    }
+    fail = check_fail(L, line, before, after, reg_op(r, 64), 64, type_signed(a->index));
+    jump(L, line, "jae", fail);
+    free(fail);
+    pop_flags(L, line);
+}
+
+/* A signed add, sub, neg, inc, dec or imul must not overflow, unless the
+ * program tests that itself with jo or jno. */
+static void check_overflow(Lower *L, const Stmt *s)
+{
+    const Place *b = &s->places[s->nops - 1];
+    const char *op = s->op;
+    char msg[600], rest[100];
+    char *fail;
+
+    if (!check_build || s->overflow_used || !type_signed(b))
+        return;
+    if (b->type->bits == 8 && strcmp(op, "imul") == 0)
+        return;         /* lower_imul8 tests it */
+    if (strcmp(op, "add") != 0 && strcmp(op, "sub") != 0 && strcmp(op, "neg") != 0
+        && strcmp(op, "inc") != 0 && strcmp(op, "dec") != 0 && strcmp(op, "imul") != 0)
+        return;
+    snprintf(rest, sizeof rest, "%s overflows an i%d\n", op, b->type->bits);
+    check_prefix(L, msg, sizeof msg, s->line, rest);
+    fail = check_fail(L, s->line, msg, NULL, imm_op(0, 0, 64), 64, 0);
+    L->fails[L->nfails - 1].bits = 2;       /* no value to print */
+    jump(L, s->line, "jo", fail);
+    free(fail);
+}
+
+/* ------------------------------------------------------------------ */
+/* Addresses                                                          */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Make a place's address ready, in the scratch registers of 'pool':
+ * load a pointer kept in memory, and extend an index to 64 bits,
+ * multiplying it for items of an odd size (chapter 4).
+ */
+static void prepare_place(Lower *L, int line, Place *p, const Reg *pool, int npool, int *next)
+{
+    Addr *a = &p->addr;
+
+    if (p->kind != P_MEM || p->ready)
+        return;
+    if (a->base == AB_LOAD) {
+        Reg A;
+        int sub = 0;
+
+        if (*next >= npool)
+            error_plain("internal error: line %d has too few scratch registers for its "
+                        "addresses\nThis is a bug in jp10.", line);
+        A = pool[(*next)++];
+        /* The pointer's own address may need a register: the same one. */
+        prepare_place(L, line, a->load, &A, 1, &sub);
+        op2(L, L_MOV, line, 64, place_op(a->load, 64), reg_op(A, 64));
+        p->base_reg = A;
+    }
+    if (a->index != NULL) {
+        const Place *idx = a->index;
+
+        if (idx->kind == P_REG && idx->type->bits == 64 && !a->odd) {
+            p->index_reg = idx->reg;
+            p->index_scale = (int)a->scale;
+            check_index(L, line, p, idx->reg);
+        } else {
+            Reg B;
+
+            if (*next >= npool)
+                error_plain("internal error: line %d has too few scratch registers for its "
+                            "addresses\nThis is a bug in jp10.", line);
+            B = pool[(*next)++];
+            if (a->odd && idx->kind == P_REG && idx->type->bits == 64) {
+                /* A 64-bit register needs no extending: imul reads it
+                 * straight into the scratch register. */
+                Step st = new_step(L_IMUL3, line, 64);
+
+                check_index(L, line, p, idx->reg);
+                st.src = imm_op(0, (unsigned long long)a->scale, 64);
+                st.src2 = reg_op(idx->reg, 64);
+                st.dst = reg_op(B, 64);
+                add_step(L, st);
+                p->index_reg = B;
+                p->index_scale = 1;
+                p->ready = 1;
+                return;
+            }
+            extend(L, line, type_signed(idx), idx->type->bits, place_op(idx, 0), 64,
+                   reg_op(B, 64));
+            check_index(L, line, p, B);
+            if (a->odd) {
+                /* imul finds the bytes: it destroys the flags. */
+                Step st = new_step(L_IMUL3, line, 64);
+
+                st.src = imm_op(0, (unsigned long long)a->scale, 64);
+                st.src2 = reg_op(B, 64);
+                st.dst = reg_op(B, 64);
+                add_step(L, st);
+                p->index_scale = 1;
+            } else {
+                p->index_scale = (int)a->scale;
+            }
+            p->index_reg = B;
+        }
+    }
+    p->ready = 1;
+}
+
+/* Every address of an instruction, in the scratch registers after those
+ * its own work uses. */
+static void prepare_stmt(Lower *L, Stmt *s)
+{
+    int next = 0, i;
+
+    for (i = 0; i < s->nops; i++)
+        prepare_place(L, s->line, &s->places[i], &s->scratch[s->nown],
+                      s->nscratch - s->nown, &next);
+}
+
+/* ------------------------------------------------------------------ */
 /* Instructions                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -256,7 +531,7 @@ static void lower_mov(Lower *L, const Stmt *s)
     int bits = b->type->bits, line = s->line;
 
     if (a->kind == P_CONST) {
-        if (s->nscratch == 1) {
+        if (s->nown == 1) {
             /* A 64-bit constant cannot go straight to memory. */
             Reg r = scratch(s, 0);
 
@@ -269,7 +544,7 @@ static void lower_mov(Lower *L, const Stmt *s)
     }
 
     if (a->type->bits == bits) {
-        if (s->nscratch == 1) {
+        if (s->nown == 1) {
             Reg r = scratch(s, 0);
 
             op2(L, L_MOV, line, bits, place_op(a, bits), reg_op(r, bits));
@@ -299,7 +574,7 @@ static void lower_arith(Lower *L, const Stmt *s)
     StepKind k = step_kind(s->op);
 
     if (a->kind == P_CONST) {
-        if (s->nscratch == 1) {
+        if (s->nown == 1) {
             Reg r = scratch(s, 0);
 
             op2(L, L_MOV, line, 64, place_op(a, 64), reg_op(r, 64));
@@ -316,7 +591,7 @@ static void lower_arith(Lower *L, const Stmt *s)
         op2(L, k, line, bits, reg_op(r, bits), place_op(b, bits));
         return;
     }
-    if (s->nscratch == 1) {
+    if (s->nown == 1) {
         Reg r = scratch(s, 0);
 
         op2(L, L_MOV, line, bits, place_op(a, bits), reg_op(r, bits));
@@ -384,6 +659,25 @@ static void lower_shift(Lower *L, const Stmt *s)
         op2(L, k, s->line, bits, place_op(a, 8), place_op(b, bits));
         return;
     }
+    /* --check: the whole count, compared unsigned, must be below the
+     * number of bits; a negative count is a very large one. */
+    if (check_build) {
+        char before[600], after[100];
+        char *fail;
+
+        check_prefix(L, before, sizeof before, s->line, "shift count ");
+        snprintf(after, sizeof after, " is too large for an i%d\n", bits);
+        if (b->type->letter == 'u')
+            snprintf(after, sizeof after, " is too large for a u%d\n", bits);
+        push_flags(L, s->line);
+        op2(L, L_CMP, s->line, a->type->bits, imm_op(0, (unsigned long long)bits, a->type->bits),
+            pushed_op(L, place_op(a, a->type->bits)));
+        fail = check_fail(L, s->line, before, after, pushed_op(L, place_op(a, a->type->bits)),
+                          a->type->bits, type_signed(a));
+        jump(L, s->line, "jae", fail);
+        free(fail);
+        pop_flags(L, s->line);
+    }
     /* A variable count goes in cl, unless it is already there. */
     if (!(a->kind == P_REG && a->reg == RCX))
         op2(L, L_MOV, s->line, 8, place_op(a, 8), reg_op(RCX, 8));
@@ -426,6 +720,22 @@ static void lower_imul8(Lower *L, const Stmt *s)
         op2(L, L_IMUL, line, 32, reg_op(r, 32), acc);
     }
 
+    /* --check: the 32-bit answer must fit in an i8.  An 8-bit imul
+     * destroys the flags anyway. */
+    if (check_build && sig) {
+        char msg[600];
+        char *fail;
+
+        check_prefix(L, msg, sizeof msg, line, "imul overflows an i8\n");
+        fail = check_fail(L, line, msg, NULL, imm_op(0, 0, 64), 64, 0);
+        L->fails[L->nfails - 1].bits = 2;
+        op2(L, L_CMP, line, 32, imm_op(0, 127, 32), acc);
+        jump(L, line, "jg", fail);
+        op2(L, L_CMP, line, 32, imm_op(1, 128, 32), acc);
+        jump(L, line, "jl", fail);
+        free(fail);
+    }
+
     if (b->kind == P_MEM) {
         acc.bits = 8;
         op2(L, L_MOV, line, 8, acc, place_op(b, 8));
@@ -444,7 +754,7 @@ static void lower_imul(Lower *L, const Stmt *s)
 
     if (b->kind == P_REG) {
         if (a->kind == P_CONST) {
-            if (s->nscratch == 1) {
+            if (s->nown == 1) {
                 Reg r = scratch(s, 0);
 
                 op2(L, L_MOV, line, 64, place_op(a, 64), reg_op(r, 64));
@@ -548,9 +858,29 @@ static void lower_op_steps(Lower *L, const Stmt *s);
 static void junk(Lower *L, int line, Reg r);
 static void junk_scratch(Lower *L, const Stmt *s);
 
+/* lea PLACE, p: the address, straight into a register or through the
+ * scratch register into memory. */
+static void lower_lea(Lower *L, const Stmt *s)
+{
+    const Place *a = &s->places[0], *b = &s->places[1];
+    Step st = new_step(L_LEA, s->line, 64);
+
+    st.src = place_op(a, 64);
+    if (b->kind == P_REG) {
+        st.dst = reg_op(b->reg, 64);
+        add_step(L, st);
+        return;
+    }
+    st.dst = reg_op(scratch(s, 0), 64);
+    add_step(L, st);
+    op2(L, L_MOV, s->line, 64, reg_op(scratch(s, 0), 64), place_op(b, 64));
+}
+
 static void lower_op(Lower *L, const Stmt *s)
 {
+    prepare_stmt(L, (Stmt *)s);
     lower_op_steps(L, s);
+    check_overflow(L, s);
     junk_scratch(L, s);
     /* A shift by a count elsewhere put it in cl: rcx is changed. */
     if ((strcmp(s->op, "shl") == 0 || strcmp(s->op, "shr") == 0 || strcmp(s->op, "sar") == 0)
@@ -565,13 +895,15 @@ static void lower_op_steps(Lower *L, const Stmt *s)
 
     if (strcmp(op, "mov") == 0)
         lower_mov(L, s);
+    else if (strcmp(op, "lea") == 0)
+        lower_lea(L, s);
     else if (strcmp(op, "fit") == 0)
         lower_fit(L, s);
     else if (strcmp(op, "imul") == 0)
         lower_imul(L, s);
     else if (strcmp(op, "cmp") == 0 || strcmp(op, "test") == 0)
         lower_compare(L, step_kind(op), s->line, &s->places[0], &s->places[1],
-                      s->nscratch, s->nscratch ? scratch(s, 0) : REG_NONE);
+                      s->nown, s->nown ? scratch(s, 0) : REG_NONE);
     else if (strcmp(op, "shl") == 0 || strcmp(op, "shr") == 0 || strcmp(op, "sar") == 0)
         lower_shift(L, s);
     else if (s->nops == 1)
@@ -639,101 +971,243 @@ static void move_value(Lower *L, int line, const Place *from, const Place *to, R
     }
 }
 
-/* A register-to-register argument move, waiting to be made. */
+/* One argument, waiting to be loaded into its parameter register. */
+typedef enum { M_REG, M_MEM, M_ADDR, M_NUMBER, M_STRING } MoveKind;
+
 typedef struct {
-    Reg src, dst;
-    int src_bits, dst_bits, is_signed;
-} RegMove;
+    MoveKind kind;
+    Reg dst;
+    int dst_bits;
+    Reg src;                /* M_REG */
+    int src_bits, is_signed;
+    LOperand mem;           /* M_MEM, M_ADDR: the place, renamed by swaps */
+    const Value *v;         /* M_NUMBER, M_STRING */
+} ArgMove;
+
+/* Does the move read register r (to find its value or its address)? */
+static int move_reads(const ArgMove *m, Reg r)
+{
+    switch (m->kind) {
+    case M_REG:
+        return m->src == r;
+    case M_MEM:
+    case M_ADDR:
+        return m->mem.base == r || m->mem.index == r;
+    default:
+        return 0;
+    }
+}
+
+/* After xchg a, b: whatever read one register now finds it in the other. */
+static void rename_reg(Reg *r, Reg a, Reg b)
+{
+    if (*r == a)
+        *r = b;
+    else if (*r == b)
+        *r = a;
+}
+
+static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
+{
+    int i;
+
+    for (i = 0; i < n; i++) {
+        if (moves[i].kind == M_REG)
+            rename_reg(&moves[i].src, a, b);
+        if (moves[i].kind == M_MEM || moves[i].kind == M_ADDR) {
+            rename_reg(&moves[i].mem.base, a, b);
+            rename_reg(&moves[i].mem.index, a, b);
+        }
+    }
+}
+
+static void make_move(Lower *L, const Stmt *s, const ArgMove *m)
+{
+    Step st;
+
+    switch (m->kind) {
+    case M_REG:
+        if (m->src_bits < m->dst_bits)
+            extend(L, s->line, m->is_signed, m->src_bits, reg_op(m->src, 0), m->dst_bits,
+                   reg_op(m->dst, m->dst_bits));
+        else
+            op2(L, L_MOV, s->line, 64, reg_op(m->src, 64), reg_op(m->dst, 64));
+        break;
+    case M_MEM:
+        if (m->src_bits < m->dst_bits)
+            extend(L, s->line, m->is_signed, m->src_bits, m->mem, m->dst_bits,
+                   reg_op(m->dst, m->dst_bits));
+        else
+            op2(L, L_MOV, s->line, m->dst_bits, m->mem, reg_op(m->dst, m->dst_bits));
+        break;
+    case M_ADDR:
+        st = new_step(L_LEA, s->line, 64);
+        st.src = m->mem;
+        st.dst = reg_op(m->dst, 64);
+        add_step(L, st);
+        break;
+    case M_NUMBER: {
+        /* The whole register is loaded: 32 bits clear the top half. */
+        int bits = m->dst_bits <= 32 ? 32 : 64;
+
+        op2(L, L_MOV, s->line, bits, imm_op(m->v->negative, m->v->value, bits),
+            reg_op(m->dst, bits));
+        break;
+    }
+    case M_STRING:
+        st = new_step(L_LOAD_ADDRESS, s->line, 64);
+        st.dst = reg_op(m->dst, 64);
+        if (m->v->kind == V_TEXT) {
+            st.data = L->text_index[m->v->text - L->prog->texts];
+        } else {
+            DataItem item;
+
+            item.name = NULL;
+            item.number = ++L->low->nstrings;
+            item.line = s->line;
+            item.bytes = m->v->arg->bytes;
+            item.len = m->v->arg->len;
+            st.data = add_data(L->low, item);
+        }
+        add_step(L, st);
+        break;
+    }
+}
 
 /*
  * Load the parameter registers (chapter 5, "Arguments").  Every argument
  * is read before any parameter register is written:
  *
- *   1. Register to register moves, in an order where no move overwrites a
- *      register another move still has to read.  A circle of moves has no
- *      such order, so it is turned with xchg, which needs no other register.
- *   2. Arguments that must be extended and are already in their parameter
- *      register (including after an xchg) are extended in place.
- *   3. Loads from memory, constants and string addresses, which read no
- *      registers.
+ *   1. Each load waits until no other waiting load still reads its
+ *      register: as a value, or to find an address.
+ *   2. When every waiting load is blocked, they read each other's
+ *      registers in a circle.  xchg turns it, needing no other register:
+ *      a register-to-register move is then done, and a load from memory
+ *      finds its address in the other register.
+ *   3. Arguments that must be extended and are already in their parameter
+ *      register (including after an xchg) are extended in place, last.
  *   4. For a system call, its number goes into rax last.
  */
 static void load_arguments(Lower *L, const Stmt *s)
 {
     const Decl *d = s->decl;
-    RegMove moves[MAX_PARAMS];
-    RegMove in_place[MAX_PARAMS];
-    int nmoves = 0, ninplace = 0, i, j;
+    ArgMove moves[MAX_PARAMS], in_place[MAX_PARAMS];
+    int nmoves = 0, ninplace = 0, swaps = 0, i, j;
 
-    /* Sort out the register-to-register moves. */
     for (i = 0; i < d->nparams; i++) {
         const Value *v = &s->values[i];
-        RegMove m;
+        ArgMove m;
 
-        if (v->kind != V_PLACE || v->place.kind != P_REG)
-            continue;
-        m.src = v->place.reg;
+        memset(&m, 0, sizeof m);
         m.dst = d->params[i].reg;
-        m.src_bits = v->place.type->bits;
         m.dst_bits = d->params[i].type->bits;
-        m.is_signed = type_signed(&v->place);
-        if (m.src == m.dst) {
-            if (m.src_bits < m.dst_bits)
-                in_place[ninplace++] = m;
+        m.v = v;
+        if (v->kind == V_PLACE && v->place.kind == P_REG) {
+            m.kind = M_REG;
+            m.src = v->place.reg;
+            m.src_bits = v->place.type->bits;
+            m.is_signed = type_signed(&v->place);
+            if (m.src == m.dst) {
+                if (m.src_bits < m.dst_bits)
+                    in_place[ninplace++] = m;
+                continue;
+            }
+        } else if (v->kind == V_PLACE && v->place.kind == P_MEM) {
+            m.kind = M_MEM;
+            m.mem = place_op(&v->place, v->place.type->bits);
+            m.src_bits = v->place.type->bits;
+            m.is_signed = type_signed(&v->place);
+        } else if (v->kind == V_ADDRESS) {
+            m.kind = M_ADDR;
+            m.mem = place_op(&v->place, 64);
+        } else if (v->kind == V_NUMBER) {
+            m.kind = M_NUMBER;
         } else {
-            moves[nmoves++] = m;
+            m.kind = M_STRING;
         }
+        moves[nmoves++] = m;
     }
 
     while (nmoves > 0) {
-        int pick = -1;
+        int pick = -1, k;
 
-        /* A move whose destination no other waiting move still reads. */
-        for (i = 0; i < nmoves && pick < 0; i++) {
-            int read = 0;
+        /* A load whose register no other waiting load still reads:
+         * register moves first, then the rest in the order written. */
+        for (k = 0; k < 2 && pick < 0; k++)
+            for (i = 0; i < nmoves && pick < 0; i++) {
+                int read = 0;
 
-            for (j = 0; j < nmoves; j++)
-                if (j != i && moves[j].src == moves[i].dst)
-                    read = 1;
-            if (!read)
-                pick = i;
-        }
+                if ((k == 0) != (moves[i].kind == M_REG))
+                    continue;
+                for (j = 0; j < nmoves; j++)
+                    if (j != i && move_reads(&moves[j], moves[i].dst))
+                        read = 1;
+                if (!read)
+                    pick = i;
+            }
 
         if (pick >= 0) {
-            RegMove m = moves[pick];
-
-            if (m.src_bits < m.dst_bits)
-                extend(L, s->line, m.is_signed, m.src_bits, reg_op(m.src, 0), m.dst_bits,
-                       reg_op(m.dst, m.dst_bits));
-            else
-                op2(L, L_MOV, s->line, 64, reg_op(m.src, 64), reg_op(m.dst, 64));
-            moves[pick] = moves[--nmoves];
-        } else {
-            /* Only circles are left: swap the first move's two registers.
-             * Its value is now in place; whatever read either register now
-             * finds it in the other. */
-            RegMove m = moves[0];
-
-            op2(L, L_XCHG, s->line, 64, reg_op(m.src, 64), reg_op(m.dst, 64));
-            if (m.src_bits < m.dst_bits)
-                in_place[ninplace++] = m;
-            moves[0] = moves[--nmoves];
-            for (i = 0; i < nmoves; i++) {
-                if (moves[i].src == m.dst)
-                    moves[i].src = m.src;
-                else if (moves[i].src == m.src)
-                    moves[i].src = m.dst;
+            make_move(L, s, &moves[pick]);
+            if (moves[pick].kind == M_REG) {
+                moves[pick] = moves[--nmoves];
+            } else {
+                memmove(&moves[pick], &moves[pick + 1],
+                        (size_t)(nmoves - pick - 1) * sizeof *moves);
+                nmoves--;
             }
-            /* A move whose value the swap already put in place is done,
-             * except for extending it. */
-            for (i = 0; i < nmoves; ) {
-                if (moves[i].src == moves[i].dst) {
-                    if (moves[i].src_bits < moves[i].dst_bits)
-                        in_place[ninplace++] = moves[i];
-                    moves[i] = moves[--nmoves];
-                } else {
-                    i++;
+            continue;
+        }
+
+        /* Only circles are left.  Turn one with xchg: a register move if
+         * there is one, or else a load and a register its address reads. */
+        if (++swaps > REG_COUNT * REG_COUNT)
+            error_at(L->low->path, s->line, "jp10 cannot find an order to load the "
+                     "arguments of %s\n"
+                     "Put an argument that is read through a pointer in a register of its "
+                     "own first.", d->name);
+        {
+            /* A load that reads the register of another waiting load:
+             * such a pair is in every circle.  Register moves first. */
+            int found = -1, k;
+            Reg q = REG_NONE;
+
+            for (k = 0; k < 2 && found < 0; k++)
+                for (i = 0; i < nmoves && found < 0; i++) {
+                    if ((k == 0) != (moves[i].kind == M_REG))
+                        continue;
+                    for (j = 0; j < nmoves && found < 0; j++)
+                        if (j != i && move_reads(&moves[i], moves[j].dst)) {
+                            found = i;
+                            q = moves[j].dst;
+                        }
                 }
+            if (found < 0)
+                error_plain("internal error: no circle among the arguments of %s on line %d\n"
+                            "This is a bug in jp10.", d->name, s->line);
+            if (moves[found].kind == M_REG) {
+                ArgMove m = moves[found];
+
+                op2(L, L_XCHG, s->line, 64, reg_op(m.src, 64), reg_op(m.dst, 64));
+                if (m.src_bits < m.dst_bits)
+                    in_place[ninplace++] = m;
+                moves[found] = moves[--nmoves];
+                swap_in_moves(moves, nmoves, m.src, m.dst);
+            } else {
+                Reg own = moves[found].dst;
+
+                op2(L, L_XCHG, s->line, 64, reg_op(q, 64), reg_op(own, 64));
+                swap_in_moves(moves, nmoves, q, own);
+            }
+        }
+        /* A register move whose value a swap already put in place is done,
+         * except for extending it. */
+        for (i = 0; i < nmoves; ) {
+            if (moves[i].kind == M_REG && moves[i].src == moves[i].dst) {
+                if (moves[i].src_bits < moves[i].dst_bits)
+                    in_place[ninplace++] = moves[i];
+                moves[i] = moves[--nmoves];
+            } else {
+                i++;
             }
         }
     }
@@ -742,49 +1216,6 @@ static void load_arguments(Lower *L, const Stmt *s)
         extend(L, s->line, in_place[i].is_signed, in_place[i].src_bits,
                reg_op(in_place[i].dst, 0), in_place[i].dst_bits,
                reg_op(in_place[i].dst, in_place[i].dst_bits));
-
-    /* Memory, constants and strings. */
-    for (i = 0; i < d->nparams; i++) {
-        const Param *pa = &d->params[i];
-        const Value *v = &s->values[i];
-        Step st;
-
-        if (v->kind == V_PLACE && v->place.kind == P_MEM) {
-            if (v->place.type->bits < pa->type->bits)
-                extend(L, s->line, type_signed(&v->place), v->place.type->bits,
-                       place_op(&v->place, 0), pa->type->bits, reg_op(pa->reg, pa->type->bits));
-            else
-                op2(L, L_MOV, s->line, pa->type->bits, place_op(&v->place, pa->type->bits),
-                    reg_op(pa->reg, pa->type->bits));
-            continue;
-        }
-        if (v->kind == V_NUMBER) {
-            /* The whole register is loaded: 32 bits clear the top half. */
-            int bits = pa->type->bits <= 32 ? 32 : 64;
-
-            op2(L, L_MOV, s->line, bits, imm_op(v->negative, v->value, bits),
-                reg_op(pa->reg, bits));
-            continue;
-        }
-        if (v->kind == V_PLACE)
-            continue;           /* a register: done above */
-
-        st = new_step(L_LOAD_ADDRESS, s->line, 64);
-        st.dst = reg_op(pa->reg, 64);
-        if (v->kind == V_TEXT) {
-            st.data = L->text_index[v->text - L->prog->texts];
-        } else {
-            DataItem item;
-
-            item.name = NULL;
-            item.number = ++L->inline_count;
-            item.line = s->line;
-            item.bytes = v->arg->bytes;
-            item.len = v->arg->len;
-            st.data = add_data(L->low, item);
-        }
-        add_step(L, st);
-    }
 
     /* The system call number goes in rax last; it fits in 32 bits. */
     if (d->is_syscall)
@@ -868,8 +1299,14 @@ static void lower_call(Lower *L, const Stmt *s)
             junk(L, s->line, d->changes[i]);
 
     if (s->has_dest) {
+        /* The address is made after the call, in the scratch register
+         * when the result needs none to be extended. */
+        int next = 0;
+
+        prepare_place(L, s->line, (Place *)&s->dest_place, &s->scratch[s->nown],
+                      s->nscratch - s->nown, &next);
         move_value(L, s->line, &s->result_place, &s->dest_place,
-                   s->nscratch ? s->scratch[0] : REG_NONE);
+                   s->nown ? s->scratch[0] : REG_NONE);
         junk_scratch(L, s);
     }
 }
@@ -938,6 +1375,17 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             x = y;
             y = tmp;
             rel = rel_swap(rel);
+        }
+        {
+            /* An address that needs a register gets r11: check.c made
+             * sure the compare itself then needs none. */
+            Reg pool[1] = { R11 };
+            int next = 0;
+
+            prepare_place(L, c->line, (Place *)x, pool, 1, &next);
+            prepare_place(L, c->line, (Place *)y, pool, 1, &next);
+            if (next > 0)
+                junk(L, c->line, R11);
         }
         {
             int need = (y->kind == P_CONST && x->type->bits == 64
@@ -1167,11 +1615,31 @@ static void lower_stmt(Lower *L, Stmt *s)
         break;
     }
 
+    case S_ASM: {
+        int i;
+
+        for (i = 0; i < s->nraw; i++) {
+            Step st = new_step(L_RAW, s->raw_line[i], 0);
+
+            st.text = s->raw[i];
+            add_step(L, st);
+        }
+        /* Test build: junk in what the block changes, but its result. */
+        for (i = 0; i < s->asm_decl->nchanges; i++)
+            if (!(s->asm_decl->has_result && s->asm_decl->changes[i] == s->asm_decl->result_reg))
+                junk(L, s->body.close_line, s->asm_decl->changes[i]);
+        break;
+    }
+
     case S_RETURN: {
         char *out = exit_label(L);
 
-        if (s->has_value)
+        if (s->has_value) {
+            int next = 0;
+
+            prepare_place(L, s->line, &s->dest_place, s->scratch, s->nscratch, &next);
             move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
+        }
         restore_blocks(L, s->line, 0);
         jump(L, s->line, "jmp", out);
         free(out);
@@ -1310,20 +1778,65 @@ static void lower_function(Lower *L, const FuncDef *fd)
 {
     const Decl *d = fd->decl;
     int slots = assign_slots((Block *)&fd->body, 0), frame, i;
+    long long stack_bytes;
     char *out;
 
     if (test_build) {
         L->test_slots = slots;
         slots += REG_COUNT;
     }
-    frame = slots * 8;
+    /* The frame: preserve slots, the test build's slots, then the stack
+     * names, rounded up to whole 8-byte slots. */
+    L->stack_base = (long long)slots * 8;
+    current_def = fd;
+    current_stack_base = L->stack_base;
+    stack_bytes = (fd->stack_size + 7) / 8 * 8;
+    if (L->stack_base + stack_bytes > 0x7FFFFFFFLL)
+        error_at(L->low->path, fd->line, "the stack names of %s take %lld bytes, which is "
+                 "too many\nPut large arrays in buffers.", fd->name, stack_bytes);
+    frame = (int)(L->stack_base + stack_bytes);
     L->f->frame = frame;
+
+    /* start's program arguments (chapter 5): Linux leaves the count at
+     * the stack pointer and the list of pointers straight after it. */
+    if (L->f->is_entry) {
+        for (i = 0; i < d->nparams; i++) {
+            LOperand at = stack_op(0, 64);
+
+            if (i == 0) {
+                op2(L, L_MOV, fd->line, 64, at, reg_op(d->params[i].reg, 64));
+            } else {
+                Step st = new_step(L_LEA, fd->line, 64);
+
+                at.kind = LO_MEM;
+                at.base = RSP;
+                at.index = REG_NONE;
+                at.scale = 1;
+                at.disp = 8;
+                st.src = at;
+                st.dst = reg_op(d->params[i].reg, 64);
+                add_step(L, st);
+            }
+        }
+    }
 
     if (frame > 0) {
         Step st = new_step(L_STACK, fd->line, 64);
 
         st.amount = frame;
         add_step(L, st);
+    }
+
+    /* Test build: junk on the stack names, which start empty. */
+    if (test_build) {
+        long long at;
+
+        for (at = 0; at < stack_bytes; at += 8) {
+            LOperand o = stack_op(0, 64);
+
+            o.offset = (int)(L->stack_base + at);
+            op2(L, L_MOV, fd->line, 64, imm_op(0, 0x5BADF00DULL + (unsigned long long)at, 64), o);
+        }
     }
 
     /* Test build: junk in the registers that start out empty and that
@@ -1364,6 +1877,20 @@ static void lower_function(Lower *L, const FuncDef *fd)
         add_step(L, new_step(L_SYSCALL, fd->end_line, 0));
         free(fail);
     }
+
+    /* --check: the failure exits.  Each takes its value into rsi before
+     * the shared routine writes the message. */
+    for (i = 0; i < L->nfails; i++) {
+        Step *st = &L->fails[i];
+
+        label(L, st->line, L->fail_labels[i]);
+        if (st->bits != 2)
+            extend(L, st->line, st->bits, st->from_bits, st->src, 64, reg_op(RSI, 64));
+        add_step(L, *st);
+        free(L->fail_labels[i]);
+    }
+    free(L->fails);
+    free(L->fail_labels);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1405,6 +1932,10 @@ Lowered *lower_program(const Program *prog)
         low->vars[low->nvars++] = v;
     }
 
+    /* The buffers section. */
+    low->bufs = prog->bufs;
+    low->nbufs = prog->nbufs;
+
     for (i = 0; i < prog->nfuncs; i++) {
         const FuncDef *fd = &prog->funcs[i];
         Lower L;
@@ -1422,7 +1953,6 @@ Lowered *lower_program(const Program *prog)
         L.prog = prog;
         L.def = fd;
         L.text_index = text_index;
-        L.inline_count = 0;
         lower_function(&L, fd);
 
         low->funcs = xrealloc(low->funcs, (low->nfuncs + 1) * sizeof *low->funcs);

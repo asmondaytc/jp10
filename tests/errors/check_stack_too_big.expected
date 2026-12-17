@@ -1,0 +1,2 @@
+tests/errors/check_stack_too_big.j10:7: error: the stack names of start take 3000000000 bytes, which is too many
+    Put large arrays in buffers.

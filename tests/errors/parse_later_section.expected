@@ -1,2 +1,0 @@
-tests/errors/parse_later_section.j10:3: error: the buffers section is not supported yet
-    It comes in stage 4.

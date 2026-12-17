@@ -1,0 +1,2 @@
+tests/errors/check_whole_array.j10:14: error: buf is u8[4], which cannot be used whole
+    Work on its fields or items, one at a time.

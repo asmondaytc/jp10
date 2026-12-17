@@ -1,0 +1,14 @@
+program check
+
+buffers vals : i32[2]
+
+functions
+    start()
+
+code
+function start {
+    mov -2147483647, vals[1]
+    dec vals[1]
+    dec vals[1]
+    call exit(0)
+}

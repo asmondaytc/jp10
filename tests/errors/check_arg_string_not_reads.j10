@@ -1,0 +1,15 @@
+program bad
+
+functions
+    f(rdi s: *u8)
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    call f("hi")
+    call exit(0)
+}

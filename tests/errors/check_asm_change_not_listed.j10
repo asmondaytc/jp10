@@ -1,0 +1,17 @@
+program bad
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+    asm changes rcx {
+        xorl %ecx, %ecx
+    }
+}
+
+function start {
+    call exit(0)
+}

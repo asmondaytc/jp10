@@ -1,0 +1,2 @@
+tests/errors/check_start_count_type.j10:4: error: the count of start must be i64, not i32
+    Write them as: start(r14 argc: i64, r15 argv: **u8)

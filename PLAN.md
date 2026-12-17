@@ -48,7 +48,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - A large value never goes into a smaller place unless `fit` has checked it. `as` cannot override this
 - The translator explains problems and stops. It never changes your code
 - Made-up instruction names are kept to a minimum. So far there is one: `fit`
-- All declarations stay at the top of the file, in the fixed section order, each section once. Code never mixes with declarations. This is for clear, clean source, and the editor makes up for the scrolling (chapter 7)
+- All declarations stay at the top of the file, in the fixed section order, each section once. Code never mixes with declarations. This is for clear, clean source, and the editor makes up for the scrolling (chapter 7). A function's own `regs` and `stack` stay at the top of that function, before its first line of code
 
 **Data and registers**
 
@@ -76,6 +76,9 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 **Known weak areas**
 
 - A pointer that runs past the end of its data is only caught in the heap, and only with `--check` (chapter 8).
+- Taking the address of a stack number or pointer into a pointer without `reads` makes it count as holding a value from then on, because other code may fill it in. If nothing does, it holds junk.
+- A pointer into a function's own stack is caught when it is returned or stored outside that stack, but not when it is hidden through `as` as a number, passed through an `asm` block, or kept by a function it was passed to.
+- Arrays and structs on the stack are not tracked: reading an item before anything wrote it reads junk.
 - Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
 - A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
@@ -110,7 +113,7 @@ text    usage = "usage: count FILE"
         hello = "hi\n"
 ```
 
-**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name. Leave them out if the program takes none, and write `start()`. `start` never returns, so it has no `uses`, `changes` or `return`, and it may read and write any variable. No path may reach its closing `}`: every path must end in a call declared `returns never`, such as `exit` (chapter 5).
+**Program arguments** are the parameters of `start`. The translator loads the count and the list from the stack into the registers you name: an `i64` and a `**u8`, in any registers but `rsp`, with any names, as in `start(r14 argc: i64, r15 argv: **u8)`. `argv[i]` is a `*u8`. Leave them out if the program takes none, and write `start()`. `start` never returns, so it has no `uses`, `changes` or `return`, and it may read and write any variable. No path may reach its closing `}`: every path must end in a call declared `returns never`, such as `exit` (chapter 5).
 
 **A number type is one letter and a size in bits.** There are only three letters.
 
@@ -147,6 +150,27 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - `as` never changes the size. It only says to read the same bits another way, such as one pointer type as another, or a `u32` as an `i32`.
 - Struct padding is never added silently. A misaligned field gives a warning, and you add the padding.
 
+**Structs** are written on one line, as above, or with their fields on several lines between the braces. A field is a number, a pointer, an array or another struct. Padding is an ordinary field you add, such as `_pad: u8[3]`.
+
+- Each field is aligned to its own size. An array is aligned like its item, a struct like its largest field, and a pointer to 8.
+- A field that is not aligned gives a warning, and so does a struct whose size is not a multiple of its alignment: the padding C adds at the end. A struct with no warning has the same layout as in C.
+
+**Arrays** have one dimension: `u8[64]`, `Item[COUNT]`. Depth comes from arrays of structs and structs holding arrays.
+
+- An array passed where a pointer to its item type is expected gives its address, as in `read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
+
+**Variables in `data`** hold numbers and pointers; a pointer starts as `0`. Arrays and structs go in `buffers`, where everything starts as zero, or on a function's `stack`.
+
+**Pointers.** There is no `*p`: write `p[0]`, `p[i]` or `p.field`, which work through a pointer in a register or in memory.
+
+- `0` is the only constant a pointer can hold or be compared with. Pointers compare with each other and with `0`, using the unsigned jumps.
+- Subtracting one pointer from another is refused for now.
+- `as` can read a pointer as a `u64` or `i64`, and a 64-bit number as a pointer.
+
+**`as`** may follow any source: an operand, an argument, a returned value or a call's result: `mov q as *Item, p`. The sizes must be the same. `as` cannot drop `reads`: a `reads` pointer read as another pointer type is still `reads`.
+
+**`sizeof`** takes any type: a number, a pointer, an array or a struct. It does not take a variable.
+
 **Numbers** are written in decimal or in hex: `0xFF` or `0XFF`, with hex digits in either case. There is no binary form.
 
 **Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the six escapes strings use. `''`, `'ab'` and `'é'` are errors.
@@ -154,8 +178,9 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 **Constants** can be worked out from others, as in `100 * sizeof(Item)`. The translator does the sum, so the program only sees the answer.
 
 - `const LAST = 100` has no type. A constant acts exactly like the number written, and is checked wherever it is used.
-- Its value is a number, a character constant or another constant, with an optional minus sign. Sums such as `100 * sizeof(Item)` come in stage 4, with `sizeof`.
-- A constant can go anywhere a number can: in instructions, as a starting value in `data`, and as a call argument.
+- Its value is a number, a character constant or another constant, with an optional minus sign, or a sum of them.
+- Sums use `+`, `-`, `*` and `/` with parentheses, in the usual order. `/` cuts toward zero, and dividing by 0 is an error, as is a result beyond 64 bits. They may use constants, character constants, `.len` and `sizeof`.
+- A constant, or a sum of constants, can go anywhere a number can: in instructions, as a starting value in `data`, as an array length and as a call argument.
 
 **Variables in `data`** always have a starting value: `total : i64 = 0`. Space without one goes in `buffers`. Each variable is aligned to its own size.
 
@@ -376,7 +401,7 @@ jno { call exit(1) }         # it fit: skip the exit
 ```
 
 - Both must follow a signed `add`, `sub`, `neg`, `inc`, `dec` or `imul`. Anywhere else they are an error.
-- `jp10 build --check` tests every one of those instructions that has no `jo` or `jno` of its own. An overflow stops the program and prints the file and line. The test does not change the flags.
+- `jp10 build --check` tests every one of those instructions whose flags no `jo` or `jno` uses, even with lines between them that leave the flags alone; the flag tracking decides. An overflow stops the program and prints the file and line. The test does not change the flags.
 - A normal build adds no test.
 - Unsigned arithmetic is never tested, because code such as a hash wraps it on purpose.
 - `imul` on `i8` is a special case. The processor does it in a larger size and reports no overflow, so `jo` is refused there and `--check` compares the result instead. The same goes for `u8`: an 8-bit `imul` is done in 32 bits and keeps the low byte, and afterwards the flags count as destroyed.
@@ -403,12 +428,15 @@ Still to design at the start of stage 8: decimal constants, the scratch `xmm` re
 
 - **Indexing:** `argv[1]` and `at[n]` count items. Any item size works; sizes other than 1, 2, 4 and 8 use r11.
 - **Pointer steps:** `add` on a pointer adds exactly the number written. A constant that is not a multiple of the item size gives a warning, which catches a forgotten `sizeof`.
+- **An index of any integer type** works. One smaller than 64 bits is extended first, because the top half of its register may hold junk: a signed index is sign-extended and an unsigned one zero-extended, into `r11`, the way mixed sizes are. A 64-bit index already in a register needs no `r11`, unless the item size is odd.
+- **`lea`** has two forms. `lea PLACE, dst` gives the address of any place: `lea buf, at`, `lea items[i].flags, p`. `lea p + n*S + K, dst`, with `S` being 1, 2, 4 or 8 and `+ K` optional, is plain byte arithmetic on a pointer and gives the same pointer type. `lea` into memory goes through `r11`.
+- **A pointer into the function's own stack** may not be returned, and may not be stored in `data`, `buffers` or through a pointer. Storing it in a named variable or struct on the same function's stack is allowed. A copy left in a register is harmless: a register in `changes` counts as destroyed for the caller.
 
 ### Array limits
 
 - A constant index past the end, such as `buf[70000]`, is always an error.
 - A variable index is not checked in a normal build, because that would add code you did not write.
-- `jp10 build --check` adds a test before each variable index into a named array. A bad one stops the program and prints the file, line and index. The test saves and restores the flags, so your jumps still work.
+- `jp10 build --check` adds a test before each variable index into an array whose length is known: a named array, an array on the stack, or an array field, also one reached through a pointer. A bad one stops the program and prints the file, line and index. The test saves and restores the flags, so your jumps still work.
 - An index through a plain pointer cannot be checked, because a pointer does not know its length.
 
 ### Refused, with the reason
@@ -522,16 +550,25 @@ syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
 syscall 60 exit(rdi status: i32)
     returns never
 
-asm reads rdi changes rax {
+asm reads rdi returns rax changes rcx {
     popcntq %rdi, %rax           # raw GAS
 }
 ```
+
+**`asm` blocks** list what they touch, in this order, each part optional: `reads` registers, `returns` one register, `uses` variables, and `changes` registers and variables. Then `{`, the raw GAS lines, and `}` alone on its line.
+
+- The registers in `reads` must hold a value.
+- After the block, the name `regs` gives the `returns` register holds a value. If that register has no name, or two, it is an error.
+- The flags are destroyed. What the block changes counts toward the function's own `changes`.
+- Comments are removed before GAS sees the lines: everything from `#` to the end of the line, except a `#` inside a `"..."` string or in a GAS character constant such as `$'#`, because a `#` line can mean something to GAS.
 
 **Pointers that only read.** `reads` before a pointer type means the function never writes through it. Passing `buf` to `write` then counts as using `buf`, not changing it.
 
 - Without `reads`, the pointer may change what it points to. Forgetting the mark causes a needless complaint, never a missed change.
 - In your own functions, writing through a `reads` pointer is an error. So is copying it, or passing it on, to a pointer without the mark.
 - For system calls, `asm` blocks and C libraries, the translator takes your word for it.
+- Moving the pointer itself, as in `add sizeof(Item), p`, is allowed: it changes the register, not what it points to.
+- Taking a variable's address counts as changing it, unless the address goes into a `reads` pointer, which counts as using it. So writing through a pointer made from a named variable is covered.
 
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
@@ -592,6 +629,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - The kernel always destroys `rcx` and `r11`.
 - Failure comes back as a negative error number in `rax`. Nothing is checked for you.
 - Lengths and counts are `i64`, the same type their results come back in, so a count from `read` can go straight to `write`.
+- The declarations file may also hold `const` lines, such as `const O_RDONLY = 0`. They are visible in every program and belong to the shared set of names, so a program cannot declare its own `O_RDONLY`. `open(rdi path: reads *u8, rsi flags: i32)` takes a path and flags; creating files comes later.
 - File numbers and process ids are `i32`, because `cat` and `wc` keep them in an `i32`: `close`, `dup`, `getpid` and `getppid` return `rax i32`, and `getuid` returns `rax u32`.
 - The table of calls, and constants such as `O_RDONLY`, live in one file that comes with JP10: `lib/syscalls.j10`. It has no header line and is loaded for every program. The Makefile builds its path into `jp10`; the environment variable `JP10_SYSCALLS` can point at another file, which the tests use. Adding a call means adding its declaration there.
 - `len: i64 = buf.len` marks a length as the length of an earlier `*u8` argument. Only a length marked this way can be left out of a call (chapter 3). A pointer and a length without the mark are never paired.
@@ -600,6 +638,12 @@ add 1, count                 # error: count was destroyed by sent, one line up
 **The trap to solve early: argument order.** In `call write(a, b, c)`, a value you pass may already sit in a register that another argument needs. The translator has to order the moves safely. A true swap uses the processor’s xchg, which needs no extra register.
 
 **Stack.** Locals that do not fit in registers go in a `stack` section of the function. Its size is known, and the pointer is restored at every exit. Calls into C libraries also need 16-byte alignment, which chapter 9 covers.
+
+- `stack` and `regs` come at the top of the function, before its first line of code, in either order, each once.
+- A `stack` entry may be of any type. Each is aligned like its type, in the same stack space as the `preserve` copies.
+- A number or pointer on the stack starts out empty, like a register: reading it before it has a value is an error. Arrays and structs on the stack are not tracked.
+- Taking the address of a stack number or pointer into a pointer without `reads` makes it count as holding a value from then on, because other code may fill it in. Taking it into a `reads` pointer while it is still empty is an error.
+- The test build fills stack numbers and pointers with junk on entry.
 
 ```
 function show {
@@ -646,7 +690,7 @@ preserve rcx, rdx {          # the block: restored at the closing brace
 **What the translator checks**
 
 - Restoring a register that was not preserved on every path to that line is an error.
-- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore is an error if some path reaching it has not read the call's result since it was stored. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
+- Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore loses a result only if the result was stored after the copy was made and nothing has read it since. It is an error only when every path reaching the restore loses an unread result; using a result on one branch only is normal. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
 - A restored register counts as good again, if it was good when preserved.
 - A register that holds its starting value again at every exit can be left out of `changes`, wherever it was preserved.
 
@@ -708,7 +752,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | Command | Does |
 | --- | --- |
 | `jp10 build FILE` | Translate, assemble and link |
-| `jp10 build --check FILE` | The same, with array limits, signed overflow and heap overruns tested while the program runs |
+| `jp10 build --check FILE` | The same, with array limits, signed overflow, shift counts and heap overruns tested while the program runs |
 | `jp10 run FILE` | Build, then run |
 | `jp10 asm FILE` | Show each source line with the assembly it became |
 | `jp10 check FILE` | Report mistakes without building; the editor uses this |
@@ -717,6 +761,10 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files are deleted afterwards, because gdb only needs the `.j10`. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
 - `jp10 run` ends with the program's exit status.
+- `--check` works with `build`, `run` and `asm`. A failed test prints, on stderr, a line such as `count.j10:14: check: index -1 is outside buf, which has 65536 items`, `count.j10:9: check: add overflows an i32` or `count.j10:20: check: shift count 40 is too large for an i32`, and exits with status 101.
+- It tests signed `add`, `sub`, `neg`, `inc`, `dec` and `imul` whose flags no `jo` or `jno` uses (an `i8` `imul` by comparing its result), variable indexes into arrays whose length is known, and variable shift counts that are negative or not below the type's size.
+- The tests change no register, flag or stack value the program can see: the flags are kept with `pushfq` and `popfq`, a register they need is saved with `push` and `pop`, stack operands allow for those bytes, and the call stack information for gdb follows them.
+- Named arrays with a variable index are written as absolute addresses, such as `items+4(,%r11,1)`, because programs are linked at a fixed low address. Stage 8 links C programs with `-no-pie` for the same reason.
 - `jp10 check` prints nothing when there is nothing wrong.
 - `jp10 asm` prints each source line with its number, followed by the assembly it became, indented. `.file` and `.loc` are left out, because they only repeat the line numbers. A string written in a call is stored straight after that line's instructions, in `.rodata`, and the code goes on in `.text`; the listing shows both section lines:
 
@@ -941,6 +989,8 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
+
+**Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory: to reach `a[i].b[j]`, make a pointer to `a[i]` first with `lea`. (To be settled with Ted.) Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 

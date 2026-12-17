@@ -1,0 +1,22 @@
+# --check stops on an index past the end of an array on the stack, with
+# odd-sized items and an i16 index on the stack.
+program check
+
+struct  Odd { a: u8, b: u8, c: u8 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u8
+    stack odds : Odd[5]
+          j    : i16
+
+    mov 4, j
+    mov 1, odds[j].c
+    mov odds[j].c, n
+    mov 5, j
+    mov 2, odds[j].b
+    call exit(0)
+}

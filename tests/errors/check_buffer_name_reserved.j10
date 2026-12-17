@@ -1,0 +1,11 @@
+program bad
+
+buffers loop : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

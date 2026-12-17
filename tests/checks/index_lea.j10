@@ -1,0 +1,19 @@
+# --check tests lea too: the address of item 4 of 4 is outside.
+program check
+
+buffers nums : u32[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : u32
+          r12 p : *u32
+
+    mov 3, i
+    lea nums[i], p
+    inc i
+    lea nums[i], p
+    call exit(0)
+}

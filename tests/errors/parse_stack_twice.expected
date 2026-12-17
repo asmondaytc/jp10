@@ -1,0 +1,2 @@
+tests/errors/parse_stack_twice.j10:10: error: stack must come once, at the top of the function
+    Put all its entries in one stack.

@@ -1,0 +1,2 @@
+tests/errors/check_line_three_scratch.j10:17: error: this line needs 3 scratch registers
+    There can be two: r11 and one named with via.  Put one of the values in a register first.

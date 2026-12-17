@@ -1,0 +1,2 @@
+tests/errors/check_buffer_name_function.j10:3: error: f is already the name of a function
+    Give the buffer another name.

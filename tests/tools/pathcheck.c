@@ -11,7 +11,11 @@
  * jne, two names for one register, jumps on blocks, else, if with && and
  * ||, loops with and without names, break, continue, return, preserve
  * blocks and preserve/restore pairs, of one or more registers or of every
- * named register, with restore by name, bare, or with except.
+ * named register, with restore by name, bare, or with except.  Stage 4
+ * adds pointers made with lea, items of an odd size (3 bytes) reached
+ * with a variable index, an array of i64, a number on the stack (read,
+ * written, its address taken into a pointer or a reads pointer), and
+ * asm blocks that read, return and change registers.
  *
  * The answer is worked out here, its own way: the function becomes a
  * graph of small steps, and every path through it is walked, going round
@@ -22,8 +26,10 @@
  *   - reaches a jump whose flags it cannot use: none, ones different paths
  *     set on different lines, or ones of the wrong kind (after fit only je
  *     and jne; after an unsigned compare or inc, no jl or jg), or
- *   - restores a register holding a call's result that nothing has read
- *     (chapter 5; even when the copy holds that same result).
+ *
+ * or when, at some restore, every path reaching it would throw away a
+ * call's result that was stored in the same register after the copy was
+ * made, and that nothing has read (chapter 5).
  *
  * Otherwise it must be accepted.  Everything else about the programs is
  * kept valid: f lists every register and variable in its changes, types
@@ -52,9 +58,10 @@ static unsigned rnd(unsigned n)
 /* The registers and names of f                                       */
 /* ------------------------------------------------------------------ */
 
-enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, R13, NREGS };
+/* STK is not a register: it is the note of the stack name st. */
+enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, R13, STK, NREGS };
 static const char *const reg_text[NREGS] = {
-    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12", "r13"
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12", "r13", "st"
 };
 
 typedef struct {
@@ -65,16 +72,22 @@ typedef struct {
 /* x and y share rbx.  All are i64 except c, a u8 for fit. */
 static const Name names[] = {
     { "p", RDI }, { "q", RSI }, { "x", RBX }, { "y", RBX }, { "z", R12 },
-    { "w", RCX }, { "s", R11 }, { "v", RAX }, { "c", R13 }
+    { "w", RCX }, { "s", R11 }, { "v", RAX }, { "c", R13 },
+    { "pt", RDX }, { "sp", RDX }, { "sr", RDX }, { "st", STK }
 };
-#define NNAMES 9
+#define NNAMES 9        /* the names lines pick at random */
 #define NWIDE 8         /* names 0 ... 7 are i64 */
 #define C 8             /* the u8 */
 #define S 6             /* the name in r11 */
+#define Z 4             /* the index, in r12 */
+#define PT 9            /* *Odd, in rdx */
+#define SP 10           /* *i64, in rdx */
+#define SR 11           /* reads *i64, in rdx */
+#define ST 12           /* i64 on the stack */
 
 /* The registers named in f: what a bare preserve saves. */
-static const int named_regs[] = { RDI, RSI, RBX, R12, RCX, R11, RAX, R13 };
-#define NNAMED 8
+static const int named_regs[] = { RDI, RSI, RBX, R12, RCX, R11, RAX, R13, RDX };
+#define NNAMED 9
 
 /* The functions f can call, and the registers each changes. */
 static const struct {
@@ -116,7 +129,17 @@ typedef enum {
     K_CONTINUE,     /* [J] continue [name] */
     K_RETURN,       /* return */
     K_PBLOCK,       /* preserve LIST { A } */
-    K_PAIR          /* preserve LIST / A / restore ..., in one block */
+    K_PAIR,         /* preserve LIST / A / restore ..., in one block */
+    K_LEA_ARR,      /* lea odds, pt */
+    K_PTR_READ,     /* mov pt[z].b, c: an odd size, so r11 and the flags go */
+    K_ARR_WRITE,    /* mov c, odds[z].a */
+    K_NUMS,         /* mov a, nums[z]: 8 bytes, nothing destroyed */
+    K_STK_W,        /* mov a, st */
+    K_STK_R,        /* mov st, b */
+    K_LEA_STK,      /* lea st, sp: st counts as written */
+    K_LEA_STKR,     /* lea st, sr: st must have a value */
+    K_SR_READ,      /* mov sr[0], b */
+    K_ASM           /* asm reads R... returns N changes R... { nop } */
 } Kind;
 
 typedef struct Node Node;
@@ -150,6 +173,8 @@ struct Node {
     int ntests;
     int joint;              /* if: 0 &&, 1 || */
     int group;              /* if: tests from here on are in ( ) with the other joint */
+    int reads, changes;     /* asm: registers, as bits */
+    int returns;            /* asm: a name, or -1 */
 };
 
 static const char *const jump_text[4] = { "je", "jne", "jl", "jg" };
@@ -220,10 +245,41 @@ static int wide(void)
     return (int)rnd(NWIDE);
 }
 
+/* The lines of stage 4: pointers, arrays, the stack name, asm. */
+static Node *gen_data_node(void)
+{
+    static const Kind kinds[] = {
+        K_LEA_ARR, K_PTR_READ, K_ARR_WRITE, K_NUMS, K_STK_W, K_STK_R, K_LEA_STK,
+        K_LEA_STKR, K_SR_READ, K_ASM
+    };
+    Node *n = new_node(kinds[rnd(sizeof kinds / sizeof kinds[0])]);
+
+    n->a = wide();
+    n->b = wide();
+    if (n->kind == K_ASM) {
+        static const int returnable[] = { Z, 5, 7 };    /* z, w, v: one name each */
+        int i;
+
+        n->returns = rnd(2) ? returnable[rnd(3)] : -1;
+        for (i = 0; i < 2; i++)
+            if (rnd(2))
+                n->reads |= 1 << named_regs[rnd(NNAMED)];
+        for (i = 0; i < 2; i++)
+            if (rnd(2))
+                n->changes |= 1 << named_regs[rnd(NNAMED)];
+        if (n->returns >= 0)
+            n->changes &= ~(1 << names[n->returns].reg);
+    }
+    return n;
+}
+
 static Node *gen_node(int depth)
 {
     unsigned r = rnd(100);
     Node *n;
+
+    if (rnd(100) < 18)
+        return gen_data_node();
 
     if (depth >= 3)
         r = rnd(55);    /* no more blocks */
@@ -441,6 +497,33 @@ static void write_node(FILE *f, const Node *n, int d)
     case K_CALL: fprintf(f, "call %s()\n", helpers[n->a].name); break;
     case K_KEEP: fprintf(f, "mov %s(), %s\n", helpers[n->a].name, names[n->b].name); break;
     case K_RETURN: fprintf(f, "return\n"); break;
+    case K_LEA_ARR:   fprintf(f, "lea odds, pt\n"); break;
+    case K_PTR_READ:  fprintf(f, "mov pt[z].b, c\n"); break;
+    case K_ARR_WRITE: fprintf(f, "mov c, odds[z].a\n"); break;
+    case K_NUMS:      fprintf(f, "mov %s, nums[z]\n", names[n->a].name); break;
+    case K_STK_W:     fprintf(f, "mov %s, st\n", names[n->a].name); break;
+    case K_STK_R:     fprintf(f, "mov st, %s\n", names[n->b].name); break;
+    case K_LEA_STK:   fprintf(f, "lea st, sp\n"); break;
+    case K_LEA_STKR:  fprintf(f, "lea st, sr\n"); break;
+    case K_SR_READ:   fprintf(f, "mov sr[0], %s\n", names[n->b].name); break;
+    case K_ASM:
+        fprintf(f, "asm");
+        if (n->reads) {
+            fprintf(f, " reads");
+            write_regs(f, n->reads);
+        }
+        if (n->returns >= 0)
+            fprintf(f, " returns %s", reg_text[names[n->returns].reg]);
+        if (n->changes) {
+            fprintf(f, " changes");
+            write_regs(f, n->changes);
+        }
+        fprintf(f, " {\n");
+        indent(f, d + 1);
+        fprintf(f, "nop\n");
+        indent(f, d);
+        fprintf(f, "}\n");
+        break;
     case K_BREAK:
     case K_CONTINUE:
         if (n->jump >= 0)
@@ -538,9 +621,12 @@ static void write_program(FILE *f, const List *body)
     int i, j;
 
     fprintf(f, "program pathcheck\n\n"
+               "struct  Odd { a: u8, b: u8, c: u8 }\n\n"
                "data    ma   : i64 = 1\n"
                "        mb   : i64 = 2\n"
                "        mbig : i64 = 300\n\n"
+               "buffers odds : Odd[4]\n"
+               "        nums : i64[4]\n\n"
                "functions\n");
     for (i = 0; i < NHELPERS - 1; i++) {      /* getpid is a system call */
         fprintf(f, "    %s()\n", helpers[i].name);
@@ -552,7 +638,7 @@ static void write_program(FILE *f, const List *body)
         fprintf(f, "\n\n");
     }
     fprintf(f, "    f(rdi p: i64, rsi q: i64)\n"
-               "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb\n"
+               "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb, odds, nums\n"
                "        uses ma, mbig\n\n"
                "    start()\n\n"
                "code\n");
@@ -574,7 +660,11 @@ static void write_program(FILE *f, const List *body)
                "          rcx w : i64\n"
                "          r11 s : i64\n"
                "          rax v : i64\n"
-               "          r13 c : u8\n\n");
+               "          r13 c : u8\n"
+               "          rdx pt : *Odd\n"
+               "          rdx sp : *i64\n"
+               "          rdx sr : reads *i64\n"
+               "    stack st : i64\n\n");
     write_list(f, body, 1);
     fprintf(f, "}\n\n"
                "function start {\n"
@@ -601,7 +691,8 @@ typedef enum {
     G_LOAD,         /* restore: put registers (mask) back from copy arg */
     G_LOOP_ENTER,   /* a loop is entered from before it */
     G_LOOP_TOP,     /* the first line of a loop: counts the times round */
-    G_END           /* a way out of f */
+    G_END,          /* a way out of f */
+    G_READ_REG      /* an asm block reads a register: any name will do */
 } GKind;
 
 /* The jumps, as bits: je jne jl jg. */
@@ -747,6 +838,47 @@ static int build_node(const Node *n, int tail)
         tail = leave_blocks(tail, 0);
         ends[nends++] = tail;
         return -1;
+    case K_LEA_ARR:
+        return chain(tail, new_step(G_WRITE, PT));
+    case K_PTR_READ:
+        tail = chain(tail, new_step(G_READ, PT));
+        tail = chain(tail, new_step(G_READ, Z));
+        tail = chain(tail, new_step(G_LOSE, R11));      /* the index times 3 */
+        tail = chain(tail, new_step(G_WRITE, C));
+        return chain(tail, new_step(G_FLAGS_LOSE, 0));  /* imul */
+    case K_ARR_WRITE:
+        tail = chain(tail, new_step(G_READ, C));
+        tail = chain(tail, new_step(G_READ, Z));
+        tail = chain(tail, new_step(G_LOSE, R11));
+        return chain(tail, new_step(G_FLAGS_LOSE, 0));
+    case K_NUMS:
+        tail = chain(tail, new_step(G_READ, n->a));
+        return chain(tail, new_step(G_READ, Z));
+    case K_STK_W:
+        tail = chain(tail, new_step(G_READ, n->a));
+        return chain(tail, new_step(G_WRITE, ST));
+    case K_STK_R:
+        tail = chain(tail, new_step(G_READ, ST));
+        return chain(tail, new_step(G_WRITE, n->b));
+    case K_LEA_STK:
+        tail = chain(tail, new_step(G_WRITE, ST));      /* others may fill it in */
+        return chain(tail, new_step(G_WRITE, SP));
+    case K_LEA_STKR:
+        tail = chain(tail, new_step(G_READ, ST));
+        return chain(tail, new_step(G_WRITE, SR));
+    case K_SR_READ:
+        tail = chain(tail, new_step(G_READ, SR));
+        return chain(tail, new_step(G_WRITE, n->b));
+    case K_ASM:
+        for (i = 0; i < NREGS; i++)
+            if (n->reads & (1 << i))
+                tail = chain(tail, new_step(G_READ_REG, i));
+        for (i = 0; i < NREGS; i++)
+            if (n->changes & (1 << i))
+                tail = chain(tail, new_step(G_LOSE, i));
+        if (n->returns >= 0)
+            tail = chain(tail, new_step(G_WRITE, n->returns));
+        return chain(tail, new_step(G_FLAGS_LOSE, 0));
     case K_BREAK:
     case K_CONTINUE: {
         GLoop *lp = NULL;
@@ -922,6 +1054,10 @@ typedef struct {
                                        the step that stored it, or 0 */
     signed char copy[16][NREGS];    /* the copies preserve made */
     short copy_result[16][NREGS];
+    unsigned short fresh[NREGS];    /* for each copy (a bit each): the
+                                       register's unread result was stored
+                                       after that copy was made */
+    unsigned short copy_fresh[16][NREGS];
     int flags;                      /* the setter, or 0 for none */
     int allowed;                    /* the jumps those flags suit */
     unsigned char rounds[16];       /* times round each loop */
@@ -931,6 +1067,10 @@ typedef struct {
 
 static int bad;
 static long walked;
+
+/* At each restore, for each register: did some path throw away a result
+ * there, and did some path not? */
+static unsigned char loses[16384][NREGS], keeps[16384][NREGS];
 static int jump_setter[16384];      /* the setter each jump found first */
 
 /*
@@ -992,6 +1132,13 @@ static void walk(int at, PathState st)
             }
             st.result[r] = 0;       /* the result has been read */
             break;
+        case G_READ_REG:
+            if (st.reg[s->arg] < 0) {
+                bad = 1;
+                return;
+            }
+            st.result[s->arg] = 0;  /* the result has been read */
+            break;
         case G_WRITE:
             r = names[s->arg].reg;
             st.reg[r] = (signed char)s->arg;
@@ -1001,6 +1148,7 @@ static void walk(int at, PathState st)
             r = names[s->arg].reg;
             st.reg[r] = (signed char)s->arg;
             st.result[r] = (short)at;
+            st.fresh[r] = 0xFFFF;   /* after every copy made so far */
             break;
         case G_LOSE:
             st.reg[s->arg] = LOST;
@@ -1038,18 +1186,24 @@ static void walk(int at, PathState st)
                 if (s->mask & (1 << r)) {
                     st.copy[s->arg][r] = st.reg[r];
                     st.copy_result[s->arg][r] = st.result[r];
+                    st.copy_fresh[s->arg][r] = st.fresh[r];
+                    st.fresh[r] &= (unsigned short)~(1u << s->arg);
                 }
             break;
         case G_LOAD:
             for (r = 0; r < NREGS; r++)
                 if (s->mask & (1 << r)) {
-                    /* Throwing away a result nothing has read. */
-                    if (st.result[r] != 0) {
-                        bad = 1;
-                        return;
-                    }
+                    /* Throwing away a result nothing has read, stored
+                     * after the copy: noted, and judged once every path
+                     * has been walked. */
+                    if (st.result[r] != 0 && (st.fresh[r] >> s->arg & 1))
+                        loses[at][r] = 1;
+                    else
+                        keeps[at][r] = 1;
                     st.reg[r] = st.copy[s->arg][r];
                     st.result[r] = st.copy_result[s->arg][r];
+                    st.fresh[r] = st.copy_fresh[s->arg][r]
+                                  & (unsigned short)~(1u << s->arg);
                 }
             break;
         case G_LOOP_ENTER:
@@ -1138,7 +1292,17 @@ int main(int argc, char **argv)
         walked = 0;
         memset(jump_setter, 0, sizeof jump_setter);
         memset(seen_used, 0, SEEN_SIZE);
+        memset(loses, 0, sizeof loses);
+        memset(keeps, 0, sizeof keeps);
         walk(start, st);
+        /* A restore where every path throws a result away. */
+        for (i = 0; i < nsteps && !bad; i++) {
+            int r;
+
+            for (r = 0; r < NREGS; r++)
+                if (loses[i][r] && !keeps[i][r])
+                    bad = 1;
+        }
         refuse += bad;
 
         snprintf(path, sizeof path, "%s/path%d.j10", argv[1], k);

@@ -1,0 +1,7 @@
+# A field is found at the offset of the field before it.
+file check.c
+old
+        p->addr.disp += s->fields[i].offset;
+new
+        p->addr.disp += s->fields[i > 0 ? i - 1 : 0].offset;
+end

@@ -1,0 +1,2 @@
+tests/errors/check_dest_two_scratch.j10:21: error: keeping this result needs two scratch registers
+    Keep it in a register first, then move it.

@@ -1,0 +1,2 @@
+tests/errors/parse_buffer_no_colon.j10:3: error: expected : after buf, found 'u8'
+    Write it as: buf : u8[64]

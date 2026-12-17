@@ -1,0 +1,12 @@
+program bad
+
+const   B = 4
+        A = B.len + 1
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

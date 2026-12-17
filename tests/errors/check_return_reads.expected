@@ -1,0 +1,2 @@
+tests/errors/check_return_reads.j10:11: error: q (reads *u8) does not fit in the result of f (*u8)
+    A reads pointer cannot be returned as one without reads.

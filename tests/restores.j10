@@ -1,0 +1,52 @@
+# Restores that keep a call's result (chapter 5): a result stored before
+# the copy, or read on one path only, is not thrown away.  Exits 0 when
+# every value arrives.
+program restores
+
+data    seen : i64 = 0
+
+functions
+    seven()
+        returns rax i64
+
+    start()
+
+code
+function seven {
+    return 7
+}
+
+function start {
+    regs  rax got : i64
+          r12 n   : i64
+
+    # Stored before the preserve block, read after it: the block puts
+    # rax back, and the result is still there.
+    mov seven(), got
+    preserve rax {
+        mov 1, got
+    }
+    cmp 7, got
+    je { call exit(1) }            # the result arrived: skip the error
+
+    # Stored after the copy, but read on one path only: allowed.
+    mov 0, n
+    preserve rax
+    mov seven(), got
+    cmp 0, n
+    je {                           # n is 0: skip the read
+        mov got, seen
+    }
+    restore rax
+    cmp 7, got
+    je { call exit(2) }            # the copy came back: skip the error
+
+    # Stored before a plain preserve, restored after a read.
+    mov seven(), got
+    preserve rax
+    mov got, seen
+    restore rax
+    cmp 7, got
+    je { call exit(3) }            # skip the error
+    call exit(0)
+}

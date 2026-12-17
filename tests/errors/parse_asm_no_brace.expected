@@ -1,0 +1,2 @@
+tests/errors/parse_asm_no_brace.j10:8: error: expected {, or reads, returns, uses or changes, found the end of the line
+    Write it as: asm reads rdi returns rax changes rcx {

@@ -1,0 +1,2 @@
+tests/errors/check_arg_number_for_struct_pointer.j10:17: error: argument 1 of f, p, is a pointer (*Item), but a number was given
+    Pass a pointer, an array or a string.  The only number a pointer takes is 0.

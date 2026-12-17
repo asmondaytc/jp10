@@ -92,6 +92,7 @@ typedef enum {
     T_STRING,   /* "..." with its escapes already worked out */
     T_PUNCT,    /* ( ) { } , : = . * - and so on, and && || != <= >= */
     T_NEWLINE,  /* the end of a line */
+    T_RAW,      /* one line of an asm block, as GAS will see it */
     T_EOF       /* the end of the file */
 } TokenKind;
 
@@ -118,12 +119,66 @@ TokenList read_tokens(const Source *src);
 /* ------------------------------------------------------------------ */
 
 /* A type: a number type such as i32, or a pointer such as *u8. */
+struct Expr;
+struct StructDef;
+
+/*
+ * A type: a number such as i32, a pointer such as *u8, an array such as
+ * u8[64], or a struct such as Item.
+ */
 typedef struct Type {
-    char letter;        /* 'i', 'u' or 'f' for a number, '*' for a pointer */
-    int bits;           /* 8, 16, 32 or 64; a pointer is 64 */
+    char letter;        /* 'i', 'u' or 'f' for a number, '*' for a pointer,
+                           'a' for an array, 's' for a struct */
+    int bits;           /* numbers: 8, 16, 32 or 64; a pointer is 64 */
     int reads;          /* pointer marked "reads": never written through */
-    struct Type *to;    /* pointer: what it points to */
+    struct Type *to;    /* pointer: what it points to; array: its item */
+    struct Expr *count_expr;    /* array: its length as written */
+    long long count;    /* array: its length, worked out by check.c */
+    char *sname;        /* struct: its name */
+    struct StructDef *sdef;     /* struct: found by check.c */
+    int line;
 } Type;
+
+/* A constant sum (chapter 3): 100 * sizeof(Item) */
+typedef enum {
+    E_NUM,      /* 100, 0xFF, 'a' */
+    E_NAME,     /* a constant's name */
+    E_LEN,      /* usage.len */
+    E_SIZEOF,   /* sizeof(Item) */
+    E_NEG,      /* -a */
+    E_ADD, E_SUB, E_MUL, E_DIV
+} ExprKind;
+
+typedef struct Expr {
+    ExprKind kind;
+    int line;
+    unsigned long long value;   /* E_NUM */
+    char *text;                 /* E_NUM: as written */
+    char *name;                 /* E_NAME, E_LEN */
+    Type *type;                 /* E_SIZEOF */
+    struct Expr *a, *b;
+} Expr;
+
+/* A field of a struct, and its place, worked out by check.c. */
+typedef struct {
+    char *name;
+    Type *type;
+    int line;
+    long long offset;
+} Field;
+
+/* struct Item { id: u32, flags: u32 } */
+typedef struct StructDef {
+    char *name;
+    int line;
+    Field *fields;
+    int nfields;
+
+    /* Filled in by check.c: */
+    int state;          /* 0 not laid out, 1 laying out, 2 done */
+    long long size;
+    int align;
+} StructDef;
 
 /* One parameter of a function or system call: rdi fd: i32
  *
@@ -176,6 +231,8 @@ typedef struct Decl {
     char *result_name;          /* a named result, or NULL */
     Type *result_type;
     int result_line;
+    Reg reads[REG_COUNT];       /* asm blocks: the registers in reads */
+    int nreads;
     Reg changes[REG_COUNT];     /* the registers in changes */
     int change_line[REG_COUNT]; /* the line each one is listed on */
     int nchanges;
@@ -201,11 +258,23 @@ typedef struct {
 typedef enum {
     A_NUMBER,   /* 1, -1, 0xFF, 'a' */
     A_STRING,   /* "Hello World\n" */
-    A_NAME,     /* usage, total, n, LAST, -LAST */
-    A_LEN       /* usage.len */
+    A_NAME,     /* usage, total, n, LAST, -LAST; with a path: items[i].id */
+    A_LEN,      /* usage.len */
+    A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
+    A_BYTES     /* lea's byte form: p + n*8 + 4 */
 } ArgKind;
 
+struct Arg;
+
+/* One step along a place: .field or [index] */
 typedef struct {
+    int is_index;
+    char *field;                /* .field */
+    struct Arg *index;          /* [index]: a number, a constant or a variable */
+    int line;
+} Access;
+
+typedef struct Arg {
     ArgKind kind;
     int line;
     int negative;               /* written with a minus sign */
@@ -213,7 +282,13 @@ typedef struct {
     char *text;                 /* A_NUMBER: as written, such as 0xFF or 'a' */
     char *bytes;                /* A_STRING */
     int len;                    /* A_STRING */
-    char *name;                 /* A_NAME and A_LEN */
+    char *name;                 /* A_NAME and A_LEN; A_BYTES: the pointer */
+    Access *path;               /* A_NAME: the steps after the name */
+    int npath;
+    Expr *expr;                 /* A_EXPR; A_BYTES: the + K, or NULL */
+    struct Arg *index;          /* A_BYTES: the n of n*S, or NULL */
+    int scale;                  /* A_BYTES: S */
+    Type *as_type;              /* X as T: the type it is read as, or NULL */
 } Arg;
 
 /*
@@ -222,7 +297,42 @@ typedef struct {
  */
 typedef enum { P_CONST, P_REG, P_MEM } PlaceKind;
 
+/* Where an address starts. */
+typedef enum {
+    AB_SYM,     /* a variable in data or buffers: name(%rip) */
+    AB_REG,     /* a pointer in a register */
+    AB_STACK,   /* the function's own stack: offset(%rsp) */
+    AB_LOAD     /* a pointer in memory, loaded into a scratch register */
+} AddrBase;
+
+struct Place;
+
+/*
+ * The address of a place in memory: where it starts, plus a constant
+ * offset, plus a variable index times the item size.
+ */
 typedef struct {
+    AddrBase base;
+    const char *sym;            /* AB_SYM */
+    Reg reg;                    /* AB_REG */
+    const char *reg_name;       /* AB_REG: the pointer's name */
+    int stack;                  /* AB_STACK: which stack entry */
+    struct Place *load;         /* AB_LOAD: where the pointer is */
+    long long disp;             /* bytes added */
+    struct Place *index;        /* a variable index, or NULL */
+    long long index_length;     /* the length of the array the variable index
+                                   counts in, or -1 if not known (--check) */
+    const char *index_array;    /* its name, for --check's message */
+    int odd;                    /* the index counts items of an odd size: an
+                                   imul finds them, which destroys the flags */
+    long long scale;            /* the item size the index counts */
+    long long length;           /* the array's length, or -1 if not known */
+    const char *array;          /* the array's name, for --check */
+    int needs;                  /* scratch registers this address needs */
+    int reads;                  /* reached through a reads pointer */
+} Addr;
+
+typedef struct Place {
     PlaceKind kind;
     Type *type;                 /* NULL for a constant */
     Reg reg;                    /* P_REG */
@@ -230,6 +340,18 @@ typedef struct {
     int negative;               /* P_CONST */
     unsigned long long value;   /* P_CONST, without its sign */
     int decl_line;              /* P_REG and P_MEM: where it was declared */
+
+    /* P_MEM */
+    Addr addr;
+    int whole;                  /* the whole variable, not a part of it */
+    int is_stack;               /* a stack entry (addr.base == AB_STACK) */
+    int is_array;               /* an array or struct used as an address (a
+                                   pointer argument, or lea) */
+
+    /* Filled in by lower.c: the address, ready to use. */
+    int ready;
+    Reg base_reg, index_reg;    /* REG_NONE if not used */
+    int index_scale;
 } Place;
 
 /*
@@ -240,7 +362,8 @@ typedef enum {
     V_NUMBER,   /* a constant */
     V_TEXT,     /* the address of an entry in the text section */
     V_INLINE,   /* the address of a string written in the call */
-    V_PLACE     /* a variable: in a register or in memory */
+    V_PLACE,    /* a variable: in a register or in memory */
+    V_ADDRESS   /* the address of an array, for a pointer to its item */
 } ValueKind;
 
 typedef struct {
@@ -258,6 +381,7 @@ typedef struct {
 typedef struct {
     char *name;
     int line;
+    const char *file;           /* the program, or the declarations file */
     Arg value;                  /* a number, or the name of another const */
 
     /* Filled in by check.c: */
@@ -285,6 +409,17 @@ typedef struct {
     Type *type;
     int line;
 } RegEntry;
+
+/* buffers buf : u8[64]  and  stack digits : u8[24] */
+typedef struct {
+    char *name;
+    int line;
+    Type *type;
+    long long offset;   /* stack: bytes from the start of the function's stack
+                           names (check.c) */
+    long long size;     /* bytes (check.c) */
+    int align;          /* the alignment of its type (check.c) */
+} BufEntry;
 
 
 /* The test of an if: a compare, or tests joined with && or ||. */
@@ -314,7 +449,8 @@ typedef enum {
     S_CONTINUE,     /* [J] continue [name] */
     S_RETURN,       /* return  or  return VALUE */
     S_PRESERVE,     /* preserve [regs]  or  preserve [regs] { ... } */
-    S_RESTORE       /* restore [regs]  or  restore except regs */
+    S_RESTORE,      /* restore [regs]  or  restore except regs */
+    S_ASM           /* asm reads ... returns ... changes ... { raw lines } */
 } StmtKind;
 
 struct Stmt;
@@ -331,6 +467,7 @@ typedef struct Stmt {
 
     /* S_CALL: call f(...), or mov f(...), place when has_dest */
     char *callee;
+    Type *result_as;            /* mov f(...) as T, place: the result read as T */
     Arg args[MAX_ARGS];
     int nargs;
     int has_dest;
@@ -375,8 +512,20 @@ typedef struct Stmt {
     struct Stmt *from[REG_COUNT];   /* S_RESTORE: the preserve each register
                                        comes back from, by register */
     int slot;                   /* S_PRESERVE: its first stack slot (lower.c) */
+
+    /* S_ASM: what it touches (reads, returns, uses, changes, in a Decl)
+     * and its raw GAS lines, with their source lines */
+    Decl *asm_decl;
+    char **raw;
+    int *raw_line;
+    int nraw;
+    const char *asm_result_name;    /* the regs name of its returns register */
+
+    int overflow_used;          /* a jo or jno uses this line's flags (regcheck.c) */
     Place places[2];            /* S_OP: where each operand lives */
     int nscratch;               /* how many scratch registers the line needs */
+    int nown;                   /* of those, how many its own work needs; the
+                                   rest, after them, make addresses */
     Reg scratch[2];             /* which ones: r11, or the via register */
     struct Stmt *target;        /* S_BREAK, S_CONTINUE: the loop */
     int number;                 /* S_LOOP, S_JUMP, S_IF: numbered for labels */
@@ -389,6 +538,9 @@ typedef struct FuncDef {
     int end_line;       /* the line of the closing } */
     RegEntry *regs;
     int nregs;
+    BufEntry *stack;    /* the stack section */
+    int nstack;
+    long long stack_size;   /* bytes the stack names take (check.c) */
     Block body;
 
     Decl *decl;         /* its declaration; filled in by check.c */
@@ -404,8 +556,12 @@ typedef struct {
 
     ConstEntry *consts;
     int nconsts;
+    StructDef *structs;
+    int nstructs;
     DataEntry *datas;
     int ndatas;
+    BufEntry *bufs;             /* the buffers section */
+    int nbufs;
     TextEntry *texts;
     int ntexts;
     Decl *decls;                /* the functions section */
@@ -448,7 +604,10 @@ typedef struct {
     LOperandKind kind;
     int bits;                   /* the size it is used at */
     Reg reg;                    /* LO_REG */
-    const char *name;           /* LO_MEM: the variable */
+    const char *name;           /* LO_MEM: the variable, or NULL */
+    Reg base, index;            /* LO_MEM: registers of the address, or REG_NONE */
+    int scale;                  /* LO_MEM: 1, 2, 4 or 8 */
+    long long disp;             /* LO_MEM: bytes added */
     int offset;                 /* LO_STACK: bytes above the stack pointer */
     int negative;               /* LO_IMM */
     unsigned long long value;   /* LO_IMM, without its sign */
@@ -470,7 +629,17 @@ typedef enum {
     L_XCHG,         /* swap two registers (a true swap of arguments) */
     L_STACK,        /* reserve stack space (amount > 0) or give it back (< 0) */
     L_JUMP,         /* jump to label if cond, or always if cond is "jmp" */
-    L_LABEL         /* a place jumps can go to */
+    L_LABEL,        /* a place jumps can go to */
+    L_LEA,          /* put the address of src (memory) into dst */
+    L_RAW,          /* a line of an asm block, as written */
+    L_PUSHF,        /* --check: keep the flags on the stack */
+    L_POPF,         /* --check: bring them back */
+    L_PUSH,         /* --check: keep a register on the stack */
+    L_POP,          /* --check: bring it back */
+    L_CHECK_FAIL    /* --check: report a failed test and stop (status 101):
+                       data is the message before the value, data2 the one
+                       after it, src the value (LO_NONE: no value), and
+                       bits 1 if it is signed */
 } StepKind;
 
 typedef struct {
@@ -484,6 +653,8 @@ typedef struct {
     char *label;                /* L_JUMP, L_LABEL: such as start_loop1;
                                    L_CALL: the function */
     int amount;                 /* L_STACK: bytes */
+    const char *text;           /* L_RAW */
+    int data2;                  /* L_CHECK_FAIL */
 } Step;
 
 /* A string in read-only memory, stored with a zero byte after it. */
@@ -523,12 +694,20 @@ typedef struct {
     int ndata;
     DataVar *vars;
     int nvars;
+    BufEntry *bufs;     /* the buffers section, with sizes */
+    int nbufs;
+    int nstrings;       /* strings written in the code, numbered across the
+                           whole program */
+    int checks;         /* --check: the shared failure routine is needed */
 } Lowered;
 
 Lowered *lower_program(const Program *prog);
 
 /* The test-only build (chapter 10): junk in registers, contract checks. */
 void lower_set_test_build(int on);
+
+/* --check (chapter 6): array limits, overflow and shift counts. */
+void lower_set_check(int on);
 
 /* ------------------------------------------------------------------ */
 /* write.c - step 5: the only file that knows GAS                     */

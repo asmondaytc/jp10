@@ -1,2 +1,2 @@
 tests/errors/check_op_undeclared.j10:18: error: count is not declared
-    Check the spelling, or declare it in regs, data or const.
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

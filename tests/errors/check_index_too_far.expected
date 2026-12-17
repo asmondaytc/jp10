@@ -1,0 +1,2 @@
+tests/errors/check_index_too_far.j10:12: error: index 99999999999999999 is too far for any address
+    Check the index.

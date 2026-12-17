@@ -1,0 +1,16 @@
+program bad
+
+struct  f { id: u32 }
+
+functions
+    f()
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    call exit(0)
+}

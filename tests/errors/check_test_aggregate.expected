@@ -1,0 +1,2 @@
+tests/errors/check_test_aggregate.j10:15: error: a test compares numbers and pointers
+    Compare one field or item at a time.

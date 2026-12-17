@@ -1,0 +1,9 @@
+program bad
+
+functions
+    start(r14 argc: i64, r15 argv: **u8, r13 more: i64)
+
+code
+function start {
+    call exit(0)
+}

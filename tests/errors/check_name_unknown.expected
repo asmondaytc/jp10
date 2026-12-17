@@ -1,2 +1,2 @@
 tests/errors/check_name_unknown.j10:8: error: usage is not declared
-    Check the spelling, or declare it in regs, data or const.
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

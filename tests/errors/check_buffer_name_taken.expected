@@ -1,0 +1,2 @@
+tests/errors/check_buffer_name_taken.j10:4: error: buf is already declared, on line 3
+    Give one of them another name.

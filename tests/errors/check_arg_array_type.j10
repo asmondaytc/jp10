@@ -1,0 +1,16 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+buffers items : Item[4]
+        buf   : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov read(0, items, 10), n
+    call exit(0)
+}

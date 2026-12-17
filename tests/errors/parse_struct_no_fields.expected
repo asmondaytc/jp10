@@ -1,0 +1,2 @@
+tests/errors/parse_struct_no_fields.j10:3: error: the struct Empty has no fields
+    Add at least one, as in: Empty { id: u32 }

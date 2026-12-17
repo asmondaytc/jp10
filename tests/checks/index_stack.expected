@@ -1,0 +1,1 @@
+tests/checks/index_stack.j10:20: check: index 5 is outside odds, which has 5 items

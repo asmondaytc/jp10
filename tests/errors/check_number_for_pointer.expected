@@ -1,2 +1,2 @@
-tests/errors/check_number_for_pointer.j10:8: error: argument 2 of write, buf, is a pointer (*u8), but a number was given
-    Pass a string, or a name from the text section.  Passing pointers comes in stage 4.
+tests/errors/check_number_for_pointer.j10:8: error: argument 2 of write, buf, is a pointer (reads *u8), but a number was given
+    Pass a pointer, an array or a string.  The only number a pointer takes is 0.

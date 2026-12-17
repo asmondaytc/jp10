@@ -1,0 +1,2 @@
+tests/errors/check_as_constant.j10:10: error: a constant needs no as
+    as reads a variable's bits as another type.  Write the constant itself.

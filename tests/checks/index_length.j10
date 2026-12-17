@@ -1,0 +1,23 @@
+# --check stops on an index equal to the length, in an array field
+# reached through a pointer, with a u8 index kept in data.
+program check
+
+struct  Row { tag: u32, cells: u16[8] }
+data    k    : u8 = 7
+buffers rows : Row[3]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *Row
+          r12 c : u16
+
+    lea rows, p
+    mov 5, p[2].cells[k]
+    mov p[1].cells[k], c
+    mov 8, k
+    mov p[1].cells[k], c
+    call exit(0)
+}

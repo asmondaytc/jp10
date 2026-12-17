@@ -1,0 +1,2 @@
+tests/errors/check_pointer_compare_number.j10:11: error: a pointer can only be compared with 0, or with another pointer
+    Write: cmp 0, p

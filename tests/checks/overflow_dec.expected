@@ -1,0 +1,1 @@
+tests/checks/overflow_dec.j10:12: check: dec overflows an i32

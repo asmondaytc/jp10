@@ -1,0 +1,2 @@
+tests/errors/check_lea_wrong_pointer.j10:14: error: this address is *u8, which does not fit in q (*u32)
+    Declare q as *u8, or use as to read it as another pointer type.

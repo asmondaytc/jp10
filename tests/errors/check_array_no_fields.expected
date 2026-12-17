@@ -1,0 +1,2 @@
+tests/errors/check_array_no_fields.j10:14: error: buf is u8[4], so it has no fields
+    Only structs have fields.

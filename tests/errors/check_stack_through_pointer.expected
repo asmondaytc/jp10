@@ -1,0 +1,2 @@
+tests/errors/check_stack_through_pointer.j10:15: error: this stores an address on the stack of f, made on line 14, outside the stack
+    The stack is given back when f returns, so the address would point to nothing.  Keep it in a register or on the stack.

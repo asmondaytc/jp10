@@ -1,0 +1,2 @@
+tests/errors/check_lea_reads_source.j10:15: error: this address is reached through a reads pointer, but q is not one
+    Declare q as reads *u32.

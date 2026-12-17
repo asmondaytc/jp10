@@ -1,0 +1,2 @@
+tests/errors/parse_array_two_lengths.j10:3: error: an array has one length
+    For more, use an array of structs, as in: Row[8] with struct Row { cells: u8[8] }

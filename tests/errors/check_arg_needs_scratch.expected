@@ -1,0 +1,2 @@
+tests/errors/check_arg_needs_scratch.j10:15: error: argument 1 of exit is reached through a scratch register
+    Put it in a variable or register of its own first.

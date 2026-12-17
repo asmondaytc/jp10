@@ -1,0 +1,15 @@
+# --check stops when a signed add overflows, after one that does not.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i32
+
+    mov 2147483600, n
+    add 40, n
+    add 40, n
+    call exit(0)
+}

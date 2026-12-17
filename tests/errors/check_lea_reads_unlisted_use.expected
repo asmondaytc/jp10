@@ -1,0 +1,2 @@
+tests/errors/check_lea_reads_unlisted_use.j10:15: error: f reads buf, which is not in its uses or changes
+    Add buf to the uses of f, or to its changes if it also writes buf.

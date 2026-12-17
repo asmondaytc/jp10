@@ -1,0 +1,2 @@
+tests/errors/check_restore_unread_every_path.j10:19: error: restoring rax here would throw away the result of getpid from line 15, which nothing has read
+    Read the result first, or keep it in a register this restore leaves alone.

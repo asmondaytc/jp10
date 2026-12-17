@@ -1,0 +1,2 @@
+tests/errors/parse_stack_value.j10:8: error: t has a starting value, but the stack starts as zero
+    Remove the = and the value, or put t in data.

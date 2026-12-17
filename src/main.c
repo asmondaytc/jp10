@@ -6,6 +6,10 @@
  *   jp10 asm FILE     show each source line with the assembly it became
  *   jp10 check FILE   report mistakes without building
  *
+ * build, run and asm also take --check before the file: array limits,
+ * signed overflow and shift counts are then tested while the program
+ * runs (chapter 6).
+ *
  * The five steps run in order: read, parse, check, lower, write.  Then
  * "as" and "ld" turn the .s file into a program.
  *
@@ -142,7 +146,9 @@ static void usage(void)
     fputs("usage: jp10 build FILE   translate, assemble and link\n"
           "       jp10 run FILE     build, then run\n"
           "       jp10 asm FILE     show each source line with its assembly\n"
-          "       jp10 check FILE   report mistakes without building\n", stderr);
+          "       jp10 check FILE   report mistakes without building\n"
+          "       build, run and asm take --check before FILE: tests while it runs\n",
+          stderr);
     exit(2);
 }
 
@@ -150,10 +156,20 @@ int main(int argc, char **argv)
 {
     const char *cmd, *path;
 
-    if (argc != 3)
+    if (argc == 4 && strcmp(argv[2], "--check") == 0) {
+        cmd = argv[1];
+        path = argv[3];
+        if (strcmp(cmd, "build") != 0 && strcmp(cmd, "run") != 0 && strcmp(cmd, "asm") != 0)
+            error_plain("--check works with build, run and asm, not %s\n"
+                        "Write it as: jp10 build --check FILE", cmd);
+        lower_set_check(1);
+    } else if (argc == 3) {
+        cmd = argv[1];
+        path = argv[2];
+    } else {
         usage();
-    cmd = argv[1];
-    path = argv[2];
+        return 2;
+    }
     free(output_name(path));    /* refuses a name not ending in .j10 */
 
     if (strcmp(cmd, "check") == 0) {

@@ -1,0 +1,18 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+buffers items : Item[4]
+        buf   : u8[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 n : u8
+
+    mov 0, i
+    mov buf[items[i].id], n
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_asm_returns_no_name.j10:8: error: rax has no name in this function, so the value it returns cannot be used
+    Name it in regs, such as: regs rax n : i64

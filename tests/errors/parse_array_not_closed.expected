@@ -1,0 +1,2 @@
+tests/errors/parse_array_not_closed.j10:3: error: expected ] after the length, found the end of the line
+    Write it as: u8[64]

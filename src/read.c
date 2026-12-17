@@ -3,9 +3,14 @@
  *
  * A token is a word, a number, a string, a punctuation sign or the end
  * of a line.  Numbers are decimal (100) or hex (0xFF); a character
- * constant such as 'a' is read as the number of that character.  Each one keeps its line number, so later steps can
- * report errors at the right line.  Comments (# to the end of the line)
- * are dropped here.
+ * constant such as 'a' is read as the number of that character.  Each
+ * one keeps its line number, so later steps can report errors at the
+ * right line.  Comments (# to the end of the line) are dropped here.
+ *
+ * The lines of an asm block are kept whole, as raw tokens: from the line
+ * after "asm ... {" to the line holding only "}".  Their comments are
+ * removed, except a # inside "..." or straight after a ', which GAS
+ * reads as a character.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -277,6 +282,43 @@ static Token read_char(const char *path, const char **pp, int line)
     return t;
 }
 
+/*
+ * One line of an asm block, without its comment: everything from # to the
+ * end of the line goes, except a # inside a "..." string or straight after
+ * a ', as in GAS's character constant $'#.  Trailing spaces go too.
+ */
+static char *raw_line(const char *start, const char *end)
+{
+    char *out = xstrndup(start, (size_t)(end - start));
+    char *q = out;
+    int in_string = 0;
+    size_t n;
+
+    for (; *q != '\0'; q++) {
+        if (in_string) {
+            if (*q == '\\' && q[1] != '\0')
+                q++;
+            else if (*q == '"')
+                in_string = 0;
+        } else if (*q == '"') {
+            in_string = 1;
+        } else if (*q == '\'') {
+            /* A character constant: the next character is the character. */
+            if (q[1] == '\\' && q[2] != '\0')
+                q += 2;
+            else if (q[1] != '\0')
+                q++;
+        } else if (*q == '#') {
+            *q = '\0';
+            break;
+        }
+    }
+    n = strlen(out);
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t' || out[n - 1] == '\r'))
+        out[--n] = '\0';
+    return out;
+}
+
 TokenList read_tokens(const Source *src)
 {
     TokenList list;
@@ -287,8 +329,62 @@ TokenList read_tokens(const Source *src)
     list.tok = NULL;
     list.count = 0;
 
+    int line_start = 1;         /* no token yet on this line */
+    int asm_line = 0;           /* this line starts with asm */
+
     for (;;) {
         unsigned char c = (unsigned char)*p;
+
+        /*
+         * After a line that starts with asm and ends with {, the lines up
+         * to one holding only } are raw GAS, not JP10.
+         */
+        if (c == '\n' && asm_line && list.count > 0
+            && list.tok[list.count - 1].kind == T_PUNCT
+            && strcmp(list.tok[list.count - 1].text, "{") == 0) {
+            add_token(&list, new_token(T_NEWLINE, line));
+            line++;
+            p++;
+            for (;;) {
+                const char *end = p, *q;
+                Token t;
+
+                while (*end != '\n' && *end != '\0')
+                    end++;
+                for (q = p; q < end && (*q == ' ' || *q == '\t' || *q == '\r'); q++)
+                    ;
+                if (q < end && *q == '}') {
+                    const char *after = q + 1;
+
+                    while (after < end && (*after == ' ' || *after == '\t' || *after == '\r'))
+                        after++;
+                    if (after == end || *after == '#')
+                        break;      /* the closing }: back to JP10 */
+                }
+                if (*end == '\0' && end == p)
+                    break;          /* the end of the file */
+                t = new_token(T_RAW, line);
+                t.text = raw_line(p, end);
+                if (t.text[0] != '\0' && strspn(t.text, " \t") != strlen(t.text)) {
+                    add_token(&list, t);
+                    add_token(&list, new_token(T_NEWLINE, line));
+                }
+                if (*end == '\0')
+                    { p = end; break; }
+                p = end + 1;
+                line++;
+            }
+            asm_line = 0;
+            line_start = 1;
+            continue;
+        }
+        if (c == '\n') {
+            line_start = 1;
+            asm_line = 0;
+        } else if (c != ' ' && c != '\t' && c != '\r' && c != '#' && line_start) {
+            line_start = 0;
+            asm_line = strncmp(p, "asm", 3) == 0 && !is_word_char((unsigned char)p[3]);
+        }
 
         if (c == '\0' && p == src->text + src->size) {
             add_token(&list, new_token(T_NEWLINE, line));

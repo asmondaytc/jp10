@@ -1,0 +1,2 @@
+tests/errors/check_pointer_mov_constant.j10:10: error: a pointer takes only the constant 0
+    For an address, use lea.

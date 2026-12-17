@@ -1,0 +1,19 @@
+program bad
+
+functions
+    f(rdi p: reads *i64)
+
+    start()
+
+code
+function f {
+}
+
+function start {
+    regs  rdi p : reads *i64
+    stack t : i64
+
+    lea t, p
+    call f(p)
+    call exit(0)
+}

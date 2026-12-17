@@ -1,0 +1,12 @@
+program bad
+
+struct  Item { id: u32 }
+data    one : Item = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

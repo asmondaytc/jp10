@@ -1,0 +1,8 @@
+# Reaching an item of an odd size is thought to leave the flags alone,
+# though the imul that finds its bytes destroys them.
+file regcheck.c
+old
+    if (stmt_odd(s))
+        st->flags = no_flags(line, "the index of an odd-sized item");
+new
+end

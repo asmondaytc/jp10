@@ -1,0 +1,16 @@
+program warn
+
+buffers nums : u32[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u32
+
+    lea nums, p
+    add 2, p
+    mov 0, p[0]
+    call exit(0)
+}

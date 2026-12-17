@@ -1,0 +1,2 @@
+tests/errors/parse_sizeof_not_closed.j10:12: error: expected ) after the type, found ','
+    sizeof takes a type, as in: sizeof(Item)

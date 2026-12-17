@@ -1,0 +1,2 @@
+tests/errors/parse_struct_field_name.j10:3: error: expected a field name, found the number 5
+    Write each field as: name: type

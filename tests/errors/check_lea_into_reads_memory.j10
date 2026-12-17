@@ -1,0 +1,19 @@
+program bad
+
+struct  Item { id: u32, flags: u32, size: u32 }
+buffers items : Item[4]
+        buf   : u8[4]
+
+functions
+    f(rdi p: reads **u8)
+
+    start()
+
+code
+function f {
+    lea buf, p[0]
+}
+
+function start {
+    call exit(0)
+}
