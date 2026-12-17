@@ -1,0 +1,41 @@
+# Stepping with gdb through if, else, a nested loop and fit, where
+# several labels share a line.  tests/steps.gdb steps through it with
+# next, and tests/steps.lines holds the lines it must stop on, worked
+# out by hand.
+program steps
+
+data    small : u8 = 0
+
+functions
+    start()
+
+code
+function start {
+    regs  r12 n : i64
+          r13 i : i64
+
+    mov 3, n
+    if n = 3 || n = 4 {
+        inc n
+    } else {
+        dec n
+    }
+    cmp 4, n
+    je {
+        mov 0, n
+    } else {
+        mov 1, n
+    }
+    mov 0, i
+    loop {
+        loop {
+            inc n
+            cmp 3, n
+        } jl
+        inc i
+        cmp 2, i
+    } jl
+    fit n, small
+    je { call exit(1) }
+    call exit(0)
+}

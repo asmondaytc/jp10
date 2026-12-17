@@ -136,6 +136,26 @@ else
 fi
 gdb_shows '$1 = 2' "n is 2 after one time round"
 
+# steps: if, else, a nested loop and fit, where several labels share a
+# line.  next must stop on exactly the lines in tests/steps.lines.
+if $JP10 build tests/steps.j10 2> "$OUT/steps.err"; then
+    gdb -q -nx -batch -x tests/steps.gdb tests/steps > "$OUT/gdb.out" 2>&1
+    : > "$OUT/steps.got"
+    while IFS= read -r line; do
+        case "$line" in
+            [0-9]*"${tab}"*) echo "${line%%"${tab}"*}" >> "$OUT/steps.got" ;;
+        esac
+    done < "$OUT/gdb.out"
+    if cmp -s "$OUT/steps.got" tests/steps.lines; then
+        ok "gdb: next through if, else, a nested loop and fit stops on the right lines"
+    else
+        bad "gdb: next through if, else, a nested loop and fit" \
+            "$(diff tests/steps.lines "$OUT/steps.got")"
+    fi
+else
+    bad "steps builds" "$(cat "$OUT/steps.err")"
+fi
+
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
 # ------------------------------------------------------------------

@@ -27,7 +27,7 @@ test: jp10 $(TOOLS)
 
 clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
-	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names
+	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps
 	rm -rf tests/out
 
 .PHONY: test clean sanitize

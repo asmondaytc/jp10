@@ -19,7 +19,8 @@
  *     is allowed, with the source a constant, a register or memory, and
  *     the destination a register or memory, and via for scratch work
  *   - cmp and test for every pair that can be compared
- *   - inc, dec, neg, not, shl, shr and sar on every type
+ *   - inc, dec, neg, not, shl, shr and sar on every type, including
+ *     variable counts of the type's size or more
  *   - fit for every pair that needs it, both fitting and not
  *   - every jump, taken and not taken, after each kind of instruction
  *     whose flags it can use, including jo and jno
@@ -727,6 +728,39 @@ static void shift_cases(Ty t)
                     if (dform == 1)
                         expect_guard(k, t);
                 }
+            }
+        }
+
+        /*
+         * A variable count of the type's size or more follows the
+         * processor's rule (chapter 4): only the low 5 bits of the count
+         * are used, or the low 6 for a 64-bit value.
+         */
+        for (cform = 1; cform < 3; cform++) {
+            for (i = 0; i < 16; i++) {
+                uint64_t counts[10] = { (uint64_t)t.bits, (uint64_t)t.bits + 1, 31, 32, 33,
+                                        63, 64, 65, 127, 255 };
+                uint64_t raw = i < 10 ? counts[i] : i < 14 ? edge(t, (int)(rnd() % NEDGES))
+                                                            : random_value(t);
+                uint64_t v = random_value(t);
+                int dform = (int)(rnd() % 2), used, k;
+
+                /* The count is a value of type t, so it must fit there. */
+                if (number(raw, t) != (wide)raw && i < 10)
+                    continue;
+                if (i < 10 && (wide)raw > highest(t))
+                    continue;
+                raw = cut(raw, t.bits);
+                used = (int)(raw & (t.bits == 64 ? 63 : 31));
+                k = begin_case("%s by %s %s (uses %d), %s %s", ops[o], form_name(cform),
+                               literal(raw, t, 0), used, form_name(dform + 1), tname(t));
+                fprintf(W.out, "    mov %s, %s\n", literal(raw, t, 0), cform == 1 ? "ra" : "ma");
+                fprintf(W.out, "    mov %s, %s\n", literal(v, t, 0), dst_name(dform));
+                fprintf(W.out, "    %s %s, %s\n", ops[o], cform == 1 ? "ra" : "ma",
+                        dst_name(dform));
+                expect(k, dst_name(dform), shift(ops[o], v, used, t), t);
+                if (dform == 1)
+                    expect_guard(k, t);
             }
         }
     }

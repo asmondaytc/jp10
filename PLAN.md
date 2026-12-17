@@ -455,6 +455,7 @@ idiv 5, total -> _, left_over          # remainder only
 - `shr` and `sar` follow the type, like `div` and `idiv`: `sar` for signed types, `shr` for unsigned ones, and the wrong one is an error. `shl` works on both.
 - A constant count runs from 0 to the size less 1.
 - A variable count can be any integer type. Its low byte goes into `cl`, so `rcx` counts as changed unless the count is already in it.
+- A variable count of the type's size or more follows the processor's rule: only the low 5 bits of the count are used, or the low 6 for a 64-bit value. So shifting a `u8` left by 20 gives 0, and shifting an `i64` by 65 shifts it by 1. In stage 4, `--check` will stop the program on such a count.
 
 ## 5. Registers and contracts
 
@@ -863,7 +864,7 @@ A translator bug gives a wrong program that looks right, so tests start with the
 - **Translates as promised:** the assembly for each statement compared with the table in chapter 4. This is what keeps “predictable” true.
 - **Refuses correctly:** one small program per error, checking the line and the message. These matter most, because the language’s value is in what it refuses.
 - **Agrees with C:** random arithmetic, comparisons and size changes, run in both and compared. Signed and unsigned edge cases hide here.
-- **Debugs correctly:** a scripted gdb session that stops at set lines.
+- **Debugs correctly:** a scripted gdb session that stops at set lines. This includes stepping with `next` through `if`, `else`, a nested loop and `fit`, where several labels share a line.
 
 `make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
 
