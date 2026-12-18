@@ -1,0 +1,20 @@
+# A callback's name is a value only where a c line takes a callback.
+program prog
+use cstd
+
+functions
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+    start()
+
+code
+function compare {
+    mov 0, order
+}
+
+function start {
+    regs  rbx p : *u8
+
+    mov compare, p
+    call exit(0)
+}

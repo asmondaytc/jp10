@@ -528,6 +528,35 @@ return function(T)
           and output_after("$ gdb ./dec\n"):find("-3.0 0.25", 1, true), T.panel_text():sub(-200))
   end
 
+  -- ---- decimals inside a library: print_f64's own names and values ------------------------
+  do
+    local path = T.copy("tests/editor/dec.j10", "decl2.j10")
+    local d = T.open(path)
+    J.breakpoints[path] = { [15] = true }
+    debug(d, "")
+    for _ = 1, 10 do
+      if not sess() or sess().snap.func == "print_f64" then break end
+      step_key("shift+f10")
+    end
+    local text = rows_text()
+    check("stopped in print_f64, the panel names its xmm0 and shows its value",
+          sess() and sess().snap.func == "print_f64"
+          and text:find("xmm0%s+x%s+f64%s+= 3%.0  0x4008000000000000"), text)
+    J.breakpoints[path] = nil
+    stop_session()
+    -- when jp10 regs cannot read the library, the registers are shown as
+    -- they are: the xmm registers too, as decimals with their bits
+    local raw = {}
+    for _, r in ipairs(J.library_rows { file = "/x/lib.j10", line = 3, func = "f", changed = {},
+                                       regs = { rax = 1, xmm0 = 0x4008000000000000,
+                                                xmm15 = 0x3ff8000000000000 } }) do
+      table.insert(raw, r.text)
+    end
+    raw = table.concat(raw, "\n")
+    check("a library without names shows the xmm registers as decimals, with their bits",
+          raw:find("xmm0%s+= 3%.0  0x4008000000000000") and raw:find("xmm15%s+= 1%.5  0x3ff8"), raw)
+  end
+
   -- ---- a session left open when the editor closes -----------------------------------------
   do
     local path = WORK .. "/spin.j10"

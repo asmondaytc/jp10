@@ -1,0 +1,7 @@
+# A callback handed to C does not count as called: its variables are not followed.
+file check.c
+old
+                if (s->values[j].kind != V_FUNC || cb == vw->ctx->decl || cb->never_returns)
+new
+                if (s->values[j].kind != V_FUNC || cb == vw->ctx->decl || cb->never_returns || 1)
+end

@@ -1,0 +1,18 @@
+# Arguments C takes on the stack go through r11, so none is read from it.
+program prog
+use cstd
+
+data    big : i64 = 7
+buffers buf : u8[100]
+
+functions
+    start()
+
+code
+function start {
+    regs  r11 n : i64
+
+    mov 5, n
+    call snprintf(buf, 100, "%d %d %d %ld", n, 2, 3, big)
+    call exit(0)
+}

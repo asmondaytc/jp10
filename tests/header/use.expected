@@ -1,0 +1,8 @@
+scale 1010.0
+nested 1 -2 1234567890123 nested 99
+padded T 2.5 -7
+-3 0 2 5 9 
+flags 77
+42 from printf
+more 3 -5 32 7
+max 11 text 4

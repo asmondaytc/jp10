@@ -1,0 +1,17 @@
+# A callback's arguments are where C puts them.
+program prog
+use cstd
+
+functions
+    callback compare(rsi a: reads *u8, rdi b: reads *u8)
+        returns rax order: i32
+    start()
+
+code
+function compare {
+    mov 0, order
+}
+
+function start {
+    call exit(0)
+}

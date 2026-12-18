@@ -11,7 +11,7 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c
+          src/lower.c src/write.c src/header.c
 
 jp10: $(SOURCES) src/jp10.h
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
@@ -23,7 +23,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/ptragree tests/tools/divagree tests/tools/printagree \
         tests/tools/stragree tests/tools/doccheck tests/tools/regsagree \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
-        tests/tools/statsc
+        tests/tools/statsc tests/tools/cagree
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -35,7 +35,7 @@ clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
-	      tests/arrays tests/printbytes tests/stats
+	      tests/arrays tests/printbytes tests/stats tests/csort tests/cexit
 	rm -rf tests/out
 
 .PHONY: test clean sanitize

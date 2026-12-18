@@ -1,0 +1,2 @@
+tests/errors/check_callback_uses.j10:28: error: sort hands compare to qsort, which may call it, and compare changes calls, but calls is not in the changes of sort
+    Add calls to the changes of sort: a callback counts as called where it is handed to C.

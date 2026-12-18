@@ -1,0 +1,2 @@
+tests/errors/parse_callback_start.j10:6: error: start cannot be a callback
+    start is where the program begins.  Make a function of its own for C to call.

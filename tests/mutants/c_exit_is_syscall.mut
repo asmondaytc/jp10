@@ -1,0 +1,7 @@
+# In a program that uses C, exit stays the system call, so printf's buffer is lost.
+file lower.c
+old
+    return uses_c && d->is_syscall && strcmp(d->name, "exit") == 0;
+new
+    return 0 && uses_c && d->is_syscall && strcmp(d->name, "exit") == 0;
+end

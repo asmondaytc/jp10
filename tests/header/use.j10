@@ -1,0 +1,68 @@
+# Calls mylib through the description file jp10 header wrote for it, and
+# the hand-written lines of mylib_extra (stage 8).
+program use
+use print
+use mylib
+use mylib_extra
+
+data    nums : i32[5] = { 5, -3, 9, 0, 2 }
+buffers nest : my_nested
+        pad  : my_padded
+
+functions
+    # my_sort's compare: below 0, 0 or above 0
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes r8, r9
+
+    start()
+
+code
+function compare {
+    regs  r8 x : reads *i32
+          r9 y : reads *i32
+
+    mov a as reads *i32, x
+    mov b as reads *i32, y
+    mov x[0], order
+    sub y[0], order                     # small numbers: no overflow
+}
+
+function start {
+    regs  xmm0 d : f64
+          rbx  t : *my_thing
+          rax  n : i32
+          r12  i : i64
+          r13  p : *i32
+          r14  m : i64
+          r15  q : *my_nested
+          rbp  r : *my_padded
+
+    mov my_scale(1.5, 2.0, 3, 4, 1), d
+    call print("scale ", d, "\n")
+    lea nest, q
+    lea pad, r
+    call my_fill(q, r)
+    call print("nested ", nest.a.x, " ", nest.a.y, " ", nest.b[3])
+    call print(" ", nest.name, " ", nest.code_, "\n")
+    call print("padded ", char(pad.tag), " ", pad.value, " ", pad.n, "\n")
+    lea nums, p
+    call my_sort(p as *u8, 5, 4, compare)
+    mov 0, i
+    loop {
+        call print(nums[i], " ")
+        inc i
+        cmp 5, i
+    } jl                                # more numbers: go back
+    call print("\n")
+    mov my_open("thing", 77), t
+    mov my_close(t), n
+    call print("flags ", n, "\n")
+    call my_printf("%d %s\n", 42, "from printf")
+    mov my_more(), n
+    call print("more ", n, " ", MY_NEG, " ", MY_HEX, " ", MY_LOOP, "\n")
+    mov my_max(-4, 11), m
+    mov my_text("four"), n
+    call print("max ", m, " text ", n, "\n")
+    call exit(0)
+}

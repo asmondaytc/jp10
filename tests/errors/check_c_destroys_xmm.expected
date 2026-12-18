@@ -1,0 +1,2 @@
+tests/errors/check_c_destroys_xmm.j10:15: error: x is in xmm8, which abs on line 14 destroys
+    Put it in a register abs keeps, such as rbx, or preserve it first.

@@ -1,0 +1,5 @@
+# Each argument has its own name.
+library cish
+
+functions
+    public c memcmp(a: reads *u8, a: reads *u8, n: u64) returns i32

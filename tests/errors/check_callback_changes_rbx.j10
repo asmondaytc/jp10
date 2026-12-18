@@ -1,0 +1,21 @@
+# C expects rbx, rbp and r12-r15 kept.
+program prog
+use cstd
+
+functions
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes rbx
+    start()
+
+code
+function compare {
+    regs  rbx n : i32
+
+    mov 0, n
+    mov n, order
+}
+
+function start {
+    call exit(0)
+}

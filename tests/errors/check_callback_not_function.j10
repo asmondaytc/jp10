@@ -1,0 +1,17 @@
+# qsort's compare takes a callback, not a number.
+program prog
+use cstd
+
+data    nums : i32[4] = { 4, 2, 3, 1 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *i32
+
+    lea nums, p
+    call qsort(p as *u8, 4, 4, 0)
+    call exit(0)
+}

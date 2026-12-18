@@ -70,6 +70,14 @@ A function’s declaration says what it takes, gives back, reads and changes. Yo
 
 **The terminal is put back in one place.** JP10 will not run hidden code at every `exit`, so a full-screen program says it once: `term_end` in `start`, after the function that runs the screen returns.
 
+**C is described, never built in.** The translator learns to call C once. Each C library is then a file of `c` lines, most of it written by `jp10 header`, so all of SDL or GTK comes in without the language growing.
+
+**C's rules are C's.** A C call destroys what C says it may, and a callback keeps what C expects kept. The translator holds you to both, just as it holds you to your own contracts.
+
+**A program that uses C starts in C.** `start` runs as C's `main` and `exit` is C's `exit`, because C has buffers to empty. A program that does not use C is built exactly as before, and stays small.
+
+**Your names stay yours.** Only `main` is exported, so a function called `count` or `write` never meets C's.
+
 ## Ideas that were turned down
 
 | Idea | Why not |

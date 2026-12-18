@@ -11,7 +11,8 @@
 #   5. Agreement with C: programs written by tests/tools/agree, struct
 #      layouts by tests/tools/layout, memory by tests/tools/memagree,
 #      lea and pointer compares by tests/tools/ptragree, division by
-#      tests/tools/divagree
+#      tests/tools/divagree, decimals by tests/tools/decagree, and calls
+#      between JP10 and C by tests/tools/cagree
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -36,7 +37,9 @@
 #      against the system's tac, the heap and the arena against a model in
 #      C, guard mode, and term and menu in a pseudo-terminal
 #  22. Stage 8: stats against the same program in C (tests/tools/statsc),
-#      on random and edge files, in every build
+#      on random and edge files, in every build; csort against sort -n,
+#      C's exit, print_c, and jp10 header on a library of its own and on
+#      the C libraries installed
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
@@ -458,6 +461,77 @@ if [ "$dec_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
     ok "decimals agree with C, bit for bit: $cases cases in $programs programs, in 3 builds"
 fi
 
+# Calls between JP10 and C (stage 8): tests/tools/cagree writes each
+# program, its description file and its C functions, which become
+# libcN.so.  C functions and callbacks with up to 12 arguments of every
+# type, and calls with ..., in the three builds.
+mkdir -p "$OUT/cagree"
+if ! cprograms=$(tests/tools/cagree "$OUT/cagree" 2> "$OUT/cagree.err"); then
+    bad "the C call programs are written" "$(cat "$OUT/cagree.err")"
+    cprograms=0
+fi
+c_fail=0
+cases=0
+i=1
+while [ "$i" -le "$cprograms" ]; do
+    src="$OUT/cagree/cagree$i.j10"
+    while read -r line; do cases=$((cases + 1)); done < "$OUT/cagree/cagree$i.cases"
+    if ! gcc -shared -fPIC -O0 -fno-omit-frame-pointer -o "$OUT/cagree/libc$i.so" \
+         "$OUT/cagree/c$i.c" 2> "$OUT/cagree.err"; then
+        bad "the C functions of program $i compile" "$(cat "$OUT/cagree.err")"
+        c_fail=1
+        i=$((i + 1))
+        continue
+    fi
+    for how in plain test check; do
+        case $how in
+            plain) built=$(LIBRARY_PATH="$OUT/cagree" $JP10 build "$src" 2>&1) ;;
+            test)  built=$(LIBRARY_PATH="$OUT/cagree" JP10_TEST_BUILD=1 $JP10 build "$src" 2>&1) ;;
+            check) built=$(LIBRARY_PATH="$OUT/cagree" $JP10 build --check "$src" 2>&1) ;;
+        esac
+        if [ ! -x "$OUT/cagree/cagree$i" ] || echo "$built" | grep -q "error:\|warning:"; then
+            bad "C call program $i builds ($how)" "$built"
+            c_fail=1
+            continue
+        fi
+        LD_LIBRARY_PATH="$OUT/cagree" "$OUT/cagree/cagree$i"
+        status=$?
+        rm -f "$OUT/cagree/cagree$i"
+        if [ "$status" -ne 0 ]; then
+            line=$(sed -n "${status}p" "$OUT/cagree/cagree$i.cases")
+            bad "C call program $i ($how)" "case $status went wrong: $line" "see $src"
+            c_fail=1
+        fi
+    done
+    i=$((i + 1))
+done
+if [ "$c_fail" -eq 0 ] && [ "$cprograms" -gt 0 ]; then
+    ok "calls between JP10 and C get the right values: $cases cases in $cprograms programs, in 3 builds"
+fi
+
+# What section 22 and the broken copies (check_c) need: csort's numbers
+# with sort -n's answer, and mylib (tests/header) built into
+# libmylib.so, with the description file jp10 header writes for it.
+mkdir -p "$OUT/csort" "$OUT/header"
+awk 'BEGIN {
+    srand(8);
+    for (i = 0; i < 30000; i++) {
+        k = int(rand() * 7);
+        if (k == 0) printf "%d\n", int(rand() * 2000) - 1000;
+        else if (k == 1) printf "%.3f\n", rand() * 100 - 50;
+        else if (k == 2) printf "%.15g\n", (rand() - 0.5) * 1e6;
+        else if (k == 3) printf "%d.%d0\n", int(rand() * 10), int(rand() * 10);
+        else if (k == 4) printf "-0\n";
+        else if (k == 5) printf "0.%06d\n", int(rand() * 1000000);
+        else printf "%.2f\n", int(rand() * 20) / 4;
+    }
+}' > "$OUT/csort/random"
+LC_ALL=C sort -n "$OUT/csort/random" > "$OUT/csort/random.want"
+gcc -shared -fPIC -Itests/header/inc -o "$OUT/header/libmylib.so" tests/header/mylib.c
+PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
+    2> "$OUT/header/mylib.err"
+cp tests/header/use.j10 tests/header/mylib_extra.j10 "$OUT/header/"
+
 # Struct layouts: tests/tools/layout writes each struct twice, in JP10
 # and in C, padded so jp10 gives no warning.  Both programs write the
 # same bytes, or a field is at the wrong offset.
@@ -713,6 +787,33 @@ check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
         cmp -s "$OUT/decprint.out" "$OUT/print/dec$i.out" && cmp -s "$OUT/decprint.err" "$OUT/print/dec$i.err" \
             || { why="decimal print program $i: $(diff "$OUT/decprint.out" "$OUT/print/dec$i.out" | head -2 | tr '\n' ' ')"; return 1; }
     done
+    return 0
+}
+
+# Stage 8: calls to C.  csort against sort -n, the C call programs, the
+# program that uses jp10 header's description of mylib, and C's exit.
+check_c() {   # JP10
+    $1 build tests/csort.j10 2> /dev/null || { why="csort does not build"; return 1; }
+    tests/csort "$OUT/csort/random" > "$OUT/csort.out" 2> /dev/null
+    cmp -s "$OUT/csort.out" "$OUT/csort/random.want" || { why="csort differs from sort -n"; return 1; }
+    i=1
+    while [ -f "$OUT/cagree/cagree$i.j10" ]; do
+        LIBRARY_PATH="$OUT/cagree" $1 build "$OUT/cagree/cagree$i.j10" 2> /dev/null \
+            || { why="C call program $i does not build"; return 1; }
+        LD_LIBRARY_PATH="$OUT/cagree" "$OUT/cagree/cagree$i"
+        status=$?
+        [ "$status" -eq 0 ] || { why="C call program $i: case $status: $(sed -n "${status}p" "$OUT/cagree/cagree$i.cases")"; return 1; }
+        i=$((i + 1))
+    done
+    PKG_CONFIG_PATH=tests/header $1 build "$OUT/header/use.j10" 2> /dev/null \
+        || { why="the mylib program does not build"; return 1; }
+    LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
+    cmp -s "$OUT/header/use.got" tests/header/use.expected || { why="the mylib program: $(diff tests/header/use.expected "$OUT/header/use.got" | head -3 | tr '\n' ' ')"; return 1; }
+    $1 build tests/cexit.j10 2> /dev/null || { why="cexit does not build"; return 1; }
+    tests/cexit > "$OUT/cexit.out"
+    status=$?
+    [ "$status" -eq 3 ] && [ "$(cat "$OUT/cexit.out")" = "bye 3" ] \
+        || { why="cexit: status $status, printed '$(cat "$OUT/cexit.out")'"; return 1; }
     return 0
 }
 
@@ -1001,7 +1102,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term decimals; do
+    for test in errors runs data checks arguments contracts paths heap term decimals c; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -1066,6 +1167,7 @@ command_error "an unknown command" 2 \
        jp10 check FILE   report mistakes without building
        for the editor: jp10 regs FILE [LINE], jp10 names FILE,
        jp10 where FILE LINE NAME
+       jp10 header NAME HEADER [PKG]   a description file for a C library
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
@@ -1321,7 +1423,7 @@ fi
 # every one of those is built.  A piece that only shows a form, with ...
 # or a word in capitals no example uses, is skipped and listed.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10) \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10) \
     | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
@@ -2014,6 +2116,178 @@ elif [ "$(cat "$OUT/stats.err")" = "stats: cannot open $OUT/stats/no_such_file" 
 else
     bad "stats with a file that is not there" "$(cat "$OUT/stats.err")"
 fi
+
+# --- csort: the lines of a file sorted by their numbers, with C's qsort
+# and a JP10 callback; it must agree with sort -n.  The numbers are
+# written as sort -n reads them: plain digits, no exponents. -----------
+printf '' > "$OUT/csort/empty"
+printf '7\n' > "$OUT/csort/one"
+printf '2\n10\n1' > "$OUT/csort/no_newline"
+printf '1.5\n1.50\n1.500\n-0\n0\n-0.0\n0.0\n3\n3\n-1\n' > "$OUT/csort/ties"
+awk 'BEGIN { for (i = 0; i < 200000; i++) printf "%d\n", (i * 7919) % 100003 }' > "$OUT/csort/big"
+for f in empty one no_newline ties big; do
+    LC_ALL=C sort -n "$OUT/csort/$f" > "$OUT/csort/$f.want"
+done
+csort_fail=0
+for kind in normal junk check; do
+    case "$kind" in
+        normal) $JP10 build tests/csort.j10 2> "$OUT/csort.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/csort.j10 2> "$OUT/csort.err" ;;
+        check)  $JP10 build --check tests/csort.j10 2> "$OUT/csort.err" ;;
+    esac || { bad "csort builds ($kind)" "$(cat "$OUT/csort.err")"; csort_fail=1; continue; }
+    for f in random empty one no_newline ties big; do
+        for how in file stdin; do
+            if [ "$how" = file ]; then
+                tests/csort "$OUT/csort/$f" > "$OUT/csort.out" 2> "$OUT/csort.err"
+            else
+                tests/csort < "$OUT/csort/$f" > "$OUT/csort.out" 2> "$OUT/csort.err"
+            fi
+            status=$?
+            if [ "$status" -ne 0 ] || ! cmp -s "$OUT/csort.out" "$OUT/csort/$f.want"; then
+                bad "csort agrees with sort -n on $f ($kind build, $how)" "status $status" \
+                    "$(diff "$OUT/csort.out" "$OUT/csort/$f.want" | head -6)" "$(cat "$OUT/csort.err")"
+                csort_fail=1
+            fi
+        done
+    done
+done
+[ "$csort_fail" -eq 0 ] && ok "csort agrees with sort -n on 6 files, from a file and from standard input, in every build"
+printf '3\n1\nabc\n2\n' | tests/csort > "$OUT/csort.out" 2> "$OUT/csort.err"
+status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$OUT/csort.out" ] \
+   && [ "$(cat "$OUT/csort.err")" = "csort: line 3 is not a number" ]; then
+    ok "csort with a line that is not a number says which, prints nothing and exits with 1"
+else
+    bad "csort with a line that is not a number" "status $status" "$(cat "$OUT/csort.err")"
+fi
+printf '1\nnan\n' | tests/csort > /dev/null 2> "$OUT/csort.err"
+[ "$(cat "$OUT/csort.err")" = "csort: line 2 is not a number" ] \
+    && ok "csort refuses nan, which has no place in the order" \
+    || bad "csort refuses nan" "$(cat "$OUT/csort.err")"
+if tests/csort "$OUT/csort/no_such_file" > /dev/null 2> "$OUT/csort.err"; then
+    bad "csort with a file that is not there exits with 1"
+elif [ "$(cat "$OUT/csort.err")" = "csort: cannot open $OUT/csort/no_such_file" ]; then
+    ok "csort with a file that is not there says so and exits with 1"
+else
+    bad "csort with a file that is not there" "$(cat "$OUT/csort.err")"
+fi
+if [ -w /dev/full ]; then
+    tests/csort "$OUT/csort/big" > /dev/full 2> "$OUT/csort.err"
+    status=$?
+    [ "$status" -eq 1 ] && [ "$(cat "$OUT/csort.err")" = "csort: cannot write the output" ] \
+        && ok "csort writing to /dev/full says so and exits with 1" \
+        || bad "csort writing to /dev/full" "status $status" "$(cat "$OUT/csort.err")"
+fi
+
+# --- Calling C: exit, print beside printf, the frame ---------------------
+for kind in normal junk check; do
+    case "$kind" in
+        normal) $JP10 build tests/cexit.j10 2> "$OUT/cexit.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cexit.j10 2> "$OUT/cexit.err" ;;
+        check)  $JP10 build --check tests/cexit.j10 2> "$OUT/cexit.err" ;;
+    esac
+    tests/cexit > "$OUT/cexit.out"
+    status=$?
+    if [ "$status" -eq 3 ] && [ "$(cat "$OUT/cexit.out")" = "bye 3" ]; then
+        ok "exit in a program that uses C is C's exit: printf's buffer is written ($kind build)"
+    else
+        bad "exit in a program that uses C ($kind build)" "status $status" "$(cat "$OUT/cexit.out")"
+    fi
+done
+diff lib/print.j10 lib/print_c.j10 > "$OUT/print_c.diff"
+if cmp -s "$OUT/print_c.diff" tests/print_c.diff; then
+    ok "print_c.j10 is print.j10 with only the fflush before each write"
+else
+    bad "print_c.j10 differs from print.j10 in other ways" "$(diff tests/print_c.diff "$OUT/print_c.diff" | head -8)" \
+        "A change to print.j10 belongs in print_c.j10 too; then: diff lib/print.j10 lib/print_c.j10 > tests/print_c.diff"
+fi
+$JP10 asm tests/csort.j10 > "$OUT/csort.asm" 2>&1
+if grep -q "\.globl *main" "$OUT/csort.asm" && [ "$(grep -c "\.globl" "$OUT/csort.asm")" -eq 1 ]; then
+    ok "a program that uses C exports only main"
+else
+    bad "a program that uses C exports only main" "$(grep globl "$OUT/csort.asm")"
+fi
+
+# --- jp10 header (stage 8) ---------------------------------------------
+# mylib (tests/header): a header with one of each thing jp10 header turns
+# into a line or lists; then a program that uses the file it wrote, and
+# mylib_extra, written by hand, in the three builds.
+if cmp -s "$OUT/header/mylib.j10" tests/header/mylib.expected; then
+    ok "jp10 header writes mylib's description file as expected"
+else
+    bad "jp10 header on mylib" "$(cat "$OUT/header/mylib.err")" \
+        "$(diff tests/header/mylib.expected "$OUT/header/mylib.j10" | head -10)"
+fi
+for kind in normal junk check; do
+    case "$kind" in
+        normal) PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
+        junk)   PKG_CONFIG_PATH=tests/header JP10_TEST_BUILD=1 $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
+        check)  PKG_CONFIG_PATH=tests/header $JP10 build --check "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
+    esac
+    LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2>&1
+    if cmp -s "$OUT/header/use.got" tests/header/use.expected; then
+        ok "a program calls mylib through its generated description file ($kind build)"
+    else
+        bad "a program calls mylib through its generated description file ($kind build)" \
+            "$(cat "$OUT/header/use.err")" "$(diff tests/header/use.expected "$OUT/header/use.got" | head -6)"
+    fi
+done
+# The C libraries installed here: each description file must be one jp10
+# takes, whole.  A library pkg-config does not know is left out.
+header_libs=""
+for spec in "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" "ncurses:ncurses.h:ncurses" \
+            "gtk3:gtk/gtk.h:gtk+-3.0"; do
+    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
+    pkg-config --exists "$pkg" 2> /dev/null || continue
+    mkdir -p "$OUT/header/$lib"
+    if ! $JP10 header "$lib" "$h" "$pkg" > "$OUT/header/$lib/$lib.j10" 2> "$OUT/header/$lib.err"; then
+        bad "jp10 header on $h" "$(cat "$OUT/header/$lib.err")"
+        continue
+    fi
+    printf 'program uses_%s\nuse %s\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(0)\n}\n' \
+        "$lib" "$lib" > "$OUT/header/$lib/uses_$lib.j10"
+    if $JP10 check "$OUT/header/$lib/uses_$lib.j10" > /dev/null 2> "$OUT/header/$lib.err" \
+       && [ ! -s "$OUT/header/$lib.err" ]; then
+        n=$(grep -c "public c " "$OUT/header/$lib/$lib.j10")
+        header_libs="$header_libs $lib ($n functions)"
+    else
+        bad "jp10 takes the description file jp10 header wrote for $h" "$(head -5 "$OUT/header/$lib.err")"
+    fi
+done
+[ -n "$header_libs" ] && ok "jp10 header on the C libraries installed, each taken whole by jp10:$header_libs"
+if [ -d "$OUT/header/zlib" ]; then
+    cat > "$OUT/header/zlib/zcrc.j10" <<'EOF2'
+program zcrc
+use print
+use zlib
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx crc : u64
+
+    mov crc32(0, "hello", 5), crc
+    call print(hex(crc), "\n")
+    call exit(0)
+}
+EOF2
+    $JP10 build "$OUT/header/zlib/zcrc.j10" 2> "$OUT/header/zcrc.err"
+    if [ "$("$OUT/header/zlib/zcrc")" = "3610a686" ]; then
+        ok "a program calls zlib's crc32 through the file jp10 header wrote"
+    else
+        bad "a program calls zlib's crc32" "$(cat "$OUT/header/zcrc.err")"
+    fi
+fi
+command_error "jp10 header with a package pkg-config does not know" 1 \
+"jp10: error: pkg-config does not know no_such_package
+    Install its development package, or check the name with: pkg-config --list-all" \
+    -- $JP10 header nope nope.h no_such_package
+command_error "jp10 header with a header gcc cannot find" 1 \
+"jp10: error: gcc cannot find no/such_header.h
+    Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
+    -- $JP10 header nope no/such_header.h
 
 # ------------------------------------------------------------------
 

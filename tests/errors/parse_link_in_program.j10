@@ -1,0 +1,11 @@
+# A link line belongs in a library's description file (stage 8).
+program prog
+link lib m
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

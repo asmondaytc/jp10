@@ -1,0 +1,2 @@
+tests/errors/parse_link_after_sections.j10:5: error: link lines come straight after the use lines
+    Move it up, before the sections.

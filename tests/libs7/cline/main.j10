@@ -1,7 +1,8 @@
+# A c line belongs in a library, never in the program (stage 8).
 program cline
-use sdlish
 
 functions
+    c abs(n: i32) returns i32
     start()
 
 code

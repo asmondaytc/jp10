@@ -1,0 +1,2 @@
+tests/errors/check_callback_type_in_program.j10:5: error: callback is a type only for an argument of a c line
+    It is where C takes a function to call, such as qsort's compare.

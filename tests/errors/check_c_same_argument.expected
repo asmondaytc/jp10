@@ -1,0 +1,2 @@
+tests/errors/check_c_same_argument.j10:5: error: a is already the name of argument 1 of memcmp
+    Give each argument its own name.

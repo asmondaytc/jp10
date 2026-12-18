@@ -11,6 +11,8 @@
  *   jp10 names FILE   every name the code uses that nothing declares
  *   jp10 where FILE LINE NAME   the file and line that declare NAME, as
  *                         it is used on LINE (for the editor's jump key)
+ *   jp10 header NAME HEADER [PKG]   a description file for a C library,
+ *                         to standard output (stage 8, header.c)
  *
  * regs and asm take --text before FILE: the text comes from standard
  * input instead of the file, so the editor can ask about unsaved text.
@@ -38,7 +40,8 @@
 #endif
 
 /* The libraries that come with JP10, and those that come later (chapter 11). */
-static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", NULL };
+static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "cstd",
+                                         "cmath", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
     { "ncurses", 9 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
 };
@@ -267,6 +270,46 @@ static void load_libraries(Program *prog, const char *path, const char *decl_pat
     load_uses(prog, decl_path, prog, 0);
     if (prog->is_library)
         return;     /* a library read on its own names only its own */
+
+    /* A program that ends up with a c line uses C (chapter 9).  Then
+     * use print reads print_c.j10, which empties C's buffer first. */
+    for (i = 0; i < prog->nlibs; i++)
+        if (prog->libs[i]->uses_c)
+            prog->uses_c = 1;
+    for (i = 0; i < prog->nlibs && prog->uses_c; i++) {
+        Program *old = prog->libs[i], *lib;
+        char *with_c = join(builtin_dir, "print", "_c.j10");
+        Source *src;
+        TokenList toks;
+        int j;
+
+        if (strcmp(old->name, "print") != 0 || !file_exists(with_c)
+            || strncmp(old->src->path, builtin_dir, strlen(builtin_dir)) != 0)
+            continue;
+        src = source_load(with_c);
+        toks = read_tokens(src);
+        lib = parse_program(src, &toks);
+        if (!lib->is_library || strcmp(lib->name, "print") != 0)
+            error_at(with_c, lib->line, "this file must start with: library print\n"
+                     "It is the print library for programs that use C.");
+        src = source_load(decl_path);
+        toks = read_tokens(src);
+        parse_syscalls(lib, &toks);
+        load_uses(lib, decl_path, prog, 0);
+        /* Every list that holds the old one holds this one now. */
+        prog->libs[i] = lib;
+        for (j = 0; j < prog->nuses; j++)
+            if (prog->used[j] == old)
+                prog->used[j] = lib;
+        for (k = 0; k < prog->nlibs; k++)
+            for (j = 0; j < prog->libs[k]->nuses; j++)
+                if (prog->libs[k]->used[j] == old)
+                    prog->libs[k]->used[j] = lib;
+        for (k = 0; k < nloaded; k++)
+            if (loaded[k].prog == old)
+                loaded[k].prog = lib;
+    }
+
     for (i = 0; i < nloaded; i++) {
         int named = 0;
 
@@ -400,10 +443,42 @@ static char *build(const char *path)
         error_plain("as could not assemble %s\nThis is a bug in jp10.  "
                     "The file has been kept, so you can look at it.", s_file);
 
-    sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
-    if (run_command(cmd) != 0)
-        error_plain("ld could not link %s\nThis is a bug in jp10.  "
-                    "The files have been kept, so you can look at them.", o_file);
+    if (!low->uses_c) {
+        sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
+        if (run_command(cmd) != 0)
+            error_plain("ld could not link %s\nThis is a bug in jp10.  "
+                        "The files have been kept, so you can look at them.", o_file);
+    } else {
+        /* A program that uses C (chapter 9): gcc links it with the C
+         * library and the libraries its link lines name.  -no-pie keeps
+         * the program at its fixed low addresses. */
+        size_t size = 3 * n + 100;
+        int i;
+
+        for (i = 0; i < low->nlinks; i++)
+            size += strlen(low->links[i]) + 40;
+        cmd = xrealloc(cmd, size);
+        sprintf(cmd, "gcc -no-pie -o '%s' '%s'", base, o_file);
+        for (i = 0; i < low->nlinks; i++) {
+            if (strncmp(low->links[i], "pkg-config ", 11) == 0) {
+                char *check = xmalloc(strlen(low->links[i]) + 40);
+
+                sprintf(check, "pkg-config --exists '%s'", low->links[i] + 11);
+                if (run_command(check) != 0)
+                    error_plain("pkg-config does not know %s\n"
+                                "Install its development package, or check the link line.",
+                                low->links[i] + 11);
+                free(check);
+                sprintf(cmd + strlen(cmd), " $(pkg-config --libs '%s')", low->links[i] + 11);
+            } else {
+                sprintf(cmd + strlen(cmd), " '%s'", low->links[i]);
+            }
+        }
+        if (run_command(cmd) != 0)
+            error_plain("gcc could not link %s\nCheck that the C libraries the link lines name "
+                        "are installed.  The files have been kept, so you can look at them.",
+                        o_file);
+    }
 
     remove(s_file);
     remove(o_file);
@@ -421,6 +496,7 @@ static void usage(void)
           "       jp10 check FILE   report mistakes without building\n"
           "       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n"
           "       jp10 where FILE LINE NAME\n"
+          "       jp10 header NAME HEADER [PKG]   a description file for a C library\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
     exit(2);
@@ -471,6 +547,17 @@ int main(int argc, char **argv)
             regs_places(prog, lower_program(prog), stdout);
             regs_report(prog, stdout);
         }
+        return 0;
+    }
+    /* jp10 header NAME HEADER [PKG] (stage 8) */
+    if (argc >= 2 && strcmp(argv[1], "header") == 0) {
+        const char *decl_path = getenv("JP10_SYSCALLS");
+
+        if (argc != 4 && argc != 5)
+            usage();
+        if (decl_path == NULL || decl_path[0] == '\0')
+            decl_path = JP10_SYSCALLS;
+        jp10_header(argv[2], argv[3], argc == 5 ? argv[4] : NULL, decl_path);
         return 0;
     }
     /* jp10 names FILE (stage 6) */

@@ -1,0 +1,3 @@
+# link takes pkg-config NAME or lib NAME.
+library mathish
+link library m

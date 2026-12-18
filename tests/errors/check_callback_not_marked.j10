@@ -1,0 +1,23 @@
+# C may only call a function marked callback.
+program prog
+use cstd
+
+data    nums : i32[4] = { 4, 2, 3, 1 }
+
+functions
+    compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+    start()
+
+code
+function compare {
+    mov 0, order
+}
+
+function start {
+    regs  rbx p : *i32
+
+    lea nums, p
+    call qsort(p as *u8, 4, 4, compare)
+    call exit(0)
+}

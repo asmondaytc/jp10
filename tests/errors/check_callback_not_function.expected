@@ -1,0 +1,2 @@
+tests/errors/check_callback_not_function.j10:15: error: argument 4 of qsort, compare, takes a callback, but the argument is not a function
+    Pass the name of a function declared with callback in front.

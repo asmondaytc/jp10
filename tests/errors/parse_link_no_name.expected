@@ -1,0 +1,2 @@
+tests/errors/parse_link_no_name.j10:3: error: expected a name after lib, found the end of the line
+    Write it as: link lib m

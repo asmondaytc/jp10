@@ -1,5 +1,0 @@
-# A C library's description file: stage 8.
-library sdlish
-link    pkg-config sdl2
-
-const   public SDL_INIT_VIDEO = 0x20

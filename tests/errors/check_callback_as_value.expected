@@ -1,0 +1,2 @@
+tests/errors/check_callback_as_value.j10:18: error: compare is a callback, not a value
+    Its name is a value only where a c line takes a callback, as qsort's compare does.

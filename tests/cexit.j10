@@ -1,0 +1,13 @@
+# In a program that uses C, exit is C's exit (chapter 9): what printf has
+# not yet written comes out first.  The plain system call would lose it.
+program cexit
+use cstd
+
+functions
+    start()
+
+code
+function start {
+    call printf("%s %d\n", "bye", 3)
+    call exit(3)
+}

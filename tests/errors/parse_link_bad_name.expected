@@ -1,0 +1,2 @@
+tests/errors/parse_link_bad_name.j10:3: error: m/x is not a library's name
+    A name holds letters, digits, and _ . + -

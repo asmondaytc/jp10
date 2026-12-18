@@ -1,0 +1,2 @@
+tests/errors/parse_c_changes_line.j10:6: error: a c line has no changes line below it
+    C fixes what a C function changes (chapter 9).  Remove the line.

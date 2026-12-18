@@ -1,0 +1,78 @@
+#############################################################
+##  cstd.j10: C's standard library (chapter 9)
+#############################################################
+# A description file: each c line says what a C function takes and
+# gives, and the C library itself does the work.  The C library is
+# always linked into a program that uses C, so there is no link line.
+#
+# C fixes the registers (chapter 9): whole numbers and pointers go in
+# rdi, rsi, rdx, rcx, r8, r9, decimals in xmm0 to xmm7, the rest on the
+# stack, and the result comes back in rax or xmm0.  Every call destroys
+# rax, rcx, rdx, rsi, rdi, r8-r11 and every xmm register; a function
+# that calls one lists them in its changes, or preserves them.
+#
+# Types follow chapter 9: int is i32, unsigned u32, long i64, size_t
+# u64, char i8, const char * reads *u8, void * *u8, a function pointer
+# callback.  "reads" is a promise JP10 cannot check for C (chapter 2).
+#
+# Left out: exit, which a program that uses C reaches through the
+# system call's own name, and C's other functions with system call
+# names (write, read, open, close ...), whose system calls are already
+# there.  div is an instruction name; ldiv likewise needs a struct
+# passed whole (stage 10).  FILE * functions such as fprintf need
+# stdout and stderr, which are C variables, not functions: use print
+# and eprint, or printf for standard output.
+library cstd
+
+functions
+    # Printing.  printf writes into C's own buffer, which exit or
+    # fflush(0) empties.  The format is C's: %d takes an i32, %ld an i64,
+    # %s a text, %f an f64.
+    public c printf(format: reads *u8, ...) returns i32
+    public c snprintf(to: *u8, size: u64, format: reads *u8, ...) returns i32
+    public c puts(s: reads *u8) returns i32
+    public c putchar(ch: i32) returns i32
+    public c fflush(stream: *u8) returns i32                # fflush(0): every stream
+
+    # Sorting and searching, with a callback that compares two items
+    public c qsort(base: *u8, count: u64, size: u64, compare: callback)
+    public c bsearch(key: reads *u8, base: reads *u8, count: u64, size: u64, compare: callback) returns *u8
+
+    # Texts and memory
+    public c strlen(s: reads *u8) returns u64
+    public c strcmp(a: reads *u8, b: reads *u8) returns i32
+    public c strncmp(a: reads *u8, b: reads *u8, n: u64) returns i32
+    public c strchr(s: reads *u8, ch: i32) returns *u8
+    public c strstr(s: reads *u8, part: reads *u8) returns *u8
+    public c strcpy(to: *u8, from: reads *u8) returns *u8
+    public c strncpy(to: *u8, from: reads *u8, n: u64) returns *u8
+    public c strcat(to: *u8, from: reads *u8) returns *u8
+    public c strdup(s: reads *u8) returns *u8
+    public c memcpy(to: *u8, from: reads *u8, n: u64) returns *u8
+    public c memmove(to: *u8, from: reads *u8, n: u64) returns *u8
+    public c memset(p: *u8, byte: i32, n: u64) returns *u8
+    public c memcmp(a: reads *u8, b: reads *u8, n: u64) returns i32
+
+    # Memory from C's heap: 0 when there is none
+    public c malloc(size: u64) returns *u8
+    public c calloc(count: u64, size: u64) returns *u8
+    public c realloc(p: *u8, size: u64) returns *u8
+    public c free(p: *u8)
+
+    # Numbers from text, and back
+    public c atoi(s: reads *u8) returns i32
+    public c atol(s: reads *u8) returns i64
+    public c strtol(s: reads *u8, end: **u8, base: i32) returns i64
+    public c strtoul(s: reads *u8, end: **u8, base: i32) returns u64
+    public c strtod(s: reads *u8, end: **u8) returns f64
+    public c abs(n: i32) returns i32
+    public c labs(n: i64) returns i64
+    public c toupper(ch: i32) returns i32
+    public c tolower(ch: i32) returns i32
+
+    # Odds and ends
+    public c rand() returns i32
+    public c srand(seed: u32)
+    public c time(t: *i64) returns i64
+    public c getenv(name: reads *u8) returns *u8
+    public c abort() returns never

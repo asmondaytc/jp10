@@ -1,0 +1,11 @@
+# start is where the program begins: C cannot call it.
+program prog
+use cstd
+
+functions
+    callback start()
+
+code
+function start {
+    call exit(0)
+}

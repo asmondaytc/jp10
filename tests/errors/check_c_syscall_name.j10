@@ -1,0 +1,5 @@
+# write is a system call: C's own write is not declared again.
+library cish
+
+functions
+    public c write(fd: i32, buf: reads *u8, n: u64) returns i64

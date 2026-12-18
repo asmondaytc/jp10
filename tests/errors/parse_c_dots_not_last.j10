@@ -1,0 +1,5 @@
+# ... ends the list.
+library cish
+
+functions
+    public c printf(format: reads *u8, ..., n: i32) returns i32

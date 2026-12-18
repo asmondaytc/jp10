@@ -392,6 +392,16 @@ return function(J)
                              changed = snap.changed["reg:" .. r] })
       end
     end
+    -- the xmm registers (stage 8): their low 64 bits, read as an f64
+    for i = 0, 15 do
+      local r = "xmm" .. i
+      local v = snap.regs[r]
+      if v then
+        table.insert(rows, { text = fit(r, 6) .. "= " .. J.value_text(v, "f64"), color = style.text,
+                             reg = r, key = "reg:" .. r, type = "f64", label = r, value = v,
+                             changed = snap.changed["reg:" .. r] })
+      end
+    end
     return rows
   end
 

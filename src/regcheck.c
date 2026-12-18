@@ -247,10 +247,11 @@ static void write_reg(Walk *w, State *st, Reg r, const char *name, int line, int
 static void lose_reg(Walk *w, State *st, Reg r, int line, LostBy by, const Decl *callee,
                      int counts)
 {
-    RegInfo *ri = &st->r[r];
+    RegInfo *ri;
 
     if (r == RSP || r == REG_NONE)
-        return;
+        return;     /* (REG_NONE: an argument C takes on the stack) */
+    ri = &st->r[r];
     mark_changed(w, st, r, line, counts);
     ri->kind = R_LOST;
     ri->line = line;

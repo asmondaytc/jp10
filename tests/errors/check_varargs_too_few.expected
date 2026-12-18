@@ -1,0 +1,2 @@
+tests/errors/check_varargs_too_few.j10:10: error: printf takes at least 1 argument (format), but 0 were given
+    Give format first, then as many more as it needs.

@@ -1,0 +1,5 @@
+# div is an instruction: C's div cannot be named in JP10.
+library cish
+
+functions
+    public c div(a: i32, b: i32) returns i32

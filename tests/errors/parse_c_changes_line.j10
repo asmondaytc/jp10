@@ -1,0 +1,6 @@
+# C fixes what a C function changes: no changes line.
+library cish
+
+functions
+    public c abs(n: i32) returns i32
+        changes rcx

@@ -1,0 +1,2 @@
+tests/errors/parse_c_returns_below.j10:6: error: a c line has no returns line below it
+    Put the result on the c line itself: c abs(n: i32) returns i32

@@ -1,0 +1,5 @@
+# C never passes an array whole.
+library cish
+
+functions
+    public c fill(bytes: u8[16])

@@ -1,0 +1,214 @@
+######################################################
+##  csort: sort the lines of a file by their numbers
+######################################################
+# Stage 8's second target.  It reads the whole file, as tac does, reads
+# the number on each line with str_to_f64, and sorts the lines with C's
+# qsort, which calls compare.  Lines with the same number are put in
+# the order of their text, as sort -n does.  Each line is printed as it
+# was written, with C's printf, so "1.50" stays "1.50".  A line that is
+# not a number stops it before anything is printed.
+program csort
+use print
+use strings
+use heap
+use cstd                                # printf, qsort, strcmp: C's own
+
+const   CHUNK = 65536
+struct  Entry { value: f64, line: *u8 }
+data    whole   : *u8    = 0            # the file, from the heap
+        used    : i64    = 0            # bytes in it
+        room    : i64    = 0            # bytes it has room for
+        entries : *Entry = 0            # one for each line, from the heap
+        count   : i64    = 0            # entries in it
+        space   : i64    = 0            # entries it has room for
+
+functions
+    # C's qsort calls this: below 0, 0 or above 0, as C wants.  Equal
+    # numbers are put in order by their text, as sort -n does.
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    read_all(rbx fd: i32)
+        returns rax i64                 # 0, a -errno from read, or -12: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, r12, r13
+        changes whole, used, room
+
+    # One line more: its text, ended with a zero byte, and its number.
+    # A line that is not a number, or no memory, stops the program.
+    add_entry(rdi line: *u8)
+        changes rax, rbx, rcx, rdx, rbp, rsi, rdi, r8-r11, xmm0
+        changes entries, count, space
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function compare {
+    regs  r8   x : reads *Entry
+          r9   y : reads *Entry
+          xmm0 u : f64
+
+    mov a as reads *Entry, x
+    mov b as reads *Entry, y
+    mov x.value, u
+    ucomisd y.value, u                  # a's number against b's
+    jae {                               # a is b or above: skip
+        mov -1, order
+        return
+    }
+    mov y.value, u
+    ucomisd x.value, u                  # b's number against a's
+    jae {                               # b is a or above: skip
+        mov 1, order
+        return
+    }
+    mov strcmp(x.line, y.line), order   # the same number: by the text
+}
+
+function read_all {
+    regs  r12 got : i64
+          r13 at  : *u8
+
+    loop {
+        mov room, got
+        sub used, got                   # room left
+        cmp CHUNK, got
+        jge {                           # room for a whole chunk: skip the growing
+            mov room, got
+            shl 1, got
+            mov heap_resize(whole, got), at
+            cmp 0, at
+            jne { return -12 }          # it grew: skip the failure
+            mov at, whole
+            mov got, room
+        }
+        mov whole, at
+        mov used, got
+        lea at + got*1, at              # where the next bytes go
+        mov read(fd, at, CHUNK), got
+        cmp 0, got
+        jg { return got }               # read some: skip the return
+        add got, used
+    }
+}
+
+function add_entry {
+    regs  rbx  e    : *Entry
+          rbp  size : i64
+          r9   p    : *u8
+          rsi  at   : *f64
+          rax  s    : i32
+          xmm0 v    : f64
+
+    mov count, size
+    cmp space, size
+    jl {                                # room for one more: skip the growing
+        mov space, size
+        shl 5, size                     # twice as many, 16 bytes each
+        preserve rdi
+        mov heap_resize(entries as *u8, size), p
+        restore rdi
+        cmp 0, p
+        jne {                           # it grew: skip the failure
+            call eprint("csort: out of memory\n")
+            call exit(1)
+        }
+        mov p as *Entry, entries
+        shl 1, space
+    }
+    mov entries, e
+    mov count, size
+    lea e[size], e                      # the new entry
+    mov line, e.line
+    lea e.value, at
+    mov str_to_f64(line, at), s
+    mov e.value, v
+    if s < 0 || v != v {                # not read, or "nan": no order for qsort
+        inc size                        # the line's number
+        call eprint("csort: line ", size, " is not a number\n")
+        call exit(1)
+    }
+    inc count
+}
+
+function start {
+    regs  rbx fd : i32
+          r12 i  : i64                  # where the line being read starts
+          r13 k  : i64                  # the byte being looked at
+          rbp e  : *Entry
+          rdi at : *u8
+          rax s  : i64
+          rdx c  : u8
+
+    mov 0, fd                           # standard input
+    cmp 2, argc
+    jl {                                # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                           # opened: skip the error
+            call eprint("csort: cannot open ", argv[1], "\n")
+            call exit(1)
+        }
+    }
+    mov heap_alloc(CHUNK), whole
+    mov CHUNK, room
+    mov heap_alloc(16 * 1024) as *Entry, entries
+    mov 1024, space
+    if whole = 0 || entries = 0 {
+        call eprint("csort: out of memory\n")
+        call exit(1)
+    }
+    mov read_all(fd), s
+    cmp 0, s
+    jge {                               # read it all: skip the error
+        call eprint("csort: cannot read the file\n")
+        call exit(1)
+    }
+
+    # Each line ends with a zero byte in place of its newline, and the
+    # last one gets one after it: read_all always leaves room.
+    mov whole, at
+    mov used, k
+    mov 0, at[k]
+    mov 0, i
+    mov 0, k
+    loop {
+        cmp used, k
+        jge break                       # every byte seen
+        mov whole, at
+        mov at[k], c
+        cmp '\n', c
+        jne {                           # not the end of a line: skip
+            mov 0, at[k]
+            lea at + i*1, at
+            call add_entry(at)
+            mov k, i
+            inc i                       # the next line starts after it
+        }
+        inc k
+    }
+    cmp used, i
+    jge {                               # nothing after the last newline: skip
+        mov whole, at
+        lea at + i*1, at
+        call add_entry(at)
+    }
+
+    call qsort(entries as *u8, count as u64, sizeof(Entry), compare)
+    mov entries, e
+    mov 0, i
+    loop {
+        cmp count, i
+        jge break                       # all printed
+        call printf("%s\n", e.line)
+        add sizeof(Entry), e
+        inc i
+    }
+    mov fflush(0), s                    # printf's buffer: written now
+    cmp 0, s
+    je {                                # written: skip the error
+        call eprint("csort: cannot write the output\n")
+        call exit(1)
+    }
+    call exit(0)                        # C's exit
+}

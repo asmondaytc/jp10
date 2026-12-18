@@ -57,6 +57,7 @@
  *   syscall 60 exit(rdi status: i32)
  *       returns never
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,8 @@ typedef struct {
     int pos;
     const char *path;
     int public_entry;   /* the entry being read was marked public (stage 7) */
+    const Source *src;  /* the file's lines, for a link line; NULL for the
+                           declarations file */
 } Parser;
 
 /* ------------------------------------------------------------------ */
@@ -259,6 +262,7 @@ static const char *const keywords[] = {
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except", "_",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
+    "callback",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", NULL
 };
 
@@ -626,6 +630,17 @@ static void expect_value_end(Parser *p, const char *name)
 }
 
 /* Read the entries of a section, the first one possibly on the keyword's line. */
+/* A link line, or a c line outside the functions section (stage 8):
+ * it ends the section it is in, so the error can say where it goes. */
+static int at_c_part(Parser *p)
+{
+    const Token *t = peek(p), *n = peek_at(p, 1);
+
+    if (is_word(t, "link") && (is_word(n, "lib") || is_word(n, "pkg")))
+        return 1;
+    return is_word(t, "c") && n->kind == T_WORD && is_punct(peek_at(p, 2), '(');
+}
+
 static void parse_entries(Parser *p, Program *prog, const char *section,
                           void (*entry)(Parser *, Program *))
 {
@@ -634,7 +649,7 @@ static void parse_entries(Parser *p, Program *prog, const char *section,
 
     for (;;) {
         skip_newlines(p);
-        if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
+        if (peek(p)->kind == T_EOF || starts_new_part(peek(p)) || at_c_part(p))
             break;
         /* public in front of an entry (stage 7): only in a library */
         p->public_entry = 0;
@@ -710,6 +725,19 @@ static void parse_struct_entry(Parser *p, Program *prog)
     s.line = name->line;
     s.is_public = p->public_entry;
     s.file = p->path;
+
+    /* A struct with no braces (stage 8): C's own, such as SDL_Window,
+     * whose contents JP10 never sees.  Only pointers to it are allowed. */
+    if (t->kind == T_NEWLINE || t->kind == T_EOF) {
+        if (t->kind == T_NEWLINE)
+            p->pos--;           /* give the newline back */
+        expect_line_end(p, s.name, "");
+        s.opaque = 1;
+        prog->structs = xrealloc(prog->structs,
+                                 (size_t)(prog->nstructs + 1) * sizeof *prog->structs);
+        prog->structs[prog->nstructs++] = s;
+        return;
+    }
     if (!is_punct(t, '{'))
         error_at(p->path, t->line, "expected { after %s, found %s\n"
                  "Write it as: %s { id: u32, flags: u32 }", name->text, describe(t),
@@ -1016,6 +1044,176 @@ static void parse_contract_lines(Parser *p, Decl *d)
     }
 }
 
+/*
+ * link pkg-config NAME, or link lib NAME (stage 8): the C libraries a
+ * description file needs.  NAME is taken from the line as written, since
+ * a pkg-config name such as gtk+-3.0 is not one JP10 word.
+ */
+static void parse_link(Parser *p, Program *prog)
+{
+    Token *t = next(p);         /* link */
+    int line = t->line, is_pkg, i;
+    const char *at, *end;
+    char *what;
+
+    if (!prog->is_library)
+        error_at(p->path, line, "only a library may have link lines\n"
+                 "Put the link and c lines in a small library in the program's folder, "
+                 "and use it.");
+    t = next(p);
+    is_pkg = is_word(t, "pkg") && is_punct(peek(p), '-') && is_word(peek_at(p, 1), "config");
+    if (!is_pkg && !is_word(t, "lib"))
+        error_at(p->path, line, "expected pkg-config or lib after link, found %s\n"
+                 "Write it as: link pkg-config sdl2, or link lib m", describe(t));
+
+    /* The name: the rest of the line, up to a comment. */
+    at = strstr(p->src->lines[line - 1], is_pkg ? "config" : "lib");
+    at += is_pkg ? 6 : 3;
+    while (*at == ' ' || *at == '\t')
+        at++;
+    end = at;
+    while (*end != '\0' && *end != ' ' && *end != '\t' && *end != '#')
+        end++;
+    if (end == at)
+        error_at(p->path, line, "expected a name after %s, found the end of the line\n"
+                 "Write it as: %s", is_pkg ? "pkg-config" : "lib",
+                 is_pkg ? "link pkg-config sdl2" : "link lib m");
+    for (i = 0; at + i < end; i++)
+        if (!isalnum((unsigned char)at[i]) && strchr("_.+-", at[i]) == NULL)
+            error_at(p->path, line, "%.*s is not a library's name\n"
+                     "A name holds letters, digits, and _ . + -", (int)(end - at), at);
+    while (*end == ' ' || *end == '\t')
+        end++;
+    if (*end != '\0' && *end != '#')
+        error_at(p->path, line, "expected the end of the line after the name, found %s\n"
+                 "Put each library on a link line of its own.", end);
+    what = xmalloc((size_t)(end - at) + 16);
+    if (is_pkg)
+        sprintf(what, "pkg-config %.*s", (int)(end - at), at);
+    else
+        sprintf(what, "-l%.*s", (int)(end - at), at);
+    for (i = 0; i < prog->nlinks; i++)
+        if (strcmp(prog->links[i], what) == 0)
+            error_at(p->path, line, "%s is already linked, on line %d\n"
+                     "Remove this line.", what, prog->link_lines[i]);
+
+    /* Skip the tokens of the line, whatever the name made of them. */
+    while (peek(p)->kind != T_NEWLINE && peek(p)->kind != T_EOF)
+        next(p);
+    next(p);
+    prog->links = xrealloc(prog->links, (size_t)(prog->nlinks + 1) * sizeof *prog->links);
+    prog->link_lines = xrealloc(prog->link_lines,
+                                (size_t)(prog->nlinks + 1) * sizeof *prog->link_lines);
+    prog->links[prog->nlinks] = what;
+    prog->link_lines[prog->nlinks++] = line;
+}
+
+/*
+ * c NAME(arg: TYPE, ...) returns TYPE  (stage 8, chapter 9): a C
+ * function.  C fixes the registers, so none are written; check.c fills
+ * them in.  ", ..." at the end takes more arguments, as printf does.
+ */
+static void parse_c_line(Parser *p, Program *prog, Token *c, int is_public)
+{
+    Token *t;
+    Decl d;
+
+    if (!prog->is_library)
+        error_at(p->path, c->line, "only a library may have c lines\n"
+                 "Put the link and c lines in a small library in the program's folder, "
+                 "and use it.");
+    prog->uses_c = 1;
+    memset(&d, 0, sizeof d);
+    d.file = p->path;
+    d.line = c->line;
+    d.is_c = 1;
+    d.is_public = is_public;
+    d.result_reg = REG_NONE;
+    d.name = next(p)->text;
+    next(p);    /* ( */
+
+    if (is_punct(peek(p), ')')) {
+        next(p);
+    } else {
+        for (;;) {
+            Param *pa = &d.params[d.nparams];
+
+            t = peek(p);
+            if (is_punct(t, '.') && is_punct(peek_at(p, 1), '.') && is_punct(peek_at(p, 2), '.')) {
+                next(p);
+                next(p);
+                next(p);
+                d.varargs = 1;
+                t = next(p);
+                if (!is_punct(t, ')'))
+                    error_at(p->path, t->line, "... must be last, found %s after it\n"
+                             "Write it as: c printf(format: reads *u8, ...) returns i32",
+                             describe(t));
+                break;
+            }
+            if (d.nparams == MAX_ARGS)
+                error_at(p->path, t->line, "%s has more than %d arguments\n"
+                         "JP10 calls C functions with at most %d.", d.name, MAX_ARGS, MAX_ARGS);
+            if (t->kind == T_WORD && reg_lookup(t->text) != REG_NONE
+                && peek_at(p, 1)->kind == T_WORD)
+                error_at(p->path, t->line, "a c line names no registers\n"
+                         "C decides where each argument goes.  Write it as: %s: type",
+                         peek_at(p, 1)->text);
+            if (t->kind != T_WORD)
+                error_at(p->path, t->line, "expected argument %d of %s, found %s\n"
+                         "Write each argument as a name and a type: count: i32",
+                         d.nparams + 1, d.name, describe(t));
+            next(p);
+            pa->name = t->text;
+            pa->line = t->line;
+            pa->reg = REG_NONE;
+            pa->length_of = -1;
+            t = next(p);
+            if (!is_punct(t, ':'))
+                error_at(p->path, t->line, "expected : after %s, found %s\n"
+                         "Write each argument as a name and a type: %s: i32",
+                         pa->name, describe(t), pa->name);
+            pa->type = parse_type(p, 1);
+            d.nparams++;
+            t = next(p);
+            if (is_punct(t, ')'))
+                break;
+            if (!is_punct(t, ','))
+                error_at(p->path, t->line, "expected , or ) after argument %d of %s, found %s\n"
+                         "Separate the arguments with commas and close the list with ).",
+                         d.nparams, d.name, describe(t));
+        }
+    }
+
+    /* returns TYPE or returns never, on the same line */
+    if (is_word(peek(p), "returns")) {
+        t = next(p);
+        d.result_line = t->line;
+        if (is_word(peek(p), "never")) {
+            next(p);
+            d.never_returns = 1;
+        } else {
+            if (peek(p)->kind == T_WORD && reg_lookup(peek(p)->text) != REG_NONE)
+                error_at(p->path, t->line, "a c line names no registers\n"
+                         "C decides where the result comes back.  Write it as: returns i32");
+            d.result_type = parse_type(p, 1);
+            d.has_result = 1;
+        }
+    }
+    expect_line_end(p, d.has_result || d.never_returns ? "the result" : "the arguments",
+                    "Write it on one line, as: c abs(n: i32) returns i32");
+    skip_newlines(p);
+    t = peek(p);
+    if (is_word(t, "returns") || is_word(t, "uses") || is_word(t, "changes"))
+        error_at(p->path, t->line, "a c line has no %s line below it\n"
+                 "%s", t->text, is_word(t, "returns")
+                 ? "Put the result on the c line itself: c abs(n: i32) returns i32"
+                 : "C fixes what a C function changes (chapter 9).  Remove the line.");
+
+    prog->decls = xrealloc(prog->decls, (prog->ndecls + 1) * sizeof *prog->decls);
+    prog->decls[prog->ndecls++] = d;
+}
+
 static void parse_functions_section(Parser *p, Program *prog)
 {
     int is_public;
@@ -1028,7 +1226,8 @@ static void parse_functions_section(Parser *p, Program *prog)
         Decl d;
 
         skip_newlines(p);
-        if (peek(p)->kind == T_EOF || starts_new_part(peek(p)))
+        if (peek(p)->kind == T_EOF || starts_new_part(peek(p))
+            || (at_c_part(p) && is_word(peek(p), "link")))
             break;
 
         name = next(p);
@@ -1048,12 +1247,28 @@ static void parse_functions_section(Parser *p, Program *prog)
                      "Write the declaration first, as in: add_tax(rdi price: i64)",
                      name->text);
 
+        /* c NAME(...): a C function (stage 8) */
+        if (is_word(name, "c") && peek(p)->kind == T_WORD && is_punct(peek_at(p, 1), '(')) {
+            parse_c_line(p, prog, name, is_public);
+            continue;
+        }
+
         memset(&d, 0, sizeof d);
         d.file = p->path;
-        d.name = name->text;
-        d.line = name->line;
         d.result_reg = REG_NONE;
         d.is_public = is_public;
+
+        /* callback NAME(...): a function C may call (stage 8) */
+        if (is_word(name, "callback") && peek(p)->kind == T_WORD) {
+            d.is_callback = 1;
+            name = next(p);
+            if (is_word(name, "start"))
+                error_at(p->path, name->line, "start cannot be a callback\n"
+                         "start is where the program begins.  Make a function of its own "
+                         "for C to call.");
+        }
+        d.name = name->text;
+        d.line = name->line;
 
         t = next(p);
         if (!is_punct(t, '('))
@@ -1998,6 +2213,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
     p.pos = 0;
     p.path = toks->path;
     p.public_entry = 0;
+    p.src = src;
 
     /* program NAME, or library NAME (chapter 5) */
     skip_newlines(&p);
@@ -2045,6 +2261,14 @@ Program *parse_program(const Source *src, const TokenList *toks)
         expect_line_end(&p, "the library's name", "Put each library on a use line of its own.");
     }
 
+    /* link lines (stage 8), straight after the use lines */
+    for (;;) {
+        skip_newlines(&p);
+        if (!is_word(peek(&p), "link"))
+            break;
+        parse_link(&p, prog);
+    }
+
     for (;;) {
         int which = -1, i;
 
@@ -2061,17 +2285,19 @@ Program *parse_program(const Source *src, const TokenList *toks)
             if (is_word(t, "use"))
                 error_at(p.path, t->line, "use lines come straight after the first line\n"
                          "Move it up, before the sections.");
+            if (is_word(t, "link"))
+                error_at(p.path, t->line, "link lines come straight after the use lines\n"
+                         "Move it up, before the sections.");
             if (is_word(t, "program") || is_word(t, "library"))
                 error_at(p.path, t->line, "%s can only appear once, on the first line\n"
                          "Remove this line.", t->text);
             if (is_word(t, "function"))
                 error_at(p.path, t->line, "a function body must be in the code section\n"
                          "Add a line with code above it.");
-            /* The lines of a C library's description file (chapter 9) */
-            if (is_word(t, "c") || is_word(t, "link"))
-                error_at(p.path, t->line, "calling C is not supported yet\n"
-                         "It comes in stage 8, with description files such as: c SDL_Init(flags: "
-                         "u32) returns i32");
+            /* A C function's line belongs in the functions section. */
+            if (is_word(t, "c") && peek_at(&p, 1)->kind == T_WORD)
+                error_at(p.path, t->line, "a c line belongs in the functions section\n"
+                         "Move it below the line: functions");
             error_at(p.path, t->line, "expected a section name, found %s\n"
                      "Sections start with const, struct, data, buffers, text, functions "
                      "or code.", describe(t));
@@ -2167,6 +2393,9 @@ static Type *parse_base_type(Parser *p, int allow_reads)
             ty = new_type(w[0], bits);
         else if (strcmp(w, "f32") == 0 || strcmp(w, "f64") == 0)
             ty = new_type('f', bits);       /* a decimal (stage 8) */
+        else if (strcmp(w, "callback") == 0)
+            ty = new_type('c', 64);         /* a function C calls (stage 8);
+                                               check.c allows it only in c lines */
         else if (!is_reserved_word(w)) {
             /* a struct's name, found by check.c */
             ty = new_type('s', 0);
@@ -2387,6 +2616,7 @@ void parse_syscalls(Program *prog, const TokenList *toks)
     p.pos = 0;
     p.path = toks->path;
     p.public_entry = 0;
+    p.src = NULL;
 
     for (;;) {
         skip_newlines(&p);

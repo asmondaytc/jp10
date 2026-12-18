@@ -18,6 +18,7 @@ return function(J)
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
+    "callback",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si",
   }
   local instructions = {
@@ -89,6 +90,10 @@ return function(J)
       { pattern = "0b[01_]+",                   type = "number"   },
       { pattern = "%d[%d_]*",                   type = "number"   },
       { pattern = "%->",                        type = "operator" },
+      -- a description file (stage 8): "public c NAME(", "link pkg-config", "link lib"
+      { pattern = "public%s+c%f[%s]",           type = "keyword"  },
+      { pattern = "link%s+pkg%-config%f[%s]",   type = "keyword"  },
+      { pattern = "link%s+lib%f[%s]",           type = "keyword"  },
       { pattern = "[%a_][%w_]*%f[(]",           type = "function" },   -- a call
       { pattern = "[%a_][%w_]*",                type = "symbol"   },
       { pattern = "[%[%]%(%){}:,.*=<>!&|+%-]",  type = "operator" },

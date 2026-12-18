@@ -1,0 +1,2 @@
+tests/errors/parse_c_line_in_program.j10:5: error: only a library may have c lines
+    Put the link and c lines in a small library in the program's folder, and use it.

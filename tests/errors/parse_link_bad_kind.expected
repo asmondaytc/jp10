@@ -1,0 +1,2 @@
+tests/errors/parse_link_bad_kind.j10:3: error: expected pkg-config or lib after link, found 'library'
+    Write it as: link pkg-config sdl2, or link lib m

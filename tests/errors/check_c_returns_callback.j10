@@ -1,0 +1,5 @@
+# A function pointer comes back as a plain pointer.
+library cish
+
+functions
+    public c signal_handler() returns callback

@@ -1,0 +1,19 @@
+# What jp10 header left out of mylib, written by hand (chapter 9).  It is
+# a second library that uses the generated one, so running jp10 header
+# again replaces nothing here.
+library mylib_extra
+use mylib
+
+const   public MY_LOOP = 7              # mylib.h's "loop": a JP10 keyword
+
+functions
+    # MY_MAX, a C macro: the bigger of a and b
+    public my_max(rdi a: i64, rsi b: i64)
+        returns rax bigger: i64
+
+code
+function my_max {
+    mov a, bigger
+    cmp b, a
+    jge { mov b, bigger }               # a is b or more: skip
+}

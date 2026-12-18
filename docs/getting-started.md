@@ -600,6 +600,86 @@ It prints `area 7.07, about 7.0685834705770345` and then `whole part 7`.
 
 **In the editor,** the `xmm` registers appear in the register panel with their names, and a decimal shows its value as `print` writes it. Its lights are split into its three parts: the sign, the exponent and the fraction.
 
+## 11. Calling C: csort
+
+`csort` sorts the lines of a file by the numbers on them, with C's own `qsort`, and prints them with C's `printf`. It agrees with `sort -n`:
+
+```text
+$ printf '10\n-2.5\n1.50\n3\n1.5\n' | ./csort
+-2.5
+1.5
+1.50
+3
+10
+```
+
+Its whole source is `tests/csort.j10`. Here are the new parts.
+
+**C comes in through a description file.** `use cstd` takes in `lib/cstd.j10`, which describes C's standard library. Each of its lines says what a C function takes and gives, with no registers, because C fixes those:
+
+```text
+    public c printf(format: reads *u8, ...) returns i32
+    public c qsort(base: *u8, count: u64, size: u64, compare: callback)
+```
+
+`lib/cmath.j10` does the same for C's maths library (`sqrt`, `sin`, `pow` and the rest). For any other C library, `jp10 header` writes the description file for you (see the reference).
+
+**Using C changes a few things.** A program that ends up with a description file uses C: `start` becomes C's `main`, `exit` becomes C's `exit` (so `printf`'s buffer is written), `use print` empties C's buffer before it writes, and the program is linked by `gcc`. A program that does not use C is built exactly as before.
+
+**A C function is called like any other.** Its result is moved, as always:
+
+```
+    mov strcmp(x.line, y.line), order   # the same number: by the text
+```
+
+```
+        call printf("%s\n", e.line)
+```
+
+**Every C call destroys** `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and every `xmm` register, so a function that calls C lists them in its `changes`, or keeps what it needs in `rbx`, `rbp` and `r12`-`r15`, which C keeps.
+
+**A callback is a function C calls.** `qsort` calls `compare` to put two lines in order. `callback` in front of its declaration lets C call it, and its registers must be the ones C uses: `rdi`, `rsi`, `rdx`, `rcx`, `r8` and `r9` for whole numbers and pointers, `xmm0` to `xmm7` for decimals, and the result in `rax` or `xmm0`. It may not change `rbx`, `rbp` or `r12`-`r15`.
+
+```
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+```
+
+Its name is handed over where C takes a callback:
+
+```
+    call qsort(entries as *u8, count as u64, sizeof(Entry), compare)
+```
+
+A function that hands a callback to C lists what the callback uses and changes, as if it called it.
+
+Here is a whole program that calls C twice, and prints with both `printf` and `print`:
+
+```
+program angle
+use print
+use cstd
+use cmath
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx  n    : i32
+          xmm8 long : f64
+
+    mov hypot(3.0, 4.0), long
+    call printf("the long side is %.1f\n", long)
+    mov abs(-7), n
+    call print("abs gives ", n, "\n")
+    call exit(0)
+}
+```
+
+It prints `the long side is 5.0`, then `abs gives 7`, in that order: `print` writes what `printf` still holds first.
+
 ## When something is wrong
 
 **The translator refuses it.** Read the second line of the message as well, which says what to do. It never changes your code.

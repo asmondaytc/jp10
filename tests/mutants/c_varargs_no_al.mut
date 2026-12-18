@@ -1,0 +1,7 @@
+# A call to a C function that takes ... says no xmm register holds an argument.
+file lower.c
+old
+        op2(L, L_MOV, s->line, 32, imm_op(0, (unsigned long long)d->nxmm, 32),
+new
+        op2(L, L_MOV, s->line, 32, imm_op(0, 0, 32),
+end

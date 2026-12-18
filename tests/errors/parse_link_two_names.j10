@@ -1,0 +1,3 @@
+# One library on each link line.
+library mathish
+link lib m pthread

@@ -1,0 +1,7 @@
+# C's seventh and eighth decimal arguments go on the stack, not in xmm6 and xmm7.
+file check.c
+old
+        if (c_decimal(pa->type) && decs < 8)
+new
+        if (c_decimal(pa->type) && decs < 6)
+end

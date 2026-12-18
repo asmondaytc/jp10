@@ -1,0 +1,34 @@
+# A callback handed to C counts as called there: its lists join the caller's.
+program prog
+use cstd
+
+data    calls : i64 = 0
+        nums  : i32[4] = { 4, 2, 3, 1 }
+
+functions
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax order: i32
+        changes calls
+
+    sort()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, nums
+
+    start()
+
+code
+function compare {
+    inc calls
+    mov 0, order
+}
+
+function sort {
+    regs  rax p : *i32
+
+    lea nums, p
+    call qsort(p as *u8, 4, 4, compare)
+}
+
+function start {
+    call sort()
+    call exit(0)
+}

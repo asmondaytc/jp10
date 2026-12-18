@@ -1,2 +1,2 @@
-tests/libs7/cline/sdlish.j10:3: error: calling C is not supported yet
-    It comes in stage 8, with description files such as: c SDL_Init(flags: u32) returns i32
+tests/libs7/cline/main.j10:5: error: only a library may have c lines
+    Put the link and c lines in a small library in the program's folder, and use it.

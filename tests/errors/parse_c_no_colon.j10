@@ -1,0 +1,5 @@
+# Each argument is a name and a type.
+library cish
+
+functions
+    public c abs(n i32) returns i32

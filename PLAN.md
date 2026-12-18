@@ -1098,7 +1098,7 @@ A line in the panel shows the real instructions for the line the cursor is on, a
 - F10 is gdb's `next`, Shift+F10 its `step` (into a library too), Ctrl+Shift+F10 its `finish`, which stops just after the call; that instruction may belong to the next line. Ctrl+Shift+F9 pauses a running program where it is. Shift+F5 ends the session.
 - The stop's line has a bar, and the cursor goes to it. The register panel then shows the state of that line, the instructions line still follows the cursor, and stepping never moves the focus out of the code.
 - A value shows only where `jp10 regs` says the register or number holds one. What the last step changed has a bar at its left and bright text. A flip is not a step: it does not change what is marked.
-- Stopped in a library, its source opens read-only, and the panel shows the library's own names, states and lights: `jp10 regs` reads a library file too (`jp10 check` still refuses one, as it is not a program). Only if that fails does the panel show the registers as they are, and say so.
+- Stopped in a library, its source opens read-only, and the panel shows the library's own names, states and lights: `jp10 regs` reads a library file too (`jp10 check` still refuses one, as it is not a program). Only if that fails does the panel show the registers as they are, and say so; the `xmm` registers are shown too, each as an `f64` with its bits (stage 8).
 - The flags' lights are lit only where the flags are set; destroyed or mixed flags leave them dark and say so. Clicking a flag light flips that flag; clicking a bit flips it in the chosen register, stack number or data number. Nothing flips where there is no value.
 - The program's input and output go through two named pipes: Ctrl+Alt+I's prompt and Ctrl+D work as for F5, and `< FILE` gives it a file.
 - Breakpoints move with their lines while editing, and are not kept after the editor closes.
@@ -1226,15 +1226,32 @@ These hold the same contracts as chapter 5, without register names, because C fi
 library sdl2
 link    pkg-config sdl2
 
-const   SDL_INIT_VIDEO = 0x20
-const   SDL_INIT_AUDIO = 0x10
-struct  SDL_Rect { x: i32, y: i32, w: i32, h: i32 }
+const   public SDL_INIT_VIDEO = 0x20
+        public SDL_INIT_AUDIO = 0x10
+struct  public SDL_Rect { x: i32, y: i32, w: i32, h: i32 }
+        public SDL_Window               # contents unknown: only pointers to it
 
-c SDL_Init(flags: u32) returns i32
-c SDL_Delay(ms: u32)
+functions
+    public c SDL_Init(flags: u32) returns i32
+    public c SDL_Delay(ms: u32)
 ```
 
+**Where the lines go (stage 8).** `link` lines come straight after the `use` lines. `c` lines go in the `functions` section, beside ordinary declarations, and follow the library rules of chapter 5: with `public` a program may call it, without it only the library itself can, as `print_c` calls `fflush`. Only a library may have `c` and `link` lines; in a program they are an error that says to put them in a small library in the program's folder and use it.
+
 **Most of each file can be generated.** `gcc -aux-info` lists every function a C header declares. A test on `ncurses.h` gave 552 in one run. A small `jp10 header` tool would turn that list into `c` lines, and add constants and struct layouts. That is how all of SDL gets covered without typing it in.
+
+**`jp10 header NAME HEADER [PKG]`** (stage 8) writes a whole description file to standard output, such as `jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10`:
+
+- the `library NAME` line, and a `link pkg-config PKG` line when PKG is given;
+- a public `const` for each `#define` of a plain whole number;
+- a public struct for each struct whose fields all have JP10 types, and an opaque one (no braces) for the others;
+- a public `c` line for each function.
+
+Only what belongs to the library itself comes out. `SDL.h` pulls in the standard C headers, and their functions, constants and structs stay out: a line is kept only when it was declared in HEADER itself, or in a file under HEADER's folder or under one of PKG's include folders (`pkg-config --cflags-only-I`). A folder the C compiler searches on its own, such as `/usr/include`, never counts as one of these, so for `zlib.h` only `zlib.h` itself is read.
+
+Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union, a bitfield, a macro that looks like a function) is listed at the end too, for a person to write by hand.
+
+**What you write by hand survives running it again** because it lives in a second, small library that uses the generated one, such as `sdl2_extra.j10` with `use sdl2`. `jp10 header` writes only its own file, so running it again replaces nothing you wrote. A program that needs the extra lines uses both libraries, as chapter 5 asks.
 
 **Some things need a hand-written line.** A few common calls, such as `SDL_LoadWAV` and `g_signal_connect`, are C macros and not real functions. The description file points them at the function underneath.
 
@@ -1260,6 +1277,11 @@ c SDL_Delay(ms: u32)
 - **`print` and C's `printf`:** in a program that uses C, `use print` reads `lib/print_c.j10`. It empties C's buffer with `fflush` before print writes, and then print writes as it always does, so a failed write is still noticed and the lines come out in order. Its contract is the same as without C: it saves any `xmm` register `fflush` would destroy.
 - **The stack:** in a program that uses C, every frame is sized so that `rsp` is a multiple of 16 at every call; arguments after the sixth go into an area at the bottom of the frame, not through pushes. A result smaller than 64 bits leaves junk in the rest of its register; JP10 reads it at its declared size, and the junk build puts junk there to prove it.
 - **Linking:** only a program that uses C is linked with `gcc -no-pie`, with the libraries its `link` lines name.
+- **Names that are also C's (decided while building):** in the one `.s` file a local name would catch a call meant for C, so a name of the program's that is also the name of a C function some `c` line declares (or `main` or `exit`) goes out as `program.NAME`, and a library's as `LIB.NAME`. The program sees no difference; only `jp10 asm` and gdb show it.
+- **After `...` (decided while building):** a whole-number constant is an `i32`, or an `i64` (`u64`) if it does not fit; a decimal constant an `f64`; a string a `reads *u8`; an array a pointer to its items; a variable keeps its type, but `i8`, `u8`, `i16` and `u16` widen to `i32`, as C does. An `f32` is refused: C wants a double, so convert it with `cvtss2sd`. `al` gets the number of decimal arguments in `xmm` registers.
+- **Small whole numbers to C** are widened to 32 bits in their register or stack slot, as compilers expect.
+- **Arguments on the stack** are stored before any register is loaded; a value not already in a register (or a small constant) goes through `r11`, so no argument may be read from `r11` in such a call.
+- **`jp10 header` (decided while building):** a declaration that is `static` (an inline function) has no symbol and is left out; a packed struct, whose fields are not lined up, stays opaque; a pointer to a struct from the system's own headers (such as `FILE *`) is `*u8`; a typedef of a pointer is read as what it stands for (`z_streamp` is `*z_stream`); a struct's tag and its typedef are one struct, under the typedef's name. Enum values are not turned into constants yet.
 - **Where they live:** `lib/cstd.j10` (C's standard library: printf, qsort, strcmp, fflush, malloc, free and so on) and `lib/cmath.j10` (`link lib m`).
 
 ### Sound
@@ -1353,6 +1375,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 **Stage 7.** `tac` is compared with the system's `tac` on every text file in the project, an empty file, a file with no newline at the end, one line of 10 MB and a million short lines, which must take fewer than 10,000 `write` calls (counted with gdb). `tests/tools/heapagree` sends 100,000 random requests to a JP10 driver program and checks its answers against a model in C: pieces never overlap, contents survive, sizes are right, guard bytes surround each piece, and everything is given back at the end; the same for the arena. `tests/tools/ptyrun` runs `menu` in a pseudo-terminal: it sends keys with delays, resizes the window, and compares the terminal settings before and after, byte for byte. Each library rule has a small folder of files in `tests/libs7`. Broken copies include a heap that hands out the same piece twice, a resize that forgets the contents, and a `term` that does not put one setting back. The editor's tests run full-screen programs in `tests/editor/fake-term`, a stand-in terminal that runs the window's command through `ptyrun`, with F5, F9, the register panel and the lights, and step into a library of the program's own folder.
 
 **Stage 8, first half.** `tests/tools/decagree` checks decimal arithmetic, compares, conversions and every jump, taken and not taken, against C, bit for bit, in both sizes, with values in registers and memory. `printagree` checks decimal printing against printf for 100,000 random values and the edge cases at 0 to 17 places; `stragree` checks `str_to_f64` against strtod bit for bit, and that plain print reads back the same. `stats` is compared with the same program in C. pathcheck, `jp10 regs`, the junk build and `--check` cover the `xmm` registers. Broken copies include a compare that ignores not a number, an `xmm` register not marked destroyed, and printing that cuts off instead of rounding.
+
+**Stage 8, second half.** `tests/tools/cagree` writes programs, their description files and their C functions: C functions with 1 to 12 arguments of every type, from constants, registers, stack names and data, so some go on the stack; callbacks C calls with up to six whole numbers and six decimals; and calls with `...`. Every C function also checks that the stack was lined up to 16 bytes. Each runs in the three builds. `csort` is compared with `sort -n`, from a file and standard input, with ties, `-0`, no final newline and 200,000 lines. `tests/cexit.j10` checks that `exit` writes `printf`'s buffer, and a test checks that `print_c.j10` differs from `print.j10` only by the `fflush`. `jp10 header` is run on `tests/header`'s own small library (with a `.pc` file), whose output is compared line for line and then used by a program, with a hand-written second library, in the three builds; and on zlib, SDL2, ncurses and GTK 3 when pkg-config knows them, where `jp10` must take every line. pathcheck has an `f32`, and the contract tests keep `xmm` registers with `preserve`. Broken copies include a frame not lined up, `al` left 0, the seventh decimal on the stack, `exit` left as the system call, `print_c` without its `fflush`, and callbacks that may change `rbx` or whose lists are not followed.
 
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 

@@ -108,13 +108,29 @@ static LOperand reg_op(Reg r, int bits)
     return o;
 }
 
+/* Bytes at the bottom of the frame for the arguments C takes on the
+ * stack (stage 8); the preserve slots and stack names come above them. */
+static int current_out;
+
 static LOperand stack_op(int slot, int bits)
 {
     LOperand o;
 
     memset(&o, 0, sizeof o);
     o.kind = LO_STACK;
-    o.offset = slot * 8;
+    o.offset = current_out + slot * 8;
+    o.bits = bits;
+    return o;
+}
+
+/* Stack slot K of the arguments C takes on the stack: K*8 above rsp. */
+static LOperand out_op(int k, int bits)
+{
+    LOperand o;
+
+    memset(&o, 0, sizeof o);
+    o.kind = LO_STACK;
+    o.offset = k * 8;
     o.bits = bits;
     return o;
 }
@@ -142,6 +158,65 @@ static long long current_stack_base;
 static const char *current_lib;
 static const Program *current_prog;
 
+/*
+ * A program that uses C (stage 8): its start is C's main, exit is C's
+ * exit, and every name a c line gives C is C's own.  The program's own
+ * names stay local, so they never reach C; but in the one .s file a
+ * local name would catch a call meant for C, so a name of the program's
+ * that is also a C function's goes out as program.NAME, and a library's
+ * as LIB.NAME.
+ */
+static int uses_c;
+static const char **c_names;
+static int nc_names;
+
+/* In a program that uses C, a call to exit is C's exit (chapter 9). */
+static int c_exit(const Decl *d)
+{
+    return uses_c && d->is_syscall && strcmp(d->name, "exit") == 0;
+}
+
+static int is_c_name(const char *name)
+{
+    int i;
+
+    for (i = 0; i < nc_names; i++)
+        if (strcmp(c_names[i], name) == 0)
+            return 1;
+    return 0;
+}
+
+/* NAME as program.NAME or LIB.NAME: OWNER is the library it belongs to,
+ * or NULL for the file being lowered. */
+static const char *renamed(const char *owner, const char *name)
+{
+    char *s;
+
+    if (owner == NULL)
+        owner = current_lib != NULL ? current_lib : "program";
+    s = xmalloc(strlen(owner) + strlen(name) + 2);
+    sprintf(s, "%s.%s", owner, name);
+    return s;
+}
+
+/* The library another library's public entry comes from, or NULL. */
+static const char *owner_of(const char *name)
+{
+    const Program *p = current_prog;
+    int i;
+
+    for (i = 0; i < p->ndatas; i++)
+        if (strcmp(p->datas[i].name, name) == 0)
+            return p->datas[i].lib;
+    for (i = 0; i < p->nbufs; i++)
+        if (strcmp(p->bufs[i].name, name) == 0)
+            return p->bufs[i].lib;
+    for (i = 0; i < p->ntexts; i++)
+        if (strcmp(p->texts[i].name, name) == 0)
+            return p->texts[i].lib;
+    return NULL;
+}
+
 /* A name that keeps its own symbol inside a library: one of its public
  * entries, or another library's public entry it uses (stage 7). */
 static int plain_symbol(const char *name)
@@ -165,6 +240,8 @@ static const char *symbol(const char *name)
 {
     char *s;
 
+    if (name != NULL && is_c_name(name))
+        return renamed(owner_of(name), name);
     if (current_lib == NULL || name == NULL || plain_symbol(name))
         return name;
     s = xmalloc(strlen(current_lib) + strlen(name) + 2);
@@ -175,6 +252,10 @@ static const char *symbol(const char *name)
 /* What a call jumps to: a library's public function keeps its own name. */
 static const char *callee_symbol(const Decl *d)
 {
+    if (d->is_c)
+        return d->name;         /* C's own name */
+    if (is_c_name(d->name))
+        return renamed(d->lib, d->name);
     if (d->lib != NULL || d->is_public)
         return d->name;
     return symbol(d->name);
@@ -1586,9 +1667,14 @@ static void load_arguments(Lower *L, const Stmt *s)
         const Value *v = &s->values[i];
         ArgMove m;
 
+        if (d->params[i].reg == REG_NONE)
+            continue;           /* C takes it on the stack: stored already */
         memset(&m, 0, sizeof m);
         m.dst = d->params[i].reg;
         m.dst_bits = d->params[i].type->bits;
+        /* C wants a whole number below 32 bits widened to 32 (stage 8) */
+        if (d->is_c && m.dst_bits < 32 && !IS_XMM(m.dst))
+            m.dst_bits = 32;
         m.v = v;
         if (v->kind == V_PLACE && v->place.kind == P_REG) {
             m.kind = M_REG;
@@ -1612,6 +1698,16 @@ static void load_arguments(Lower *L, const Stmt *s)
             m.kind = M_NUMBER;
         } else if (v->kind == V_DECIMAL) {
             m.kind = M_DECIMAL;
+        } else if (v->kind == V_FUNC) {
+            /* a callback's address (stage 8): lea NAME(%rip) */
+            m.kind = M_ADDR;
+            memset(&m.mem, 0, sizeof m.mem);
+            m.mem.kind = LO_MEM;
+            m.mem.bits = 64;
+            m.mem.base = REG_NONE;
+            m.mem.index = REG_NONE;
+            m.mem.scale = 1;
+            m.mem.name = callee_symbol(v->func);
         } else {
             m.kind = M_STRING;
         }
@@ -1707,9 +1803,135 @@ static void load_arguments(Lower *L, const Stmt *s)
                reg_op(in_place[i].dst, 0), in_place[i].dst_bits,
                reg_op(in_place[i].dst, in_place[i].dst_bits));
 
-    /* The system call number goes in rax last; it fits in 32 bits. */
-    if (d->is_syscall)
+    /* The system call number goes in rax last; it fits in 32 bits.  In a
+     * program that uses C, exit is C's exit, which needs none. */
+    if (d->is_syscall && !c_exit(d))
         op2(L, L_MOV, s->line, 32, imm_op(0, d->number, 32), reg_op(RAX, 32));
+    /* A C function that takes ... wants in al how many xmm registers
+     * hold arguments (stage 8). */
+    if (d->is_c && d->varargs)
+        op2(L, L_MOV, s->line, 32, imm_op(0, (unsigned long long)d->nxmm, 32),
+            reg_op(RAX, 32));
+}
+
+/*
+ * The arguments C takes on the stack (stage 8): each into its 8-byte
+ * slot at the bottom of the frame, before any register is loaded.  A
+ * value not already in a register, and not a small constant, goes
+ * through r11, which the call destroys anyway.  A whole number below 32
+ * bits is widened to 32 first, as C wants.
+ */
+static void store_stack_arguments(Lower *L, const Stmt *s)
+{
+    const Decl *d = s->decl;
+    int i;
+
+    for (i = 0; i < d->nparams; i++) {
+        const Param *pa = &d->params[i];
+        const Value *v = &s->values[i];
+        LOperand slot;
+        int bits = pa->type->bits;
+
+        if (pa->reg != REG_NONE)
+            continue;
+        if (pa->type->letter != 'f' && bits < 32)
+            bits = 32;
+        if (pa->type->letter == '*' || pa->type->letter == 'c')
+            bits = 64;
+        slot = out_op(pa->stack_slot, bits);
+        switch (v->kind) {
+        case V_PLACE:
+            if (v->place.kind == P_REG && v->place.type->bits >= bits) {
+                op2(L, L_MOV, s->line, bits, reg_op(v->place.reg, bits), slot);
+                break;
+            }
+            if (v->place.type->bits < bits)
+                extend(L, s->line, type_signed(&v->place), v->place.type->bits,
+                       place_op(&v->place, 0), bits, reg_op(R11, bits));
+            else
+                op2(L, L_MOV, s->line, bits, place_op(&v->place, bits), reg_op(R11, bits));
+            op2(L, L_MOV, s->line, bits, reg_op(R11, bits), slot);
+            break;
+        case V_NUMBER:
+            if (fits_imm32(v->negative, v->value)) {
+                op2(L, L_MOV, s->line, 64, imm_op(v->negative, v->value, 64), out_op(pa->stack_slot, 64));
+            } else {
+                op2(L, L_MOV, s->line, 64, imm_op(v->negative, v->value, 64), reg_op(R11, 64));
+                op2(L, L_MOV, s->line, 64, reg_op(R11, 64), out_op(pa->stack_slot, 64));
+            }
+            break;
+        case V_DECIMAL:
+            op2(L, L_MOV, s->line, 64, imm_op(0, v->place.dbits, 64), reg_op(R11, 64));
+            op2(L, L_MOV, s->line, bits, reg_op(R11, bits), slot);
+            break;
+        default: {
+            /* an address: of a string, an array or a callback */
+            ArgMove m;
+
+            memset(&m, 0, sizeof m);
+            m.dst = R11;
+            m.dst_bits = 64;
+            m.v = v;
+            if (v->kind == V_ADDRESS) {
+                m.kind = M_ADDR;
+                m.mem = place_op(&v->place, 64);
+            } else if (v->kind == V_FUNC) {
+                m.kind = M_ADDR;
+                m.mem.kind = LO_MEM;
+                m.mem.bits = 64;
+                m.mem.base = REG_NONE;
+                m.mem.index = REG_NONE;
+                m.mem.scale = 1;
+                m.mem.name = callee_symbol(v->func);
+            } else {
+                m.kind = M_STRING;
+            }
+            make_move(L, s, &m);
+            op2(L, L_MOV, s->line, 64, reg_op(R11, 64), out_op(pa->stack_slot, 64));
+            break;
+        }
+        }
+    }
+}
+
+/*
+ * Test build: a C result below 64 bits leaves junk in the rest of its
+ * register, and JP10 reads only its own size (chapter 9).  Put junk
+ * there, through r11, which the call destroyed anyway.
+ */
+static void junk_result_top(Lower *L, const Stmt *s)
+{
+    const Decl *d = s->decl;
+    int bits = d->result_type->bits;
+    unsigned long long mask;
+    Reg r = d->result_reg;
+    Step st;
+
+    if (bits >= 64 || d->result_type->letter == '*')
+        return;
+    mask = (1ULL << bits) - 1;
+    if (IS_XMM(r)) {
+        st = new_step(L_SSE, s->line, 64);
+        st.text = "movq";
+        st.src = reg_op(r, 64);
+        st.dst = reg_op(R11, 64);
+        add_step(L, st);
+    } else {
+        op2(L, L_MOV, s->line, 64, reg_op(r, 64), reg_op(R11, 64));
+    }
+    op2(L, L_MOV, s->line, 64, imm_op(0, mask, 64), reg_op(RCX, 64));
+    op2(L, L_AND, s->line, 64, reg_op(RCX, 64), reg_op(R11, 64));
+    op2(L, L_MOV, s->line, 64, imm_op(0, 0xBADC0FFEE0DDF00DULL & ~mask, 64), reg_op(RCX, 64));
+    op2(L, L_OR, s->line, 64, reg_op(RCX, 64), reg_op(R11, 64));
+    if (IS_XMM(r)) {
+        st = new_step(L_SSE, s->line, 64);
+        st.text = "movq";
+        st.src = reg_op(R11, 64);
+        st.dst = reg_op(r, 64);
+        add_step(L, st);
+    } else {
+        op2(L, L_MOV, s->line, 64, reg_op(R11, 64), reg_op(r, 64));
+    }
 }
 
 /* The registers a call keeps: all but rsp, those in its changes and its
@@ -1747,6 +1969,8 @@ static void lower_call(Lower *L, const Stmt *s)
     const Decl *d = s->decl;
     int i;
 
+    if (d->is_c)
+        store_stack_arguments(L, s);
     load_arguments(L, s);
 
     /* Test build: copy every register the call keeps, and rsp. */
@@ -1758,8 +1982,13 @@ static void lower_call(Lower *L, const Stmt *s)
         op2(L, L_MOV, s->line, 64, reg_op(RSP, 64), stack_op(L->test_slots + RSP, 64));
     }
 
-    if (d->is_syscall) {
+    if (d->is_syscall && !c_exit(d)) {
         add_step(L, new_step(L_SYSCALL, s->line, 0));
+    } else if (c_exit(d)) {
+        Step st = new_step(L_CALL, s->line, 0);
+
+        st.label = "exit";      /* C's exit: C's buffers are written first */
+        add_step(L, st);
     } else {
         Step st = new_step(L_CALL, s->line, 0);
 
@@ -1795,6 +2024,8 @@ static void lower_call(Lower *L, const Stmt *s)
     for (i = 0; i < d->nchanges; i++)
         if (!(d->has_result && d->changes[i] == d->result_reg))
             junk(L, s->line, d->changes[i]);
+    if (test_build && d->is_c && d->has_result)
+        junk_result_top(L, s);
 
     if (s->has_dest) {
         /* The address is made after the call, in the scratch register
@@ -2347,6 +2578,24 @@ static void drop_jump_to(Lower *L, const char *label_text)
 }
 
 /* Is this register empty on entry to the function (chapter 5)? */
+/* The most 8-byte stack slots a C call in this block takes (stage 8). */
+static int out_slots(const Block *b)
+{
+    int most = 0, i, n;
+
+    for (i = 0; i < b->n; i++) {
+        const Stmt *s = &b->stmts[i];
+
+        if (s->kind == S_CALL && s->decl != NULL && s->decl->is_c && s->decl->nstack > most)
+            most = s->decl->nstack;
+        if ((n = out_slots(&s->body)) > most)
+            most = n;
+        if ((n = out_slots(&s->other)) > most)
+            most = n;
+    }
+    return most;
+}
+
 static int empty_on_entry(const Decl *d, Reg r)
 {
     int i;
@@ -2372,9 +2621,11 @@ static void lower_function(Lower *L, const FuncDef *fd)
         L->test_slots = slots;
         slots += REG_COUNT + 1;         /* and one to keep rax in */
     }
-    /* The frame: preserve slots, the test build's slots, then the stack
-     * names, rounded up to whole 8-byte slots. */
-    L->stack_base = (long long)slots * 8;
+    /* The frame: the arguments C takes on the stack (stage 8), preserve
+     * slots, the test build's slots, then the stack names, rounded up to
+     * whole 8-byte slots. */
+    current_out = uses_c ? out_slots(&fd->body) * 8 : 0;
+    L->stack_base = current_out + (long long)slots * 8;
     current_def = fd;
     current_stack_base = L->stack_base;
     stack_bytes = (fd->stack_size + 7) / 8 * 8;
@@ -2382,12 +2633,35 @@ static void lower_function(Lower *L, const FuncDef *fd)
         error_at(L->prog->src->path, fd->line, "the stack names of %s take %lld bytes, which is "
                  "too many\nPut large arrays in buffers.", fd->name, stack_bytes);
     frame = (int)(L->stack_base + stack_bytes);
+    /* With C, rsp is a multiple of 16 at every call (chapter 9): each
+     * function is entered by a call, 8 bytes past one, so the frame
+     * brings it back. */
+    if (uses_c && frame % 16 != 8)
+        frame += 8;
     L->f->frame = frame;
     L->f->stack_base = L->stack_base;
 
     /* start's program arguments (chapter 5): Linux leaves the count at
      * the stack pointer and the list of pointers straight after it. */
-    if (L->f->is_entry) {
+    if (L->f->is_entry && uses_c) {
+        /* start as C's main: the count (an int) in edi, the list in rsi */
+        Reg rc = d->nparams > 0 ? d->params[0].reg : REG_NONE;
+        Reg rv = d->nparams > 1 ? d->params[1].reg : REG_NONE;
+
+        if (rc == RSI && rv == RDI) {
+            op2(L, L_XCHG, fd->line, 64, reg_op(RSI, 64), reg_op(RDI, 64));
+            extend(L, fd->line, 1, 32, reg_op(RSI, 0), 64, reg_op(RSI, 64));
+        } else if (rc == RSI) {
+            if (rv != REG_NONE)
+                op2(L, L_MOV, fd->line, 64, reg_op(RSI, 64), reg_op(rv, 64));
+            extend(L, fd->line, 1, 32, reg_op(RDI, 0), 64, reg_op(rc, 64));
+        } else {
+            if (rc != REG_NONE)
+                extend(L, fd->line, 1, 32, reg_op(RDI, 0), 64, reg_op(rc, 64));
+            if (rv != REG_NONE && rv != RSI)
+                op2(L, L_MOV, fd->line, 64, reg_op(RSI, 64), reg_op(rv, 64));
+        }
+    } else if (L->f->is_entry) {
         for (i = 0; i < d->nparams; i++) {
             LOperand at = stack_op(0, 64);
 
@@ -2586,9 +2860,14 @@ static void lower_one(Lowered *low, const Program *prog, int file)
         memset(&f, 0, sizeof f);
         f.name = (char *)(prog->is_library && !fd->decl->is_public ? symbol(fd->name)
                                                                     : fd->name);
+        if (is_c_name(fd->name))
+            f.name = (char *)renamed(NULL, fd->name);
         f.line = fd->line;
         f.end_line = fd->end_line;
         f.is_entry = !prog->is_library && strcmp(fd->name, "start") == 0;
+        if (f.is_entry && uses_c)
+            f.name = "main";        /* C starts first, and calls start as main */
+        f.uses_c = uses_c;
         f.file = file;
 
         memset(&L, 0, sizeof L);
@@ -2619,6 +2898,32 @@ Lowered *lower_program(const Program *prog)
     low->files[0] = prog->src->path;
     for (k = 0; k < prog->nlibs; k++)
         low->files[k + 1] = prog->libs[k]->src->path;
+
+    /* The names C owns, in a program that uses C (stage 8). */
+    uses_c = prog->uses_c;
+    nc_names = 0;
+    low->uses_c = uses_c;
+    if (uses_c) {
+        int i;
+
+        c_names = xmalloc(sizeof *c_names * 2);
+        c_names[nc_names++] = "main";
+        c_names[nc_names++] = "exit";
+        for (k = -1; k < prog->nlibs; k++) {
+            const Program *p = k < 0 ? prog : prog->libs[k];
+
+            for (i = 0; i < p->ndecls; i++)
+                if (p->decls[i].is_c && p->decls[i].lib == NULL && !is_c_name(p->decls[i].name)) {
+                    c_names = xrealloc(c_names, (size_t)(nc_names + 1) * sizeof *c_names);
+                    c_names[nc_names++] = p->decls[i].name;
+                }
+        }
+        for (k = 0; k < prog->nlibs; k++)
+            for (i = 0; i < prog->libs[k]->nlinks; i++) {
+                low->links = xrealloc(low->links, (size_t)(low->nlinks + 1) * sizeof *low->links);
+                low->links[low->nlinks++] = prog->libs[k]->links[i];
+            }
+    }
 
     lower_one(low, prog, 1);
     for (k = 0; k < prog->nlibs; k++)

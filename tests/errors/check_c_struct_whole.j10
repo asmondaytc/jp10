@@ -1,0 +1,7 @@
+# A struct passed whole to C comes in stage 10.
+library sdlish
+
+struct  public SDL_Color { r: u8, g: u8, b: u8, a: u8 }
+
+functions
+    public c TTF_RenderText_Solid(font: *u8, text_: reads *u8, fg: SDL_Color) returns *u8

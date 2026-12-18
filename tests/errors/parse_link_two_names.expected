@@ -1,0 +1,2 @@
+tests/errors/parse_link_two_names.j10:3: error: expected the end of the line after the name, found pthread
+    Put each library on a link line of its own.

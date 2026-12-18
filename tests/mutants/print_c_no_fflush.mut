@@ -1,0 +1,8 @@
+# print in a program that uses C does not empty C's buffer first.
+file lib/print_c.j10
+old
+    preserve r9, r10, xmm0-xmm15 {
+        call fflush(0)                  # C's buffers first: every stream
+    }
+new
+end

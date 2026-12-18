@@ -1,0 +1,2 @@
+tests/errors/check_c_array.j10:5: error: argument 1 of fill is an array, which C never passes whole
+    Write a pointer to its items, such as *u8.

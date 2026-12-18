@@ -1,0 +1,6 @@
+# The result goes on the c line itself.
+library cish
+
+functions
+    public c abs(n: i32)
+        returns i32

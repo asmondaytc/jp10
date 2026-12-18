@@ -1,0 +1,2 @@
+tests/errors/check_varargs_f32.j10:13: error: x is an f32, and C passes a decimal after ... as an f64
+    Convert it first, with cvtss2sd.

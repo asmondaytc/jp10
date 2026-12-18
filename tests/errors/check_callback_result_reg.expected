@@ -1,0 +1,2 @@
+tests/errors/check_callback_result_reg.j10:7: error: the callback half must return its result in xmm0, where C looks for it
+    Write it as: returns xmm0 r: f64

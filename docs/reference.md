@@ -424,7 +424,44 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 - Ctrl+C is a key, not a signal. Put the terminal back on every way out: call `term_end` once, in `start`, after the function that runs the screen returns.
 - The functions with a result destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`; the others destroy `rax` too.
 
-## 18. Commands
+## 18. Calling C
+
+**Description files.** A C library comes in as a library whose `functions` section holds `c` lines. `lib/cstd.j10` covers C's standard library (`printf`, `qsort`, `strcmp`, `malloc` ...) and `lib/cmath.j10` its maths (`link lib m`). Only a library may have `c` and `link` lines; for C of your own, put a small one in the program's folder.
+
+```text
+library zlib
+link    pkg-config zlib                  # or: link lib m, for -lm
+
+const   public Z_OK = 0
+struct  public z_stream { ... }
+        public internal_state             # C's own: only pointers to it
+
+functions
+    public c crc32(crc: u64, buf: reads *u8, len: u32) returns u64
+    public c printf(format: reads *u8, ...) returns i32
+    public c qsort(base: *u8, count: u64, size: u64, compare: callback)
+    public c abort() returns never
+```
+
+| Write | Means |
+| --- | --- |
+| `link pkg-config NAME`, `link lib NAME` | Straight after the `use` lines: what `gcc` links with |
+| `c NAME(arg: TYPE, ...) returns TYPE` | A C function. No registers: C fixes them. No `uses` or `changes`: it destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and every `xmm` register |
+| `, ...)` | More arguments may follow, as for `printf` |
+| `callback` | The type of an argument that takes a function C will call |
+| `struct public NAME` with no braces | A struct whose contents only C knows; only pointers to it |
+
+C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused until stage 10.
+
+**Calling.** A C function is called like any function. Whole numbers below 32 bits are widened to 32, as C wants, and arguments past six whole numbers or eight decimals go on the stack. After `...`, a whole-number constant is an `i32` (an `i64` if it does not fit), a decimal constant an `f64`, and an `f32` is refused: convert it with `cvtss2sd`.
+
+**Callbacks.** `callback NAME(...)` declares a function C may call. Its arguments are in C's registers, in C's order (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; `xmm0` to `xmm7`), its result in `rax` or `xmm0`, and it may not list `rbx`, `rbp` or `r12`-`r15` in `changes`. Its name is a value only as an argument of type `callback`. A function that hands it to C lists what it uses and changes.
+
+**A program that uses C** (one that ends up with a `c` line): `start` is C's `main`, `exit` is C's `exit`, `use print` reads `lib/print_c.j10`, which empties C's buffers before it writes, and `gcc -no-pie` links it. A function named `main` is an error there. The program's own names stay local, so they never meet C's.
+
+**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out; what it cannot turn into a line (a macro that looks like a function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
+
+## 19. Commands
 
 | Command | Does |
 | --- | --- |
@@ -433,10 +470,11 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
+| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.
 
-## 19. Limits and weak spots
+## 20. Limits and weak spots
 
 - A function can have 64 numbers and pointers on its stack. Arrays do not count.
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.
@@ -446,3 +484,5 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 - Pointers cannot be subtracted from each other. Keep positions as numbers, as `tac` does.
 - A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.
+- The translator trusts description files, as it trusts system calls: `reads` and the types are your word.
+- A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them.

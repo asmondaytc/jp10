@@ -1,0 +1,6 @@
+# pkg-config's description of mylib, for the tests: PKG_CONFIG_PATH=tests/header
+Name: mylib
+Description: a small C library for the tests of jp10 header
+Version: 1.0
+Cflags: -I${pcfiledir}/inc
+Libs: -L${pcfiledir}/../out/header -lmylib

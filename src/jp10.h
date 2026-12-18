@@ -147,7 +147,8 @@ struct StructDef;
  */
 typedef struct Type {
     char letter;        /* 'i', 'u' or 'f' for a number, '*' for a pointer,
-                           'a' for an array, 's' for a struct */
+                           'a' for an array, 's' for a struct, 'c' for a
+                           callback (stage 8: only in a c line) */
     int bits;           /* numbers: 8, 16, 32 or 64; a pointer is 64 */
     int reads;          /* pointer marked "reads": never written through */
     struct Type *to;    /* pointer: what it points to; array: its item */
@@ -193,6 +194,9 @@ typedef struct StructDef {
     Field *fields;
     int nfields;
 
+    int opaque;         /* stage 8: written with no braces, as C's
+                           struct SDL_Window: only pointers to it */
+
     /* Libraries (stage 7) */
     int is_public;      /* in a library: marked public */
     const char *lib;    /* a copy of another library's public struct: that
@@ -217,10 +221,14 @@ typedef struct {
     Type *type;
     int line;
     int length_of;      /* index of the pointer it is the .len of, or -1 */
+    int stack_slot;     /* a C function's argument that C passes on the stack
+                           (reg is REG_NONE): its 8-byte slot, 0 first */
 } Param;
 
 #define MAX_SYSCALL_PARAMS 6    /* Linux passes at most six system call arguments */
 #define MAX_PARAMS 15           /* a function: one in each register but rsp */
+#define MAX_ARGS 32             /* print takes at most 32 (chapter 5), and so does
+                                   a C function, ... included; checked in parse.c */
 
 /* A name in a uses or changes line, with the line it is on. */
 typedef struct {
@@ -249,8 +257,18 @@ typedef struct Decl {
     char *name;
     int is_syscall;
     unsigned long long number;  /* a system call's number */
-    Param params[MAX_PARAMS];
+    Param params[MAX_ARGS];
     int nparams;
+
+    /* Calling C (stage 8) */
+    int is_c;                   /* a c line of a description file: C fixes the
+                                   registers, and check.c fills them in */
+    int varargs;                /* c NAME(..., ...): more arguments may follow */
+    int nstack;                 /* a C function: 8-byte stack slots it takes */
+    int nxmm;                   /* a call with ...: decimal arguments in xmm
+                                   registers, which C wants in al */
+    int is_callback;            /* callback NAME(...): C may call it */
+    const struct Decl *c_of;    /* a call with ...: the c line it was made from */
     int has_result;
     int never_returns;          /* "returns never", as exit is declared */
     Reg result_reg;
@@ -410,7 +428,9 @@ typedef enum {
     V_INLINE,   /* the address of a string written in the call */
     V_PLACE,    /* a variable: in a register or in memory */
     V_ADDRESS,  /* the address of an array, for a pointer to its item */
-    V_DECIMAL   /* a decimal constant (stage 8): place.dbits */
+    V_DECIMAL,  /* a decimal constant (stage 8): place.dbits */
+    V_FUNC      /* a callback's address, for a c parameter of type callback
+                   (stage 8) */
 } ValueKind;
 
 typedef struct {
@@ -420,9 +440,8 @@ typedef struct {
     TextEntry *text;            /* V_TEXT */
     Arg *arg;                   /* V_INLINE: the A_STRING argument */
     Place place;                /* V_PLACE */
+    struct Decl *func;          /* V_FUNC */
 } Value;
-
-#define MAX_ARGS 32     /* print takes at most 32 (chapter 5); checked in parse.c */
 
 /* const LAST = 100 */
 typedef struct {
@@ -584,7 +603,7 @@ typedef struct Stmt {
 
     /* Filled in by check.c: */
     Decl *decl;                 /* S_CALL */
-    Value values[MAX_PARAMS];   /* S_CALL: one for each parameter */
+    Value values[MAX_ARGS];     /* S_CALL: one for each parameter */
     Place dest_place;           /* S_CALL with has_dest; S_RETURN: the value */
     Place result_place;         /* S_CALL, S_RETURN: the result register */
     Reg saved[REG_COUNT];       /* S_PRESERVE: the registers it saves */
@@ -648,6 +667,12 @@ typedef struct Program {
     char **uses;                /* use lines: the libraries it takes in */
     int *use_lines;
     int nuses;
+    char **links;               /* link lines (stage 8): such as "-lm", or
+                                   "pkg-config sdl2" */
+    int *link_lines;
+    int nlinks;
+    int uses_c;                 /* it has a c line; the program: it ends up
+                                   with a library that has one (main.c) */
     struct Program **libs;      /* the program: every library it ends up with,
                                    each after the libraries it uses (main.c) */
     int nlibs;
@@ -821,6 +846,8 @@ typedef struct {
     int line;           /* "function name {" */
     int end_line;       /* "}" */
     int is_entry;       /* the program starts here; it never returns */
+    int uses_c;         /* in a program that uses C (stage 8): the entry is
+                           C's main, called by C */
     int file;           /* which source file it is in (1: the program) */
     int frame;          /* bytes of stack space it reserves */
     long long stack_base;   /* bytes from the stack pointer (after the
@@ -845,6 +872,9 @@ typedef struct {
                            whole program */
     int nfloats;        /* decimal constants (stage 8), numbered the same way */
     int checks;         /* --check: the shared failure routine is needed */
+    int uses_c;         /* stage 8: linked with C, through gcc */
+    char **links;       /* its libraries' link lines: "-lm", "pkg-config sdl2" */
+    int nlinks;
 } Lowered;
 
 Lowered *lower_program(const Program *prog);
@@ -869,5 +899,13 @@ void write_gas(FILE *out, const Lowered *low);
 
 /* Each source line followed by the assembly it became ("jp10 asm"). */
 void write_listing(FILE *out, const Lowered *low, const Source *src);
+
+/* ------------------------------------------------------------------ */
+/* header.c - jp10 header (stage 8)                                   */
+/* ------------------------------------------------------------------ */
+
+/* Write a description file for the C library HEADER (with pkg-config's
+ * PKG, or NULL) to standard output. */
+void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path);
 
 #endif

@@ -1,0 +1,5 @@
+# link lines come straight after the use lines.
+library mathish
+
+const   public ONE = 1
+link lib m

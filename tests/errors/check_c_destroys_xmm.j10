@@ -1,0 +1,17 @@
+# Every C call destroys every xmm register.
+program prog
+use cstd
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm8 x : f64
+          rax  n : i32
+
+    mov 2.5, x
+    mov abs(-3), n
+    call printf("%f\n", x)
+    call exit(0)
+}

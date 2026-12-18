@@ -650,8 +650,9 @@ static Output build_output(const Lowered *low)
         emit(&out, f->line, 0, ".type", "%s, @function", f->name);
         emit_label(&out, f->line, f->name);
         emit(&out, f->line, 0, ".cfi_startproc", "");
-        if (f->is_entry)
-            /* Nothing called start, so gdb's call stack ends here. */
+        if (f->is_entry && !f->uses_c)
+            /* Nothing called start, so gdb's call stack ends here.  (In a
+             * program that uses C, C calls it as main.) */
             emit(&out, f->line, 0, ".cfi_undefined", "%%rip");
 
         for (j = 0; j < f->nsteps; j++) {

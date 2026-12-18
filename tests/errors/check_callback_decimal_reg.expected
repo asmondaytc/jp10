@@ -1,0 +1,2 @@
+tests/errors/check_callback_decimal_reg.j10:6: error: x, argument 2 of the callback scale, must be in xmm0, where C puts it
+    C passes whole numbers and pointers in rdi, rsi, rdx, rcx, r8 and r9, and decimals in xmm0 to xmm7, each in that order.

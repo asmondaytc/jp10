@@ -1,0 +1,2 @@
+tests/errors/check_main_in_c.j10:6: error: main is the name C gives the program's start
+    In a program that uses C, start becomes C's main.  Give the function another name.

@@ -1,0 +1,58 @@
+#############################################################
+##  mylib.j10: written by jp10 header from mylib/mylib.h
+#############################################################
+# Do not change this file: running jp10 header again replaces it.
+# Lines written by hand go in a second library that uses this one
+# (chapter 9).  The list at the end says what was left out, and why.
+library mylib
+link pkg-config mylib
+
+const   public MORE_VALUE = 3
+        public MY_ONE = 1
+        public MY_HEX = 0x20
+        public MY_NEG = -5
+        public MY_OCT = 493
+        public MY_BIG = 18446744073709551615
+
+struct  public my_point {
+               x: i32,
+               y: i32
+           }
+        public my_padded {
+               tag: i8,
+               _pad0: u8[7],
+               value: f64,
+               n: i16,
+               _pad1: u8[6]
+           }
+        public my_nested {
+               a: my_point,
+               b: i64[4],
+               name: *u8,
+               code_: i32,
+               _pad0: u8[4]
+           }
+        public my_bits                        # contents unknown: only pointers to it
+        public my_thing                       # contents unknown: only pointers to it
+
+functions
+    public c my_more() returns i32
+    public c my_open(name: reads *u8, flags: i32) returns *my_thing
+    public c my_close(h: *my_thing) returns i32
+    public c my_scale(x: f64, f: f32, n: i64, c: u8, b: u8) returns f64
+    public c my_sort(base: *u8, count: u64, size: u64, compare: callback)
+    public c my_printf(format: reads *u8, ...) returns i32
+    public c my_text(text_: reads *u8) returns i32
+    public c my_fill(n: *my_nested, p: *my_padded)
+    public c my_file() returns *u8
+
+# Left out, for a person to write by hand:
+#   const loop: a word JP10 keeps for itself (an instruction, keyword or section name)
+#   struct my_bits: opaque, because it has a bitfield
+#   my_vprintf: it takes a va_list
+#   my_whole: a struct passed whole (stage 10)
+#   my_long: long double
+#   call: a word JP10 keeps for itself (an instruction, keyword or section name)
+#   write: the name of a system call
+#   union my_union: a union, which JP10 has no type for
+#   MY_MAX: a macro that looks like a function

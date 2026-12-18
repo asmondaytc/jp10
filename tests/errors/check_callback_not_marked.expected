@@ -1,0 +1,2 @@
+tests/errors/check_callback_not_marked.j10:21: error: compare is not declared as a callback, so C cannot call it
+    Put callback in front of its declaration: callback compare(...)

@@ -1,0 +1,7 @@
+# A callback may list rbx, rbp and r12-r15 in its changes.
+file check.c
+old
+            if (d->changes[i] == kept[j])
+new
+            if (d->changes[i] == kept[j] && 0)
+end

@@ -174,6 +174,29 @@ call print(x, " ", places(n, 3), "\n")
 | `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |
 | `print_bytes(p, n)` | `n` bytes into the line, zero bytes too |
 
+## Calling C
+
+```text
+use cstd                                 # printf, qsort, strcmp, malloc ...
+use cmath                                # sqrt, sin, pow ...
+```
+
+```
+    mov strcmp(x.line, y.line), order   # the same number: by the text
+```
+
+```
+    callback compare(rdi a: reads *u8, rsi b: reads *u8)
+```
+
+| Write | Means |
+| --- | --- |
+| `public c NAME(arg: TYPE, ...) returns TYPE` | In a library: a C function; no registers |
+| `link pkg-config NAME`, `link lib m` | What `gcc` links with |
+| `callback NAME(rdi a: ..., xmm0 x: ...)` | C may call it; C's registers; keeps `rbx`, `rbp`, `r12`-`r15` |
+| a C call | Destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11`, every `xmm` |
+| `jp10 header z zlib.h zlib > z.j10` | Writes a description file |
+
 ## Commands
 
 | Command | Does |
@@ -183,3 +206,4 @@ call print(x, " ", places(n, 3), "\n")
 | `jp10 run FILE ARGS...` | Builds and runs |
 | `jp10 asm FILE` | Shows the assembly under each line |
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
+| `jp10 header NAME HEADER [PKG]` | A description file for a C library |

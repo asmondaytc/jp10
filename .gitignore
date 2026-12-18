@@ -71,3 +71,6 @@
 # Left behind if as or ld ever fails
 *.s
 *.o
+/tests/csort
+/tests/cexit
+/tests/tools/cagree

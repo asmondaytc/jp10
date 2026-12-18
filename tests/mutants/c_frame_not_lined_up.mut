@@ -1,0 +1,7 @@
+# With C, a frame is not sized to keep the stack lined up to 16 bytes.
+file lower.c
+old
+    if (uses_c && frame % 16 != 8)
+        frame += 8;
+new
+end

@@ -1,0 +1,15 @@
+# C passes a seventh whole number on the stack, which a callback cannot take.
+program prog
+use cstd
+
+functions
+    callback many(rdi a: i64, rsi b: i64, rdx c: i64, rcx d: i64, r8 e: i64, r9 f: i64, r10 g: i64)
+    start()
+
+code
+function many {
+}
+
+function start {
+    call exit(0)
+}

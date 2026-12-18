@@ -1,0 +1,11 @@
+# A program has no c lines: they go in a library (stage 8).
+program prog
+
+functions
+    c abs(n: i32) returns i32
+    start()
+
+code
+function start {
+    call exit(0)
+}

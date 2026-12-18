@@ -1,0 +1,2 @@
+tests/errors/check_c_stack_arg_r11.j10:16: error: argument 4 of snprintf is read from r11, which the arguments C takes on the stack go through
+    Keep it in another register.

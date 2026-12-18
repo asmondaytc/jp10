@@ -1,0 +1,2 @@
+tests/errors/check_c_struct_whole.j10:7: error: argument 3 of TTF_RenderText_Solid is the struct SDL_Color, passed whole, which comes in stage 10
+    Only pointers to structs can be passed to C for now, such as *SDL_Color.

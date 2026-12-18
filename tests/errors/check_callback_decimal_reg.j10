@@ -1,0 +1,17 @@
+# A decimal argument of a callback comes in xmm0, the first after it in xmm1.
+program prog
+use cstd
+
+functions
+    callback scale(rdi n: i64, xmm1 x: f64)
+        returns xmm0 r: f64
+    start()
+
+code
+function scale {
+    mov x, r
+}
+
+function start {
+    call exit(0)
+}

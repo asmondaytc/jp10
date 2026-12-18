@@ -1,0 +1,2 @@
+tests/errors/check_callback_too_many.j10:6: error: g is argument 7 of the callback many, which C would pass on the stack
+    A callback takes at most six whole numbers and pointers and eight decimals, all in registers.

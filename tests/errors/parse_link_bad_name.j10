@@ -1,0 +1,3 @@
+# A library's name holds letters, digits, and _ . + -
+library mathish
+link lib m/x

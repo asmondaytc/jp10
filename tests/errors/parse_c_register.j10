@@ -1,0 +1,5 @@
+# C decides where each argument goes: a c line names no registers.
+library cish
+
+functions
+    public c abs(rdi n: i32) returns i32

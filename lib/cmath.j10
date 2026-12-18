@@ -1,0 +1,55 @@
+#############################################################
+##  cmath.j10: C's maths library (chapter 9)
+#############################################################
+# A description file, like cstd.j10: C does the work, in libm.  Every
+# function takes and gives f64, in xmm0 and xmm1, and destroys rax, rcx,
+# rdx, rsi, rdi, r8-r11 and every xmm register (chapter 9).  The f32
+# forms end in f: sqrtf, sinf ...
+#
+# sqrtsd, and the other instructions of chapter 4, need no library: use
+# this one for what the processor has no instruction for.  Not a number
+# and infinity come back as C gives them, without an error.
+library cmath
+link lib m
+
+functions
+    # Powers, roots and logarithms
+    public c sqrt(x: f64) returns f64
+    public c cbrt(x: f64) returns f64
+    public c pow(x: f64, y: f64) returns f64
+    public c exp(x: f64) returns f64
+    public c exp2(x: f64) returns f64
+    public c log(x: f64) returns f64
+    public c log2(x: f64) returns f64
+    public c log10(x: f64) returns f64
+    public c hypot(x: f64, y: f64) returns f64
+
+    # Angles, in radians
+    public c sin(x: f64) returns f64
+    public c cos(x: f64) returns f64
+    public c tan(x: f64) returns f64
+    public c asin(x: f64) returns f64
+    public c acos(x: f64) returns f64
+    public c atan(x: f64) returns f64
+    public c atan2(y: f64, x: f64) returns f64
+    public c sinh(x: f64) returns f64
+    public c cosh(x: f64) returns f64
+    public c tanh(x: f64) returns f64
+
+    # Rounding and the rest
+    public c floor(x: f64) returns f64
+    public c ceil(x: f64) returns f64
+    public c round(x: f64) returns f64
+    public c trunc(x: f64) returns f64
+    public c fabs(x: f64) returns f64
+    public c fmod(x: f64, y: f64) returns f64
+    public c fmin(x: f64, y: f64) returns f64
+    public c fmax(x: f64, y: f64) returns f64
+
+    # The f32 forms
+    public c sqrtf(x: f32) returns f32
+    public c sinf(x: f32) returns f32
+    public c cosf(x: f32) returns f32
+    public c atan2f(y: f32, x: f32) returns f32
+    public c floorf(x: f32) returns f32
+    public c fabsf(x: f32) returns f32

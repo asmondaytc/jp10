@@ -1,0 +1,16 @@
+# In a program that uses C, start is C's main.
+program prog
+use cstd
+
+functions
+    main()
+    start()
+
+code
+function main {
+}
+
+function start {
+    call main()
+    call exit(0)
+}

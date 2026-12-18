@@ -1,0 +1,3 @@
+# link lib needs the library's name.
+library mathish
+link lib

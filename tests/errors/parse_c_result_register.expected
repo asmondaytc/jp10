@@ -1,0 +1,2 @@
+tests/errors/parse_c_result_register.j10:5: error: a c line names no registers
+    C decides where the result comes back.  Write it as: returns i32

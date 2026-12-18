@@ -1,0 +1,2 @@
+tests/errors/check_c_body.j10:8: error: abs is a C function, so it has no body here
+    Its code is in the C library.  Remove this body.

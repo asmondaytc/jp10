@@ -1,0 +1,9 @@
+# A C function's code is in the C library, not here.
+library cish
+
+functions
+    public c abs(n: i32) returns i32
+
+code
+function abs {
+}

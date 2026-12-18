@@ -1,0 +1,14 @@
+# callback is a type only in a c line.
+program prog
+
+functions
+    run(rdi f: callback)
+    start()
+
+code
+function run {
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,14 @@
+# Only pointers to a struct whose contents are C's.
+program prog
+
+struct  Window
+
+buffers win : Window
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -511,11 +511,18 @@ static void reg_fits_type(const char *path, int line, Reg r, const Type *t, cons
 }
 
 /* One declaration in the functions section, on its own. */
+static void check_c_decl(Program *prog, Decl *d);
+static void check_callback_decl(Program *prog, Decl *d);
+
 static void check_decl(Program *prog, Decl *d)
 {
     const char *path = prog->src->path;
     int i, j;
 
+    if (d->is_c) {
+        check_c_decl(prog, d);
+        return;
+    }
     check_not_reserved(prog, d->name, d->line);
     if (find_syscall(prog, d->name) != NULL)
         error_at(path, d->line, "%s is the name of a system call\n"
@@ -620,6 +627,164 @@ static void check_decl(Program *prog, Decl *d)
                            "of %s\n"
                            "changes is enough: remove it from uses.", d->uses[i].name,
                            d->name);
+    if (d->is_callback)
+        check_callback_decl(prog, d);
+}
+
+/* ------------------------------------------------------------------ */
+/* Calling C (stage 8, chapter 9)                                     */
+/* ------------------------------------------------------------------ */
+
+/* Where C puts whole numbers and pointers, in order; decimals go in
+ * xmm0 to xmm7.  The rest go on the stack. */
+static const Reg c_int_regs[6] = { RDI, RSI, RDX, RCX, R8, R9 };
+
+/* A type C passes in an xmm register. */
+static int c_decimal(const Type *t)
+{
+    return t->letter == 'f';
+}
+
+/*
+ * Fill in where C passes each argument: the next whole-number or decimal
+ * register, or else the next 8-byte stack slot.  Counts the slots, and
+ * the decimals in registers (for al, when the function takes ...).
+ */
+static void c_registers(Decl *d)
+{
+    int ints = 0, decs = 0, i;
+
+    d->nstack = 0;
+    for (i = 0; i < d->nparams; i++) {
+        Param *pa = &d->params[i];
+
+        pa->reg = REG_NONE;
+        pa->stack_slot = -1;
+        if (c_decimal(pa->type) && decs < 8)
+            pa->reg = (Reg)(XMM0 + decs++);
+        else if (!c_decimal(pa->type) && ints < 6)
+            pa->reg = c_int_regs[ints++];
+        else
+            pa->stack_slot = d->nstack++;
+    }
+    d->nxmm = decs;
+}
+
+/* A type C can pass in a register: a number, a decimal or a pointer. */
+static void c_type(Program *prog, Decl *d, Type *t, int line, const char *what, int is_param)
+{
+    const char *path = prog->src->path;
+
+    if (t->letter == 'c') {
+        if (!is_param)
+            error_at(path, line, "the result of %s cannot be a callback\n"
+                     "Give it back as a pointer: returns *u8.", d->name);
+        return;
+    }
+    resolve_type(prog, t, 0, path);
+    if (t->letter == 's')
+        error_at(path, line, "%s of %s is the struct %s, passed whole, which comes in "
+                 "stage 10\n"
+                 "Only pointers to structs can be passed to C for now, such as *%s.",
+                 what, d->name, t->sname, t->sname);
+    if (t->letter == 'a')
+        error_at(path, line, "%s of %s is an array, which C never passes whole\n"
+                 "Write a pointer to its items, such as *u8.", what, d->name);
+}
+
+/* c NAME(...): its types, and the registers and stack slots C uses. */
+static void check_c_decl(Program *prog, Decl *d)
+{
+    const char *path = prog->src->path;
+    int i, j;
+
+    check_not_reserved(prog, d->name, d->line);
+    if (find_syscall(prog, d->name) != NULL)
+        error_at(path, d->line, "%s is the name of a system call\n"
+                 "The system call is there already: leave this line out.  (In a program "
+                 "that uses C, exit is C's exit.)", d->name);
+    for (i = 0; i < d->nparams; i++) {
+        Param *pa = &d->params[i];
+        char what[64];
+
+        snprintf(what, sizeof what, "argument %d", i + 1);
+        check_not_reserved(prog, pa->name, pa->line);
+        for (j = 0; j < i; j++)
+            if (strcmp(d->params[j].name, pa->name) == 0)
+                error_at(path, pa->line, "%s is already the name of argument %d of %s\n"
+                         "Give each argument its own name.", pa->name, j + 1, d->name);
+        c_type(prog, d, pa->type, pa->line, what, 1);
+    }
+    if (d->has_result)
+        c_type(prog, d, d->result_type, d->result_line, "the result", 0);
+    c_registers(d);
+
+    /* C fixes these: every C function may destroy rax, rcx, rdx, rsi,
+     * rdi, r8-r11 and every xmm register (chapter 9). */
+    d->result_reg = REG_NONE;
+    if (d->has_result)
+        d->result_reg = c_decimal(d->result_type) ? XMM0 : RAX;
+    d->nchanges = 0;
+    if (!d->never_returns) {
+        static const Reg changed[] = { RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11 };
+
+        for (i = 0; i < (int)(sizeof changed / sizeof changed[0]); i++)
+            if (changed[i] != d->result_reg) {
+                d->change_line[d->nchanges] = d->line;
+                d->changes[d->nchanges++] = changed[i];
+            }
+        for (i = XMM0; i <= XMM15; i++)
+            if ((Reg)i != d->result_reg) {
+                d->change_line[d->nchanges] = d->line;
+                d->changes[d->nchanges++] = (Reg)i;
+            }
+    }
+}
+
+/*
+ * callback NAME(...): C calls it, so its arguments and result are where
+ * C puts them, and it keeps the registers C expects kept.
+ */
+static void check_callback_decl(Program *prog, Decl *d)
+{
+    static const char order[] = "C passes whole numbers and pointers in rdi, rsi, rdx, rcx, "
+                                "r8 and r9, and decimals in xmm0 to xmm7, each in that order.";
+    static const Reg kept[] = { RBX, RBP, R12, R13, R14, R15 };
+    const char *path = prog->src->path;
+    int ints = 0, decs = 0, i, j;
+
+    for (i = 0; i < d->nparams; i++) {
+        Param *pa = &d->params[i];
+        int dec = c_decimal(pa->type);
+        Reg want;
+
+        if ((dec && decs == 8) || (!dec && ints == 6))
+            error_at(path, pa->line, "%s is argument %d of the callback %s, which C would "
+                     "pass on the stack\n"
+                     "A callback takes at most six whole numbers and pointers and eight "
+                     "decimals, all in registers.", pa->name, i + 1, d->name);
+        want = dec ? (Reg)(XMM0 + decs++) : c_int_regs[ints++];
+        if (pa->reg != want)
+            error_at(path, pa->line, "%s, argument %d of the callback %s, must be in %s, "
+                     "where C puts it\n%s", pa->name, i + 1, d->name, reg_names[want], order);
+    }
+    if (d->has_result) {
+        Reg want = c_decimal(d->result_type) ? XMM0 : RAX;
+
+        if (d->result_reg != want)
+            error_at(path, d->result_line, "the callback %s must return its result in %s, "
+                     "where C looks for it\n"
+                     "Write it as: returns %s %s%s%s", d->name, reg_names[want],
+                     reg_names[want], d->result_name != NULL ? d->result_name : "",
+                     d->result_name != NULL ? ": " : "", type_name(d->result_type));
+    }
+    for (i = 0; i < d->nchanges; i++)
+        for (j = 0; j < (int)(sizeof kept / sizeof kept[0]); j++)
+            if (d->changes[i] == kept[j])
+                error_at(path, d->change_line[i], "the callback %s cannot change %s\n"
+                         "C expects rbx, rbp and r12 to r15 kept.  Put it back with "
+                         "preserve and restore, and take it off the list.",
+                         d->name, reg_names[kept[j]]);
 }
 
 /* The functions section and the bodies in the code section match. */
@@ -661,6 +826,9 @@ static void check_functions(Program *prog)
         if (d != NULL && d->lib != NULL)
             error_at(path, f->line, "%s is a public function of the %s library\n"
                      "Give your function another name.", f->name, d->lib);
+        if (d != NULL && d->is_c)
+            error_at(path, f->line, "%s is a C function, so it has no body here\n"
+                     "Its code is in the C library.  Remove this body.", f->name);
         for (j = 0; j < i; j++)
             if (strcmp(prog->funcs[j].name, f->name) == 0)
                 error_at(path, f->line, "function %s already has a body, on line %d\n"
@@ -673,6 +841,15 @@ static void check_functions(Program *prog)
         f->decl = d;
     }
 
+    /* In a program that uses C, start is C's main (chapter 9). */
+    if (prog->uses_c && !prog->is_library)
+        for (i = 0; i < prog->ndecls; i++)
+            if (strcmp(prog->decls[i].name, "main") == 0 && prog->decls[i].lib == NULL)
+                error_at(path, prog->decls[i].line, "main is the name C gives the program's "
+                         "start\n"
+                         "In a program that uses C, start becomes C's main.  Give the "
+                         "function another name.");
+
     start = find_func(prog, "start");
     if (start == NULL && !prog->is_library)
         error_at(path, prog->functions_line, "start is not declared\n"
@@ -681,7 +858,7 @@ static void check_functions(Program *prog)
     for (i = 0; i < prog->ndecls; i++) {
         Decl *d = &prog->decls[i];
 
-        if (d->def != NULL || d->lib != NULL)
+        if (d->def != NULL || d->lib != NULL || d->is_c)
             continue;
         if (d == start)
             error_at(path, d->line, "start has no body\n"
@@ -954,8 +1131,16 @@ static void resolve_type(Program *prog, Type *t, int need_layout, const char *pa
                          "Types are i8 ... i64, u8 ... u64, pointers, arrays, and the "
                          "structs in the struct section.", t->sname);
         }
+        if (need_layout && t->sdef->opaque)
+            error_at(path, t->line, "%s is C's own struct, and JP10 does not know what it "
+                     "holds\n"
+                     "Only a pointer to it can be used, such as *%s.", t->sname, t->sname);
         if (need_layout)
             layout_struct(prog, t->sdef);
+        break;
+    case 'c':
+        error_at(path, t->line, "callback is a type only for an argument of a c line\n"
+                 "It is where C takes a function to call, such as qsort's compare.");
         break;
     default:
         break;
@@ -1523,6 +1708,10 @@ static Place resolve_name(Ctx *ctx, const Arg *a, int line)
     if (r == NULL && strcmp(a->name, "start") == 0)
         error_at(ctx->path, line, "start is a function, not a value\n"
                  "start is where the program begins; it is never called or used as a value.");
+    if (r == NULL && find_func(prog, a->name) != NULL && find_func(prog, a->name)->is_callback)
+        error_at(ctx->path, line, "%s is a callback, not a value\n"
+                 "Its name is a value only where a c line takes a callback, as qsort's "
+                 "compare does.", a->name);
     if (r == NULL && find_func(prog, a->name) != NULL)
         error_at(ctx->path, line, "%s is a function, not a value\n"
                  "Keep its result with mov %s(...), x, and then use x.", a->name, a->name);
@@ -3025,6 +3214,26 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 
     memset(v, 0, sizeof *v);
 
+    /* A callback, for a c parameter that takes one (stage 8). */
+    if (pa->type->letter == 'c') {
+        Decl *f = a->kind == A_NAME && a->npath == 0 && !a->negative && a->as_type == NULL
+                  ? find_func(prog, a->name) : NULL;
+
+        if (f == NULL)
+            error_at(path, s->line, "argument %d of %s, %s, takes a callback, but %s is not "
+                     "a function\n"
+                     "Pass the name of a function declared with callback in front.",
+                     argno, callee, pa->name,
+                     a->kind == A_NAME ? a->name : "the argument");
+        if (!f->is_callback)
+            error_at(path, s->line, "%s is not declared as a callback, so C cannot call it\n"
+                     "Put callback in front of its declaration: callback %s(...)",
+                     f->name, f->name);
+        v->kind = V_FUNC;
+        v->func = f;
+        return;
+    }
+
     if (a->kind == A_NAME || a->kind == A_LEN) {
         e = find_text(prog, a->name);
         if (a->kind == A_LEN && e == NULL) {
@@ -3051,7 +3260,7 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
             error_at(path, s->line, "argument %d of %s, %s, is %s, but a string was given\n"
                      "A string can only be passed as *u8.",
                      argno, callee, pa->name, type_name(pa->type));
-        if (!s->decl->is_syscall && !pa->type->reads)
+        if (!s->decl->is_syscall && !s->decl->is_c && !pa->type->reads)
             error_at(path, s->line, "argument %d of %s, %s, is not a reads pointer, but a "
                      "string was given\n"
                      "A string cannot be changed.  Declare %s as reads *u8.",
@@ -3502,6 +3711,121 @@ static void check_print(Ctx *ctx, Stmt *s)
         check_stmt(ctx, &s->body.stmts[i]);
 }
 
+/*
+ * A call to a C function that takes ...: a copy of its c line with one
+ * parameter more for each argument after the fixed ones, of the type C
+ * gives it (chapter 9).  A whole-number constant is an int (i32), or an
+ * i64 if it does not fit; a decimal constant is a double (f64); a string
+ * is a pointer; a variable keeps its type, except that C widens i8, u8,
+ * i16 and u16 to int.  An f32 is refused: C would want it as a double.
+ */
+static Decl *varargs_decl(Ctx *ctx, Stmt *s, Decl *d)
+{
+    Decl *c = xmalloc(sizeof *c);
+    int i;
+
+    if (s->nargs < d->nparams)
+        error_at(ctx->path, s->line, "%s takes at least %d argument%s (%s), but %d %s given\n"
+                 "Give %s first, then as many more as it needs.", d->name, d->nparams,
+                 d->nparams == 1 ? "" : "s", param_list(d), s->nargs,
+                 s->nargs == 1 ? "was" : "were", param_list(d));
+    *c = *d;
+    c->c_of = d;
+    for (i = d->nparams; i < s->nargs; i++) {
+        Arg *a = &s->args[i];
+        Param *pa = &c->params[i];
+        Type *t = NULL;
+
+        memset(pa, 0, sizeof *pa);
+        pa->name = "...";
+        pa->line = s->line;
+        pa->length_of = -1;
+        if (is_string_arg(ctx->prog, a)) {
+            t = xmalloc(sizeof *t);
+            memset(t, 0, sizeof *t);
+            t->letter = '*';
+            t->bits = 64;
+            t->reads = 1;
+            t->to = unsigned_type(8);
+        } else if (a->kind == A_DECIMAL) {
+            t = xmalloc(sizeof *t);
+            memset(t, 0, sizeof *t);
+            t->letter = 'f';
+            t->bits = 64;
+        } else {
+            Place pl = resolve(ctx, a, s->line);
+
+            if (pl.kind == P_CONST && pl.is_decimal) {
+                t = xmalloc(sizeof *t);
+                memset(t, 0, sizeof *t);
+                t->letter = 'f';
+                t->bits = 64;
+            } else if (pl.kind == P_CONST) {
+                t = xmalloc(sizeof *t);
+                memset(t, 0, sizeof *t);
+                t->letter = 'i';
+                t->bits = fits_imm32(pl.negative, pl.value) ? 32 : 64;
+                if (!pl.negative && pl.value > 0x7FFFFFFFFFFFFFFFULL)
+                    t->letter = 'u';
+            } else if (pl.type->letter == 'a') {
+                t = xmalloc(sizeof *t);
+                memset(t, 0, sizeof *t);
+                t->letter = '*';
+                t->bits = 64;
+                t->to = pl.type->to;
+                t->reads = pl.addr.reads;
+            } else if (pl.type->letter == 'f' && pl.type->bits == 32) {
+                error_at(ctx->path, s->line, "%s is an f32, and C passes a decimal after ... "
+                         "as an f64\n"
+                         "Convert it first, with cvtss2sd.", pl.name);
+            } else if ((pl.type->letter == 'i' || pl.type->letter == 'u')
+                       && pl.type->bits < 32) {
+                t = xmalloc(sizeof *t);
+                memset(t, 0, sizeof *t);
+                t->letter = 'i';
+                t->bits = 32;
+            } else {
+                t = pl.type;
+            }
+        }
+        pa->type = t;
+    }
+    c->nparams = s->nargs;
+    c_registers(c);
+    return c;
+}
+
+/*
+ * Arguments C takes on the stack are stored before the registers are
+ * loaded, through r11 when they are not already in a register or a
+ * small constant.  So no argument may be read from r11 then.
+ */
+static void check_c_stack_args(Ctx *ctx, Stmt *s)
+{
+    const Decl *d = s->decl;
+    int i, j;
+
+    for (i = 0; i < d->nparams; i++) {
+        const Value *v = &s->values[i];
+        int through_r11;
+
+        if (d->params[i].reg != REG_NONE)
+            continue;
+        through_r11 = !(v->kind == V_PLACE && v->place.kind == P_REG)
+                      && !(v->kind == V_NUMBER && fits_imm32(v->negative, v->value));
+        if (!through_r11)
+            continue;
+        for (j = 0; j < d->nparams; j++) {
+            const Value *w = &s->values[j];
+
+            if ((w->kind == V_PLACE || w->kind == V_ADDRESS) && place_uses_reg(&w->place, R11))
+                error_at(ctx->path, s->line, "argument %d of %s is read from r11, which the "
+                         "arguments C takes on the stack go through\n"
+                         "Keep it in another register.", j + 1, d->name);
+        }
+    }
+}
+
 static void check_call(Ctx *ctx, Stmt *s)
 {
     Program *prog = ctx->prog;
@@ -3526,6 +3850,8 @@ static void check_call(Ctx *ctx, Stmt *s)
                  "Check the spelling, or declare it in the functions section.  "
                  "The system calls are: %s.", s->callee, syscall_list(prog));
     s->decl = d;
+    if (d->varargs)
+        d = s->decl = varargs_decl(ctx, s, d);
 
     /*
      * Each argument fills one parameter.  A parameter marked as the .len
@@ -3573,6 +3899,8 @@ static void check_call(Ctx *ctx, Stmt *s)
         from_arg[i] = &s->args[argno++];
         check_value(ctx, s, from_arg[i], argno, i);
     }
+    if (d->is_c)
+        check_c_stack_args(ctx, s);
 
     if (s->has_dest)
         check_dest(ctx, s);
@@ -3924,6 +4252,8 @@ typedef struct {
     Ctx *ctx;
     int *read_uses;         /* each uses entry was read */
     int *wrote_changes;     /* each changes variable was written */
+    const Decl *handed_to;  /* a callback's lists are being followed: the C
+                               function it was handed to (stage 8) */
 } VarWalk;
 
 /* The function reads a data variable, on this line or through a call. */
@@ -3937,6 +4267,12 @@ static void var_read(VarWalk *vw, const char *name, int line, const Decl *via)
             vw->read_uses[i] = 1;
     if (in_listed(d->uses, d->nuses, name) || in_listed(d->change_vars, d->nchange_vars, name))
         return;
+    if (via != NULL && vw->handed_to != NULL)
+        error_at(vw->ctx->path, line, "%s hands %s to %s, which may call it, and %s uses %s, "
+                 "but %s is not in the uses or changes of %s\n"
+                 "Add %s to the uses of %s: a callback counts as called where it is handed "
+                 "to C.", d->name, via->name, vw->handed_to->name, via->name, name, name,
+                 d->name, name, d->name);
     if (via != NULL)
         error_at(vw->ctx->path, line, "%s calls %s, which uses %s, but %s is not in the "
                  "uses or changes of %s\n"
@@ -3958,6 +4294,12 @@ static void var_write(VarWalk *vw, const char *name, int line, const Decl *via)
             vw->wrote_changes[i] = 1;
             return;
         }
+    if (via != NULL && vw->handed_to != NULL)
+        error_at(vw->ctx->path, line, "%s hands %s to %s, which may call it, and %s changes "
+                 "%s, but %s is not in the changes of %s\n"
+                 "Add %s to the changes of %s: a callback counts as called where it is "
+                 "handed to C.", d->name, via->name, vw->handed_to->name, via->name, name,
+                 name, d->name, name, d->name);
     if (via != NULL)
         error_at(vw->ctx->path, line, "%s calls %s, which changes %s, but %s is not in the "
                  "changes of %s\n"
@@ -4075,6 +4417,20 @@ static void var_block(VarWalk *vw, const Block *b)
                 for (j = 0; j < s->decl->nchange_vars; j++)
                     var_write(vw, s->decl->change_vars[j].name, s->line, s->decl);
             }
+            /* A callback handed to C counts as called here (chapter 9). */
+            for (j = 0; j < s->decl->nparams; j++) {
+                const Decl *cb = s->values[j].func;
+                int k;
+
+                if (s->values[j].kind != V_FUNC || cb == vw->ctx->decl || cb->never_returns)
+                    continue;
+                vw->handed_to = s->decl;
+                for (k = 0; k < cb->nuses; k++)
+                    var_read(vw, cb->uses[k].name, s->line, cb);
+                for (k = 0; k < cb->nchange_vars; k++)
+                    var_write(vw, cb->change_vars[k].name, s->line, cb);
+                vw->handed_to = NULL;
+            }
             if (s->has_dest)
                 var_write_place(vw, &s->dest_place, s->line);
             break;
@@ -4108,6 +4464,7 @@ static void check_vars(Ctx *ctx)
     if (strcmp(d->name, "start") == 0 || d->never_returns)
         return;
     vw.ctx = ctx;
+    vw.handed_to = NULL;
     vw.read_uses = xmalloc((size_t)d->nuses * sizeof(int) + 1);
     vw.wrote_changes = xmalloc((size_t)d->nchange_vars * sizeof(int) + 1);
     memset(vw.read_uses, 0, (size_t)d->nuses * sizeof(int) + 1);
@@ -4367,8 +4724,14 @@ static void mark_reached(const Block *b)
 
         if (s->kind == S_CALL && s->decl != NULL) {
             Decl *d = s->decl->origin != NULL ? s->decl->origin : s->decl;
+            int j;
 
             d->reached = 1;
+            /* a callback handed to C is reached too (stage 8) */
+            for (j = 0; j < s->decl->nparams; j++)
+                if (s->values[j].kind == V_FUNC)
+                    (s->values[j].func->origin != NULL ? s->values[j].func->origin
+                                                       : s->values[j].func)->reached = 1;
         }
         mark_reached(&s->body);
         mark_reached(&s->other);

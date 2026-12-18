@@ -1,0 +1,17 @@
+# A callback's decimal result goes in xmm0.
+program prog
+use cstd
+
+functions
+    callback half(xmm0 x: f64)
+        returns xmm1 r: f64
+    start()
+
+code
+function half {
+    mov x, r
+}
+
+function start {
+    call exit(0)
+}

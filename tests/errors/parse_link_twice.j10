@@ -1,0 +1,4 @@
+# The same library linked twice.
+library mathish
+link lib m
+link lib m

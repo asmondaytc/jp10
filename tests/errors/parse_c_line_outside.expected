@@ -1,0 +1,2 @@
+tests/errors/parse_c_line_outside.j10:5: error: a c line belongs in the functions section
+    Move it below the line: functions

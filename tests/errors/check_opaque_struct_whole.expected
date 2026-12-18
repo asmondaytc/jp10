@@ -1,0 +1,2 @@
+tests/errors/check_opaque_struct_whole.j10:6: error: Window is C's own struct, and JP10 does not know what it holds
+    Only a pointer to it can be used, such as *Window.

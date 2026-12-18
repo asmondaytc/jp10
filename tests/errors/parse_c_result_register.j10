@@ -1,0 +1,5 @@
+# C decides where the result comes back.
+library cish
+
+functions
+    public c abs(n: i32) returns rax i32

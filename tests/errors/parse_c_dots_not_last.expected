@@ -1,0 +1,2 @@
+tests/errors/parse_c_dots_not_last.j10:5: error: ... must be last, found ',' after it
+    Write it as: c printf(format: reads *u8, ...) returns i32

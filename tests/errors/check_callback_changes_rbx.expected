@@ -1,0 +1,2 @@
+tests/errors/check_callback_changes_rbx.j10:8: error: the callback compare cannot change rbx
+    C expects rbx, rbp and r12 to r15 kept.  Put it back with preserve and restore, and take it off the list.

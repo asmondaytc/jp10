@@ -31,6 +31,13 @@
  * into what it gives back.  jp10 must refuse those (DIR/contractN.want
  * says "refuse").  A broken check that accepted one would be caught by
  * the second run, which reads different junk.
+ *
+ * Stage 8: four xmm registers, xmm1, xmm2, xmm8 and xmm14, are in the
+ * contracts too, holding f64s.  f changes the listed ones with mov and
+ * addsd, puts their bits into the variables it gives back, and changes
+ * the others only inside preserve, one, two or a range of them at a time
+ * (preserve xmm1-xmm2).  start fills them with junk too, tiny numbers
+ * whose bits fit in 32 bits, and checks the kept ones after each run.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -47,13 +54,33 @@ static unsigned rnd(unsigned n)
     return (unsigned)((seed * 2685821657736338717ULL) >> 33) % n;
 }
 
-/* Every register but rsp. */
-#define NREGS 15
+/* Every register but rsp, and four xmm registers (stage 8). */
+#define NREGS 19
+#define NWHOLE 15       /* the first 15 hold whole numbers */
 static const char *const regs[NREGS] = {
     "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp",
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    "xmm1", "xmm2", "xmm8", "xmm14"
 };
-enum { RAX, RBX, RCX, RDX, RSI, RDI, RBP, R8, R9, R10, R11, R12, R13, R14, R15 };
+enum { RAX, RBX, RCX, RDX, RSI, RDI, RBP, R8, R9, R10, R11, R12, R13, R14, R15,
+       XMM1, XMM2, XMM8, XMM14 };
+
+/* An xmm register, holding an f64. */
+static int is_x(int r)
+{
+    return r >= NWHOLE;
+}
+
+/* A value for register r: a whole number, or a decimal. */
+static const char *value_for(int r, unsigned v)
+{
+    static char buf[4][32];
+    static int which = 0;
+    char *b = buf[which++ % 4];
+
+    snprintf(b, 32, is_x(r) ? "%u.5" : "%u", v);
+    return b;
+}
 
 #define NVARS 4
 
@@ -113,7 +140,7 @@ static void refill(int d)
     for (r = 0; r < NREGS; r++)
         if (free_reg(r)) {
             indent(d);
-            fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+            fprintf(out, "mov %s, %s\n", value_for(r, rnd(1000)), name(r));
         }
 }
 
@@ -158,14 +185,18 @@ static void body(int d, int depth, int in_pair)
 
         switch (k) {
         case 0:
-            if (a >= 0 && b >= 0) {
+            if (a >= 0 && b >= 0 && is_x(a) == is_x(b)) {
                 indent(d);
-                fprintf(out, "add %s, %s\n", name(a), name(b));
+                fprintf(out, "%s %s, %s\n", is_x(a) ? "addsd" : "add", name(a), name(b));
             }
             break;
         case 1:
-            /* What f gives back depends on its registers. */
-            if (var_changes[v] && a >= 0) {
+            /* What f gives back depends on its registers: an xmm
+             * register's bits too. */
+            if (var_changes[v] && a >= 0 && is_x(a)) {
+                indent(d);
+                fprintf(out, "mov %s as u64, v%d\n", name(a), v);
+            } else if (var_changes[v] && a >= 0) {
                 indent(d);
                 fprintf(out, rnd(2) ? "mov %s, v%d\n" : "add %s, v%d\n", name(a), v);
             } else if (var_changes[v]) {
@@ -203,8 +234,8 @@ static void body(int d, int depth, int in_pair)
                 indent(d);
                 fprintf(out, "preserve %s {\n", regs[r]);
                 indent(d + 1);
-                fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
-                if (!in_pair && rnd(3) == 0 && a >= 0) {
+                fprintf(out, "mov %s, %s\n", value_for(r, rnd(1000)), name(r));
+                if (!in_pair && rnd(3) == 0 && a >= 0 && !is_x(a)) {
                     indent(d + 1);
                     fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
                     indent(d + 1);
@@ -225,19 +256,22 @@ static void body(int d, int depth, int in_pair)
                 int r2 = pick_kept(), bare = rnd(2);
 
                 /* Sometimes two registers in one preserve, each in its own
-                 * slot, put back by name or by a bare restore. */
+                 * slot, put back by name or by a bare restore.  Two xmm
+                 * registers next to each other are written as a range. */
                 if (r2 == r || rnd(2))
                     r2 = -1;
                 indent(d);
-                if (r2 >= 0)
+                if (r2 >= 0 && ((r == XMM1 && r2 == XMM2) || (r == XMM2 && r2 == XMM1)))
+                    fprintf(out, "preserve xmm1-xmm2\n");
+                else if (r2 >= 0)
                     fprintf(out, "preserve %s, %s\n", regs[r], regs[r2]);
                 else
                     fprintf(out, "preserve %s\n", regs[r]);
                 indent(d);
-                fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+                fprintf(out, "mov %s, %s\n", value_for(r, rnd(1000)), name(r));
                 if (r2 >= 0) {
                     indent(d);
-                    fprintf(out, "mov %u, %s\n", rnd(1000), name(r2));
+                    fprintf(out, "mov %s, %s\n", value_for(r2, rnd(1000)), name(r2));
                 }
                 if (depth < 2)
                     body(d, depth + 1, 1);
@@ -253,9 +287,12 @@ static void body(int d, int depth, int in_pair)
         case 6:
             if (a >= 0) {
                 indent(d);
-                fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
+                if (is_x(a))
+                    fprintf(out, "ucomisd %u.5, %s\n", rnd(1000), name(a));
+                else
+                    fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
                 indent(d);
-                fprintf(out, "jg {\n");
+                fprintf(out, is_x(a) ? "ja {\n" : "jg {\n");
                 body(d + 1, depth + 1, in_pair);
                 indent(d);
                 fprintf(out, "} else {\n");
@@ -266,7 +303,7 @@ static void body(int d, int depth, int in_pair)
             break;
         case 7:
             /* a counted loop */
-            if (a >= 0) {
+            if (a >= 0 && !is_x(a)) {
                 indent(d);
                 fprintf(out, "mov %u, %s\n", 1 + rnd(4), name(a));
                 indent(d);
@@ -282,7 +319,7 @@ static void body(int d, int depth, int in_pair)
                     indent(d + 1);
                     fprintf(out, "preserve %s {\n", regs[r]);
                     indent(d + 2);
-                    fprintf(out, "mov %u, %s\n", rnd(1000), name(r));
+                    fprintf(out, "mov %s, %s\n", value_for(r, rnd(1000)), name(r));
                     indent(d + 2);
                     fprintf(out, "cmp %u, %s\n", 1 + rnd(3), name(a));
                     indent(d + 2);
@@ -298,7 +335,7 @@ static void body(int d, int depth, int in_pair)
             break;
         case 9:
             /* a number on the stack, written and read back */
-            if (a >= 0 && b >= 0) {
+            if (a >= 0 && b >= 0 && !is_x(a) && !is_x(b)) {
                 indent(d);
                 fprintf(out, "mov %s, s0\n", name(a));
                 indent(d);
@@ -312,11 +349,11 @@ static void body(int d, int depth, int in_pair)
             int p = -1, tries, k2 = (int)rnd(3);
 
             for (tries = 0; tries < 100 && p < 0; tries++) {
-                r = (int)rnd(NREGS);
+                r = (int)rnd(NWHOLE);
                 if (changes[r])
                     p = r;
             }
-            if (p < 0 || b < 0 || b == p)
+            if (p < 0 || b < 0 || b == p || is_x(b))
                 break;
             indent(d);
             fprintf(out, "lea %s, q_%s\n", rnd(2) ? "sarr" : "bz", regs[p]);
@@ -333,7 +370,7 @@ static void body(int d, int depth, int in_pair)
             break;
         }
         case 8:
-            if (!in_pair && a >= 0) {
+            if (!in_pair && a >= 0 && !is_x(a)) {
                 indent(d);
                 fprintf(out, "cmp %u, %s\n", rnd(1000), name(a));
                 indent(d);
@@ -343,7 +380,7 @@ static void body(int d, int depth, int in_pair)
         default:
             if (a >= 0) {
                 indent(d);
-                fprintf(out, "mov %u, %s\n", rnd(1000), name(a));
+                fprintf(out, "mov %s, %s\n", value_for(a, rnd(1000)), name(a));
             }
             break;
         }
@@ -366,12 +403,12 @@ static void program(int k, const char *dir)
     nparams = (int)rnd(3);
     for (i = 0; i < nparams; i++) {
         do {
-            param_reg[i] = (int)rnd(NREGS);
+            param_reg[i] = (int)rnd(NWHOLE);
         } while (i == 1 && param_reg[1] == param_reg[0]);
     }
     has_result = rnd(2);
     do {
-        result_reg = (int)rnd(NREGS);
+        result_reg = (int)rnd(NWHOLE);
     } while (has_result && is_param(result_reg));
     if (has_result)
         changes[result_reg] = 0;
@@ -454,13 +491,13 @@ static void program(int k, const char *dir)
         fprintf(out, "function h%d {\n", h + 1);
         for (r = 0; r < NREGS; r++)
             if (helper_changes[h][r]) {
-                fprintf(out, "%s%s x_%s : i64\n", first ? "    regs  " : "          ",
-                        regs[r], regs[r]);
+                fprintf(out, "%s%s x_%s : %s\n", first ? "    regs  " : "          ",
+                        regs[r], regs[r], is_x(r) ? "f64" : "i64");
                 first = 0;
             }
         for (r = 0; r < NREGS; r++)
             if (helper_changes[h][r])
-                fprintf(out, "    mov %u, x_%s\n", rnd(1000), regs[r]);
+                fprintf(out, "    mov %s, x_%s\n", value_for(r, rnd(1000)), regs[r]);
         fprintf(out, "    return\n}\n\n");
     }
 
@@ -472,12 +509,12 @@ static void program(int k, const char *dir)
         for (r = 0; r < NREGS; r++) {
             if (is_param(r) || (has_result && r == result_reg))
                 continue;
-            fprintf(out, "%s%s %s : i64\n", first ? "    regs  " : "          ", regs[r],
-                    name(r));
+            fprintf(out, "%s%s %s : %s\n", first ? "    regs  " : "          ", regs[r],
+                    name(r), is_x(r) ? "f64" : "i64");
             first = 0;
         }
-        /* A pointer name for every register f lists, parameters too. */
-        for (r = 0; r < NREGS; r++)
+        /* A pointer name for every whole register f lists, parameters too. */
+        for (r = 0; r < NWHOLE; r++)
             if (changes[r]) {
                 fprintf(out, "%s%s q_%s : *i64\n", first ? "    regs  " : "          ",
                         regs[r], regs[r]);
@@ -494,9 +531,11 @@ static void program(int k, const char *dir)
 
         for (v = 0; v < NVARS && !var_changes[v]; v++)
             ;
-        if (kr >= 0 && v < NVARS)
+        if (kr >= 0 && v < NVARS && is_x(kr))
+            fprintf(out, "    mov %s as u64, v%d\n", name(kr), v);
+        else if (kr >= 0 && v < NVARS)
             fprintf(out, "    add %s, v%d\n", name(kr), v);
-        else if (kr >= 0 && has_result)
+        else if (kr >= 0 && has_result && !is_x(kr))
             fprintf(out, "    add %s, result\n", name(kr));
         else
             bad_read = 0;
@@ -506,7 +545,8 @@ static void program(int k, const char *dir)
     /* start: run f twice, with different junk in every register. */
     fprintf(out, "function start {\n");
     for (r = 0; r < NREGS; r++)
-        fprintf(out, "%s%s k_%s : i64\n", r ? "          " : "    regs  ", regs[r], regs[r]);
+        fprintf(out, "%s%s k_%s : %s\n", r ? "          " : "    regs  ", regs[r], regs[r],
+                is_x(r) ? "f64" : "i64");
     {
         long long junk[2][NREGS];
         int run;
@@ -514,13 +554,25 @@ static void program(int k, const char *dir)
         for (run = 0; run < 2; run++)
             for (r = 0; r < NREGS; r++)
                 /* Within 32 bits with their sign, so that comparing them
-                 * needs no scratch register: start names r11 too. */
-                junk[run][r] = (long long)rnd(1u << 31) * (rnd(2) ? 1 : -1) + r;
+                 * needs no scratch register: start names r11 too.  An xmm
+                 * register's junk is a tiny decimal whose bits are such a
+                 * number. */
+                junk[run][r] = is_x(r) ? (long long)rnd(1u << 30) + 1
+                                       : (long long)rnd(1u << 31) * (rnd(2) ? 1 : -1) + r;
 
         for (run = 0; run < 2; run++) {
             fprintf(out, "\n    # run %d\n", run + 1);
-            for (r = 0; r < NREGS; r++)
-                fprintf(out, "    mov %lld, k_%s\n", junk[run][r], regs[r]);
+            for (r = 0; r < NREGS; r++) {
+                if (is_x(r)) {
+                    double dv;
+                    unsigned long long bits = (unsigned long long)junk[run][r];
+
+                    memcpy(&dv, &bits, 8);
+                    fprintf(out, "    mov %.17e, k_%s\n", dv, regs[r]);
+                } else {
+                    fprintf(out, "    mov %lld, k_%s\n", junk[run][r], regs[r]);
+                }
+            }
             for (v = 0; v < NVARS; v++)
                 fprintf(out, "    mov %d, v%d\n", 100 + v, v);
             if (has_result)
@@ -534,8 +586,8 @@ static void program(int k, const char *dir)
             else
                 fprintf(out, ")\n");
 
-            /* Everything f keeps is as it was. */
-            for (r = 0; r < NREGS; r++) {
+            /* Everything f keeps is as it was (the xmm registers last). */
+            for (r = 0; r < NWHOLE; r++) {
                 if (changes[r] || is_param(r) || (has_result && r == result_reg))
                     continue;
                 fprintf(out, "    cmp %lld, k_%s\n    je { call exit(%d) }\n",
@@ -561,6 +613,15 @@ static void program(int k, const char *dir)
                     if (var_changes[v])
                         fprintf(out, "    cmp saved%d, v%d\n    je { call exit(%d) }\n",
                                 v, v, 31 + v);
+            }
+
+            /* The kept xmm registers: their bits, through k_rax, whose
+             * own check is done. */
+            for (r = NWHOLE; r < NREGS; r++) {
+                if (changes[r])
+                    continue;
+                fprintf(out, "    mov k_%s as u64, k_rax\n    cmp %lld, k_rax\n"
+                        "    je { call exit(%d) }\n", regs[r], junk[run][r], 40 + r);
             }
         }
     }

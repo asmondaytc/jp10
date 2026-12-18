@@ -1,0 +1,12 @@
+# printf needs its format.
+program prog
+use cstd
+
+functions
+    start()
+
+code
+function start {
+    call printf()
+    call exit(0)
+}

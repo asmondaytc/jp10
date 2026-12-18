@@ -1,0 +1,2 @@
+tests/errors/check_c_returns_callback.j10:5: error: the result of signal_handler cannot be a callback
+    Give it back as a pointer: returns *u8.
