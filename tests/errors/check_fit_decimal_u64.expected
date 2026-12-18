@@ -1,0 +1,2 @@
+tests/errors/check_fit_decimal_u64.j10:15: error: fit from a decimal into a u64 is not supported
+    Use an i64, or a u32.  It waits until a program needs it.

@@ -1,0 +1,2 @@
+tests/errors/check_decimal_in_whole_reg.j10:8: error: x is f64, which lives in an xmm register, not rbx
+    Declare it in one of xmm0 to xmm14 (xmm15 is the scratch register for decimals).

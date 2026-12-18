@@ -1,2 +1,2 @@
 tests/errors/parse_print_nested.j10:12: error: hex cannot go inside width
-    char, width and hex do not nest.
+    char, width, hex and places do not nest.

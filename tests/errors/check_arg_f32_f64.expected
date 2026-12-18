@@ -1,0 +1,2 @@
+tests/errors/check_arg_f32_f64.j10:22: error: h is f32, and argument 1 of half, v, is f64
+    Change the size with cvtss2sd.

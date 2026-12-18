@@ -1,0 +1,2 @@
+tests/errors/parse_decimal_const_sum.j10:3: error: a decimal cannot be part of a sum
+    Write the value itself, such as 0.25.  Sums of decimal constants wait until a program needs them.

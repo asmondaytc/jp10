@@ -1,0 +1,190 @@
+######################################################
+##  stats: how many numbers, the smallest, the largest,
+##  the average and the standard deviation
+######################################################
+# Stage 8's first target.  Each line of the file (or of standard input)
+# holds one number, as str_to_f64 reads it.  Empty lines are skipped.  A
+# line that is not a number, or is longer than LONGEST bytes, is reported
+# on standard error with its line number and left out, and the exit
+# status is then 1.  The standard deviation is the sample one: the spread
+# divided by n - 1, so it needs two numbers.
+program stats
+use print
+use strings
+
+const   BUFSIZE = 65536
+        LONGEST = 255                   # the longest line taken as a number
+data    count  : i64 = 0
+        lineno : i64 = 1                # the line being read
+        bad    : i64 = 0                # lines that were not numbers
+        used   : i64 = 0                # bytes of the line so far
+        toolong : i64 = 0               # 1 when the line has more than LONGEST bytes
+        mean   : f64 = 0.0              # the average so far
+        spread : f64 = 0.0              # the sum of squared distances from it
+        least  : f64 = 0.0
+        most   : f64 = 0.0
+buffers buf    : u8[BUFSIZE]
+        word   : u8[LONGEST + 1]        # the line, ending with a zero byte
+
+functions
+    # One number more, updating the average and spread as it goes
+    # (Welford's way, so large sums never lose the small differences).
+    add_value(xmm0 x: f64)
+        changes xmm1-xmm3, xmm15
+        changes count, mean, spread, least, most
+
+    # The line in word is complete: its number, or a message.
+    take_line()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes xmm0-xmm3, xmm15
+        uses    lineno
+        changes count, mean, spread, least, most, bad, used, toolong, word
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function add_value {
+    regs  xmm1 d  : f64                 # x less the old average
+          xmm2 n  : f64                 # how many, as a decimal
+          xmm3 d2 : f64
+
+    inc count
+    cmp 1, count
+    jne {                               # not the first number: skip
+        mov x, least
+        mov x, most
+    }
+    ucomisd least, x
+    jae { mov x, least }                # not below the smallest: skip
+    ucomisd x, most
+    jae { mov x, most }                 # most is x or above: skip
+    cvtsi2sd count, n
+    mov x, d
+    subsd mean, d
+    mov d, d2
+    divsd n, d2
+    addsd d2, mean                      # through xmm15: mean is in memory
+    mov x, d2
+    subsd mean, d2
+    mulsd d, d2
+    addsd d2, spread
+}
+
+function take_line {
+    regs  rax  status : i32
+          rsi  at     : *f64
+          rcx  n      : i64
+          xmm0 v      : f64
+    stack x : f64
+
+    mov used, n
+    mov 0, word[n]                      # end the text
+    mov 0, used
+    if toolong = 1 {
+        mov 0, toolong
+        call eprint("stats: line ", lineno, " is too long\n")
+        inc bad
+        return
+    }
+    cmp 0, n
+    jne { return }                      # something on the line: skip; empty lines are skipped
+    lea x, at
+    mov str_to_f64(word, at), status
+    cmp -2, status
+    jne {                               # not too large: skip the message
+        call eprint("stats: line ", lineno, " is too large for an f64\n")
+        inc bad
+        return
+    }
+    cmp 0, status
+    jge {                               # a number: skip the message
+        call eprint("stats: line ", lineno, " is not a number\n")
+        inc bad
+        return
+    }
+    mov x, v
+    ucomisd v, v
+    jp {                                # "nan": skip, it is not a number to count
+        call add_value(v)
+        return
+    }
+    call eprint("stats: line ", lineno, " is not a number\n")
+    inc bad
+}
+
+function start {
+    regs  rbx  fd  : i32
+          r12  got : i64
+          r13  i   : i64
+          rbp  c   : u8
+          rcx  at  : i64
+          xmm4 sd  : f64
+          xmm5 n   : f64
+
+    mov 0, fd                           # standard input
+    cmp 2, argc
+    jl {                                # no file named: skip the open
+        mov open(argv[1], O_RDONLY), fd
+        cmp 0, fd
+        jge {                           # opened: skip the error
+            call eprint("stats: cannot open ", argv[1], "\n")
+            call exit(1)
+        }
+    }
+    loop {
+        mov read(fd, buf, BUFSIZE), got
+        cmp 0, got
+        jle break                       # the end of the file, or an error
+        mov 0, i
+        loop {
+            mov buf[i], c
+            cmp '\n', c
+            jne {                       # not the end of a line: skip
+                call take_line()
+                inc lineno
+            } else {
+                cmp LONGEST, used
+                jge {                   # the line is full: to the else, it is too long
+                    mov used, at
+                    mov c, word[at]
+                    inc used
+                } else {
+                    mov 1, toolong
+                }
+            }
+            inc i
+            cmp got, i
+        } jl                            # more bytes: go back
+    }
+    cmp 0, got
+    jge {                               # no error: skip the message
+        call eprint("stats: cannot read the file\n")
+        call exit(1)
+    }
+    call take_line()                    # a last line with no newline
+    call print("count    ", count, "\n")
+    cmp 0, count
+    jne {                               # numbers: skip the end
+        cmp 0, bad
+        je { call exit(1) }             # all numbers: skip
+        call exit(0)
+    }
+    call print("smallest ", places(least, 4), "\n")
+    call print("largest  ", places(most, 4), "\n")
+    call print("average  ", places(mean, 4), "\n")
+    cmp 2, count
+    jge {                               # two numbers or more: skip
+        call print("std dev  needs two numbers\n")
+    } else {
+        mov spread, sd
+        mov count, at
+        dec at
+        cvtsi2sd at, n
+        divsd n, sd
+        sqrtsd sd, sd
+        call print("std dev  ", places(sd, 4), "\n")
+    }
+    cmp 0, bad
+    je { call exit(1) }                 # all numbers: skip
+    call exit(0)
+}

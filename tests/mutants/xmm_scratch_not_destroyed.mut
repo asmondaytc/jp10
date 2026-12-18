@@ -1,0 +1,8 @@
+# The register check forgets that a line through xmm15 destroys it.
+file regcheck.c
+old
+    if (s->xscratch != REG_NONE)        /* xmm15, or via xmm3 (stage 8) */
+        lose_reg(w, st, s->xscratch, s->line,
+                 s->xscratch == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
+new
+end

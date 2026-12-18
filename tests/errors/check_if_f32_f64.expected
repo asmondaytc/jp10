@@ -1,0 +1,2 @@
+tests/errors/check_if_f32_f64.j10:16: error: x is f64 and h is f32
+    Compare decimals of one size: convert with cvtss2sd or cvtsd2ss.

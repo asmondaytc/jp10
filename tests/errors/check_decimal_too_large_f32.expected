@@ -1,0 +1,2 @@
+tests/errors/check_decimal_too_large_f32.j10:14: error: 1.0e39 is too large for an f32
+    The largest f32 is about 3.4028235e38.  Use an f64.

@@ -74,6 +74,23 @@ This is the one rule to learn by heart:
 
 So at the top, name the case where you do *not* want the block. The programs here put a comment on each one, such as “right answer: skip the error”. It is a good habit.
 
+**`if` is the opposite.** `if` names when its block **runs**; a jump names when it is **skipped**. These two do the same thing:
+
+```
+    if toolong = 1 {
+        mov 0, toolong
+    }
+```
+
+```
+    cmp 1, toolong
+    jne {                               # not too long: skip
+        mov 0, toolong
+    }
+```
+
+`if` may have one test, or several joined with `&&` and `||`. Jumps before a block stay as they are: use whichever reads better, and remember they are opposites.
+
 In `je { call exit(1) }` the jump is not going to code somewhere else. It is only going past the next little block. Here are the last lines of `sum` beside the same thing in plain assembly, as `jp10 asm` shows it. The assembly needs a label after the exit, for the jump to land on; JP10's `}` is that label:
 
 ```text
@@ -477,6 +494,111 @@ Put both in one folder, as `tally.j10` and `count.j10`, and `jp10 run count.j10`
 - A library may use another library. The program must then name that one too, so its `use` lines show everything in it. A missing one is an error that says which library needs it.
 - Two libraries that use each other are an error, and so is a library of your own with the name of one that comes with JP10.
 - Every function of a library is checked, even one nothing calls yet. Only the ones the program reaches go into it, and only those give warnings.
+
+## 10. Decimals: stats
+
+`stats` reads one number a line and prints how many there were, the smallest, the largest, the average and the standard deviation:
+
+```text
+$ printf '1.5\n2.5\n3.0\n4\n' | ./stats
+count    4
+smallest 1.5000
+largest  4.0000
+average  2.7500
+std dev  1.0408
+```
+
+Its whole source is `tests/stats.j10`. Here are the new parts.
+
+**Decimals are `f64` and `f32`,** and they live in the `xmm` registers, `xmm0` to `xmm15`. A decimal constant always has a point: `0.0`, `1.5`, `2.5e-9`. `0` where a decimal belongs is an error, because it is a whole number.
+
+```
+        mean   : f64 = 0.0              # the average so far
+```
+
+```
+    regs  xmm1 d  : f64                 # x less the old average
+          xmm2 n  : f64                 # how many, as a decimal
+          xmm3 d2 : f64
+```
+
+**Decimal arithmetic uses the processor's own names,** source first as always: `addsd`, `subsd`, `mulsd`, `divsd` and `sqrtsd` for `f64`, and the same ending in `ss` for `f32`. `cvtsi2sd` turns a whole number into a decimal. This is how `stats` keeps its average up to date, one number at a time:
+
+```
+    cvtsi2sd count, n
+    mov x, d
+    subsd mean, d
+    mov d, d2
+    divsd n, d2
+    addsd d2, mean                      # through xmm15: mean is in memory
+```
+
+The result of decimal arithmetic must be in a register. When it is in memory, as `mean` is, JP10 works on it in `xmm15`, the scratch register for decimals, just as `r11` is for whole numbers. So `xmm15` loses its value on that line.
+
+**Comparing decimals: `ucomisd`, then `ja` or `jae`.** A decimal can be "not a number", the answer to 0 divided by 0. Compared with anything, it is neither above nor below nor equal. When a value is not a number, no `ja` or `jae` jumps, so **the block after it runs**. That makes these two the safe ones, and JP10 allows `jb`, `jbe`, `je` and `jne` only inside `jp { }`, where both values are known to be numbers.
+
+```
+    ucomisd least, x
+    jae { mov x, least }                # not below the smallest: skip
+```
+
+`jp` jumps when one of the two is not a number. `stats` uses it to turn one away; comparing a value with itself is the usual test:
+
+```
+    ucomisd v, v
+    jp {                                # "nan": skip, it is not a number to count
+        call add_value(v)
+        return
+    }
+```
+
+**`if` with decimals** works as in C: every test is false when a value is not a number, except `!=`, which is true.
+
+**Printing.** `print(x)` writes the fewest digits that read back as exactly the same number, such as `0.1` or `2.75`. `places(x, 4)` writes exactly 4 places after the point, rounded. `stats` uses that:
+
+```
+    call print("average  ", places(mean, 4), "\n")
+```
+
+**Reading.** `str_to_f64(text, at)` reads a decimal, as `str_to_i64` reads a whole number: 0 when it worked, -1 when the text is not a number, and -2 when it is too large for an `f64`.
+
+```
+    mov str_to_f64(word, at), status
+```
+
+**To a whole number: `fit`.** `fit x, n` drops the fraction and stores what is left in `n` only if it fits, so a `je` or `jne` must follow, as for any `fit`. Not a number never fits.
+
+Here is a whole program with all of it, a circle's area to 2 places:
+
+```
+program circle
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 r    : f64
+          xmm2 area : f64
+          rbx  whole : i64
+
+    mov 1.5, r
+    mov r, area
+    mulsd r, area                       # r squared
+    mulsd 3.141592653589793, area
+    call print("area ", places(area, 2), ", about ", area, "\n")
+    fit area, whole
+    jne {                               # it did not fit: skip
+        call print("whole part ", whole, "\n")
+    }
+    call exit(0)
+}
+```
+
+It prints `area 7.07, about 7.0685834705770345` and then `whole part 7`.
+
+**In the editor,** the `xmm` registers appear in the register panel with their names, and a decimal shows its value as `print` writes it. Its lights are split into its three parts: the sign, the exponent and the fraction.
 
 ## When something is wrong
 

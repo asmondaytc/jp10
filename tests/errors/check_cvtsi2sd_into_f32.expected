@@ -1,0 +1,2 @@
+tests/errors/check_cvtsi2sd_into_f32.j10:15: error: cvtsi2sd makes an f64, and h is f32
+    Use cvtsi2ss for an f32.

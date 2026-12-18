@@ -35,6 +35,8 @@
 #  21. Stage 7: programs of several files and the library rules, tac
 #      against the system's tac, the heap and the arena against a model in
 #      C, guard mode, and term and menu in a pseudo-terminal
+#  22. Stage 8: stats against the same program in C (tests/tools/statsc),
+#      on random and edge files, in every build
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
@@ -68,6 +70,7 @@ done
 # them too.
 mkdir -p "$OUT/print" "$OUT/str"
 print_values=$(tests/tools/printagree "$OUT/print" $PRINT_PROGRAMS)
+dec_print_values=$(tests/tools/printagree --decimals "$OUT/print" 10 100000)
 str_cases=$(tests/tools/stragree "$OUT/str" $STRINGS_PROGRAMS)
 
 # wc_same FILE: the system's numbers and ours, for a file.
@@ -415,6 +418,46 @@ if [ "$agree_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
     ok "agreement with C: $cases cases in $programs programs"
 fi
 
+# Decimals (stage 8): tests/tools/decagree writes the programs and works
+# out every answer in C, bit for bit.  Each is built three ways: plain, as
+# a test build with junk in registers, and with --check.
+mkdir -p "$OUT/dec"
+if ! programs=$(tests/tools/decagree "$OUT/dec" 2> "$OUT/dec.err"); then
+    bad "the decimal programs are written" "$(cat "$OUT/dec.err")"
+    programs=0
+fi
+dec_fail=0
+cases=0
+i=1
+while [ "$i" -le "$programs" ]; do
+    src="$OUT/dec/dec$i.j10"
+    while read -r line; do cases=$((cases + 1)); done < "$OUT/dec/dec$i.cases"
+    for how in plain test check; do
+        case $how in
+            plain) built=$($JP10 build "$src" 2>&1) ;;
+            test)  built=$(JP10_TEST_BUILD=1 $JP10 build "$src" 2>&1) ;;
+            check) built=$($JP10 build --check "$src" 2>&1) ;;
+        esac
+        if [ ! -x "$OUT/dec/dec$i" ] || echo "$built" | grep -q "error:"; then
+            bad "decimal program $i builds ($how)" "$built"
+            dec_fail=1
+            continue
+        fi
+        "$OUT/dec/dec$i"
+        status=$?
+        rm -f "$OUT/dec/dec$i"
+        if [ "$status" -ne 0 ]; then
+            line=$(sed -n "${status}p" "$OUT/dec/dec$i.cases")
+            bad "decimal program $i ($how)" "case $status disagrees with C: $line" "see $src"
+            dec_fail=1
+        fi
+    done
+    i=$((i + 1))
+done
+if [ "$dec_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
+    ok "decimals agree with C, bit for bit: $cases cases in $programs programs, in 3 builds"
+fi
+
 # Struct layouts: tests/tools/layout writes each struct twice, in JP10
 # and in C, padded so jp10 gives no warning.  Both programs write the
 # same bytes, or a field is at the wrong offset.
@@ -655,6 +698,24 @@ check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
     return 0
 }
 
+check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
+    i=1
+    while [ -f "$OUT/dec/dec$i.j10" ]; do
+        $1 build "$OUT/dec/dec$i.j10" 2> /dev/null || { why="decimal program $i does not build"; return 1; }
+        "$OUT/dec/dec$i"
+        status=$?
+        [ "$status" -eq 0 ] || { why="decimal program $i: case $status: $(sed -n "${status}p" "$OUT/dec/dec$i.cases")"; return 1; }
+        i=$((i + 1))
+    done
+    for i in 1 2; do
+        $1 build "$OUT/print/dec$i.j10" 2> /dev/null || { why="decimal print program $i does not build"; return 1; }
+        "$OUT/print/dec$i" > "$OUT/decprint.out" 2> "$OUT/decprint.err"
+        cmp -s "$OUT/decprint.out" "$OUT/print/dec$i.out" && cmp -s "$OUT/decprint.err" "$OUT/print/dec$i.err" \
+            || { why="decimal print program $i: $(diff "$OUT/decprint.out" "$OUT/print/dec$i.out" | head -2 | tr '\n' ' ')"; return 1; }
+    done
+    return 0
+}
+
 check_term() {   # JP10: the menu leaves the terminal as it found it
     $1 build tests/menu.j10 2> /dev/null || { why="menu does not build"; return 1; }
     tests/tools/ptyrun "$OUT/term.out" tests/term/menu_q.script tests/menu > "$OUT/term.res" 2>&1
@@ -788,7 +849,7 @@ check_paths() {
             why="$OUT/paths/path$i.j10 must be ${want}ed, and jp10 ${got}d it"
             return 1
         fi
-        if [ "$got" = refuse ] && ! grep -qE "has no value|destroy|needs the flags|can follow|cannot follow|cannot be used|: use j|throw away" "$OUT/path.err"; then
+        if [ "$got" = refuse ] && ! grep -qE "has no value|destroy|needs the flags|can follow|can only follow|needs a jp first|cannot follow|cannot be used|: use j|throw away" "$OUT/path.err"; then
             why="$OUT/paths/path$i.j10 was refused for another reason: $(grep error "$OUT/path.err")"
             return 1
         fi
@@ -940,7 +1001,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term; do
+    for test in errors runs data checks arguments contracts paths heap term decimals; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -1125,6 +1186,33 @@ for kind in normal junk check; do
     done
     [ "$lib_fail" -eq 0 ] && ok "print and eprint agree with printf: $print_values values in $PRINT_PROGRAMS programs ($kind build)"
 
+    # Decimals (stage 8): plain and at 0 to 17 places, f64 by print and
+    # f32 by eprint, against printf and strtod.
+    lib_fail=0
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        src="$OUT/print/dec$i"
+        case "$kind" in
+            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
+            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
+        esac
+        if [ $? -ne 0 ]; then
+            bad "decimal print program $i builds ($kind)" "$(cat "$OUT/lib.err")"
+            lib_fail=1
+        else
+            "$src" > "$OUT/print.out" 2> "$OUT/print.err"
+            status=$?
+            if [ "$status" -ne 0 ] || ! cmp -s "$OUT/print.out" "$src.out" \
+               || ! cmp -s "$OUT/print.err" "$src.err"; then
+                bad "decimal print program $i agrees with printf ($kind build)" "status $status" \
+                    "$(diff "$OUT/print.out" "$src.out" | head -4)" \
+                    "$(diff "$OUT/print.err" "$src.err" | head -4)"
+                lib_fail=1
+            fi
+        fi
+    done
+    [ "$lib_fail" -eq 0 ] && ok "decimals print as printf does: $dec_print_values values, plain and at 0-17 places ($kind build)"
+
     lib_fail=0
     i=1
     while [ "$i" -le "$STRINGS_PROGRAMS" ]; do
@@ -1233,7 +1321,7 @@ fi
 # every one of those is built.  A piece that only shows a form, with ...
 # or a word in capitals no example uses, is skipped and listed.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10) \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10) \
     | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
@@ -1384,7 +1472,7 @@ want="-"
 regs_has "jp10 where finds nothing for a name of another function" $JP10 where tests/wc.j10 27 fd
 want="tests/wc.j10:8"
 regs_has "jp10 where finds a variable" $JP10 where tests/wc.j10 27 lines
-want="$(printf 'free\trbx rdx rdi rbp r8 r9 r10 r11 r12 r13 r14 r15')"
+want="$(printf 'free\trbx rdx rdi rbp r8 r9 r10 r11 r12 r13 r14 r15 xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15')"
 regs_has "jp10 where lists the registers the function gives no name" $JP10 where tests/wc.j10 27 c
 want="$(pwd)/lib/syscalls.j10:20"
 regs_has "jp10 where finds a system call in the declarations file" $JP10 where tests/wc.j10 66 exit
@@ -1846,6 +1934,85 @@ if [ -n "$writes" ] && [ "$writes" -le 8 ]; then
     ok "term output goes out together: the whole menu run takes $((writes / 2)) write calls"
 else
     bad "term output goes out together" "writes: $writes" "$(tail -c 300 "$OUT/term.out")"
+fi
+
+# ------------------------------------------------------------------
+# 22. Stage 8: stats against the same program in C
+# ------------------------------------------------------------------
+
+# The files: random numbers written every way str_to_f64 takes them, big
+# enough that lines cross read's 65536-byte chunks; and the edges: no
+# file content, one number, two, lines that are not numbers or are too
+# large, a line of exactly 255 bytes and one of 256, blank lines, no
+# newline at the end, inf, nan, -0.0, carriage returns and spaces.
+mkdir -p "$OUT/stats"
+awk 'BEGIN {
+    srand(8);
+    for (i = 0; i < 12000; i++) {
+        k = int(rand() * 6); x = (rand() - 0.5) * 10 ^ int(rand() * 12 - 4);
+        if (k == 0) printf "%.6f\n", x;
+        else if (k == 1) printf "%.17e\n", x;
+        else if (k == 2) printf "%d.%d\n", int(rand() * 100000) - 50000, int(rand() * 1000);
+        else if (k == 3) printf "%.3E\n", x;
+        else if (k == 4) printf "%.1f\n", x * 1000000;
+        else printf "%.25f\n", x;
+    }
+}' > "$OUT/stats/random1"
+awk 'BEGIN {
+    srand(88);
+    for (i = 0; i < 3000; i++) printf "%.15e\n", 1e8 + rand();   # close together: the spread is tiny
+}' > "$OUT/stats/close"
+: > "$OUT/stats/empty"
+printf '42.5\n' > "$OUT/stats/one"
+printf '1.0\n2.0' > "$OUT/stats/two_no_newline"
+printf '\n\n3.0\n\n' > "$OUT/stats/blanks"
+printf 'abc\n1.5x\n.5\n5.\n+1\n 1\n1 \n1e400\n-1e400\n1.5\r\nnan\n-nan\n' > "$OUT/stats/all_bad"
+printf '1.0\ninf\n2.0\n' > "$OUT/stats/inf"
+printf -- '-0.0\n0.0\n-inf\n' > "$OUT/stats/signs"
+{
+    printf '1.'; i=0; while [ $i -lt 253 ]; do printf '5'; i=$((i + 1)); done; printf '\n'
+    printf '2.'; i=0; while [ $i -lt 254 ]; do printf '5'; i=$((i + 1)); done; printf '\n'
+    printf '3.0\n'
+    i=0; while [ $i -lt 70000 ]; do printf '9'; i=$((i + 1)); done; printf '\n'
+    printf '4.0\n1e5\n'
+} > "$OUT/stats/long_lines"
+stats_fail=0
+stats_files=0
+for kind in normal junk check; do
+    case "$kind" in
+        normal) $JP10 build tests/stats.j10 2> "$OUT/stats.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/stats.j10 2> "$OUT/stats.err" ;;
+        check)  $JP10 build --check tests/stats.j10 2> "$OUT/stats.err" ;;
+    esac || { bad "stats builds ($kind)" "$(cat "$OUT/stats.err")"; stats_fail=1; continue; }
+    for f in "$OUT"/stats/*; do
+        case "$f" in *.out|*.err|*.want|*.wanterr) continue ;; esac
+        [ "$kind" = normal ] && stats_files=$((stats_files + 1))
+        tests/tools/statsc "$f" > "$f.want" 2> "$f.wanterr"
+        want_status=$?
+        for how in file stdin; do
+            if [ "$how" = file ]; then
+                tests/stats "$f" > "$f.out" 2> "$f.err"
+            else
+                tests/stats < "$f" > "$f.out" 2> "$f.err"
+            fi
+            status=$?
+            if [ "$status" -ne "$want_status" ] || ! cmp -s "$f.out" "$f.want" \
+               || ! cmp -s "$f.err" "$f.wanterr"; then
+                bad "stats agrees with C on ${f##*/} ($kind build, $how)" \
+                    "status $status, C gives $want_status" \
+                    "$(diff "$f.out" "$f.want" | head -6)" "$(diff "$f.err" "$f.wanterr" | head -4)"
+                stats_fail=1
+            fi
+        done
+    done
+done
+[ "$stats_fail" -eq 0 ] && ok "stats agrees with the same program in C on $stats_files files, from a file and from standard input, in every build"
+if tests/stats "$OUT/stats/no_such_file" > /dev/null 2> "$OUT/stats.err"; then
+    bad "stats with a file that is not there exits with 1"
+elif [ "$(cat "$OUT/stats.err")" = "stats: cannot open $OUT/stats/no_such_file" ]; then
+    ok "stats with a file that is not there says so and exits with 1"
+else
+    bad "stats with a file that is not there" "$(cat "$OUT/stats.err")"
 fi
 
 # ------------------------------------------------------------------

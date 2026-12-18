@@ -131,6 +131,7 @@ static const char *describe(const Token *t)
     case T_STRING:  return "a string";
     case T_RAW:     return "a line of GAS";
     case T_NUMBER:  snprintf(buf, sizeof buf, "the number %s", t->text); return buf;
+    case T_DECIMAL: snprintf(buf, sizeof buf, "the decimal %s", t->text); return buf;
     case T_PUNCT:   snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
     case T_WORD:    snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
     }
@@ -156,6 +157,7 @@ static void expect_line_end(Parser *p, const char *after, const char *hint)
 static Type *parse_type(Parser *p, int allow_reads);
 static Type *new_type(char letter, int bits);
 static Reg parse_reg(Parser *p, const char *what, const char *hint);
+static int reg_range(Parser *p, Reg r, int line, Reg *list);
 static const Reg syscall_arg_regs[MAX_SYSCALL_PARAMS];
 
 /* A system call takes and returns numbers and pointers to numbers:
@@ -175,6 +177,10 @@ static void syscall_type(Parser *p, const Decl *d, const Type *ty)
     if (t->letter == 'a')
         error_at(p->path, t->line, "a system call cannot take an array\n"
                  "Take a pointer to its items, such as *u8.");
+    if (t->letter == 'f' && ty->letter == 'f')
+        error_at(p->path, t->line, "a system call takes and gives whole numbers and pointers, "
+                 "not f%d\n"
+                 "Linux passes everything in whole-number registers.", t->bits);
 }
 
 static int in_list(const char *const *list, const char *word)
@@ -191,13 +197,28 @@ static int in_list(const char *const *list, const char *word)
 static const char *const one_operand_ops[] = { "inc", "dec", "neg", "not", NULL };
 static const char *const two_operand_ops[] = {
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv", NULL
+    "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv",
+    /* decimals (stage 8) */
+    "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
+    "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss",
+    "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss", NULL
+};
+
+/* Real instructions JP10 leaves out on purpose, and what to write. */
+static const char *const instead_of[][2] = {
+    { "cvttsd2si", "fit x, n: it drops the fraction, stores it only if it fits, and a je "
+                   "or jne must follow.  Not a number never fits." },
+    { "cvttss2si", "fit x, n: it drops the fraction, stores it only if it fits, and a je "
+                   "or jne must follow.  Not a number never fits." },
+    { "cvtsd2si", "fit x, n, which drops the fraction and checks the result." },
+    { "cvtss2si", "fit x, n, which drops the fraction and checks the result." },
+    { NULL, NULL }
 };
 
 /* The jumps of JP10 (chapter 4). */
 static const char *const jump_words[] = {
     "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno", NULL
+    "jb", "jbe", "ja", "jae", "jo", "jno", "jp", "jnp", NULL
 };
 
 /* Processor jumps that are not part of JP10. */
@@ -208,16 +229,19 @@ static const char *const foreign_jumps[] = {
 
 /* Statements that come in later stages, and the stage of each (chapter 11). */
 static const char *const later_statements[] = {
-    "jp",
-    "addsd", "subsd", "mulsd", "divsd", "addss", "subss", "mulss", "divss",
-    "ucomisd", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvttsd2si", "cvttss2si",
-    NULL
+    NULL                /* none left: decimals arrived in stage 8 */
 };
-static const int later_stage[] = {
-    8,
-    8, 8, 8, 8, 8, 8, 8, 8,
-    8, 8, 8, 8, 8, 8
-};
+static const int later_stage[] = { 0 };
+
+static const char *instead_text(const char *word)
+{
+    int i;
+
+    for (i = 0; instead_of[i][0] != NULL; i++)
+        if (strcmp(instead_of[i][0], word) == 0)
+            return instead_of[i][1];
+    return NULL;
+}
 
 static int stage_of(const char *word)
 {
@@ -235,7 +259,7 @@ static const char *const keywords[] = {
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except", "_",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
-    NULL
+    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", NULL
 };
 
 int is_reserved_word(const char *word)
@@ -307,6 +331,10 @@ static Expr *parse_term_expr(Parser *p)
         e->text = t->text;
         return e;
     }
+    if (t->kind == T_DECIMAL)
+        error_at(p->path, t->line, "a decimal cannot be part of a sum\n"
+                 "Write the value itself, such as 0.25.  Sums of decimal constants wait "
+                 "until a program needs them.");
     if (is_word(t, "sizeof")) {
         Token *u = next(p);
 
@@ -429,6 +457,26 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
         a->kind = A_STRING;
         a->bytes = t->bytes;
         a->len = t->len;
+        return;
+    }
+
+    /* A decimal constant (stage 8), with a minus sign if it has one */
+    if (t->kind == T_DECIMAL || (is_punct(t, '-') && peek_at(p, 1)->kind == T_DECIMAL)) {
+        if (is_punct(t, '-')) {
+            next(p);
+            a->negative = 1;
+        }
+        t = next(p);
+        a->kind = A_DECIMAL;
+        a->text = t->text;
+        if (is_operator(peek(p)))
+            error_at(p->path, peek(p)->line, "sums of decimals are not supported\n"
+                     "Write the value itself, such as 0.25.  Sums of decimal constants wait "
+                     "until a program needs them.");
+        if (is_word(peek(p), "as")) {
+            next(p);
+            a->as_type = parse_type(p, 1);
+        }
         return;
     }
 
@@ -749,7 +797,7 @@ static void parse_data_entry(Parser *p, Program *prog)
                 error_at(p->path, a.line, "a starting value of %s must be a number, a "
                          "constant, a string or a name from text\n"
                          "The translator stores it as it is.", name->text);
-            d.items = xrealloc(d.items, (size_t)(d.nitems + 1) * sizeof *d.items);
+            d.items = grow_one(d.items, (size_t)d.nitems, sizeof *d.items);
             d.items[d.nitems++] = a;
             t = next(p);
             if (is_punct(t, '}'))
@@ -894,16 +942,23 @@ static void parse_contract_lines(Parser *p, Decl *d)
                 Reg reg = w->kind == T_WORD ? reg_lookup(w->text) : REG_NONE;
 
                 if (d->is_syscall || reg != REG_NONE) {
+                    Reg range[REG_COUNT];
+                    int n, k;
+
                     reg = parse_reg(p, "changes",
                                     d->is_syscall
                                     ? "List the registers it destroys, such as: changes rcx, r11"
                                     : "List registers and variables, such as: changes rcx, total");
-                    for (i = 0; i < d->nchanges; i++)
-                        if (d->changes[i] == reg)
-                            error_at(p->path, t->line, "%s is listed twice in the changes of %s\n"
-                                     "Remove one of them.", reg_names[reg], d->name);
-                    d->change_line[d->nchanges] = w->line;
-                    d->changes[d->nchanges++] = reg;   /* at most 16: no register twice */
+                    n = reg_range(p, reg, w->line, range);
+                    for (k = 0; k < n; k++) {
+                        for (i = 0; i < d->nchanges; i++)
+                            if (d->changes[i] == range[k])
+                                error_at(p->path, t->line, "%s is listed twice in the changes "
+                                         "of %s\n"
+                                         "Remove one of them.", reg_names[range[k]], d->name);
+                        d->change_line[d->nchanges] = w->line;
+                        d->changes[d->nchanges++] = range[k];  /* no register twice */
+                    }
                 } else {
                     Listed v;
 
@@ -1076,7 +1131,7 @@ static void parse_block(Parser *p, Block *b, const char *owner, int open_line);
 
 static void add_stmt(Block *b, Stmt s)
 {
-    b->stmts = xrealloc(b->stmts, (b->n + 1) * sizeof *b->stmts);
+    b->stmts = grow_one(b->stmts, (size_t)b->n, sizeof *b->stmts);   /* as check.c's append */
     b->stmts[b->n++] = s;
 }
 
@@ -1088,6 +1143,7 @@ static Stmt new_stmt(StmtKind kind, int line)
     s.kind = kind;
     s.line = line;
     s.via = REG_NONE;
+    s.xscratch = REG_NONE;
     return s;
 }
 
@@ -1149,7 +1205,8 @@ static void parse_call(Parser *p, Stmt *s)
 
         /* Inside print: char(c), width(n, cols) and hex(n) (chapter 5). */
         if (is_print && w->kind == T_WORD && is_punct(peek_at(p, 1), '(')
-            && (is_word(w, "char") || is_word(w, "width") || is_word(w, "hex"))) {
+            && (is_word(w, "char") || is_word(w, "width") || is_word(w, "hex")
+                || is_word(w, "places"))) {
             Arg *a = &s->args[s->nargs];
             Token *inner, *close;
 
@@ -1157,20 +1214,23 @@ static void parse_call(Parser *p, Stmt *s)
             next(p);    /* ( */
             inner = peek(p);
             if (inner->kind == T_WORD && is_punct(peek_at(p, 1), '(')
-                && (is_word(inner, "char") || is_word(inner, "width") || is_word(inner, "hex")))
+                && (is_word(inner, "char") || is_word(inner, "width") || is_word(inner, "hex")
+                    || is_word(inner, "places")))
                 error_at(p->path, inner->line, "%s cannot go inside %s\n"
-                         "char, width and hex do not nest.", inner->text, w->text);
+                         "char, width, hex and places do not nest.", inner->text, w->text);
             parse_operand(p, a, what);
             if (a->kind == A_STRING)
                 error_at(p->path, a->line, "%s takes a number, not a string\n"
                          "Write the string as an argument of its own.", w->text);
             a->format = w->text[0];
-            if (is_word(w, "width")) {
+            if (is_word(w, "width") || is_word(w, "places")) {
                 Token *comma = next(p);
 
                 if (!is_punct(comma, ','))
-                    error_at(p->path, comma->line, "width needs a number of columns, found "
-                             "%s\nWrite it as: width(count, 8)", describe(comma));
+                    error_at(p->path, comma->line, "%s needs a number of %s, found "
+                             "%s\nWrite it as: %s", w->text,
+                             is_word(w, "width") ? "columns" : "places", describe(comma),
+                             is_word(w, "width") ? "width(count, 8)" : "places(average, 4)");
                 a->cols = parse_sum(p);
             }
             close = next(p);
@@ -1178,7 +1238,7 @@ static void parse_call(Parser *p, Stmt *s)
                 error_at(p->path, close->line, "expected ) to close %s, found %s\n"
                          "Write it as: %s", w->text, describe(close),
                          is_word(w, "width") ? "width(count, 8)" : is_word(w, "hex")
-                                                                   ? "hex(n)" : "char(c)");
+                         ? "hex(n)" : is_word(w, "places") ? "places(average, 4)" : "char(c)");
         } else {
             parse_operand(p, &s->args[s->nargs], what);
         }
@@ -1474,6 +1534,41 @@ static void parse_return(Parser *p, Stmt *s)
     expect_stmt_end(p, "return");
 }
 
+/*
+ * After a register R has been read: "-" and another numbered register
+ * make a range, both ends included (stage 8): r8-r11, xmm0-xmm15.  Puts
+ * every register of it in LIST and returns how many.
+ */
+static int reg_range(Parser *p, Reg r, int line, Reg *list)
+{
+    Token *t;
+    Reg last;
+    int n = 0, i;
+
+    if (!is_punct(peek(p), '-')) {
+        list[0] = r;
+        return 1;
+    }
+    next(p);
+    t = next(p);
+    last = t->kind == T_WORD ? reg_lookup(t->text) : REG_NONE;
+    if (last == REG_NONE)
+        error_at(p->path, t->line, "expected a register after %s-, found %s\n"
+                 "A range names its first and last register, such as: r8-r11",
+                 reg_names[r], describe(t));
+    if (!((r >= R8 && r <= R15 && last >= R8 && last <= R15) || (IS_XMM(r) && IS_XMM(last))))
+        error_at(p->path, line, "%s-%s is not a range of numbered registers\n"
+                 "A range runs from r8 to r15, or from xmm0 to xmm15, such as r8-r11.  "
+                 "Write the others one by one.", reg_names[r], reg_names[last]);
+    if (last <= r)
+        error_at(p->path, line, "%s-%s runs backwards\n"
+                 "Write the lower register first, as in: %s-%s", reg_names[r], reg_names[last],
+                 reg_names[last], reg_names[r]);
+    for (i = r; i <= (int)last; i++)
+        list[n++] = (Reg)i;
+    return n;
+}
+
 /* A list of registers after preserve or restore: rcx, rdx */
 static void parse_reg_list(Parser *p, Stmt *s, const char *word)
 {
@@ -1491,11 +1586,18 @@ static void parse_reg_list(Parser *p, Stmt *s, const char *word)
             error_at(p->path, t->line, "rsp cannot be preserved or restored\n"
                      "It holds the stack pointer, which every function gives back as it "
                      "found it.");
-        for (i = 0; i < s->nregs; i++)
-            if (s->regs[i] == r)
-                error_at(p->path, t->line, "%s is listed twice\n"
-                         "Remove one of them.", reg_names[r]);
-        s->regs[s->nregs++] = r;
+        {
+            Reg range[REG_COUNT];
+            int n = reg_range(p, r, t->line, range), k;
+
+            for (k = 0; k < n; k++) {
+                for (i = 0; i < s->nregs; i++)
+                    if (s->regs[i] == range[k])
+                        error_at(p->path, t->line, "%s is listed twice\n"
+                                 "Remove one of them.", reg_names[range[k]]);
+                s->regs[s->nregs++] = range[k];
+            }
+        }
         if (!is_punct(peek(p), ','))
             break;
         next(p);
@@ -1550,11 +1652,20 @@ static void asm_vars(Parser *p, Listed **list, int *n, Decl *d, int allow_regs)
             error_at(p->path, w->line, "expected a name, found %s\n"
                      "List names separated by commas.", describe(w));
         if (reg != REG_NONE) {
+            Reg range[REG_COUNT];
+            int nr, k;
+
             if (!allow_regs)
                 error_at(p->path, w->line, "uses lists variables, not registers\n"
                          "Put %s in reads.", w->text);
-            d->change_line[d->nchanges] = w->line;
-            d->changes[d->nchanges++] = reg;
+            nr = reg_range(p, reg, w->line, range);
+            for (k = 0; k < nr; k++) {
+                if (d->nchanges >= REG_COUNT)
+                    error_at(p->path, w->line, "a register is listed twice in changes\n"
+                             "Remove one of them.");
+                d->change_line[d->nchanges] = w->line;
+                d->changes[d->nchanges++] = range[k];
+            }
         } else {
             Listed v;
 
@@ -1605,8 +1716,11 @@ static void parse_asm(Parser *p, Stmt *s)
             for (;;) {
                 Reg r = parse_reg(p, "reads", "List the registers the block reads, such as: "
                                   "reads rdi, rsi");
+                Reg range[REG_COUNT];
+                int n = reg_range(p, r, t->line, range), k;
 
-                d->reads[d->nreads++ % REG_COUNT] = r;
+                for (k = 0; k < n; k++)
+                    d->reads[d->nreads++ % REG_COUNT] = range[k];
                 if (!is_punct(peek(p), ','))
                     break;
                 next(p);
@@ -1655,12 +1769,7 @@ static void parse_if(Parser *p, Stmt *s)
 {
     next(p);    /* if */
     s->kind = S_IF;
-    s->cond = parse_cond(p);
-    if (s->cond->kind == C_TEST)
-        error_at(p->path, s->line, "if is only for tests joined with && or ||\n"
-                 "For one test, use cmp and a jump, as in:\n"
-                 "cmp 0, n\n"
-                 "jle { ... }");
+    s->cond = parse_cond(p);       /* one test, or several joined (stage 8) */
     open_block(p, &s->body, "the test", "if a = 1 || b = 2 { ... }");
     if (is_word(peek(p), "else")) {
         s->has_else = 1;
@@ -1709,6 +1818,9 @@ static void parse_statement(Parser *p, Block *b)
         error_at(p->path, t->line, "%s is not part of JP10\n"
                  "To leave a loop use break, and to go back to its first line use continue.",
                  t->text);
+    } else if (t->kind == T_WORD && instead_text(t->text) != NULL) {
+        error_at(p->path, t->line, "%s is not part of JP10\n"
+                 "Use %s", t->text, instead_text(t->text));
     } else if (t->kind == T_WORD && in_list(later_statements, t->text)) {
         error_at(p->path, t->line, "%s is not supported yet\n"
                  "It comes in stage %d.", t->text, stage_of(t->text));
@@ -2054,9 +2166,7 @@ static Type *parse_base_type(Parser *p, int allow_reads)
                 || strcmp(w + 1, "32") == 0 || strcmp(w + 1, "64") == 0))
             ty = new_type(w[0], bits);
         else if (strcmp(w, "f32") == 0 || strcmp(w, "f64") == 0)
-            error_at(p->path, t->line, "decimal types such as %s are not supported yet\n"
-                     "They come in stage 8.  Use a whole number type: i8 i16 i32 i64 u8 "
-                     "u16 u32 u64.", w);
+            ty = new_type('f', bits);       /* a decimal (stage 8) */
         else if (!is_reserved_word(w)) {
             /* a struct's name, found by check.c */
             ty = new_type('s', 0);

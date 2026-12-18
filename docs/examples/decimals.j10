@@ -1,0 +1,56 @@
+# The decimal pieces of the cheat sheet and the guide, in a program that
+# builds (stage 8).
+program decimals
+use print
+use strings
+
+data    toolong : i64 = 1
+        mean    : f64 = 0.0
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 x    : f64
+          xmm2 n    : f64
+          xmm3 f    : f32
+          rbx  i    : i64
+          rbp  whole : i32
+          rax  status : i32
+          rsi  at   : *f64
+    stack got : f64
+
+    if toolong = 1 {
+        mov 0, toolong
+    }
+    cmp 1, toolong
+    jne {                               # not too long: skip
+        mov 0, toolong
+    }
+
+    mov 7, i
+    mov 2.5, x                       # a decimal always has a point
+    cvtsi2sd i, n                    # whole number to decimal
+    addsd x, n                       # n = n + x; also subsd mulsd divsd
+    sqrtsd n, n
+    mulsd -1.0, x                    # change the sign
+    addsd x, mean                    # mean is in memory: through xmm15
+    cvtsd2ss x, f                    # f64 to f32, rounded
+    ucomisd 1.0, x                   # compare x with 1.0
+    jae { call print("below\n") }    # x is 1.0 or above: skip
+    fit x, whole                     # drops the fraction, if it fits
+    jne { call print(whole, "\n") }  # did not fit: skip
+    ucomisd 1.0, x
+    jp {                             # not a number: skip
+        jne { call print("one\n") }  # not 1.0: skip
+    }
+    if x < 0.0 {
+        call print("negative\n")
+    }
+    call print(x, " ", places(n, 3), "\n")
+    lea got, at
+    mov str_to_f64("2.75", at), status
+    call print(got, "\n")
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/parse_range_mixed.j10:5: error: r8-xmm3 is not a range of numbered registers
+    A range runs from r8 to r15, or from xmm0 to xmm15, such as r8-r11.  Write the others one by one.

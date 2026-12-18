@@ -1,0 +1,2 @@
+tests/errors/read_decimal_letters.j10:14: error: 1.5x is not a decimal
+    Write a decimal as digits, a point and digits, with an exponent if you want one: 1.5, 2.0e-9.

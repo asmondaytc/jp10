@@ -1,0 +1,9 @@
+# print with places cuts the digits off instead of rounding.
+file lib/print.j10
+old
+                if up = 1 {
+                    mov len, i
+new
+                if up = 2 {
+                    mov len, i
+end

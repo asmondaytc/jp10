@@ -1,0 +1,2 @@
+tests/errors/check_cvtsi2sd_from_u64.j10:15: error: cvtsi2sd from a u64 is not supported
+    Use an i64 if the value fits one.  It waits until a program needs it.

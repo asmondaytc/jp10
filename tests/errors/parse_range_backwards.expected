@@ -1,0 +1,2 @@
+tests/errors/parse_range_backwards.j10:5: error: r11-r8 runs backwards
+    Write the lower register first, as in: r8-r11

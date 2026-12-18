@@ -1,2 +1,2 @@
-tests/errors/parse_later_statement.j10:12: error: jp is not supported yet
-    It comes in stage 8.
+tests/errors/parse_later_statement.j10:12: error: jp can only follow ucomisd or ucomiss
+    It says whether one of two decimals was not a number.

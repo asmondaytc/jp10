@@ -1,0 +1,2 @@
+tests/errors/check_je_after_jp_taken.j10:19: error: je after ucomisd needs a jp first
+    When one of the values is not a number, je jumps as if they were the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.

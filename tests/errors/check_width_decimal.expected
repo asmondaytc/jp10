@@ -1,0 +1,2 @@
+tests/errors/check_width_decimal.j10:16: error: width takes a whole number, and x is a decimal
+    For a decimal, use places(x, 4), or print it as it is.

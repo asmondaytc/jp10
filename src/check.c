@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <math.h>
 #include "jp10.h"
 
 /* ------------------------------------------------------------------ */
@@ -42,6 +43,16 @@ static int is_signed(const Type *t)
 {
     return t->letter == 'i';
 }
+
+/* A decimal, f32 or f64 (stage 8). */
+static int is_decimal(const Type *t)
+{
+    return t != NULL && t->letter == 'f';
+}
+
+/* The decimal types, for constants and for messages. */
+static Type f64_type = { 'f', 64, 0, NULL, NULL, 0, NULL, NULL, 0 };
+static Type f32_type = { 'f', 32, 0, NULL, NULL, 0, NULL, NULL, 0 };
 
 /* A pointer to bytes, the kind a string can be passed as. */
 static int is_text_pointer(const Type *t)
@@ -177,6 +188,8 @@ static int holds(const Type *a, const Type *b)
                && (!a->reads || b->reads);
     if (is_aggregate(a) || is_aggregate(b))
         return 0;
+    if (is_decimal(a) || is_decimal(b))     /* decimals: the same size only (stage 8) */
+        return a->letter == b->letter && a->bits == b->bits;
     if (a->letter == b->letter)
         return a->bits <= b->bits;
     if (a->letter == 'u' && b->letter == 'i')
@@ -483,6 +496,20 @@ static void check_listed_var(Program *prog, const Decl *d, const Listed *v, cons
              v->name, list, d->name, list);
 }
 
+/* A register and the type it is declared with (stage 8): xmm registers
+ * hold decimals, and decimals live only in xmm registers. */
+static void reg_fits_type(const char *path, int line, Reg r, const Type *t, const char *name)
+{
+    if (IS_XMM(r) && !is_decimal(t))
+        error_at(path, line, "%s is in %s, which holds decimals, but %s is %s\n"
+                 "Use a whole-number register such as rbx, or make %s an f64.", name,
+                 reg_names[r], name, type_name(t), name);
+    if (!IS_XMM(r) && is_decimal(t))
+        error_at(path, line, "%s is %s, which lives in an xmm register, not %s\n"
+                 "Declare it in one of xmm0 to xmm14 (xmm15 is the scratch register for "
+                 "decimals).", name, type_name(t), reg_names[r]);
+}
+
 /* One declaration in the functions section, on its own. */
 static void check_decl(Program *prog, Decl *d)
 {
@@ -539,6 +566,7 @@ static void check_decl(Program *prog, Decl *d)
     for (i = 0; i < d->nparams; i++) {
         Param *pa = &d->params[i];
 
+        reg_fits_type(path, pa->line, pa->reg, pa->type, pa->name);
         if (pa->reg == RSP)
             error_at(path, pa->line, "rsp cannot hold an argument\n"
                      "It holds the stack pointer.  Choose another register.");
@@ -555,6 +583,8 @@ static void check_decl(Program *prog, Decl *d)
     }
 
     if (d->has_result) {
+        reg_fits_type(path, d->result_line, d->result_reg, d->result_type,
+                      d->result_name != NULL ? d->result_name : "the result");
         if (d->result_reg == RSP)
             error_at(path, d->result_line, "rsp cannot hold a result\n"
                      "It holds the stack pointer.  Choose another register, such as rax.");
@@ -710,6 +740,7 @@ static void collect_locals(Ctx *ctx)
                      "%s.%s", r->name, type_name(r->type), reg_names[r->reg],
                      pointer_to(r->type), array_note(r->type));
         check_local_name(prog, r->name, r->line, "regs");
+        reg_fits_type(ctx->path, r->line, r->reg, r->type, r->name);
         if (r->reg == RSP)
             error_at(ctx->path, r->line, "rsp cannot be named in regs\n"
                      "It holds the stack pointer.  Choose another register.");
@@ -988,8 +1019,70 @@ static void layout_struct(Program *prog, StructDef *s)
  * The value of an operand that must be a constant: a number, name.len,
  * or the name of a const.  Fills in (negative, value); 0 if it is not one.
  */
+/*
+ * A decimal constant's bits once rounded to a type of BITS (stage 8).
+ * The text is rounded exactly once, by the C library's strtod or strtof,
+ * which round to the nearest as the processor does.
+ */
+static unsigned long long decimal_bits(const char *path, int line, int negative,
+                                       const char *text, int bits)
+{
+    char buf[400];
+    unsigned long long out = 0;
+
+    snprintf(buf, sizeof buf, "%s%s", negative ? "-" : "", text);
+    if (bits == 64) {
+        double d = strtod(buf, NULL);
+
+        if (isinf(d))
+            error_at(path, line, "%s is too large for an f64\n"
+                     "The largest f64 is about 1.7976931348623157e308.", buf);
+        memcpy(&out, &d, sizeof d);
+    } else {
+        float f = strtof(buf, NULL);
+        unsigned int u;
+
+        if (isinf(f))
+            error_at(path, line, "%s is too large for an f32\n"
+                     "The largest f32 is about 3.4028235e38.  Use an f64.", buf);
+        memcpy(&u, &f, sizeof u);
+        out = u;
+    }
+    return out;
+}
+
+static void const_value(Program *prog, ConstEntry *c);
+
+/* Is A a decimal constant: written, or the name of a decimal const?  Its
+ * sign and text. */
+static int decimal_constant_of(Program *prog, const Arg *a, int *negative, const char **text)
+{
+    if (a->kind == A_DECIMAL) {
+        *negative = a->negative;
+        *text = a->text;
+        return 1;
+    }
+    if (a->kind == A_NAME && a->npath == 0) {
+        ConstEntry *c = find_const(prog, a->name);
+
+        if (c == NULL)
+            return 0;
+        const_value(prog, c);
+        if (!c->is_decimal)
+            return 0;
+        *negative = c->negative ^ a->negative;
+        *text = c->dtext;
+        return 1;
+    }
+    return 0;
+}
+
 static int constant_of(Program *prog, const Arg *a, int *negative, unsigned long long *value)
 {
+    if (a->kind == A_DECIMAL)
+        error_at(prog->src->path, a->line, "%s%s is a decimal, and a whole number goes here\n"
+                 "Write a whole number.  To turn a decimal into a whole number, use fit.",
+                 a->negative ? "-" : "", a->text);
     if (a->kind == A_NUMBER) {
         *negative = a->negative;
         *value = a->value;
@@ -1017,6 +1110,11 @@ static int constant_of(Program *prog, const Arg *a, int *negative, unsigned long
         if (c == NULL)
             return 0;
         const_value(prog, c);
+        if (c->is_decimal)
+            error_at(prog->src->path, a->line, "%s is a decimal constant, and a whole number "
+                     "goes here\n"
+                     "Write a whole number.  To turn a decimal into a whole number, use fit.",
+                     a->name);
         *value = c->number;
         *negative = c->negative;
         if (a->negative && c->number != 0)
@@ -1043,6 +1141,20 @@ static void const_value(Program *prog, ConstEntry *c)
                  "A constant cannot depend on itself, through other constants or not.",
                  c->name);
     c->state = 1;
+
+    /* A decimal constant (stage 8): kept as written, rounded where used */
+    {
+        int neg;
+        const char *text;
+
+        if (decimal_constant_of(prog, a, &neg, &text)) {
+            c->is_decimal = 1;
+            c->negative = neg;
+            c->dtext = text;
+            c->state = 2;
+            return;
+        }
+    }
 
     if (a->kind == A_LEN && find_text(prog, a->name) == NULL)
         error_at(path, c->line, "%s is not a text string, so it has no .len\n"
@@ -1128,6 +1240,16 @@ static void check_data_array(Program *prog, DataEntry *d)
                      "text\n"
                      "%s holds reads pointers to text.", d->name, d->name);
         }
+        if (is_decimal(item)) {
+            int neg;
+            const char *text;
+
+            if (!decimal_constant_of(prog, a, &neg, &text))
+                error_at(path, a->line, "a starting value of %s must be a decimal, such as 0.0\n"
+                         "%s holds %s.", d->name, d->name, type_name(item));
+            d->item_number[i] = decimal_bits(path, a->line, neg, text, item->bits);
+            continue;
+        }
         if (a->kind == A_STRING)
             error_at(path, a->line, "%s holds numbers, so a string cannot go in it\n"
                      "For strings, declare it as reads *u8[%lld].", d->name, d->type->count);
@@ -1201,6 +1323,19 @@ static void check_consts_and_data(Program *prog)
                 error_at(path, d->line, "data and buffers come to more than 1 GiB with %s\n"
                          "Together they may be at most %lld bytes, so that named variables "
                          "stay at their fixed low addresses.", d->name, MAX_OBJECT);
+            continue;
+        }
+        if (is_decimal(d->type)) {
+            /* a decimal: its bits, rounded once (stage 8) */
+            int neg;
+            const char *text;
+
+            if (!decimal_constant_of(prog, &d->init, &neg, &text))
+                error_at(path, d->line, "the starting value of %s must be a decimal, such as "
+                         "0.0\n"
+                         "%s is %s.", d->name, d->name, type_name(d->type));
+            d->number = decimal_bits(path, d->line, neg, text, d->type->bits);
+            d->negative = 0;
             continue;
         }
         if (d->type->reads)
@@ -1358,6 +1493,19 @@ static Place resolve_name(Ctx *ctx, const Arg *a, int line)
     p.addr.length = -1;
     p.addr.reg = REG_NONE;
 
+    /* A decimal constant (stage 8): rounded once the type it meets is known */
+    {
+        int neg;
+        const char *text;
+
+        if (decimal_constant_of(prog, a, &neg, &text)) {
+            p.kind = P_CONST;
+            p.is_decimal = 1;
+            p.negative = neg;
+            p.dtext = text;
+            return p;
+        }
+    }
     if (a->kind == A_LEN && find_text(prog, a->name) == NULL) {
         if (global_line(prog, a->name) != 0 || find_local(ctx, a->name) != NULL)
             error_at(ctx->path, line, "%s is not a text string, so it has no .len\n"
@@ -2240,6 +2388,7 @@ static void check_div(Ctx *ctx, Stmt *s)
                  "first.", n);
     s->nscratch = n;
     s->scratch[0] = s->scratch[1] = REG_NONE;
+    s->xscratch = REG_NONE;
     if (s->via != REG_NONE) {
         if (s->via == RSP || s->via == R11)
             error_at(path, line, "via %s is not allowed here\n"
@@ -2275,9 +2424,12 @@ static void check_div(Ctx *ctx, Stmt *s)
     }
 }
 
+static int check_decimal_op(Ctx *ctx, Stmt *s);
+static void assign_scratch(Ctx *ctx, Stmt *s, int own);
+
 static void check_op(Ctx *ctx, Stmt *s)
 {
-    int i, n;
+    int i;
 
     if (s->is_div) {
         for (i = 0; i < s->nops; i++)
@@ -2290,11 +2442,22 @@ static void check_op(Ctx *ctx, Stmt *s)
         s->places[i] = resolve(ctx, &s->ops[i], s->line);
         ctx->lea_source = 0;
     }
+    if (check_decimal_op(ctx, s))
+        return;
     check_op_types(ctx, s);
+    assign_scratch(ctx, s, scratch_needed(s));
+}
 
-    /* Which scratch registers: r11, or the via register (chapter 4).
-     * Addresses take theirs first, then the line's own work. */
-    n = scratch_needed(s);
+/*
+ * Which scratch registers a line gets: r11, or the via register (chapter
+ * 4).  Addresses take theirs first, then the line's own work, which
+ * needs OWN.
+ */
+static void assign_scratch(Ctx *ctx, Stmt *s, int own)
+{
+    int i, n;
+
+    n = own;
     s->nown = n;
     for (i = 0; i < s->nops; i++)
         if (s->places[i].kind == P_MEM)
@@ -2360,11 +2523,297 @@ static void check_op(Ctx *ctx, Stmt *s)
                  s->places[1].name);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Decimals (stage 8)                                                 */
+/* ------------------------------------------------------------------ */
+
+/* The size a decimal instruction works at: 64 for ...sd, 32 for ...ss,
+ * 0 for one that is not arithmetic, a square root or a compare. */
+static int sse_size(const char *op)
+{
+    static const char *const ops[] = {
+        "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
+        "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss", NULL
+    };
+    int i;
+
+    for (i = 0; ops[i] != NULL; i++)
+        if (strcmp(ops[i], op) == 0)
+            return i < 6 ? 64 : 32;
+    return 0;
+}
+
+static int is_cvt(const char *op)
+{
+    return strcmp(op, "cvtsi2sd") == 0 || strcmp(op, "cvtsi2ss") == 0
+        || strcmp(op, "cvtss2sd") == 0 || strcmp(op, "cvtsd2ss") == 0;
+}
+
+static int place_is_decimal(const Place *p)
+{
+    return p->kind == P_CONST ? p->is_decimal : is_decimal(p->type);
+}
+
+static int in_xmm(const Place *p)
+{
+    return p->kind == P_REG && IS_XMM(p->reg);
+}
+
+/* A place for messages: its name, or the constant as written. */
+static const char *shown(const Place *p)
+{
+    static char buf[4][200];
+    static int which = 0;
+    char *b = buf[which++ % 4];
+
+    if (p->kind != P_CONST)
+        return p->name;
+    if (p->is_decimal)
+        snprintf(b, 200, "%s%s", p->negative ? "-" : "", p->dtext);
+    else
+        snprintf(b, 200, "%s", number_text(p->negative, p->value));
+    return b;
+}
+
+/* A decimal constant meets a type of BITS: round it now. */
+static void round_constant(Ctx *ctx, Place *p, int bits, int line)
+{
+    p->dbits = decimal_bits(ctx->path, line, p->negative, p->dtext, bits);
+    p->type = bits == 64 ? &f64_type : &f32_type;
+}
+
+/* The decimal instruction for a whole-number one, for messages. */
+static const char *decimal_hint(const char *op, int bits)
+{
+    static char buf[200];
+    const char *sfx = bits == 32 ? "ss" : "sd";
+
+    if (strcmp(op, "add") == 0 || strcmp(op, "sub") == 0)
+        snprintf(buf, sizeof buf, "For decimals, use %s%s.", op, sfx);
+    else if (strcmp(op, "imul") == 0)
+        snprintf(buf, sizeof buf, "For decimals, use mul%s.", sfx);
+    else if (strcmp(op, "div") == 0 || strcmp(op, "idiv") == 0)
+        snprintf(buf, sizeof buf, "For decimals, use div%s.", sfx);
+    else if (strcmp(op, "cmp") == 0 || strcmp(op, "test") == 0)
+        snprintf(buf, sizeof buf, "For decimals, use ucomi%s, then ja or jae (chapter 4).", sfx);
+    else if (strcmp(op, "neg") == 0)
+        snprintf(buf, sizeof buf, "To change a decimal's sign, write: mul%s -1.0, x", sfx);
+    else
+        snprintf(buf, sizeof buf, "Decimals take add%s, sub%s, mul%s, div%s, sqrt%s, ucomi%s, "
+                 "mov and fit.", sfx, sfx, sfx, sfx, sfx, sfx);
+    return buf;
+}
+
+/*
+ * An instruction that works on decimals, or one given a decimal (stage
+ * 8).  Returns 0 if neither, so the whole-number checks go on.
+ */
+static int check_decimal_op(Ctx *ctx, Stmt *s)
+{
+    Place *a = &s->places[0], *b = &s->places[s->nops - 1];
+    const char *op = s->op, *path = ctx->path;
+    int line = s->line, size = sse_size(op), i, xs = 0, gs = 0, any = 0;
+
+    if (is_op(s, "lea"))
+        return 0;                       /* the address of a decimal is a pointer */
+    for (i = 0; i < s->nops; i++)
+        if (place_is_decimal(&s->places[i]) || in_xmm(&s->places[i]))
+            any = 1;
+    if (size == 0 && !is_cvt(op) && !any)
+        return 0;
+
+    /* A decimal register read as bits with as: only mov moves bits */
+    if (!is_op(s, "mov"))
+        for (i = 0; i < s->nops; i++)
+            if (in_xmm(&s->places[i]) && !is_decimal(s->places[i].type))
+                error_at(path, line, "%s is in %s, which holds decimals\n"
+                         "Its bits read as a whole number can only be moved: mov %s as u64, n.",
+                         s->places[i].name, reg_names[s->places[i].reg], s->places[i].name);
+
+    /* A whole-number instruction given a decimal */
+    if (size == 0 && !is_cvt(op) && !is_op(s, "mov") && !is_op(s, "fit")) {
+        const Place *d = place_is_decimal(a) ? a : b;
+
+        error_at(path, line, "%s works on whole numbers, and %s is %s\n%s", op, shown(d),
+                 d->kind == P_CONST ? "a decimal" : type_name(d->type),
+                 decimal_hint(op, d->kind == P_CONST ? 64 : d->type->bits));
+    }
+    for (i = 0; i < s->nops; i++)
+        if (s->places[i].kind != P_CONST && is_aggregate(s->places[i].type))
+            error_at(path, line, "%s is %s, which cannot be used whole\n"
+                     "Work on its fields or items, one at a time.", s->places[i].name,
+                     type_name(s->places[i].type));
+    if (b->kind == P_MEM && b->addr.reads && !is_op(s, "ucomisd") && !is_op(s, "ucomiss"))
+        error_at(path, line, "%s is reached through a reads pointer, so nothing can be "
+                 "written there\nOnly read through it.", b->name);
+
+    /* Read as bits with as, a decimal register moves only with mov. */
+    if (!is_op(s, "mov"))
+        for (i = 0; i < s->nops; i++) {
+            const Place *p = &s->places[i];
+
+            if (in_xmm(p) && !is_decimal(p->type))
+                error_at(path, line, "%s is in %s, which holds decimals\n"
+                         "Its bits read as a whole number can only be moved: mov %s as u64, n.",
+                         p->name, reg_names[p->reg], p->name);
+            if (p->kind == P_REG && !in_xmm(p) && is_decimal(p->type))
+                error_at(path, line, "%s is in %s, which holds whole numbers\n"
+                         "Its bits read as a decimal can only be moved: mov %s as f64, x.",
+                         p->name, reg_names[p->reg], p->name);
+        }
+
+    if (is_op(s, "mov")) {
+        if (a->kind == P_CONST && a->is_decimal) {
+            if (!is_decimal(b->type))
+                error_at(path, line, "%s is a decimal, and %s is %s\n"
+                         "To turn a decimal into a whole number, use fit.", shown(a), b->name,
+                         type_name(b->type));
+            round_constant(ctx, a, b->type->bits, line);
+            gs = b->kind == P_MEM && b->type->bits == 64;   /* 64 bits go through r11 */
+        } else if (a->kind == P_CONST) {
+            error_at(path, line, "%s is a whole number, and %s is %s\n"
+                     "Write a decimal, such as %s.0.", shown(a), b->name, type_name(b->type),
+                     shown(a));
+        } else {
+            int ad = is_decimal(a->type), bd = is_decimal(b->type);
+
+            if (ad != bd)
+                error_at(path, line, "%s is %s and %s is %s: one is a decimal and the other "
+                         "is not\n"
+                         "Whole number to decimal: cvtsi2sd.  Decimal to whole number: fit.  "
+                         "The same bits read another way: as.", a->name, type_name(a->type),
+                         b->name, type_name(b->type));
+            if (a->type->bits != b->type->bits)
+                error_at(path, line, "%s is %s and %s is %s\n"
+                         "Change the size with %s.", a->name, type_name(a->type), b->name,
+                         type_name(b->type), a->type->bits == 32 ? "cvtss2sd" : "cvtsd2ss");
+            gs = a->kind == P_MEM && b->kind == P_MEM;  /* the bits through r11 */
+        }
+    } else if (is_op(s, "fit")) {
+        if (a->kind == P_CONST)
+            error_at(path, line, "fit needs a variable, not a constant\n"
+                     "The translator already knows whether a constant fits: use mov.");
+        if (!is_decimal(a->type))
+            return 0;
+        if (is_decimal(b->type) || is_pointer(b->type))
+            error_at(path, line, "fit turns a decimal into a whole number, and %s is %s\n"
+                     "To change a decimal's size, use cvtss2sd or cvtsd2ss.", b->name,
+                     type_name(b->type));
+        if (b->type->letter == 'u' && b->type->bits == 64)
+            error_at(path, line, "fit from a decimal into a u64 is not supported\n"
+                     "Use an i64, or a u32.  It waits until a program needs it.");
+        gs = 1;                                 /* the whole number is made in r11 */
+        xs = !in_xmm(a);                        /* the compares need it in a register */
+    } else if (size != 0) {
+        Type *want = size == 64 ? &f64_type : &f32_type;
+
+        for (i = 0; i < 2; i++) {
+            Place *p = &s->places[i];
+
+            if (p->kind == P_CONST && !p->is_decimal)
+                error_at(path, line, "%s is a whole number, and %s works on %s\n"
+                         "Write a decimal, such as %s.0.", shown(p), op, type_name(want),
+                         shown(p));
+            if (p->kind != P_CONST && !(is_decimal(p->type) && p->type->bits == size))
+                error_at(path, line, "%s works on %s, and %s is %s\n%s", op, type_name(want),
+                         p->name, type_name(p->type),
+                         is_decimal(p->type) ? (size == 64 ? "Convert it with cvtss2sd first."
+                                                           : "Convert it with cvtsd2ss first.")
+                         : "Turn a whole number into a decimal with cvtsi2sd first.");
+        }
+        if (b->kind == P_CONST)
+            error_at(path, line, "a constant cannot come second in %s\n"
+                     "The second is the one %s.  Write %s %s, %s%s", op,
+                     strncmp(op, "ucomi", 5) == 0 ? "compared" : "written", op, shown(b),
+                     shown(a), strncmp(op, "ucomi", 5) == 0
+                     ? ", and turn the jump round: ja for jb, jae for jbe." : ".");
+        if (a->kind == P_CONST)
+            round_constant(ctx, a, size, line);
+        xs = b->kind == P_MEM;                  /* worked on in a register */
+    } else if (strcmp(op, "cvtsi2sd") == 0 || strcmp(op, "cvtsi2ss") == 0) {
+        int bits = op[7] == 'd' ? 64 : 32;
+
+        if (a->kind == P_CONST && a->is_decimal)
+            error_at(path, line, "%s turns a whole number into a decimal, and %s is a decimal\n"
+                     "Use mov.", op, shown(a));
+        if (a->kind != P_CONST && (is_decimal(a->type) || is_pointer(a->type)))
+            error_at(path, line, "%s turns a whole number into a decimal, and %s is %s\n"
+                     "%s", op, a->name, type_name(a->type),
+                     is_decimal(a->type) ? "To change a decimal's size, use cvtss2sd or cvtsd2ss."
+                                         : "A pointer is not a number to turn.");
+        if (a->kind != P_CONST && a->type->letter == 'u' && a->type->bits == 64)
+            error_at(path, line, "%s from a u64 is not supported\n"
+                     "Use an i64 if the value fits one.  It waits until a program needs it.",
+                     op);
+        if (!(is_decimal(b->type) && b->type->bits == bits))
+            error_at(path, line, "%s makes %s, and %s is %s\n"
+                     "%s", op, bits == 64 ? "an f64" : "an f32", b->name, type_name(b->type),
+                     bits == 64 ? "Use cvtsi2ss for an f32." : "Use cvtsi2sd for an f64.");
+        /* 32 and 64-bit signed values go straight in; the others are
+         * extended in r11 first, and so is a constant */
+        gs = a->kind == P_CONST || !(a->type->letter == 'i' && a->type->bits >= 32);
+        xs = b->kind == P_MEM;
+    } else {
+        /* cvtss2sd, cvtsd2ss */
+        int from = strcmp(op, "cvtss2sd") == 0 ? 32 : 64, to = 96 - from;
+
+        if (a->kind == P_CONST) {
+            if (!a->is_decimal)
+                error_at(path, line, "%s is a whole number\nWrite a decimal, such as %s.0.",
+                         shown(a), shown(a));
+            round_constant(ctx, a, from, line);
+        } else if (!(is_decimal(a->type) && a->type->bits == from)) {
+            error_at(path, line, "%s changes an f%d into an f%d, and %s is %s\n"
+                     "%s", op, from, to, a->name, type_name(a->type),
+                     is_decimal(a->type) ? "It is already that size: use mov."
+                                         : "Turn a whole number into a decimal with cvtsi2sd.");
+        }
+        if (!(is_decimal(b->type) && b->type->bits == to))
+            error_at(path, line, "%s makes an f%d, and %s is %s\n"
+                     "Use %s.", op, to, b->name, type_name(b->type),
+                     to == 64 ? "cvtsd2ss for an f32" : "cvtss2sd for an f64");
+        xs = b->kind == P_MEM;
+    }
+
+    /* The scratch registers: whole-number scratch as for any line, and
+     * xmm15 (or an xmm register named with via) for decimal work. */
+    {
+        Reg via = s->via;
+
+        if (via != REG_NONE && IS_XMM(via)) {
+            if (!xs)
+                error_at(path, line, "this line needs no scratch register for decimals\n"
+                         "Remove via %s.", reg_names[via]);
+            if (via == XMM15)
+                error_at(path, line, "via xmm15 is not needed\n"
+                         "xmm15 is already the scratch register for decimals.  Remove via, or "
+                         "name another one.");
+            s->xscratch = via;
+            s->via = REG_NONE;
+        } else if (xs) {
+            s->xscratch = XMM15;
+        }
+        assign_scratch(ctx, s, gs);
+        if (s->xscratch != REG_NONE) {
+            if (via != REG_NONE && IS_XMM(via))
+                s->via = via;
+            for (i = 0; i < s->nops; i++)
+                if (s->places[i].kind == P_REG && s->places[i].reg == s->xscratch)
+                    error_at(path, line, "%s is in %s, the scratch register this line uses for "
+                             "decimals\n"
+                             "Name another with via, as in: %s a, b via xmm14", s->places[i].name,
+                             reg_names[s->xscratch], op);
+        }
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* Pass 1: if                                                         */
 /* ------------------------------------------------------------------ */
 
-static void check_test(Ctx *ctx, Cond *c, int *scratch)
+static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
 {
     Place *l = &c->pleft, *r = &c->pright;
     const Place *v;
@@ -2373,7 +2822,7 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
         int i;
 
         for (i = 0; i < c->nkids; i++)
-            check_test(ctx, c->kids[i], scratch);
+            check_test(ctx, c->kids[i], scratch, xscratch);
         return;
     }
 
@@ -2382,6 +2831,36 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
     if (l->kind == P_CONST && r->kind == P_CONST)
         error_at(ctx->path, c->line, "this test compares two constants\n"
                  "One of them must be a variable.");
+
+    /* Decimals (stage 8): compared as C compares them, so every relation
+     * is false when one side is not a number, except != */
+    if (place_is_decimal(l) || place_is_decimal(r)) {
+        Place *k = l->kind == P_CONST ? l : r->kind == P_CONST ? r : NULL;
+        const Place *var = k == l ? r : l;
+        /* ucomisd needs one side in a register: the left for > >= = !=,
+         * the right for < <= */
+        const Place *reg_side = (strcmp(c->rel, "<") == 0 || strcmp(c->rel, "<=") == 0) ? r : l;
+
+        if (!place_is_decimal(l) || !place_is_decimal(r))
+            error_at(ctx->path, c->line, "%s and %s cannot be compared: one is a decimal and "
+                     "the other is not\n"
+                     "Turn the whole number into a decimal with cvtsi2sd first.",
+                     shown(l), shown(r));
+        if (k == NULL && l->type->bits != r->type->bits)
+            error_at(ctx->path, c->line, "%s is %s and %s is %s\n"
+                     "Compare decimals of one size: convert with cvtss2sd or cvtsd2ss.",
+                     l->name, type_name(l->type), r->name, type_name(r->type));
+        if (k != NULL)
+            round_constant(ctx, k, var->type->bits, c->line);
+        c->is_decimal = 1;
+        c->bits = var->type->bits;
+        c->is_signed = 0;
+        if (!in_xmm(reg_side))
+            *xscratch = 1;
+        if ((l->kind == P_MEM && l->addr.needs > 0) || (r->kind == P_MEM && r->addr.needs > 0))
+            *scratch = 1;
+        return;
+    }
     if ((l->kind != P_CONST && is_aggregate(l->type)) || (r->kind != P_CONST && is_aggregate(r->type)))
         error_at(ctx->path, c->line, "a test compares numbers and pointers\n"
                  "Compare one field or item at a time.");
@@ -2432,6 +2911,23 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch)
     v = holds(l->type, r->type) ? r : l;    /* the larger type */
     c->is_signed = is_signed(v->type);
     c->bits = v->type->bits;
+}
+
+/* No test of an if that uses xmm15 may compare a value in xmm15. */
+static void check_test_xclash(Ctx *ctx, Cond *c)
+{
+    int i;
+
+    if (c->kind != C_TEST) {
+        for (i = 0; i < c->nkids; i++)
+            check_test_xclash(ctx, c->kids[i]);
+        return;
+    }
+    if ((c->pleft.kind == P_REG && c->pleft.reg == XMM15)
+        || (c->pright.kind == P_REG && c->pright.reg == XMM15))
+        error_at(ctx->path, c->line, "this if uses xmm15 as its scratch register, and compares "
+                 "a value in it\n"
+                 "Keep the value in another register, or compare with ucomisd and a jump.");
 }
 
 /* No test of an if that uses r11 as scratch may read a value in r11. */
@@ -2612,6 +3108,32 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
                  type_name(pa->type), v->place.name, type_name(v->place.type),
                  v->place.name);
 
+    /* Decimals (stage 8): a decimal constant, rounded to the parameter */
+    if (v->place.kind == P_CONST && (v->place.is_decimal || is_decimal(pa->type))) {
+        if (!v->place.is_decimal)
+            error_at(path, s->line, "%s is a whole number, and argument %d of %s, %s, is %s\n"
+                     "Write a decimal, such as %s.0.", shown(&v->place), argno, callee,
+                     pa->name, type_name(pa->type), shown(&v->place));
+        if (!is_decimal(pa->type))
+            error_at(path, s->line, "%s is a decimal, and argument %d of %s, %s, is %s\n"
+                     "To turn a decimal into a whole number, use fit.", shown(&v->place),
+                     argno, callee, pa->name, type_name(pa->type));
+        round_constant(ctx, &v->place, pa->type->bits, s->line);
+        v->kind = V_DECIMAL;
+        return;
+    }
+    if (v->place.kind != P_CONST && is_decimal(v->place.type) != is_decimal(pa->type))
+        error_at(path, s->line, "%s is %s, and argument %d of %s, %s, is %s\n"
+                 "%s", v->place.name, type_name(v->place.type), argno, callee, pa->name,
+                 type_name(pa->type),
+                 is_decimal(v->place.type) ? "To turn a decimal into a whole number, use fit."
+                 : "To turn a whole number into a decimal, use cvtsi2sd.");
+    if (v->place.kind != P_CONST && is_decimal(v->place.type)
+        && v->place.type->bits != pa->type->bits)
+        error_at(path, s->line, "%s is %s, and argument %d of %s, %s, is %s\n"
+                 "Change the size with %s.", v->place.name, type_name(v->place.type), argno,
+                 callee, pa->name, type_name(pa->type),
+                 v->place.type->bits == 32 ? "cvtss2sd" : "cvtsd2ss");
     if (v->place.kind == P_CONST) {
         char low[32], high[32];
 
@@ -2708,6 +3230,7 @@ static void check_dest(Ctx *ctx, Stmt *s)
     /* Extending the result into memory goes through r11. */
     s->nscratch = 0;
     s->scratch[0] = s->scratch[1] = REG_NONE;
+    s->xscratch = REG_NONE;
     if (dst->kind == P_MEM) {
         int n = dst->addr.needs + (res->type->bits != dst->type->bits);
 
@@ -2747,7 +3270,8 @@ static Type *unsigned_type(int bits)
  * change rax, rcx, rdx, rsi, rdi and r8-r11. */
 static int print_destroys(const Place *p)
 {
-    static const Reg changed[] = { RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11 };
+    /* (xmm0 takes each decimal print shows, stage 8) */
+    static const Reg changed[] = { RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11, XMM0 };
     size_t i;
 
     for (i = 0; i < sizeof changed / sizeof changed[0]; i++)
@@ -2764,12 +3288,13 @@ static Stmt generated(StmtKind kind, int line)
     g.kind = kind;
     g.line = line;
     g.via = REG_NONE;
+    g.xscratch = REG_NONE;
     return g;
 }
 
 static void append(Block *b, Stmt g)
 {
-    b->stmts = xrealloc(b->stmts, (size_t)(b->n + 1) * sizeof *b->stmts);
+    b->stmts = grow_one(b->stmts, (size_t)b->n, sizeof *b->stmts);   /* as parse.c's add_stmt */
     b->stmts[b->n++] = g;
 }
 
@@ -2836,7 +3361,18 @@ static void check_print(Ctx *ctx, Stmt *s)
         } else {
             Place pl = resolve(ctx, &value, s->line);
 
-            if (pl.kind == P_CONST) {
+            if (format == 'p' && !place_is_decimal(&pl))
+                error_at(path, s->line, "places takes a decimal, and %s is %s\n"
+                         "For a whole number, use width or print it as it is.", shown(&pl),
+                         pl.kind == P_CONST ? "a whole number" : type_name(pl.type));
+            if (place_is_decimal(&pl) && format != 0 && format != 'p')
+                error_at(path, s->line, "%s takes a whole number, and %s is a decimal\n"
+                         "For a decimal, use places(x, 4), or print it as it is.",
+                         format == 'c' ? "char" : format == 'w' ? "width" : "hex", shown(&pl));
+            if (pl.kind == P_CONST && pl.is_decimal) {
+                /* a decimal constant prints as an f64 (stage 8) */
+                kind = format == 'p' ? "f64_places" : "f64";
+            } else if (pl.kind == P_CONST) {
                 int big = !pl.negative && pl.value > 0x7FFFFFFFFFFFFFFFULL;
 
                 if (format == 'c') {
@@ -2858,7 +3394,10 @@ static void check_print(Ctx *ctx, Stmt *s)
                     error_at(path, s->line, "%s is %s, which %s cannot show\n"
                              "Print its fields or items one at a time.", pl.name,
                              type_name(t), pre);
-                if (is_pointer(t)) {
+                if (is_decimal(t)) {
+                    kind = t->bits == 64 ? (format == 'p' ? "f64_places" : "f64")
+                                         : (format == 'p' ? "f32_places" : "f32");
+                } else if (is_pointer(t)) {
                     if (format != 0)
                         error_at(path, s->line, "%s takes a number, and %s is %s\n"
                                  "For the address, write %s(%s as u64).", format == 'c'
@@ -2927,6 +3466,15 @@ static void check_print(Ctx *ctx, Stmt *s)
             if (n.negative || n.value < 1 || n.value > 64)
                 error_at(path, s->line, "width takes 1 to 64 columns, not %s\n"
                          "Write it as: width(count, 8)", number_text(n.negative, n.value));
+            call.args[1] = number_arg(0, n.value, s->line);
+            call.nargs = 2;
+        }
+        if (format == 'p') {
+            Num n = eval_expr(prog, s->args[i].cols, path);
+
+            if (n.negative || n.value > 17)
+                error_at(path, s->line, "places takes 0 to 17 places, not %s\n"
+                         "Write it as: places(average, 4)", number_text(n.negative, n.value));
             call.args[1] = number_arg(0, n.value, s->line);
             call.nargs = 2;
         }
@@ -3069,6 +3617,7 @@ static void check_return(Ctx *ctx, Stmt *s)
     *v = resolve(ctx, &s->value, s->line);
     s->nscratch = s->nown = 0;
     s->scratch[0] = s->scratch[1] = REG_NONE;
+    s->xscratch = REG_NONE;
     if (v->kind == P_MEM && v->addr.needs > 0) {
         /* The address is made in r11, so r11 counts as changed. */
         if (v->addr.needs > 1)
@@ -3081,6 +3630,24 @@ static void check_return(Ctx *ctx, Stmt *s)
     if (v->kind != P_CONST && is_aggregate(v->type))
         error_at(ctx->path, s->line, "%s is %s, which cannot be returned whole\n"
                  "Return a pointer to it, or one of its fields.", v->name, type_name(v->type));
+    if (v->kind == P_CONST && (v->is_decimal || is_decimal(res->type))) {
+        /* a decimal result takes a decimal constant (stage 8) */
+        if (!v->is_decimal)
+            error_at(ctx->path, s->line, "%s is a whole number, and the result of %s is %s\n"
+                     "Write a decimal, such as %s.0.", shown(v), d->name,
+                     type_name(res->type), shown(v));
+        if (!is_decimal(res->type))
+            error_at(ctx->path, s->line, "%s is a decimal, and the result of %s is %s\n"
+                     "To turn a decimal into a whole number, use fit.", shown(v), d->name,
+                     type_name(res->type));
+        round_constant(ctx, v, res->type->bits, s->line);
+        return;
+    }
+    if (v->kind != P_CONST && is_decimal(v->type) != is_decimal(res->type))
+        error_at(ctx->path, s->line, "%s is %s, and the result of %s is %s\n"
+                 "%s", v->name, type_name(v->type), d->name, type_name(res->type),
+                 is_decimal(v->type) ? "To turn a decimal into a whole number, use fit."
+                                     : "To turn a whole number into a decimal, use cvtsi2sd.");
     if (v->kind == P_CONST) {
         char low[32], high[32];
 
@@ -3285,12 +3852,16 @@ static void check_stmt(Ctx *ctx, Stmt *s)
         find_target(ctx, s);
         break;
     case S_IF: {
-        int scratch = 0;
+        int scratch = 0, xs = 0;
 
-        check_test(ctx, s->cond, &scratch);
+        check_test(ctx, s->cond, &scratch, &xs);
         s->nscratch = scratch;
         if (scratch)
             check_test_clash(ctx, s->cond);
+        if (xs) {
+            s->xscratch = XMM15;
+            check_test_xclash(ctx, s->cond);
+        }
         check_block(ctx, &s->body);
         if (s->has_else)
             check_block(ctx, &s->other);

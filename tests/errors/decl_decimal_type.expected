@@ -1,2 +1,2 @@
-tests/errors/decl_decimal_type.syscalls:1: error: decimal types such as f64 are not supported yet
-    They come in stage 8.  Use a whole number type: i8 i16 i32 i64 u8 u16 u32 u64.
+tests/errors/decl_decimal_type.syscalls:1: error: a system call takes and gives whole numbers and pointers, not f64
+    Linux passes everything in whole-number registers.

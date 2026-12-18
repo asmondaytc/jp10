@@ -1,0 +1,2 @@
+tests/errors/check_add_decimal.j10:16: error: add works on whole numbers, and x is f64
+    For decimals, use addsd.

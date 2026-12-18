@@ -1,0 +1,2 @@
+tests/errors/check_jb_after_ucomisd.j10:16: error: jb after ucomisd needs a jp first
+    When one of the values is not a number, jb jumps as if it were below.  Put it inside jp { ... }, or swap the two values and use ja or jae.

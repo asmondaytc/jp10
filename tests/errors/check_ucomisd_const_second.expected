@@ -1,0 +1,2 @@
+tests/errors/check_ucomisd_const_second.j10:15: error: a constant cannot come second in ucomisd
+    The second is the one compared.  Write ucomisd 2.0, x, and turn the jump round: ja for jb, jae for jbe.

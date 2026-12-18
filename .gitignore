@@ -47,8 +47,11 @@
 /tests/heapdrive
 /tests/arrays
 /tests/printbytes
+/tests/stats
 /tests/tools/ptyrun
 /tests/tools/heapagree
+/tests/tools/decagree
+/tests/tools/statsc
 /tests/term/*
 !/tests/term/*.j10
 !/tests/term/*.script

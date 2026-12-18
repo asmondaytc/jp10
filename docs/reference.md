@@ -39,8 +39,7 @@ More entries go on the lines below, without repeating the section’s name.
 | `*T` | A pointer to a `T`, 8 bytes. `reads *T` is never written through |
 | `T[N]` | An array of `N` items, one dimension. `*u8[4]` is four pointers |
 | A struct name | The fields, in the order written |
-
-`f32` and `f64` arrive in stage 8.
+| `f64`, `f32` | Decimals of 8 and 4 bytes, in the `xmm` registers (section 6) |
 
 ### Mixing sizes
 
@@ -57,6 +56,7 @@ More entries go on the lines below, without repeating the section’s name.
 ## 4. Constants and strings
 
 - Numbers are decimal or hex, such as `100` and `0xFF`.
+- A decimal has a point and digits on both sides: `0.5`, `3.0`, `-2.0`, `1.5e-9`. No `.5`, `5.` or `1e5`. It is rounded once, to the type it goes into. Sums of decimals are not supported.
 - Characters are numbers: `'a'`, `'\n'`.
 - Sums use `+ - * /` and parentheses. `sizeof(Type)` and `NAME.len` can appear in them. They work anywhere a number goes.
 - Escapes are `\n` `\t` `\0` `\\` `\"` `\'`.
@@ -119,6 +119,29 @@ Running a function or system call also destroys the flags. So does any line that
 
 Add `via rax` to a line to use another register instead. A line that needs two scratch registers is refused until you name the second one with `via`. The address then uses the `via` register, and the work uses `r11`.
 
+### Decimals
+
+`f64` and `f32` live in `xmm0` to `xmm15`, and those registers hold nothing else. The instructions are the processor's own, source first:
+
+| `f64` | `f32` | Does | Flags afterwards |
+| --- | --- | --- | --- |
+| `addsd` `subsd` `mulsd` `divsd` | `addss` `subss` `mulss` `divss` | `b` = `b` + `a` and so on | Unchanged |
+| `sqrtsd a, b` | `sqrtss a, b` | `b` = the square root of `a` | Unchanged |
+| `ucomisd a, b` | `ucomiss a, b` | Compares `b` with `a` | `ja` `jae` `jp` `jnp` (section 7) |
+| `cvtsi2sd a, b` | `cvtsi2ss a, b` | A whole number to a decimal, rounded | Unchanged |
+| `cvtss2sd a, b` | `cvtsd2ss a, b` | One size to the other; `cvtsd2ss` rounds | Unchanged |
+| `fit a, n` | `fit a, n` | Drops the fraction, stores it if it fits | `je` and `jne` only |
+
+- `mov` copies a decimal to a place of the same type. A decimal and a whole number, or an `f32` and an `f64`, never meet in one instruction: convert first.
+- To change a sign, `mulsd -1.0, x`.
+- A constant comes first, never second: `addsd 1.0, x`.
+- `cvtsi2sd` takes every whole type but `u64`; `fit` from a decimal goes to every whole type but `u64`. Not a number never fits.
+- `cvttsd2si` and its family are refused, with a pointer to `fit`.
+- `as` reads the bits: `x as u64` for an `f64`, `x as u32` for an `f32`.
+- `cmp` on decimals is refused: use `ucomisd`.
+
+**The scratch register for decimals is `xmm15`.** Decimal arithmetic must end in a register, so with the result in memory, as in `addsd x, mean`, the work is done in `xmm15`, which loses its value. `via xmm3` names another. A `mov` of a decimal from memory to memory goes through `r11`.
+
 ### fit
 
 ```
@@ -149,8 +172,13 @@ A constant count must be smaller than the type. A variable count goes through `r
 | `je` `jne` | Anything |
 | `jz` `jnz` | The same two, for use after `test` |
 | `jo` `jno` | Signed `add` `sub` `neg` `inc` `dec` `imul` |
+| `ja` `jae` | `ucomisd` and `ucomiss` |
+| `jp` `jnp` | `ucomisd` and `ucomiss`: one of the two is not a number, or both are numbers |
+| `jb` `jbe` `je` `jne` | After `ucomisd`, only inside `jp { }` or after `jp break` |
 
 The wrong kind for the type is an error. So is a jump whose flags were destroyed on any path that reaches it.
+
+**Not a number.** When either value of a decimal compare is not a number, no `ja` or `jae` jumps, so the block after it runs. `jb`, `jbe` and `je` would jump as if true, which is why they wait until a `jp` has dealt with it.
 
 | Form | Does |
 | --- | --- |
@@ -165,7 +193,11 @@ The wrong kind for the type is an error. So is a jump whose flags were destroyed
 
 ### if
 
-`if` joins two or more tests with `&&` and `||`, and runs its block when the whole test is **true**. It may have an `else`. Tests use `=` `!=` `<` `<=` `>` `>=`. Mixing `&&` with `||` needs parentheses. One test alone is an error: use `cmp` and a jump.
+`if` takes one test, or several joined with `&&` and `||`, and runs its block when the whole test is **true**. It may have an `else`. Tests use `=` `!=` `<` `<=` `>` `>=`. Mixing `&&` with `||` needs parentheses.
+
+`if` and a jump before a block are opposites: `if` names when the block runs, a jump names when it is skipped. `if n < 0 { ... }` does what `cmp 0, n` and `jge { ... }` do.
+
+With decimals, `if` works as in C: every test is false when a value is not a number, except `!=`, which is true. Both sides must be the same decimal type.
 
 ## 8. Functions
 
@@ -213,6 +245,8 @@ Both go at the top of the function, before any code, in either order.
 **Every register starts out empty.** Reading one before it has a value is an error. Reading one after something destroyed it is also an error. The check follows every path, and goes round loops until nothing changes.
 
 **One register can have two names.** Writing one name destroys the value under the other.
+
+**Lists of registers may use ranges** of the numbered ones: `changes rax, r8-r11, xmm0-xmm3`. A range runs upward, within `r8`-`r15` or within `xmm0`-`xmm15`. It works in `changes`, `preserve`, `restore` and an `asm` block's `reads` and `changes`.
 
 **Numbers and pointers on the stack** are checked the same way. Arrays and structs are not. Once you take the address of a stack number into a pointer without `reads`, it counts as having a value; into a `reads` pointer, it must already have one.
 
@@ -264,9 +298,12 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 | `char(c)` | The character with that code |
 | `width(n, 8)` | The number lined up to the right. The width is a constant from 1 to 64 |
 | `hex(n)` | The number in hexadecimal, without `0x` |
+| A decimal | The fewest digits that read back as the same number: `0.1`, `3.0`, `1e+21`, `-0.0`, `inf`, `nan` |
+| `places(x, 4)` | A decimal with exactly that many places, 0 to 17, rounded as C's `printf` does |
 
 - `mov print(...), status` gives 0, or a negative error number if the line could not be written.
-- Both destroy `rax` `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
+- Both destroy `rax` `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `xmm0` when they print a decimal.
+- A decimal prints plainly from 1e-6 up to 1e21, and with an exponent outside that.
 - A line longer than 4,096 bytes is written in pieces.
 
 ### Building a line in steps
@@ -280,6 +317,8 @@ The lines inside are plain GAS. The clauses come in the order `reads`, `returns`
 | `print_i64_width(n, cols)`, `print_u64_width(n, cols)` | A number lined up to the right |
 | `print_hex(n)` | A `u64` in hexadecimal |
 | `print_char(c)` | The low byte of a `u64` |
+| `print_f64(x)`, `print_f32(x)` | A decimal, plainly |
+| `print_f64_places(x, n)`, `print_f32_places(x, n)` | A decimal with `n` places |
 | `print_bytes(p, n)` | `n` bytes from `p`, zero bytes too; nothing if `n` is 0 or less |
 | `print_end()` | Nothing: it writes the line, and gives 0 or the first error |
 
@@ -297,6 +336,7 @@ Text here means bytes ending with a zero byte.
 | `str_find(s, c)` | `i64`: the position from 0, or -1 |
 | `str_to_i64(s, out)` | `i32`: 0 worked, -1 not a number, -2 too big. `out` is a `*i64` |
 | `str_to_u64(s, out)` | The same, with a `*u64` |
+| `str_to_f64(s, out)` | `i32`: 0 worked, -1 not a number, -2 too large for an `f64`. `out` is a `*f64`. It reads what plain `print` writes, and agrees with C's `strtod` to the bit |
 
 Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is left alone. All of these destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
 
@@ -405,3 +445,4 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 - It cannot follow a stack pointer that leaves through `as`, an `asm` block, or a function that keeps it.
 - Pointers cannot be subtracted from each other. Keep positions as numbers, as `tac` does.
 - A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
+- `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.

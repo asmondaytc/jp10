@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 n : i64
+
+    mov 1, n
+    call exit(0)
+}

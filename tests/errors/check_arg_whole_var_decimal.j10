@@ -1,0 +1,24 @@
+program bad
+
+functions
+    half(xmm0 v: f64)
+        returns xmm0 f64
+    start()
+
+code
+function half {
+    mulsd 0.5, v
+    return v
+}
+
+function start {
+    regs  xmm1 x : f64
+          xmm2 y : f64
+          xmm3 h : f32
+          rbx  n : i64
+          r12  u : u64
+
+    mov 2, n
+    mov half(n), x
+    call exit(0)
+}

@@ -15,7 +15,11 @@
 # standard error, with a buffer of its own.
 library print
 
-const   SIZE = 4096
+const   SIZE   = 4096
+        LIMBS  = 100                    # 32-bit pieces of a big number (stage 8)
+        DIGITS = 800                    # decimal digits of one
+        FIVE13 = 1220703125             # 5 to the 13th: the most that fits 32 bits
+        BILLION = 1000000000            # nine decimal digits at a time
 
 # One output: its buffer, how much of it is used, where it goes, and the
 # first error since the print began.
@@ -27,49 +31,122 @@ struct  Out {
             bytes: u8[SIZE]
         }
 
+data    nbig  : i64 = 0                 # limbs in big (stage 8)
+        dsign : i64 = 0                 # a decimal taken apart: 1 if negative,
+        dmant : u64 = 0                 #   M,
+        dexp  : i64 = 0                 #   and E: it is M x 2^E
+        dedge : i64 = 0                 # 1 if M is the smallest of its binade,
+                                        #   with a binade below it
 buffers out : Out                       # standard output
         err : Out                       # standard error
+        big    : u64[LIMBS]             # a big number, lowest 32 bits first,
+                                        #   each limb below 2^32 (stage 8)
+        chunks : u64[LIMBS]             # its decimal digits, nine at a time
+        dv     : u8[DIGITS]             # the exact digits of a decimal
+        dl     : u8[DIGITS]             # of the halfway point below it
+        dh     : u8[DIGITS]             # of the halfway point above it
+        dc     : u8[DIGITS]             # a candidate: rounded down
+        du     : u8[DIGITS]             # a candidate: rounded up
 
 functions
     public print_text(rdi s: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_i64(rdi n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_u64(rdi n: u64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_char(rdi c: u64)                    # prints the low byte
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_hex(rdi n: u64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_i64_width(rdi n: i64, rsi cols: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_u64_width(rdi n: u64, rsi cols: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
     public print_end()
         returns rax status: i64                      # 0, or the first -errno
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rcx, rdx, rsi, rdi, r8-r11, out
     public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
 
     public eprint_text(rdi s: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_i64(rdi n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_u64(rdi n: u64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_char(rdi c: u64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_hex(rdi n: u64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_i64_width(rdi n: i64, rsi cols: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_u64_width(rdi n: u64, rsi cols: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_end()
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rcx, rdx, rsi, rdi, r8-r11, err
     public eprint_bytes(rdi p: reads *u8, rsi n: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, err
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, err
+
+
+    # Decimals (stage 8).  Plain: the shortest digits that read back as
+    # the same number.  places: exactly that many, rounded half to even.
+    public print_f64(xmm0 x: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+    public print_f64_places(xmm0 x: f64, rdi places: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+    public print_f32(xmm0 x: f32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+    public print_f32_places(xmm0 x: f32, rdi places: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+    public eprint_f64(xmm0 x: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+    public eprint_f64_places(xmm0 x: f64, rdi places: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+    public eprint_f32(xmm0 x: f32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+    public eprint_f32_places(xmm0 x: f32, rdi places: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes err, nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+
+    # The work for decimals, for either output.
+    put_shortest(rdi bits: u64, rsi size: i64, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dl, dh, dc, du
+    put_places(rdi bits: u64, rsi size: i64, rdx places: i64, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes nbig, dsign, dmant, dexp, dedge, big, chunks, dv, dc
+    # Take a decimal of SIZE bits apart into dsign, dmant, dexp and dedge:
+    # 0 a number, 1 zero, 2 infinity, 3 not a number.
+    decode(rdi bits: u64, rsi size: i64)
+        returns rax kind: i64
+        changes rcx, rdx, r8
+        changes dsign, dmant, dexp, dedge
+    # The exact digits of m x 2^e into to: their count.  With e below 0
+    # they are the digits of m x 5^-e, and -e of them are after the point.
+    exact(rdi m: u64, rsi e: i64, rdx to: *u8)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r10, r11
+        changes nbig, big, chunks
+    big_mul(rdi f: u64)                 # big times f, which is below 2^32
+        changes rax, rcx, rdx, rsi, r8, r11
+        changes nbig, big
+    # Two numbers as digit strings with no leading zeros: -1, 0 or 1.
+    compare(rdi a: reads *u8, rsi na: i64, rdx b: reads *u8, rcx nb: i64)
+        returns rax order: i64
+        changes rdi, rsi, rdx, rcx, r8, r10
+    # n digits of s, then a point where the value needs one: e10 is the
+    # power of ten of the first digit.
+    put_number(rdi s: reads *u8, rsi n: i64, rdx e10: i64, r9 o: *Out)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     # The work, for either output.
     put_text(rdi s: reads *u8, r9 o: *Out)
@@ -412,7 +489,7 @@ function put_digits {
     je { inc used }                     # no sign: skip
     sub used, cols
 
-    preserve r12, r13, r14 {
+    preserve r12-r14 {
         mov first, at
         mov sign, sg
         mov cols, pad
@@ -457,4 +534,856 @@ function flush {
         sub sent, left
     }
     mov 0, o.used
+}
+
+###############################################################
+##  Decimals (stage 8)
+###############################################################
+# A decimal is M x 2^E.  Its exact digits come from a big number: M x 2^E
+# when E is 0 or more, or M x 5^-E, with -E digits after the point.
+#
+# Plain print looks for the shortest digits between the halfway points to
+# the decimals on either side of it, so that they read back as the same
+# number.  With the three worked out at the same scale (E - 2), every test
+# is a compare of digit strings: no rounding, no tables.  places rounds the
+# exact digits, half to even, as C's printf does.
+
+function print_f64 {
+    regs  rdi bits : u64
+          rsi size : i64
+          r9  o    : *Out
+
+    lea out, o
+    mov 1, o.fd
+    mov x as u64, bits
+    mov 64, size
+    call put_shortest(bits, size, o)
+}
+
+function print_f32 {
+    regs  rdi bits : u64
+          rdi b32  : u32
+          rsi size : i64
+          r9  o    : *Out
+
+    lea out, o
+    mov 1, o.fd
+    mov x as u32, b32
+    mov b32, bits
+    mov 32, size
+    call put_shortest(bits, size, o)
+}
+
+function print_f64_places {
+    regs  rdx n    : i64
+          rdi bits : u64
+          rsi size : i64
+          r9  o    : *Out
+
+    mov places, n
+    lea out, o
+    mov 1, o.fd
+    mov x as u64, bits
+    mov 64, size
+    call put_places(bits, size, n, o)
+}
+
+function print_f32_places {
+    regs  rdx n    : i64
+          rdi bits : u64
+          rdi b32  : u32
+          rsi size : i64
+          r9  o    : *Out
+
+    mov places, n
+    lea out, o
+    mov 1, o.fd
+    mov x as u32, b32
+    mov b32, bits
+    mov 32, size
+    call put_places(bits, size, n, o)
+}
+
+function eprint_f64 {
+    regs  rdi bits : u64
+          rsi size : i64
+          r9  o    : *Out
+
+    lea err, o
+    mov 2, o.fd
+    mov x as u64, bits
+    mov 64, size
+    call put_shortest(bits, size, o)
+}
+
+function eprint_f32 {
+    regs  rdi bits : u64
+          rdi b32  : u32
+          rsi size : i64
+          r9  o    : *Out
+
+    lea err, o
+    mov 2, o.fd
+    mov x as u32, b32
+    mov b32, bits
+    mov 32, size
+    call put_shortest(bits, size, o)
+}
+
+function eprint_f64_places {
+    regs  rdx n    : i64
+          rdi bits : u64
+          rsi size : i64
+          r9  o    : *Out
+
+    mov places, n
+    lea err, o
+    mov 2, o.fd
+    mov x as u64, bits
+    mov 64, size
+    call put_places(bits, size, n, o)
+}
+
+function eprint_f32_places {
+    regs  rdx n    : i64
+          rdi bits : u64
+          rdi b32  : u32
+          rsi size : i64
+          r9  o    : *Out
+
+    mov places, n
+    lea err, o
+    mov 2, o.fd
+    mov x as u32, b32
+    mov b32, bits
+    mov 32, size
+    call put_places(bits, size, n, o)
+}
+
+function decode {
+    regs  r8  f    : u64                  # the fraction field
+          rdx ef   : u64                  # the exponent field
+          rcx sh   : i64                  # bits in the fraction field: a count, in rcx
+
+    mov 52, sh
+    if size = 32 {
+        mov 23, sh
+    }
+    # the sign
+    mov bits, ef
+    shr 63, ef
+    if size = 32 {
+        mov bits, ef
+        shr 31, ef
+    }
+    mov ef as i64, dsign
+    # the fraction and the exponent fields
+    mov 1, f
+    shl sh, f                           # (a shift by a count: in cl)
+    mov f, dmant                        # 2^sh: the hidden bit
+    dec f
+    and bits, f
+    mov bits, ef
+    shr sh, ef
+    and 0x7FF, ef
+    if size = 32 {
+        and 0xFF, ef
+    }
+
+    # infinity and not a number: the largest exponent field
+    if (size = 64 && ef = 0x7FF) || (size = 32 && ef = 0xFF) {
+        mov 2, kind
+        if f != 0 {
+            mov 3, kind
+            mov 0, dsign                # not a number has no sign: nan, as chapter 5 says
+        }
+        return
+    }
+    mov 0, dedge
+    if ef = 0 {
+        mov 1, kind
+        cmp 0, f
+        je { mov 0, kind }              # zero: skip; a number below the normal ones
+        mov f, dmant
+        mov -1074, dexp
+        if size = 32 {
+            mov -149, dexp
+        }
+        return
+    }
+    if f = 0 && ef > 1 {
+        mov 1, dedge
+    }
+    or f, dmant                         # the hidden bit and the fraction
+    mov ef as i64, dexp
+    sub 1075, dexp
+    if size = 32 {
+        add 1075 - 150, dexp
+    }
+    mov 0, kind
+}
+
+function big_mul {
+    regs  rcx i     : i64
+          rsi carry : u64
+          rax t     : u64
+          r8  top   : i64
+
+    mov 0, carry
+    mov 0, i
+    loop {
+        cmp nbig, i
+        jge break                       # every limb done
+        mov big[i], t
+        imul f, t                       # below 2^64: both below 2^32
+        add carry, t
+        mov t, carry
+        shr 32, carry
+        and 0xFFFFFFFF, t
+        mov t, big[i]
+        inc i
+    }
+    cmp 0, carry
+    jne { return }                      # a carry out: skip the return
+    mov nbig, top
+    mov carry, big[top]
+    inc nbig
+}
+
+function exact {
+    regs  rbx dst  : *u8
+          r12 left : i64
+          r13 k    : i64                  # the chunks of nine digits
+          r14 i    : i64
+          r15 j    : i64
+          rcx t    : u64
+          r8  pw   : u64
+          r8  c8   : u8
+          r10 ten  : u8
+          r10 q    : u64
+    stack tmp  : u8[10]
+
+    preserve rbx, r12-r15 {
+        mov to, dst
+        mov e, left
+        mov m, t                        # big = m
+        and 0xFFFFFFFF, t
+        mov t, big[0]
+        mov m, t
+        shr 32, t
+        mov t, big[1]
+        mov 2, nbig
+        if left >= 0 {
+            # times 2^e
+            loop {
+                cmp 31, left
+                jl break                # fewer than 31 left
+                call big_mul(0x80000000)
+                sub 31, left
+            }
+            mov 1, pw
+            shl left, pw
+            call big_mul(pw)
+        } else {
+            # times 5^-e
+            neg left
+            loop {
+                cmp 13, left
+                jl break                # fewer than 13 left
+                call big_mul(FIVE13)
+                sub 13, left
+            }
+            mov 1, pw
+            loop {
+                cmp 0, left
+                jle break
+                imul 5, pw
+                dec left
+            }
+            call big_mul(pw)
+        }
+
+        # Divide by a billion until nothing is left: nine digits at a time,
+        # the lowest first.
+        mov 0, k
+        loop {
+            loop {
+                cmp 0, nbig
+                je break                # no limbs
+                mov nbig, i
+                dec i
+                cmp 0, big[i]
+                jne break               # the top limb is not 0
+                dec nbig
+            }
+            cmp 0, nbig
+            je break                    # nothing left
+            mov 0, pw                   # the remainder so far
+            mov nbig, i
+            loop {
+                dec i
+                mov pw, t
+                shl 32, t
+                or big[i], t
+                div BILLION, t -> q, pw
+                mov q, big[i]
+                cmp 0, i
+            } jg                        # more limbs: go back
+            mov pw, chunks[k]
+            inc k
+        }
+        mov 0, n
+        if k = 0 {
+            mov '0', dst[0]
+            mov 1, n
+            return
+        }
+
+        # The highest chunk without leading zeros: backwards into tmp, then
+        # forwards into dst.
+        mov 10, ten
+        dec k
+        mov chunks[k], t
+        mov 10, i
+        loop {
+            dec i
+            div ten, t -> t, c8
+            add '0', c8
+            mov c8, tmp[i]
+            cmp 0, t
+        } jne                           # more digits: go back
+        mov 0, j
+        loop {
+            mov tmp[i], c8
+            mov c8, dst[j]
+            inc j
+            inc i
+            cmp 10, i
+        } jl                            # more of them: go back
+
+        # The other chunks, nine digits each, every one written from its
+        # last digit back.
+        loop {
+            cmp 0, k
+            je break                    # every chunk written
+            dec k
+            mov chunks[k], t
+            mov j, left
+            add 9, j
+            mov j, i
+            loop {
+                dec i
+                div ten, t -> t, c8
+                add '0', c8
+                mov c8, dst[i]
+                cmp left, i
+            } jg                        # more of the nine: go back
+        }
+        mov j, n
+    }
+}
+
+function compare {
+    regs  r8  i : i64
+          r10 x : u8
+
+    mov 0, order
+    if na < nb {
+        mov -1, order
+        return
+    }
+    if na > nb {
+        mov 1, order
+        return
+    }
+    mov 0, i
+    loop {
+        cmp na, i
+        jge break                       # every digit the same
+        mov a[i], x
+        if x < b[i] {
+            mov -1, order
+            return
+        }
+        if x > b[i] {
+            mov 1, order
+            return
+        }
+        inc i
+    }
+}
+
+function put_number {
+    regs  rbx str : reads *u8
+          r12 cnt : i64
+          r13 ex  : i64
+          r14 i   : i64
+          r15 o2  : *Out
+          rax c   : u8
+
+    preserve rbx, r12-r15 {
+        mov s, str
+        mov n, cnt
+        mov e10, ex
+        mov o, o2
+        if ex >= -6 && ex < 21 {
+            if ex < 0 {
+                # 0.000ddd
+                call put_byte('0', o2)
+                call put_byte('.', o2)
+                mov ex, i
+                loop {
+                    inc i
+                    cmp 0, i
+                    jge break           # the zeros are written
+                    call put_byte('0', o2)
+                }
+                mov 0, i
+                loop {
+                    cmp cnt, i
+                    jge break           # every digit
+                    mov str[i], c
+                    call put_byte(c, o2)
+                    inc i
+                }
+                return
+            }
+            # ddd.ddd: the digits before the point, zeros if they run out
+            mov 0, i
+            loop {
+                if i < cnt {
+                    mov str[i], c
+                    call put_byte(c, o2)
+                } else {
+                    call put_byte('0', o2)
+                }
+                inc i
+                cmp ex, i
+            } jle                       # still before the point: go back
+            call put_byte('.', o2)
+            if i >= cnt {
+                call put_byte('0', o2)
+                return
+            }
+            loop {
+                cmp cnt, i
+                jge break               # every digit
+                mov str[i], c
+                call put_byte(c, o2)
+                inc i
+            }
+            return
+        }
+        # d.ddde+NN, two exponent digits at least
+        mov str[0], c
+        call put_byte(c, o2)
+        if cnt > 1 {
+            call put_byte('.', o2)
+            mov 1, i
+            loop {
+                cmp cnt, i
+                jge break               # every digit
+                mov str[i], c
+                call put_byte(c, o2)
+                inc i
+            }
+        }
+        call put_byte('e', o2)
+        if ex < 0 {
+            call put_byte('-', o2)
+            neg ex
+        } else {
+            call put_byte('+', o2)
+        }
+        if ex < 10 {
+            call put_byte('0', o2)
+        }
+        call put_digits(ex as u64, 0, 0, 10, o2)
+    }
+}
+
+function put_shortest {
+    regs  rbx o2   : *Out
+          r12 nv   : i64
+          r13 nl   : i64
+          r14 nh   : i64
+          r15 p    : i64
+          rax kind : i64
+          rax ord  : i64
+          rcx m4   : u64
+          rsi e2   : i64
+          rdi at   : *u8
+          rdx i    : i64
+          r8  c    : u8
+          r10 len  : i64
+    stack e2v  : i64                    # E - 2: the scale of all three
+          k    : i64                    # digits after the point, at that scale
+          incl : i64                    # 1 if the halfway points read back too
+          nu   : i64                    # the rounded-up candidate's length
+          up   : i64                    # 1 to take the rounded-up one
+
+    preserve rbx, r12-r15 {
+        mov o, o2
+        mov decode(bits, size), kind
+        cmp 0, kind
+        je {                            # a number: skip the others
+            if dsign != 0 {
+                preserve rax {
+                    call put_byte('-', o2)
+                }
+            }
+            if kind = 1 {
+                call put_text("0.0", o2)
+            } else {
+                if kind = 2 {
+                    call put_text("inf", o2)
+                } else {
+                    call put_text("nan", o2)
+                }
+            }
+            return
+        }
+        if dsign != 0 {
+            call put_byte('-', o2)
+        }
+
+        # The value and the halfway points either side, as m x 2^(E-2)
+        mov dexp, e2
+        sub 2, e2
+        mov e2, e2v
+        mov 0, k
+        if e2 < 0 {
+            mov e2, k
+            neg k
+        }
+        mov 0, incl
+        test 1, dmant
+        jnz { mov 1, incl }             # an odd one: skip; even ones round to it
+        mov dmant, m4
+        shl 2, m4
+        mov exact(m4, e2v, dv), nv
+        mov dmant, m4
+        shl 2, m4
+        add 2, m4
+        mov exact(m4, e2v, dh), nh
+        mov dmant, m4
+        shl 2, m4
+        sub 2, m4
+        if dedge != 0 {
+            add 1, m4                   # the binade below is finer
+        }
+        mov exact(m4, e2v, dl), nl
+
+        # The fewest digits that fall between the halfway points
+        mov 1, p
+        loop {
+            if p > nv {
+                mov nv, p
+            }
+            # rounded down: the first p digits, then zeros
+            mov 0, i
+            loop {
+                cmp nv, i
+                jge break
+                mov '0', c
+                if i < p {
+                    mov dv[i], c
+                }
+                mov c, dc[i]
+                inc i
+            }
+            # rounded up: one more in digit p, carrying to the left
+            mov '0', du[0]
+            mov 0, i
+            loop {
+                cmp nv, i
+                jge break
+                mov dc[i], c
+                mov i, len
+                inc len
+                mov c, du[len]
+                inc i
+            }
+            mov p, i
+            loop {
+                mov du[i], c
+                if c = '9' {
+                    mov '0', du[i]
+                    dec i
+                    continue
+                }
+                inc c
+                mov c, du[i]
+                break
+            }
+            mov nv, nu
+            if du[0] = '1' {
+                inc nu
+            }
+
+            # are they between the halfway points?
+            mov compare(dc, nv, dl, nl), ord
+            mov 0, len                  # 1: rounded down is in
+            if ord > 0 || (ord = 0 && incl = 1) {
+                mov 1, len
+            }
+            mov len, up                 # (keep it while the other is tried)
+            lea du, at
+            if du[0] = '0' {
+                lea du[1], at
+            }
+            mov compare(at, nu, dh, nh), ord
+            mov up, len                 # rounded down in?
+            mov 0, up                   # rounded up in?
+            if ord < 0 || (ord = 0 && incl = 1) {
+                mov 1, up
+            }
+            if len = 1 && up = 1 {
+                # both: the nearer one, and on a tie the even one
+                mov 0, up
+                if p < nv {
+                    mov dv[p], c
+                    if c > '5' {
+                        mov 1, up
+                    }
+                    if c = '5' {
+                        mov 1, up
+                        mov p, i
+                        inc i
+                        mov 1, len      # (1: only zeros after the 5 so far)
+                        loop {
+                            cmp nv, i
+                            jge break
+                            cmp '0', dv[i]
+                            je {        # another zero: skip
+                                mov 0, len
+                                break
+                            }
+                            inc i
+                        }
+                        if len = 1 {
+                            # a tie: up only if the last kept digit is odd
+                            mov p, i
+                            dec i
+                            mov dv[i], c
+                            test 1, c
+                            jnz { mov 0, up }   # odd: skip ('1' is 49, odd)
+                        }
+                    }
+                }
+                mov 1, len
+            }
+            cmp 1, up
+            je {                        # rounded up: skip the rounded-down
+                cmp 1, len
+                je {                    # rounded down is in: skip the next p
+                    inc p
+                    continue
+                }
+                lea dc, at
+                mov nv, len
+            } else {
+                lea du, at
+                if du[0] = '0' {
+                    lea du[1], at
+                }
+                mov nu, len
+            }
+            # without its trailing zeros; e10 is the place of its first digit
+            mov len, i
+            sub k, i
+            dec i
+            mov i, e2v                  # e10
+            loop {
+                cmp 1, len
+                jle break
+                mov len, i
+                dec i
+                cmp '0', at[i]
+                jne break               # a digit that is not 0
+                dec len
+            }
+            call put_number(at, len, e2v, o2)
+            break
+        }
+    }
+}
+
+function put_places {
+    regs  rbx o2   : *Out
+          r12 n    : i64
+          r13 len  : i64
+          r14 pl   : i64
+          r15 k    : i64
+          rax kind : i64
+          rcx i    : i64
+          rdx j    : i64
+          r8  c    : u8
+          r10 up   : i64
+
+    preserve rbx, r12-r15 {
+        mov o, o2
+        mov places, pl
+        mov decode(bits, size), kind
+        if dsign != 0 {
+            preserve rax {
+                call put_byte('-', o2)
+            }
+        }
+        if kind = 2 {
+            call put_text("inf", o2)
+            return
+        }
+        if kind = 3 {
+            call put_text("nan", o2)
+            return
+        }
+        if kind = 1 {
+            call put_byte('0', o2)
+            if pl > 0 {
+                call put_byte('.', o2)
+                loop {
+                    call put_byte('0', o2)
+                    dec pl
+                } jg                    # more places: go back
+            }
+            return
+        }
+
+        # Its exact digits, behind a 0 that takes a carry
+        mov exact(dmant, dexp, dv), n
+        mov 0, k
+        if dexp < 0 {
+            mov dexp, k
+            neg k
+        }
+        mov '0', dc[0]
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov dv[i], c
+            mov i, up
+            inc up
+            mov c, dc[up]
+            inc i
+        }
+        mov n, len
+        inc len
+        if pl >= k {
+            # more places than it has: zeros after
+            mov pl, j
+            sub k, j
+            loop {
+                cmp 0, j
+                jle break
+                mov '0', dc[len]
+                inc len
+                dec j
+            }
+        } else {
+            # fewer: round the rest away, half to even
+            mov k, j
+            sub pl, j                   # the digits to drop
+            if j > n {
+                mov 1, len              # all of them, and less than half
+            } else {
+                sub j, len              # the digits kept, the 0 in front too
+                mov 0, up
+                mov dc[len], c
+                if c > '5' {
+                    mov 1, up
+                }
+                if c = '5' {
+                    mov len, i
+                    dec i
+                    mov dc[i], c
+                    test 1, c
+                    jz { mov 1, up }    # the last kept is even: skip ('1' is odd)
+                    mov len, i
+                    inc i
+                    loop {
+                        cmp n, i        # (dc runs to n, after the 0 in front)
+                        jg break
+                        cmp '0', dc[i]
+                        je {            # a zero: skip
+                            mov 1, up
+                            break
+                        }
+                        inc i
+                    }
+                }
+                if up = 1 {
+                    mov len, i
+                    loop {
+                        dec i
+                        mov dc[i], c
+                        if c = '9' {
+                            mov '0', dc[i]
+                            continue
+                        }
+                        inc c
+                        mov c, dc[i]
+                        break
+                    }
+                }
+            }
+        }
+
+        # The whole part without leading zeros, then the places
+        mov len, j
+        sub pl, j                       # the digits before the point
+        if j <= 0 {
+            call put_byte('0', o2)
+        } else {
+            mov 0, i
+            loop {
+                cmp j, i
+                jge break
+                mov i, up
+                inc up
+                cmp '0', dc[i]
+                jne break               # the first that is not 0
+                cmp j, up
+                jge break               # keep the last one
+                inc i
+            }
+            loop {
+                cmp j, i
+                jge break
+                mov dc[i], c
+                preserve rcx, rdx {
+                    call put_byte(c, o2)
+                }
+                inc i
+            }
+        }
+        if pl > 0 {
+            call put_byte('.', o2)
+            mov len, j
+            sub pl, j
+            loop {
+                cmp 0, j
+                jge break               # no zeros in front
+                preserve rdx {
+                    call put_byte('0', o2)
+                }
+                inc j
+            }
+            mov len, i
+            sub pl, i
+            if i < 0 {
+                mov 0, i
+            }
+            loop {
+                cmp len, i
+                jge break
+                mov dc[i], c
+                preserve rcx {
+                    call put_byte(c, o2)
+                }
+                inc i
+            }
+        }
+    }
 }

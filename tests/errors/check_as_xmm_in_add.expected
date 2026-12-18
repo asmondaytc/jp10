@@ -1,0 +1,2 @@
+tests/errors/check_as_xmm_in_add.j10:16: error: x is in xmm1, which holds decimals
+    Its bits read as a whole number can only be moved: mov x as u64, n.

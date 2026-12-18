@@ -63,7 +63,7 @@ function start {
     }
     cmp 0, got
     jge { call exit(1) }               # no error: skip this exit
-    mov print(width(lines, 8), width(words, 8), width(bytes, 8), "\n"), got
+    mov print(width(lines, 7), " ", width(words, 7), " ", width(bytes, 7), "\n"), got
     cmp 0, got
     jge { call exit(1) }               # no error: skip this exit
     call exit(0)

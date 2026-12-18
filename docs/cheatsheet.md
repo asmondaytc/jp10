@@ -58,6 +58,32 @@ fit big, small                       # large into small, if it fits
 je { call exit(1) }                  # it fit: skip
 ```
 
+## Decimals
+
+`f64` and `f32`, in `xmm0`-`xmm15`. `xmm15` is their scratch register.
+
+```
+mov 2.5, x                       # a decimal always has a point
+cvtsi2sd i, n                    # whole number to decimal
+addsd x, n                       # n = n + x; also subsd mulsd divsd
+sqrtsd n, n
+mulsd -1.0, x                    # change the sign
+addsd x, mean                    # mean is in memory: through xmm15
+cvtsd2ss x, f                    # f64 to f32, rounded
+ucomisd 1.0, x                   # compare x with 1.0
+jae { call print("below\n") }    # x is 1.0 or above: skip
+fit x, whole                     # drops the fraction, if it fits
+jne { call print(whole, "\n") }  # did not fit: skip
+```
+
+After `ucomisd`: `ja` `jae` always. Not a number makes neither jump, so the block runs. `jp` jumps when one is not a number; `jb` `jbe` `je` `jne` only inside `jp { }`:
+
+```
+jp {                             # not a number: skip
+    jne { call print("one\n") }  # not 1.0: skip
+}
+```
+
 ## Jumps
 
 Read `cmp 0, n` then `jg` as “jump if **n** is greater than 0”.
@@ -81,7 +107,7 @@ After `test`: `jz` `jnz`. After signed arithmetic: `jo` `jno` (overflow).
 | `je loop { ... } jne` | May skip it all, then repeats |
 | `je break`, `jg continue` | Leaves, or starts the next round |
 | `loop outer { ... }`, `je break outer` | Leaves a named loop |
-| `if a = 1 && b < 2 { ... }` | Runs when **true**; two or more tests only |
+| `if a = 1 && b < 2 { ... }` | Runs when **true**: the opposite of a jump. One test or more |
 
 **The check you will write most:**
 
@@ -109,6 +135,7 @@ preserve rcx, rdx { ... }            # put back at every way out
 - A result with no name needs `return VALUE`.
 - A system call destroys `rax`, `rcx`, `r11` and the registers its arguments go in. Always safe across one: `rbx` `rbp` `r12`-`r15`.
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
+- Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
 
 ## Printing and text
 
@@ -119,6 +146,12 @@ call print(width(n, 8), hex(n), char(c))
 call print_text("*")                 # adds to the line, no write yet
 ```
 
+Decimals print with the fewest digits that read back the same, or with `places`:
+
+```
+call print(x, " ", places(n, 3), "\n")
+```
+
 | `use strings` | Gives |
 | --- | --- |
 | `str_length(s)` | Length |
@@ -126,6 +159,7 @@ call print_text("*")                 # adds to the line, no write yet
 | `str_copy(from, to, size)` | Bytes copied, -1 if cut short |
 | `str_find(s, c)` | Position from 0, or -1 |
 | `str_to_i64(s, out)`, `str_to_u64(s, out)` | 0 worked, -1 not a number, -2 too big |
+| `str_to_f64(s, out)` | The same, for a decimal |
 
 ## Libraries, memory and the screen
 

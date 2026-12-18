@@ -1,0 +1,2 @@
+tests/errors/check_mov_f32_f64.j10:15: error: h is f32 and x is f64
+    Change the size with cvtss2sd.

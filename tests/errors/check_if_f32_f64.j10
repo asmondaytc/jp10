@@ -1,0 +1,20 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 x : f64
+          xmm2 y : f64
+          xmm3 h : f32
+          rbx  n : i64
+          r12  u : u64
+
+    mov 1.0, x
+    mov 1.0, h
+    if x < h {
+        call exit(1)
+    }
+    call exit(0)
+}

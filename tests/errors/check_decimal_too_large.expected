@@ -1,0 +1,2 @@
+tests/errors/check_decimal_too_large.j10:14: error: 1.0e999 is too large for an f64
+    The largest f64 is about 1.7976931348623157e308.

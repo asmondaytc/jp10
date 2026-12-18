@@ -1,0 +1,2 @@
+tests/errors/check_xmm15_lost.j10:16: error: half is in xmm15, which the scratch work on line 15 destroys
+    Name another scratch register with via on that line, or keep half in another register.

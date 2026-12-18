@@ -1,0 +1,15 @@
+program bad
+
+functions
+    one()
+        returns xmm0 f64
+    start()
+
+code
+function one {
+    return 1
+}
+
+function start {
+    call exit(0)
+}

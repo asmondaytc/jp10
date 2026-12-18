@@ -404,7 +404,7 @@ return function(J)
   --   label = "..." }, or nil.
   J.lights = J.lights or function() return nil end
 
-  local FLAGS = { "ZF", "SF", "CF", "OF" }
+  local FLAGS = { "ZF", "SF", "CF", "OF", "PF" }
   J.FLAG_NAMES = FLAGS
 
   local function light_rows()
@@ -412,13 +412,31 @@ return function(J)
     local rows = {}
     table.insert(rows, { kind = "flags", text = "", color = style.text, lights = l })
     local bits = l and l.bits or 64
-    if bits > 32 then
-      table.insert(rows, { kind = "bits", high = 63, low = 32, text = "", color = style.text, lights = l })
+    if l and l.decimal == 64 then
+      -- a decimal (stage 8): its sign, its exponent and its fraction
+      table.insert(rows, { kind = "bits", parts = { { "sign", 63, 63 }, { "exponent", 62, 52 } },
+                           text = "", color = style.text, lights = l })
+      table.insert(rows, { kind = "bits", parts = { { "fraction", 51, 32 } }, text = "",
+                           color = style.text, lights = l })
+      table.insert(rows, { kind = "bits", parts = { { "", 31, 0 } }, text = "",
+                           color = style.text, lights = l })
+    elseif l and l.decimal == 32 then
+      table.insert(rows, { kind = "bits", parts = { { "sign", 31, 31 }, { "exponent", 30, 23 } },
+                           text = "", color = style.text, lights = l })
+      table.insert(rows, { kind = "bits", parts = { { "fraction", 22, 0 } }, text = "",
+                           color = style.text, lights = l })
+    else
+      if bits > 32 then
+        table.insert(rows, { kind = "bits", high = 63, low = 32, text = "", color = style.text, lights = l })
+      end
+      table.insert(rows, { kind = "bits", high = math.min(bits, 32) - 1, low = 0, text = "",
+                           color = style.text, lights = l })
     end
-    table.insert(rows, { kind = "bits", high = math.min(bits, 32) - 1, low = 0, text = "",
-                         color = style.text, lights = l })
     if l then
       table.insert(rows, { text = l.label or "", color = style.accent })
+      if l.decimal and l.value then
+        table.insert(rows, { text = J.decimal_parts(l.value, l.decimal), color = style.dim })
+      end
     else
       table.insert(rows, { text = "Lights: press F9 to start debugging", color = style.dim })
     end
@@ -471,6 +489,23 @@ return function(J)
       end
       local taken = l and l.taken and ("taken: " .. l.taken) or ""
       renderer.draw_text(font(), taken, cx, y + (h - font():get_height()) / 2, style.dim)
+    elseif r.parts then
+      -- a decimal: each part with its name in front, the names in one column
+      local cx = x
+      local col = font():get_width("fraction ")
+      for i, part in ipairs(r.parts) do
+        local name, high, low = part[1], part[2], part[3]
+        renderer.draw_text(font(), name, cx, y + (h - font():get_height()) / 2, style.dim)
+        cx = cx + (i == 1 and col or font():get_width(name .. " ")) + rad
+        for bit = high, low, -1 do
+          local lit = l and l.value and J.bit_of and J.bit_of(l.value, bit) == 1
+          draw_light(cx, cy, rad, lit)
+          table.insert(hits, { x = cx, y = cy, r = rad + 1, bit = bit })
+          cx = cx + step
+          if bit % 4 == 0 and bit ~= low then cx = cx + gap end
+        end
+        cx = cx + gap
+      end
     else
       local cx = x + rad
       for bit = r.high, r.low, -1 do

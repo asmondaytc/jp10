@@ -102,13 +102,13 @@ functions
     # Raw keys and the other screen.  0, or -25 if not run in a terminal.
     public term_start()
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes started, seen_rows, seen_cols, pending, saved, raw, ws
 
     # Everything put back; safe to call twice.  0, or a negative error.
     public term_end()
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes started, saved          # (ioctl only reads it)
 
     # term_end, then exit.
@@ -121,60 +121,60 @@ functions
 
     # The whole screen cleared, the cursor at the top left.
     public term_clear()
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     # The cursor to a row and a column, counted from 0 at the top left.
     # 0, or -22 for a row or column below 0.
     public term_move(rdi row: i32, rsi col: i32)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # Colours for what follows: COLOR_ values, + COLOR_BRIGHT for the
     # bright ones, or COLOR_DEFAULT.  0, or -22 for one that is not.
     public term_color(rdi fg: i32, rsi bg: i32)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # The terminal's own colours again.
     public term_style_reset()
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     public term_cursor_hide()
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     public term_cursor_show()
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     # The window's rows and columns.  0, or a negative error.
     public term_size(rdi rows: *i32, rsi cols: *i32)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes ws
 
     # Write what is waiting.  0, or the first error since the last flush.
     public term_flush()
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # One key: a byte, a KEY_ value, or a negative error.
     public term_key()
         returns rax key: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes pending, seen_rows, seen_cols, ws, pfd, byte
 
     # The work.
     esc(rdi s: reads *u8)                       # byte 27, then s
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     read_byte(rdi ms: i32)                      # a byte, NONE, or an error
         returns rax got: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes pfd, byte
     resized()                                   # 1 if the size changed, else 0
         returns rax changed: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes seen_rows, seen_cols, ws
     sequence(rdi first: i32)                    # the rest of ESC [ or ESC O
         returns rax key: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes pfd, byte
 
 code
@@ -444,7 +444,7 @@ function sequence {
           r15 c    : i32
           rbp con  : i32                  # 1 for the Linux console's ESC [ [
 
-    preserve r12, r13, r14, r15, rbp {
+    preserve r12-r15, rbp {
         mov 0, n
         mov 0, more
         mov 0, len

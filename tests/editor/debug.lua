@@ -377,7 +377,7 @@ return function(T)
     key("return")
     wait(function() return T.panel_text():find("exited with", 1, true) end, 20)
     check("wc-bug step 2: the output is 1 0 8, no words",
-          T.panel_text():find("       1       0       8", 1, true), T.panel_text():sub(-200))
+          T.panel_text():find("      1       0       8", 1, true), T.panel_text():sub(-200))
     -- 3: a breakpoint on cmp 0, inside
     local cl = T.line_of(d, "cmp 0, inside")
     d:set_selection(cl, 1)
@@ -415,7 +415,7 @@ return function(T)
     J.args_of[path] = "< two.txt"
     key("f5")
     check("wc-bug step 7: fixed in the editor, the output is 1 2 8",
-          wait(function() return T.panel_text():find("       1       2       8", 1, true)
+          wait(function() return T.panel_text():find("      1       2       8", 1, true)
                               and T.panel_text():find("exited with 0", 1, true) end, 20),
           T.panel_text():sub(-200) .. "\nline " .. jl .. " is " .. d.lines[jl])
   end
@@ -481,6 +481,51 @@ return function(T)
           stops > 10 and funcs.print_i64 and #problems == 0, table.concat(problems, "\n"))
     J.breakpoints[path] = nil
     stop_session()
+  end
+
+  -- ---- decimals: xmm registers, their values and their lights (stage 8) ----------------------
+  do
+    local path = T.copy("tests/editor/dec.j10")
+    local d = T.open(path)
+    d:set_selection(14, 1)
+    key("f8")
+    check("a decimal program stops at its breakpoint", debug(d, "") and sess().snap.line == 14,
+          sess() and sess().snap and sess().snap.line)
+    local text = rows_text()
+    check("the panel shows an f64 in its xmm register as print writes it, and its bits",
+          text:find("xmm1 x%s+f64%s+= 1%.5  0x3ff8000000000000"), text)
+    check("and an f32", text:find("xmm2 h%s+f32%s+= 0%.25  0x3e800000"), text)
+    click_row("xmm1 x ")
+    local l = J.lights()
+    check("the lights of a decimal are split into sign, exponent and fraction",
+          l and l.decimal == 64 and l.value == 0x3ff8000000000000, l and l.label)
+    local parts = {}
+    for _, r in ipairs(J.light_rows()) do
+      for _, p in ipairs(r.parts or {}) do table.insert(parts, p[1] .. " " .. p[2] .. "-" .. p[3]) end
+    end
+    check("in three groups: sign 63, exponent 62-52, fraction 51-0",
+          table.concat(parts, ", ") == "sign 63-63, exponent 62-52, fraction 51-32,  31-0",
+          table.concat(parts, ", "))
+    check("and the parts are said in words",
+          rows_text():find("sign +  exponent 1023 (2^0)  fraction 0x8000000000000", 1, true), rows_text())
+    check("flipping the sign light makes x -1.5 in the program",
+          click(function(h) return h.bit == 63 end) and sess().snap.regs.xmm1 == -0x4008000000000000,
+          sess() and string.format("0x%x", sess().snap.regs.xmm1 or 0))
+    click_row("xmm2 h ")
+    l = J.lights()
+    check("an f32's lights: sign 31, exponent 30-23, fraction 22-0", l and l.decimal == 32)
+    step_key("f10")
+    step_key("f10")
+    l = J.lights()
+    check("after ucomisd the flag lights show PF, and the jumps include jp or jnp",
+          sess().snap.line == 16 and l and l.flags and l.flags.PF == 0
+          and l.taken:find("jnp", 1, true) ~= nil, l and l.taken)
+    d:set_selection(14, 1)
+    key("f8")
+    pause(0.3)
+    key("f9")
+    check("the program prints the flipped value", wait(ended, 20)
+          and output_after("$ gdb ./dec\n"):find("-3.0 0.25", 1, true), T.panel_text():sub(-200))
   end
 
   -- ---- a session left open when the editor closes -----------------------------------------

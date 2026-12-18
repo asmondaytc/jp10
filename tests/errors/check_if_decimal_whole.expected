@@ -1,0 +1,2 @@
+tests/errors/check_if_decimal_whole.j10:16: error: x and n cannot be compared: one is a decimal and the other is not
+    Turn the whole number into a decimal with cvtsi2sd first.

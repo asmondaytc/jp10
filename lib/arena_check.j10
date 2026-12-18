@@ -38,35 +38,35 @@ functions
     # 0, or -22 if block is 0 or less.
     public arena_init(rdi a: *Arena, rsi block: i64)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # A piece of size bytes, or 0: size 0 or less, too big, or no memory.
     public arena_alloc(rdi a: *Arena, rsi size: i64)
         returns rax p: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # Every piece gone: the first block is kept, the others given back.
     public arena_reset(rdi a: *Arena)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     # Every block given back.  0, or the first error from munmap.
     public arena_free(rdi a: *Arena)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # The bytes the arena holds from the system.
     public arena_mapped(rdi a: reads *Arena)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # Check every piece of every block; stop if one is damaged.
     check_all(rdi a: reads *Arena, rsi who: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
     # Give back the blocks from b on; 0, or the first error.
     unmap_from(rdi b: *u8)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # Mark the piece, and write its guard bytes.
     set_head(rdi p: *u8, rsi size: i64)
@@ -119,7 +119,7 @@ function arena_alloc {
     mov MAX_SIZE, most
     cmp most, size
     jle { return }                      # not too big: skip the failure
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov a, ar
         mov size, want
         mov size, need
@@ -196,7 +196,7 @@ function arena_reset {
           r13 b  : *u8
           r14 n  : i64
 
-    preserve rbx, r12, r13, r14 {
+    preserve rbx, r12-r14 {
         mov a, ar
         call check_all(ar, "arena_reset")
         mov ar.first, b
@@ -251,7 +251,7 @@ function check_all {
           rcx step : i64
           rdx t    : *Top
 
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov a, ar
         mov who, name
         mov ar.first, b
@@ -297,7 +297,7 @@ function unmap_from {
           r14 err   : i64
           rax got   : i32
 
-    preserve rbx, r12, r13, r14 {
+    preserve rbx, r12-r14 {
         mov b, blk
         mov 0, err
         loop {

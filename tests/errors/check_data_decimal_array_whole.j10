@@ -1,0 +1,11 @@
+program bad
+
+data    v : f64[2] = { 1.0, 2 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

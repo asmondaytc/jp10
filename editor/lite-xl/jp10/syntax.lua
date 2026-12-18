@@ -18,20 +18,26 @@ return function(J)
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
+    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si",
   }
   local instructions = {
     "inc", "dec", "neg", "not",
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
     "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv",
+    "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
+    "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss",
+    "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss",
   }
   local jumps = {
     "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno",
+    "jb", "jbe", "ja", "jae", "jo", "jno", "jp", "jnp",
   }
-  local types = { "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64" }
+  local types = { "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64" }
   local registers = {
     "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
     "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
   }
   J.syntax_words = { keywords = keywords, instructions = instructions,
                      jumps = jumps, types = types, registers = registers }
@@ -77,6 +83,8 @@ return function(J)
       { pattern = { "asm%f[^%w_][^{]*{", "^%s*}" }, type = "keyword", syntax = gas },
       { pattern = { '"', '"', '\\' },           type = "string"   },
       { pattern = "'\\?.'",                     type = "string"   },
+      { pattern = "%d+%.%d+[eE][%-+]?%d+",      type = "number"   },   -- 1.5e-9 (stage 8)
+      { pattern = "%d+%.%d+",                   type = "number"   },   -- 1.5
       { pattern = "0x[%x_]+",                   type = "number"   },
       { pattern = "0b[01_]+",                   type = "number"   },
       { pattern = "%d[%d_]*",                   type = "number"   },

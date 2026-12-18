@@ -1,0 +1,2 @@
+tests/errors/check_neg_decimal.j10:15: error: neg works on whole numbers, and x is f64
+    To change a decimal's sign, write: mulsd -1.0, x

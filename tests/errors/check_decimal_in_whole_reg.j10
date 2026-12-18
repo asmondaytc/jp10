@@ -1,0 +1,12 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx x : f64
+
+    mov 1.0, x
+    call exit(0)
+}

@@ -10,7 +10,8 @@
  * ("JP10 regs COPY 1", which checks as jp10 check does and also takes a
  * library file):
  *
- *   cmp 0, NAME      (cmp NAME, NAME for a pointer) for every name of
+ *   cmp 0, NAME      (cmp NAME, NAME for a pointer, ucomisd NAME, NAME for
+ *                    a decimal) for every name of
  *                    every register, and every stack number: the check
  *                    must refuse it on that line exactly when jp10 regs
  *                    says NAME has no value there;
@@ -128,6 +129,10 @@ static void probe(char *text, size_t size, const char *name, const char *type)
 {
     if (strchr(type, '*') != NULL)
         snprintf(text, size, "cmp %s, %s", name, name);
+    else if (strcmp(type, "f64") == 0)
+        snprintf(text, size, "ucomisd %s, %s", name, name);    /* a decimal (stage 8) */
+    else if (strcmp(type, "f32") == 0)
+        snprintf(text, size, "ucomiss %s, %s", name, name);
     else
         snprintf(text, size, "cmp 0, %s", name);
 }
@@ -258,7 +263,8 @@ static int regs_says(const char *out, int line, const char *name, char *says, si
             break;
         }
         if (strcmp(name, "flags") == 0 && strcmp(kind, "flags") == 0) {
-            static const char *const jumps[4] = { "je", "jne", "jl", "jg" };
+            static const char *const jumps[8] = { "je", "jne", "jl", "jg",
+                                                  "ja", "jae", "jp", "jnp" };   /* as pathcheck */
             int mask = 0, j;
             char *tab = strrchr(p, '\t');
 
@@ -266,7 +272,7 @@ static int regs_says(const char *out, int line, const char *name, char *says, si
                 snprintf(says, size, "none");
                 break;
             }
-            for (j = 0; j < 4; j++) {
+            for (j = 0; j < 8; j++) {
                 char *w, list[256], *s2;
 
                 snprintf(list, sizeof list, "%s", tab + 1);

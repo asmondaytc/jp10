@@ -1,0 +1,2 @@
+tests/errors/check_cvtsi2sd_from_decimal.j10:15: error: cvtsi2sd turns a whole number into a decimal, and x is f64
+    To change a decimal's size, use cvtss2sd or cvtsd2ss.

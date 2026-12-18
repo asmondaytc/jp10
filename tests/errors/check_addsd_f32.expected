@@ -1,0 +1,2 @@
+tests/errors/check_addsd_f32.j10:16: error: addsd works on f64, and h is f32
+    Convert it with cvtss2sd first.

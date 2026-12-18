@@ -82,7 +82,7 @@ static void add_step(Lower *L, Step s)
 {
     LFunc *f = L->f;
 
-    f->steps = xrealloc(f->steps, (f->nsteps + 1) * sizeof *f->steps);
+    f->steps = grow_one(f->steps, (size_t)f->nsteps, sizeof *f->steps);
     f->steps[f->nsteps++] = s;
 }
 
@@ -1054,6 +1054,283 @@ static void lower_div(Lower *L, Stmt *s)
             junk(L, line, s->scratch[i]);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Decimals (stage 8)                                                 */
+/* ------------------------------------------------------------------ */
+
+/* A decimal constant in read-only memory: .LfN, which an instruction
+ * reads from there. */
+static LOperand dec_const(Lower *L, int line, unsigned long long bits, int size)
+{
+    DataItem item;
+    LOperand o;
+
+    memset(&item, 0, sizeof item);
+    item.is_bits = 1;
+    item.number = ++L->low->nfloats;
+    item.line = line;
+    item.file = L->f->file;
+    item.size = size / 8;
+    item.bits = bits;
+    add_data(L->low, item);
+
+    memset(&o, 0, sizeof o);
+    o.kind = LO_MEM;
+    o.bits = size;
+    o.base = REG_NONE;
+    o.index = REG_NONE;
+    o.scale = 1;
+    o.name = xstrdup("");
+    {
+        char buf[32];
+
+        snprintf(buf, sizeof buf, ".Lf%d", item.number);
+        o.name = xstrdup(buf);
+    }
+    return o;
+}
+
+/* A decimal operand: a constant from read-only memory, or the place. */
+static LOperand dec_op(Lower *L, int line, const Place *p, int bits)
+{
+    if (p->kind == P_CONST)
+        return dec_const(L, line, p->dbits, bits);
+    return place_op(p, bits);
+}
+
+static void sse(Lower *L, int line, const char *name, LOperand src, LOperand dst)
+{
+    Step st = new_step(L_SSE, line, dst.bits);
+
+    st.text = name;
+    st.src = src;
+    st.dst = dst;
+    add_step(L, st);
+}
+
+static int in_xmm_reg(const Place *p)
+{
+    return p->kind == P_REG && IS_XMM(p->reg);
+}
+
+/* The decimal bits of the smallest float above V (up) or largest below
+ * it, as an f64 or f32, from the bits of the nearest: one step in the bit
+ * pattern moves to the next float of the same sign. */
+static unsigned long long float_bits(long double v, int size)
+{
+    unsigned long long u = 0;
+
+    if (size == 64) {
+        double d = (double)v;
+
+        memcpy(&u, &d, sizeof d);
+    } else {
+        float f = (float)v;
+        unsigned int w;
+
+        memcpy(&w, &f, sizeof w);
+        u = w;
+    }
+    return u;
+}
+
+static long double bits_value(unsigned long long u, int size)
+{
+    if (size == 64) {
+        double d;
+
+        memcpy(&d, &u, sizeof d);
+        return d;
+    } else {
+        float f;
+        unsigned int w = (unsigned int)u;
+
+        memcpy(&f, &w, sizeof f);
+        return f;
+    }
+}
+
+/* The next float up (+1) or down (-1) from the one with bits U. */
+static unsigned long long float_step(unsigned long long u, int size, int dir)
+{
+    unsigned long long sign = size == 64 ? 1ULL << 63 : 1ULL << 31;
+    int negative = (u & sign) != 0;
+
+    if ((u & ~sign) == 0)                       /* zero: to the smallest of the side */
+        return dir > 0 ? 1 : sign | 1;
+    if ((dir > 0) != negative)
+        return u + 1;
+    return u - 1;
+}
+
+/* The bounds of fit from a decimal (chapter 4): a value fits the whole
+ * type of B bits when, cut toward zero, it is from MIN to MAX, that is
+ * when it is above MIN - 1 and below MAX + 1.  As floats of SIZE bits:
+ * the smallest float above MIN - 1, and the largest below MAX + 1. */
+static void fit_bounds(int B, int is_signed, int size, unsigned long long *lo,
+                       unsigned long long *hi)
+{
+    long double half = 1.0L, whole;
+    long double min, max;
+    int i;
+
+    for (i = 1; i < B; i++)
+        half *= 2.0L;                           /* 2 to the B - 1, exactly */
+    whole = half * 2.0L;
+    min = is_signed ? -half : 0.0L;
+    max = is_signed ? half - 1.0L : whole - 1.0L;
+    long double below, above;
+
+    below = min - 1.0L;
+    above = max + 1.0L;
+
+    *lo = float_bits(below, size);
+    if (bits_value(*lo, size) <= below)
+        *lo = float_step(*lo, size, 1);
+    *hi = float_bits(above, size);
+    if (bits_value(*hi, size) >= above)
+        *hi = float_step(*hi, size, -1);
+}
+
+/*
+ * fit x, n from a decimal (chapter 4): drop the fraction, store it only if
+ * it fits, and leave the flags so that je is taken when it did.  Not a
+ * number fails the first compare, as an unordered compare sets the carry.
+ */
+static void lower_fit_decimal(Lower *L, const Stmt *s)
+{
+    const Place *a = &s->places[0], *b = &s->places[1];
+    int size = a->type->bits, B = b->type->bits, line = s->line;
+    const char *ucomi = size == 64 ? "ucomisd" : "ucomiss";
+    Reg r = scratch(s, 0), x = in_xmm_reg(a) ? a->reg : s->xscratch;
+    unsigned long long lo, hi;
+    int n = ++L->fits;
+    char *no = label_name(L, "fit", n, "_no"), *end = label_name(L, "fit", n, "");
+
+    if (!in_xmm_reg(a))
+        op2(L, L_MOV, line, size, place_op(a, size), reg_op(x, size));
+    fit_bounds(B, type_signed(b), size, &lo, &hi);
+    sse(L, line, ucomi, dec_const(L, line, lo, size), reg_op(x, size));
+    jump(L, line, "jb", no);                   /* below, or not a number */
+    sse(L, line, ucomi, dec_const(L, line, hi, size), reg_op(x, size));
+    jump(L, line, "ja", no);
+    sse(L, line, size == 64 ? "cvttsd2siq" : "cvttss2siq", reg_op(x, size), reg_op(r, 64));
+    op2(L, L_MOV, line, B, reg_op(r, B), place_op(b, B));
+    op2(L, L_CMP, line, 64, reg_op(r, 64), reg_op(r, 64));     /* it fitted: equal */
+    jump(L, line, "jmp", end);
+    label(L, line, no);
+    op2(L, L_TEST, line, 64, reg_op(RSP, 64), reg_op(RSP, 64)); /* it did not: not equal */
+    label(L, line, end);
+    free(no);
+    free(end);
+}
+
+/* An instruction on decimals: mov, arithmetic, sqrt, compare, conversions,
+ * and fit from a decimal. */
+static int lower_decimal(Lower *L, const Stmt *s)
+{
+    const Place *a = &s->places[0], *b = &s->places[1];
+    const char *op = s->op;
+    int line = s->line;
+
+    if (strcmp(op, "fit") == 0) {
+        if (a->type == NULL || a->type->letter != 'f')
+            return 0;
+        lower_fit_decimal(L, s);
+        return 1;
+    }
+    if (strcmp(op, "mov") == 0) {
+        int bits = b->type->bits;
+
+        if (!(a->kind == P_CONST ? a->is_decimal
+              : (a->type->letter == 'f' || b->type->letter == 'f' || in_xmm_reg(a)
+                 || in_xmm_reg(b))))
+            return 0;
+        if (a->kind == P_CONST) {
+            if (b->kind == P_REG) {
+                op2(L, L_MOV, line, bits, dec_const(L, line, a->dbits, bits), place_op(b, bits));
+            } else if (bits == 32) {
+                op2(L, L_MOV, line, 32, imm_op(0, a->dbits, 32), place_op(b, 32));
+            } else {
+                Reg r = scratch(s, 0);
+
+                op2(L, L_MOV, line, 64, imm_op(0, a->dbits, 64), reg_op(r, 64));
+                op2(L, L_MOV, line, 64, reg_op(r, 64), place_op(b, 64));
+            }
+        } else if (a->kind == P_MEM && b->kind == P_MEM) {
+            Reg r = scratch(s, 0);
+
+            op2(L, L_MOV, line, bits, place_op(a, bits), reg_op(r, bits));
+            op2(L, L_MOV, line, bits, reg_op(r, bits), place_op(b, bits));
+        } else if (!(a->kind == P_REG && b->kind == P_REG && a->reg == b->reg)) {
+            op2(L, L_MOV, line, bits, place_op(a, bits), place_op(b, bits));
+        }
+        return 1;
+    }
+
+    if (strncmp(op, "ucomi", 5) == 0) {
+        int size = op[6] == 'd' ? 64 : 32;
+        Reg x = in_xmm_reg(b) ? b->reg : s->xscratch;
+
+        if (!in_xmm_reg(b))
+            op2(L, L_MOV, line, size, place_op(b, size), reg_op(x, size));
+        sse(L, line, op, dec_op(L, line, a, size), reg_op(x, size));
+        return 1;
+    }
+
+    if (strncmp(op, "cvtsi2s", 7) == 0) {
+        int size = op[7] == 'd' ? 64 : 32;
+        Reg x = in_xmm_reg(b) ? b->reg : s->xscratch;
+        char name[16];
+
+        if (a->kind == P_CONST) {
+            Reg r = scratch(s, 0);
+
+            op2(L, L_MOV, line, 64, imm_op(a->negative, a->value, 64), reg_op(r, 64));
+            snprintf(name, sizeof name, "%sq", op);
+            sse(L, line, xstrdup(name), reg_op(r, 64), reg_op(x, size));
+        } else if (a->type->letter == 'i' && a->type->bits >= 32) {
+            snprintf(name, sizeof name, "%s%c", op, a->type->bits == 64 ? 'q' : 'l');
+            sse(L, line, xstrdup(name), place_op(a, a->type->bits), reg_op(x, size));
+        } else {
+            /* smaller, or unsigned: extended to 64 bits in the scratch
+             * register first (a u32 by zero) */
+            Reg r = scratch(s, 0);
+
+            extend(L, line, type_signed(a), a->type->bits, place_op(a, 0), 64, reg_op(r, 64));
+            snprintf(name, sizeof name, "%sq", op);
+            sse(L, line, xstrdup(name), reg_op(r, 64), reg_op(x, size));
+        }
+        if (!in_xmm_reg(b))
+            op2(L, L_MOV, line, size, reg_op(x, size), place_op(b, size));
+        return 1;
+    }
+
+    /* arithmetic, sqrt and the changes of size: the answer in b */
+    if (!(strcmp(op, "cvtss2sd") == 0 || strcmp(op, "cvtsd2ss") == 0
+          || strncmp(op, "add", 3) == 0 || strncmp(op, "sub", 3) == 0
+          || strncmp(op, "mul", 3) == 0 || strncmp(op, "div", 3) == 0
+          || strncmp(op, "sqrt", 4) == 0)
+        || !(op[strlen(op) - 1] == 'd' || op[strlen(op) - 1] == 's')
+        || strlen(op) < 5)
+        return 0;
+    {
+        int from = strcmp(op, "cvtss2sd") == 0 ? 32 : strcmp(op, "cvtsd2ss") == 0 ? 64
+                   : (op[strlen(op) - 1] == 'd' ? 64 : 32);
+        int to = strcmp(op, "cvtss2sd") == 0 ? 64 : strcmp(op, "cvtsd2ss") == 0 ? 32 : from;
+        int reads_b = strncmp(op, "sqrt", 4) != 0 && strncmp(op, "cvt", 3) != 0;
+        Reg x = in_xmm_reg(b) ? b->reg : s->xscratch;
+
+        if (!in_xmm_reg(b) && reads_b)
+            op2(L, L_MOV, line, to, place_op(b, to), reg_op(x, to));
+        sse(L, line, op, dec_op(L, line, a, from), reg_op(x, to));
+        if (!in_xmm_reg(b))
+            op2(L, L_MOV, line, to, reg_op(x, to), place_op(b, to));
+    }
+    return 1;
+}
+
 static void lower_op(Lower *L, const Stmt *s)
 {
     if (s->is_div) {
@@ -1061,6 +1338,10 @@ static void lower_op(Lower *L, const Stmt *s)
         return;
     }
     prepare_stmt(L, (Stmt *)s);
+    if (lower_decimal(L, s)) {
+        junk_scratch(L, s);
+        return;
+    }
     lower_op_steps(L, s);
     check_overflow(L, s);
     junk_scratch(L, s);
@@ -1101,7 +1382,7 @@ static void lower_op_steps(Lower *L, const Stmt *s)
 
 static int add_data(Lowered *low, DataItem d)
 {
-    low->data = xrealloc(low->data, (low->ndata + 1) * sizeof *low->data);
+    low->data = grow_one(low->data, (size_t)low->ndata, sizeof *low->data);
     low->data[low->ndata] = d;
     return low->ndata++;
 }
@@ -1113,6 +1394,16 @@ static void junk(Lower *L, int line, Reg r)
 
     if (!test_build || r == RSP || r == REG_NONE)
         return;
+    if (IS_XMM(r)) {
+        /* every bit set: not a number, which no decimal can be mistaken for */
+        Step st = new_step(L_SSE, line, 128);
+
+        st.text = "pcmpeqd";
+        st.src = reg_op(r, 64);
+        st.dst = reg_op(r, 64);
+        add_step(L, st);
+        return;
+    }
     op2(L, L_MOV, line, 64, imm_op(0, v, 64), reg_op(r, 64));
 }
 
@@ -1123,6 +1414,7 @@ static void junk_scratch(Lower *L, const Stmt *s)
 
     for (i = 0; i < s->nscratch; i++)
         junk(L, s->line, s->scratch[i]);
+    junk(L, s->line, s->xscratch);
 }
 
 /* Copy a value of type 'from' into a register or memory of type 'to',
@@ -1135,6 +1427,14 @@ static void move_value(Lower *L, int line, const Place *from, const Place *to, R
     if (from->kind == P_REG && to->kind == P_REG && from->reg == to->reg
         && from->type->bits == bits)
         return;
+    if (from->kind == P_CONST && from->is_decimal) {
+        /* a decimal constant: from read-only memory, into an xmm register */
+        if (to->kind == P_REG)
+            op2(L, L_MOV, line, bits, dec_const(L, line, from->dbits, bits), place_op(to, bits));
+        else
+            op2(L, L_MOV, line, bits, imm_op(0, from->dbits, bits), place_op(to, bits));
+        return;
+    }
     if (from->kind == P_CONST) {
         op2(L, L_MOV, line, bits, place_op(from, bits), place_op(to, bits));
         return;
@@ -1154,7 +1454,7 @@ static void move_value(Lower *L, int line, const Place *from, const Place *to, R
 }
 
 /* One argument, waiting to be loaded into its parameter register. */
-typedef enum { M_REG, M_MEM, M_ADDR, M_NUMBER, M_STRING } MoveKind;
+typedef enum { M_REG, M_MEM, M_ADDR, M_NUMBER, M_STRING, M_DECIMAL } MoveKind;
 
 typedef struct {
     MoveKind kind;
@@ -1236,6 +1536,10 @@ static void make_move(Lower *L, const Stmt *s, const ArgMove *m)
             reg_op(m->dst, bits));
         break;
     }
+    case M_DECIMAL:
+        op2(L, L_MOV, s->line, m->dst_bits,
+            dec_const(L, s->line, m->v->place.dbits, m->dst_bits), reg_op(m->dst, m->dst_bits));
+        break;
     case M_STRING:
         st = new_step(L_LOAD_ADDRESS, s->line, 64);
         st.dst = reg_op(m->dst, 64);
@@ -1306,6 +1610,8 @@ static void load_arguments(Lower *L, const Stmt *s)
             m.mem = place_op(&v->place, 64);
         } else if (v->kind == V_NUMBER) {
             m.kind = M_NUMBER;
+        } else if (v->kind == V_DECIMAL) {
+            m.kind = M_DECIMAL;
         } else {
             m.kind = M_STRING;
         }
@@ -1470,8 +1776,16 @@ static void lower_call(Lower *L, const Stmt *s)
         op2(L, L_CMP, s->line, 64, stack_op(L->test_slots + RSP, 64), reg_op(RSP, 64));
         jump(L, s->line, "jne", fail);
         for (i = 0; i < REG_COUNT; i++)
-            if (call_keeps(d, (Reg)i)) {
+            if (call_keeps(d, (Reg)i) && !IS_XMM(i)) {
                 op2(L, L_CMP, s->line, 64, stack_op(L->test_slots + i, 64), reg_op((Reg)i, 64));
+                jump(L, s->line, "jne", fail);
+            } else if (call_keeps(d, (Reg)i)) {
+                /* an xmm register: its bits through rax, which is put back
+                 * (mov leaves the flags alone) */
+                op2(L, L_MOV, s->line, 64, reg_op(RAX, 64), stack_op(L->test_slots + REG_COUNT, 64));
+                op2(L, L_MOV, s->line, 64, reg_op((Reg)i, 64), reg_op(RAX, 64));
+                op2(L, L_CMP, s->line, 64, stack_op(L->test_slots + i, 64), reg_op(RAX, 64));
+                op2(L, L_MOV, s->line, 64, stack_op(L->test_slots + REG_COUNT, 64), reg_op(RAX, 64));
                 jump(L, s->line, "jne", fail);
             }
         free(fail);
@@ -1542,10 +1856,93 @@ typedef struct {
  * is false.  A NULL label means "carry on with the next step".  At most
  * one of t and f is NULL.
  */
+
+/*
+ * One test of an if on decimals (stage 8), as C compares them: every
+ * relation is false when a value is not a number, except !=.  ucomisd
+ * leaves the carry and zero flags set, and the parity flag, when a value
+ * is not a number, so > and >= become ja and jae, < and <= the same with
+ * the sides turned round, and = and != look at the parity flag first.
+ */
+static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, const char *f)
+{
+    const Place *x = &c->pleft, *y = &c->pright;
+    const char *rel = c->rel;
+    int size = c->bits, line = c->line;
+    const char *ucomi = size == 64 ? "ucomisd" : "ucomiss";
+    const Place *reg_side, *other;
+    Reg xr;
+    char buf[256];
+
+    {
+        Reg pool[1] = { R11 };
+        int next = 0;
+
+        prepare_place(L, line, (Place *)x, pool, 1, &next);
+        prepare_place(L, line, (Place *)y, pool, 1, &next);
+        if (next > 0)
+            junk(L, line, R11);
+    }
+    if (strcmp(rel, "<") == 0 || strcmp(rel, "<=") == 0) {
+        reg_side = y;           /* y > x, y >= x */
+        other = x;
+        rel = strcmp(rel, "<") == 0 ? ">" : ">=";
+    } else {
+        reg_side = x;
+        other = y;
+    }
+    xr = in_xmm_reg(reg_side) ? reg_side->reg : st->s->xscratch;
+    if (!in_xmm_reg(reg_side))
+        op2(L, L_MOV, line, size, dec_op(L, line, reg_side, size), reg_op(xr, size));
+    sse(L, line, ucomi, dec_op(L, line, other, size), reg_op(xr, size));
+
+    if (strcmp(rel, ">") == 0 || strcmp(rel, ">=") == 0) {
+        const char *yes = rel[1] == '=' ? "jae" : "ja", *no = rel[1] == '=' ? "jb" : "jbe";
+
+        if (t == NULL) {
+            jump(L, line, no, f);
+        } else {
+            jump(L, line, yes, t);
+            if (f != NULL)
+                jump(L, line, "jmp", f);
+        }
+        return;
+    }
+    /* = and != : the parity flag says a value was not a number */
+    snprintf(buf, sizeof buf, "%s_if%d_part%d", L->f->name, st->number, ++st->parts);
+    if (strcmp(rel, "=") == 0) {
+        if (t == NULL) {
+            jump(L, line, "jp", f);
+            jump(L, line, "jne", f);
+        } else {
+            jump(L, line, "jp", buf);
+            jump(L, line, "je", t);
+            label(L, line, buf);
+            if (f != NULL)
+                jump(L, line, "jmp", f);
+        }
+    } else {
+        if (t == NULL) {
+            jump(L, line, "jp", buf);
+            jump(L, line, "je", f);
+            label(L, line, buf);
+        } else {
+            jump(L, line, "jp", t);
+            jump(L, line, "jne", t);
+            if (f != NULL)
+                jump(L, line, "jmp", f);
+        }
+    }
+}
+
 static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, const char *f)
 {
     int i;
 
+    if (c->kind == C_TEST && c->is_decimal) {
+        lower_dec_test(L, st, c, t, f);
+        return;
+    }
     if (c->kind == C_TEST) {
         const Place *x = &c->pleft, *y = &c->pright;
         const char *rel = c->rel;
@@ -1882,11 +2279,13 @@ static void lower_stmt(Lower *L, Stmt *s)
             other = label_name(L, "if", st.number, "_else");
 
         lower_cond(L, &st, s->cond, NULL, s->has_else ? other : end);
+        junk(L, s->line, s->xscratch);      /* the test build: xmm15 after use */
         lower_block(L, &s->body);
         if (s->has_else) {
             if (!always_leaves(&s->body))
                 jump(L, s->else_line, "jmp", end);
             label(L, s->else_line, other);
+            junk(L, s->else_line, s->xscratch);
             lower_block(L, &s->other);
             free(other);
         }
@@ -1971,7 +2370,7 @@ static void lower_function(Lower *L, const FuncDef *fd)
 
     if (test_build) {
         L->test_slots = slots;
-        slots += REG_COUNT;
+        slots += REG_COUNT + 1;         /* and one to keep rax in */
     }
     /* The frame: preserve slots, the test build's slots, then the stack
      * names, rounded up to whole 8-byte slots. */

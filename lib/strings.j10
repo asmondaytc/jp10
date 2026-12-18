@@ -4,36 +4,85 @@
 # A function that can fail says so with a negative result.
 library strings
 
+const   LIMBS   = 130                   # 32-bit pieces of a big number (stage 8)
+        MOST    = 800                   # significant digits kept; any more are noted
+        BILLION = 1000000000
+data    sticky  : i64 = 0               # 1 if something non-zero was left out
+        toobig  : i64 = 0               # 1 if the number was beyond the largest f64
+buffers bigA    : u64[LIMBS]            # big numbers, lowest 32 bits first,
+        bigB    : u64[LIMBS]            #   each limb below 2^32
+        digs    : u8[MOST + 1]          # the significant digits read
+
 functions
     public str_length(rdi s: reads *u8)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # -1, 0 or 1: a before b, the same, or after, comparing bytes unsigned
     public str_compare(rdi a: reads *u8, rsi b: reads *u8)
         returns rax order: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # Copies at most size - 1 bytes and a zero byte; never writes past
     # size bytes.  The bytes copied, or -1 if the text did not all fit.
     public str_copy(rdi from: reads *u8, rsi to: *u8, rdx size: i64)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # The position of the first c, counting from 0, or -1.
     public str_find(rdi s: reads *u8, rsi c: u8)
         returns rax at: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # 0 worked, -1 not a number, -2 too big.  A number already too big
     # gives -2 even if something that is not a digit comes later.  On
     # failure, out is left as it was.
     public str_to_i64(rdi s: reads *u8, rsi out: *i64)
         returns rax status: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
     public str_to_u64(rdi s: reads *u8, rsi out: *u64)
         returns rax status: i32
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    # stage 8: the decimal in s into out.  0 worked, -1 not a number, -2
+    # beyond the largest f64.  On failure, out is left as it was.
+    public str_to_f64(rdi s: reads *u8, rsi out: *f64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes sticky, toobig, bigA, bigB, digs
+
+    # Big numbers (stage 8): each takes the limbs and their count, and
+    # gives the new count.
+    big_muladd(rdi x: *u64, rsi n: i64, rdx f: u64, rcx plus: u64)  # x * f + plus
+        returns rax count: i64
+        changes rcx, rdx, r8-r11
+    big_shl(rdi x: *u64, rsi n: i64, rdx k: i64)                     # x * 2^k
+        returns rax count: i64
+        changes rcx, rdx, r8-r11
+    big_shr1(rdi x: *u64, rsi n: i64)                                # x / 2
+        returns rax count: i64
+        changes rcx, rdx, r8, r9
+    big_bits(rdi x: reads *u64, rsi n: i64)                          # its length in bits
+        returns rax bits: i64
+        changes rcx, rdx
+    big_cmp(rdi a: reads *u64, rsi na: i64, rdx b: reads *u64, rcx nb: i64)
+        returns rax order: i64
+        changes r8, r9
+    big_sub(rdi a: *u64, rsi na: i64, rdx b: reads *u64, rcx nb: i64)  # a - b, a not below b
+        returns rax count: i64
+        changes r8-r11
+    # The 64 bits of x from bit drop up; sticky says if any below are set.
+    big_top(rdi x: reads *u64, rsi n: i64, rdx drop: i64)
+        returns rax q: u64
+        changes rcx, rdx, r8-r11
+        changes sticky
+    # (q + a little if sticky) x 2^bx, rounded to an f64, half to even:
+    # its bits, with the sign; toobig says if it is beyond the largest.
+    round_f64(rdi q: u64, rsi bx: i64, rdx minus: i64)
+        returns rax bits: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes toobig
+        uses    sticky
 
     # The digits of s, at most limit, into out: the same status.
     read_digits(rdi s: reads *u8, rsi limit: u64, r10 out: *u64)
@@ -210,4 +259,645 @@ function read_digits {
     }
     mov value, out[0]
     mov 0, status
+}
+
+###############################################################
+##  Decimals (stage 8)
+###############################################################
+# The digits make a big number D, and the value is D x 10^X.  For X of 0
+# or more, D x 10^X is worked out whole and its top 64 bits rounded; for
+# X below 0, the long division D x 2^s / 10^-X gives 63 or 64 bits.
+# Either way, whether anything non-zero was left out is noted, so the
+# rounding is exact: half to even, as the processor rounds and C's strtod
+# does.  More than MOST digits are not needed for that: any non-zero ones
+# after them become one digit 1 at the end.
+
+function str_to_f64 {
+    regs  rbx i     : i64                 # where in s
+          rbx j     : i64                 # a count, once s is read
+          r12 nd    : i64                 # significant digits kept
+          r13 dexp  : i64                 # the value is D x 10^dexp
+          r14 minus : i64
+          r15 more  : i64                 # 1 if non-zero digits were left out
+          rbp na    : i64                 # limbs of bigA
+          r8  c     : u8
+          r9  k     : i64
+          r10 w     : u64
+          rdx dst   : *f64
+          rax bits  : u64
+    stack keep  : *f64
+          nb    : i64                     # limbs of bigB
+          sh    : i64
+          q     : u64
+          ev    : i64                     # the exponent written
+          esign : i64
+
+    mov out, keep
+    preserve rbx, r12-r15, rbp {
+        mov 0, i
+        mov 0, minus
+        if s[0] = '-' {
+            mov 1, minus
+            mov 1, i
+        }
+
+        # inf and nan, as print writes them
+        mov 0, bits
+        mov i, k
+        if s[k] = 'i' {
+            inc k
+            if s[k] = 'n' {
+                inc k
+                if s[k] = 'f' {
+                    inc k
+                    if s[k] = 0 {
+                        mov 0x7FF0000000000000, bits
+                    }
+                }
+            }
+        }
+        mov i, k
+        if minus = 0 && s[k] = 'n' {    # nan, never -nan
+            inc k
+            if s[k] = 'a' {
+                inc k
+                if s[k] = 'n' {
+                    inc k
+                    if s[k] = 0 {
+                        mov 0x7FF8000000000000, bits
+                    }
+                }
+            }
+        }
+        if bits != 0 {
+            if minus = 1 {
+                mov 0x8000000000000000, w
+                or w, bits
+            }
+            mov keep, dst
+            mov bits as f64, dst[0]
+            mov 0, status
+            return
+        }
+
+        # Digits, a point and digits, an exponent
+        mov 0, nd
+        mov 0, dexp
+        mov 0, more
+        mov 0, k
+        loop {
+            mov s[i], c
+            if c < '0' || c > '9' {
+                break
+            }
+            inc k
+            inc i
+            if nd = 0 && c = '0' {
+                continue                # a leading zero
+            }
+            if nd < MOST {
+                mov c, digs[nd]
+                inc nd
+                continue
+            }
+            inc dexp                    # a digit left out, before the point
+            if c != '0' {
+                mov 1, more
+            }
+        }
+        mov -1, status
+        if k = 0 {
+            return                      # no digit before the point
+        }
+        if s[i] = '.' {
+            inc i
+            mov 0, k
+            loop {
+                mov s[i], c
+                if c < '0' || c > '9' {
+                    break
+                }
+                inc k
+                inc i
+                if nd = 0 && c = '0' {
+                    dec dexp            # a zero before the first digit
+                    continue
+                }
+                if nd < MOST {
+                    mov c, digs[nd]
+                    inc nd
+                    dec dexp
+                    continue
+                }
+                if c != '0' {
+                    mov 1, more
+                }
+            }
+            if k = 0 {
+                mov -1, status
+                return                  # no digit after the point
+            }
+        }
+        if s[i] = 'e' || s[i] = 'E' {
+            inc i
+            mov 1, esign
+            if s[i] = '-' {
+                mov -1, esign
+                inc i
+            } else {
+                if s[i] = '+' {
+                    inc i
+                }
+            }
+            mov 0, ev
+            mov 0, k
+            loop {
+                mov s[i], c
+                if c < '0' || c > '9' {
+                    break
+                }
+                inc k
+                inc i
+                if ev < 100000 {        # any more is far past every f64
+                    imul 10, ev
+                    sub '0', c
+                    add c, ev
+                }
+            }
+            if k = 0 {
+                mov -1, status
+                return                  # no digit in the exponent
+            }
+            mov ev, k
+            imul esign, k
+            add k, dexp
+        }
+        if s[i] != 0 {
+            mov -1, status
+            return                      # something else after the number
+        }
+        if more = 1 {
+            mov '1', digs[nd]
+            inc nd
+            dec dexp
+        }
+
+        # Zero, far too large, far too small
+        mov 0, bits
+        if minus = 1 {
+            mov 0x8000000000000000, bits
+        }
+        mov nd, k
+        add dexp, k                     # the value is below 10^k
+        if nd != 0 && k > 310 {
+            mov -2, status
+            return
+        }
+        if nd = 0 || k < -330 {
+            mov keep, dst
+            mov bits as f64, dst[0]
+            mov 0, status
+            return
+        }
+
+        # D, then the 64 bits that matter
+        mov 0, na
+        mov 0, j
+        loop {
+            cmp nd, j
+            jge break                   # every digit
+            mov digs[j], c
+            sub '0', c
+            mov c, w
+            mov big_muladd(bigA, na, 10, w), na
+            inc j
+        }
+        if dexp >= 0 {
+            loop {
+                cmp 0, dexp
+                jle break
+                mov big_muladd(bigA, na, 10, 0), na
+                dec dexp
+            }
+            mov big_bits(bigA, na), k
+            if k <= 64 {
+                mov 0, w
+                if na > 1 {
+                    mov bigA[1], w      # (a limb past na is left from before)
+                    shl 32, w
+                }
+                or bigA[0], w
+                mov w, q
+                mov 0, sticky
+                mov 0, sh
+            } else {
+                sub 64, k
+                mov k, sh
+                mov big_top(bigA, na, k), q
+            }
+        } else {
+            # 10^-dexp
+            mov 1, bigB[0]
+            mov 1, nb
+            loop {
+                cmp 0, dexp
+                jge break
+                mov big_muladd(bigB, nb, 10, 0), nb
+                inc dexp
+            }
+            mov big_bits(bigB, nb), k
+            add 63, k
+            mov big_bits(bigA, na), w as i64
+            sub w as i64, k             # D x 2^k / 10^-X has 63 or 64 bits
+            mov k, sh
+            if k >= 0 {
+                mov big_shl(bigA, na, k), na
+            } else {
+                neg k
+                mov big_shl(bigB, nb, k), nb
+            }
+            mov big_shl(bigB, nb, 63), nb
+            mov 0, q
+            mov 0, j
+            loop {
+                mov q, w
+                shl 1, w
+                mov w, q
+                mov big_cmp(bigA, na, bigB, nb), w as i64
+                if w as i64 >= 0 {
+                    mov big_sub(bigA, na, bigB, nb), na
+                    or 1, q
+                }
+                mov big_shr1(bigB, nb), nb
+                inc j
+                cmp 64, j
+            } jl                        # more bits: go back
+            mov 0, sticky
+            if na > 0 {
+                mov 1, sticky           # a remainder
+            }
+            neg sh                      # the value is q x 2^-s
+        }
+        mov round_f64(q, sh, minus), bits
+        if toobig = 1 {
+            mov -2, status
+            return
+        }
+        mov keep, dst
+        mov bits as f64, dst[0]
+        mov 0, status
+    }
+}
+
+function round_f64 {
+    regs  r8  len  : i64                  # bits in q
+          r9  t    : u64
+          rcx drop : i64                  # bits to drop: a count, in rcx
+          r10 kept : u64
+          r11 half : u64
+          rax lsb  : i64                  # the power of two of the last bit kept
+
+    mov 0, toobig
+    mov 0, len
+    mov q, t
+    loop {
+        cmp 0, t
+        je break
+        shr 1, t
+        inc len
+    }
+    # the exponent of the leading bit, and of the last bit an f64 keeps
+    mov len, lsb
+    dec lsb
+    add bx, lsb
+    if lsb > 1023 {
+        mov 1, toobig
+        mov 0, bits
+        return
+    }
+    sub 52, lsb
+    if lsb < -1074 {
+        mov -1074, lsb
+    }
+    mov lsb, drop
+    sub bx, drop
+    if drop <= 0 {
+        # exact: shift up
+        neg drop
+        mov q, kept
+        shl drop, kept
+    } else {
+        if drop > 64 {
+            mov 0, kept                 # far below the smallest: 0
+        } else {
+            # the bit below the last kept, and whether any below that are set
+            mov q, half
+            dec drop
+            shr drop, half
+            and 1, half
+            mov q, t
+            if drop < 64 {
+                mov 1, kept
+                shl drop, kept
+                dec kept
+                and kept, t             # the bits below the half bit
+            }
+            if sticky != 0 {
+                mov 1, t
+            }
+            inc drop
+            mov 0, kept
+            if drop < 64 {
+                mov q, kept
+                shr drop, kept
+            }
+            # half to even
+            if half = 1 {
+                if t != 0 {
+                    inc kept
+                } else {
+                    test 1, kept
+                    jz { inc kept }     # even: skip
+                }
+            }
+        }
+    }
+    mov 0x20000000000000, t             # 2^53: a carry out of the top
+    if kept = t {
+        shr 1, kept
+        inc lsb
+    }
+    # the bits: subnormal below 2^52, normal from it
+    mov 0x10000000000000, t             # 2^52
+    if kept >= t {
+        sub t, kept
+        add 1075, lsb                   # the exponent field
+        if lsb >= 2047 {
+            mov 1, toobig
+            mov 0, bits
+            return
+        }
+        mov lsb as u64, t
+        shl 52, t
+        or kept, t
+        mov t, bits
+    } else {
+        mov kept, bits
+    }
+    if minus = 1 {
+        mov 0x8000000000000000, t
+        or t, bits
+    }
+}
+
+function big_muladd {
+    regs  r8  i     : i64
+          r9  carry : u64
+          r10 t     : u64
+
+    mov plus, carry
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break                       # every limb
+        mov x[i], t
+        imul f, t
+        add carry, t
+        mov t, carry
+        shr 32, carry
+        and 0xFFFFFFFF, t
+        mov t, x[i]
+        inc i
+    }
+    mov n, count
+    if carry != 0 {
+        mov carry, x[count]
+        inc count
+    }
+}
+
+function big_shl {
+    regs  r8  limbs : i64
+          rcx b     : i64                 # the bits within a limb: a count, in rcx
+          r9  i     : i64
+          r10 j     : i64
+          rdx carry : u64
+          r11 t     : u64
+
+    mov n, count
+    cmp 0, n
+    jne { return }                      # something to shift: skip
+    mov k, limbs
+    sar 5, limbs                        # whole limbs
+    mov k, b
+    and 31, b
+    # move the limbs up
+    mov n, i
+    loop {
+        dec i
+        mov i, j
+        add limbs, j
+        mov x[i], t
+        mov t, x[j]
+        cmp 0, i
+    } jg                                # more: go back
+    mov 0, i
+    loop {
+        cmp limbs, i
+        jge break
+        mov 0, x[i]
+        inc i
+    }
+    add limbs, count
+    # then the bits
+    mov 0, carry
+    mov 0, i
+    loop {
+        cmp count, i
+        jge break
+        mov x[i], t
+        shl b, t
+        or carry, t
+        mov t, carry
+        shr 32, carry
+        shl 32, t                       # the low 32 bits: no scratch register needed
+        shr 32, t
+        mov t, x[i]
+        inc i
+    }
+    if carry != 0 {
+        mov carry, x[count]
+        inc count
+    }
+}
+
+function big_shr1 {
+    regs  r8  i     : i64
+          r9  carry : u64
+          rcx t     : u64
+          rdx low   : u64
+
+    mov n, count
+    mov 0, carry
+    mov n, i
+    loop {
+        dec i
+        cmp 0, i
+        jl break                        # every limb
+        mov x[i], t
+        mov t, low
+        and 1, low
+        shr 1, t
+        or carry, t
+        mov t, x[i]
+        mov low, carry
+        shl 31, carry
+    }
+    if count > 0 {
+        mov count, i
+        dec i
+        if x[i] = 0 {
+            dec count
+        }
+    }
+}
+
+function big_bits {
+    regs  rcx t : u64
+          rdx i : i64
+
+    mov 0, bits
+    cmp 0, n
+    jne { return }                      # something: skip
+    mov n, i
+    dec i
+    mov x[i], t
+    mov i, bits
+    shl 5, bits
+    loop {
+        cmp 0, t
+        je break
+        shr 1, t
+        inc bits
+    }
+}
+
+function big_cmp {
+    regs  r8 i : i64
+          r9 t : u64
+
+    mov 0, order
+    if na < nb {
+        mov -1, order
+        return
+    }
+    if na > nb {
+        mov 1, order
+        return
+    }
+    mov na, i
+    loop {
+        dec i
+        cmp 0, i
+        jl break                        # every limb the same
+        mov a[i], t
+        if t < b[i] {
+            mov -1, order
+            return
+        }
+        if t > b[i] {
+            mov 1, order
+            return
+        }
+    }
+}
+
+function big_sub {
+    regs  r8  i      : i64
+          r9  borrow : i64
+          r10 t      : i64
+
+    mov 0, borrow
+    mov 0, i
+    loop {
+        cmp na, i
+        jge break                       # every limb
+        mov a[i] as i64, t
+        sub borrow, t
+        if i < nb {
+            sub b[i] as i64, t
+        }
+        mov 0, borrow
+        if t < 0 {
+            add 0x100000000, t
+            mov 1, borrow
+        }
+        mov t as u64, a[i]
+        inc i
+    }
+    mov na, count
+    loop {
+        cmp 0, count
+        je break
+        mov count, i
+        dec i
+        cmp 0, a[i]
+        jne break                       # the top limb is not 0
+        dec count
+    }
+}
+
+function big_top {
+    regs  r8  limb : i64
+          rcx off  : i64                  # a count, in rcx
+          r9  t    : u64
+          r10 i    : i64
+          r11 u    : u64
+
+    mov drop, limb
+    sar 5, limb
+    mov drop, off
+    and 31, off
+    # the bits below: sticky
+    mov 0, sticky
+    mov 0, i
+    loop {
+        cmp limb, i
+        jge break
+        if x[i] != 0 {
+            mov 1, sticky
+        }
+        inc i
+    }
+    mov x[limb], t
+    if off > 0 {
+        mov 1, u
+        shl off, u
+        dec u
+        and t, u
+        if u != 0 {
+            mov 1, sticky
+        }
+    }
+    shr off, t
+    mov t, q
+    # the next limbs, above it
+    inc limb
+    if limb < n {
+        mov x[limb], t
+        neg off
+        add 32, off
+        shl off, t
+        or t, q
+        neg off
+        add 32, off
+    }
+    inc limb
+    if limb < n && off > 0 {
+        mov x[limb], t
+        neg off
+        add 64, off
+        shl off, t
+        or t, q
+    }
 }

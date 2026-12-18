@@ -105,7 +105,7 @@ static int is_word_char(int c)
 
 static void add_token(TokenList *list, Token t)
 {
-    list->tok = xrealloc(list->tok, (list->count + 1) * sizeof *list->tok);
+    list->tok = grow_one(list->tok, (size_t)list->count, sizeof *list->tok);
     list->tok[list->count++] = t;
 }
 
@@ -212,6 +212,38 @@ static Token read_number(const char *path, const char **pp, int line)
             value = value * 10 + (unsigned long long)d;
             p++;
         }
+        /* A decimal (stage 8): digits, a point, digits, and an exponent
+         * if wanted: 1.5, 2.0e-9.  The translator rounds it once it knows
+         * the type it goes into. */
+        if (*p == '.' && isdigit((unsigned char)p[1])) {
+            p++;
+            while (isdigit((unsigned char)*p))
+                p++;
+            if ((*p == 'e' || *p == 'E')
+                && (isdigit((unsigned char)p[1])
+                    || ((p[1] == '-' || p[1] == '+') && isdigit((unsigned char)p[2])))) {
+                p += 2;
+                while (isdigit((unsigned char)*p))
+                    p++;
+            }
+            if (is_word_char((unsigned char)*p) || *p == '.') {
+                while (is_word_char((unsigned char)*p) || *p == '.')
+                    p++;
+                error_at(path, line, "%.*s is not a decimal\n"
+                         "Write a decimal as digits, a point and digits, with an exponent "
+                         "if you want one: 1.5, 2.0e-9.", (int)(p - start), start);
+            }
+            t.kind = T_DECIMAL;
+            t.text = xstrndup(start, (size_t)(p - start));
+            *pp = p;
+            return t;
+        }
+        if (*p == '.' && !isdigit((unsigned char)p[1]) && !is_word_char((unsigned char)p[1]))
+            error_at(path, line, "%.*s. needs a digit after the point\n"
+                     "Write it as %.*s.0", (int)(p - start), start, (int)(p - start), start);
+        if ((*p == 'e' || *p == 'E') && (isdigit((unsigned char)p[1]) || p[1] == '-'))
+            error_at(path, line, "a decimal needs a point before its exponent\n"
+                     "Write it as %.*s.0e...", (int)(p - start), start);
     }
 
     if (is_word_char((unsigned char)*p)) {

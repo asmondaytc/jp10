@@ -147,6 +147,20 @@ void *xrealloc(void *old, size_t size)
     return p;
 }
 
+/* Room for one more item in an array that only ever grows one item at a
+ * time, by this function alone.  Its room doubles, so N items are copied
+ * about 2N times in all rather than N squared / 2, which matters for a
+ * file of 10,000 data values.  The room is not stored: it is 8, or the
+ * next power of two above COUNT. */
+void *grow_one(void *p, size_t count, size_t size)
+{
+    if (count == 0)
+        return xrealloc(p, 8 * size);
+    if (count >= 8 && (count & (count - 1)) == 0)
+        return xrealloc(p, 2 * count * size);
+    return p;
+}
+
 char *xstrndup(const char *s, size_t n)
 {
     char *p = xmalloc(n + 1);
@@ -164,7 +178,9 @@ char *xstrdup(const char *s)
 /* In the same order as the Reg enum in jp10.h. */
 const char *const reg_names[REG_COUNT] = {
     "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
-    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7",
+    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"
 };
 
 Reg reg_lookup(const char *name)

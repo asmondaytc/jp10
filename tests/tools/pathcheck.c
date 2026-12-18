@@ -15,7 +15,13 @@
  * adds pointers made with lea, items of an odd size (3 bytes) reached
  * with a variable index, an array of i64, a number on the stack (read,
  * written, its address taken into a pointer or a reads pointer), and
- * asm blocks that read, return and change registers.
+ * asm blocks that read, return and change registers.  Stage 8 adds
+ * decimals: d, e and k, f64s in xmm1, xmm2 and xmm15, with mov, addsd,
+ * cvtsi2sd, addsd into memory (through xmm15, the scratch register for
+ * decimals), mov between decimals in memory (through r11), ucomisd with
+ * ja, jae, jp and jnp, je and jne only where every path came past a jp
+ * that was not taken, fit from a decimal, and a function that changes
+ * xmm2.
  *
  * The answer is worked out here, its own way: the function becomes a
  * graph of small steps, and every path through it is walked, going round
@@ -73,9 +79,9 @@ static unsigned rnd(unsigned n)
 /* ------------------------------------------------------------------ */
 
 /* STK is not a register: it is the note of the stack name st. */
-enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, R13, STK, NREGS };
+enum { RAX, RBX, RCX, RDX, RSI, RDI, R11, R12, R13, XM1, XM2, XM15, STK, NREGS };
 static const char *const reg_text[NREGS] = {
-    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12", "r13", "st"
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r11", "r12", "r13", "xmm1", "xmm2", "xmm15", "st"
 };
 
 typedef struct {
@@ -87,7 +93,8 @@ typedef struct {
 static const Name names[] = {
     { "p", RDI }, { "q", RSI }, { "x", RBX }, { "y", RBX }, { "z", R12 },
     { "w", RCX }, { "s", R11 }, { "v", RAX }, { "c", R13 },
-    { "pt", RDX }, { "sp", RDX }, { "sr", RDX }, { "st", STK }
+    { "pt", RDX }, { "sp", RDX }, { "sr", RDX }, { "st", STK },
+    { "d", XM1 }, { "e", XM2 }, { "k", XM15 }
 };
 #define NNAMES 9        /* the names lines pick at random */
 #define NWIDE 8         /* names 0 ... 7 are i64 */
@@ -98,10 +105,13 @@ static const Name names[] = {
 #define SP 10           /* *i64, in rdx */
 #define SR 11           /* reads *i64, in rdx */
 #define ST 12           /* i64 on the stack */
+#define D 13            /* the decimals: d, e and k (stage 8) */
+#define E 14
+#define K 15
 
 /* The registers named in f: what a bare preserve saves. */
-static const int named_regs[] = { RDI, RSI, RBX, R12, RCX, R11, RAX, R13, RDX };
-#define NNAMED 9
+static const int named_regs[] = { RDI, RSI, RBX, R12, RCX, R11, RAX, R13, RDX, XM1, XM2, XM15 };
+#define NNAMED 12
 
 /* The functions f can call, and the registers each changes. */
 static const struct {
@@ -114,11 +124,12 @@ static const struct {
     { "g2", { R12 }, 1, 0 },
     { "g3", { RAX, RDX, R11 }, 3, 0 },
     { "g4", { RCX }, 1, 1 },
+    { "g5", { XM2 }, 1, 0 },
     { "getpid", { RCX, R11 }, 2, 1 }
 };
-#define NHELPERS 5
+#define NHELPERS 6
 #define G4 3
-#define GETPID 4
+#define GETPID 5
 
 /* ------------------------------------------------------------------ */
 /* The program, as a tree                                             */
@@ -154,7 +165,14 @@ typedef enum {
     K_LEA_STKR,     /* lea st, sr: st must have a value */
     K_SR_READ,      /* mov sr[0], b */
     K_ASM,          /* asm reads R... returns N changes R... { nop } */
-    K_DIV           /* idiv 3, a -> b [, d]: rax, rdx and r11 go, so do the flags */
+    K_DIV,          /* idiv 3, a -> b [, d]: rax, rdx and r11 go, so do the flags */
+    K_DMOVK,        /* mov 1.5, d (stage 8) */
+    K_DMOV,         /* mov d, e */
+    K_DADD,         /* addsd d, e: the flags stay */
+    K_DMEM,         /* addsd d, md: through xmm15 */
+    K_DMM,          /* mov md, me: through r11 */
+    K_CVT,          /* cvtsi2sd x, d */
+    K_UCOMI         /* ucomisd d, e, or ucomisd 1.5, e */
 } Kind;
 
 typedef struct Node Node;
@@ -198,7 +216,19 @@ struct Node {
 static Node **all_nodes;
 static int nall_nodes;
 
-static const char *const jump_text[4] = { "je", "jne", "jl", "jg" };
+static const char *const jump_text[8] = { "je", "jne", "jl", "jg", "ja", "jae", "jp", "jnp" };
+
+/* A jump: mostly the four of the whole numbers, sometimes the four that
+ * suit a decimal compare. */
+static int some_jump(void)
+{
+    return rnd(3) == 0 ? 4 + (int)rnd(4) : (int)rnd(4);
+}
+
+static int some_decimal(void)
+{
+    return D + (int)rnd(3);
+}
 static const char *const rel_text[6] = { "=", "!=", "<", "<=", ">", ">=" };
 
 static Node *new_node(Kind k)
@@ -311,6 +341,24 @@ static Node *gen_data_node(void)
     return n;
 }
 
+/* The lines of stage 8: decimals. */
+static Node *gen_decimal_node(void)
+{
+    static const Kind kinds[] = {
+        K_DMOVK, K_DMOV, K_DADD, K_DADD, K_DMEM, K_DMM, K_CVT, K_UCOMI, K_UCOMI, K_UCOMI
+    };
+    Node *n = new_node(kinds[rnd(sizeof kinds / sizeof kinds[0])]);
+
+    n->a = some_decimal();
+    n->b = some_decimal();
+    n->k = (int)rnd(3);                 /* addsd, subsd or mulsd; or a constant */
+    if (n->kind == K_DMEM)
+        n->a = D + (int)rnd(2);         /* not k: the line needs xmm15 */
+    if (n->kind == K_CVT)
+        n->a = wide();
+    return n;
+}
+
 static Node *gen_node(int depth)
 {
     unsigned r = rnd(100);
@@ -318,6 +366,8 @@ static Node *gen_node(int depth)
 
     if (rnd(100) < 18)
         return gen_data_node();
+    if (rnd(100) < 14)
+        return gen_decimal_node();
 
     if (depth >= 3)
         r = rnd(55);    /* no more blocks */
@@ -353,7 +403,7 @@ static Node *gen_node(int depth)
         if (nloop_stack > 0 && rnd(4) != 0) {
             n = new_node(rnd(2) ? K_BREAK : K_CONTINUE);
             if (rnd(2))
-                n->jump = (int)rnd(4);
+                n->jump = some_jump();
             /* The innermost loop, or a named one further out. */
             n->target = loop_stack[nloop_stack - 1];
             if (rnd(3) == 0) {
@@ -371,6 +421,7 @@ static Node *gen_node(int depth)
     if (r < 55) {
         n = new_node(K_FIT);
         n->jump = (int)rnd(2);      /* je or jne */
+        n->a = rnd(3) == 0 ? D : -1;    /* fit d, c, or fit mbig, c */
         n->has_else = rnd(3) == 0;
         gen_list(&n->body, depth + 1);
         if (n->has_else)
@@ -379,7 +430,7 @@ static Node *gen_node(int depth)
     }
     if (r < 66) {
         n = new_node(K_JUMP);
-        n->jump = (int)rnd(4);
+        n->jump = some_jump();
         n->has_else = rnd(3) == 0;
         gen_list(&n->body, depth + 1);
         if (n->has_else)
@@ -414,9 +465,9 @@ static Node *gen_node(int depth)
     if (r < 84) {
         n = new_node(K_LOOP);
         if (rnd(3) == 0)
-            n->jump = (int)rnd(4);
+            n->jump = some_jump();
         if (rnd(2))
-            n->bottom = (int)rnd(4);
+            n->bottom = some_jump();
         if (rnd(2))
             n->name = ++loop_names;
         loop_stack[nloop_stack++] = n;
@@ -426,7 +477,7 @@ static Node *gen_node(int depth)
         if (n->bottom < 0 && rnd(4) != 0) {
             Node *b = new_node(K_BREAK);
 
-            b->jump = (int)rnd(4);
+            b->jump = some_jump();
             b->target = n;
             add(&n->body, b);
         }
@@ -536,6 +587,21 @@ static void write_node(FILE *f, Node *n, int d)
     case K_CALL: fprintf(f, "call %s()\n", helpers[n->a].name); break;
     case K_KEEP: fprintf(f, "mov %s(), %s\n", helpers[n->a].name, names[n->b].name); break;
     case K_RETURN: fprintf(f, "return\n"); break;
+    case K_DMOVK: fprintf(f, "mov %d.5, %s\n", n->k, names[n->a].name); break;
+    case K_DMOV:  fprintf(f, "mov %s, %s\n", names[n->a].name, names[n->b].name); break;
+    case K_DADD:
+        fprintf(f, "%s %s, %s\n", n->k == 0 ? "addsd" : n->k == 1 ? "subsd" : "mulsd",
+                names[n->a].name, names[n->b].name);
+        break;
+    case K_DMEM:  fprintf(f, "addsd %s, md\n", names[n->a].name); break;
+    case K_DMM:   fprintf(f, "mov md, me\n"); break;
+    case K_CVT:   fprintf(f, "cvtsi2sd %s, %s\n", names[n->a].name, names[n->b].name); break;
+    case K_UCOMI:
+        if (n->k == 0)
+            fprintf(f, "ucomisd 1.5, %s\n", names[n->b].name);
+        else
+            fprintf(f, "ucomisd %s, %s\n", names[n->a].name, names[n->b].name);
+        break;
     case K_LEA_ARR:   fprintf(f, "lea odds, pt\n"); break;
     case K_PTR_READ:  fprintf(f, "mov pt[z].b, c\n"); break;
     case K_ARR_WRITE: fprintf(f, "mov c, odds[z].a\n"); break;
@@ -579,7 +645,7 @@ static void write_node(FILE *f, Node *n, int d)
         fprintf(f, "\n");
         break;
     case K_FIT:
-        fprintf(f, "fit mbig, c\n");
+        fprintf(f, "fit %s, c\n", n->a == D ? "d" : "mbig");
         indent(f, d);
         fprintf(f, "%s {\n", jump_text[n->jump]);
         write_blocks(f, n, d);
@@ -714,7 +780,9 @@ static void write_program(FILE *f, const List *body)
                "struct  Odd { a: u8, b: u8, c: u8 }\n\n"
                "data    ma   : i64 = 1\n"
                "        mb   : i64 = 2\n"
-               "        mbig : i64 = 300\n\n"
+               "        mbig : i64 = 300\n"
+               "        md   : f64 = 0.5\n"
+               "        me   : f64 = 0.25\n\n"
                "buffers odds : Odd[4]\n"
                "        nums : i64[4]\n\n"
                "functions\n");
@@ -730,17 +798,18 @@ static void write_program(FILE *f, const List *body)
     }
     fprintf(f, "    f(rdi p: i64, rsi q: i64)\n"
                "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb, odds, nums\n"
-               "        changes pc_count\n"
+               "        changes xmm1, xmm2, xmm15, md, me, pc_count\n"
                "        uses ma, mbig\n\n"
                "    start()\n\n"
                "code\n");
     for (i = 1; i < NHELPERS - 1; i++) {
         fprintf(f, "function %s {\n    regs", helpers[i].name);
         for (j = 0; j < helpers[i].n; j++)
-            fprintf(f, "%s %s t%d : i64\n", j ? "         " : " ",
-                    reg_text[helpers[i].changes[j]], j);
+            fprintf(f, "%s %s t%d : %s\n", j ? "         " : " ",
+                    reg_text[helpers[i].changes[j]], j,
+                    helpers[i].changes[j] >= XM1 ? "f64" : "i64");
         for (j = 0; j < helpers[i].n; j++)
-            fprintf(f, "    mov 1, t%d\n", j);
+            fprintf(f, "    mov %s, t%d\n", helpers[i].changes[j] >= XM1 ? "1.0" : "1", j);
         if (helpers[i].has_result)
             fprintf(f, "    return 7\n");
         fprintf(f, "}\n\n");
@@ -756,6 +825,9 @@ static void write_program(FILE *f, const List *body)
                "          rdx pt : *Odd\n"
                "          rdx sp : *i64\n"
                "          rdx sr : reads *i64\n"
+               "          xmm1 d : f64\n"
+               "          xmm2 e : f64\n"
+               "          xmm15 k : f64\n"
                "    stack st : i64\n\n");
     write_list(f, body, 1);
     fprintf(f, "}\n\n"
@@ -788,9 +860,14 @@ typedef enum {
     G_LINE          /* --regs: a statement starts here (arg: its node) */
 } GKind;
 
-/* The jumps, as bits: je jne jl jg. */
-#define ALL_JUMPS 0xF
+/* The jumps, as bits: je jne jl jg ja jae jp jnp. */
+#define ALL_JUMPS 0xF           /* a signed result: je jne jl jg */
 #define EQ_JUMPS 0x3
+#define UNS_JUMPS 0x33          /* an unsigned compare or sum: je jne ja jae */
+#define DEC_JUMPS 0xF0          /* a decimal compare: ja jae jp jnp */
+#define ORD_JUMPS 0x03          /* and past a jp not taken: je jne too */
+#define JP 6
+#define JNP 7
 
 typedef struct {
     GKind kind;
@@ -813,6 +890,7 @@ static int setter_node[4096];
 static unsigned char line_seen[MAX_NODES];
 static unsigned short line_bad[MAX_NODES];     /* names, as bits: not good */
 static int line_flags[MAX_NODES];              /* the setter, 0 none, -1 two */
+static int line_allowed[MAX_NODES];            /* the jumps every path allows */
 
 static int new_step(GKind k, int arg)
 {
@@ -914,14 +992,36 @@ static int build_node(const Node *n, int tail)
         if (n->a == C && n->b != C)
             tail = chain(tail, new_step(G_LOSE, R11));      /* c is extended in r11 */
         tail = chain(tail, new_step(G_WRITE, n->b));
-        return set_flags(tail, n->b == C ? EQ_JUMPS : ALL_JUMPS);
+        return set_flags(tail, n->b == C ? UNS_JUMPS : ALL_JUMPS);
     case K_INC:
         tail = chain(tail, new_step(G_READ, n->a));
         tail = chain(tail, new_step(G_WRITE, n->a));
         return set_flags(tail, n->a == C ? EQ_JUMPS : ALL_JUMPS);   /* unsigned: no jl, jg */
     case K_CMP:
         tail = chain(tail, new_step(G_READ, n->a));
-        return set_flags(tail, n->a == C ? EQ_JUMPS : ALL_JUMPS);
+        return set_flags(tail, n->a == C ? UNS_JUMPS : ALL_JUMPS);
+    case K_DMOVK:
+        return chain(tail, new_step(G_WRITE, n->a));
+    case K_DMOV:
+        tail = chain(tail, new_step(G_READ, n->a));
+        return chain(tail, new_step(G_WRITE, n->b));
+    case K_DADD:                                        /* the flags stay */
+        tail = chain(tail, new_step(G_READ, n->a));
+        tail = chain(tail, new_step(G_READ, n->b));
+        return chain(tail, new_step(G_WRITE, n->b));
+    case K_DMEM:
+        tail = chain(tail, new_step(G_READ, n->a));
+        return chain(tail, new_step(G_LOSE, XM15));     /* md is worked on in xmm15 */
+    case K_DMM:
+        return chain(tail, new_step(G_LOSE, R11));      /* the bits go through r11 */
+    case K_CVT:
+        tail = chain(tail, new_step(G_READ, n->a));
+        return chain(tail, new_step(G_WRITE, n->b));
+    case K_UCOMI:
+        if (n->k != 0)
+            tail = chain(tail, new_step(G_READ, n->a));
+        tail = chain(tail, new_step(G_READ, n->b));
+        return set_flags(tail, DEC_JUMPS);
     case K_SHL:
         tail = chain(tail, new_step(G_READ, n->a));
         tail = chain(tail, new_step(G_WRITE, n->a));
@@ -1026,6 +1126,8 @@ static int build_node(const Node *n, int tail)
          * where the value fitted has c written: je taken, or jne not. */
         int written, plain;
 
+        if (n->a == D)
+            tail = chain(tail, new_step(G_READ, D));    /* fit d, c */
         tail = chain(tail, new_step(G_LOSE, R11));
         tail = set_flags(tail, EQ_JUMPS);
         j = chain(tail, new_step(G_JUMP, 0));
@@ -1287,6 +1389,18 @@ static void walk(int at, PathState st)
                 return;
             }
             *first = st.flags;
+            /* After a decimal compare, the side where jp was not taken (or
+             * jnp was) knows both were numbers: je and jne may follow. */
+            if (st.allowed & (1 << JP)) {
+                PathState taken = st;
+
+                if (s->jump == JP)
+                    st.allowed |= ORD_JUMPS;
+                if (s->jump == JNP)
+                    taken.allowed |= ORD_JUMPS;
+                walk(s->other, taken);
+                break;
+            }
             walk(s->other, st);
             break;
         }
@@ -1334,10 +1448,13 @@ static void walk(int at, PathState st)
             for (nm = 0; nm < (int)(sizeof names / sizeof names[0]); nm++)
                 if (st.reg[names[nm].reg] != nm)
                     line_bad[s->arg] |= (unsigned short)(1u << nm);
-            if (!line_seen[s->arg])
+            if (!line_seen[s->arg]) {
                 line_flags[s->arg] = st.flags;
-            else if (line_flags[s->arg] != st.flags)
+                line_allowed[s->arg] = st.allowed;
+            } else if (line_flags[s->arg] != st.flags) {
                 line_flags[s->arg] = -1;
+            }
+            line_allowed[s->arg] &= st.allowed;
             line_seen[s->arg] = 1;
             break;
         }
@@ -1346,17 +1463,6 @@ static void walk(int at, PathState st)
         }
         at = s->next;
     }
-}
-
-/* --regs: the jumps the flags of setter number N suit. */
-static int steps_mask_of_setter(int n)
-{
-    int i;
-
-    for (i = 0; i < nsteps; i++)
-        if (steps[i].kind == G_FLAGS_SET && steps[i].setter == n)
-            return steps[i].mask;
-    return 0;
 }
 
 /* --regs: the line each node starts on, from where it starts in the file. */
@@ -1411,8 +1517,7 @@ static void write_regs_file(const char *path, const char *program)
             fprintf(f, "%d flags none\n", line_of[i]);
         else
             fprintf(f, "%d flags %d %d\n", line_of[i],
-                    line_of[setter_node[line_flags[i]]],
-                    steps_mask_of_setter(line_flags[i]));
+                    line_of[setter_node[line_flags[i]]], line_allowed[i]);
     }
     fclose(f);
 }
@@ -1451,6 +1556,7 @@ int main(int argc, char **argv)
         memset(line_seen, 0, sizeof line_seen);
         memset(line_bad, 0, sizeof line_bad);
         memset(line_flags, 0, sizeof line_flags);
+        memset(line_allowed, 0, sizeof line_allowed);
 
         /* Most of the time every name starts with a value, so that more
          * programs get far enough to fail late, or not at all. */
@@ -1464,10 +1570,19 @@ int main(int argc, char **argv)
                 n->k = (int)rnd(9);
                 add(&body, n);
             }
-            if (rnd(4) != 0) {
-                Node *n = new_node(K_CMP);
+            for (i = D; i <= K; i++) {
+                Node *n = new_node(K_DMOVK);
 
-                n->a = 0;
+                n->a = i;
+                n->k = (int)rnd(9);
+                add(&body, n);
+            }
+            if (rnd(4) != 0) {
+                Node *n = new_node(rnd(3) == 0 ? K_UCOMI : K_CMP);
+
+                n->a = n->kind == K_UCOMI ? D : 0;      /* ucomisd d, e, or cmp 0, p */
+                n->b = E;
+                n->k = n->kind == K_UCOMI ? 1 : 0;
                 add(&body, n);
             }
         }

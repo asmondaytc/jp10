@@ -166,6 +166,27 @@ static int is_shift(const Stmt *s)
     return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar");
 }
 
+/* Decimal instructions (stage 8): a compare, and those that write their
+ * second operand without reading it. */
+static int is_ucomi(const Stmt *s)
+{
+    return is_op(s, "ucomisd") || is_op(s, "ucomiss");
+}
+
+static int writes_only(const Stmt *s)
+{
+    return is_op(s, "sqrtsd") || is_op(s, "sqrtss") || is_op(s, "cvtsi2sd")
+        || is_op(s, "cvtsi2ss") || is_op(s, "cvtss2sd") || is_op(s, "cvtsd2ss");
+}
+
+/* Decimal arithmetic leaves the flags alone (chapter 4). */
+static int keeps_flags(const Stmt *s)
+{
+    return writes_only(s) || is_op(s, "addsd") || is_op(s, "subsd") || is_op(s, "mulsd")
+        || is_op(s, "divsd") || is_op(s, "addss") || is_op(s, "subss") || is_op(s, "mulss")
+        || is_op(s, "divss");
+}
+
 static int is_signed(const Type *t)
 {
     return t->letter == 'i';
@@ -502,8 +523,10 @@ static RegInfo merge_reg(RegInfo a, RegInfo b)
 
 static Flags merge_flags(Flags a, Flags b)
 {
-    if (a.setter != NULL && a.setter == b.setter)
+    if (a.setter != NULL && a.setter == b.setter) {
+        a.allowed &= b.allowed;         /* jp may have widened one side */
         return a;
+    }
     if (a.setter == NULL && b.setter != NULL)
         return a;
     if (b.setter == NULL && a.setter != NULL)
@@ -580,7 +603,7 @@ static int same_state(const State *a, const State *b)
             return 0;
     }
     return a->last_plain == b->last_plain && a->flags.setter == b->flags.setter
-        && a->flags.mixed == b->flags.mixed;
+        && a->flags.mixed == b->flags.mixed && a->flags.allowed == b->flags.allowed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -589,14 +612,18 @@ static int same_state(const State *a, const State *b)
 
 static const char *const jump_names[] = {
     "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
-    "jb", "jbe", "ja", "jae", "jo", "jno"
+    "jb", "jbe", "ja", "jae", "jo", "jno", "jp", "jnp"
 };
-#define NJUMPS 14
+#define NJUMPS 16
 #define J_EQUAL     0x000Fu     /* je jne jz jnz */
 #define J_SIGNED    0x00F0u     /* jl jle jg jge */
 #define J_UNSIGNED  0x0F00u     /* jb jbe ja jae */
 #define J_OVERFLOW  0x3000u     /* jo jno */
 #define J_FIT       0x0003u     /* je jne */
+#define J_PARITY    0xC000u     /* jp jnp: not a number (stage 8) */
+#define J_ABOVE     0x0C00u     /* ja jae: safe after a decimal compare */
+#define J_ORDERED   0x030Fu     /* je jne jz jnz jb jbe: safe once jp has dealt
+                                   with not a number */
 
 static unsigned jump_bit(const char *jump)
 {
@@ -651,8 +678,10 @@ static Flags flags_after_op(const Stmt *s, Flags in)
     const Place *dst = &s->places[s->nops - 1];
     int sig;
 
-    if (is_op(s, "mov") || is_op(s, "not") || is_op(s, "lea"))
+    if (is_op(s, "mov") || is_op(s, "not") || is_op(s, "lea") || keeps_flags(s))
         return in;
+    if (is_ucomi(s))
+        return set_by(s, J_ABOVE | J_PARITY, 0);
     if (is_shift(s))
         return no_flags(s->line, op);
     if (is_op(s, "fit"))
@@ -714,6 +743,22 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
         return;
     }
 
+    if (is_ucomi(setter)) {
+        if (bit & J_ORDERED)
+            error_at(w->path, line, "%s after %s needs a jp first\n"
+                     "When one of the values is not a number, %s jumps as if %s.  Put it "
+                     "inside jp { ... }, or swap the two values and use ja or jae.", jump,
+                     setter->op, jump, strcmp(jump, "jne") == 0 || strcmp(jump, "jnz") == 0
+                     ? "they were different" : strcmp(jump, "jb") == 0 ? "it were below"
+                     : strcmp(jump, "jbe") == 0 ? "it were below or the same"
+                     : "they were the same");
+        error_at(w->path, line, "%s cannot follow %s\n"
+                 "After a decimal compare use ja or jae, which never jump when a value is "
+                 "not a number; jb, jbe, je and jne after jp; and jp or jnp.", jump, setter->op);
+    }
+    if (bit & J_PARITY)
+        error_at(w->path, line, "%s can only follow ucomisd or ucomiss\n"
+                 "It says whether one of two decimals was not a number.", jump);
     if (is_op(setter, "fit"))
         error_at(w->path, line, "only je or jne can follow fit\n"
                  "je is taken when the value fitted, jne when it did not.");
@@ -1078,7 +1123,15 @@ static void jump_condition(const Program *prog, const Stmt *setter, const char *
                  b);
         return;
     }
-    if (strcmp(op, "cmp") == 0) {
+    if (jump_is(jump, "jp", NULL) || jump_is(jump, "jnp", NULL)) {
+        if (strcmp(a, b) == 0)          /* ucomisd v, v: is v a number? */
+            snprintf(out, size, jump[1] == 'p' ? "%s is not a number" : "%s is a number", a);
+        else
+            snprintf(out, size, jump[1] == 'p' ? "%s or %s is not a number"
+                     : "%s and %s are both numbers", b, a);
+        return;
+    }
+    if (strcmp(op, "cmp") == 0 || strcmp(op, "ucomisd") == 0 || strcmp(op, "ucomiss") == 0) {
         /* cmp A, B: B compared with A */
         if (jump_is(jump, "je", "jz"))        snprintf(out, size, "%s is %s", b, a);
         else if (jump_is(jump, "jne", "jnz")) snprintf(out, size, "%s is not %s", b, a);
@@ -1306,6 +1359,9 @@ static void lose_scratch(Walk *w, State *st, const Stmt *s)
         if (s->scratch[i] != REG_NONE)
             lose_reg(w, st, s->scratch[i], s->line,
                      s->scratch[i] == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
+    if (s->xscratch != REG_NONE)        /* xmm15, or via xmm3 (stage 8) */
+        lose_reg(w, st, s->xscratch, s->line,
+                 s->xscratch == s->via ? BY_VIA : BY_SCRATCH, NULL, 1);
 }
 
 /* Does reaching this place count items of an odd size?  The imul that
@@ -1401,10 +1457,16 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         lose_scratch(w, st, s);
         write_place(w, st, b, line);
         carry_stack_addr(w, st, b, made, line);
-    } else if (is_op(s, "cmp") || is_op(s, "test")) {
+    } else if (is_op(s, "cmp") || is_op(s, "test") || is_ucomi(s)) {
         read_place(w, st, a, line);
         read_place(w, st, b, line);
         lose_scratch(w, st, s);
+    } else if (writes_only(s)) {
+        /* sqrtsd and the conversions: b is only written */
+        read_place(w, st, a, line);
+        read_address(w, st, b, line);
+        lose_scratch(w, st, s);
+        write_place(w, st, b, line);
     } else if (is_shift(s)) {
         read_place(w, st, a, line);
         if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX))
@@ -1566,6 +1628,14 @@ static void jump_sides(Walk *w, const char *jump, State in, State *taken, State 
 {
     *taken = in;
     *fall = in;
+    /* After a decimal compare, the side where both values are numbers may
+     * use je, jne, jb and jbe too (stage 8). */
+    if (in.flags.setter != NULL && is_ucomi(in.flags.setter)) {
+        if (strcmp(jump, "jp") == 0)
+            fall->flags.allowed |= J_ORDERED;
+        else if (strcmp(jump, "jnp") == 0)
+            taken->flags.allowed |= J_ORDERED;
+    }
     if (w->fit_pending) {
         w->fit_pending = 0;
         if (strcmp(jump, "je") == 0)
@@ -1721,6 +1791,8 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         walk_test(w, &st, s->cond);
         if (s->nscratch)
             lose_reg(w, &st, R11, s->line, BY_SCRATCH, NULL, 1);
+        if (s->xscratch != REG_NONE)
+            lose_reg(w, &st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
         st.flags = no_flags(s->line, "the if");
         lost = st;
         if (s->has_else)

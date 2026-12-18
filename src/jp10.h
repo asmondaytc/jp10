@@ -61,6 +61,7 @@ void set_builtin_dir(const char *dir);   /* main.c: where the libraries are */
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
 void *xrealloc(void *old, size_t size);
+void *grow_one(void *p, size_t count, size_t size);
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
 
@@ -73,8 +74,14 @@ typedef enum {
     REG_NONE = -1,
     RAX, RBX, RCX, RDX, RSI, RDI, RBP, RSP,
     R8, R9, R10, R11, R12, R13, R14, R15,
+    /* stage 8: the registers for decimals, f32 and f64 only */
+    XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
+    XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, XMM15,
     REG_COUNT
 } Reg;
+
+/* A register for decimals (xmm0 ... xmm15), not for whole numbers. */
+#define IS_XMM(r) ((int)(r) >= (int)XMM0 && (int)(r) <= (int)XMM15)
 
 extern const char *const reg_names[REG_COUNT];
 
@@ -97,6 +104,7 @@ typedef struct {
 typedef enum {
     T_WORD,     /* a name or keyword: start, call, write, i64, rdi ... */
     T_NUMBER,   /* a whole number: 100, 0xFF, or a character such as 'a' */
+    T_DECIMAL,  /* a decimal (stage 8): 1.5, 2.0e-9; text holds it as written */
     T_STRING,   /* "..." with its escapes already worked out */
     T_PUNCT,    /* ( ) { } , : = . * - and so on, and && || != <= >= */
     T_NEWLINE,  /* the end of a line */
@@ -290,7 +298,8 @@ typedef enum {
     A_NAME,     /* usage, total, n, LAST, -LAST; with a path: items[i].id */
     A_LEN,      /* usage.len */
     A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
-    A_BYTES     /* lea's byte form: p + n*8 + 4 */
+    A_BYTES,    /* lea's byte form: p + n*8 + 4 */
+    A_DECIMAL   /* a decimal constant (stage 8): text as written, and negative */
 } ArgKind;
 
 struct Arg;
@@ -371,6 +380,10 @@ typedef struct Place {
     const char *name;           /* P_REG and P_MEM: the variable's name */
     int negative;               /* P_CONST */
     unsigned long long value;   /* P_CONST, without its sign */
+    int is_decimal;             /* P_CONST: a decimal constant (stage 8) */
+    const char *dtext;          /* its text as written, without the sign */
+    unsigned long long dbits;   /* its bits once rounded to the type it goes
+                                   into (check.c) */
     int decl_line;              /* P_REG and P_MEM: where it was declared */
 
     /* P_MEM */
@@ -396,7 +409,8 @@ typedef enum {
     V_TEXT,     /* the address of an entry in the text section */
     V_INLINE,   /* the address of a string written in the call */
     V_PLACE,    /* a variable: in a register or in memory */
-    V_ADDRESS   /* the address of an array, for a pointer to its item */
+    V_ADDRESS,  /* the address of an array, for a pointer to its item */
+    V_DECIMAL   /* a decimal constant (stage 8): place.dbits */
 } ValueKind;
 
 typedef struct {
@@ -416,6 +430,9 @@ typedef struct {
     int line;
     const char *file;           /* the program, or the declarations file */
     Arg value;                  /* a number, or the name of another const */
+    int is_decimal;             /* a decimal constant (stage 8): dtext, with
+                                   negative for its sign */
+    const char *dtext;
     int is_public;              /* in a library: marked public (stage 7) */
     const char *lib;            /* a copy of another library's public entry:
                                    that library's name; else NULL */
@@ -490,6 +507,7 @@ typedef struct Cond {
     Place pleft, pright;
     int is_signed;              /* signed or unsigned compare */
     int bits;                   /* the size the compare is done in */
+    int is_decimal;             /* decimals (stage 8): ucomisd, as C compares */
 } Cond;
 
 typedef enum {
@@ -589,6 +607,8 @@ typedef struct Stmt {
     int nown;                   /* of those, how many its own work needs; the
                                    rest, after them, make addresses */
     Reg scratch[2];             /* which ones: r11, or the via register */
+    Reg xscratch;               /* decimals (stage 8): xmm15, the via register,
+                                   or REG_NONE */
     Place answers[2];           /* div, idiv: where the quotient and the
                                    remainder go */
     Type *answer_type[2];       /* div, idiv: the quotient's type and the
@@ -741,6 +761,8 @@ typedef enum {
     L_CQO,          /* extend the sign of rax into rdx (bits: 32 or 64) */
     L_PUSHF,        /* --check: keep the flags on the stack */
     L_POPF,         /* --check: bring them back */
+    L_SSE,          /* stage 8: an instruction on xmm registers, named in
+                       text, such as addsd, ucomisd or cvtsi2sdq: src, dst */
     L_CHECK_FAIL    /* --check: report a failed test and stop (status 101):
                        data is the message before the value, data2 the one
                        after it, src the value (LO_NONE: no value), and
@@ -772,6 +794,10 @@ typedef struct {
     int len;
     int file;           /* which source file: 1 the program, then libraries */
     int elsewhere;      /* another library's public text: only its name */
+    int is_bits;        /* a decimal constant (stage 8): 'size' bytes of
+                           'bits', under the label .LfN, N in number */
+    int size;
+    unsigned long long bits;
     int in_data;        /* a string in an array's starting values: written
                            with the text section */
 } DataItem;
@@ -817,6 +843,7 @@ typedef struct {
     int nbufs;
     int nstrings;       /* strings written in the code, numbered across the
                            whole program */
+    int nfloats;        /* decimal constants (stage 8), numbered the same way */
     int checks;         /* --check: the shared failure routine is needed */
 } Lowered;
 

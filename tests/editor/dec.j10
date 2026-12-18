@@ -1,0 +1,18 @@
+program dec
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 x : f64
+          xmm2 h : f32
+
+    mov 1.5, x
+    mov 0.25, h
+    mulsd 2.0, x
+    ucomisd x, x
+    jp { call print(x, " ", h, "\n") }  # x and h are numbers: print them
+    call exit(0)
+}

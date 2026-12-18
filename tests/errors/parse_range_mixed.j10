@@ -1,0 +1,13 @@
+program bad
+
+functions
+    f()
+        changes r8-xmm3
+    start()
+
+code
+function f {
+}
+function start {
+    call exit(0)
+}

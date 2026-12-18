@@ -1,0 +1,2 @@
+tests/errors/parse_places_no_count.j10:16: error: places needs a number of places, found ')'
+    Write it as: places(average, 4)

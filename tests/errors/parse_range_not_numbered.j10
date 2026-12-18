@@ -1,0 +1,13 @@
+program bad
+
+functions
+    f()
+        changes rax-rdx
+    start()
+
+code
+function f {
+}
+function start {
+    call exit(0)
+}

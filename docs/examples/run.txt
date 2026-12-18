@@ -6,3 +6,4 @@ bits 0 4096
 calls 0
 grow 0
 count 0
+circle 0

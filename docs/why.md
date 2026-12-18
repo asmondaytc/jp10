@@ -28,7 +28,7 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 
 **Loops without labels.** Inventing `loop1`, `loop2` and `loop3` is bookkeeping. The translator does it.
 
-**`if` only for joined tests.** One test is already a `cmp` and a jump. Two or more would need a tangle of them, so that is where `if` earns its place.
+**`if` and jumps are opposites.** `if` runs its block when its test is true; a jump before a block skips it. `if` takes a single test too, since stage 8, for when that reads better. The jumps stay exactly as they were, so both ways are there, and each says what it means.
 
 ## Why the translator behaves the way it does
 
@@ -37,6 +37,12 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 **It never writes a large value into a small place.** Not even if asked. `fit` checks first, and the next line has to deal with the answer.
 
 **It shows everything.** `jp10 asm` prints the real assembly under each line. The one register it borrows, `r11`, is published, and Linux system calls destroy that one anyway.
+
+**Decimals keep the processor's names.** `addsd` is not `add`: it leaves the flags alone, rounds, and works only in an `xmm` register. One name for both would hide that. Real names do only what the processor does, so `cvttsd2si`, whose answer for a value that does not fit is a large negative number nobody notices, is refused in favour of `fit`, which makes the next line deal with it. `xmm15` is published as the decimal scratch register, as `r11` is for whole numbers.
+
+**Not a number gets a rule of its own.** A compare with "not a number" makes `jb`, `jbe` and `je` jump as if true. `ja` and `jae` never jump then, so they are the safe ones, and the others wait until a `jp` has dealt with it. The rule costs a line, and it removes a mistake that hides until the data is unusual.
+
+**Decimals print exactly.** `print` and `str_to_f64` work with big whole numbers, not tables or shortcuts, so printing a value and reading it back gives the same bits, and both agree with C to the bit.
 
 **It makes assembly, not machine code.** GCC works the same way. The result can be read, checked by hand, and debugged with ordinary tools.
 
@@ -88,7 +94,6 @@ A translator bug gives a wrong program that looks right. So the tests do not tru
 
 ## What is still open
 
-- **Reading jumps.** If the skipping jump keeps tripping people up, `if` could be allowed with a single test. That would break nothing already written.
 - **Starting values for structs.** Arrays of numbers and of text have them now; structs wait for a program that needs them.
 - **`fit` when you already know it fits.** It still needs a block that never runs.
 

@@ -1,0 +1,15 @@
+program bad
+
+data    t : f64 = 0.0
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 x : f64
+
+    mov 1.0, x
+    addsd x, t via xmm15
+    call exit(0)
+}

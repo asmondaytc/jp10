@@ -1,0 +1,2 @@
+tests/errors/check_fit_decimal_const.j10:14: error: fit needs a variable, not a constant
+    The translator already knows whether a constant fits: use mov.

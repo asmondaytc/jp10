@@ -1,0 +1,2 @@
+tests/errors/check_return_whole_const_decimal.j10:10: error: 1 is a whole number, and the result of one is f64
+    Write a decimal, such as 1.0.

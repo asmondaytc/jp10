@@ -1,0 +1,2 @@
+tests/errors/check_cvtss2sd_from_f64.j10:15: error: cvtss2sd changes an f32 into an f64, and x is f64
+    It is already that size: use mov.

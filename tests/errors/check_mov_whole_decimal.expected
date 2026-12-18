@@ -1,0 +1,2 @@
+tests/errors/check_mov_whole_decimal.j10:15: error: n is i64 and x is f64: one is a decimal and the other is not
+    Whole number to decimal: cvtsi2sd.  Decimal to whole number: fit.  The same bits read another way: as.

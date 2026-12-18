@@ -1,0 +1,2 @@
+tests/errors/check_fit_decimal_decimal.j10:15: error: fit turns a decimal into a whole number, and h is f32
+    To change a decimal's size, use cvtss2sd or cvtsd2ss.

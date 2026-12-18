@@ -1,0 +1,10 @@
+# A decimal "if x = y" forgets that not a number is equal to nothing.
+file lower.c
+old
+        if (t == NULL) {
+            jump(L, line, "jp", f);
+            jump(L, line, "jne", f);
+new
+        if (t == NULL) {
+            jump(L, line, "jne", f);
+end

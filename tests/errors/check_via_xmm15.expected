@@ -1,0 +1,2 @@
+tests/errors/check_via_xmm15.j10:13: error: via xmm15 is not needed
+    xmm15 is already the scratch register for decimals.  Remove via, or name another one.

@@ -1,0 +1,2 @@
+tests/errors/check_xmm15_operand.j10:13: error: x is in xmm15, the scratch register this line uses for decimals
+    Name another with via, as in: addsd a, b via xmm14

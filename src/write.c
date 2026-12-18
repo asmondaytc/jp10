@@ -63,7 +63,7 @@ static void emit(Output *out, int tag, int hidden, const char *op, const char *f
     vsnprintf(args, (size_t)n + 1, fmt, ap);
     va_end(ap);
 
-    out->lines = xrealloc(out->lines, (out->count + 1) * sizeof *out->lines);
+    out->lines = grow_one(out->lines, (size_t)out->count, sizeof *out->lines);
     l = &out->lines[out->count++];
     l->tag = tag;
     l->file = cur_file;
@@ -101,8 +101,15 @@ static const char *const gas_reg8[REG_COUNT] = {
     "%r8b", "%r9b", "%r10b", "%r11b", "%r12b", "%r13b", "%r14b", "%r15b"
 };
 
+static const char *const gas_xmm[16] = {
+    "%xmm0", "%xmm1", "%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7",
+    "%xmm8", "%xmm9", "%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15"
+};
+
 static const char *reg_name(Reg r, int bits)
 {
+    if (IS_XMM(r))
+        return gas_xmm[r - XMM0];     /* every size: the same name */
     switch (bits) {
     case 8:  return gas_reg8[r];
     case 16: return gas_reg16[r];
@@ -140,7 +147,10 @@ static const char *data_label(const DataItem *d)
 
     if (d->name != NULL)
         return d->name;
-    snprintf(buf, sizeof buf, ".Lstr%d", d->number);
+    if (d->is_bits)
+        snprintf(buf, sizeof buf, ".Lf%d", d->number);
+    else
+        snprintf(buf, sizeof buf, ".Lstr%d", d->number);
     return buf;
 }
 
@@ -242,9 +252,27 @@ static const char *sized(const char *name, int bits)
     return b;
 }
 
+static int is_xmm_op(const LOperand *o)
+{
+    return o->kind == LO_REG && IS_XMM(o->reg);
+}
+
 static void emit_mov(Output *out, const Step *s)
 {
     const LOperand *src = &s->src, *dst = &s->dst;
+
+    /* A decimal (stage 8): movsd or movss between xmm registers and
+     * memory; movq or movd between an xmm register and a whole-number
+     * register, the same bits. */
+    if (is_xmm_op(src) || is_xmm_op(dst)) {
+        int gpr = (src->kind == LO_REG && !is_xmm_op(src))
+                  || (dst->kind == LO_REG && !is_xmm_op(dst));
+        const char *op = gpr ? (s->bits == 32 ? "movd" : "movq")
+                             : (s->bits == 32 ? "movss" : "movsd");
+
+        emit(out, s->line, 0, op, "%s, %s", operand(src), operand(dst));
+        return;
+    }
 
     if (src->kind == LO_IMM && dst->kind == LO_REG && s->bits == 64) {
         LOperand d32 = *dst;
@@ -305,6 +333,23 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
     case L_SYSCALL:
         emit(out, s->line, 0, "syscall", "");
         break;
+    case L_XCHG:
+        if (is_xmm_op(&s->src) && is_xmm_op(&s->dst)) {
+            /* No xchg for xmm registers: three xorpd swap them, needing no
+             * other register (stage 8). */
+            emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->src), operand(&s->dst));
+            emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->dst), operand(&s->src));
+            emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->src), operand(&s->dst));
+        } else {
+            emit(out, s->line, 0, "xchgq", "%s, %s", operand(&s->src), operand(&s->dst));
+        }
+        break;
+    case L_SSE:
+        if (s->src.kind == LO_NONE)
+            emit(out, s->line, 0, s->text, "%s", operand(&s->dst));
+        else
+            emit(out, s->line, 0, s->text, "%s, %s", operand(&s->src), operand(&s->dst));
+        break;
     case L_JUMP:
         emit(out, s->line, 0, s->cond, "%s", label_text(s->label));
         break;
@@ -313,9 +358,6 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         break;
     case L_RET:
         emit(out, s->line, 0, "ret", "");
-        break;
-    case L_XCHG:
-        emit(out, s->line, 0, "xchgq", "%s, %s", operand(&s->src), operand(&s->dst));
         break;
     case L_STACK:
         /* gdb follows the stack pointer through .cfi_adjust_cfa_offset. */
@@ -473,11 +515,19 @@ static void emit_check_routine(Output *out)
     }
 }
 
-/* One string in read-only memory: its label and its bytes. */
+/* One string in read-only memory: its label and its bytes.  A decimal
+ * constant (stage 8): its bits, aligned to their size. */
 static void emit_data(Output *out, const DataItem *d)
 {
-    char *q = quote_bytes(d->bytes, d->len);
+    char *q;
 
+    if (d->is_bits) {
+        emit(out, d->line, 0, ".balign", "%d", d->size);
+        emit_label(out, d->line, data_label(d));
+        emit(out, d->line, 0, d->size == 8 ? ".quad" : ".long", "0x%llx", d->bits);
+        return;
+    }
+    q = quote_bytes(d->bytes, d->len);
     if (d->name != NULL) {
         emit(out, d->line, 0, ".type", "%s, @object", d->name);
         emit(out, d->line, 0, ".size", "%s, %d", d->name, d->len + 1);
@@ -500,7 +550,7 @@ static void emit_line_strings(Output *out, const Lowered *low, int line, char *d
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if (d->name != NULL || d->in_data || d->line != line || d->file != cur_file
+        if (d->name != NULL || d->in_data || d->is_bits || d->line != line || d->file != cur_file
             || done[i])
             continue;
         done[i] = 1;
@@ -580,7 +630,7 @@ static Output build_output(const Lowered *low)
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if ((d->name == NULL && !d->in_data) || d->elsewhere)
+        if ((d->name == NULL && !d->in_data && !d->is_bits) || d->elsewhere)
             continue;
         cur_file = d->file;
         if (first)

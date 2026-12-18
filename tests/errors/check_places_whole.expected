@@ -1,0 +1,2 @@
+tests/errors/check_places_whole.j10:16: error: places takes a decimal, and n is i64
+    For a whole number, use width or print it as it is.

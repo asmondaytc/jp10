@@ -1,0 +1,2 @@
+tests/errors/check_data_decimal_array_whole.j10:3: error: a starting value of v must be a decimal, such as 0.0
+    v holds f64.

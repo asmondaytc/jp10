@@ -1,0 +1,2 @@
+tests/errors/check_arg_whole_var_decimal.j10:22: error: n is i64, and argument 1 of half, v, is f64
+    To turn a whole number into a decimal, use cvtsi2sd.

@@ -1,0 +1,2 @@
+tests/errors/parse_decimal_sum.j10:14: error: sums of decimals are not supported
+    Write the value itself, such as 0.25.  Sums of decimal constants wait until a program needs them.

@@ -1,3 +1,11 @@
 program bad
 
 data    rate : f64 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

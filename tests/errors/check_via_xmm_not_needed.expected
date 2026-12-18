@@ -1,0 +1,2 @@
+tests/errors/check_via_xmm_not_needed.j10:15: error: this line needs no scratch register for decimals
+    Remove via xmm4.

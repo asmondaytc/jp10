@@ -1,0 +1,13 @@
+program bad
+
+functions
+    f()
+        changes r11-r8
+    start()
+
+code
+function f {
+}
+function start {
+    call exit(0)
+}

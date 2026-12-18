@@ -1,0 +1,11 @@
+program bad
+
+const   HALF = 2 * 0.5
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

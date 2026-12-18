@@ -14,6 +14,8 @@ code
 function start {
     regs  r12 n : i64
           r13 u : u64
+          xmm1 x : f64
+          xmm2 y : f64
 
     mov argc, n
     mov 7, u
@@ -64,5 +66,23 @@ function start {
         cmp 9, n
         jg continue
     } jg
+    # decimals (stage 8)
+    cvtsi2sd n, x
+    mov 2.5, y
+    ucomisd x, y
+    ja { addsd x, y }
+    ucomisd 1.5, y
+    jae { addsd x, y } else { subsd x, y }
+    ucomisd x, y
+    jp {
+        je { addsd x, y }
+        jbe { addsd x, y }
+    }
+    ucomisd x, x
+    jnp { addsd x, y }
+    ucomisd x, y
+    jp { subsd x, y }
+    fit y, n
+    je { inc n }
     call exit(0)
 }

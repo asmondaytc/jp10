@@ -1,0 +1,2 @@
+tests/errors/check_places_too_many.j10:16: error: places takes 0 to 17 places, not 18
+    Write it as: places(average, 4)

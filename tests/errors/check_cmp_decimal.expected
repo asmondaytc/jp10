@@ -1,0 +1,2 @@
+tests/errors/check_cmp_decimal.j10:15: error: cmp works on whole numbers, and 0.0 is a decimal
+    For decimals, use ucomisd, then ja or jae (chapter 4).

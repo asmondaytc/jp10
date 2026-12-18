@@ -42,13 +42,14 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Blocks use braces `{ }`, and comments start with `#`
 - A jump at the top of a block skips it; a jump at the bottom repeats it
 - `loop` must be followed by `{ }`, and the translator makes the labels
-- `if` is only for tests joined with `&&` or `||`
+- `if` runs its block when its test is true; a jump before a block skips it when the jump is taken. The two are opposites. `if` may have one test, or several joined with `&&` or `||` (stage 8)
 - Memory to memory just works: `mov x, y` copies `x` to `y`, checks both types, and uses `r11` to do it
 - Conversions use `as`: `mov q as *Item, p`
 - Adding to a pointer adds plain bytes: `add sizeof(Item), p`
 - A large value never goes into a smaller place unless `fit` has checked it. `as` cannot override this
 - The translator explains problems and stops. It never changes your code
-- Made-up instruction names are kept to a minimum. So far there is one: `fit`
+- Made-up instruction names are kept to a minimum. So far there is one: `fit`. Real instruction names do only what the processor does
+- Any list of registers may use ranges of numbered registers: `r8-r11`, `xmm0-xmm15` (stage 8)
 - All declarations stay at the top of the file, in the fixed section order, each section once. Code never mixes with declarations. This is for clear, clean source, and the editor makes up for the scrolling (chapter 7). A function's own `regs` and `stack` stay at the top of that function, before its first line of code
 
 **Data and registers**
@@ -68,10 +69,12 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Overflow is tested with the real jumps `jo` and `jno`, and `--check` tests signed arithmetic for you
 - A register can have two names, but writing one name destroys the other
 - A declaration marks a pointer it only reads through with `reads`
-- Decimal arithmetic uses the real instruction names, such as `addsd`
+- Decimal arithmetic uses the real instruction names, such as `addsd`. Decimals live in the `xmm` registers, and `xmm15` is the published scratch register for decimals, as `r11` is for whole numbers
 - In a `term` program, Ctrl+C arrives as an ordinary key
 - An array in `data` may take its starting values in braces (stage 7)
 - A library function that gives a pointer gives 0 when it fails; every other function that can fail gives a negative number
+
+**The one exception to "a large value never goes into a smaller place unless `fit` has checked it"** is `cvtsd2ss`, from `f64` to `f32`. It rounds to the nearest `f32`, and gives infinity when the value is too large, as the processor does. Rounding is what decimals do on every step anyway, an `f32` holds no exact count that could be lost, and `cvtsd2ss` is its own instruction that says what it does, not a `mov` (stage 8).
 
 **Still open**
 
@@ -85,6 +88,7 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 - Arrays and structs on the stack are not tracked: reading an item before anything wrote it reads junk.
 - Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
 - A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
+- A callback that C keeps and runs later, as GTK does with signal handlers, can change variables while some other C call runs. Only a function that hands a callback to C lists what it uses and changes (chapter 9), so such a later call is not covered.
 - Heap guard mode (`--check`) needs two memory mappings for every piece, freed ones included, and Linux limits how many a program may have. A program that makes very many pieces stops with a message that says so.
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
 
@@ -137,7 +141,9 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 | 32 | About ±2.1 billion | 0 to about 4.3 billion |
 | 64 | About ±9.2 quintillion | 0 to about 18.4 quintillion |
 
-`f32` keeps about 7 digits and `f64` about 15. Both live in `xmm` registers.
+`f32` keeps about 7 digits and `f64` about 15. Both live in `xmm` registers, and only there: an `xmm` register holds only `f32` and `f64`.
+
+**Decimal constants** (stage 8) are written with a point: `0.5`, `3.0`, `1.5e-9`, `-2.0`. There is no `.5`, `5.` or hex form. A whole number such as `0` where a decimal goes is an error: write `0.0`. The translator rounds the text exactly once, to the type it goes into, so `0.1` in an `f32` is the nearest `f32`. They may be in `const`, as starting values in `data` (arrays in braces too) and as operands. Sums of decimal constants wait until a program needs them.
 
 **Built from those**
 
@@ -249,7 +255,7 @@ JP10 uses the real instruction names in AT&T order, source first: `mov from, to`
 
 **Instructions in version 1:** `mov`, `lea`, `add`, `sub`, `inc`, `dec`, `neg`, `and`, `or`, `xor`, `not`, `shl`, `shr`, `sar`, `imul`, `div`, `idiv`, `cmp`, `test`.
 
-JP10 adds one of its own: `fit`, for storing a value in a smaller place safely.
+JP10 adds one of its own: `fit`, for storing a value in a smaller place safely, and from stage 8 for turning a decimal into a whole number.
 
 `imul` is used for signed and unsigned alike, because the part that is kept is the same. The processor’s separate `mul` is left out.
 
@@ -275,7 +281,7 @@ mov fromInt, toInt via rax   # use rax instead of r11
 | Every value fits: `i32` to `i64`, `u8` to `i32` | Extended automatically |
 | Some values do not fit: `i64` to `i32`, `i32` to `u32` | Refused. Use `fit` |
 | Same size, read another way: `u32` to `i32` | Allowed with `as` (stage 4; until then, use `fit`) |
-| Whole number to decimal, or back | Refused until stage 8. It is a real conversion, so it gets its own instruction |
+| Whole number to decimal, or back | Refused: whole to decimal is `cvtsi2sd`; decimal to whole is `fit`, which checks it (stage 8) |
 | Whole struct or array | Refused: copy the fields, or use a loop |
 
 **Mixed sizes use the same scratch register.** When a small value meets a large one, the small one is extended in `r11` first. This is also true when one of them is already in a register.
@@ -320,6 +326,7 @@ movl   %r11d, toInt(%rip)
 ```
 
 - `fit` works for every pair where not every value fits, including a sign change such as `i32` to `u32`. If every value fits, `fit` is an error: use `mov`. A constant source is an error too.
+- From a decimal (stage 8), `fit` drops the fraction first, toward zero; see "Decimal arithmetic" below.
 - Only `je` or `jne` may follow, not `jz` or `jnz`.
 - From one signed type to a smaller one, the check sign-extends and compares, as shown above. From an unsigned type to a smaller unsigned one, it zero-extends and compares.
 - Where the sign changes, the check shifts a copy in `r11` instead. From an unsigned type to a signed type of the same size or smaller, the shift is by the destination's bits less 1. From a signed type to an unsigned one, it is by the destination's bits, or by the source's bits less 1 if that is smaller. A compare would wrongly accept values such as `u16` 65408 into `i8`. Then the value is loaded again and stored.
@@ -385,7 +392,7 @@ A loop name is only for `break` and `continue`; the labels are always numbered. 
 
 **Signed or unsigned.** Use `jl`, `jle`, `jg`, `jge` for signed values, and `jb`, `jbe`, `ja`, `jae` for unsigned ones and pointers. `je` and `jne` suit both, and `jz` and `jnz` are the same two jumps under names that read better after `test`. The translator knows each type, so the wrong kind is an error.
 
-**Joined tests.** `if` is only for tests joined with `&&` or `||`. It runs its block when the test is **true**, the opposite of a jump. Here `=` means equal and `!=` not equal.
+**`if`** runs its block when its test is **true**. A jump before a block is the opposite: it skips the block when the jump is taken. `if` takes one test, or several joined with `&&` or `||` (one test from stage 8). Here `=` means equal and `!=` not equal.
 
 ```
 if c = ' ' || c = 9 { mov 0, inword }
@@ -393,7 +400,7 @@ if c = ' ' || c = 9 { mov 0, inword }
 
 It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and can have an `else`. The types decide between signed and unsigned.
 
-- `if` with one test and no `&&` or `||` is an error: use `cmp` and a jump.
+- `if n < 0 { … }` and `cmp 0, n` then `jge { … }` do the same thing: the `if` names when the block runs, the jump names when it is skipped.
 - Mixing `&&` and `||` needs parentheses, so nobody has to remember which binds tighter.
 - A constant may be on either side of a test, but two constants is an error. Sizes and signs follow the rules for `cmp`.
 - The flags count as destroyed inside and after an `if`.
@@ -433,21 +440,36 @@ jno { call exit(1) }         # it fit: skip the exit
 
 ### Decimal arithmetic, stage 8
 
-Decimals use the processor’s own instruction names, because these behave differently from `add` and `cmp`. Plain `mov` still copies a decimal to a place of the same type.
+Decimals use the processor’s own instruction names, because these behave differently from `add` and `cmp`. Plain `mov` still copies a decimal to a place of the same type. Source first, as everywhere: `addsd x, total` adds `x` to `total`, and `divsd n, avg` divides `avg` by `n`.
 
 | Job | `f64` | `f32` |
 | --- | --- | --- |
 | Arithmetic | `addsd`, `subsd`, `mulsd`, `divsd` | `addss`, `subss`, `mulss`, `divss` |
+| Square root | `sqrtsd` | `sqrtss` |
 | Compare | `ucomisd` | `ucomiss` |
 | From a whole number | `cvtsi2sd` | `cvtsi2ss` |
-| To a whole number, cut toward zero | `cvttsd2si` | `cvttss2si` |
+| Between the two sizes | `cvtsd2ss` (to `f32`) | `cvtss2sd` (to `f64`) |
+| To a whole number | `fit` | `fit` |
 
-- Decimal arithmetic leaves the flags alone, so a jump needs a compare first.
-- Decimal compares use the unsigned jumps: `ja`, `jae`, `jb` and `jbe`.
-- A decimal can be “not a number”, the result of 0 divided by 0. Comparing one makes `jb`, `jbe` and `je` jump as if true. `ja` and `jae` do not jump.
-- So the translator refuses `jb`, `jbe`, `je` and `jne` after a decimal compare, unless a `jp` has dealt with that case first. Swapping the two values lets you use `ja` or `jae` instead.
+- **Registers.** `xmm0` to `xmm15` hold decimals, declared like any other: `regs xmm1 d : f64`, `f(xmm0 x: f64)`, `returns xmm0 r: f64`, `changes xmm2`. An `xmm` register holds only `f32` and `f64`, and those types live only there. `preserve` saves the low 8 bytes of an `xmm` register, all a decimal uses.
+- **The scratch register.** The destination of decimal arithmetic must be a register on the processor, so with the destination in memory, as in `addsd x, mean` with `mean` in `data`, JP10 loads it into `xmm15`, works there and stores it: `xmm15` is the published scratch register for decimals. `via xmm3` names another. A plain `mov` of a decimal from memory to memory copies its bits through `r11`, as for whole numbers.
+- **Constants** go in read-only memory, and an instruction reads them from there: `addsd 1.0, x`.
+- **Mixing sizes** is refused: `f32` with `f64` in one instruction, or a decimal with a whole number. Convert first.
+- **Changing sign:** `mulsd -1.0, x`. It is exact for every number: `+0` becomes `-0`, and an infinity changes sign. Not a number stays not a number.
+- **`as`** reads the same bits as another type of the same size, as always: `x as u64` for an `f64`, `x as u32` for an `f32`. That is how to see the sign bit.
+- **`cvtsi2sd`** takes any whole number type but `u64`. It needs no check: rounding is what it means. **`cvtsd2ss`** rounds too (chapter 2: the one exception).
+- **Decimal to whole number: `fit x, n`.** It drops the fraction, stores the result only if it fits `n`, and a `je` or `jne` must follow, exactly as for whole numbers. Not a number never fits, and neither does infinity. `n` may be `i8` to `i64` or `u8` to `u32`; `u64` is refused until a program needs it. Writing `cvttsd2si` is an error that points to `fit`: real instruction names only do what the processor does, and its "integer indefinite" answer is easy to miss.
+- Decimal arithmetic leaves the flags alone, so a jump needs a compare first. `cmp` on decimals is refused: use `ucomisd`.
 
-Still to design at the start of stage 8: decimal constants, the scratch `xmm` register for memory to memory, and whole numbers too large for `cvttsd2si`.
+**Not a number.** A decimal can be “not a number”, the result of 0 divided by 0. Comparing one makes `jb`, `jbe` and `je` jump as if true, and no `ja` or `jae` jumps.
+
+- After `ucomisd` or `ucomiss`, `ja` and `jae` are always allowed. When either value is not a number, they do not jump, so the block after them runs.
+- `jb`, `jbe`, `je` and `jne` are allowed only where every path arrives past a `jp` that was not taken: inside `jp { … }`, or after `jp break`, with no other flag change in between. Swapping the two values lets you use `ja` or `jae` instead.
+- `jp` jumps when one of the values is not a number, and `jnp` when both are numbers. They are allowed only after a decimal compare.
+- `jl`, `jle`, `jg`, `jge`, `jo` and `jno` are refused after a decimal compare.
+- **`if` with decimals** works as in C: every relation is false when one side is not a number, except `!=`, which is true. Both sides must be the same decimal type.
+
+`--check` adds no tests for decimals: infinity and not a number are values, not mistakes.
 
 ### Addresses
 
@@ -614,7 +636,9 @@ asm reads rdi returns rax changes rcx {
 
 **Plain register names** appear only where the register itself is the subject: declarations, `changes`, `preserve`, `restore`, `via` and `asm` blocks. Everywhere else you use the name you gave it. A register used with `via` counts as changed.
 
-**Declaring registers.** `regs` comes once, at the top of a function, before its first statement, with more entries on the lines below. It may name any register except `rsp`. Naming `r11` is allowed: a line that needs the scratch register destroys its value, and reading it after that is an error, as for any other register.
+**Ranges** (stage 8). Any list of registers may name a range of numbered registers: `changes rax, rcx, r8-r11, xmm0-xmm15`, `preserve r12-r15`. A range runs from the first to the last, both included, and both ends must be `r8` to `r15`, or both `xmm0` to `xmm15`. `rax-rdx` is an error: those are not numbered.
+
+**Declaring registers.** `regs` comes once, at the top of a function, before its first statement, with more entries on the lines below. It may name any register except `rsp`, and `xmm0` to `xmm15` for decimals (stage 8). Naming `r11` is allowed: a line that needs the scratch register destroys its value, and reading it after that is an error, as for any other register.
 
 **Two names for one register.** `regs` may give a register more than one name. Writing through one name destroys the value under the others, and reading a destroyed one is an error. The names may have different types, and writing through an 8-bit name destroys the others too. A parameter or result name and a `regs` name may share a register in the same way.
 
@@ -663,6 +687,7 @@ add 1, count                 # error: count was destroyed by sent, one line up
 
 - The number goes in `rax`; arguments go in `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`.
 - The kernel always destroys `rcx` and `r11`.
+- Arguments and results are whole numbers and pointers. A declaration with `f32` or `f64` is an error (stage 8), since Linux passes nothing in the `xmm` registers.
 - Failure comes back as a negative error number in `rax`. Nothing is checked for you.
 - Lengths and counts are `i64`, the same type their results come back in, so a count from `read` can go straight to `write`.
 - The declarations file may also hold `const` lines, such as `const O_RDONLY = 0`. They are visible in every program and belong to the shared set of names, so a program cannot declare its own `O_RDONLY`. `open(rdi path: reads *u8, rsi flags: i32)` takes a path and flags. Stage 7 adds `creat` (path and mode), `unlink`, `lseek` with `SEEK_SET`, `SEEK_CUR` and `SEEK_END`, and for the libraries `mmap`, `munmap`, `mremap`, `mprotect`, `ioctl` and `poll`, with their constants.
@@ -817,7 +842,7 @@ functions
 
 `eprint_text` to `eprint_end` are the same, writing to standard error, and so is `eprint_bytes`.
 - `print_bytes` (stage 7) adds `n` bytes to the line, zero bytes included, as they are. With `n` of 0 or less it adds nothing. Like the others it writes only when the buffer fills, so a program that prints many short pieces makes few system calls; the first failed write shows in `print_end`.
-- Decimals (`f64`) are added in stage 8, because printing them correctly is much harder than whole numbers.
+- **Decimals (stage 8).** Plain `print(x)` gives the shortest digits that read back as exactly the same number: plain notation from 1e-6 up to 1e21, otherwise with an exponent, such as `1.5e+300`; always a point or an exponent, so 3 prints as `3.0`; and `-0.0`, `inf`, `-inf` and `nan`. An `f32` gets its own shortest form, so `0.1` prints `0.1`. `places(x, 4)` prints exactly 4 places, 0 to 17, rounded like C's printf; like `width`, it does not nest. Both work from the exact binary value with big-number arithmetic (Steele and White, as in Dragon4), with no tables and no shortcuts, and a tie at fixed places rounds half to even on the exact value, as glibc does. The functions are `print_f64`, `print_f32`, `print_f64_places` and `print_f32_places`, with their `eprint` twins.
 
 **`strings`** covers length, compare, copy, find a character, and turning text into a number.
 
@@ -837,10 +862,13 @@ functions
         returns rax status: i32                  # 0 worked, -1 not a number, -2 too big
     public str_to_u64(rdi s: reads *u8, rsi out: *u64)
         returns rax status: i32
+    public str_to_f64(rdi s: reads *u8, rsi out: *f64)       # stage 8
+        returns rax status: i32                  # 0 worked, -1 not a number, -2 too big
 ```
 
 - Each lists the registers it changes in its `changes` line, the same for all of them: `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11`.
 - `str_copy` takes the source first, like `mov`. It never writes past `size` bytes: it copies what fits, ends it with a zero byte, and returns the bytes copied, not counting the zero byte, or -1 if the text did not all fit. With a size of 0 or less it writes nothing and returns -1.
+- `str_to_f64` (stage 8) reads an optional `-`, digits, an optional `.` with digits after it, and an optional exponent, `e` with an optional sign and digits; or `inf`, `-inf` or `nan`, as print writes them. No `+` in front, no spaces, no hex, no `.5`. A number beyond the largest `f64` gives -2. Very small numbers round as C's strtod does, down to 0. It agrees with strtod bit for bit on everything it accepts, and what plain print writes reads back as the same bits, except not a number, which reads back as not a number.
 - `str_to_i64` reads an optional `-`, then at least one digit, and nothing else: no spaces, no `+`, no hex. `str_to_u64` takes no `-`. A number already too big gives -2 even if something that is not a digit comes later. When it fails, the number at `out` is left unchanged.
 
 ```
@@ -1038,9 +1066,10 @@ Copy what is needed into the new project first. Pull out a shared core only afte
 
 Lights, at the top of the panel:
 
-- One row for the flags: zero, sign, carry and overflow. Beside it, the jumps that would be taken right now.
+- One row for the flags: zero, sign, carry and overflow, and from stage 8 parity, which `jp` and `jnp` read. Beside it, the jumps that would be taken right now.
 - One row for the selected register: one light per bit, as wide as its type, in groups of four, highest bit on the left. Beside it, the name, register, type, and the value in decimal and hex. 64 bits take two rows.
 - The lights are drawn as lights: round, lit or dark. Not 0 and 1.
+- An `xmm` register with a name (stage 8) shows its decimal value, as plain `print` writes it, and its bits in hex. Its lights are split into the sign, the exponent and the fraction, each named, with a line that says them in words, such as `sign +  exponent 1023 (2^0)  fraction 0x8000000000000`. Only the low 64 bits, which hold the decimal, are read and flipped.
 - Select a register by clicking it in the list, or by putting the cursor on its name in the code. It stays selected while stepping.
 - While the program is stopped, clicking a light flips that bit or flag in the running program.
 
@@ -1219,6 +1248,20 @@ c SDL_Delay(ms: u32)
 - **Callbacks:** GTK and SDL call your functions. A function marked `callback` must leave `rbx`, `rbp` and `r12`-`r15` as it found them, and the translator checks that.
 - **Start and finish:** C has to start first and shut down last. In a program that uses C, `start` runs as C’s `main`, and `exit` becomes C’s `exit`. In a test, the plain system call lost everything `printf` had not yet written.
 
+### Settled for stage 8 (the second half)
+
+- **`c` lines:** `c NAME(arg: TYPE, …) returns TYPE`; `, ...)` for a variable number of arguments; `returns never`. A parameter that takes a function has the type `callback`. A `c` line with a struct passed or returned whole is an error naming stage 10: SDL2 has a few (SDL_ttf's colours), GTK 3 and Cairo almost none, and `jp10 header` lists them.
+- **`link` lines:** `link pkg-config NAME`, or `link lib NAME` for `-lNAME`.
+- **Types C uses:** `int` is `i32`, `unsigned` `u32`, `long` and `long long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, another `const T *` `reads *T`, `void *` `*u8`, a function pointer `callback`. `jp10 header` works out typedefs by compiling a small C file that asks the compiler (`sizeof`, the sign, `_Generic`), never by guessing. `long double`, `__int128`, complex numbers, structs passed whole, bitfields and unions are not turned into `c` lines: they are listed for a person to write by hand.
+- **Structs with unknown contents:** `struct SDL_Window` with no braces. Only pointers to one are allowed, and two different ones never mix.
+- **Callbacks:** `callback` in front of a declaration: `callback compare(rdi a: reads *u8, rsi b: reads *u8) returns rax order: i32`. Its registers must be the ones C uses, in C's order (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, then `xmm0` to `xmm7`; the result in `rax` or `xmm0`), and it may not list `rbx`, `rbp` or `r12`-`r15` in `changes`. A callback's name is a value only where a `c` parameter of type `callback` takes it.
+- **Callbacks and the lists:** a function that hands a callback to C lists what that callback uses and changes, as if it called it. A callback C keeps and runs later is a known weak area (chapter 2).
+- **Names:** no prefix. The output exports only `main` (the program's `start`) and what C must see, so the program's own names stay local and cannot clash with a C library's, even names such as `write`, `malloc` or `count`. A function called `main` is an error in a program that uses C. A program that does not use C comes out exactly as before.
+- **`print` and C's `printf`:** in a program that uses C, `use print` reads `lib/print_c.j10`. It empties C's buffer with `fflush` before print writes, and then print writes as it always does, so a failed write is still noticed and the lines come out in order. Its contract is the same as without C: it saves any `xmm` register `fflush` would destroy.
+- **The stack:** in a program that uses C, every frame is sized so that `rsp` is a multiple of 16 at every call; arguments after the sixth go into an area at the bottom of the frame, not through pushes. A result smaller than 64 bits leaves junk in the rest of its register; JP10 reads it at its declared size, and the junk build puts junk there to prove it.
+- **Linking:** only a program that uses C is linked with `gcc -no-pie`, with the libraries its `link` lines name.
+- **Where they live:** `lib/cstd.j10` (C's standard library: printf, qsort, strcmp, fflush, malloc, free and so on) and `lib/cmath.j10` (`link lib m`).
+
 ### Sound
 
 - **Start with queued sound:** load or make the samples and hand them to `SDL_QueueAudio`. No callback is needed.
@@ -1309,6 +1352,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **Stage 7.** `tac` is compared with the system's `tac` on every text file in the project, an empty file, a file with no newline at the end, one line of 10 MB and a million short lines, which must take fewer than 10,000 `write` calls (counted with gdb). `tests/tools/heapagree` sends 100,000 random requests to a JP10 driver program and checks its answers against a model in C: pieces never overlap, contents survive, sizes are right, guard bytes surround each piece, and everything is given back at the end; the same for the arena. `tests/tools/ptyrun` runs `menu` in a pseudo-terminal: it sends keys with delays, resizes the window, and compares the terminal settings before and after, byte for byte. Each library rule has a small folder of files in `tests/libs7`. Broken copies include a heap that hands out the same piece twice, a resize that forgets the contents, and a `term` that does not put one setting back. The editor's tests run full-screen programs in `tests/editor/fake-term`, a stand-in terminal that runs the window's command through `ptyrun`, with F5, F9, the register panel and the lights, and step into a library of the program's own folder.
 
+**Stage 8, first half.** `tests/tools/decagree` checks decimal arithmetic, compares, conversions and every jump, taken and not taken, against C, bit for bit, in both sizes, with values in registers and memory. `printagree` checks decimal printing against printf for 100,000 random values and the edge cases at 0 to 17 places; `stragree` checks `str_to_f64` against strtod bit for bit, and that plain print reads back the same. `stats` is compared with the same program in C. pathcheck, `jp10 regs`, the junk build and `--check` cover the `xmm` registers. Broken copies include a compare that ignores not a number, an `xmm` register not marked destroyed, and printing that cuts off instead of rounding.
+
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 
 ## 11. Build order
@@ -1325,7 +1370,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 5. Real tool | `use`, the `print` and `strings` libraries, division | `wc` matches the system’s `wc` on real files |
 | 6. Editor | Build, error marks, debugger, named registers, the declare and jump keys | A bug in `wc` can be found without leaving Lite XL |
 | 7. First libraries | Several source files and shared declarations, as a program's own libraries; public entries; libraries that use libraries; arrays with starting values; the term, arena and heap libraries; heap guard mode; full-screen programs in the editor | `tac` matches the system's `tac` and a full-screen `menu` works, with the terminal the same afterwards, byte for byte (chapter 10) |
-| 8. Calling C | f64, decimal arithmetic and printing, C calls, callbacks, description files, jp10 header | C’s qsort sorts using a JP10 callback, and printf prints an f64 |
+| 8. Calling C | First half: f64 and f32, decimal arithmetic, compares and conversions, printing and reading decimals, `if` with one test, register ranges. Second half: C calls, callbacks, description files, jp10 header | First half: `stats` agrees with the same program in C, and decimals agree with C bit for bit. Second half: `csort` agrees with `sort -n`, and C functions and callbacks with up to 12 arguments get the right values |
 | 9. ncurses | The ncurses description file | A file viewer with search works |
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
 | 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
@@ -1490,7 +1535,7 @@ function start {
     }
     cmp 0, got
     jge { call exit(1) }               # no error: skip this exit
-    mov print(width(lines, 8), width(words, 8), width(bytes, 8), "\n"), got
+    mov print(width(lines, 7), " ", width(words, 7), " ", width(bytes, 7), "\n"), got
     cmp 0, got
     jge { call exit(1) }               # no error: skip this exit
     call exit(0)

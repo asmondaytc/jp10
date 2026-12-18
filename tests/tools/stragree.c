@@ -14,8 +14,15 @@
  * str_to_u64 write to a number that starts as a sentinel, which must stay
  * when they fail.  A program exits with 0, or the number of the first
  * case that disagrees; line N of strN.cases says what case N was.
+ *
+ * Stage 8 adds str_to_f64, against strtod bit for bit: the shortest text
+ * of random and edge values, as plain print writes it (so what print
+ * writes reads back as the same number), numbers with many digits, the
+ * exact halfway points between two neighbouring f64s and just either side,
+ * long exponents, and texts it must refuse.
  */
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -230,6 +237,234 @@ static void one_case(void)
     }
 }
 
+/* ---- str_to_f64 (stage 8) ---------------------------------------- */
+
+static uint64_t f64_seed = 0xF64F64F64F64ULL;
+
+static uint64_t rnd64(void)
+{
+    f64_seed ^= f64_seed << 13;
+    f64_seed ^= f64_seed >> 7;
+    f64_seed ^= f64_seed << 17;
+    return f64_seed;
+}
+
+static double dbl(uint64_t u) { double d; memcpy(&d, &u, 8); return d; }
+static uint64_t dbits(double d) { uint64_t u; memcpy(&u, &d, 8); return u; }
+
+/* The grammar of chapter 5: -? digits (. digits)? ([eE] [+-]? digits)?,
+ * or inf, -inf, nan.  1 if S follows it. */
+static int f64_grammar(const char *s)
+{
+    const char *p = s;
+
+    if (strcmp(s, "inf") == 0 || strcmp(s, "-inf") == 0 || strcmp(s, "nan") == 0)
+        return 1;
+    if (*p == '-')
+        p++;
+    if (*p < '0' || *p > '9')
+        return 0;
+    while (*p >= '0' && *p <= '9')
+        p++;
+    if (*p == '.') {
+        p++;
+        if (*p < '0' || *p > '9')
+            return 0;
+        while (*p >= '0' && *p <= '9')
+            p++;
+    }
+    if (*p == 'e' || *p == 'E') {
+        p++;
+        if (*p == '+' || *p == '-')
+            p++;
+        if (*p < '0' || *p > '9')
+            return 0;
+        while (*p >= '0' && *p <= '9')
+            p++;
+    }
+    return *p == '\0';
+}
+
+/* The shortest text of V, as plain print writes it. */
+static void shortest_text(char *out, double v)
+{
+    char buf[64], digits[32];
+    int p, i, n, e10, o = 0;
+
+    if (v != v) { strcpy(out, "nan"); return; }
+    if (isinf(v)) { strcpy(out, v < 0 ? "-inf" : "inf"); return; }
+    if (v == 0) { strcpy(out, signbit(v) ? "-0.0" : "0.0"); return; }
+    for (p = 1; p <= 17; p++) {
+        snprintf(buf, sizeof buf, "%.*e", p - 1, v);
+        if (strtod(buf, NULL) == v)
+            break;
+    }
+    n = 0;
+    for (i = buf[0] == '-'; buf[i] != 'e'; i++)
+        if (buf[i] != '.')
+            digits[n++] = buf[i];
+    while (n > 1 && digits[n - 1] == '0')
+        n--;
+    e10 = atoi(buf + i + 1);
+    if (v < 0)
+        out[o++] = '-';
+    if (e10 < -6 || e10 >= 21) {
+        out[o++] = digits[0];
+        if (n > 1) {
+            out[o++] = '.';
+            for (i = 1; i < n; i++)
+                out[o++] = digits[i];
+        }
+        sprintf(out + o, "e%c%02d", e10 < 0 ? '-' : '+', e10 < 0 ? -e10 : e10);
+        return;
+    }
+    if (e10 < 0) {
+        out[o++] = '0';
+        out[o++] = '.';
+        for (i = -1; i > e10; i--)
+            out[o++] = '0';
+        for (i = 0; i < n; i++)
+            out[o++] = digits[i];
+    } else {
+        for (i = 0; i <= e10; i++)
+            out[o++] = i < n ? digits[i] : '0';
+        out[o++] = '.';
+        if (n > e10 + 1)
+            for (i = e10 + 1; i < n; i++)
+                out[o++] = digits[i];
+        else
+            out[o++] = '0';
+    }
+    out[o] = '\0';
+}
+
+static uint64_t f64_value(void)
+{
+    static const uint64_t edges[] = {
+        0, 0x8000000000000000ULL, 1, 2, 0x000FFFFFFFFFFFFFULL, 0x0010000000000000ULL,
+        0x0010000000000001ULL, 0x7FEFFFFFFFFFFFFFULL, 0x7FEFFFFFFFFFFFFEULL,
+        0x3FF0000000000000ULL, 0x3FEFFFFFFFFFFFFFULL, 0x3FF0000000000001ULL,
+        0x3FB999999999999AULL, 0x4340000000000000ULL, 0x4340000000000001ULL,
+    };
+
+    switch (rnd64() % 4) {
+    case 0: return edges[rnd64() % (sizeof edges / sizeof edges[0])] | (rnd64() % 2) << 63;
+    case 1: return dbits((double)(int64_t)(rnd64() % 2000001 - 1000000) / 1000.0);
+    default: {
+        uint64_t u = rnd64();
+
+        if (((u >> 52) & 0x7FF) == 0x7FF)
+            u &= ~(1ULL << 62);            /* a finite number */
+        return u;
+    }
+    }
+}
+
+/* A text for str_to_f64 to read: K says which kind. */
+static void f64_text(char *t, size_t size, int k)
+{
+    static const char *const bad[] = {
+        "", "-", ".5", "5.", "+1", " 1", "1 ", "1e", "1e+", "1e-", "1x", "0x10", "infinity",
+        "Inf", "NaN", "-nan", "1.5.2", "--1", "1.e5", "e5", "-.5", "1e5.0", "nan1", "in",
+    };
+    int i, n;
+
+    switch (k) {
+    case 0: case 1:                     /* the shortest text: the round trip */
+        shortest_text(t, dbl(f64_value()));
+        break;
+    case 2: {                           /* a halfway point, or just beside one */
+        uint64_t u = f64_value() & ~(1ULL << 63);
+        long double a, b, mid;
+        int side = (int)(rnd64() % 3);
+
+        if (((u >> 52) & 0x7FF) >= 0x7FE)
+            u = 0x3FF0000000000000ULL;
+        a = dbl(u);
+        b = dbl(u + 1);
+        mid = (a + b) / 2;
+        /* a millionth of the gap either side: still exact in a long double */
+        if (side == 1)
+            mid -= (b - a) / 1048576.0L;
+        else if (side == 2)
+            mid += (b - a) / 1048576.0L;
+        snprintf(t, size, "%s%.*Le", rnd64() % 2 ? "-" : "", 780, mid);
+        /* drop the zeros at the end of the digits, before the e */
+        {
+            char *e = strchr(t, 'e'), *z = e;
+
+            while (z[-1] == '0' && z[-2] != '.')
+                z--;
+            memmove(z, e, strlen(e) + 1);
+        }
+        break;
+    }
+    case 3:                             /* many random digits */
+        n = 1 + (int)(rnd64() % 40);
+        i = 0;
+        if (rnd64() % 2)
+            t[i++] = '-';
+        while (n-- > 0)
+            t[i++] = (char)('0' + rnd64() % 10);
+        if (rnd64() % 2) {
+            t[i++] = '.';
+            n = 1 + (int)(rnd64() % 30);
+            while (n-- > 0)
+                t[i++] = (char)('0' + rnd64() % 10);
+        }
+        if (rnd64() % 2)
+            i += snprintf(t + i, size - (size_t)i, "e%s%d", rnd64() % 2 ? "-" : "",
+                          (int)(rnd64() % 400));
+        t[i] = '\0';
+        break;
+    case 4:                             /* far past the limits, and zeros */
+        switch (rnd64() % 6) {
+        case 0: snprintf(t, size, "1.0e%d", 300 + (int)(rnd64() % 20)); break;
+        case 1: snprintf(t, size, "1.0e-%d", 320 + (int)(rnd64() % 40)); break;
+        case 2: snprintf(t, size, "0.%0*d1", (int)(rnd64() % 400), 0); break;
+        case 3: snprintf(t, size, "1%0*de-%d", (int)(rnd64() % 300) + 1, 0,
+                         (int)(rnd64() % 600)); break;
+        case 4: snprintf(t, size, "%se%s99999999999", rnd64() % 2 ? "0.0" : "7.5",
+                         rnd64() % 2 ? "-" : ""); break;
+        default: snprintf(t, size, "000%d.%d000", (int)(rnd64() % 1000),
+                          (int)(rnd64() % 1000)); break;
+        }
+        break;
+    default:
+        snprintf(t, size, "%s", bad[rnd64() % (sizeof bad / sizeof bad[0])]);
+        break;
+    }
+}
+
+static void f64_case(void)
+{
+    char t[1024], what[200];
+    int status = 0;
+    uint64_t want = 0x5151515151515151ULL;     /* stays when it fails */
+
+    f64_text(t, sizeof t, (int)(rnd64() % 6));
+    if (!f64_grammar(t)) {
+        status = -1;
+    } else {
+        double d = strtod(t, NULL);
+
+        if (strcmp(t, "nan") != 0 && isinf(d) && strcmp(t, "inf") != 0 && strcmp(t, "-inf") != 0)
+            status = -2;
+        else
+            want = dbits(d);
+    }
+    fprintf(f, "    mov 5859553999884210513, fnum as u64\n    lea fnum, f_at\n"
+               "    mov str_to_f64(");
+    write_string(t);
+    fprintf(f, ", f_at), r32\n    mov r32, r\n");
+    snprintf(what, sizeof what, "str_to_f64(\"%.60s%s\")", t, strlen(t) > 60 ? "..." : "");
+    check_result(what, status);
+    fprintf(f, "    mov fnum as u64, fbits\n    cmp 0x%llx, fbits%s\n"
+               "    je { call exit(%d) }\n", (unsigned long long)want,
+            want > 0x7FFFFFFF ? " via rcx" : "", ++ncases);
+    fprintf(cases, "%s: the bits should be 0x%llx\n", what, (unsigned long long)want);
+}
+
 int main(int argc, char **argv)
 {
     int count, n, k;
@@ -256,10 +491,13 @@ int main(int argc, char **argv)
                    "    } jl\n}\n\n", GUARD, ZONE);
         fprintf(f, "function start {\n    regs  rbx r   : i64\n          rbx r32 : i32\n"
                    "          r12 at  : *u8\n          r13 num_at : *i64\n"
-                   "    stack num : i64\n\n");
+                   "          r14 f_at : *f64\n          r15 fbits : u64\n"
+                   "    stack num : i64\n          fnum : f64\n\n");
         ncases = 0;
         for (k = 0; k < 80; k++)
             one_case();
+        for (k = 0; k < 40; k++)
+            f64_case();
         total += ncases;
         fprintf(f, "    call exit(0)\n}\n");
         fclose(f);

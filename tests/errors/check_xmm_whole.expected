@@ -1,0 +1,2 @@
+tests/errors/check_xmm_whole.j10:8: error: n is in xmm1, which holds decimals, but n is i64
+    Use a whole-number register such as rbx, or make n an f64.

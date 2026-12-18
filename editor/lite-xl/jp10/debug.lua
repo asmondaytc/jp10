@@ -44,7 +44,10 @@ return function(J)
 
   local REGS = { "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
                  "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15" }
-  local FLAG_BIT = { CF = 0, ZF = 6, SF = 7, OF = 11 }
+  local FLAG_BIT = { CF = 0, PF = 2, ZF = 6, SF = 7, OF = 11 }
+  -- the xmm registers (stage 8): read with one printf at each stop
+  local XMM = {}
+  for i = 0, 15 do XMM[i + 1] = "xmm" .. i end
 
   -- ---- GDB/MI values (from nasmkit) -------------------------------------------
   local parse_value
@@ -115,6 +118,8 @@ return function(J)
   local function type_bits(t)
     if not t or t == "-" then return 64, false, false end
     if t:find("*", 1, true) then return 64, false, true end
+    local f = t:match("^f(%d+)$")
+    if f then return tonumber(f), false, false, true end
     local s, n = t:match("([iu])(%d+)")
     return tonumber(n) or 64, s == "i", false
   end
@@ -130,12 +135,65 @@ return function(J)
     local q = (v >> 1) // 5
     return tostring(q) .. tostring(v - q * 10)
   end
-  -- "10  0xa" for a number, "0x404010" for a pointer
+  -- A decimal's bits as a Lua number.
+  local function decimal_of(v, bits)
+    if bits == 32 then return (string.unpack("<f", string.pack("<I4", v & 0xffffffff))) end
+    return (string.unpack("<d", string.pack("<i8", v)))
+  end
+  -- A decimal as print writes it: the shortest digits that read back the
+  -- same, plain from 1e-6 up to 1e21, otherwise with an exponent.
+  local function decimal_text(v, bits)
+    local x = decimal_of(v, bits)
+    if x ~= x then return "nan" end
+    if x == math.huge then return "inf" end
+    if x == -math.huge then return "-inf" end
+    if x == 0 then return ((v >> (bits - 1)) & 1 == 1) and "-0.0" or "0.0" end
+    local same = function(t)
+      local y = tonumber(t)
+      if bits == 32 then y = decimal_of(string.unpack("<I4", string.pack("<f", y)), 32) end
+      return y == x
+    end
+    local e
+    for p = 1, 17 do
+      e = string.format("%." .. (p - 1) .. "e", x)
+      if same(e) then break end
+    end
+    local sign, d1, rest, ex = e:match("^(%-?)(%d)%.?(%d*)e([-+]%d+)$")
+    local digits = (d1 .. rest):gsub("0+$", "")
+    if digits == "" then digits = "0" end
+    local e10 = tonumber(ex)
+    if e10 < -6 or e10 >= 21 then
+      local m = digits:sub(1, 1) .. (#digits > 1 and ("." .. digits:sub(2)) or "")
+      return string.format("%s%se%s%02d", sign, m, e10 < 0 and "-" or "+", math.abs(e10))
+    end
+    if e10 < 0 then return sign .. "0." .. string.rep("0", -e10 - 1) .. digits end
+    if #digits <= e10 + 1 then return sign .. digits .. string.rep("0", e10 + 1 - #digits) .. ".0" end
+    return sign .. digits:sub(1, e10 + 1) .. "." .. digits:sub(e10 + 2)
+  end
+  J.decimal_text = decimal_text
+
+  -- The parts of a decimal, in words: "sign +  exponent 1023 (2^0)  fraction 0x8000000000000"
+  function J.decimal_parts(v, bits)
+    local ebits, fbits = bits == 64 and 11 or 8, bits == 64 and 52 or 23
+    local bias = (1 << (ebits - 1)) - 1
+    local sign = (v >> (bits - 1)) & 1
+    local e = (v >> fbits) & ((1 << ebits) - 1)
+    local f = v & ((1 << fbits) - 1)
+    local what
+    if e == (1 << ebits) - 1 then what = f == 0 and "(infinity)" or "(not a number)"
+    elseif e == 0 then what = f == 0 and "(zero)" or string.format("(below normal: 2^%d)", 1 - bias)
+    else what = string.format("(2^%d)", e - bias) end
+    return string.format("sign %s  exponent %d %s  fraction 0x%x", sign == 1 and "-" or "+", e, what, f)
+  end
+
+  -- "10  0xa" for a number, "0x404010" for a pointer, "1.5  0x3ff8000000000000"
+  -- for a decimal
   function J.value_text(v, t)
-    local bits, signed, ptr = type_bits(t)
+    local bits, signed, ptr, dec = type_bits(t)
     local raw = bits < 64 and (v & ((1 << bits) - 1)) or v
     local hex = string.format("0x%x", raw)
     if ptr then return hex end
+    if dec then return decimal_text(v, bits) .. "  " .. hex end
     local n = narrow(v, bits, signed)
     return (signed and tostring(n) or unsigned_text(n)) .. "  " .. hex
   end
@@ -377,6 +435,16 @@ return function(J)
       local name = sess.reg_by_number[tonumber(rv.number)]
       if name == "eflags" then snap.eflags = to_int(rv.value)
       elseif name then snap.regs[name] = to_int(rv.value) end
+    end
+    -- the xmm registers: the low 64 bits of each, in one printf
+    local args = {}
+    for _, x in ipairs(XMM) do table.insert(args, "$" .. x .. ".v2_int64[0]") end
+    local xr = console(sess, "printf \"" .. string.rep("%lx ", #XMM) .. "\\n\", "
+                             .. table.concat(args, ", "))
+    local k = 1
+    for hex in (xr and xr.console or ""):gmatch("%x+") do
+      if XMM[k] then snap.regs[XMM[k]] = math.tointeger(tonumber("0x" .. hex)) end
+      k = k + 1
     end
     local c = console(sess, "info frame")
     local cfa = c and c.console:match("Previous frame's sp is (0x%x+)")
@@ -707,6 +775,7 @@ return function(J)
       jl = Sg ~= O, jle = Z or Sg ~= O, jg = not Z and Sg == O, jge = Sg == O,
       jb = C, jbe = C or Z, ja = not C and not Z, jae = not C,
       jo = O, jno = not O,
+      jp = (eflags >> 2) & 1 == 1, jnp = (eflags >> 2) & 1 == 0,
     }
     local out = {}
     for j in (allowed or ""):gmatch("%S+") do if cond[j] then table.insert(out, j) end end
@@ -740,8 +809,9 @@ return function(J)
     -- the selected register or variable
     local item = J.selected_item and J.selected_item()
     if item then
-      local bits = type_bits(item.type)
+      local bits, _, _, dec = type_bits(item.type)
       l.bits = bits
+      l.decimal = dec and bits or nil   -- the lights split into sign, exponent and fraction
       if item.value then
         l.value = item.value
         l.label = item.label .. " = " .. J.value_text(item.value, item.type)
@@ -777,7 +847,9 @@ return function(J)
         end
         if hit.bit >= type_bits(item.type) then return end
         local new = item.value ~ (1 << hit.bit)
-        if item.reg then
+        if item.reg and item.reg:match("^xmm") then
+          console(sess, string.format("set var $%s.v2_int64[0] = 0x%x", item.reg, new))
+        elseif item.reg then
           console(sess, string.format("set var $%s = 0x%x", item.reg, new))
         elseif item.addr then
           local bytes = type_bits(item.type) // 8

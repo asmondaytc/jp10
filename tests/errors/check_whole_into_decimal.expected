@@ -1,0 +1,2 @@
+tests/errors/check_whole_into_decimal.j10:14: error: 0 is a whole number, and x is f64
+    Write a decimal, such as 0.0.

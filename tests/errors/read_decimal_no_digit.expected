@@ -1,0 +1,2 @@
+tests/errors/read_decimal_no_digit.j10:14: error: 5. needs a digit after the point
+    Write it as 5.0

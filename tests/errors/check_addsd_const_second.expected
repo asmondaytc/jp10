@@ -1,0 +1,2 @@
+tests/errors/check_addsd_const_second.j10:15: error: a constant cannot come second in addsd
+    The second is the one written.  Write addsd 2.0, x.

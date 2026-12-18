@@ -1,0 +1,2 @@
+tests/errors/parse_cvttsd2si.j10:15: error: cvttsd2si is not part of JP10
+    Use fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.

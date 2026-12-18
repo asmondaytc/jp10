@@ -46,42 +46,42 @@ functions
     # A piece of size bytes, or 0: size 0 or less, too big, or no memory.
     public heap_alloc(rdi size: i64)
         returns rax p: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped
 
     # The piece made size bytes, keeping what was in it up to the smaller
     # size: maybe in a new place.  0 if it cannot, and p is untouched.
     public heap_resize(rdi p: *u8, rsi size: i64)
         returns rax q: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped
 
     # Stops the program unless p is a piece in use.
     public heap_free(rdi p: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped
 
     # The size p was given.
     public heap_size(rdi p: reads *u8)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    table, count
 
     public heap_in_use()
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    pieces
 
     public heap_mapped()
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    mapped
 
     # The block of a piece in use, with its check number and guard bytes
     # whole; otherwise it stops the program.  who names the caller.
     piece_block(rdi p: reads *u8, rsi who: reads *u8)
         returns rax b: *Block
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    table, count
 
     # A block of slot-sized slots with one free, or 0.
@@ -97,17 +97,17 @@ functions
     # Add a mapping to the table; 0 if there is no memory for the table.
     add_block(rdi start: *u8, rsi bytes: i64, rdx slot: i64)
         returns rax b: *Block
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, mapped
 
     # Give a mapping back to the system and take it out of the table.
     remove_block(rdi b: *Block)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, mapped
 
     # Free a piece piece_block has checked.
     release(rdi p: *u8, rsi b: *Block)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped
 
     # Mark the piece in use, and write its guard bytes.
@@ -147,7 +147,7 @@ function heap_alloc {
     mov MAX_SIZE, most
     cmp most, size
     jle { return }                      # not too big: skip the failure
-    preserve rbx, r12, r13, r14, r15 {
+    preserve rbx, r12-r15 {
         mov size, want
         mov size, need
         add HEADER + 8, need            # the head, and the least guard bytes
@@ -218,7 +218,7 @@ function heap_resize {
           rax got   : i64
           rcx c     : u8
 
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov size, want
         preserve rdi
         mov piece_block(p, "heap_resize"), b
@@ -433,7 +433,7 @@ function add_block {
           rbp old   : i64                 # the bytes it has now
           rax got   : i64
 
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov start, at
         mov bytes, size
         mov slot, kind

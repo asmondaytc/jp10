@@ -48,51 +48,51 @@ buffers number : u8[4096]               # max_map_count, then /proc/self/maps
 functions
     public heap_alloc(rdi size: i64)
         returns rax p: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped, number
 
     public heap_resize(rdi p: *u8, rsi size: i64)
         returns rax q: *u8
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, pieces, mapped, number
 
     public heap_free(rdi p: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pieces, number
         uses    table, count
 
     public heap_size(rdi p: reads *u8)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    table, count
 
     public heap_in_use()
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    pieces
 
     public heap_mapped()
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    mapped
 
     # The record of a piece in use, with its guard bytes whole; otherwise
     # it stops the program.  who names the caller.
     piece_of(rdi p: reads *u8, rsi who: reads *u8)
         returns rax r: *Piece
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         uses    table, count
 
     # Room for one more record; -12 if there is no memory for it.
     table_room()
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
         changes table, room, mapped, number
         uses    count
 
     # A system call said -12: stop if it is the limit on mappings.
     map_limit(rdi who: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, number
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, number
 
     set_head(rdi p: *u8, rsi size: i64)
         changes rcx, rdx, r8
@@ -128,7 +128,7 @@ function heap_alloc {
     mov MAX_SIZE, most
     cmp most, size
     jle { return }                      # not too big: skip the failure
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov size, want
         mov table_room(), got
         cmp 0, got
@@ -203,7 +203,7 @@ function heap_resize {
           rbp old  : *u8
           rcx c    : u8
 
-    preserve r12, r13, r14, r15, rbp {
+    preserve r12-r15, rbp {
         mov size, want
         mov p, old
         call piece_of(p, "heap_resize")     # stops unless p is a piece in use
@@ -370,7 +370,7 @@ function map_limit {
           rbp who2  : reads *u8
           rax c     : u8
 
-    preserve rbx, r12, r13, r14, r15, rbp {
+    preserve rbx, r12-r15, rbp {
         mov who, who2
 
         # The limit, from /proc/sys/vm/max_map_count.

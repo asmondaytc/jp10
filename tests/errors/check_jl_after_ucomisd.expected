@@ -1,0 +1,2 @@
+tests/errors/check_jl_after_ucomisd.j10:16: error: jl cannot follow ucomisd
+    After a decimal compare use ja or jae, which never jump when a value is not a number; jb, jbe, je and jne after jp; and jp or jnp.

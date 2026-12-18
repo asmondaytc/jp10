@@ -1,0 +1,2 @@
+tests/errors/check_decimal_into_whole.j10:14: error: 1.5 is a decimal, and n is i64
+    To turn a decimal into a whole number, use fit.
