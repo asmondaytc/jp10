@@ -1,0 +1,13 @@
+# whole: the functions of whole.s (stage 8, tests/widen)
+library whole
+link lib whole
+
+functions
+    public c first_i8(a: i8) returns u64
+    public c first_u8(a: u8) returns u64
+    public c first_i16(a: i16) returns u64
+    public c first_u16(a: u16) returns u64
+    public c second_i8(a: i64, b: i8) returns u64
+    public c second_u16(a: i64, b: u16) returns u64
+    public c seventh_i16(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i16) returns u64
+    public c seventh_u8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: u8) returns u64

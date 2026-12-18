@@ -32,7 +32,9 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - It is its own project, separate from nasmkit
 - The translator is written in C and outputs GAS in AT&T format
 - Lite XL and the debugger work with it
-- It covers plain terminal, ncurses, SDL (graphics, input and sound) and GTK programs
+- It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is on the "Later, if needed" list (chapter 11): `term` does what full-screen programs need
+- Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
+- From version 1.0 on, nothing already written may break: a program that builds and runs with one version of `jp10`, and its libraries, builds and runs the same with every later one. `jp10 --version` says which version it is
 - Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
 
 **How it reads**
@@ -1109,6 +1111,7 @@ A line in the panel shows the real instructions for the line the cursor is on, a
 - F9 opens a terminal window that only shows the program's input and output, tied to gdb with `-inferior-tty-set`. gdb stays in the editor, so breakpoints, stepping, the register panel and the lights work as always. Ending the session closes the window.
 - The terminal program is `config.plugins.jp10.terminal`. By default it is the first of `xfce4-terminal`, `x-terminal-emulator` and `xterm` that is installed; if there is none, one clear message. A terminal set there is given the command and its words after `-e`, as `xterm` takes them; `xfce4-terminal` gets them after `-x`.
 - `< FILE` in the arguments is refused for a `term` program, which reads keys from the terminal.
+- **Found by the tests in a real window (after stage 8):** the terminal's own messages go to `/dev/null` through `sh`, as Lite XL's way of throwing output away closes it instead, and the terminal then wrote its warnings into its X connection and hung; the F5 window that waits for Enter is kept until it closes, as Lite XL kills a process whose object is thrown away; and while a program the plugin started runs, Lite XL looks at it 20 times a second even when another window has the focus, so a stop or an end shows at once.
 
 **Fix in nasmkit before copying.** JP10's plugin does these in its own copy, and nasmkit is left as it is:
 
@@ -1214,7 +1217,7 @@ use sdl2
 | Library | Gives you | Needs C? | Built from |
 | --- | --- | --- | --- |
 | `term` | Colours, cursor, single keys, window size | No | JP10 code: escape codes and system calls |
-| `ncurses` | Full-screen text, windows, menus | Yes | Description file |
+| `ncurses` | Full-screen text, windows, menus | Yes | Later, if needed (chapter 11): a description file, which `jp10 header` can write |
 | `sdl2` | Windows, drawing, keyboard, mouse, game controllers, sound, timers | Yes | Description file |
 | `gtk3` | Desktop windows, buttons, menus, dialogs, and Cairo drawing | Yes | Description file |
 
@@ -1243,11 +1246,14 @@ functions
 **`jp10 header NAME HEADER [PKG]`** (stage 8) writes a whole description file to standard output, such as `jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10`:
 
 - the `library NAME` line, and a `link pkg-config PKG` line when PKG is given;
-- a public `const` for each `#define` of a plain whole number;
+- a public `const` for each `#define` of a plain whole number, and for each value of an enum, as the compiler gives it;
+- a public `const SIZEOF_NAME` with the size of each union, and of each struct it cannot lay out, so that a program can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`;
 - a public struct for each struct whose fields all have JP10 types, and an opaque one (no braces) for the others;
 - a public `c` line for each function.
 
-Only what belongs to the library itself comes out. `SDL.h` pulls in the standard C headers, and their functions, constants and structs stay out: a line is kept only when it was declared in HEADER itself, or in a file under HEADER's folder or under one of PKG's include folders (`pkg-config --cflags-only-I`). A folder the C compiler searches on its own, such as `/usr/include`, never counts as one of these, so for `zlib.h` only `zlib.h` itself is read.
+Only what belongs to the library itself comes out. `SDL.h` pulls in the standard C headers, and their functions, constants and structs stay out: a line is kept only when it was declared in HEADER itself, or in a file under HEADER's folder or under one of PKG's include folders (`pkg-config --cflags-only-I`). A folder the C compiler searches on its own, such as `/usr/include`, never counts as one of these, so for `zlib.h` only `zlib.h` itself is read. A header that is itself in such a folder, such as `math.h` or `string.h`, declares much of itself in the C library's `bits/` files (`math.h`'s functions are in `bits/mathcalls.h`): every file in a `bits/` folder that HEADER includes, itself or through other such files, belongs too, but not what comes through another header such as `stdlib.h`.
+
+Names the C implementation keeps for itself, starting with `__` or with `_` and a capital, are left out of the constants and functions, and counted at the end. A parameter's name loses its leading `_`s (`__dest` is `dest`), as it is only a name.
 
 Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union, a bitfield, a macro that looks like a function) is listed at the end too, for a person to write by hand.
 
@@ -1281,7 +1287,7 @@ Some C names cannot be used in JP10 because they are instructions, keywords or s
 - **After `...` (decided while building):** a whole-number constant is an `i32`, or an `i64` (`u64`) if it does not fit; a decimal constant an `f64`; a string a `reads *u8`; an array a pointer to its items; a variable keeps its type, but `i8`, `u8`, `i16` and `u16` widen to `i32`, as C does. An `f32` is refused: C wants a double, so convert it with `cvtss2sd`. `al` gets the number of decimal arguments in `xmm` registers.
 - **Small whole numbers to C** are widened to 32 bits in their register or stack slot, as compilers expect.
 - **Arguments on the stack** are stored before any register is loaded; a value not already in a register (or a small constant) goes through `r11`, so no argument may be read from `r11` in such a call.
-- **`jp10 header` (decided while building):** a declaration that is `static` (an inline function) has no symbol and is left out; a packed struct, whose fields are not lined up, stays opaque; a pointer to a struct from the system's own headers (such as `FILE *`) is `*u8`; a typedef of a pointer is read as what it stands for (`z_streamp` is `*z_stream`); a struct's tag and its typedef are one struct, under the typedef's name. Enum values are not turned into constants yet.
+- **`jp10 header` (decided while building):** a declaration that is `static` (an inline function) has no symbol and is left out; a packed struct, whose fields are not lined up, stays opaque; a pointer to a struct from the system's own headers (such as `FILE *`) is `*u8`; a typedef of a pointer is read as what it stands for (`z_streamp` is `*z_stream`); a struct's tag and its typedef are one struct, under the typedef's name.
 - **Where they live:** `lib/cstd.j10` (C's standard library: printf, qsort, strcmp, fflush, malloc, free and so on) and `lib/cmath.j10` (`link lib m`).
 
 ### Sound
@@ -1329,7 +1335,7 @@ functions
 (The lines are shortened here: in the file, each `public` entry is on its own line, and each function lists what it changes, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.)
 
 - `term_start` keeps the terminal's settings, then turns off echo, line editing and the signal keys, and switches to the terminal's other screen. A program not run in a terminal gets -25.
-- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses (stage 9) has its own `KEY_UP`, so a program uses one of the two libraries, not both.
+- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses (later, if needed) has its own `KEY_UP`, so a program would use one of the two libraries, not both.
 - **Keys.** `term_key` waits for one key. A plain byte comes back as it is: letters, digits, Ctrl+C as 3, Ctrl+Z as 26, Enter as 13, Backspace as 127. The arrows, Home, End, Insert, Delete, Page Up, Page Down and F1 to F12 come back as their `KEY_` value, with or without Shift or Ctrl held. A negative number is an error from `read` or `poll`.
 - **Escape against an arrow.** Escape alone and an arrow key both start with byte 27. After a 27, `term_key` waits up to 100 ms for more, as vim does. Once `ESC [` or `ESC O` has arrived, it waits up to 1 second for the rest, so a slow connection still gives an arrow. A sequence it does not know gives `KEY_UNKNOWN`, never stray letters. Escape followed at once by another key gives `KEY_ESCAPE`, and the other key comes next.
 - **Resizing.** No signals are needed: while it waits, `term_key` looks at the window size every 100 ms, and gives `KEY_RESIZE` when it has changed. The program then asks `term_size` and draws again.
@@ -1341,7 +1347,7 @@ functions
 - **One way out.** A full-screen program says it once: `start` calls `term_start`, then one function that runs the whole screen and returns a status, then `term_end`, and only then prints any message and exits. Every way out the program controls goes through that one line. The docs teach this, and `menu` is written this way.
 - **From deep inside,** `term_exit(status)` and `term_fail(message, status)` put the terminal back first, then exit; `term_fail` prints the message on standard error after the screen is normal again.
 - **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits; by custom with status 130, the shell's own value for Ctrl+C. In ncurses, calling `raw` does the same.
-- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals come in stage 9, with ncurses, and threads in stage 10, with SDL's sound callback. Until then no syntax reaches either.
+- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals are on the "Later, if needed" list (chapter 11): `term` needs none. Threads come in stage 10, with SDL's sound callback. Until then no syntax reaches either.
 - **Not covered:** a crash or `kill`. Typing `reset` repairs the shell.
 
 ## 10. Testing
@@ -1354,7 +1360,7 @@ A translator bug gives a wrong program that looks right, so tests start with the
 - **Agrees with C:** random arithmetic, comparisons and size changes, run in both and compared. Signed and unsigned edge cases hide here.
 - **Debugs correctly:** a scripted gdb session that stops at set lines. This includes stepping with `next` through `if`, `else`, a nested loop and `fit`, where several labels share a line.
 
-`make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
+`make test` runs `tests/run_tests.sh`. Besides `jp10`, `as`, `ld` and `gdb`, the tests use only `sh`, `cmp`, `diff`, `grep` and the basic file commands, and for the editor's tests in a real window `Xvfb`, `xdotool`, `xwd`, `xmodmap` and `xfce4-terminal`. Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
 
 **A test-only build.** With the environment variable `JP10_TEST_BUILD=1`, `jp10` makes a build for the tests, and says so on stderr every time, so it can never be left on without notice. It fills with junk every register a call or system call may change, except the result, right after the call; `r11` after each line that uses it; and at a function's start, the registers the check calls empty that are in its `changes` (in `start`, every register but `rsp`). Around each call to your own functions it checks `rsp` and every register the function's contract keeps, and stops the program with status 99 if one changed. Results must be the same with and without the junk.
 
@@ -1378,6 +1384,10 @@ A translator bug gives a wrong program that looks right, so tests start with the
 
 **Stage 8, second half.** `tests/tools/cagree` writes programs, their description files and their C functions: C functions with 1 to 12 arguments of every type, from constants, registers, stack names and data, so some go on the stack; callbacks C calls with up to six whole numbers and six decimals; and calls with `...`. Every C function also checks that the stack was lined up to 16 bytes. Each runs in the three builds. `csort` is compared with `sort -n`, from a file and standard input, with ties, `-0`, no final newline and 200,000 lines. `tests/cexit.j10` checks that `exit` writes `printf`'s buffer, and a test checks that `print_c.j10` differs from `print.j10` only by the `fflush`. `jp10 header` is run on `tests/header`'s own small library (with a `.pc` file), whose output is compared line for line and then used by a program, with a hand-written second library, in the three builds; and on zlib, SDL2, ncurses and GTK 3 when pkg-config knows them, where `jp10` must take every line. pathcheck has an `f32`, and the contract tests keep `xmm` registers with `preserve`. Broken copies include a frame not lined up, `al` left 0, the seventh decimal on the stack, `exit` left as the system call, `print_c` without its `fflush`, and callbacks that may change `rbx` or whose lists are not followed.
 
+**After stage 8.** `tests/tools/hdrcheck` checks what `jp10 header` writes for `math.h`, `string.h`, `zlib.h`, `ncurses.h` and `SDL.h` against the real headers, sharing no code with `jp10`. It compiles a C file that calls every function with an argument of a struct type it cannot take, so that gcc's own errors name each argument's type, and a second that does the same for the result; the compiler is then asked what each type is (whole number, decimal or pointer, its size and its sign), and that must be what the JP10 type says, with the same number of arguments. Every struct's size and every field's place and size, worked out from the JP10 types by C's rules, are checked with `offsetof` and `sizeof`, and every constant with its value. `ncurses.h` stays among them: it is a hard case, and it keeps the door open. A gdb test stops in `csort`'s `compare` and checks that `bt` goes through C's `qsort` to the line of `start` that called it (gdb names that frame `main`, as a program that uses C starts as `main`). `tests/widen` checks that 8- and 16-bit arguments reach C widened to 32 bits, from constants, registers and data, in registers and on the stack: a function in assembly gives back the whole register or stack slot.
+
+**The editor in a real window (after stage 8).** `Xvfb` and `xdotool` are installed. `tests/editor/x11.sh` starts an X display of its own with `Xvfb` (which picks a free display number) and runs Lite XL on it, never on the screen in use: every program it starts gets that display and no Wayland display, no session bus, and settings folders of its own. `tests/editor/x11.lua` runs inside Lite XL, presses keys and clicks with `xdotool`, and takes pictures of the screen with `xwd`; `tests/tools/xwdpng` turns them into PNG files to look at, in `tests/out/x11/pictures`, and PPM files the test reads pixels from. It checks that each kind of word is drawn in its theme colour and that an `asm` block's lines are tinted; that a mistake saved with Ctrl+S has its gutter mark, the line under it and the box with the message; that F9, F10 and F8 from the keyboard debug, a click on a register's row chooses it for the lights, a click on a bit's light or on ZF flips it in the program and the light then shows lit; that dragging the line beside the register panel makes the panel wider, and it stays so; and that F5 and F9 on `menu` open a real `xfce4-terminal` window, keys typed there reach the program, the F5 window shows the status and waits for Enter, and the F9 window closes when the session ends, by itself or by Shift+F5. If `Xvfb`, `xdotool`, `xwd`, `xmodmap` or `xfce4-terminal` is missing, these tests are skipped with one message.
+
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
 
 ## 11. Build order
@@ -1395,15 +1405,22 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 6. Editor | Build, error marks, debugger, named registers, the declare and jump keys | A bug in `wc` can be found without leaving Lite XL |
 | 7. First libraries | Several source files and shared declarations, as a program's own libraries; public entries; libraries that use libraries; arrays with starting values; the term, arena and heap libraries; heap guard mode; full-screen programs in the editor | `tac` matches the system's `tac` and a full-screen `menu` works, with the terminal the same afterwards, byte for byte (chapter 10) |
 | 8. Calling C | First half: f64 and f32, decimal arithmetic, compares and conversions, printing and reading decimals, `if` with one test, register ranges. Second half: C calls, callbacks, description files, jp10 header | First half: `stats` agrees with the same program in C, and decimals agree with C bit for bit. Second half: `csort` agrees with `sort -n`, and C functions and callbacks with up to 12 arguments get the right values |
-| 9. ncurses | The ncurses description file | A file viewer with search works |
+| 9. Everyday libraries | Libraries written in JP10: files and folders, sorting, text that grows, and hashing | `dupes` finds duplicate files, as nasmkit's does. Ted writes `dupes` |
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
 | 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
+
+**Later, if needed.** These are left out until a program needs them, and nothing stops them coming later:
+
+- **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
+- **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
+
+**Version 1.0 (after stage 8).** `jp10 --version` prints `JP10 1.0`, and the commit is tagged `v1.0`. From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version.
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 
 **Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory (chapter 4, settled). Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
 
-**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
+**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9 then; now later, if needed), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 
@@ -1416,7 +1433,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Stage 7: several files.** A program split over several files is the program and its own libraries, found by `use` in the program's folder (chapter 5). A shared declarations file is a library with public entries and no code. A single file always stays enough for a whole program.
 
-**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
+**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9 then; now later, if needed), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 

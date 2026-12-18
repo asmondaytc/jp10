@@ -1,0 +1,23 @@
+# colours: one word of each kind, for the tests in a real window (stage 8)
+program colours
+use print
+
+const   SIZE = 16
+text    hello = "hello"
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+    mov SIZE, n
+    cmp 0, n
+    je {
+        call print(hello)
+    }
+    asm {
+        nop
+    }
+    call exit(0)
+}

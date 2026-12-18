@@ -1,0 +1,64 @@
+# widen: 8- and 16-bit arguments reach C widened to 32 bits (stage 8).
+# whole.s gives each argument back as its whole register or stack slot;
+# show prints the low 32 bits, which the C ABI says hold the value
+# sign-extended (i8, i16) or zero-extended (u8, u16).  The arguments come
+# from constants, registers and data, in the first and second registers
+# and on the stack.
+program widen
+use print
+use whole
+
+const   LOW = 0xFFFFFFFF
+data    small : i8 = -3
+        wide  : u16 = 40000
+
+functions
+    show(rdi x: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+
+    start()
+
+code
+# The low 32 bits of x, in hex, on a line.
+function show {
+    regs  rax low : u64
+
+    mov LOW, low
+    and low, x
+    call print(hex(x), "\n")
+}
+
+function start {
+    regs  rbx b : i8
+          r12 c : u8
+          r13 h : i16
+          r14 got : u64
+
+    mov -1, b
+    mov 200, c
+    mov -2, h
+
+    mov first_i8(-1), got
+    call show(got)
+    mov first_i8(b), got
+    call show(got)
+    mov first_i8(small), got
+    call show(got)
+    mov first_u8(200), got
+    call show(got)
+    mov first_u8(c), got
+    call show(got)
+    mov first_i16(h), got
+    call show(got)
+    mov first_u16(wide), got
+    call show(got)
+    mov second_i8(7, b), got
+    call show(got)
+    mov second_u16(7, 65535), got
+    call show(got)
+    mov seventh_i16(1, 2, 3, 4, 5, 6, h), got
+    call show(got)
+    mov seventh_u8(1, 2, 3, 4, 5, 6, c), got
+    call show(got)
+    call exit(0)
+}

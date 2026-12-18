@@ -1,2 +1,2 @@
 tests/errors/parse_use.j10:2: error: the ncurses library is not supported yet
-    It comes in stage 9.
+    It comes later, if a program needs it: term does what full-screen programs need.  jp10 header can write a description file for it into the program's folder.

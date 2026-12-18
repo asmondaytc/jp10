@@ -1,6 +1,6 @@
 # Getting started with JP10
 
-This guide builds nine programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10.
+This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It is written for JP10 1.0 (`jp10 --version`); from 1.0 on, nothing already written breaks, so what you write here keeps building with later versions.
 
 ## 1. Hello
 

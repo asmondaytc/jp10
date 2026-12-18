@@ -1,0 +1,7 @@
+# An 8- or 16-bit argument goes to C in a register without being widened to 32 bits.
+file lower.c
+old
+        if (d->is_c && m.dst_bits < 32 && !IS_XMM(m.dst))
+            m.dst_bits = 32;
+new
+end

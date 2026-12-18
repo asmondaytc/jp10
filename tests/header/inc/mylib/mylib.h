@@ -23,6 +23,9 @@ typedef struct { char tag; double value; short n; } my_padded;
 struct my_nested { my_point a; long b[4]; const char *name; int code; };
 struct my_bits { unsigned a : 3; };
 union my_union { int i; float f; };
+/* enum values, given, counted on and worked out; a union with only a typedef */
+enum my_colour { MY_RED, MY_GREEN = 5, MY_BLUE, MY_DARK = -1, MY_MASK = 1 << 4 };
+typedef union { long l; double d; char c[12]; } my_value;
 typedef int (*my_compare)(const void *, const void *);
 typedef my_thing *my_handle;
 

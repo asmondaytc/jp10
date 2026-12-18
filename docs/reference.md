@@ -1,6 +1,8 @@
 # JP10 reference
 
-This covers JP10 as it stands after stage 7, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.0, as it stands after stage 8, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+
+**From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
 ## 1. Files and sections
 
@@ -459,7 +461,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **A program that uses C** (one that ends up with a `c` line): `start` is C's `main`, `exit` is C's `exit`, `use print` reads `lib/print_c.j10`, which empties C's buffers before it writes, and `gcc -no-pie` links it. A function named `main` is an error there. The program's own names stay local, so they never meet C's.
 
-**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out; what it cannot turn into a line (a macro that looks like a function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
+**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`. What it cannot turn into a line (a macro that looks like a function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
 
 ## 19. Commands
 
@@ -471,6 +473,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
+| `jp10 --version` | Prints `JP10 1.0` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.
 

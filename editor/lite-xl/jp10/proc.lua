@@ -24,6 +24,21 @@ return function(J)
     return proc
   end
 
+  -- Without the focus, Lite XL waits for the next event of its window
+  -- with no time limit, so no thread runs: a program that stops at a
+  -- breakpoint or ends while its terminal window has the focus would not
+  -- show until the mouse came back (found by the tests on Xvfb).  While a
+  -- process started here runs, it looks again 20 times a second.
+  local wait_event = system.wait_event
+  system.wait_event = function(...)
+    if select("#", ...) == 0 then
+      for proc in pairs(running) do
+        if proc:running() then return wait_event(0.05) end
+      end
+    end
+    return wait_event(...)
+  end
+
   -- Stop every process started here (when the editor closes).
   function J.stop_all()
     for proc in pairs(running) do

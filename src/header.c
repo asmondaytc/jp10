@@ -172,6 +172,7 @@ static char cflags[4096];       /* from pkg-config --cflags, or empty */
 static List own_dirs;           /* HEADER's folder and PKG's include folders */
 static List system_dirs;        /* the folders gcc searches on its own */
 static char header_path[1024];  /* HEADER, found */
+static List own_files;          /* for a HEADER in a system folder: the bits/ files it includes */
 static const char *header_arg;  /* HEADER, as given: the probes include it */
 
 static int under(const char *path, const char *dir)
@@ -187,7 +188,7 @@ static int belongs(const char *path)
 {
     int i, j;
 
-    if (strcmp(path, header_path) == 0)
+    if (strcmp(path, header_path) == 0 || in(&own_files, path))
         return 1;
     for (i = 0; i < own_dirs.n; i++) {
         int is_system = 0;
@@ -233,6 +234,58 @@ static void find_system_dirs(void)
         if (on && line[0] == ' ')
             add_to(&system_dirs, trim(line));
     }
+}
+
+/*
+ * A header in a system folder, such as math.h, declares much of itself
+ * in glibc's bits/ files: math.h's functions are in bits/mathcalls.h.
+ * Those belong too: every file in a bits/ folder that HEADER includes,
+ * itself or through such files, but not through another header such as
+ * stdlib.h.  gcc -H gives the tree: one dot for each level.
+ */
+static void find_own_bits(void)
+{
+    char cmd[6000], *text, *line, *next;
+    char *stack[64];
+    int keep[64], i, in_system = 0;
+
+    for (i = 0; i < system_dirs.n; i++)
+        if (under(header_path, system_dirs.s[i]))
+            in_system = 1;
+    if (!in_system)
+        return;
+    snprintf(cmd, sizeof cmd, "gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
+             in_tmp("tree.txt"));
+    if (shell(cmd) != 0)
+        return;
+    text = read_whole(in_tmp("tree.txt"));
+    for (line = text; line != NULL && *line; line = next) {
+        int depth = 0;
+        const char *path;
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = '\0';
+        while (line[depth] == '.')
+            depth++;
+        if (depth == 0 || depth >= 64 || line[depth] != ' ')
+            continue;
+        path = line + depth + 1;
+        stack[depth] = (char *)path;
+        if (depth == 1)
+            keep[depth] = strcmp(path, header_path) == 0;
+        else
+            keep[depth] = keep[depth - 1] && strstr(path, "/bits/") != NULL;
+        if (depth > 1 && keep[depth] && !in(&own_files, path))
+            add_to(&own_files, path);
+    }
+    (void)stack;
+}
+
+/* A name the C implementation keeps for itself: __x, or _X. */
+static int implementation_name(const char *name)
+{
+    return name[0] == '_' && (name[1] == '_' || isupper((unsigned char)name[1]));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1128,6 +1181,8 @@ typedef struct {
 static Struct *structs;
 static int nstructs;
 static List unions;             /* unions the library defines: listed */
+static List union_ctype;        /* each one as C writes it: "union TAG" or its typedef */
+static List enum_names;         /* the values of the library's enums */
 
 static Struct *find_struct_named(const char *name)
 {
@@ -1257,9 +1312,70 @@ static void find_structs(void)
             depth++;
         else if (strcmp(t, "}") == 0 || strcmp(t, ")") == 0)
             depth--;
-        if (depth == 0 && strcmp(t, "union") == 0 && belongs(toks[i].file) && i + 2 < ntoks
-            && strcmp(toks[i + 2].text, "{") == 0 && !in(&unions, toks[i + 1].text))
-            add_to(&unions, toks[i + 1].text);
+        if (depth == 0 && strcmp(t, "union") == 0 && belongs(toks[i].file)) {
+            /* union TAG { ... }  or  typedef union [TAG] { ... } NAME; */
+            int u = i + 1, d2, uc;
+            const char *utag = NULL;
+
+            if (u < ntoks && is_ident_start((unsigned char)toks[u].text[0]))
+                utag = toks[u++].text;
+            if (u < ntoks && strcmp(toks[u].text, "{") == 0) {
+                for (d2 = 0, uc = u; uc < ntoks; uc++) {
+                    if (strcmp(toks[uc].text, "{") == 0)
+                        d2++;
+                    else if (strcmp(toks[uc].text, "}") == 0 && --d2 == 0)
+                        break;
+                }
+                if (i > 0 && strcmp(toks[i - 1].text, "typedef") == 0 && uc + 2 < ntoks
+                    && is_ident_start((unsigned char)toks[uc + 1].text[0])
+                    && strcmp(toks[uc + 2].text, ";") == 0) {
+                    if (!in(&unions, toks[uc + 1].text)) {
+                        add_to(&unions, toks[uc + 1].text);
+                        add_to(&union_ctype, toks[uc + 1].text);
+                    }
+                } else if (utag != NULL && !in(&unions, utag)) {
+                    char ct[300];
+                    const char *alias = lookup(&alias_tag, &alias_name, utag);
+
+                    snprintf(ct, sizeof ct, "union %s", utag);
+                    add_to(&unions, alias != NULL ? alias : utag);
+                    add_to(&union_ctype, ct);
+                }
+            }
+        }
+        /* enum [TAG] { A, B = 2, ... }: the names, for the compiler to give values */
+        if (strcmp(t, "enum") == 0 && belongs(toks[i].file)) {
+            int u = i + 1, d2;
+
+            if (u < ntoks && is_ident_start((unsigned char)toks[u].text[0]))
+                u++;
+            if (u < ntoks && strcmp(toks[u].text, "{") == 0) {
+                int expect = 1;
+
+                for (d2 = 0; u < ntoks; u++) {
+                    const char *x = toks[u].text;
+
+                    if (strcmp(x, "{") == 0 || strcmp(x, "(") == 0) {
+                        d2++;
+                        continue;
+                    }
+                    if (strcmp(x, "}") == 0 || strcmp(x, ")") == 0) {
+                        if (--d2 == 0)
+                            break;
+                        continue;
+                    }
+                    if (d2 == 1 && strcmp(x, ",") == 0) {
+                        expect = 1;
+                        continue;
+                    }
+                    if (d2 == 1 && expect && is_ident_start((unsigned char)x[0])) {
+                        if (!in(&enum_names, x))
+                            add_to(&enum_names, x);
+                        expect = 0;
+                    }
+                }
+            }
+        }
         if (depth != 0 || strcmp(t, "struct") != 0 || !belongs(toks[i].file))
             continue;
         is_typedef = i > 0 && strcmp(toks[i - 1].text, "typedef") == 0;
@@ -1495,6 +1611,82 @@ static void probe_structs(void)
     free(dropped);
 }
 
+/* A constant to write: its name and value, unless a #define already
+ * gave the name one. */
+static void add_const(const char *name, const char *value)
+{
+    int i;
+
+    for (i = 0; i < nconsts; i++)
+        if (strcmp(consts[i].name, name) == 0)
+            return;
+    consts = grow_one(consts, (size_t)nconsts, sizeof *consts);
+    consts[nconsts].name = xstrdup(name);
+    consts[nconsts].value = xstrdup(value);
+    nconsts++;
+}
+
+/*
+ * Values only the compiler knows: each enum value, and the size of each
+ * union and of each struct that cannot be laid out, written as the
+ * constant SIZEOF_NAME so that a program can set aside room for one.
+ */
+static void probe_values(void)
+{
+    char head[1200], buf[2048];
+    List lines = { 0 };
+    int *dropped, i;
+    char *out, *line;
+
+    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n",
+             header_arg);
+    for (i = 0; i < enum_names.n; i++) {
+        snprintf(buf, sizeof buf, "printf(\"e %d %%lld\\n\", (long long)(%s));", i,
+                 enum_names.s[i]);
+        add_to(&lines, buf);
+    }
+    for (i = 0; i < unions.n; i++) {
+        snprintf(buf, sizeof buf, "printf(\"u %d %%lld\\n\", (long long)sizeof(%s));", i,
+                 union_ctype.s[i]);
+        add_to(&lines, buf);
+    }
+    for (i = 0; i < nstructs; i++) {
+        if (structs[i].body == NULL || structs[i].has_layout)
+            continue;
+        snprintf(buf, sizeof buf, "printf(\"s %d %%lld\\n\", (long long)sizeof(%s));", i,
+                 structs[i].ctype);
+        add_to(&lines, buf);
+    }
+    if (lines.n == 0)
+        return;
+    dropped = xmalloc(sizeof(int) * (size_t)lines.n);
+    out = run_probes(head, &lines, dropped);
+    for (line = out; line != NULL && *line; ) {
+        char kind, v[40], nm[600];
+        int id;
+        long long x;
+
+        if (sscanf(line, "%c %d %lld", &kind, &id, &x) == 3 && id >= 0) {
+            snprintf(v, sizeof v, "%lld", x);
+            if (kind == 'e' && id < enum_names.n) {
+                add_const(enum_names.s[id], v);
+            } else if (kind == 'u' && id < unions.n) {
+                snprintf(nm, sizeof nm, "SIZEOF_%s", unions.s[id]);
+                add_const(nm, v);
+            } else if (kind == 's' && id < nstructs) {
+                snprintf(nm, sizeof nm, "SIZEOF_%s", structs[id].name);
+                add_const(nm, v);
+                structs[id].size = (int)x;
+            }
+        }
+        line = strchr(line, '\n');
+        if (line != NULL)
+            line++;
+    }
+    free(out);
+    free(dropped);
+}
+
 /* ------------------------------------------------------------------ */
 /* Names                                                              */
 /* ------------------------------------------------------------------ */
@@ -1571,7 +1763,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     char cmd[6000], *text, *at;
     Text left = { 0 };
     List used = { 0 };          /* names written so far */
-    int i, j, pass;
+    int i, j, pass, kept_by_c = 0;
 
     if (strchr(name, '\'') != NULL || strchr(header, '\'') != NULL
         || (pkg != NULL && strchr(pkg, '\'') != NULL))
@@ -1654,6 +1846,8 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             add_to(&own_dirs, dir);
         }
     }
+
+    find_own_bits();
 
     /* the functions */
     snprintf(cmd, sizeof cmd, "gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
@@ -1753,6 +1947,8 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             break;
     }
 
+    probe_values();
+
     /* ---- Write the file ---- */
     printf("#############################################################\n"
            "##  %s.j10: written by jp10 header from %s\n"
@@ -1779,6 +1975,10 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             const char *why = bad_name(consts[i].name);
             int k, clash = 0;
 
+            if (implementation_name(consts[i].name)) {
+                kept_by_c++;
+                continue;
+            }
             for (k = 0; k < nfuncs; k++)
                 if (strcmp(funcs[k].name, consts[i].name) == 0)
                     clash = 1;
@@ -1813,8 +2013,12 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             printf("%s public %s", first ? "\nstruct " : "       ", s->name);
             first = 0;
             if (!s->has_layout) {
-                printf("%*s# contents unknown: only pointers to it\n",
-                       (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "");
+                if (s->body != NULL && s->size > 0)
+                    printf("%*s# contents unknown: only pointers to it; SIZEOF_%s bytes\n",
+                           (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "", s->name);
+                else
+                    printf("%*s# contents unknown: only pointers to it\n",
+                           (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "");
                 if (s->body != NULL && s->why != NULL)
                     put(&left, "#   struct %s: opaque, because %s\n", s->name, s->why);
                 continue;
@@ -1859,6 +2063,10 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         const char *types[MAX_ARGS], *rt = NULL, *why = f->why;
         List pnames = { 0 };
 
+        if (implementation_name(f->name)) {
+            kept_by_c++;
+            continue;
+        }
         for (j = 0; j < f->nparams && why == NULL; j++) {
             const char *w;
 
@@ -1890,8 +2098,13 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         for (j = 0; j < f->nparams; j++) {
             char nm[64];
 
-            if (f->names[j] != NULL && !in(&pnames, f->names[j]))
-                snprintf(nm, sizeof nm, "%s", safe_name(f->names[j]));
+            const char *pn = f->names[j];
+
+            /* __dest becomes dest: a parameter's name is only a name */
+            while (pn != NULL && pn[0] == '_' && is_ident_start((unsigned char)pn[1]))
+                pn++;
+            if (pn != NULL && !in(&pnames, safe_name(pn)))
+                snprintf(nm, sizeof nm, "%s", safe_name(pn));
             else
                 snprintf(nm, sizeof nm, "a%d", j + 1);
             add_to(&pnames, nm);
@@ -1906,9 +2119,15 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     }
 
     for (i = 0; i < unions.n; i++)
-        put(&left, "#   union %s: a union, which JP10 has no type for\n", unions.s[i]);
+        put(&left, "#   union %s: a union, which JP10 has no type for (SIZEOF_%s is its size)\n",
+            unions.s[i], unions.s[i]);
     for (i = 0; i < macro_functions.n; i++)
-        put(&left, "#   %s: a macro that looks like a function\n", macro_functions.s[i]);
+        if (implementation_name(macro_functions.s[i]))
+            kept_by_c++;
+        else
+            put(&left, "#   %s: a macro that looks like a function\n", macro_functions.s[i]);
+    if (kept_by_c > 0)
+        put(&left, "#   %d names the C implementation keeps for itself (__x and _X)\n", kept_by_c);
     if (left.n > 0)
         printf("\n# Left out, for a person to write by hand:\n%s", left.s);
     remove_tmpdir();

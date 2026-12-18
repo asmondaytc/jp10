@@ -1,0 +1,7 @@
+# An 8- or 16-bit argument goes to C on the stack without being widened to 32 bits.
+file lower.c
+old
+        if (pa->type->letter != 'f' && bits < 32)
+            bits = 32;
+new
+end

@@ -32,7 +32,9 @@
 #      with the register check on every line of every program here, and
 #      with tests/tools/pathcheck on random functions
 #  20. The editor: the real Lite XL with the plugin and no visible window,
-#      alone and beside nasmkit and pascalkit (tests/editor)
+#      alone and beside nasmkit and pascalkit (tests/editor), and in a real
+#      window on an X display of its own (Xvfb, xdotool, xwd, xmodmap and
+#      xfce4-terminal; skipped with one message if one is missing)
 #  21. Stage 7: programs of several files and the library rules, tac
 #      against the system's tac, the heap and the arena against a model in
 #      C, guard mode, and term and menu in a pseudo-terminal
@@ -528,6 +530,11 @@ awk 'BEGIN {
 }' > "$OUT/csort/random"
 LC_ALL=C sort -n "$OUT/csort/random" > "$OUT/csort/random.want"
 gcc -shared -fPIC -Itests/header/inc -o "$OUT/header/libmylib.so" tests/header/mylib.c
+# libwhole.so: the functions of tests/widen/whole.s, which give back an
+# argument's whole register (the widening of 8- and 16-bit arguments).
+mkdir -p "$OUT/widen"
+gcc -shared -o "$OUT/widen/libwhole.so" tests/widen/whole.s
+cp tests/widen/widen.j10 tests/widen/whole.j10 "$OUT/widen/"
 PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
     2> "$OUT/header/mylib.err"
 cp tests/header/use.j10 tests/header/mylib_extra.j10 "$OUT/header/"
@@ -809,6 +816,11 @@ check_c() {   # JP10
         || { why="the mylib program does not build"; return 1; }
     LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
     cmp -s "$OUT/header/use.got" tests/header/use.expected || { why="the mylib program: $(diff tests/header/use.expected "$OUT/header/use.got" | head -3 | tr '\n' ' ')"; return 1; }
+    LIBRARY_PATH="$OUT/widen" $1 build "$OUT/widen/widen.j10" 2> /dev/null \
+        || { why="widen does not build"; return 1; }
+    LD_LIBRARY_PATH="$OUT/widen" "$OUT/widen/widen" > "$OUT/widen.got" 2> /dev/null
+    cmp -s "$OUT/widen.got" tests/widen/widen.expected \
+        || { why="widen: $(diff tests/widen/widen.expected "$OUT/widen.got" | head -3 | tr '\n' ' ')"; return 1; }
     $1 build tests/cexit.j10 2> /dev/null || { why="cexit does not build"; return 1; }
     tests/cexit > "$OUT/cexit.out"
     status=$?
@@ -1168,8 +1180,15 @@ command_error "an unknown command" 2 \
        for the editor: jp10 regs FILE [LINE], jp10 names FILE,
        jp10 where FILE LINE NAME
        jp10 header NAME HEADER [PKG]   a description file for a C library
+       jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
+
+if [ "$($JP10 --version)" = "JP10 1.0" ]; then
+    ok "jp10 --version prints JP10 1.0"
+else
+    bad "jp10 --version prints JP10 1.0" "$($JP10 --version 2>&1)"
+fi
 
 command_error "a library given to build" 1 \
 "lib/print.j10:16: error: lib/print.j10 is a library, not a program
@@ -1596,11 +1615,20 @@ sh tests/editor/run.sh "$JP10" "$OUT/editor" > "$OUT/editor.txt" 2>&1 &
 alone=$!
 sh tests/editor/run.sh "$JP10" "$OUT/editor-kits" kits > "$OUT/editor-kits.txt" 2>&1 &
 beside=$!
+# And in a real window, on an X display of its own (Xvfb), never the screen
+# in use: real keys and clicks, pictures to look at in tests/out/x11/pictures,
+# and full-screen programs in a real xfce4-terminal (tests/editor/x11.sh).
+sh tests/editor/x11.sh "$JP10" "$OUT/x11" > "$OUT/x11.txt" 2>&1 &
+window=$!
 wait $alone
 wait $beside
-for kind in alone kits; do
-    if [ $kind = alone ]; then file="$OUT/editor.txt"; label="editor"
-    else file="$OUT/editor-kits.txt"; label="editor, beside nasmkit and pascalkit"; fi
+wait $window
+for kind in alone kits x11; do
+    case $kind in
+        alone) file="$OUT/editor.txt"; label="editor" ;;
+        kits)  file="$OUT/editor-kits.txt"; label="editor, beside nasmkit and pascalkit" ;;
+        x11)   file="$OUT/x11.txt"; label="editor in a real window" ;;
+    esac
     what=""
     detail=""
     while IFS= read -r line; do
@@ -1608,6 +1636,7 @@ for kind in alone kits; do
             "version "*) echo "note  $label: Lite XL ${line#version }" ;;
             "pass "*) ok "$label: ${line#pass }" ;;
             "skip "*) echo "note  $label: ${line#skip }" ;;
+            "pictures "*) echo "note  $label: pictures in ${line#pictures }" ;;
             "FAIL "*)
                 [ -n "$what" ] && bad "$label: $what" "$detail"
                 what=${line#FAIL }
@@ -2232,15 +2261,51 @@ for kind in normal junk check; do
             "$(cat "$OUT/header/use.err")" "$(diff tests/header/use.expected "$OUT/header/use.got" | head -6)"
     fi
 done
+# 8- and 16-bit arguments reach C widened to 32 bits: tests/widen/whole.s
+# gives back each argument's whole register or stack slot.
+for kind in plain test check; do
+    case $kind in
+        plain) LIBRARY_PATH="$OUT/widen" $JP10 build "$OUT/widen/widen.j10" 2> "$OUT/widen.err" ;;
+        test)  LIBRARY_PATH="$OUT/widen" JP10_TEST_BUILD=1 $JP10 build "$OUT/widen/widen.j10" 2> "$OUT/widen.err" ;;
+        check) LIBRARY_PATH="$OUT/widen" $JP10 build --check "$OUT/widen/widen.j10" 2> "$OUT/widen.err" ;;
+    esac
+    LD_LIBRARY_PATH="$OUT/widen" "$OUT/widen/widen" > "$OUT/widen.got" 2>&1
+    if cmp -s "$OUT/widen.got" tests/widen/widen.expected; then
+        ok "8- and 16-bit arguments reach C widened to 32 bits, in registers and on the stack ($kind build)"
+    else
+        bad "8- and 16-bit arguments reach C widened to 32 bits ($kind build)" \
+            "$(grep -v '^jp10: note' "$OUT/widen.err")" "$(diff tests/widen/widen.expected "$OUT/widen.got" | head -6)"
+    fi
+done
+
+# gdb, stopped in csort's compare, which C's qsort calls: the call stack
+# goes from compare through the C library's qsort back to the line of
+# start that calls qsort.  (A program that uses C starts as main, so gdb
+# names start's frame main.)
+$JP10 build tests/csort.j10 2> "$OUT/csort-gdb.err"
+printf '3\n1\n2\n' > "$OUT/csort-gdb.txt"
+gdb -nx -batch -ex 'break compare' -ex "run $OUT/csort-gdb.txt" -ex 'bt' tests/csort \
+    > "$OUT/csort-gdb.out" 2>&1
+qline=$(grep -n 'call qsort(' tests/csort.j10 | cut -d: -f1)
+if grep -q '^#0  compare () at tests/csort.j10:' "$OUT/csort-gdb.out" \
+   && grep -q '^#[1-9].* in qsort' "$OUT/csort-gdb.out" \
+   && grep -q "^#[1-9].* in main () at tests/csort.j10:$qline\$" "$OUT/csort-gdb.out"; then
+    ok "gdb: stopped in compare, bt goes through C's qsort to start's line $qline"
+else
+    bad "gdb: stopped in compare, bt goes through C's qsort to start" \
+        "$(cat "$OUT/csort-gdb.err")" "$(grep '^#' "$OUT/csort-gdb.out")"
+fi
+
 # The C libraries installed here: each description file must be one jp10
 # takes, whole.  A library pkg-config does not know is left out.
 header_libs=""
-for spec in "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" "ncurses:ncurses.h:ncurses" \
-            "gtk3:gtk/gtk.h:gtk+-3.0"; do
+# math.h and string.h are the C library's own, with no pkg-config name.
+for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" \
+            "ncurses:ncurses.h:ncurses" "gtk3:gtk/gtk.h:gtk+-3.0"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
-    pkg-config --exists "$pkg" 2> /dev/null || continue
+    [ -z "$pkg" ] || pkg-config --exists "$pkg" 2> /dev/null || continue
     mkdir -p "$OUT/header/$lib"
-    if ! $JP10 header "$lib" "$h" "$pkg" > "$OUT/header/$lib/$lib.j10" 2> "$OUT/header/$lib.err"; then
+    if ! $JP10 header "$lib" "$h" $pkg > "$OUT/header/$lib/$lib.j10" 2> "$OUT/header/$lib.err"; then
         bad "jp10 header on $h" "$(cat "$OUT/header/$lib.err")"
         continue
     fi
@@ -2255,6 +2320,57 @@ for spec in "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" "ncurses:ncurses.h:ncurses
     fi
 done
 [ -n "$header_libs" ] && ok "jp10 header on the C libraries installed, each taken whole by jp10:$header_libs"
+# What jp10 header wrote, against the real headers: tests/tools/hdrcheck
+# compiles C files that make gcc give every function's argument and result
+# types, and every struct's size and field places, and every constant.
+for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" \
+            "ncurses:ncurses.h:ncurses"; do
+    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
+    [ -s "$OUT/header/$lib/$lib.j10" ] || continue
+    flags=""
+    [ -n "$pkg" ] && flags=$(pkg-config --cflags "$pkg")
+    mkdir -p "$OUT/header/$lib/check"
+    if tests/tools/hdrcheck "$OUT/header/$lib/$lib.j10" "$h" "$OUT/header/$lib/check" "$flags" \
+           > "$OUT/header/$lib/check.txt" 2>&1; then
+        ok "jp10 header's file for $h agrees with the header: $(tail -1 "$OUT/header/$lib/check.txt")"
+    else
+        bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
+    fi
+done
+# and on mylib, the tests' own small library
+mkdir -p "$OUT/header/mylib-check"
+if tests/tools/hdrcheck "$OUT/header/mylib.j10" mylib/mylib.h "$OUT/header/mylib-check" \
+       "$(PKG_CONFIG_PATH=tests/header pkg-config --cflags mylib)" > "$OUT/header/mylib-check.txt" 2>&1; then
+    ok "jp10 header's file for mylib.h agrees with the header: $(tail -1 "$OUT/header/mylib-check.txt")"
+else
+    bad "jp10 header's file for mylib.h agrees with the header" "$(head -12 "$OUT/header/mylib-check.txt")"
+fi
+# The enum values and sizes are there: SDL_KEYDOWN, an enum value, and the
+# size of SDL_Event, a union, used by a program.
+if [ -d "$OUT/header/sdl2" ]; then
+    cat > "$OUT/header/sdl2/sdlsize.j10" <<'EOF2'
+program sdlsize
+use print
+use sdl2
+
+buffers  event : u8[SIZEOF_SDL_Event]
+
+functions
+    start()
+
+code
+function start {
+    call print(SDL_KEYDOWN, " ", SIZEOF_SDL_Event, "\n")
+    call exit(0)
+}
+EOF2
+    $JP10 build "$OUT/header/sdl2/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
+    if [ "$("$OUT/header/sdl2/sdlsize")" = "768 56" ]; then
+        ok "jp10 header writes enum values and the size of a union as constants a program uses"
+    else
+        bad "jp10 header writes enum values and union sizes" "$(cat "$OUT/header/sdlsize.err")"
+    fi
+fi
 if [ -d "$OUT/header/zlib" ]; then
     cat > "$OUT/header/zlib/zcrc.j10" <<'EOF2'
 program zcrc

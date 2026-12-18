@@ -23,7 +23,8 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/ptragree tests/tools/divagree tests/tools/printagree \
         tests/tools/stragree tests/tools/doccheck tests/tools/regsagree \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
-        tests/tools/statsc tests/tools/cagree
+        tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
+        tests/tools/hdrcheck
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<

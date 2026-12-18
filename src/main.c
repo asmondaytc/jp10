@@ -39,11 +39,12 @@
 #define JP10_SYSCALLS "lib/syscalls.j10"
 #endif
 
-/* The libraries that come with JP10, and those that come later (chapter 11). */
+/* The libraries that come with JP10, and those that come later (chapter 11):
+ * stage 0 is the "Later, if needed" list. */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "cstd",
                                          "cmath", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
-    { "ncurses", 9 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
+    { "ncurses", 0 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
 };
 
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the
@@ -194,9 +195,15 @@ static Program *load_library(const char *name, const char *from, int line, int t
                  "and its library line.", name, shown_path(mine), shown_path(built));
     if (!in_mine && !in_built) {
         for (k = 0; later_libraries[k].name != NULL; k++)
-            if (strcmp(later_libraries[k].name, name) == 0)
+            if (strcmp(later_libraries[k].name, name) == 0) {
+                if (later_libraries[k].stage == 0)
+                    error_at(from, line, "the %s library is not supported yet\n"
+                             "It comes later, if a program needs it: term does what "
+                             "full-screen programs need.  jp10 header can write a "
+                             "description file for it into the program's folder.", name);
                 error_at(from, line, "the %s library is not supported yet\n"
                          "It comes in stage %d.", name, later_libraries[k].stage);
+            }
         {
             char list[512] = "";
 
@@ -497,6 +504,7 @@ static void usage(void)
           "       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n"
           "       jp10 where FILE LINE NAME\n"
           "       jp10 header NAME HEADER [PKG]   a description file for a C library\n"
+          "       jp10 --version    which JP10 this is\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
     exit(2);
@@ -507,6 +515,12 @@ int main(int argc, char **argv)
     const char *cmd, *path;
 
     int first_arg;      /* run: where the program's own arguments start */
+
+    /* From 1.0 on, nothing already written may break (chapter 11). */
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts("JP10 1.0");
+        return 0;
+    }
 
     /* jp10 regs [--text] FILE [LINE] (stage 6): without LINE, every line */
     if (argc >= 2 && strcmp(argv[1], "regs") == 0) {

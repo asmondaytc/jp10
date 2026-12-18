@@ -13,6 +13,14 @@ const   public MORE_VALUE = 3
         public MY_NEG = -5
         public MY_OCT = 493
         public MY_BIG = 18446744073709551615
+        public MY_RED = 0
+        public MY_GREEN = 5
+        public MY_BLUE = 6
+        public MY_DARK = -1
+        public MY_MASK = 16
+        public SIZEOF_my_union = 4
+        public SIZEOF_my_value = 16
+        public SIZEOF_my_bits = 4
 
 struct  public my_point {
                x: i32,
@@ -32,7 +40,7 @@ struct  public my_point {
                code_: i32,
                _pad0: u8[4]
            }
-        public my_bits                        # contents unknown: only pointers to it
+        public my_bits                        # contents unknown: only pointers to it; SIZEOF_my_bits bytes
         public my_thing                       # contents unknown: only pointers to it
 
 functions
@@ -54,5 +62,6 @@ functions
 #   my_long: long double
 #   call: a word JP10 keeps for itself (an instruction, keyword or section name)
 #   write: the name of a system call
-#   union my_union: a union, which JP10 has no type for
+#   union my_union: a union, which JP10 has no type for (SIZEOF_my_union is its size)
+#   union my_value: a union, which JP10 has no type for (SIZEOF_my_value is its size)
 #   MY_MAX: a macro that looks like a function

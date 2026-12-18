@@ -240,8 +240,16 @@ return function(J)
       table.insert(argv, "--title=" .. title)
     end
     for _, w in ipairs { flag, "sh", "-c", script } do table.insert(argv, w) end
-    local proc, err = J.start(argv, { stdout = process.REDIRECT_DISCARD,
-                                      stderr = process.REDIRECT_DISCARD })
+    -- The terminal's own messages go to /dev/null through sh, which then
+    -- becomes the terminal (exec).  Lite XL's REDIRECT_DISCARD closes the
+    -- outputs instead: the terminal then opened its X connection as its
+    -- standard error and wrote its warnings into it, and hung (found by
+    -- the tests on Xvfb).
+    table.insert(argv, 1, "sh")
+    table.insert(argv, 2, "-c")
+    table.insert(argv, 3, 'exec "$@" < /dev/null > /dev/null 2>&1')
+    table.insert(argv, 4, "sh")
+    local proc, err = J.start(argv)
     if not proc then core.error("jp10: cannot start %s: %s", term, tostring(err)) end
     return proc
   end
@@ -290,6 +298,11 @@ return function(J)
       J.append_panel(OUTPUT, (tail ~= "" and "\n" or "") .. note .. "\n")
       set_title(view, "output - " .. name .. " - " .. note)
       if job == j then job = nil end
+      -- The window waits for Enter: keep its process until it ends, as
+      -- Lite XL kills a process whose object is collected, and the window
+      -- went away by itself at the next garbage collection (found by the
+      -- tests on Xvfb).
+      while proc:running() do coroutine.yield(0.5) end
     end)
   end
 
