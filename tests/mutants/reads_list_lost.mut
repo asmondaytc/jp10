@@ -1,0 +1,9 @@
+# The address of a list of reads pointers fits a pointer without the inner reads, so the texts can be changed.
+file check.c
+old
+        return is_pointer(a) && is_pointer(b) && same_type(a->to, b->to)
+               && a->to->reads == b->to->reads && (!a->reads || b->reads);
+new
+        return is_pointer(a) && is_pointer(b) && same_type(a->to, b->to)
+               && (!a->reads || b->reads);
+end

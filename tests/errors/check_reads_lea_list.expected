@@ -1,0 +1,2 @@
+tests/errors/check_reads_lea_list.j10:13: error: names holds reads pointers, so its address is *reads *u8, and list is **u8
+    Declare list as *reads *u8, so nothing can change what they point to through it.

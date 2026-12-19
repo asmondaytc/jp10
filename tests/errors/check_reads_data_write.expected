@@ -1,0 +1,2 @@
+tests/errors/check_reads_data_write.j10:15: error: kept is a reads pointer, so nothing can be written through it
+    Only read through kept, or declare it without reads.

@@ -180,12 +180,15 @@ static int fits(int negative, unsigned long long value, const Type *t)
  * Does type b hold every value of type a?  For numbers, the rules of
  * chapter 3.  A pointer holds a pointer to the same type, and a reads
  * pointer also holds one without reads, but not the other way round.
+ * What they point to must agree on reads too: the address of a reads *u8
+ * is a *reads *u8, and a **u8 would let the text be changed (a bug fix
+ * after 1.0.1: lea names, list with list : **u8 was taken).
  */
 static int holds(const Type *a, const Type *b)
 {
     if (is_pointer(a) || is_pointer(b))
         return is_pointer(a) && is_pointer(b) && same_type(a->to, b->to)
-               && (!a->reads || b->reads);
+               && a->to->reads == b->to->reads && (!a->reads || b->reads);
     if (is_aggregate(a) || is_aggregate(b))
         return 0;
     if (is_decimal(a) || is_decimal(b))     /* decimals: the same size only (stage 8) */
@@ -1523,9 +1526,7 @@ static void check_consts_and_data(Program *prog)
             d->negative = 0;
             continue;
         }
-        if (d->type->reads)
-            error_at(path, d->line, "reads in data marks only an array of strings\n"
-                     "Write it as: %s : %s = 0", d->name, type_name(d->type) + 6);
+        /* a reads pointer in data starts as 0, like any pointer (after 1.0.1) */
         if (is_pointer(d->type) && !(d->init.kind == A_NUMBER && d->init.value == 0))
             error_at(path, d->line, "a pointer in data starts as 0\n"
                      "Write it as: %s : %s = 0", d->name, type_name(d->type));
@@ -1920,6 +1921,27 @@ index_item: {
     }
 }
 
+/* A reads pointer anywhere below t's outermost pointer: t points to texts
+ * (or other things) that cannot be changed. */
+static int reads_inside(const Type *t)
+{
+    for (t = t->to; t != NULL && is_pointer(t); t = t->to)
+        if (t->reads)
+            return 1;
+    return 0;
+}
+
+/* Would reading F as T lose a reads below the outermost pointer?  as may
+ * add one, as in p as *reads *u8, but never take one away (after 1.0.1). */
+static int drops_inner_reads(const Type *f, const Type *t)
+{
+    for (f = f->to, t = t->to; f != NULL && is_pointer(f);
+         f = f->to, t = (t != NULL && is_pointer(t)) ? t->to : NULL)
+        if (f->reads && !(t != NULL && is_pointer(t) && t->reads))
+            return 1;
+    return 0;
+}
+
 /* X as T: the same bits, read as another type of the same size. */
 static void apply_as(Ctx *ctx, Place *p, Type *as, int line)
 {
@@ -1944,6 +1966,13 @@ static void apply_as(Ctx *ctx, Place *p, Type *as, int line)
     if (is_pointer(p->type) && p->type->reads && !is_pointer(as))
         error_at(path, line, "as cannot read a reads pointer as a number\n"
                  "That would let something write through it later.");
+    if (is_pointer(p->type) && reads_inside(p->type) && !is_pointer(as))
+        error_at(path, line, "as cannot read %s as a number: it points to reads pointers\n"
+                 "That would let something write through them later.", p->name);
+    if (is_pointer(p->type) && is_pointer(as) && drops_inner_reads(p->type, as))
+        error_at(path, line, "as cannot drop reads: %s points to reads pointers, and %s "
+                 "does not\nKeep the reads inside, as in: as %s", p->name, type_text(as),
+                 type_text(p->type));
     p->type = as;
 }
 
@@ -2259,6 +2288,12 @@ static void check_lea(Ctx *ctx, Stmt *s)
     want->to = a->type->letter == 'a' ? a->type->to : a->type;
     want->reads = a->addr.reads;
     if (!holds(want, b->type)) {
+        if (is_pointer(want->to) && want->to->reads && is_pointer(b->type->to)
+            && !b->type->to->reads)
+            error_at(ctx->path, s->line, "%s holds reads pointers, so its address is %s, "
+                     "and %s is %s\nDeclare %s as %s, so nothing can change what they point "
+                     "to through it.", a->name, type_text(want), b->name, type_text(b->type),
+                     b->name, type_text(want));
         if (a->is_text && !b->type->reads)
             error_at(ctx->path, s->line, "%s is text, which nothing may change, so its "
                      "address goes into a reads pointer, and %s is not one\n"
@@ -2336,6 +2371,11 @@ static void check_pointer_op(Ctx *ctx, Stmt *s)
             error_at(ctx->path, line, "%s is a reads pointer, and %s is not\n"
                      "Copying it would let something write through it.  Declare %s as %s.",
                      a->name, b->name, b->name, type_name(a->type));
+        if (is_pointer(a->type) && is_pointer(b->type) && reads_inside(a->type)
+            && drops_inner_reads(a->type, b->type))
+            error_at(ctx->path, line, "%s points to reads pointers, and %s does not\n"
+                     "Copying it would let something change what they point to.  Declare %s "
+                     "as %s.", a->name, b->name, b->name, type_text(a->type));
         error_at(ctx->path, line, "%s (%s) does not fit in %s (%s)\n"
                  "Use as to read it as another type of the same size.", a->name,
                  type_name(a->type), b->name, type_name(b->type));
@@ -3301,6 +3341,13 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
         want.bits = 64;
         want.to = v->place.type->to;
         want.reads = v->place.addr.reads;
+        if (!holds(&want, pa->type) && is_pointer(want.to) && want.to->reads
+            && is_pointer(pa->type->to) && !pa->type->to->reads)
+            error_at(path, s->line, "%s holds reads pointers, so it is passed as %s, and "
+                     "argument %d of %s, %s, is %s\nDeclare %s as %s in %s, so nothing can "
+                     "change what they point to through it.", v->place.name, type_text(&want),
+                     argno, callee, pa->name, type_text(pa->type), pa->name, type_text(&want),
+                     callee);
         if (!holds(&want, pa->type))
             error_at(path, s->line, "%s is %s, and argument %d of %s, %s, is %s\n"
                      "An array is passed as a pointer to its items: %s.",
@@ -3434,6 +3481,12 @@ static void check_dest(Ctx *ctx, Stmt *s)
                  "be written there\nKeep the result somewhere else.", dst->name);
 
     if (!holds(res->type, dst->type)) {
+        if (is_pointer(res->type) && is_pointer(dst->type) && reads_inside(res->type)
+            && drops_inner_reads(res->type, dst->type))
+            error_at(ctx->path, s->line, "the result of %s is %s, which points to reads "
+                     "pointers, and %s is %s\nDeclare %s as %s, so nothing can change what "
+                     "they point to through it.", shown, type_text(res->type), dst->name,
+                     type_text(dst->type), dst->name, type_text(res->type));
         if (is_pointer(res->type) || is_pointer(dst->type))
             error_at(ctx->path, s->line, "the result of %s (%s) does not fit in %s (%s)\n"
                      "Use as to read it as another type of the same size.", shown,

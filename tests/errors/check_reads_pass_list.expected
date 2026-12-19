@@ -1,0 +1,2 @@
+tests/errors/check_reads_pass_list.j10:20: error: names holds reads pointers, so it is passed as *reads *u8, and argument 1 of spoil, list, is **u8
+    Declare list as *reads *u8 in spoil, so nothing can change what they point to through it.

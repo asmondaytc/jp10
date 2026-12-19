@@ -1,0 +1,58 @@
+# readslists: reads pointers kept on the stack, in data and in a struct
+# field, and a list of reads texts as *reads *u8, which as may make from
+# **u8 (after 1.0.1).  Prints what it reads through each.
+program readslists
+use print
+
+struct  Rec { path: reads *u8, n: i64 }
+data    names : reads *u8[2] = { "bat", "ant" }
+        kept  : reads *u8 = 0
+        list2 : *reads *u8 = 0
+buffers rec   : Rec
+        plain : *u8[2]
+        word  : u8[4]
+
+functions
+    give()
+        returns rax r: *reads *u8
+        changes names
+
+    start()
+
+code
+function give { lea names, r }
+
+function start {
+    stack where : reads *u8
+    regs  rbx list : *reads *u8
+          r12 s    : reads *u8
+          r15 t    : reads *u8
+          r13 pp   : **u8
+          r14 w    : *u8
+
+    mov give(), list
+    mov list[1], s                     # the items may be moved: swap them
+    mov list[0], t
+    mov s, list[0]
+    mov t, list[1]
+    mov list[0], s
+    mov s, where
+    mov list[1], s
+    mov s, kept
+    mov s, rec.path
+    mov list, list2
+    call print(where, " ", kept, " ", rec.path, "\n")      # ant bat bat
+    # an ordinary list handed on as read-only texts
+    lea word, w
+    mov 'o', w[0]
+    mov 'w', w[1]
+    mov 'l', w[2]
+    mov 0, w[3]
+    mov w, plain[0]
+    mov w, plain[1]
+    lea plain, pp
+    mov pp as *reads *u8, list
+    mov list[1], s
+    call print(s, "\n")                                     # owl
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_reads_stack_write.j10:16: error: where is a reads pointer, so nothing can be written through it
+    Only read through where, or declare it without reads.

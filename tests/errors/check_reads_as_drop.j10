@@ -1,0 +1,17 @@
+program bad
+struct  Rec { path: reads *u8, n: i64 }
+data    names : reads *u8[2] = { "bat", "ant" }
+        kept  : reads *u8 = 0
+        list2 : *reads *u8 = 0
+buffers rec : Rec
+text    hi = "hi"
+functions
+    start()
+code
+function start {
+    regs  rbx list : *reads *u8
+          r12 pp : **u8
+    lea names, list
+    mov list as **u8, pp
+    call exit(0)
+}

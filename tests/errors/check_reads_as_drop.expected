@@ -1,0 +1,2 @@
+tests/errors/check_reads_as_drop.j10:15: error: as cannot drop reads: list points to reads pointers, and **u8 does not
+    Keep the reads inside, as in: as *reads *u8

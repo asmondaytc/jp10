@@ -1,0 +1,2 @@
+tests/errors/check_reads_field_write.j10:15: error: rec.path is a reads pointer, so nothing can be written through it
+    Only read through rec.path, or declare it without reads.

@@ -1,0 +1,22 @@
+program bad
+
+data    names : reads *u8[2] = { "bat", "ant" }
+
+functions
+    spoil(rdi list: **u8)
+        changes rax
+
+    start()
+
+code
+function spoil {
+    regs  rax s : *u8
+
+    mov list[0], s
+    mov 'c', s[0]
+}
+
+function start {
+    call spoil(names)
+    call exit(0)
+}

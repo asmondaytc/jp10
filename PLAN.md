@@ -93,6 +93,8 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 - A callback that C keeps and runs later, as GTK does with signal handlers, can change variables while some other C call runs. Only a function that hands a callback to C lists what it uses and changes (chapter 9), so such a later call is not covered.
 - Heap guard mode (`--check`) needs two memory mappings for every piece, freed ones included, and Linux limits how many a program may have. A program that makes very many pieces stops with a message that says so.
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
+- An `asm` block can lose a `reads`, at any level: what it returns is taken at the type its register is named with. `asm` is trusted, as before.
+- A pointer to a struct that has a `reads` field can be read with `as` as `*u8` or `*u64`, and then the field is a number that can be read back as a pointer without `reads`: the `reads` is lost in three lines. It stays allowed, because the heap and `sort_records` take records as bytes. (`as *u64` on a `*reads *u8` is refused: a list of reads pointers never becomes a list of numbers.)
 
 ## 3. Program layout and types
 
@@ -188,7 +190,10 @@ text    grape  = "Grape"
 
 - A value is a number, a constant or a sum of constants, as for any starting value; or, in an array of `reads *u8`, a string or a name from `text`, whose address is stored.
 - The count must match the length: too few or too many values is an error that gives both numbers.
-- An array of strings and text names is an array of `reads` pointers: its type must say `reads *u8`, because a string cannot be changed. This is the one place `reads` appears in a `data` type.
+- An array of strings and text names is an array of `reads` pointers: its type must say `reads *u8`, because a string cannot be changed.
+- **`reads` in more places (after 1.0.1).** A `data` variable (starting at 0), a `stack` entry and a struct field may be a `reads` pointer, so a function or a struct can keep a path it only reads. Every rule stays: nothing is written through it, and it is never copied into a pointer without `reads`.
+- **A list of `reads` pointers is a `*reads *u8` (after 1.0.1).** The address of anything that holds `reads` pointers (an array in `data`, a stack entry, a data variable, a struct field) is a pointer to `reads` pointers, written `*reads *u8`: its items may be moved and replaced, but what they point to cannot be changed through it. A `**u8` does not hold it. `as` may add this inner `reads` (`p as *reads *u8` for a `**u8`) but never take it away, at any level, and never read such a pointer as a number. Adding it has a hole: the list's owner still has a `**u8`, so the one who writes `as` promises that nothing stores a read-only text into the list. The sort library is the one place that does, to share one routine between `sort_text` and `sort_text_reads`.
+- **A bug fix that can stop a program from building (after 1.0.1).** Until 1.0.1, `lea names, list` with `list : **u8`, and passing `names` to a parameter `**u8`, were taken: the inner `reads` was lost, and writing through `list[0]` changed read-only text and crashed. Both are refused now, with a message that says to declare `list` as `*reads *u8`. This was never safe, so it is fixed even though it refuses programs that built before; it is listed in the notes for the version. No library, test or docs example relied on it.
 - Structs, and arrays of structs, wait until a program needs them. An array of other pointers can only start as zeros: use `buffers`.
 - The values may run over several lines after the `{`; each line still ends in a comma or the `}`.
 
@@ -1428,6 +1433,14 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 - **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
+
+**What "nothing already written may break" does not cover.** A new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A bug fix that refuses something that was never safe can also stop a program from building. Both are listed in the notes for each version.
+
+**Notes for the next version (after 1.0.1).**
+
+- Refused now (a bug fix): taking the address of a list of `reads` pointers, or passing it, as a pointer without the inner `reads`. Declare the pointer `*reads *u8`.
+- New: `reads` pointers on the stack, in `data` and in struct fields; the type `*reads *u8`.
+- New names: (added as they come: the system calls, the new libraries' public names, `bytes_equal` in `strings`).
 
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version.
 

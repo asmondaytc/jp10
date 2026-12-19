@@ -1,0 +1,2 @@
+tests/errors/check_reads_as_number.j10:15: error: as cannot read list as a number: it points to reads pointers
+    That would let something write through them later.

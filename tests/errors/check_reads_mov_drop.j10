@@ -1,0 +1,12 @@
+program bad
+data    names : reads *u8[2] = { "bat", "ant" }
+        other : **u8 = 0
+functions
+    start()
+code
+function start {
+    regs  rbx list : *reads *u8
+    lea names, list
+    mov list, other
+    call exit(0)
+}

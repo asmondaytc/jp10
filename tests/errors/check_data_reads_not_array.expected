@@ -1,2 +1,0 @@
-tests/errors/check_data_reads_not_array.j10:2: error: reads in data marks only an array of strings
-    Write it as: name : *u8 = 0

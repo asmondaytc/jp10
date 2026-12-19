@@ -1,0 +1,2 @@
+tests/errors/check_reads_mov_drop.j10:10: error: list points to reads pointers, and other does not
+    Copying it would let something change what they point to.  Declare other as *reads *u8.

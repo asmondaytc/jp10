@@ -762,7 +762,7 @@ static void parse_struct_entry(Parser *p, Program *prog)
         memset(&f, 0, sizeof f);
         f.name = fn->text;
         f.line = fn->line;
-        f.type = parse_type(p, 0);
+        f.type = parse_type(p, 1);         /* a field may be a reads pointer (after 1.0.1) */
         s.fields = xrealloc(s.fields, (size_t)(s.nfields + 1) * sizeof *s.fields);
         s.fields[s.nfields++] = f;
         skip_newlines(p);
@@ -844,7 +844,8 @@ static void parse_data_entry(Parser *p, Program *prog)
 }
 
 /* buffers buf : u8[64], and the entries of a function's stack */
-static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example)
+static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example,
+                      int allow_reads)
 {
     Token *name = entry_name(p, example);
     Token *t = next(p);
@@ -858,7 +859,7 @@ static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example)
     b.line = name->line;
     b.is_public = p->public_entry;
     b.path = p->path;
-    b.type = parse_type(p, 0);
+    b.type = parse_type(p, allow_reads);
     if (is_punct(peek(p), '='))
         error_at(p->path, peek(p)->line, "%s has a starting value, but %s starts as zero\n"
                  "Remove the = and the value, or put %s in data.", name->text,
@@ -870,7 +871,7 @@ static void parse_buf(Parser *p, BufEntry **list, int *n, const char *example)
 
 static void parse_buffers_entry(Parser *p, Program *prog)
 {
-    parse_buf(p, &prog->bufs, &prog->nbufs, "buf : u8[64]");
+    parse_buf(p, &prog->bufs, &prog->nbufs, "buf : u8[64]", 0);
 }
 
 static void parse_text_entry(Parser *p, Program *prog)
@@ -2112,7 +2113,8 @@ static void parse_stack(Parser *p, FuncDef *f)
 {
     next(p);    /* stack */
     for (;;) {
-        parse_buf(p, &f->stack, &f->nstack, "digits : u8[24]");
+        /* a stack entry may be a reads pointer (after 1.0.1) */
+        parse_buf(p, &f->stack, &f->nstack, "digits : u8[24]", 1);
         skip_newlines(p);
         if (peek(p)->kind != T_WORD || !is_punct(peek_at(p, 1), ':'))
             break;
@@ -2378,7 +2380,9 @@ static Type *parse_base_type(Parser *p, int allow_reads)
     if (is_punct(t, '*')) {
         ty = new_type('*', 64);
         ty->reads = reads;
-        ty->to = parse_base_type(p, 0);
+        /* what it points to may be a reads pointer: *reads *u8, a list of
+         * texts that cannot be changed (after 1.0.1) */
+        ty->to = parse_base_type(p, 1);
         ty->line = t->line;
         return ty;
     }

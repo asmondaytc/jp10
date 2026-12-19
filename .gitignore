@@ -47,6 +47,7 @@
 /tests/heapdrive
 /tests/arrays
 /tests/printbytes
+/tests/readslists
 /tests/stats
 /tests/tools/ptyrun
 /tests/tools/heapagree

@@ -1,0 +1,2 @@
+tests/errors/check_reads_result_drop.j10:17: error: the result of give is *reads *u8, which points to reads pointers, and pp is **u8
+    Declare pp as *reads *u8, so nothing can change what they point to through it.

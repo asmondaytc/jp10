@@ -1,0 +1,2 @@
+tests/errors/check_reads_deep.j10:17: error: as cannot drop reads: lp points to reads pointers, and ***u8 does not
+    Keep the reads inside, as in: as **reads *u8

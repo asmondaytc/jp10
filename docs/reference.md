@@ -53,7 +53,7 @@ More entries go on the lines below, without repeating the section’s name.
 
 ### as
 
-`X as T` reads the same bits as another type of the same size: `n as u64`, or `p as *Item`. It never changes the size, and it cannot remove `reads`.
+`X as T` reads the same bits as another type of the same size: `n as u64`, or `p as *Item`. It never changes the size, and it cannot remove `reads`, at any level: a `*reads *u8` cannot become a `**u8`, nor a number. It may add one below the outermost pointer, as in `list as *reads *u8` for a `**u8`. That is the one way to hand an ordinary list of texts to something that takes read-only ones; whoever writes it promises that nothing stores a read-only text into the list.
 
 ## 4. Constants and strings
 
@@ -70,7 +70,9 @@ More entries go on the lines below, without repeating the section’s name.
 An array in `data` gives one value for each item, in braces: `primes : i32[4] = { 2, 3, 5, 7 }`. The count must match the length.
 
 - An array of numbers takes numbers, characters and constants, each of which must fit the item type.
-- An array of `reads *u8` takes strings and text names, whose addresses are stored: `names : reads *u8[2] = { "one", two }`. This is the only place `reads` appears in `data`.
+- An array of `reads *u8` takes strings and text names, whose addresses are stored: `names : reads *u8[2] = { "one", two }`.
+- A `reads` pointer may also be a variable in `data` (starting at 0), a `stack` entry, or a struct field. Writing through it, or copying it into a pointer without `reads`, is refused as everywhere else.
+- The address of something that holds `reads` pointers is a `*reads *u8`: `lea names, list` needs `list : *reads *u8`, and so does a function that takes `names`. The list's items may be moved and replaced, but the texts they point to cannot be changed through it.
 - Arrays of structs, and of other pointers, cannot have starting values yet: put them in `buffers` and fill them in code.
 
 ## 5. Structs

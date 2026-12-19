@@ -1,0 +1,7 @@
+# as may drop a reads below the outermost pointer.
+file check.c
+old
+    if (is_pointer(p->type) && is_pointer(as) && drops_inner_reads(p->type, as))
+new
+    if (0 && is_pointer(p->type) && is_pointer(as) && drops_inner_reads(p->type, as))
+end
