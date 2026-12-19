@@ -1,2 +1,2 @@
-tests/errors/check_lea_bytes_not_pointer.j10:12: error: n is not a pointer, so lea cannot add bytes to it
-    For the address of a variable, write: lea n, p
+tests/errors/check_lea_bytes_not_pointer.j10:12: error: buf is not a pointer, so lea cannot add bytes to it
+    For the address of a variable, write: lea buf, p

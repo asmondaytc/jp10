@@ -6,6 +6,35 @@ instead of labels; `jp10` checks what you wrote and turns it into GNU
 assembly, line for line, with nothing hidden. It is at version 1.0.1
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
+```
+program count
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    loop {
+        call print(n, "\n")
+        inc n
+        cmp 3, n
+    } jle                              # 3 or less: go back
+    call exit(0)
+}
+```
+
+`jp10 run count.j10` prints 1, 2 and 3. Keep `n` in `rcx` instead, and
+`jp10` refuses it, because printing destroys `rcx`:
+
+```
+count.j10:14: error: n is in rcx, which print_end on line 13 destroys
+    Put it in a register print_end keeps, such as rbx, or preserve it first.
+```
+
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
 Start with [docs/getting-started.md](docs/getting-started.md). The

@@ -78,6 +78,8 @@ A function’s declaration says what it takes, gives back, reads and changes. Yo
 
 **Your names stay yours.** Only `main` is exported, so a function called `count` or `write` never meets C's.
 
+**`lea` is for addresses, `imul` for multiplying.** `lea x + x*4, y` on a number is refused. `lea` never sets the flags, so a result too big would be wrong with nothing to test, and that is the kind of quiet mistake JP10 is built to stop. It was measured too: in a real loop turning text into a number, it was no faster than `imul`. Shifting to multiply (`shl 2`, then `add`, for times 5) stays allowed, with no warning, but the docs recommend `imul`: it says what it means, `jo` can test it for overflow on `i32` and `i64` while nothing can test a shift, and the shift is a trick from when multiplying was slow, which today saves a cycle at most and often nothing. Shifts for working with bits are what they are for.
+
 ## Ideas that were turned down
 
 | Idea | Why not |

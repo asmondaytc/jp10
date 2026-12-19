@@ -1,0 +1,3 @@
+tests/errors/check_lea_number_unsigned.j10:12: error: x is a number, and lea only works on addresses
+    It would hide an overflow.  Use imul.
+    For the address of x, write: lea x, p

@@ -1,0 +1,3 @@
+tests/errors/check_lea_number_bytes.j10:12: error: n is a number, and lea only works on addresses
+    It would hide an overflow.  Use imul, then jo to test for one.
+    For the address of n, write: lea n, p

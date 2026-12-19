@@ -1982,7 +1982,20 @@ static Place resolve_bytes(Ctx *ctx, const Arg *a, int line)
     base.name = a->name;
     base.line = a->line;
     ptr = resolve_name(ctx, &base, line);
-    if (ptr.kind == P_CONST || !is_pointer(ptr.type))
+    /* lea does no arithmetic on numbers, on purpose: it never sets the
+     * overflow flag, so a result too big would be wrong with nothing to
+     * test, and measured, it was no faster than imul (chapter 4,
+     * "Refused, with the reason"). */
+    if (ptr.kind == P_CONST || (ptr.type != NULL && (ptr.type->letter == 'i'
+                                                     || ptr.type->letter == 'u')))
+        error_at(ctx->path, line, "%s is a number, and lea only works on addresses\n"
+                 "It would hide an overflow.  Use imul%s.\n"
+                 "For the address of %s, write: lea %s, p", a->name,
+                 /* jo cannot follow imul of an unsigned or 8-bit number:
+                  * it destroys the flags there (chapter 4) */
+                 ptr.kind != P_CONST && (ptr.type->letter == 'u' || ptr.type->bits == 8) ? ""
+                 : ", then jo to test for one", a->name, a->name);
+    if (!is_pointer(ptr.type))
         error_at(ctx->path, line, "%s is not a pointer, so lea cannot add bytes to it\n"
                  "For the address of a variable, write: lea %s, p", a->name, a->name);
     m = through_pointer(&ptr);

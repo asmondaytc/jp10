@@ -1,14 +1,14 @@
 program bad
 
+buffers buf : u8[8]
+
 functions
     start()
 
 code
 function start {
-    regs  rbx n : i64
-          r12 q : *u8
+    regs  r12 q : *u8
 
-    mov 0, n
-    lea n + 4, q
+    lea buf + 4, q
     call exit(0)
 }

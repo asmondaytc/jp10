@@ -498,6 +498,8 @@ Decimals use the processor’s own instruction names, because these behave diffe
 - `test x, 1`: the constant comes first, as for `cmp`.
 - A constant that does not fit the other value's type, masks included: `and 0xFFFFFFFF, x` with `x` an `i32` (write `-1`), or `cmp 300, small` with `small` a `u8`.
 - `mov total, small` when `total` is the larger type: use `fit`.
+- `lea x + x*4, y` with `x` a number: `lea` does no arithmetic on numbers, on purpose. It would hide an overflow, because `lea` never sets the flags. It was measured too: in a real loop turning text into a number, it was no faster than `imul`. Only something drastic reopens this. The message says why, and what to write instead: `x is a number, and lea only works on addresses`, then `It would hide an overflow.  Use imul, then jo to test for one.` (for an unsigned or 8-bit number just `Use imul.`, as `jo` cannot follow `imul` there), and still `For the address of x, write: lea x, p`. `lea` on pointers stays as it is.
+- Not refused: shifting to multiply (`shl 2`, then `add`, for times 5) stays allowed, with no error and no warning. The docs recommend `imul`: it says what it means; `jo` can test it for overflow on `i32` and `i64`, and nothing can test a shift; and the shift is a trick from when multiplying was slow, which today saves a cycle at most, often nothing, so measure before using it. Shifts for working with bits are normal use.
 
 ### Other steps done through r11
 
@@ -901,6 +903,8 @@ data    public presses : i64 = 0
 - A library's private variables stay out of its callers' `uses` and `changes`. A public variable is listed like any other, also through the functions that touch it: a function that calls a library function changing `presses` lists `presses` in its own `changes`.
 - Inside a library, a register in `changes` that is never changed gives no warning, so a contract can stay the same while the library grows. The program still lists every one.
 - **A library sees only itself, the system calls, and the public names of the libraries it uses itself,** not everything the program uses. A library can never see the program's names, so in a program split over several files, data the parts share lives in a library that both use, and a library cannot call back into the program.
+- **Where a struct lives.** A struct belongs to the library whose functions work on it. Plain shapes that several libraries need go in a small shared library with no code. Nothing is defined twice.
+- **Changes to what is public.** A change to anything public in a library needs a dated note in a Changes banner at the top of the file, newest first: was, now, fix, why. Adding something new needs none, and neither does a change nobody can see.
 - **Checking (stage 7).** Every function of every library is checked, so a mistake in a function nothing calls yet still shows. Only the functions the program reaches are written to the output, and only those give warnings. Errors and warnings in a library name the library's file. gdb steps into library code on its own source lines. `jp10 asm` lists the program's own lines.
 - `jp10 check LIB.j10` checks a library on its own, every function, with warnings, and `jp10 asm LIB.j10` lists all its lines. `jp10 build` and `jp10 run` still refuse a library, as it is not a program.
 

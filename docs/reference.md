@@ -107,6 +107,10 @@ All of them are source first. Either side may be in memory; when both are, `r11`
 
 Running a function or system call also destroys the flags. So does any line that uses a variable index into an item whose size is not 1, 2, 4 or 8.
 
+**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does.
+
+**`lea` is for addresses.** `lea x + x*4, y` with `x` a number is refused: `lea` never sets the flags, so a result too big would be wrong with nothing to test. Use `imul`, then `jo`. `lea` on pointers works as above.
+
 ### The scratch register
 
 `r11` is used, and destroyed, when:
