@@ -282,7 +282,7 @@ static const char *kept_by(const Decl *d)
                 used = 1;
         if (!used) {
             snprintf(buf, sizeof buf, "%s", reg_names[r]);
-            return buf;
+            return xstrdup(buf);
         }
     }
     return NULL;
@@ -1280,7 +1280,7 @@ static const char *lost_reason(const RegInfo *ri)
             snprintf(buf, sizeof buf, "%s", ri->name != NULL ? ri->name : "another name");
         break;
     }
-    return buf;
+    return xstrdup(buf);
 }
 
 /* One note: its state, the line, and why. */

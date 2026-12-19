@@ -72,11 +72,16 @@ static int is_aggregate(const Type *t)
 }
 
 /* Write a type the way it is written in the source: i32, *u8, u8[64], Item */
+/* Each text a message helper gives is a copy of its own (xstrdup), so a
+ * message that names several types, numbers or places can never find one
+ * of them overwritten by the next: a nested type takes a buffer for each
+ * level, and the few buffers there were ran out (after 1.0.1).  jp10 runs
+ * once and exits, so the copies are never freed. */
 static const char *type_name(const Type *t)
 {
     static char buf[8][120];
     static int which = 0;
-    char *b = buf[which++ % 8];     /* a few at once can be in one message */
+    char *b = buf[which++ % 8];
     char tmp[100];
 
     if (t->letter == '*') {
@@ -90,7 +95,7 @@ static const char *type_name(const Type *t)
     } else {
         snprintf(b, 120, "%c%d", t->letter, t->bits);
     }
-    return b;
+    return xstrdup(b);
 }
 
 /* How to point at a type: *Item for a struct, and for an array a
@@ -103,7 +108,7 @@ static const char *pointer_to(const Type *t)
     char *b = buf[which++ % 2];
 
     snprintf(b, 140, "*%s", type_name(t->letter == 'a' ? t->to : t));
-    return b;
+    return xstrdup(b);
 }
 
 /* For an array of pointers, the note that *u8[4] is not a pointer. */
@@ -116,7 +121,7 @@ static const char *array_note(const Type *t)
     snprintf(buf, sizeof buf, "  %s is an array of %lld pointers.  A pointer to a whole array "
              "is not supported: point to its item type, or to a struct that holds the array.",
              type_name(t), t->count);
-    return buf;
+    return xstrdup(buf);
 }
 
 /* A type as written, for jp10 regs: a copy that stays. */
@@ -215,7 +220,7 @@ static const char *number_text(int negative, unsigned long long value)
     char *b = buf[which++ % 4];
 
     snprintf(b, 32, "%s%llu", negative ? "-" : "", value);
-    return b;
+    return xstrdup(b);
 }
 
 /* ------------------------------------------------------------------ */
@@ -360,7 +365,7 @@ static const char *syscall_list(Program *prog)
             strncat(buf, ", ", sizeof buf - strlen(buf) - 1);
         strncat(buf, prog->sys[i].name, sizeof buf - strlen(buf) - 1);
     }
-    return buf;
+    return xstrdup(buf);
 }
 
 static void check_not_reserved(Program *prog, const char *name, int line)
@@ -1638,7 +1643,7 @@ static const char *two_declarations(Ctx *ctx, const Place *a, const Place *b, in
     describe_variable(ctx, a, line, nw, tw, one, sizeof one);
     describe_variable(ctx, b, line, nw, tw, two, sizeof two);
     snprintf(buf, sizeof buf, "%s\n%s", one, two);
-    return buf;
+    return xstrdup(buf);
 }
 
 static Place resolve(Ctx *ctx, const Arg *a, int line);
@@ -2815,7 +2820,7 @@ static const char *shown(const Place *p)
         snprintf(b, 200, "%s%s", p->negative ? "-" : "", p->dtext);
     else
         snprintf(b, 200, "%s", number_text(p->negative, p->value));
-    return b;
+    return xstrdup(b);
 }
 
 /* A decimal constant meets a type of BITS: round it now. */
@@ -2844,7 +2849,7 @@ static const char *decimal_hint(const char *op, int bits)
     else
         snprintf(buf, sizeof buf, "Decimals take add%s, sub%s, mul%s, div%s, sqrt%s, ucomi%s, "
                  "mov and fit.", sfx, sfx, sfx, sfx, sfx, sfx);
-    return buf;
+    return xstrdup(buf);
 }
 
 /*
@@ -3220,7 +3225,7 @@ static const char *param_list(const Decl *d)
             strncat(buf, i == d->nparams - 1 ? " and " : ", ", sizeof buf - strlen(buf) - 1);
         strncat(buf, d->params[i].name, sizeof buf - strlen(buf) - 1);
     }
-    return buf;
+    return xstrdup(buf);
 }
 
 static void wrong_count(Program *prog, const Stmt *s, const Decl *d)
@@ -3252,7 +3257,7 @@ static const char *param_text(const Decl *d, int i)
     static char buf[300];
 
     snprintf(buf, sizeof buf, "%s, argument %d of %s", d->params[i].name, i + 1, d->name);
-    return buf;
+    return xstrdup(buf);
 }
 
 /* Check one argument against parameter i, and fill in values[i]. */

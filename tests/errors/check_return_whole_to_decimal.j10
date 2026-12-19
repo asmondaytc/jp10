@@ -1,0 +1,16 @@
+program bad
+
+functions
+    half(rdi n: i64)
+        returns xmm0 f64
+
+    start()
+
+code
+function half {
+    return n
+}
+
+function start {
+    call exit(0)
+}

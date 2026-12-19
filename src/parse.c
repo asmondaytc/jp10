@@ -133,10 +133,10 @@ static const char *describe(const Token *t)
     case T_EOF:     return "the end of the file";
     case T_STRING:  return "a string";
     case T_RAW:     return "a line of GAS";
-    case T_NUMBER:  snprintf(buf, sizeof buf, "the number %s", t->text); return buf;
-    case T_DECIMAL: snprintf(buf, sizeof buf, "the decimal %s", t->text); return buf;
-    case T_PUNCT:   snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
-    case T_WORD:    snprintf(buf, sizeof buf, "'%s'", t->text); return buf;
+    case T_NUMBER:  snprintf(buf, sizeof buf, "the number %s", t->text); return xstrdup(buf);
+    case T_DECIMAL: snprintf(buf, sizeof buf, "the decimal %s", t->text); return xstrdup(buf);
+    case T_PUNCT:   snprintf(buf, sizeof buf, "'%s'", t->text); return xstrdup(buf);
+    case T_WORD:    snprintf(buf, sizeof buf, "'%s'", t->text); return xstrdup(buf);
     }
     return "something unexpected";
 }

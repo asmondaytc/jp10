@@ -1,0 +1,16 @@
+# Deeply nested types in one message: each type's text stays as it was
+# (until 1.0.1 they shared a few buffers, and a later one overwrote it).
+program bad
+
+buffers cells : ***u8[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx q : ****u32
+
+    lea cells, q
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_return_whole_to_decimal.j10:11: error: n is i64, and the result of half is f64
+    To turn a whole number into a decimal, use cvtsi2sd.
