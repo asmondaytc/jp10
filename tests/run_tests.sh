@@ -812,6 +812,22 @@ TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
 # same status and output from both.
+# Every conditional jump that leaves a loop with break, break NAME or
+# continue, inside and outside preserve, taken and not taken
+# (tests/tools/jumpagree).  Leaving a preserve block takes the opposite
+# jump over the putting back of its registers; 1.0.1 had no opposite for jp
+# and jnp, and jumped the wrong way.
+check_jumps() {   # JP10
+    mkdir -p "$OUT/jumps"
+    [ -f "$OUT/jumps/jumps.want" ] || tests/tools/jumpagree "$OUT/jumps"
+    $1 build "$OUT/jumps/jumps.j10" 2> "$OUT/jumps/build.err" \
+        || { why="the jump program does not build: $(head -2 "$OUT/jumps/build.err")"; return 1; }
+    "$OUT/jumps/jumps" > "$OUT/jumps/got" 2>&1
+    cmp -s "$OUT/jumps/got" "$OUT/jumps/jumps.want" \
+        || { why="case $(paste -d' ' "$OUT/jumps/jumps.want" "$OUT/jumps/got" | awk '$2 != $4 { print $1; exit }'): $(grep "^function c$(paste -d' ' "$OUT/jumps/jumps.want" "$OUT/jumps/got" | awk '$2 != $4 { print $1; exit }') " "$OUT/jumps/jumps.j10")"; return 1; }
+    return 0
+}
+
 # Stage 7 (section 21): the heap against its model, and the terminal
 # put back after menu.  The broken copies run these too.
 check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
@@ -1139,6 +1155,12 @@ else
     bad "arguments loaded in a safe order" "$why"
 fi
 
+if check_jumps $JP10; then
+    ok "every jump leaving a loop by break, break NAME or continue goes the right way, inside and outside preserve ($(wc -l < "$OUT/jumps/jumps.want") cases)"
+else
+    bad "jumps leaving a loop" "$why"
+fi
+
 # ------------------------------------------------------------------
 # 12. Broken copies of jp10 are caught
 # ------------------------------------------------------------------
@@ -1163,7 +1185,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term decimals c; do
+    for test in errors runs data checks arguments contracts paths heap term decimals c jumps; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break

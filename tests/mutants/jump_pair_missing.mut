@@ -1,0 +1,7 @@
+# A jump with no opposite: jp and jnp are missing from the pairs, as in 1.0.1.
+file lower.c
+old
+        { "jb", "jae" }, { "jbe", "ja" }, { "jo", "jno" }, { "jp", "jnp" }
+new
+        { "jb", "jae" }, { "jbe", "ja" }, { "jo", "jno" }
+end

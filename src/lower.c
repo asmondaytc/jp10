@@ -2322,20 +2322,24 @@ static int blocks_inside(Lower *L, const Stmt *loop)
     return L->nblocks;
 }
 
-/* The jump taken exactly when this one is not. */
-static const char *opposite_jump(const char *j)
+/* The jump taken exactly when this one is not.  Every conditional jump
+ * JP10 has must be in the table: one that is missing stops jp10, because
+ * using the jump itself would send the program the wrong way. */
+static const char *opposite_jump(const char *j, int line)
 {
     static const char *const pairs[][2] = {
         { "je", "jne" }, { "jz", "jnz" }, { "jl", "jge" }, { "jle", "jg" },
-        { "jb", "jae" }, { "jbe", "ja" }, { "jo", "jno" }
+        { "jb", "jae" }, { "jbe", "ja" }, { "jo", "jno" }, { "jp", "jnp" }
     };
-    int i;
+    size_t i;
 
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
         if (strcmp(pairs[i][0], j) == 0) return pairs[i][1];
         if (strcmp(pairs[i][1], j) == 0) return pairs[i][0];
     }
-    return j;
+    error_plain("internal error: no opposite for %s on line %d\n"
+                "This is a bug in jp10.", j, line);
+    return NULL;
 }
 
 static void lower_stmt(Lower *L, Stmt *s)
@@ -2414,7 +2418,7 @@ static void lower_stmt(Lower *L, Stmt *s)
 
             if (s->jump != NULL) {
                 stay = label_name(L, "skip", ++L->jumps, "");
-                jump(L, s->line, opposite_jump(s->jump), stay);
+                jump(L, s->line, opposite_jump(s->jump, s->line), stay);
             }
             restore_blocks(L, s->line, from);
             jump(L, s->line, "jmp", to);

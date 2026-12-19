@@ -1438,6 +1438,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Notes for the next version (after 1.0.1).**
 
+- Fixed: `jp break`, `jnp break`, `break NAME` and `continue` after `jp` or `jnp`, inside a `preserve` block, jumped the wrong way (1.0 and 1.0.1). Leaving a `preserve` block with a conditional jump is made as the opposite jump over the putting back of its registers, and jp and jnp had no opposite. A jump with no opposite now stops jp10 with an internal error, and a test runs every conditional jump with `break`, `break NAME` and `continue`, inside and outside `preserve`, taken and not taken.
 - Refused now (a bug fix): taking the address of a list of `reads` pointers, or passing it, as a pointer without the inner `reads`. Declare the pointer `*reads *u8`.
 - New: `reads` pointers on the stack, in `data` and in struct fields; the type `*reads *u8`.
 - New names: (added as they come: the system calls, the new libraries' public names, `bytes_equal` in `strings`).
