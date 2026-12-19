@@ -1,0 +1,1098 @@
+######################################################################
+##  files.j10: files and folders (stage 9)
+######################################################################
+# What a file is (file_info), a whole file read or written at once,
+# walking a folder and everything below it a step at a time, path
+# names, and an error number in words.  No C: system calls and the heap.
+#
+# The walk gives one entry at a time (walk_next), so no function has to
+# be handed to it.  It goes depth first, each folder's entries in the
+# folder's own order, and never follows a symbolic link: a loop of links
+# cannot trap it.  A folder it cannot read comes back as an error with
+# that folder's path, and the walk goes on.  A path is built in a piece
+# from the heap, so a name may be any length and any bytes but zero and
+# /; a path Linux would refuse (4096 bytes or more with its zero byte)
+# comes back as -36 (File name too long) for the folder holding it, as
+# nasmkit's walk does.  Folders more than 512 deep are not entered: -40.
+library files
+use heap
+
+const   public KIND_FILE    = 1        # a regular file
+        public KIND_FOLDER  = 2
+        public KIND_LINK    = 3        # a symbolic link: never followed
+        public KIND_OTHER   = 4        # a device, pipe or socket, or one that vanished
+        public FILE_CHANGED = -5000    # it changed while it was being read
+                                       # (Linux keeps -1 to -4095 for its own)
+        AT_FDCWD     = -100            # newfstatat: a path from the current folder
+        NO_FOLLOW    = 0x100           # AT_SYMLINK_NOFOLLOW
+        OPEN_FOLDER  = 0x30000         # O_RDONLY, O_DIRECTORY, O_NOFOLLOW
+        EINTR        = 4
+        EIO          = 5
+        ENOMEM       = 12
+        EISDIR       = 21
+        ENAMETOOLONG = 36
+        ELOOP        = 40
+        PATH_MAX     = 4096            # Linux takes a path of fewer bytes than this
+        MAX_DEPTH    = 512             # deeper folders are not entered, as nasmkit
+        DENTS        = 32768           # bytes asked of getdents64 at a time
+        NERRORS      = 62
+
+struct  Stat {                         # Linux's struct stat on x86-64, 144 bytes
+            dev:      u64
+            ino:      u64
+            nlink:    u64
+            mode:     u32
+            uid:      u32
+            gid:      u32
+            _pad0:    u32
+            rdev:     u64
+            size:     i64
+            blksize:  i64
+            blocks:   i64
+            atime:    i64
+            atime_ns: i64
+            mtime:    i64
+            mtime_ns: i64
+            ctime:    i64
+            ctime_ns: i64
+            _unused:  i64[3]
+        }
+        Level {                        # a folder being read: all its entries
+            names: *u8                 # struct linux_dirent64, one after another
+            used:  i64                 # bytes of them
+            at:    i64                 # the next one
+            base:  i64                 # where its children's names start in path
+        }
+        public FileInfo {
+            size:     i64              # bytes
+            mtime:    i64              # last change of the contents: seconds since 1970
+            mtime_ns: i64              # and nanoseconds
+            ctime:    i64              # last change of the contents or the file's details
+            ctime_ns: i64
+            dev:      u64              # the file system
+            ino:      u64              # the file's number on it
+            nlink:    u64              # names the file has
+            mode:     u32              # permission bits, and the kind as Linux gives it
+            kind:     i32              # KIND_ value
+        }
+        public Walk {
+            path:    *u8               # the entry walk_next gave: the whole path,
+                                       # with a zero byte
+            name:    *u8               # its last part, inside path
+            depth:   i64               # 0 for the root, 1 for what is in it, ...
+            length:  i64               # bytes in path
+            room:    i64               # bytes path's piece holds   (the library's)
+            levels:  *u8               # the folders being read     (the library's)
+            nlevels: i64
+            lroom:   i64               # levels it has room for
+            kind:    i64               # what walk_next gave last
+            skip:    i32               # walk_skip was called for it
+            state:   i32               # 0: the root comes next; 1: walking; 2: ended
+        }
+
+data    codes : i32[NERRORS] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+            35, 36, 37, 38, 39, 40, 88, 89, 90, 91, 92, 93, 95, 97, 98, 99, 100, 101,
+            103, 104, 105, 106, 107, 110, 111, 113, 114, 115 }
+        # the words nasmkit's eprint_errno gives, so dupes prints the same
+        words : reads *u8[NERRORS] = {
+            "Operation not permitted", "No such file or directory", "No such process",
+            "Interrupted system call", "Input/output error", "No such device or address",
+            "Argument list too long", "Exec format error", "Bad file descriptor",
+            "No child processes", "Resource temporarily unavailable",
+            "Cannot allocate memory", "Permission denied", "Bad address",
+            "Block device required", "Device or resource busy", "File exists",
+            "Invalid cross-device link", "No such device", "Not a directory",
+            "Is a directory", "Invalid argument", "Too many open files in system",
+            "Too many open files", "Inappropriate ioctl for device", "Text file busy",
+            "File too large", "No space left on device", "Illegal seek",
+            "Read-only file system", "Too many links", "Broken pipe",
+            "Numerical argument out of domain", "Numerical result out of range",
+            "Resource deadlock avoided", "File name too long", "No locks available",
+            "Function not implemented", "Directory not empty",
+            "Too many levels of symbolic links", "Socket operation on non-socket",
+            "Destination address required", "Message too long",
+            "Protocol wrong type for socket", "Protocol not available",
+            "Protocol not supported", "Operation not supported",
+            "Address family not supported by protocol", "Address already in use",
+            "Cannot assign requested address", "Network is down",
+            "Network is unreachable", "Software caused connection abort",
+            "Connection reset by peer", "No buffer space available",
+            "Transport endpoint is already connected",
+            "Transport endpoint is not connected", "Connection timed out",
+            "Connection refused", "No route to host", "Operation already in progress",
+            "Operation now in progress" }
+
+buffers st    : Stat
+        whole : FileInfo               # the file file_read_all is reading
+
+text    unknown = "Unknown error"
+        changed = "File changed while being read"
+
+functions
+    # ---- what a file is ----
+    public file_info(rdi path: reads *u8, rsi info: *FileInfo)    # a link is described, not followed
+        returns rax status: i64                                  # 0, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+    public file_info_follow(rdi path: reads *u8, rsi info: *FileInfo)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+
+    # ---- a whole file ----
+    public file_read_all(rdi path: reads *u8, rsi out: **u8, rdx size: *i64)
+        returns rax status: i64        # 0: *out is a piece from the heap, with a zero
+                                       # byte after the size bytes; or -errno, or
+                                       # FILE_CHANGED
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st, whole
+    public file_write_all(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
+        returns rax status: i64        # 0, or -errno; makes or replaces the file
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public file_read_full(rdi fd: i32, rsi p: *u8, rdx n: i64)
+        returns rax got: i64           # n, fewer only at the end of the file; or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # A file read in pieces: file_open, file_read_full as often as needed,
+    # file_same, then close.  file_same says whether it changed meanwhile.
+    public file_open(rdi path: reads *u8, rsi info: *FileInfo)   # for reading; info filled
+        returns rax handle: i32        # the file descriptor, or -errno; a folder is
+                                       # -21, "Is a directory"
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+    public file_same(rdi fd: i32, rsi info: reads *FileInfo)
+        returns rax status: i64        # 0, FILE_CHANGED: its size, dates or links are
+                                       # not what info says; or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+
+    # ---- folders ----
+    public walk_start(rdi w: *Walk, rsi root: reads *u8)
+        returns rax i64                # 0, or -12: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public walk_next(rdi w: *Walk)
+        returns rax i64                # KIND_ value; 0 at the end; -errno: w.path
+                                       # could not be read, and the walk goes on
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+    public walk_skip(rdi w: *Walk)     # do not go into the folder walk_next just gave
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public walk_end(rdi w: *Walk)      # its memory given back; safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- path names ----
+    public path_join(rdi dir: reads *u8, rsi name: reads *u8)
+        returns rax p: *u8             # dir/name as a piece from the heap (no / is
+                                       # added after an empty dir or one ending in /);
+                                       # 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public path_base(rdi path: reads *u8)
+        returns rax name: reads *u8    # the part after the last /, inside path
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public path_dir_length(rdi path: reads *u8)
+        returns rax n: i64             # bytes before the last / (0 if there is none)
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public path_match(rdi pattern: reads *u8, rsi name: reads *u8)
+        returns rax matches: i32       # 1 or 0, as the shell: * ? [a-z] [!a] \x
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- errors ----
+    public error_text(rdi err: i64)
+        returns rax words_of: reads *u8   # "No such file or directory" for -2
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    codes, words
+
+    # ---- the library's own ----
+    text_length(rdi s: reads *u8)
+        returns rax n: i64
+        changes rcx
+    copy_bytes(rdi from: reads *u8, rsi to: *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi
+    kind_of(rdi mode: u32)
+        returns rax kind: i32
+        changes rcx
+    lkind(rdi path: reads *u8)
+        returns rax kind: i64          # KIND_ value, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st
+    fill_info(rdi info: *FileInfo)     # from st
+        changes rax, rcx, rdi, r8, r11
+        uses    st
+    path_room(rdi w: *Walk, rsi need: i64)
+        returns rax i64                # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    enter(rdi w: *Walk)                # read the folder at w.path; one level more
+        returns rax i64                # 0, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    match_set(rdi pattern: reads *u8, rsi c: u8)
+        returns rax i64                # PATTERN starts at a [: the byte after its ]
+                                       # when C is in the set; 0: it is not; -1: no
+                                       # ], so the [ is an ordinary byte; -2: the
+                                       # pattern ends inside the set (nothing matches)
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+# ---- the library's own ---------------------------------------------------------------
+function text_length {
+    mov 0, n
+    loop {
+        cmp 0, s[n]
+        je break                       # the zero byte
+        inc n
+    }
+}
+
+function copy_bytes {
+    regs  rcx k : i64
+          rax c : u8
+
+    mov 0, k
+    cmp 0, n
+    jle loop {                         # nothing to copy: skip
+        mov from[k], c
+        mov c, to[k]
+        inc k
+        cmp n, k
+    } jl                               # more bytes: go back
+}
+
+function kind_of {
+    regs  rcx type : u32
+
+    mov mode, type
+    and 0xF000, type                   # S_IFMT
+    mov KIND_OTHER, kind
+    cmp 0x8000, type
+    jne { mov KIND_FILE, kind }        # not S_IFREG: skip
+    cmp 0x4000, type
+    jne { mov KIND_FOLDER, kind }      # not S_IFDIR: skip
+    cmp 0xA000, type
+    jne { mov KIND_LINK, kind }        # not S_IFLNK: skip
+}
+
+function lkind {
+    regs  rdx s : *Stat
+
+    lea st, s
+    mov newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), kind
+    cmp 0, kind
+    jge { return }                     # it worked: skip
+    mov kind_of(st.mode), kind
+}
+
+function fill_info {
+    regs  r8 to : *FileInfo
+
+    mov info, to
+    mov st.size, info.size
+    mov st.mtime, info.mtime
+    mov st.mtime_ns, info.mtime_ns
+    mov st.ctime, info.ctime
+    mov st.ctime_ns, info.ctime_ns
+    mov st.dev, info.dev
+    mov st.ino, info.ino
+    mov st.nlink, info.nlink
+    mov st.mode, info.mode
+    mov kind_of(st.mode), to.kind
+}
+
+# ---- what a file is -------------------------------------------------------------------
+function file_info {
+    regs  rbx keep : *FileInfo
+          rdx s    : *Stat
+
+    preserve rbx {
+        mov info, keep
+        lea st, s
+        mov newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), status
+        cmp 0, status
+        jge { return }                 # it worked: skip
+        call fill_info(keep)
+        mov 0, status
+    }
+}
+
+function file_info_follow {
+    regs  rbx keep : *FileInfo
+          rdx s    : *Stat
+
+    preserve rbx {
+        mov info, keep
+        lea st, s
+        mov newfstatat(AT_FDCWD, path, s as *u8, 0), status
+        cmp 0, status
+        jge { return }                 # it worked: skip
+        call fill_info(keep)
+        mov 0, status
+    }
+}
+
+# ---- a whole file -----------------------------------------------------------------------
+function file_read_full {
+    regs  rbx fdk  : i32
+          r12 at   : *u8
+          r13 left : i64
+          r14 want : i64
+          rax got1 : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov fd, fdk
+        mov p, at
+        mov n, left
+        mov n, want
+        loop {
+            cmp 0, left
+            jle break                  # all of it
+            mov read(fdk, at, left), got1
+            cmp -EINTR, got1
+            je continue                # interrupted: ask again
+            cmp 0, got1
+            jge {                      # no error: skip
+                mov got1, got
+                return
+            }
+            je break                   # the end of the file
+            add got1, at
+            sub got1, left
+        }
+        mov want, got
+        sub left, got
+    }
+}
+
+# Read it all into one piece from the heap.  Its size, dates and number of
+# names are compared before and after: if any differs, or the bytes read
+# are not its size, it changed while it was read (FILE_CHANGED).  A change
+# within one tick of the file system's clock that keeps the size can
+# still be missed.
+function file_read_all {
+    stack where : reads *u8
+          outp  : **u8
+          sizep : *i64
+    regs  rbx fd   : i32
+          r12 p    : *u8
+          r13 used : i64
+          r14 room : i64
+          r15 got  : i64
+          rcx q    : *u8
+          rdx ip   : *FileInfo
+          r8  op   : **u8
+          r9  zp   : *i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov path, where
+        mov out, outp
+        mov size, sizep
+        lea whole, ip
+        mov file_open(where, ip), fd
+        cmp 0, fd
+        jge {                          # opened: skip
+            mov fd, status
+            return
+        }
+        mov whole.size, room
+        add 1, room                    # and the zero byte
+        if room < 4096 { mov 4096, room }
+        mov heap_alloc(room), p
+        cmp 0, p
+        jne {                          # got it: skip
+            call close(fd)
+            mov -ENOMEM, status
+            return
+        }
+        mov 0, used
+        loop {
+            mov room, got
+            sub used, got
+            cmp 1, got
+            jg {                       # room for more than the zero byte: skip
+                shl 1, room
+                mov heap_resize(p, room), q
+                cmp 0, q
+                jne {                  # it grew: skip
+                    call heap_free(p)
+                    call close(fd)
+                    mov -ENOMEM, status
+                    return
+                }
+                mov q, p
+                mov room, got
+                sub used, got
+            }
+            dec got                    # keep a byte for the zero
+            lea p + used*1, q
+            mov read(fd, q, got), got
+            cmp -EINTR, got
+            je continue                # interrupted: ask again
+            cmp 0, got
+            jge {                      # no error: skip
+                call heap_free(p)
+                call close(fd)
+                mov got, status
+                return
+            }
+            je break                   # the end of the file
+            add got, used
+        }
+        lea whole, ip
+        mov file_same(fd, ip), got
+        call close(fd)
+        mov 0, p[used]
+        if whole.kind = KIND_FILE && used != whole.size { mov FILE_CHANGED, got }
+        cmp 0, got
+        je {                           # all well: skip
+            call heap_free(p)
+            mov got, status
+            return
+        }
+        mov outp, op
+        mov p, op[0]
+        mov sizep, zp
+        mov used, zp[0]
+        mov 0, status
+    }
+}
+
+function file_open {
+    regs  rbx fd   : i32
+          r12 keep : *FileInfo
+          r13 err  : i32
+          rax s    : i64
+          rdx sp   : *Stat
+
+    preserve rbx, r12, r13 {
+        mov info, keep
+        mov open(path, O_RDONLY), fd
+        cmp 0, fd
+        jge {                          # opened: skip
+            mov fd, handle
+            return
+        }
+        lea st, sp
+        mov fstat(fd, sp as *u8), s
+        if s < 0 {
+            fit s, err
+            je {                       # it fit, as an errno always does: skip
+                mov -EIO, err
+            }
+            call close(fd)
+            mov err, handle
+            return
+        }
+        mov kind_of(st.mode), s
+        if s = KIND_FOLDER {
+            call close(fd)
+            mov -EISDIR, handle
+            return
+        }
+        call fill_info(keep)
+        mov fd, handle
+    }
+}
+
+function file_same {
+    regs  rax s    : i64
+          rdx sp   : *Stat
+          r8  keep : reads *FileInfo
+
+    mov info, keep
+    lea st, sp
+    mov fstat(fd, sp as *u8), s
+    if s < 0 {
+        mov s, status
+        return
+    }
+    mov 0, status
+    if st.size != keep.size || st.mtime != keep.mtime || st.mtime_ns != keep.mtime_ns {
+        mov FILE_CHANGED, status
+    }
+    if st.ctime != keep.ctime || st.ctime_ns != keep.ctime_ns || st.nlink != keep.nlink {
+        mov FILE_CHANGED, status
+    }
+}
+
+function file_write_all {
+    regs  rbx fd     : i32
+          r12 at     : reads *u8
+          r13 left   : i64
+          r14 result : i64
+          rax sent   : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov p, at
+        mov n, left
+        mov creat(path, 0x1A4), fd     # rw-r--r--
+        cmp 0, fd
+        jge {                          # made: skip
+            mov fd, status
+            return
+        }
+        mov 0, result
+        loop {
+            cmp 0, left
+            jle break                  # all of it written
+            mov write(fd, at, left), sent
+            cmp -EINTR, sent
+            je continue                # interrupted: again
+            cmp 0, sent
+            jge {                      # no error: skip
+                mov sent, result
+                break
+            }
+            add sent, at
+            sub sent, left
+        }
+        mov close(fd), sent
+        if result = 0 && sent < 0 { mov sent, result }
+        mov result, status
+    }
+}
+
+# ---- folders ------------------------------------------------------------------------------
+function walk_start {
+    stack from : reads *u8             # the root, kept across the calls
+    regs  rbx keep : *Walk
+          r12 n    : i64
+          rax p    : *u8
+
+    preserve rbx, r12 {
+        mov w, keep
+        mov root, from
+        mov 0, keep.nlevels
+        mov 0, keep.depth
+        mov 0, keep.kind
+        mov 0, keep.skip
+        mov 0, keep.state
+        mov 0, keep.levels
+        mov 0, keep.lroom
+        mov 0, keep.room
+        mov 0, keep.path
+        mov text_length(from), n
+        mov n, keep.length
+        mov n, keep.room
+        add 256, keep.room
+        mov heap_alloc(keep.room), p
+        cmp 0, p
+        jne { return -12 }             # got it: skip
+        mov p, keep.path
+        call copy_bytes(from, p, n)
+        mov keep.path, p
+        mov 0, p[n]
+        mov p, keep.name
+        mov heap_alloc(16 * sizeof(Level)), p
+        cmp 0, p
+        jne {                          # got it: skip
+            call heap_free(keep.path)
+            mov 0, keep.path
+            return -12
+        }
+        mov p, keep.levels
+        mov 16, keep.lroom
+        return 0
+    }
+}
+
+# Room in w.path for NEED bytes
+function path_room {
+    regs  rbx keep : *Walk
+          r12 room : i64
+          rax p    : *u8
+
+    preserve rbx, r12 {
+        mov w, keep
+        mov keep.room, room
+        cmp need, room
+        jl { return 0 }                # too little: skip
+        loop {
+            shl 1, room
+            cmp need, room
+        } jl                           # still too little: go back
+        mov heap_resize(keep.path, room), p
+        cmp 0, p
+        jne { return -12 }             # it grew: skip
+        mov p, keep.path
+        mov room, keep.room
+        return 0
+    }
+}
+
+# Read every entry of the folder at w.path, and make it the newest level
+function enter {
+    regs  rbx keep  : *Walk
+          r12 fd    : i32
+          r13 names : *u8
+          r14 used  : i64
+          r15 room  : i64
+          rax got   : i64
+          rcx at    : *u8
+          rdx lv    : *Level
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov w, keep
+        mov open(keep.path, OPEN_FOLDER), fd
+        cmp 0, fd
+        jge { return fd }              # opened: skip
+        mov DENTS * 2, room
+        mov heap_alloc(room), names
+        cmp 0, names
+        jne {                          # got it: skip
+            call close(fd)
+            return -ENOMEM
+        }
+        mov 0, used
+        loop {
+            mov room, got
+            sub used, got
+            cmp DENTS, got
+            jge {                      # room for a whole read: skip the growing
+                shl 1, room
+                mov heap_resize(names, room), at
+                cmp 0, at
+                jne {                  # it grew: skip
+                    call heap_free(names)
+                    call close(fd)
+                    return -ENOMEM
+                }
+                mov at, names
+            }
+            lea names + used*1, at
+            mov getdents64(fd, at, DENTS), got
+            cmp -EINTR, got
+            je continue                # interrupted: again
+            cmp 0, got
+            jge {                      # no error: skip
+                mov got, used          # (the error, kept across the calls)
+                call heap_free(names)
+                call close(fd)
+                return used
+            }
+            je break                   # every entry read
+            add got, used
+        }
+        call close(fd)
+        # one more level: grow the list of them first if it is full
+        mov keep.nlevels, got
+        cmp keep.lroom, got
+        jl {                           # room for one more: skip
+            mov keep.lroom, got
+            imul 2 * sizeof(Level), got
+            mov heap_resize(keep.levels, got), at
+            cmp 0, at
+            jne {                      # it grew: skip
+                call heap_free(names)
+                return -ENOMEM
+            }
+            mov at, keep.levels
+            shl 1, keep.lroom
+        }
+        mov keep.levels, at
+        mov at as *Level, lv
+        mov keep.nlevels, got
+        lea lv[got], lv
+        mov names, lv.names
+        mov used, lv.used
+        mov 0, lv.at
+        mov keep.length, lv.base
+        inc keep.nlevels
+        return 0
+    }
+}
+
+function walk_next {
+    stack dtype : u8                   # the entry's type, as the file system says
+          slash : i64                  # 1: a / goes between the folder and the name
+    regs  rbx keep : *Walk
+          r12 lv   : *Level
+          r13 rec  : *u8               # the entry: struct linux_dirent64
+          r14 base : i64
+          r15 n    : i64
+          rax s    : i64
+          rcx at   : *u8
+          rdx c    : u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov w, keep
+        if keep.state = 2 { return 0 }
+        if keep.state = 0 {
+            mov 1, keep.state
+            mov lkind(keep.path), s
+            mov s, keep.kind
+            if s < 0 { mov 2, keep.state }
+            return s
+        }
+        # go into the folder just given, unless walk_skip said not to
+        if keep.kind = KIND_FOLDER && keep.skip = 0 {
+            mov 0, keep.kind
+            if keep.depth >= MAX_DEPTH { return -ELOOP }
+            mov enter(keep), s
+            if s < 0 { return s }      # w.path is the folder that could not be read
+        }
+        mov 0, keep.skip
+        loop {
+            mov keep.nlevels, n
+            cmp 0, n
+            jne {                      # a folder is being read: skip
+                mov 2, keep.state
+                return 0
+            }
+            dec n
+            mov keep.levels, at
+            mov at as *Level, lv
+            lea lv[n], lv
+            mov lv.at, s
+            cmp lv.used, s
+            jl {                       # entries left: skip
+                call heap_free(lv.names)
+                dec keep.nlevels
+                continue
+            }
+            mov lv.names, rec
+            add s, rec
+            mov rec[16], c             # d_reclen: two bytes, low first
+            mov c, n
+            mov rec[17], c
+            mov c, s
+            shl 8, s
+            add s, n
+            add n, lv.at
+            mov rec[18], c             # d_type
+            mov c, dtype
+            lea rec + 19, rec          # the name
+            # . and .. are not entries
+            if rec[0] = '.' && (rec[1] = 0 || (rec[1] = '.' && rec[2] = 0)) { continue }
+            # the path: the folder's, a / unless it ends in one, and the name
+            mov lv.base, base
+            mov 0, slash
+            if base > 0 {
+                mov keep.path, at
+                mov base, s
+                dec s
+                if at[s] != '/' { mov 1, slash }
+            }
+            mov text_length(rec), n
+            add base, n
+            add slash, n               # the whole path's length
+            cmp PATH_MAX, n
+            jl {                       # Linux would take it: skip
+                # too long: the folder that holds it, as nasmkit reports it
+                mov keep.path, at
+                mov 0, at[base]
+                mov base, keep.length
+                mov keep.nlevels, n
+                dec n
+                mov n, keep.depth
+                mov 0, keep.kind
+                return -ENAMETOOLONG
+            }
+            mov n, keep.length
+            inc n                      # and its zero byte
+            mov path_room(keep, n), s
+            cmp 0, s
+            je { return -ENOMEM }      # room: skip
+            mov keep.path, at
+            if slash = 1 {
+                mov '/', at[base]
+                inc base
+            }
+            lea at + base*1, at
+            mov at, keep.name
+            mov keep.length, n
+            sub base, n
+            inc n
+            call copy_bytes(rec, at, n)
+            mov keep.nlevels, keep.depth
+            # the kind, from the entry; looked up when the file system does not say
+            mov KIND_OTHER, s
+            if dtype = 8 { mov KIND_FILE, s }       # DT_REG
+            if dtype = 4 { mov KIND_FOLDER, s }     # DT_DIR
+            if dtype = 10 { mov KIND_LINK, s }      # DT_LNK
+            if dtype = 0 {                          # DT_UNKNOWN
+                mov lkind(keep.path), s
+                if s < 0 { mov KIND_OTHER, s }      # it vanished
+            }
+            mov s, keep.kind
+            return s
+        }
+    }
+}
+
+function walk_skip {
+    mov 1, w.skip
+}
+
+function walk_end {
+    regs  rbx keep : *Walk
+          r12 lv   : *Level
+          r13 n    : i64
+          rax at   : *u8
+
+    preserve rbx, r12, r13 {
+        mov w, keep
+        loop {
+            mov keep.nlevels, n
+            cmp 0, n
+            jle break                  # every level given back
+            dec n
+            mov n, keep.nlevels
+            mov keep.levels, at
+            mov at as *Level, lv
+            lea lv[n], lv
+            call heap_free(lv.names)
+        }
+        cmp 0, keep.levels
+        je { call heap_free(keep.levels) }     # none: skip
+        cmp 0, keep.path
+        je { call heap_free(keep.path) }       # none: skip
+        mov 0, keep.levels
+        mov 0, keep.path
+        mov 0, keep.lroom
+        mov 0, keep.room
+        mov 0, keep.length
+        mov 2, keep.state
+    }
+}
+
+# ---- path names ----------------------------------------------------------------------------
+function path_join {
+    stack piece : *u8
+    regs  rbx a     : reads *u8
+          r12 b     : reads *u8
+          r13 na    : i64
+          r14 nb    : i64
+          r15 slash : i64
+          rcx k     : i64
+          rdx at    : *u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov dir, a
+        mov name, b
+        mov text_length(a), na
+        mov text_length(b), nb
+        mov 0, slash
+        if na > 0 {
+            mov na, k
+            dec k
+            if a[k] != '/' { mov 1, slash }
+        }
+        mov na, k
+        add slash, k
+        add nb, k
+        inc k                          # and the zero byte
+        mov heap_alloc(k), at
+        mov at, piece
+        cmp 0, at
+        jne {                          # got it: skip
+            mov 0, p
+            return
+        }
+        call copy_bytes(a, at, na)
+        mov piece, at
+        if slash = 1 { mov '/', at[na] }
+        mov na, k
+        add slash, k
+        lea at + k*1, at
+        mov nb, k
+        inc k
+        call copy_bytes(b, at, k)
+        mov piece, p
+    }
+}
+
+function path_base {
+    regs  rcx k    : i64
+          rdx c    : u8
+          r8  last : i64               # just after the last /
+
+    mov 0, k
+    mov 0, last
+    loop {
+        mov path[k], c
+        cmp 0, c
+        je break                       # the end
+        inc k
+        cmp '/', c
+        jne continue                   # not a /: go on
+        mov k, last
+    }
+    lea path + last*1, name
+}
+
+function path_dir_length {
+    regs  rcx k : i64
+          rdx c : u8
+
+    mov 0, k
+    mov 0, n
+    loop {
+        mov path[k], c
+        cmp 0, c
+        je break                       # the end
+        cmp '/', c
+        jne { mov k, n }               # not a /: skip
+        inc k
+    }
+}
+
+# PATTERN starts at a [.  The set's members are bytes and ranges a-z; ! or
+# ^ first turns it round; a ] first, or - last, is a member; \x is x.
+function match_set {
+    regs  rcx i      : i64
+          rdx negate : i32
+          r8  found  : i32
+          r9  lo     : u8
+          r10 hi     : u8
+          rax first  : i64             # where the members start
+
+    mov 1, i
+    mov 0, negate
+    if pattern[i] = '!' || pattern[i] = '^' {
+        mov 1, negate
+        inc i
+    }
+    mov 0, found
+    mov i, first
+    loop {
+        mov pattern[i], lo
+        if lo = 0 { return -1 }        # no ]: the [ is an ordinary byte
+        if lo = ']' && i != first { break }     # the ] that ends it
+        if lo = '\\' {
+            inc i
+            mov pattern[i], lo
+            if lo = 0 { return -2 }
+        }
+        inc i
+        if pattern[i] = '-' {
+            inc i                      # past the -
+            mov pattern[i], hi
+            if hi = ']' {
+                dec i                  # - just before ]: an ordinary member
+                if lo = c { mov 1, found }
+                continue
+            }
+            if hi = 0 { return -2 }    # [a- at the end
+            if hi = '\\' {
+                inc i
+                mov pattern[i], hi
+                if hi = 0 { return -2 }
+            }
+            inc i
+            if c >= lo && c <= hi { mov 1, found }
+            continue
+        }
+        if lo = c { mov 1, found }
+    }
+    if found = negate { return 0 }
+    inc i
+    return i                           # just after the ]
+}
+
+# As the shell matches a name (fnmatch with no flags): * any bytes, a .
+# at the start too; ? any one byte; [..] a set; \x the byte x.  On a
+# mismatch, only the last * takes one byte more.
+function path_match {
+    regs  rbx p    : i64               # where it is in the pattern
+          r12 s    : i64               # and in the name
+          r13 star : i64               # just after the last *, or -1
+          r14 mark : i64               # where that * began matching in the name
+          r15 pat  : reads *u8
+          rbp nm   : reads *u8
+          rax r    : i64
+          rcx c    : u8
+          rdx k    : u8
+          rdi at   : reads *u8
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov pattern, pat
+        mov name, nm
+        mov 0, p
+        mov 0, s
+        mov -1, star
+        mov 0, mark
+        loop {
+            mov nm[s], c
+            cmp 0, c
+            je break                   # the whole name read
+            mov pat[p], k
+            if k = '*' {
+                loop {
+                    inc p
+                    cmp '*', pat[p]
+                    jne break          # no more *s
+                }
+                mov p, star
+                mov s, mark
+                continue
+            }
+            if k = '?' {
+                inc p
+                inc s
+                continue
+            }
+            if k = '[' {
+                lea pat + p*1, at
+                mov match_set(at, c), r
+                mov nm[s], c           # (the call destroyed it)
+                if r = -2 {
+                    mov 0, matches
+                    return
+                }
+                if r > 0 {
+                    add r, p
+                    inc s
+                    continue
+                }
+                mov pat[p], k          # (r is 0 or -1: the [ is compared below)
+                if r = 0 { mov 0, k }  # not in the set: a mismatch
+            }
+            if k = '\\' {
+                inc p
+                mov pat[p], k          # 0 for a \ at the end: never matches
+            }
+            if k != 0 && k = c {
+                inc p
+                inc s
+                continue
+            }
+            # no match here: the last * takes one byte more
+            if star < 0 {
+                mov 0, matches
+                return
+            }
+            inc mark
+            mov mark, s
+            mov star, p
+        }
+        # the name has ended: what is left of the pattern must be *s
+        loop {
+            cmp '*', pat[p]
+            jne break
+            inc p
+        }
+        mov 0, matches
+        if pat[p] = 0 { mov 1, matches }
+    }
+}
+
+# ---- errors --------------------------------------------------------------------------------
+function error_text {
+    regs  rcx i : i64
+          rdx e : i64
+
+    if err = FILE_CHANGED {
+        lea changed, words_of
+        return
+    }
+    mov err, e
+    neg e
+    mov 0, i
+    loop {
+        cmp NERRORS, i
+        jge break                      # not in the list
+        if codes[i] = e {
+            mov words[i], words_of
+            return
+        }
+        inc i
+    }
+    lea unknown, words_of
+}

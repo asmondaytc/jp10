@@ -1,0 +1,775 @@
+######################################################################
+##  sort.j10: sorting (stage 9)
+######################################################################
+# Whole numbers, decimals, texts, and records by one of their fields.
+# Every sort is stable: equal items keep their order.  It is a merge sort,
+# so a list in order, backwards, or all the same takes at most n log n
+# steps.  Runs of 16 are sorted first by insertion, and two runs already in
+# order are copied without being compared item by item.  It needs scratch
+# space as large as the list, from the heap: -12 if there is none.
+#
+# Decimals: -0.0 and 0.0 are equal; not a number comes last, whichever
+# way the list is sorted.  Texts: byte by byte, the bytes unsigned, a
+# shorter text before a longer one that starts with it.
+#
+# A record's key is named by its address in the first record (lea
+# items[0].size, key), read as reads *u8, and by its kind.  That address
+# says nothing of the field's type, so the kind must be right: a 32-bit
+# field sorted as SORT_I64 is read past its end, into the next field, and
+# nothing notices.  The key must be inside the first record: -22 if not.
+library sort
+use heap
+
+const   public SORT_I32  = 1           # the kind of a record's key
+        public SORT_U32  = 2
+        public SORT_I64  = 3
+        public SORT_U64  = 4
+        public SORT_F64  = 5
+        public SORT_TEXT = 6           # a pointer to text ending in a zero byte
+        public SORT_DOWN = 16          # added to one of those: largest first
+        RUN = 16                       # sorted by insertion before merging
+
+# The sort being done: one at a time, as a program has one thread
+data    base  : *u8 = 0                # the records
+        items : i64 = 0                # how many
+        size  : i64 = 0                # bytes in each
+        off   : i64 = 0                # where the key is in a record
+        kind  : i32 = 0                # SORT_I32 ... SORT_TEXT
+        down  : i32 = 0                # 1: largest first
+
+functions
+    public sort_i64(rdi p: *i64, rsi n: i64)
+        returns rax status: i64        # 0, or -12: no memory for the scratch space
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes base, items, size, off, kind, down
+    public sort_u64(rdi p: *u64, rsi n: i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes base, items, size, off, kind, down
+    public sort_f64(rdi p: *f64, rsi n: i64)    # -0.0 = 0.0; not a number last
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes base, items, size, off, kind, down
+    public sort_text(rdi p: **u8, rsi n: i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public sort_text_reads(rdi p: *reads *u8, rsi n: i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # n records of `bytes` bytes from p, by the key at `key` in the first
+    # record, of the kind `how` (SORT_I32 ... SORT_TEXT, + SORT_DOWN)
+    public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx key: reads *u8, r8 how: i32)
+        returns rax status: i64        # 0; -12; -22: how is not a kind, n or bytes
+                                       # is below 0, or the key is not inside the
+                                       # first record
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes base, items, size, off, kind, down
+
+    # ---- the library's own ----
+    copy_bytes(rdi from: reads *u8, rsi to: *u8, rdx n: i64)
+        changes rdx, rsi, rdi, r8, r9, r10
+    text_before(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax i32                # 1 if a comes strictly before b
+        changes rcx, rdx, r8
+    before(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax first: i32         # 1 if record a's key comes strictly before b's
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
+        uses    off, kind, down
+    insertion(rdi lo: i64, rsi hi: i64, rdx spare: *u8)   # base's records lo to hi
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
+        uses    base, size, off, kind, down
+    merge(rdi src: *u8, rsi dst: *u8, rdx lo: i64, rcx mid: i64, r8 hi: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
+        uses    size, off, kind, down
+    run_sort()                         # base, items and size, by off, kind and down
+        returns rax status: i64        # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    base, items, size, off, kind, down
+    text_insertion(rdi list: *reads *u8, rsi lo: i64, rdx hi: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
+    text_merge(rdi src: *reads *u8, rsi dst: *reads *u8, rdx lo: i64, rcx mid: i64, r8 hi: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
+    texts(rdi p: *reads *u8, rsi n: i64)    # the one routine for both text sorts
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+# ---- whole numbers and decimals ----------------------------------------------------------
+function sort_i64 {
+    mov p as *u8, base
+    mov n, items
+    mov 8, size
+    mov 0, off
+    mov SORT_I64, kind
+    mov 0, down
+    mov run_sort(), status
+}
+
+function sort_u64 {
+    mov p as *u8, base
+    mov n, items
+    mov 8, size
+    mov 0, off
+    mov SORT_U64, kind
+    mov 0, down
+    mov run_sort(), status
+}
+
+function sort_f64 {
+    mov p as *u8, base
+    mov n, items
+    mov 8, size
+    mov 0, off
+    mov SORT_F64, kind
+    mov 0, down
+    mov run_sort(), status
+}
+
+# ---- records -----------------------------------------------------------------------------
+function sort_records {
+    regs  r9  k     : i32              # the kind, without SORT_DOWN
+          r10 rest  : i32
+          r11 width : i64              # bytes in the key
+          r9  at    : i64              # where the key is
+          r10 last  : i64
+          r8  place : reads *u8
+
+    mov -22, status
+    if bytes <= 0 || n < 0 { return }
+    mov how, rest
+    and -32, rest                      # anything above SORT_DOWN
+    if rest != 0 { return }
+    mov how, k
+    and 15, k
+    if k < SORT_I32 || k > SORT_TEXT { return }
+    mov k, kind
+    mov 0, down
+    mov how, rest
+    and SORT_DOWN, rest
+    if rest != 0 { mov 1, down }
+    mov 8, width
+    if kind <= SORT_U32 { mov 4, width }
+
+    # The key must lie inside the first record.  Pointers cannot be
+    # subtracted, so its place is found by stepping through the record:
+    # once a sort, over one record.
+    mov bytes, last
+    sub width, last                    # the last place a key can start
+    mov 0, at
+    loop {
+        cmp last, at
+        jle {                          # still inside: skip
+            return
+        }
+        lea p + at*1, place
+        cmp key, place
+        je break                       # found
+        inc at
+    }
+    mov at, off
+    mov p, base
+    mov n, items
+    mov bytes, size
+    mov run_sort(), status
+}
+
+# ---- texts -------------------------------------------------------------------------------
+# Both text sorts share texts, which takes *reads *u8: a list it may
+# reorder, of texts it only reads.  A **u8 becomes one with as, which may
+# add the inner reads but never take it away.
+function sort_text {
+    regs  rdi list : *reads *u8
+
+    mov p as *reads *u8, list
+    mov texts(list, n), status
+}
+
+function sort_text_reads {
+    mov texts(p, n), status
+}
+
+function texts {
+    stack list : *reads *u8            # the list as it came
+    regs  rbx scratch : *u8            # the scratch space, as the heap gave it
+          r12 src     : *reads *u8     # the runs being merged
+          r13 dst     : *reads *u8     # where they go
+          r14 width   : i64            # the length of a run
+          r15 lo      : i64
+          rbp count   : i64
+          rcx mid     : i64
+          rsi hi      : i64
+          rdi other   : *reads *u8
+          rdx t       : reads *u8
+          rcx bytes   : i64
+
+    mov 0, status
+    if n < 2 { return }
+    mov p, list
+    preserve rbx, r12-r15, rbp {
+        mov n, count
+        mov count, bytes
+        imul 8, bytes
+        jno {                          # it fits: skip
+            mov -12, status
+            return
+        }
+        mov heap_alloc(bytes), scratch
+        if scratch = 0 {
+            mov -12, status
+            return
+        }
+        # The heap gives plain bytes.  As the list of texts it will be, the
+        # scratch space is made a *reads *u8 with as, which adds the inner
+        # reads; scratch itself is kept for heap_free.
+        mov scratch as *reads *u8, dst
+        mov list, src
+
+        # runs of RUN, by insertion
+        mov 0, lo
+        loop {
+            cmp count, lo
+            jge break                  # every run sorted
+            mov lo, hi
+            add RUN, hi
+            if hi > count { mov count, hi }
+            call text_insertion(src, lo, hi)
+            add RUN, lo
+        }
+
+        # then merged in pairs, back and forth between the list and the scratch
+        mov RUN, width
+        loop {
+            cmp count, width
+            jge break                  # one run holds them all
+            mov 0, lo
+            loop {
+                cmp count, lo
+                jge break              # every pair merged
+                mov lo, mid
+                add width, mid
+                if mid > count { mov count, mid }
+                mov mid, hi
+                add width, hi
+                if hi > count { mov count, hi }
+                call text_merge(src, dst, lo, mid, hi)
+                add width, lo
+                add width, lo
+            }
+            mov src, other
+            mov dst, src
+            mov other, dst
+            add width, width
+        }
+
+        # the last merge may have left them in the scratch space
+        mov list, other
+        cmp other, src
+        je {                           # they are in the list already: skip
+            mov 0, lo
+            loop {
+                cmp count, lo
+                jge break
+                mov src[lo], t
+                mov t, other[lo]
+                inc lo
+            }
+        }
+        call heap_free(scratch)
+    }
+    mov 0, status
+}
+
+function text_insertion {
+    regs  rbx i    : i64               # the text being placed
+          r12 j    : i64               # where it may go
+          r13 x    : reads *u8         # the text being placed
+          r14 at   : *reads *u8
+          r15 low  : i64
+          rbp end  : i64
+          r10 k    : i64
+          rsi y    : reads *u8
+          rax first : i32
+
+    preserve rbx, r12-r15, rbp {
+        mov list, at
+        mov lo, low
+        mov hi, end
+        mov low, i
+        inc i
+        loop {
+            cmp end, i
+            jge break                  # every text placed
+            mov at[i], x
+            mov i, j
+            loop {
+                cmp low, j
+                jle break              # at the start of the run
+                mov j, k
+                dec k
+                mov at[k], y
+                mov text_before(x, y), first
+                cmp 0, first
+                je break               # not before the one above: here
+                mov j, k
+                dec k
+                mov at[k], y
+                mov y, at[j]
+                dec j
+            }
+            mov x, at[j]
+            inc i
+        }
+    }
+}
+
+function text_merge {
+    stack m : i64                      # the end of the left run
+          h : i64                      # the end of the right run
+    regs  rbx i    : i64
+          r12 j    : i64
+          r13 k    : i64
+          r14 from : *reads *u8
+          r15 to   : *reads *u8
+          rdi x    : reads *u8
+          rsi y    : reads *u8
+          r10 last : i64
+          rax first : i32
+
+    mov mid, m
+    mov hi, h
+    preserve rbx, r12-r15 {
+        mov src, from
+        mov dst, to
+        mov lo, i
+        mov m, j
+        mov lo, k
+
+        # already in order: the right run's first is not before the left's last
+        mov 0, first
+        cmp h, j
+        jge {                          # there is no right run: skip
+            mov j, last
+            dec last
+            mov from[j], x
+            mov from[last], y
+            mov text_before(x, y), first
+        }
+        cmp 0, first
+        jne {                          # out of order: skip
+            loop {
+                cmp h, i
+                jge break
+                mov from[i], x
+                mov x, to[i]
+                inc i
+            }
+            return
+        }
+
+        loop {
+            cmp m, i
+            jge break                  # the left run is used up
+            cmp h, j
+            jge break                  # the right run is used up
+            mov from[j], x
+            mov from[i], y
+            mov text_before(x, y), first
+            cmp 0, first
+            jne {                      # the right one is not first: skip
+                mov from[i], x
+                mov x, to[k]
+                inc i
+            } else {
+                mov from[j], x
+                mov x, to[k]
+                inc j
+            }
+            inc k
+        }
+        loop {
+            cmp m, i
+            jge break
+            mov from[i], x
+            mov x, to[k]
+            inc i
+            inc k
+        }
+        loop {
+            cmp h, j
+            jge break
+            mov from[j], x
+            mov x, to[k]
+            inc j
+            inc k
+        }
+    }
+}
+
+# ---- the library's own -------------------------------------------------------------------
+# Eight bytes at a time while there are eight, then one at a time
+function copy_bytes {
+    regs  r8  w  : u64
+          r8  c  : u8
+          r9  fw : reads *u64
+          r10 tw : *u64
+
+    loop {
+        cmp 8, n
+        jl break                       # fewer than eight left
+        mov from as reads *u64, fw
+        mov to as *u64, tw
+        mov fw[0], w
+        mov w, tw[0]
+        add 8, from
+        add 8, to
+        sub 8, n
+    }
+    loop {
+        cmp 0, n
+        jle break                      # all copied
+        mov from[0], c
+        mov c, to[0]
+        add 1, from
+        add 1, to
+        dec n
+    }
+}
+
+function text_before {
+    regs  rcx k  : i64
+          rdx ca : u8
+          r8  cb : u8
+
+    mov 0, k
+    loop {
+        mov a[k], ca
+        mov b[k], cb
+        if ca != cb {
+            if ca < cb { return 1 }
+            return 0
+        }
+        if ca = 0 { return 0 }         # the same text
+        inc k
+    }
+}
+
+# Is record a's key strictly before record b's, in the order asked for?
+function before {
+    regs  rcx o  : i64
+          r9  ka : reads *u8           # the two keys
+          r10 kb : reads *u8
+          rdx t  : reads *u8
+          rdx tl : reads *reads *u8
+          rdx p4 : reads *i32
+          rdx q4 : reads *u32
+          rdx p8 : reads *i64
+          rdx q8 : reads *u64
+          rdx pf : reads *f64
+          r8  x4 : i32
+          r8  y4 : u32
+          r8  x8 : i64
+          r8  y8 : u64
+          rdi ta : reads *u8
+          rsi tb : reads *u8
+          xmm0 xa : f64
+          xmm1 xb : f64
+          xmm2 xt : f64
+
+    mov off, o
+    lea a + o*1, ka
+    lea b + o*1, kb
+
+    # decimals: not a number last, either way
+    if kind = SORT_F64 {
+        mov ka as reads *f64, pf
+        mov pf[0], xa
+        mov kb as reads *f64, pf
+        mov pf[0], xb
+        mov 0, first
+        ucomisd xa, xa
+        jnp {                          # a is a number: skip
+            return
+        }
+        mov 1, first
+        ucomisd xb, xb
+        jnp {                          # b is a number: skip
+            return
+        }
+        if down = 1 {
+            mov xa, xt
+            mov xb, xa
+            mov xt, xb
+        }
+        mov 1, first
+        ucomisd xa, xb                 # b against a
+        ja {                           # b above a: skip
+            mov 0, first
+        }
+        return
+    }
+
+    if down = 1 {
+        mov ka, t
+        mov kb, ka
+        mov t, kb
+    }
+    mov 0, first
+    if kind = SORT_TEXT {
+        mov ka as reads *reads *u8, tl
+        mov tl[0], ta
+        mov kb as reads *reads *u8, tl
+        mov tl[0], tb
+        mov text_before(ta, tb), first
+        return
+    }
+    if kind = SORT_I32 {
+        mov ka as reads *i32, p4
+        mov p4[0], x4
+        mov kb as reads *i32, p4
+        cmp p4[0], x4
+        jge {                          # a is not below b: skip
+            mov 1, first
+        }
+        return
+    }
+    if kind = SORT_U32 {
+        mov ka as reads *u32, q4
+        mov q4[0], y4
+        mov kb as reads *u32, q4
+        cmp q4[0], y4
+        jae {
+            mov 1, first
+        }
+        return
+    }
+    if kind = SORT_I64 {
+        mov ka as reads *i64, p8
+        mov p8[0], x8
+        mov kb as reads *i64, p8
+        cmp p8[0], x8
+        jge {
+            mov 1, first
+        }
+        return
+    }
+    mov ka as reads *u64, q8
+    mov q8[0], y8
+    mov kb as reads *u64, q8
+    cmp q8[0], y8
+    jae {
+        mov 1, first
+    }
+}
+
+# Base's records lo to hi, sorted by moving each up past those after it
+function insertion {
+    regs  rbx at   : *u8               # the record being placed
+          r12 end  : *u8
+          r13 low  : *u8               # record lo
+          r14 hole : *u8               # where it may go
+          r15 keep : *u8               # a copy of it
+          rbp w    : i64
+          r9  t    : i64
+          r10 back : *u8
+          rax first : i32
+
+    preserve rbx, r12-r15, rbp {
+        mov size, w
+        mov spare, keep
+        mov lo, t
+        imul w, t
+        mov base, low
+        add t, low
+        mov hi, t
+        imul w, t
+        mov base, end
+        add t, end
+        mov low, at
+        add w, at
+        loop {
+            cmp end, at
+            jae break                  # every record placed
+            call copy_bytes(at, keep, w)
+            mov at, hole
+            loop {
+                cmp low, hole
+                jbe break              # at the start of the run
+                mov hole, back
+                sub w, back
+                mov before(keep, back), first
+                cmp 0, first
+                je break               # not before the one above: here
+                mov hole, back
+                sub w, back
+                call copy_bytes(back, hole, w)
+                sub w, hole
+            }
+            call copy_bytes(keep, hole, w)
+            add w, at
+        }
+    }
+}
+
+# Src's records lo to mid and mid to hi, each in order, merged into dst
+function merge {
+    regs  rbx i    : *u8               # the next of the left run
+          r12 m    : *u8               # its end
+          r13 j    : *u8               # the next of the right run
+          r14 h    : *u8               # its end
+          r15 k    : *u8               # where the next goes
+          rbp w    : i64
+          r9  t    : i64
+          r10 back : *u8
+          rax first : i32
+
+    preserve rbx, r12-r15, rbp {
+        mov size, w
+        mov lo, t
+        imul w, t
+        mov src, i
+        add t, i
+        mov dst, k
+        add t, k
+        mov mid, t
+        imul w, t
+        mov src, m
+        add t, m
+        mov m, j
+        mov hi, t
+        imul w, t
+        mov src, h
+        add t, h
+
+        # already in order: the right run's first is not before the left's last
+        mov 0, first
+        cmp h, j
+        jae {                          # there is no right run: skip
+            mov j, back
+            sub w, back
+            mov before(j, back), first
+        }
+        cmp 0, first
+        jne {                          # out of order: skip
+            loop {
+                cmp h, i
+                jae break
+                call copy_bytes(i, k, w)
+                add w, i
+                add w, k
+            }
+            return
+        }
+
+        loop {
+            cmp m, i
+            jae break                  # the left run is used up
+            cmp h, j
+            jae break                  # the right run is used up
+            mov before(j, i), first
+            cmp 0, first
+            jne {                      # the right one is not first: skip
+                call copy_bytes(i, k, w)
+                add w, i
+            } else {
+                call copy_bytes(j, k, w)
+                add w, j
+            }
+            add w, k
+        }
+        loop {
+            cmp m, i
+            jae break
+            call copy_bytes(i, k, w)
+            add w, i
+            add w, k
+        }
+        loop {
+            cmp h, j
+            jae break
+            call copy_bytes(j, k, w)
+            add w, j
+            add w, k
+        }
+    }
+}
+
+function run_sort {
+    regs  rbx scratch : *u8            # the scratch space
+          r12 src     : *u8            # the runs being merged
+          r13 dst     : *u8            # where they go
+          r14 width   : i64            # the length of a run
+          r15 lo      : i64
+          rbp count   : i64
+          rcx mid     : i64
+          rsi hi      : i64
+          rdi other   : *u8
+          rcx bytes   : i64
+
+    mov 0, status
+    if items < 2 { return }
+    preserve rbx, r12-r15, rbp {
+        mov items, count
+        mov count, bytes
+        imul size, bytes
+        jno {                          # it fits: skip
+            mov -12, status
+            return
+        }
+        mov heap_alloc(bytes), scratch
+        if scratch = 0 {
+            mov -12, status
+            return
+        }
+
+        # runs of RUN, by insertion; the scratch space holds the record
+        # being placed
+        mov 0, lo
+        loop {
+            cmp count, lo
+            jge break                  # every run sorted
+            mov lo, hi
+            add RUN, hi
+            if hi > count { mov count, hi }
+            call insertion(lo, hi, scratch)
+            add RUN, lo
+        }
+
+        # then merged in pairs, back and forth between the list and the scratch
+        mov base, src
+        mov scratch, dst
+        mov RUN, width
+        loop {
+            cmp count, width
+            jge break                  # one run holds them all
+            mov 0, lo
+            loop {
+                cmp count, lo
+                jge break              # every pair merged
+                mov lo, mid
+                add width, mid
+                if mid > count { mov count, mid }
+                mov mid, hi
+                add width, hi
+                if hi > count { mov count, hi }
+                call merge(src, dst, lo, mid, hi)
+                add width, lo
+                add width, lo
+            }
+            mov src, other
+            mov dst, src
+            mov other, dst
+            add width, width
+        }
+
+        # the last merge may have left them in the scratch space
+        mov base, other
+        cmp other, src
+        je {                           # they are in the list already: skip
+            mov count, bytes
+            imul size, bytes
+            call copy_bytes(src, other, bytes)
+        }
+        call heap_free(scratch)
+    }
+    mov 0, status
+}

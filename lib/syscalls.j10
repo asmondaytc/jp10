@@ -114,3 +114,21 @@ syscall 16 ioctl(rdi fd: i32, rsi request: u32, rdx arg: *u8)
 syscall 7 poll(rdi fds: *u8, rsi count: u64, rdx timeout_ms: i32)
     returns rax i32
     changes rcx, r11
+
+# Folders and what a file is (stage 9, for the files library).
+# getdents64 fills buf with the folder's entries (struct linux_dirent64),
+# and returns the bytes it filled: 0 at the end.  newfstatat and fstat
+# fill buf with Linux's struct stat, 144 bytes; dirfd -100 (AT_FDCWD)
+# takes path from the current folder, and flags 0x100 does not follow a
+# link at the end of path.
+syscall 217 getdents64(rdi fd: i32, rsi buf: *u8, rdx count: i64)
+    returns rax i64
+    changes rcx, r11
+
+syscall 262 newfstatat(rdi dirfd: i32, rsi path: reads *u8, rdx buf: *u8, r10 flags: i32)
+    returns rax i64
+    changes rcx, r11
+
+syscall 5 fstat(rdi fd: i32, rsi buf: *u8)
+    returns rax i64
+    changes rcx, r11

@@ -1,0 +1,160 @@
+# fileops: the files library's whole-file functions, for the tests (stage 9)
+#
+#   fileops read PATH          "size N" and the bytes to standard output, or
+#                              "error WORDS"
+#   fileops write PATH N       N bytes (a, b, ... z, a, ...) into PATH
+#   fileops copy FROM TO       read FROM whole, write it to TO
+#   fileops changing PATH K    read PATH up to K times: "changed" as soon as
+#                              one read sees it change, else "steady"
+#   fileops vanish FOLDER      walk FOLDER, delete the first file found,
+#                              then read it: "error WORDS"
+# At the end, "pieces left N" on standard error: the heap must be empty.
+program fileops
+use print
+use strings
+use heap
+use files
+
+buffers walk : Walk
+
+functions
+    fail(rdi s: i64)                   # "error WORDS", then exit 1
+        returns never
+    finish()                           # the pieces left, then exit 0
+        returns never
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function fail {
+    regs  rax why : reads *u8
+
+    mov error_text(s), why
+    call print("error ", why, "\n")
+    call exit(1)
+}
+
+function finish {
+    regs  rax n : i64
+
+    mov heap_in_use(), n
+    call eprint("pieces left ", n, "\n")
+    call exit(0)
+}
+
+function start {
+    stack bytes  : *u8
+          size  : i64
+          n     : u64
+          tries : u64
+    regs  rbx cmd : *u8
+          r12 s   : i64
+          r13 dp  : **u8
+          rbp sp  : *i64
+          rax t   : i64
+          rcx np  : *u64
+          rdx i   : i64
+          rsi p   : *u8
+          rdi w   : *Walk
+          r8  c   : u8
+          r9  u   : u64
+
+    cmp 3, argc
+    jge {                              # a command and a path: skip
+        call eprint("usage: fileops read|write|copy|changing|vanish PATH ...\n")
+        call exit(2)
+    }
+    mov argv[1], cmd
+    lea bytes, dp
+    lea size, sp
+    mov str_compare(cmd, "read"), t
+    if t = 0 {
+        mov file_read_all(argv[2], dp, sp), s
+        if s < 0 { call fail(s) }
+        call print("size ", size, "\n")
+        call print_bytes(bytes, size)
+        call print_end()
+        call heap_free(bytes)
+        call finish()
+    }
+    mov str_compare(cmd, "write"), t
+    if t = 0 {
+        lea n, np
+        mov str_to_u64(argv[3], np), t
+        if t < 0 { call fail(-22) }
+        mov n as i64, s
+        mov s, size
+        add 1, s
+        mov heap_alloc(s), p
+        cmp 0, p
+        jne { call fail(-12) }         # got it: skip
+        mov p, bytes
+        mov 0, i
+        mov 'a', c
+        loop {
+            cmp size, i
+            jge break                  # all of it made
+            mov c, p[i]
+            inc c
+            if c > 'z' { mov 'a', c }
+            inc i
+        }
+        mov file_write_all(argv[2], bytes, size), s
+        if s < 0 { call fail(s) }
+        call heap_free(bytes)
+        call finish()
+    }
+    mov str_compare(cmd, "copy"), t
+    if t = 0 {
+        mov file_read_all(argv[2], dp, sp), s
+        if s < 0 { call fail(s) }
+        mov file_write_all(argv[3], bytes, size), s
+        if s < 0 { call fail(s) }
+        call heap_free(bytes)
+        call finish()
+    }
+    mov str_compare(cmd, "changing"), t
+    if t = 0 {
+        lea n, np
+        mov str_to_u64(argv[3], np), t
+        if t < 0 { call fail(-22) }
+        mov 0, tries
+        loop {
+            mov tries, u
+            cmp n, u
+            jae break                  # every try steady
+            mov file_read_all(argv[2], dp, sp), s
+            if s = FILE_CHANGED {
+                call print("changed\n")
+                call finish()
+            }
+            if s < 0 { call fail(s) }
+            call heap_free(bytes)
+            inc tries
+        }
+        call print("steady\n")
+        call finish()
+    }
+    mov str_compare(cmd, "vanish"), t
+    if t = 0 {
+        lea walk, w
+        mov walk_start(w, argv[2]), s
+        if s < 0 { call fail(s) }
+        loop {
+            lea walk, w
+            mov walk_next(w), s
+            if s = 0 {
+                call print("no file\n")
+                call exit(1)
+            }
+            if s = KIND_FILE { break }
+        }
+        call unlink(walk.path)
+        mov file_read_all(walk.path, dp, sp), s
+        lea walk, w
+        call walk_end(w)
+        if s < 0 { call fail(s) }
+        call print("it was still there\n")
+        call exit(1)
+    }
+    call exit(2)
+}

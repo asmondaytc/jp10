@@ -1,0 +1,331 @@
+# sortcheck: the sort library on a file from tests/tools/sortagree (stage 9)
+#
+#   sortcheck i64|u64|f64 IN    the values, sorted, to standard output
+#   sortcheck text|reads IN     the texts, sorted with sort_text or
+#                               sort_text_reads, each ending in a zero byte
+#   sortcheck rec IN            the records sorted 12 ways: by i (SORT_I32),
+#                               u (SORT_U32), s (SORT_I64, then SORT_U64),
+#                               x (SORT_F64) and t (SORT_TEXT), each rising
+#                               and then with SORT_DOWN; after each, the ids
+#                               in order
+# At the end, "pieces left N" on standard error: the heap must be empty.
+program sortcheck
+use print
+use strings
+use heap
+use files
+use sort
+
+struct  Rec {                          # as sortagree writes them, 40 bytes
+            id: i64
+            i:  i32
+            u:  u32
+            s:  i64
+            x:  f64
+            t:  *u8                    # the record's text, set here
+        }
+
+data    hows : i32[12] = { 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22 }
+
+functions
+    fail(rdi what: reads *u8, rsi s: i64)  # "sortcheck: WHAT: WORDS", then exit 1
+        returns never
+    done()                             # the pieces left, then exit 0
+        returns never
+    # bytes holds texts, each ending in a zero byte: a piece from the heap
+    # which, as a **u8, lists where each starts, then 0
+    texts_of(rdi bytes: *u8, rsi size: i64)
+        returns rax raw: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function fail {
+    regs  rbx keep : reads *u8
+          r12 num  : i64
+          rax why  : reads *u8
+
+    mov what, keep
+    mov s, num
+    mov error_text(num), why
+    call eprint("sortcheck: ", keep, ": ", why, "\n")
+    call exit(1)
+}
+
+function done {
+    regs  rax n : i64
+
+    call print_end()
+    mov heap_in_use(), n
+    call eprint("pieces left ", n, "\n")
+    call exit(0)
+}
+
+function texts_of {
+    regs  rbx at    : *u8
+          r12 end   : *u8
+          r13 k     : i64
+          r14 lst   : **u8
+          r15 first : *u8
+          rcx n     : i64
+          rcx c     : u8
+
+    preserve rbx, r12-r15 {
+        mov bytes, first
+        mov bytes, at
+        mov bytes, end
+        add size, end
+        mov 0, n
+        loop {                         # count them
+            cmp end, at
+            jae break
+            if at[0] = 0 { inc n }
+            add 1, at
+        }
+        inc n
+        imul 8, n
+        mov heap_alloc(n), raw
+        if raw = 0 { call fail("the list", -12) }
+        mov raw as **u8, lst
+        mov first, at
+        mov 0, k
+        loop {
+            cmp end, at
+            jae break                  # every text listed
+            mov at, lst[k]
+            inc k
+            loop {                     # past its zero byte
+                mov at[0], c
+                add 1, at
+                cmp 0, c
+            } jne
+        }
+        mov 0, lst[k]
+    }
+}
+
+function start {
+    stack bytes : *u8                  # the file
+          size  : i64
+          n     : i64
+          piece : *u8                  # the list of texts, as the heap gave it
+          list  : **u8                 # the same, as a list
+          wpiece : *u8                 # the records being sorted
+          ids   : *i64                 # the ids, after each sort
+          ipiece : *u8
+          j     : i64                  # which of the 12 sorts
+    regs  rbx mode : *u8
+          r12 k    : i64
+          r13 w    : *Rec
+          rbp from : *Rec
+          r14 words : i64
+          rax s    : i64
+          rax raw  : *u8
+          rcx bp   : **u8
+          rdx sp   : *i64
+          rsi key  : reads *u8
+          rdx ki   : *i32              # the key's address, by its type
+          rdx ku   : *u32
+          rdx ks   : *i64
+          rdx kx   : *f64
+          rdx kt   : **u8
+          rdi t    : *u8
+          r8  how  : i32
+          r9  kk   : i32
+          r9  id   : i64
+          r10 ip   : *i64
+          r10 up   : *u64
+          r10 fp   : *f64
+          r9  word : u64
+          r8  wf   : *u64
+          r10 wt   : *u64
+          rsi rl   : *reads *u8
+
+    cmp 3, argc
+    je {                               # a mode and a file: skip
+        call eprint("usage: sortcheck i64|u64|f64|text|reads|rec IN\n")
+        call exit(2)
+    }
+    mov argv[1], mode
+    lea bytes, bp
+    lea size, sp
+    mov file_read_all(argv[2], bp, sp), s
+    if s < 0 { call fail(argv[2], s) }
+    mov size, k
+    sar 3, k
+    mov k, n
+
+    # whole numbers and decimals: sorted where they are
+    mov str_compare(mode, "i64"), s
+    if s = 0 {
+        mov bytes as *i64, ip
+        mov sort_i64(ip, n), s
+        if s != 0 { call fail("sort_i64", s) }
+        call print_bytes(bytes, size)
+        call heap_free(bytes)
+        call done()
+    }
+    mov str_compare(mode, "u64"), s
+    if s = 0 {
+        mov bytes as *u64, up
+        mov sort_u64(up, n), s
+        if s != 0 { call fail("sort_u64", s) }
+        call print_bytes(bytes, size)
+        call heap_free(bytes)
+        call done()
+    }
+    mov str_compare(mode, "f64"), s
+    if s = 0 {
+        mov bytes as *f64, fp
+        mov sort_f64(fp, n), s
+        if s != 0 { call fail("sort_f64", s) }
+        call print_bytes(bytes, size)
+        call heap_free(bytes)
+        call done()
+    }
+
+    # texts: a list of where each starts, sorted
+    mov str_compare(mode, "rec"), s
+    if s != 0 {
+        mov texts_of(bytes, size), raw
+        mov raw, piece
+        mov raw as **u8, bp
+        mov bp, list
+        mov 0, k
+        loop {                         # count them
+            mov list[k], t
+            cmp 0, t
+            je break
+            inc k
+        }
+        mov str_compare(mode, "text"), s
+        if s = 0 {
+            mov list, bp
+            mov sort_text(bp, k), s
+        } else {
+            mov list, bp
+            mov bp as *reads *u8, rl
+            mov sort_text_reads(rl, k), s
+        }
+        if s != 0 { call fail("sort_text", s) }
+        mov 0, k
+        loop {
+            mov list[k], t
+            cmp 0, t
+            je break                   # all printed
+            call print_text(t)
+            call print_char(0)
+            inc k
+        }
+        call heap_free(piece)
+        call heap_free(bytes)
+        call done()
+    }
+
+    # records: N, the records, then their texts
+    mov bytes as *i64, ip
+    mov ip[0], k
+    mov k, n
+    mov k, s
+    imul 40, s
+    add 8, s                           # where the texts start
+    mov size, words
+    sub s, words                       # how many bytes of them
+    mov bytes, t
+    add s, t
+    mov texts_of(t, words), raw
+    mov raw, piece
+    mov raw as **u8, bp
+    mov bp, list
+    mov bytes, t
+    add 8, t
+    mov t as *Rec, from
+    mov 0, k
+    loop {                             # each record's text
+        cmp n, k
+        jge break
+        mov list[k], t
+        mov t, from[k].t
+        inc k
+    }
+    mov n, s
+    inc s
+    imul 40, s
+    mov heap_alloc(s), raw
+    if raw = 0 { call fail("the records", -12) }
+    mov raw, wpiece
+    mov raw as *Rec, w
+    mov n, s
+    imul 96, s
+    add 8, s
+    mov heap_alloc(s), raw
+    if raw = 0 { call fail("the ids", -12) }
+    mov raw, ipiece
+    mov raw as *i64, ip
+    mov ip, ids
+    mov n, words
+    imul 5, words                      # the records, in words of 8 bytes
+
+    mov 0, j
+    loop {
+        cmp 12, j
+        jge break                      # all 12 sorts done
+        # a fresh copy of the records
+        mov from as *u64, wf
+        mov w as *u64, wt
+        mov 0, k
+        loop {
+            cmp words, k
+            jge break
+            mov wf[k], word
+            mov word, wt[k]
+            inc k
+        }
+        mov j, k
+        mov hows[k], how
+        mov how, kk
+        and 15, kk
+        lea w[0].s, ks                 # SORT_I64 and SORT_U64
+        mov ks as reads *u8, key
+        if kk = SORT_I32 {
+            lea w[0].i, ki
+            mov ki as reads *u8, key
+        }
+        if kk = SORT_U32 {
+            lea w[0].u, ku
+            mov ku as reads *u8, key
+        }
+        if kk = SORT_F64 {
+            lea w[0].x, kx
+            mov kx as reads *u8, key
+        }
+        if kk = SORT_TEXT {
+            lea w[0].t, kt
+            mov kt as reads *u8, key
+        }
+        mov sort_records(wpiece, n, 40, key, how), s
+        if s != 0 { call fail("sort_records", s) }
+        mov j, s
+        imul n, s
+        mov ids, ip
+        lea ip + s*8, ip
+        mov 0, k
+        loop {
+            cmp n, k
+            jge break
+            mov w[k].id, id
+            mov id, ip[k]
+            inc k
+        }
+        inc j
+    }
+    mov n, s
+    imul 96, s
+    mov ipiece, t
+    call print_bytes(t, s)
+    call heap_free(ipiece)
+    call heap_free(wpiece)
+    call heap_free(piece)
+    call heap_free(bytes)
+    call done()
+}

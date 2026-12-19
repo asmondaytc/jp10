@@ -1,0 +1,82 @@
+# infoprint: what file_info says of each path in a list (stage 9), for
+# comparing with stat.  The list is a file of paths, each ending in a zero
+# byte, read whole with file_read_all.  One line each:
+# KIND|SIZE|MTIME|MTIME_NS|CTIME|CTIME_NS|INO|NLINK|MODE, the mode in hex.
+program infoprint
+use print
+use heap
+use files
+
+buffers info : FileInfo
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack list : *u8
+          size : i64
+    regs  rbx at   : *u8               # the path being looked at
+          r12 end  : *u8               # just after the list
+          r13 i    : *FileInfo
+          rbp lp   : **u8
+          rax s    : i64
+          rcx k    : u8
+          rdx sp   : *i64
+          rsi why  : reads *u8
+
+    cmp 2, argc
+    je {                               # one list named: skip
+        call eprint("usage: infoprint LIST\n")
+        call exit(2)
+    }
+    lea list, lp
+    lea size, sp
+    mov file_read_all(argv[1], lp, sp), s
+    cmp 0, s
+    jge {                              # read: skip
+        mov error_text(s), why
+        call eprint("infoprint: ", argv[1], ": ", why, "\n")
+        call exit(1)
+    }
+    mov list, at
+    mov list, end
+    add size, end
+    loop {
+        cmp end, at
+        jae break                      # every path looked at
+        lea info, i
+        mov file_info(at, i), s
+        cmp 0, s
+        jge {                          # described: skip
+            mov error_text(s), why
+            call print("error|", why, "\n")
+        } else {
+            mov 'o', k
+            if info.kind = KIND_FILE { mov 'f', k }
+            if info.kind = KIND_FOLDER { mov 'd', k }
+            if info.kind = KIND_LINK { mov 'l', k }
+            call print_char(k)
+            call print_text("|")
+            call print_i64(info.size)
+            call print_text("|")
+            call print_i64(info.mtime)
+            call print_text("|")
+            call print_i64(info.mtime_ns)
+            call print_text("|")
+            call print_i64(info.ctime)
+            call print_text("|")
+            call print(info.ctime_ns, "|", info.ino, "|", info.nlink, "|", hex(info.mode), "\n")
+        }
+        loop {                         # on to the next path
+            cmp 0, at[0]
+            je break
+            add 1, at
+        }
+        add 1, at
+    }
+    call heap_free(list)
+    mov heap_in_use(), s
+    call eprint("pieces left: ", s, "\n")
+    call exit(0)
+}

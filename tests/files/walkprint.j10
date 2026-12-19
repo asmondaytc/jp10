@@ -1,0 +1,57 @@
+# walkprint: every entry below a folder, for comparing with find (stage 9).
+# One record each, ending in a zero byte, as find -printf '%y %d %p\0'
+# writes them: f, d, l or o (anything else), the depth and the path.  A
+# folder that cannot be read is "e DEPTH PATH: WORDS".  At the end, the
+# pieces the walk left on the heap: there must be none.
+program walkprint
+use print
+use heap
+use files
+
+buffers walk : Walk
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    regs  rbx w    : *Walk
+          r12 kind : i64
+          rax s    : i64
+          rcx why  : reads *u8
+          rdx k    : u8
+
+    cmp 2, argc
+    je {                               # one folder named: skip
+        call eprint("usage: walkprint FOLDER\n")
+        call exit(2)
+    }
+    lea walk, w
+    mov walk_start(w, argv[1]), s
+    cmp 0, s
+    jge {                              # started: skip
+        call eprint("walkprint: out of memory\n")
+        call exit(1)
+    }
+    loop {
+        lea walk, w
+        mov walk_next(w), kind
+        cmp 0, kind
+        je break                       # every entry given
+        jg {                           # an entry, not an error: skip
+            mov error_text(kind), why
+            call print("e ", walk.depth, " ", walk.path, ": ", why, char(0))
+            continue
+        }
+        mov 'o', k
+        if kind = KIND_FILE { mov 'f', k }
+        if kind = KIND_FOLDER { mov 'd', k }
+        if kind = KIND_LINK { mov 'l', k }
+        call print(char(k), " ", walk.depth, " ", walk.path, char(0))
+    }
+    lea walk, w
+    call walk_end(w)
+    mov heap_in_use(), s
+    call eprint("pieces left: ", s, "\n")
+    call exit(0)
+}

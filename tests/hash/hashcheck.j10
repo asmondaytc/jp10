@@ -1,0 +1,147 @@
+# hashcheck: the hash library against tests/tools/hashagree (stage 9)
+#
+#   hashcheck DATA              for each length 0 to 1000, the hash of the
+#                               first LENGTH bytes of DATA, 16 hex digits; it
+#                               also hashes each in pieces of 1 to 40 bytes,
+#                               which must give the same
+#   hashcheck --file PATH       hash_file of all of PATH
+#   hashcheck --first N PATH    hash_file of its first N bytes
+program hashcheck
+use print
+use strings
+use heap
+use files
+use hash
+
+buffers h : Hash
+
+text    hexdigits = "0123456789abcdef"
+
+functions
+    hex16(rdi v: u64)                  # 16 hex digits and a new line
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    pieces(rdi p: reads *u8, rsi n: i64)    # n bytes from p, in pieces
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes h
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function hex16 {
+    stack digits : u8[17]
+    regs  rcx k : i64
+          rdx d : u64
+          r8  c : u8
+          rsi p : *u8
+          r9  hx : reads *u8
+
+    mov 16, k
+    loop {
+        dec k
+        mov v, d
+        and 15, d
+        lea hexdigits, hx
+        mov hx[d], c
+        mov c, digits[k]
+        shr 4, v
+        cmp 0, k
+    } jg
+    mov 10, digits[16]
+    lea digits, p
+    call print_bytes(p, 17)
+}
+
+function pieces {
+    regs  rbx from : reads *u8
+          r12 left : i64
+          r13 size : i64               # this piece: 1, 2, ... 40, 1, ...
+          r14 hp   : *Hash
+
+    preserve rbx, r12-r14 {
+        mov p, from
+        mov n, left
+        lea h, hp
+        call hash_start(hp)
+        mov 1, size
+        loop {
+            cmp 0, left
+            jle break
+            if size > left { mov left, size }
+            lea h, hp
+            call hash_add(hp, from, size)
+            add size, from
+            sub size, left
+            inc size
+            if size > 40 { mov 1, size }
+        }
+        lea h, hp
+        mov hash_end(hp), value
+    }
+}
+
+function start {
+    stack bytes : *u8
+          size  : i64
+          limit : i64
+          got   : u64
+    regs  rbx len  : i64
+          r12 one  : u64               # all at once
+          rax s    : i64
+          rax v    : u64
+          rcx bp   : **u8
+          rdx sp   : *i64
+          rsi lp   : *i64
+          rdx gp   : *u64
+          rdi why  : reads *u8
+          r13 path : *u8
+
+    cmp 2, argc
+    jge {                              # something to do: skip
+        call eprint("usage: hashcheck DATA | --file PATH | --first N PATH\n")
+        call exit(2)
+    }
+    mov argv[1], path
+    if path[0] = '-' {
+        mov -1, limit
+        mov argv[2], path
+        mov str_compare(argv[1], "--first"), s
+        if s = 0 {
+            lea limit, lp
+            call str_to_i64(argv[2], lp)
+            mov argv[3], path
+        }
+        lea got, gp
+        mov hash_file(path, limit, gp), s
+        if s < 0 {
+            mov error_text(s), why
+            call print("error ", why, "\n")
+            call exit(1)
+        }
+        call hex16(got)
+        call print_end()
+        call exit(0)
+    }
+
+    lea bytes, bp
+    lea size, sp
+    mov file_read_all(path, bp, sp), s
+    if s < 0 { call exit(1) }
+    mov 0, len
+    loop {
+        cmp 1000, len
+        jg break
+        mov hash_bytes(bytes, len), one
+        call hex16(one)
+        mov pieces(bytes, len), v
+        cmp one, v
+        je {                           # the same: skip
+            call print_end()
+            call eprint("hashcheck: in pieces, length ", len, " gives another hash\n")
+            call exit(1)
+        }
+        inc len
+    }
+    call heap_free(bytes)
+    call print_end()
+    call exit(0)
+}

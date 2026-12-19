@@ -1,0 +1,464 @@
+######################################################################
+##  hash.j10: XXH64 (stage 9)
+######################################################################
+# XXH64 with seed 0, the hash nasmkit's dupes uses: 64 bits from any
+# number of bytes, fast, and not for secrets.  hash_bytes hashes memory;
+# hash_start, hash_add and hash_end hash it a piece at a time, with the
+# same answer however the bytes are split; hash_file hashes a file, or its
+# first bytes, 64 KiB at a time.
+#
+# XXH64 turns its numbers with a rotate.  JP10 has no rol, so each one is
+# two shifts and an or; the difference was measured (PLAN.md, "Stage 9:
+# where it stands").
+library hash
+use heap
+use files
+
+const   P1 = 0x9E3779B185EBCA87        # XXH64's five primes
+        P2 = 0xC2B2AE3D27D4EB4F
+        P3 = 0x165667B19E3779F9
+        P4 = 0x85EBCA77C2B2AE63
+        P5 = 0x27D4EB2F165667C5
+        CHUNK = 65536                  # bytes read from a file at a time
+
+struct  public Hash {                  # a hash being worked out, a piece at a time
+            v1:    u64                 # the four lanes
+            v2:    u64
+            v3:    u64
+            v4:    u64
+            total: i64                 # bytes so far
+            kept:  i64                 # bytes waiting in rest for a stripe of 32
+            rest:  u8[32]
+        }
+
+buffers chunk : u8[65536]              # hash_file's: the bytes just read
+        state : Hash
+        info  : FileInfo
+
+functions
+    public hash_bytes(rdi p: reads *u8, rsi n: i64)
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public hash_start(rdi h: *Hash)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public hash_add(rdi h: *Hash, rsi p: reads *u8, rdx n: i64)   # n below 0: nothing
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public hash_end(rdi h: reads *Hash)  # h is left as it was: more can be added
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public hash_file(rdi path: reads *u8, rsi limit: i64, rdx out: *u64)
+        returns rax status: i64        # 0, and *out the hash of the first limit bytes,
+                                       # or all of them if limit is below 0; -errno;
+                                       # or FILE_CHANGED: it changed while being read
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes chunk, state, info
+
+    # ---- the library's own ----
+    stripes(rdi h: *Hash, rsi p: reads *u8, rdx n: i64)    # n a multiple of 32
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+code
+function hash_bytes {
+    stack st : Hash
+    regs  rbx from  : reads *u8
+          r12 count : i64
+          rdi hp    : *Hash
+
+    preserve rbx, r12 {
+        mov p, from
+        mov n, count
+        lea st, hp
+        call hash_start(hp)
+        lea st, hp
+        call hash_add(hp, from, count)
+        lea st, hp
+        mov hash_end(hp), value
+    }
+}
+
+function hash_start {
+    regs  rax x : u64
+
+    mov P1, x
+    add P2, x
+    mov x, h.v1
+    mov P2, x
+    mov x, h.v2
+    mov 0, h.v3
+    mov 0, x
+    sub P1, x
+    mov x, h.v4
+    mov 0, h.total
+    mov 0, h.kept
+}
+
+function hash_add {
+    regs  rbx keep  : *Hash
+          r12 from  : reads *u8
+          r13 left  : i64
+          rcx k     : i64
+          rdx fill  : i64
+          r8  c     : u8
+          r9  i     : i64
+          rsi rp    : *u8
+          rax whole : i64
+
+    if n <= 0 { return }
+    preserve rbx, r12, r13 {
+        mov h, keep
+        mov p, from
+        mov n, left
+        add left, keep.total
+
+        # first, fill up the bytes kept from before
+        mov keep.kept, k
+        if k > 0 {
+            mov 32, fill
+            sub k, fill
+            if fill > left { mov left, fill }
+            lea keep.rest, rp
+            mov 0, i
+            loop {
+                cmp fill, i
+                jge break
+                mov from[i], c
+                mov c, rp[k]
+                inc i
+                inc k
+            }
+            mov k, keep.kept
+            add fill, from
+            sub fill, left
+            if k < 32 { return }       # still not a stripe
+            lea keep.rest, rp
+            call stripes(keep, rp, 32)
+            mov 0, keep.kept
+        }
+
+        # then every whole stripe where it is
+        mov left, whole
+        and -32, whole
+        if whole > 0 {
+            call stripes(keep, from, whole)
+            mov left, whole
+            and -32, whole
+            add whole, from
+            sub whole, left
+        }
+
+        # and keep what is left
+        lea keep.rest, rp
+        mov 0, i
+        loop {
+            cmp left, i
+            jge break
+            mov from[i], c
+            mov c, rp[i]
+            inc i
+        }
+        mov left, keep.kept
+    }
+}
+
+# Stripes of 32 bytes, 8 to each lane: lane += input * P2, turned left 31,
+# times P1
+function stripes {
+    stack hp : *Hash
+    regs  rbx t   : u64
+          r8  v1  : u64
+          r9  v2  : u64
+          r10 v3  : u64
+          rcx v4  : u64
+          rax k   : u64
+          rdx end : reads *u8
+          rdi wq  : reads *u64
+
+    mov h, hp
+    preserve rbx {
+        mov h.v1, v1
+        mov h.v2, v2
+        mov h.v3, v3
+        mov h.v4, v4
+        lea p + n*1, end
+        loop {
+            cmp end, p
+            jae break                  # every stripe
+            mov p as reads *u64, wq
+            mov wq[0], k
+            imul P2, k
+            add k, v1
+            mov v1, t
+            shl 31, v1
+            shr 33, t
+            or t, v1
+            imul P1, v1
+            mov wq[1], k
+            imul P2, k
+            add k, v2
+            mov v2, t
+            shl 31, v2
+            shr 33, t
+            or t, v2
+            imul P1, v2
+            mov wq[2], k
+            imul P2, k
+            add k, v3
+            mov v3, t
+            shl 31, v3
+            shr 33, t
+            or t, v3
+            imul P1, v3
+            mov wq[3], k
+            imul P2, k
+            add k, v4
+            mov v4, t
+            shl 31, v4
+            shr 33, t
+            or t, v4
+            imul P1, v4
+            add 32, p
+        }
+        mov hp, h
+        mov v1, h.v1
+        mov v2, h.v2
+        mov v3, h.v3
+        mov v4, h.v4
+    }
+}
+
+function hash_end {
+    regs  rbx t    : u64
+          r8  acc  : u64
+          r9  k    : u64
+          r10 i    : i64
+          rcx left : i64
+          rdx rp   : reads *u8
+          rsi at   : reads *u8
+          rsi q8   : reads *u64
+          rsi q4   : reads *u32
+          rdi k_left : i64             # bytes not yet hashed
+          rax w4   : u32
+          rax c    : u8
+
+    preserve rbx {
+        mov h.total, left
+        if left >= 32 {
+            # the lanes, turned by 1, 7, 12 and 18, added
+            mov h.v1, acc
+            mov acc, t
+            shl 1, acc
+            shr 63, t
+            or t, acc
+            mov h.v2, k
+            mov k, t
+            shl 7, k
+            shr 57, t
+            or t, k
+            add k, acc
+            mov h.v3, k
+            mov k, t
+            shl 12, k
+            shr 52, t
+            or t, k
+            add k, acc
+            mov h.v4, k
+            mov k, t
+            shl 18, k
+            shr 46, t
+            or t, k
+            add k, acc
+            # then each lane merged in
+            mov h.v1, k
+            imul P2, k
+            mov k, t
+            shl 31, k
+            shr 33, t
+            or t, k
+            imul P1, k
+            xor k, acc
+            imul P1, acc
+            add P4, acc
+            mov h.v2, k
+            imul P2, k
+            mov k, t
+            shl 31, k
+            shr 33, t
+            or t, k
+            imul P1, k
+            xor k, acc
+            imul P1, acc
+            add P4, acc
+            mov h.v3, k
+            imul P2, k
+            mov k, t
+            shl 31, k
+            shr 33, t
+            or t, k
+            imul P1, k
+            xor k, acc
+            imul P1, acc
+            add P4, acc
+            mov h.v4, k
+            imul P2, k
+            mov k, t
+            shl 31, k
+            shr 33, t
+            or t, k
+            imul P1, k
+            xor k, acc
+            imul P1, acc
+            add P4, acc
+        } else {
+            mov P5, acc
+        }
+        mov left as u64, k
+        add k, acc
+
+        # the bytes after the last stripe: 8 at a time, then 4, then 1
+        lea h.rest, rp
+        mov h.kept, left
+        mov 0, i
+        loop {
+            mov left, k_left
+            sub i, k_left
+            cmp 8, k_left
+            jl break
+            lea rp + i*1, at
+            mov at as reads *u64, q8
+            mov q8[0], k
+            imul P2, k
+            mov k, t
+            shl 31, k
+            shr 33, t
+            or t, k
+            imul P1, k
+            xor k, acc
+            mov acc, t
+            shl 27, acc
+            shr 37, t
+            or t, acc
+            imul P1, acc
+            add P4, acc
+            add 8, i
+        }
+        mov left, k_left
+        sub i, k_left
+        if k_left >= 4 {
+            lea rp + i*1, at
+            mov at as reads *u32, q4
+            mov q4[0], w4
+            mov w4, k
+            imul P1, k
+            xor k, acc
+            mov acc, t
+            shl 23, acc
+            shr 41, t
+            or t, acc
+            imul P2, acc
+            add P3, acc
+            add 4, i
+        }
+        loop {
+            cmp left, i
+            jge break
+            mov rp[i], c
+            mov c, k
+            imul P5, k
+            xor k, acc
+            mov acc, t
+            shl 11, acc
+            shr 53, t
+            or t, acc
+            imul P1, acc
+            inc i
+        }
+
+        # the avalanche
+        mov acc, t
+        shr 33, t
+        xor t, acc
+        imul P2, acc
+        mov acc, t
+        shr 29, t
+        xor t, acc
+        imul P3, acc
+        mov acc, t
+        shr 32, t
+        xor t, acc
+        mov acc, value
+    }
+}
+
+function hash_file {
+    stack outp : *u64
+          lim  : i64                   # limit, kept
+          done : i64                   # bytes hashed
+    regs  rbx fd   : i32
+          r12 left : i64               # bytes still wanted; below 0: all
+          r13 ask  : i64
+          r14 got  : i64
+          rax s    : i64
+          rax v    : u64
+          rcx ip   : *FileInfo
+          rdx hp   : *Hash
+          rsi q    : *u8
+          r8  op   : *u64
+          r9  want : i64
+
+    preserve rbx, r12-r14 {
+        mov out, outp
+        mov limit, lim
+        mov limit, left
+        lea info, ip
+        mov file_open(path, ip), fd
+        cmp 0, fd
+        jge {                          # opened: skip
+            mov fd, status
+            return
+        }
+        lea state, hp
+        call hash_start(hp)
+        mov 0, done
+        loop {
+            mov CHUNK, ask
+            if left >= 0 && left < ask { mov left, ask }
+            cmp 0, ask
+            je break                   # as many as were wanted
+            lea chunk, q
+            mov file_read_full(fd, q, ask), got
+            cmp 0, got
+            jge {                      # read: skip
+                call close(fd)
+                mov got, status
+                return
+            }
+            lea state, hp
+            lea chunk, q
+            call hash_add(hp, q, got)
+            add got, done
+            if left >= 0 { sub got, left }
+            cmp ask, got
+            jl break                   # the end of the file
+        }
+        lea info, ip
+        mov file_same(fd, ip), got
+        call close(fd)
+        cmp 0, got
+        je {                           # the same: skip
+            mov got, status
+            return
+        }
+        # a file of the size it had when opened gives exactly that many bytes
+        mov info.size, want
+        if lim >= 0 && lim < want { mov lim, want }
+        if info.kind = KIND_FILE && done != want {
+            mov FILE_CHANGED, status
+            return
+        }
+        lea state, hp
+        mov hash_end(hp), v
+        mov outp, op
+        mov v, op[0]
+        mov 0, status
+    }
+}

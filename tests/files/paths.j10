@@ -1,0 +1,53 @@
+# paths: path_join, path_base, path_dir_length and error_text (stage 9)
+program paths
+use print
+use heap
+use files
+
+data    dirs  : reads *u8[5] = { "a", "a/", "", "/", "a//" }
+        names : reads *u8[4] = { "b/c", "/x", "file", "" }
+        errs  : i64[8] = { -1, -2, -13, -36, -40, -115, -116, -5000 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i64
+          r12 p : *u8
+          r13 d : reads *u8
+          r14 folder : i64
+          rax s : i64
+          rcx w : reads *u8
+
+    mov 0, i
+    loop {
+        mov dirs[i], d
+        mov path_join(d, "name"), p
+        call print("join '", d, "' name: ", p, "\n")
+        call heap_free(p)
+        inc i
+        cmp 5, i
+    } jl
+    mov 0, i
+    loop {
+        mov names[i], d
+        mov path_dir_length(d), s
+        mov s, folder
+        mov path_base(d), w
+        call print("'", d, "': base '", w, "', folder ", folder, " bytes\n")
+        inc i
+        cmp 4, i
+    } jl
+    mov 0, i
+    loop {
+        mov errs[i], s
+        mov error_text(s), w
+        call print(errs[i], ": ", w, "\n")
+        inc i
+        cmp 8, i
+    } jl
+    mov heap_in_use(), s
+    call print("pieces left ", s, "\n")
+    call exit(0)
+}

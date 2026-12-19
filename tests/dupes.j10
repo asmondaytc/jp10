@@ -1,0 +1,1576 @@
+######################################################################
+##  dupes: find files with identical contents
+######################################################################
+# Stage 9's target: the report mode of nasmkit's dupes (apps/dupes), with
+# one thread.  Same options, same output, byte for byte.  Deleting,
+# linking, the full-screen chooser and SHA-256 are not in this version:
+# their options are checked as nasmkit checks them, then refused.
+#
+# Cheapest test first, reading as little as it can: files are grouped by
+# size, and only files that share a size are opened, for a hash of their
+# first 4096 bytes; only those that share that too are hashed whole; and
+# only those whose whole hashes agree are compared byte by byte, so a
+# hash collision can never put two different files in one group.  Each
+# step sorts the files by (state, size, h1, h2) and looks at runs of
+# equal keys: a file alone in its run cannot have a copy.  Hard links are
+# one file under several names.  Symbolic links are not followed.
+program dupes
+use print
+use strings
+use heap
+use arena
+use files
+use sort
+use hash
+
+const   HEAD       = 4096              # the first hash covers this much
+        CHUNK      = 65536             # bytes read at a time when comparing
+        NOPTIONS   = 18
+        HELP_LINES = 37
+        # File.state; candidates sort first
+        CANDIDATE  = 0                 # may still have a copy
+        UNIQUE     = 1                 # no other file like it
+        LINK       = 2                 # another name (hard link) of a file
+        UNREADABLE = 3                 # could not be read
+        REPEAT     = 4                 # the same path found twice: ignored
+        # the three steps: what makes a run, and what is done with it
+        BY_SIZE    = 1                 # same size: hash the first HEAD bytes
+        BY_HEAD    = 2                 # and the same h1: hash the whole file
+        BY_WHOLE   = 3                 # and the same h2: compare byte by byte
+        # what an option takes
+        FLAG       = 0
+        SIZE       = 1
+        NUMBER     = 2
+        WORD       = 3
+        CHOICE     = 4
+        HELP       = 5
+        # the options, in the order of the tables below
+        O_MIN      = 0
+        O_EMPTY    = 1
+        O_NAME     = 2
+        O_DEPTH    = 3
+        O_HIDDEN   = 4
+        O_PORCELAIN = 5
+        O_QUIET    = 6
+        O_VERBOSE  = 7
+        O_JOBS     = 8
+        O_HASH     = 9
+        O_DELETE   = 10
+        O_CHOOSE   = 11
+        O_LINK     = 12
+        O_KEEP     = 13
+        O_PREFER   = 14
+        O_DRY      = 15
+        O_YES      = 16
+        O_HELP     = 17
+
+struct  File {
+            path:  *u8                 # in the arena, with a zero byte
+            prim:  *u8                 # the path of its first name: its own, or
+                                       # for a hard link the name it belongs to
+            size:  i64
+            dev:   u64
+            ino:   u64
+            h1:    u64                 # hash of the first HEAD bytes
+            h2:    u64                 # hash of the whole file
+            state: u64                 # CANDIDATE ... REPEAT
+            group: u64                 # 1, 2 ...: in that group; 0: in none
+            order: u64                 # group - 1, so files in no group sort last
+            err:   i64                 # an error to report after this step, or 0
+        }
+        Options {                      # what the options said; start sets the two
+                                       # that do not start at 0
+            min_size:    i64           # -m, -z; 1 at first
+            depth_limit: i64           # -d; -1 at first: no limit
+            name_glob:   *u8           # -n
+            skip_hidden: i32           # -s
+            porcelain:   i32           # -p
+            quiet:       i32           # -q
+            verbose:     i32           # -v
+            use_sha:     i32           # --hash sha256: not in this version
+            want_delete: i32           # -D, -i and -L: not in this version
+            want_choose: i32
+            want_link:   i32
+            dry_run:     i32           # --dry-run
+            say_yes:     i32           # --yes
+            nprefer:     i64           # how many -K
+        }
+        Group {
+            size:  i64                 # bytes in each file
+            count: i64                 # how many different files
+            first: i64                 # its first item in files
+            total: i64                 # its items in files, hard links included
+            waste: u64                 # (count - 1) * size
+            path:  *u8                 # its first file's path
+        }
+
+data    long_names  : reads *u8[NOPTIONS] = { "min-size", "empty", "name", "depth",
+            "skip-hidden", "porcelain", "quiet", "verbose", "jobs", "hash",
+            "delete", "interactive", "link", "keep", "prefer", "dry-run", "yes",
+            "help" }
+        short_names : u8[NOPTIONS] = { 'm', 'z', 'n', 'd', 's', 'p', 'q', 'v', 'j', 0,
+            'D', 'i', 'L', 'k', 'K', 0, 0, 'h' }
+        takes       : u8[NOPTIONS] = { SIZE, FLAG, WORD, NUMBER, FLAG, FLAG, FLAG,
+            FLAG, NUMBER, CHOICE, FLAG, FLAG, FLAG, CHOICE, WORD, FLAG, FLAG, HELP }
+        help_lines  : reads *u8[HELP_LINES] = {
+            "usage: dupes [options] [DIR|FILE ...]",
+            "Find files with identical contents below each DIR (default: the current",
+            "folder) and report them, most space wasted first.",
+            "",
+            "Options:",
+            "  -m, --min-size=SIZE      only files of at least SIZE bytes (10k, 2M, 1G); default 1",
+            "  -z, --empty              include empty files (all empty files are identical)",
+            "  -n, --name=GLOB          only files whose name matches GLOB ('*.jpg', 'IMG_????.*')",
+            "  -d, --depth=DEPTH        go at most DEPTH folders down (0: only the files named",
+            "                           or those in the folders named)",
+            "  -s, --skip-hidden        skip hidden files and folders (names starting with '.')",
+            "  -p, --porcelain          machine-readable: one line per file, \"GROUP SIZE PATH\"",
+            "  -q, --quiet              only the summary",
+            "  -v, --verbose            also statistics on stderr (files, hard links, bytes read)",
+            "  -j, --jobs=N             hash and compare with N threads (default: one per CPU;",
+            "                           -j 1 for a spinning hard disk, where parallel reads seek)",
+            "      --hash=xxh64|sha256  xxh64 (default, fast) or sha256 (for comparison; same results)",
+            "  -D, --delete             delete the extra copies, keeping one file of each group",
+            "  -i, --interactive        choose on a full screen which copies to delete or link",
+            "  -L, --link               replace the extra copies with hard links to the one kept",
+            "                           (frees the space, every name stays; same file system only)",
+            "  -k, --keep=oldest|newest|shortest|first",
+            "                           which copy to keep (default oldest)",
+            "  -K, --prefer=DIR         prefer keeping copies inside DIR (up to 16 times)",
+            "      --dry-run            show the plan and stop",
+            "      --yes                do not ask (for scripts)",
+            "  -h, --help               show this help and exit",
+            "",
+            "Without -D, -i or -L nothing is changed on disk. With them the plan is",
+            "always shown first, then you are asked (unless --yes). Just before a copy",
+            "is removed it is checked again: it must still be the same file, unchanged",
+            "since the scan, with the same bytes as the copy kept. Anything else is",
+            "left alone.",
+            "Files are compared by size, then by a hash of their start, then of all of",
+            "their contents, and finally byte by byte. Hard links count as one file.",
+            "Symbolic links are not followed.",
+            "Exit status: 0, 1 if a file or folder could not be read, 2 a bad option." }
+        units       : reads *u8[6] = { "KiB", "MiB", "GiB", "TiB", "PiB", "EiB" }
+        here        : u8[2] = { '.', 0 }      # the current folder, when none is named
+        # the command line, and the folders and files it names
+        nargs       : i64 = 0
+        args        : **u8 = 0
+        roots       : **u8 = 0         # from the heap
+        nroots      : i64 = 0
+        # what was found
+        files       : *File = 0        # from the heap, doubled when full
+        nfiles      : i64 = 0
+        room        : i64 = 0          # files it has room for
+        groups      : *Group = 0       # from the heap
+        ngroups     : i64 = 0
+        last_group  : u64 = 0          # group numbers handed out
+        errors      : i64 = 0          # files and folders that could not be read
+        links       : i64 = 0          # extra names of a file: hard links
+        repeats     : i64 = 0          # paths found twice
+        bytes_read  : i64 = 0          # bytes hashed, for -v
+        bad_path    : *u8 = 0          # same_content: the file it could not read
+
+buffers options     : Options
+        paths       : Arena            # every path, until the end
+        walk        : Walk
+        info        : FileInfo
+        short_name  : u8[3]            # "-m", for a message
+        bufa        : u8[CHUNK]
+        bufb        : u8[CHUNK]
+
+text    usage_line  = "usage: dupes [options] [DIR|FILE ...]   (dupes -h: help)\n"
+
+functions
+    # ---- the options ----
+    usage_fail()                       # the usage line, then exit 2
+        returns never
+    fail(rdi message: reads *u8)       # "dupes: MESSAGE", the usage line, exit 2
+        returns never
+    fail_option(rdi name: reads *u8, rsi n: i64, rdx why: reads *u8)
+        returns never                  # "dupes: option NAME WHY", NAME n bytes
+    fail_value(rdi name: reads *u8, rsi n: i64, rdx value: reads *u8, rcx why: reads *u8)
+        returns never                  # "dupes: option NAME: 'VALUE' WHY"
+    show_help()
+        returns never
+    parse_size(rdi s: reads *u8, rsi out: *u64)
+        returns rax i32                # 0, or -1: not a size
+        changes rcx, rdx, r8, r9, r11
+    parse_number(rdi s: *u8, rsi out: *u64, rdx name: *u8, rcx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    apply(rdi index: i64, rsi value: *u8, rdx name: *u8, rcx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes options
+    is_prefix(rdi name: reads *u8, rsi n: i64, rdx word: reads *u8)
+        returns rax i64                # 2: WORD is exactly the n bytes at NAME;
+                                       # 1: it starts with them; 0: neither
+        changes rcx, r8
+    find_long(rdi name: *u8, rsi n: i64)
+        returns rax i64                # the option; -1: none; -2: more than one
+        changes rcx, rdx, rsi, rdi, r8
+        uses    long_names
+    list_ambiguous(rdi name: *u8, rsi n: i64)   # " --a --b": what NAME starts
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    long_names
+    long_option(rdi arg: *u8, rsi next: i64)
+        returns rax i64                # the argument after it
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes options
+        uses    long_names, takes, nargs, args
+    short_options(rdi arg: *u8, rsi next: i64)
+        returns rax i64                # the argument after them
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes options, short_name
+        uses    short_names, takes, nargs, args
+    parse_options()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes options, short_name, nroots
+        uses    long_names, short_names, takes, nargs, args, roots
+
+    # ---- finding the files ----
+    complain(rdi path: reads *u8, rsi err: i64)    # "dupes: PATH: words"
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes errors
+    out_of_memory()
+        returns never
+    add_file(rdi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes files, nfiles, room, paths
+        uses    info
+    consider(rdi path: reads *u8, rsi kind: i64, rdx depth: i64)
+        returns rax i32                # 1: do not go into this folder
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes files, nfiles, room, paths, info, errors
+        uses    options
+    scan_root(rdi root: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes files, nfiles, room, paths, info, errors, walk
+        uses    options
+
+    # ---- sorting: stable, one field at a time, the last field first ----
+    by_field(rdi key: reads *u8, rsi kind: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    files, nfiles
+    sort_by_inode()                    # device, inode, path
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    files, nfiles
+    sort_by_key()                      # state, size, h1, h2
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    files, nfiles
+    sort_by_group()                    # group (none last), first name, state, path
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    files, nfiles
+    sort_groups()                      # most bytes wasted first, then by path
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        uses    groups, ngroups
+
+    # ---- narrowing them down ----
+    run_end(rdi i: i64, rsi step: i64)
+        returns rax end: i64           # the first file after i whose key differs
+        changes r8, r9, r10, r11
+        uses    files, nfiles
+    hash_run(rdi first: i64, rsi end: i64, rdx step: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes bytes_read
+        uses    files
+    same_content(rdi pa: *u8, rsi pb: *u8)
+        returns rax same: i64          # 1, 0, or -errno for the file in bad_path
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes bufa, bufb, bad_path
+    verify_run(rdi first: i64, rsi end: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes bufa, bufb, bad_path, last_group
+        uses    files
+    report_errors()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes errors
+        uses    files, nfiles
+    narrow(rdi step: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes bufa, bufb, bad_path, last_group, bytes_read, errors
+        uses    files, nfiles
+    match_files()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
+        changes bufa, bufb, bad_path, last_group, bytes_read, errors, links, repeats
+        changes groups, ngroups
+        uses    files, nfiles
+
+    # ---- the report ----
+    print_size(rdi n: u64)             # "1.5 KiB", added to the line
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    units
+    report()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    groups, ngroups, files, nfiles, repeats, options, units
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+# ---- the options ---------------------------------------------------------------
+function usage_fail {
+    call eprint(usage_line)
+    call exit(2)
+}
+
+function fail {
+    call eprint("dupes: ", message, "\n")
+    call usage_fail()
+}
+
+function fail_option {
+    regs  rbx at     : reads *u8
+          r12 count  : i64
+          r13 reason : reads *u8
+
+    mov name, at
+    mov n, count
+    mov why, reason
+    call eprint_text("dupes: option ")
+    call eprint_bytes(at, count)
+    call eprint(" ", reason, "\n")
+    call usage_fail()
+}
+
+function fail_value {
+    regs  rbx at     : reads *u8
+          r12 count  : i64
+          r13 given  : reads *u8
+          r14 reason : reads *u8
+
+    mov name, at
+    mov n, count
+    mov value, given
+    mov why, reason
+    call eprint_text("dupes: option ")
+    call eprint_bytes(at, count)
+    call eprint(": '", given, "' ", reason, "\n")
+    call usage_fail()
+}
+
+function show_help {
+    regs  rbx i    : i64
+          rax line : reads *u8
+
+    mov 0, i
+    loop {
+        mov help_lines[i], line
+        call print(line, "\n")
+        inc i
+        cmp HELP_LINES, i
+    } jl                               # more lines: go back
+    call print_end()
+    call exit(0)
+}
+
+# Digits, then at most one of c k m g t (or K M G T): bytes, KiB ... TiB
+function parse_size {
+    regs  r8  n     : u64
+          r9  at    : i64
+          rcx shift : u8               # a variable shift count goes in cl
+          rax c     : u8
+          rdx limit : u64
+
+    mov 0, n
+    mov 0, at
+    loop {
+        mov s[at], c
+        if c < '0' || c > '9' { break }
+        # n * 10 + the digit must stay within 64 bits
+        if n > 1844674407370955161 || (n = 1844674407370955161 && c > '5') { return -1 }
+        imul 10, n
+        sub '0', c
+        add c, n
+        inc at
+    }
+    if at = 0 { return -1 }            # no digits
+    mov 0, shift
+    if c = 'k' || c = 'K' { mov 10, shift }
+    if c = 'm' || c = 'M' { mov 20, shift }
+    if c = 'g' || c = 'G' { mov 30, shift }
+    if c = 't' || c = 'T' { mov 40, shift }
+    if c != 0 {
+        if shift = 0 && c != 'c' { return -1 }
+        inc at
+        if s[at] != 0 { return -1 }    # something after the suffix
+    }
+    mov 0xFFFFFFFFFFFFFFFF, limit
+    shr shift, limit
+    if n > limit { return -1 }         # too big to shift
+    shl shift, n
+    mov n, out[0]
+    return 0
+}
+
+function parse_number {
+    regs  rbx digits : *u8
+          r12 typed  : *u8
+          r13 count  : i64
+          rax got    : i32
+
+    preserve rbx, r12, r13 {
+        mov s, digits
+        mov name, typed
+        mov n, count
+        mov str_to_u64(digits, out), got
+        if got < 0 { call fail_value(typed, count, digits, "is not a number") }
+    }
+}
+
+function apply {
+    stack number : u64
+    regs  rbx which : i64
+          r12 given : *u8
+          r13 typed : *u8
+          r14 count : i64
+          rax ok    : i32
+          rsi at    : *u64
+
+    preserve rbx, r12-r14 {
+        mov index, which
+        mov value, given
+        mov name, typed
+        mov n, count
+        if which = O_MIN {
+            lea number, at
+            mov parse_size(given, at), ok
+            if ok < 0 { call fail_value(typed, count, given, "is not a size (like 4096, 10k, 2M, 1G)") }
+            mov number as i64, options.min_size    # compared as a signed number, as nasmkit does
+        }
+        if which = O_EMPTY { mov 0, options.min_size }
+        if which = O_NAME { mov given, options.name_glob }
+        if which = O_DEPTH {
+            lea number, at
+            call parse_number(given, at, typed, count)
+            mov number as i64, options.depth_limit # 2^63 and above: no limit, as nasmkit
+        }
+        if which = O_JOBS {                # checked, as nasmkit does; one thread anyway
+            lea number, at
+            call parse_number(given, at, typed, count)
+        }
+        if which = O_HIDDEN { mov 1, options.skip_hidden }
+        if which = O_PORCELAIN { mov 1, options.porcelain }
+        if which = O_QUIET { mov 1, options.quiet }
+        if which = O_VERBOSE { mov 1, options.verbose }
+        if which = O_HASH {
+            mov 0, options.use_sha
+            mov str_compare(given, "xxh64"), ok
+            if ok != 0 {
+                mov str_compare(given, "sha256"), ok
+                if ok != 0 { call fail_value(typed, count, given, "is not one of: xxh64, sha256") }
+                mov 1, options.use_sha
+            }
+        }
+        if which = O_KEEP {                # checked as nasmkit does; only -D, -i and -L use it
+            mov str_compare(given, "oldest"), ok
+            if ok != 0 { mov str_compare(given, "newest"), ok }
+            if ok != 0 { mov str_compare(given, "shortest"), ok }
+            if ok != 0 { mov str_compare(given, "first"), ok }
+            if ok != 0 {
+                call fail_value(typed, count, given, "is not one of: oldest, newest, shortest, first")
+            }
+        }
+        if which = O_DELETE { mov 1, options.want_delete }
+        if which = O_CHOOSE { mov 1, options.want_choose }
+        if which = O_LINK { mov 1, options.want_link }
+        if which = O_DRY { mov 1, options.dry_run }
+        if which = O_YES { mov 1, options.say_yes }
+        if which = O_PREFER {
+            inc options.nprefer
+            if options.nprefer > 16 { call fail_option(typed, count, "given more than 16 times") }
+        }
+        if which = O_HELP { call show_help() }
+    }
+}
+
+function is_prefix {
+    regs  rcx k : i64
+          r8  c : u8
+
+    mov 0, k
+    loop {
+        cmp n, k
+        jge break                      # all of NAME matched
+        mov name[k], c
+        if word[k] != c { return 0 }
+        inc k
+    }
+    if word[k] = 0 { return 2 }        # WORD ends here too
+    return 1
+}
+
+# The option whose long name starts with the n bytes at NAME: an exact
+# match wins; otherwise there must be only one
+function find_long {
+    regs  rbx i     : i64
+          r12 found : i64
+          r13 many  : i64              # how many names it starts
+          r14 at    : *u8
+          r15 count : i64
+          rdx word  : reads *u8
+          rax how   : i64
+
+    if n = 0 { return -1 }             # "--=x" names nothing
+    preserve rbx, r12-r15 {
+        mov name, at
+        mov n, count
+        mov -1, found
+        mov 0, many
+        mov 0, i
+        loop {
+            cmp NOPTIONS, i
+            jge break                  # every option tried
+            mov long_names[i], word
+            mov is_prefix(at, count, word), how
+            if how = 2 { return i }
+            if how = 1 {
+                mov i, found
+                inc many
+            }
+            inc i
+        }
+        if many > 1 { return -2 }
+        return found
+    }
+}
+
+function list_ambiguous {
+    regs  rbx i     : i64
+          r12 at    : *u8
+          r13 count : i64
+          rdx word  : reads *u8
+          rax how   : i64
+
+    preserve rbx, r12, r13 {
+        mov name, at
+        mov n, count
+        mov 0, i
+        loop {
+            cmp NOPTIONS, i
+            jge break                  # every option tried
+            mov long_names[i], word
+            mov is_prefix(at, count, word), how
+            if how != 0 { call eprint(" --", word) }     # (is_prefix leaves rdx alone)
+            inc i
+        }
+    }
+}
+
+# --NAME, --NAME=VALUE, or --NAME VALUE; a unique start of a name will do
+function long_option {
+    regs  rbx a     : *u8              # the argument
+          r12 typed : i64              # its length up to an =
+          r13 index : i64
+          r14 value : *u8
+          r15 i     : i64              # the next argument
+          rdi nm    : *u8
+          rsi k     : i64
+          rcx kind  : u8
+          rdx list  : **u8
+
+    preserve rbx, r12-r15 {
+        mov arg, a
+        mov next, i
+        mov 2, typed
+        loop {
+            if a[typed] = 0 || a[typed] = '=' { break }
+            inc typed
+        }
+        lea a + 2, nm
+        mov typed, k
+        sub 2, k
+        mov find_long(nm, k), index
+        if index = -1 {
+            call eprint_text("dupes: unknown option ")
+            call eprint_bytes(a, typed)
+            call eprint("\n")
+            call usage_fail()
+        }
+        if index = -2 {
+            call eprint_text("dupes: option ")
+            call eprint_bytes(a, typed)
+            call eprint_text(" is ambiguous:")
+            lea a + 2, nm
+            mov typed, k
+            sub 2, k
+            call list_ambiguous(nm, k)
+            call eprint("\n")
+            call usage_fail()
+        }
+        mov takes[index], kind
+        mov a, value                   # (a flag's value is not used)
+        if a[typed] = '=' {
+            if kind = FLAG || kind = HELP { call fail_option(a, typed, "takes no value") }
+            lea a + typed*1, value
+            add 1, value
+        } else {
+            if kind != FLAG && kind != HELP {
+                if i >= nargs { call fail_option(a, typed, "needs a value") }
+                mov args, list
+                mov list[i], value
+                inc i
+            }
+        }
+        call apply(index, value, a, typed)
+        return i
+    }
+}
+
+# A cluster of short options: -qs, -m10k or -m 10k
+function short_options {
+    regs  rbx a     : *u8              # the argument
+          r12 at    : i64              # the letter being read
+          r13 index : i64
+          r14 value : *u8
+          r15 i     : i64              # the next argument
+          rax c     : u8
+          rcx kind  : u8
+          rdi nm    : *u8
+          rdx list  : **u8
+
+    preserve rbx, r12-r15 {
+        mov arg, a
+        mov next, i
+        mov 1, at
+        loop {
+            mov a[at], c
+            if c = 0 { break }         # the end of the cluster
+            mov '-', short_name[0]
+            mov c, short_name[1]
+            mov 0, short_name[2]
+            mov 0, index
+            loop {
+                cmp NOPTIONS, index
+                jge break              # not one of them
+                if short_names[index] = c { break }
+                inc index
+            }
+            if index = NOPTIONS {
+                lea short_name, nm
+                call eprint("dupes: unknown option ", nm, "\n")
+                call usage_fail()
+            }
+            mov takes[index], kind
+            if kind = FLAG || kind = HELP {
+                lea short_name, nm
+                call apply(index, a, nm, 2)
+                inc at
+                continue
+            }
+            # it takes a value: the rest of the cluster, or the next argument
+            inc at
+            if a[at] != 0 {
+                lea a + at*1, value
+            } else {
+                if i >= nargs {
+                    lea short_name, nm
+                    call fail_option(nm, 2, "needs a value")
+                }
+                mov args, list
+                mov list[i], value
+                inc i
+            }
+            lea short_name, nm
+            call apply(index, value, nm, 2)
+            break
+        }
+        return i
+    }
+}
+
+# Options and the folders and files named may come in any order; after
+# -- everything is a folder or file
+function parse_options {
+    regs  rbx a    : *u8
+          r12 i    : i64
+          r13 only : i32               # 1 after --
+          rdx list : **u8
+          rcx n    : i64
+
+    preserve rbx, r12, r13 {
+        mov 1, i
+        mov 0, only
+        loop {
+            cmp nargs, i
+            jge break                  # every argument read
+            mov args, list
+            mov list[i], a
+            inc i
+            if only = 1 || a[0] != '-' || a[1] = 0 {
+                mov roots, list
+                mov nroots, n
+                mov a, list[n]
+                inc nroots
+                continue
+            }
+            if a[1] = '-' && a[2] = 0 {
+                mov 1, only
+                continue
+            }
+            if a[1] = '-' {
+                mov long_option(a, i), i
+            } else {
+                mov short_options(a, i), i
+            }
+        }
+    }
+}
+
+# ---- finding the files -----------------------------------------------------------
+function complain {
+    regs  rbx where : reads *u8
+          rax words : reads *u8
+
+    preserve rbx {
+        mov path, where
+        mov error_text(err), words
+        call eprint("dupes: ", where, ": ", words, "\n")
+        inc errors
+    }
+}
+
+function out_of_memory {
+    call eprint("dupes: out of memory\n")
+    call exit(1)
+}
+
+# A file found: its path into the arena, and what file_info said into files
+function add_file {
+    regs  rbx where : reads *u8
+          r12 copy  : *u8              # the path in the arena
+          r13 n     : i64
+          rax p     : *u8
+          rcx f     : *File
+          rdx a     : *Arena
+          rsi m     : i64
+          rdi raw   : *u8
+
+    preserve rbx, r12, r13 {
+        mov path, where
+        mov nfiles, m
+        if m >= room {                 # full: twice the room
+            mov room, m
+            imul 2 * sizeof(File), m
+            mov files, f
+            mov f as *u8, raw
+            mov heap_resize(raw, m), p
+            if p = 0 { call out_of_memory() }
+            mov p as *File, files
+            shl 1, room
+        }
+        mov str_length(where), n
+        inc n                          # and its zero byte
+        lea paths, a
+        mov arena_alloc(a, n), copy
+        if copy = 0 { call out_of_memory() }
+        call str_copy(where, copy, n)
+        mov files, f
+        mov nfiles, m
+        lea f[m], f
+        mov copy, f.path
+        mov copy, f.prim
+        mov info.size, f.size
+        mov info.dev, f.dev
+        mov info.ino, f.ino
+        mov 0, f.h1
+        mov 0, f.h2
+        mov CANDIDATE, f.state
+        mov 0, f.group
+        mov 0, f.order
+        mov 0, f.err
+        inc nfiles
+    }
+}
+
+# Each entry of a walk, as nasmkit's on_entry: 1 if it is a folder not to
+# go into
+function consider {
+    regs  rbx where : reads *u8
+          r12 what  : i64
+          r13 level : i64
+          rax name  : reads *u8
+          rcx s     : i64
+          rdx i     : *FileInfo
+          rsi glob  : *u8
+
+    preserve rbx, r12, r13 {
+        mov path, where
+        mov kind, what
+        mov depth, level
+        if what < 0 {                  # a folder that could not be read
+            call complain(where, what)
+            return 0
+        }
+        if options.skip_hidden = 1 && level > 0 {
+            mov path_base(where), name
+            if name[0] = '.' {
+                if what = KIND_FOLDER { return 1 }
+                return 0
+            }
+        }
+        if what = KIND_FOLDER {
+            if options.depth_limit >= 0 && level > options.depth_limit { return 1 }   # deeper than -d
+            return 0
+        }
+        if what != KIND_FILE { return 0 }    # links, devices, pipes: not files
+        if options.name_glob != 0 {
+            mov path_base(where), name
+            mov options.name_glob, glob
+            mov path_match(glob, name), s
+            if s = 0 { return 0 }
+        }
+        lea info, i
+        mov file_info(where, i), s
+        if s < 0 {
+            call complain(where, s)
+            return 0
+        }
+        if info.size >= options.min_size { call add_file(where) }
+        return 0
+    }
+}
+
+# A folder or file named: a file is taken as it is; a folder is walked
+function scan_root {
+    regs  rbx where : reads *u8
+          r12 w     : *Walk
+          r13 kind  : i64
+          rax s     : i64
+          rcx i     : *FileInfo
+
+    preserve rbx, r12, r13 {
+        mov root, where
+        lea info, i
+        mov file_info(where, i), s
+        if s < 0 {
+            call complain(where, s)
+            return
+        }
+        if info.kind = KIND_FILE {
+            call consider(where, KIND_FILE, 0)
+            return
+        }
+        lea walk, w
+        mov walk_start(w, where), s
+        if s < 0 { call out_of_memory() }
+        loop {
+            mov walk_next(w), kind
+            if kind = 0 { break }      # the end of the walk
+            mov consider(w.path, kind, w.depth), s
+            if s = 1 { call walk_skip(w) }
+        }
+        call walk_end(w)
+    }
+}
+
+# ---- sorting ---------------------------------------------------------------------------
+# The key is the field's address in the first record, as reads *u8: as
+# hides the field's type, so each kind below must match its field.
+function by_field {
+    regs  rax s   : i64
+          r9  f   : *File
+          r9  raw : *u8
+
+    mov files, f
+    mov f as *u8, raw
+    mov sort_records(raw, nfiles, sizeof(File), key, kind), s
+    if s < 0 { call out_of_memory() }
+}
+
+function sort_by_inode {
+    regs  rdi f   : *File
+          rdi tp  : **u8
+          rdi np  : *u64
+          rdi key : reads *u8
+
+    mov files, f
+    lea f[0].path, tp
+    mov tp as reads *u8, key
+    call by_field(key, SORT_TEXT)
+    mov files, f
+    lea f[0].ino, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+    mov files, f
+    lea f[0].dev, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+}
+
+function sort_by_key {
+    regs  rdi f   : *File
+          rdi np  : *u64
+          rdi ip  : *i64
+          rdi key : reads *u8
+
+    mov files, f
+    lea f[0].h2, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+    mov files, f
+    lea f[0].h1, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+    mov files, f
+    lea f[0].size, ip
+    mov ip as reads *u8, key
+    call by_field(key, SORT_I64)
+    mov files, f
+    lea f[0].state, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+}
+
+function sort_by_group {
+    regs  rdi f   : *File
+          rdi tp  : **u8
+          rdi np  : *u64
+          rdi key : reads *u8
+
+    mov files, f
+    lea f[0].path, tp
+    mov tp as reads *u8, key
+    call by_field(key, SORT_TEXT)
+    mov files, f
+    lea f[0].state, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+    mov files, f
+    lea f[0].prim, tp
+    mov tp as reads *u8, key
+    call by_field(key, SORT_TEXT)
+    mov files, f
+    lea f[0].order, np
+    mov np as reads *u8, key
+    call by_field(key, SORT_U64)
+}
+
+function sort_groups {
+    regs  rax s   : i64
+          rcx g   : *Group
+          rdx tp  : **u8
+          rdx np  : *u64
+          rdx key : reads *u8
+          rdi raw : *u8
+
+    mov groups, g
+    lea g[0].path, tp
+    mov tp as reads *u8, key
+    mov g as *u8, raw
+    mov sort_records(raw, ngroups, sizeof(Group), key, SORT_TEXT), s
+    if s < 0 { call out_of_memory() }
+    mov groups, g
+    lea g[0].waste, np
+    mov np as reads *u8, key
+    mov g as *u8, raw
+    mov sort_records(raw, ngroups, sizeof(Group), key, SORT_U64 + SORT_DOWN), s
+    if s < 0 { call out_of_memory() }
+}
+
+# ---- narrowing them down ----------------------------------------------------------
+function run_end {
+    regs  r8  a    : *File             # the run's first file
+          r9  b    : *File
+          r10 base : *File
+
+    mov files, base
+    mov base, a
+    lea a[i], a
+    mov i, end
+    loop {
+        inc end
+        cmp nfiles, end
+        jge break                      # no more files
+        mov base, b
+        lea b[end], b
+        if b.state != CANDIDATE { break }    # the rest are out
+        if b.size != a.size { break }        # another size
+        if step >= BY_HEAD && b.h1 != a.h1 { break }   # another start
+        if step = BY_WHOLE && b.h2 != a.h2 { break }   # other contents
+    }
+}
+
+# Hash every file of a run: its first HEAD bytes, or all of it
+function hash_run {
+    regs  rbx f     : *File
+          r12 stop  : *File            # just after the run
+          r13 which : i64
+          rax s     : i64
+          rcx n     : i64
+          rdx hp    : *u64
+
+    preserve rbx, r12, r13 {
+        mov step, which
+        mov files, f
+        lea f[first], f
+        mov files, stop
+        lea stop[end], stop
+        loop {
+            cmp stop, f
+            jae break                  # the whole run hashed
+            if which = BY_SIZE {
+                mov f.size, n
+                if n > HEAD { mov HEAD, n }
+                add n, bytes_read
+                lea f.h1, hp
+                mov hash_file(f.path, HEAD, hp), s
+            } else {
+                if f.size <= HEAD {
+                    mov f.h1, f.h2     # the first hash saw it all
+                    add sizeof(File), f
+                    continue
+                }
+                mov f.size, n
+                add n, bytes_read
+                lea f.h2, hp
+                mov hash_file(f.path, -1, hp), s
+            }
+            if s < 0 {                 # reported after this step
+                mov s, f.err
+                mov UNREADABLE, f.state
+            }
+            add sizeof(File), f
+        }
+    }
+}
+
+# 1 if the two files have the same bytes, 0 if not, or -errno with the
+# file that could not be read in bad_path
+function same_content {
+    stack answer : i64
+    regs  rbx fa  : i32
+          r12 fb  : i32
+          r13 got : i64
+          r14 a   : *u8
+          r15 b   : *u8
+          rax n   : i64
+          rax e   : i32
+          rsi qa  : *u8
+          rdx qb  : *u8
+
+    preserve rbx, r12-r15 {
+        mov pa, a
+        mov pb, b
+        mov open(a, O_RDONLY), fa
+        if fa < 0 {
+            mov a, bad_path
+            mov fa, same
+            return
+        }
+        mov open(b, O_RDONLY), fb
+        if fb < 0 {
+            call close(fa)
+            mov b, bad_path
+            mov fb, same
+            return
+        }
+        loop {
+            lea bufa, qa
+            mov file_read_full(fa, qa, CHUNK), got
+            if got < 0 {
+                mov got, answer
+                mov a, bad_path
+                break
+            }
+            lea bufb, qb
+            mov file_read_full(fb, qb, CHUNK), n
+            if n < 0 {
+                mov n, answer
+                mov b, bad_path
+                break
+            }
+            if n != got {              # one is longer: changed meanwhile
+                mov 0, answer
+                break
+            }
+            if n = 0 {                 # both ended together: the same
+                mov 1, answer
+                break
+            }
+            lea bufa, qa
+            lea bufb, qb
+            mov bytes_equal(qa, qb, got), e
+            if e = 0 {
+                mov 0, answer
+                break
+            }
+        }
+        call close(fa)
+        call close(fb)
+        mov answer, same
+    }
+}
+
+# Files of equal size and hashes: compare their bytes; each set of truly
+# identical files becomes a group
+function verify_run {
+    regs  rbx ref     : *File          # the file the others are compared with
+          r12 other   : *File
+          r13 stop    : *File          # just after the run
+          r14 group   : u64
+          r15 matches : i64
+          rax s       : i64
+
+    preserve rbx, r12-r15 {
+        mov files, ref
+        lea ref[first], ref
+        mov files, stop
+        lea stop[end], stop
+        loop {
+            cmp stop, ref
+            jae break                  # every file of the run done
+            if ref.group = 0 && ref.state = CANDIDATE {
+                inc last_group         # a new group number
+                mov last_group, group
+                mov 0, matches
+                mov ref, other
+                loop {
+                    add sizeof(File), other
+                    cmp stop, other
+                    jae break          # compared with all the others
+                    if other.group = 0 && other.state = CANDIDATE {
+                        mov same_content(ref.path, other.path), s
+                        if s = 1 {
+                            mov group, other.group
+                            inc matches
+                        }
+                        if s < 0 {
+                            if bad_path = ref.path {
+                                # the reference itself cannot be read: drop
+                                # it, and compare the others again
+                                mov UNREADABLE, ref.state
+                                mov s, ref.err
+                                break
+                            }
+                            mov UNREADABLE, other.state
+                            mov s, other.err
+                        }
+                    }
+                }
+                if ref.state = UNREADABLE {
+                    mov ref, other     # undo this group
+                    loop {
+                        add sizeof(File), other
+                        cmp stop, other
+                        jae break
+                        if other.group = group { mov 0, other.group }
+                    }
+                } else {
+                    if matches = 0 {
+                        mov UNIQUE, ref.state      # no copy after all
+                    } else {
+                        mov group, ref.group
+                    }
+                }
+            }
+            add sizeof(File), ref
+        }
+    }
+}
+
+# After a step: the files that could not be read
+function report_errors {
+    regs  rbx f    : *File
+          r12 stop : *File
+          rcx n    : i64
+          rsi e    : i64
+
+    preserve rbx, r12 {
+        mov files, f
+        mov nfiles, n
+        mov files, stop
+        lea stop[n], stop
+        loop {
+            cmp stop, f
+            jae break                  # every file looked at
+            if f.err != 0 {
+                mov f.err, e
+                mov 0, f.err
+                call complain(f.path, e)
+            }
+            add sizeof(File), f
+        }
+    }
+}
+
+# One step: sort, then in every run of equal keys a file alone is unique;
+# the others are hashed, or for the last step compared byte by byte
+function narrow {
+    regs  rbx i     : i64
+          r12 end   : i64
+          r13 which : i64
+          r14 f     : *File
+          rcx n     : i64
+
+    preserve rbx, r12-r14 {
+        mov step, which
+        call sort_by_key()
+        mov 0, i
+        loop {
+            cmp nfiles, i
+            jge break                  # every file looked at
+            mov files, f
+            lea f[i], f
+            if f.state != CANDIDATE { break }    # the rest are out
+            mov run_end(i, which), end
+            mov end, n
+            sub i, n
+            if n = 1 {
+                mov UNIQUE, f.state
+            } else {
+                if which = BY_WHOLE {
+                    call verify_run(i, end)
+                } else {
+                    call hash_run(i, end, which)
+                }
+            }
+            mov end, i
+        }
+        call report_errors()
+    }
+}
+
+# From every file found to the groups of identical ones, most space
+# wasted first
+function match_files {
+    regs  rbx f    : *File
+          r12 p    : *File             # the one before
+          r13 stop : *File             # just after the last file
+          r14 g    : *Group
+          r15 i    : i64
+          rax s    : i32
+          rax raw  : *u8
+          rcx n    : i64
+          rdx id   : u64
+
+    preserve rbx, r12-r15 {
+        mov nfiles, n
+        if n < 1 { mov 1, n }
+        imul sizeof(Group), n
+        mov heap_alloc(n), raw
+        if raw = 0 { call out_of_memory() }
+        mov raw as *Group, groups
+        mov 0, ngroups
+        if nfiles < 2 { return }
+
+        # 1. hard links: the same file under several names is one file
+        call sort_by_inode()
+        mov files, p
+        mov p.path, p.prim             # the first file's first name is its own
+        mov files, f
+        lea f[1], f
+        mov files, stop
+        mov nfiles, n
+        lea stop[n], stop
+        loop {
+            cmp stop, f
+            jae break                  # every file looked at
+            mov f.path, f.prim         # its own first name, so far
+            if f.dev = p.dev && f.ino = p.ino {
+                mov str_compare(f.path, p.path), s
+                mov p.prim, f.prim
+                if s = 0 {
+                    mov REPEAT, f.state    # the very same path again
+                    inc repeats
+                } else {
+                    mov LINK, f.state
+                    inc links
+                }
+            }
+            mov f, p
+            add sizeof(File), f
+        }
+
+        # 2. sizes, 3. the first 4096 bytes, 4. the whole file, 5. the bytes
+        call narrow(BY_SIZE)
+        call narrow(BY_HEAD)
+        call narrow(BY_WHOLE)
+
+        # hard links join the group of their file: in inode order the first
+        # name comes first, and its other names right after it
+        call sort_by_inode()
+        mov files, p
+        mov files, f
+        lea f[1], f
+        loop {
+            cmp stop, f
+            jae break
+            if f.state = LINK { mov p.group, f.group }
+            mov f, p
+            add sizeof(File), f
+        }
+
+        # the groups, in order: files in no group (0) go last
+        mov files, f
+        loop {
+            cmp stop, f
+            jae break
+            mov f.group, id
+            dec id
+            mov id, f.order
+            add sizeof(File), f
+        }
+        call sort_by_group()
+        mov groups, g
+        mov files, f
+        mov 0, i
+        loop {
+            cmp stop, f
+            jae break                  # every file looked at
+            if f.group = 0 { break }   # the rest are in no group
+            inc ngroups
+            mov i, g.first
+            mov f.size, g.size
+            mov f.path, g.path
+            mov 0, g.count
+            mov 0, g.total
+            mov f.group, id
+            loop {
+                if f.state != LINK { inc g.count }
+                inc g.total
+                inc i
+                add sizeof(File), f
+                cmp stop, f
+                jae break              # no more files
+                cmp id, f.group
+                jne break              # the next group
+            }
+            mov g.count, n
+            dec n
+            imul g.size, n
+            mov n as u64, g.waste
+            add sizeof(Group), g
+        }
+        call sort_groups()
+    }
+}
+
+# ---- the report --------------------------------------------------------------------------
+# Below 1024 "N B"; else one decimal and the largest unit with at most
+# 1023 of them: KiB, MiB ... EiB, rounded to the nearest tenth
+function print_size {
+    regs  rbx keep  : u64
+          r12 unit  : i64
+          rcx shift : u8               # a variable shift count goes in cl
+          rsi top   : u64
+          r9  size  : u64              # the unit, in bytes
+          r10 q     : u64
+          rdx r     : u64
+          rax t     : u64
+          rdi word  : reads *u8
+
+    if n < 1024 {
+        call print(n, " B")
+        return
+    }
+    preserve rbx, r12 {
+        mov n, keep
+        mov 10, shift
+        mov 0, unit
+        loop {
+            cmp 5, unit
+            jge break                  # EiB is the largest
+            mov keep, top
+            shr shift, top
+            shr 10, top
+            cmp 0, top
+            je break                   # below 1024 of this unit
+            add 10, shift
+            inc unit
+        }
+        mov 1, size
+        shl shift, size
+        mov keep, t
+        div size, t -> q, r
+        imul 10, q
+        imul 10, r
+        mov size, t
+        shr 1, t
+        add t, r
+        div size, r -> t, _
+        add q, t                       # tenths, rounded
+        if t >= 10240 {                # 1024.0 of these: one of the next
+            inc unit
+            mov 10, t
+        }
+        div 10, t -> q, r
+        mov units[unit], word
+        call print(q, ".", r, " ", word)
+    }
+}
+
+function report {
+    regs  rbx g      : *Group
+          r12 stop   : *Group          # just after the last group
+          r13 f      : *File
+          r14 last   : *File           # just after the group's files
+          r15 copies : i64             # extra copies
+          rbp number : i64             # the group's number, for -p
+          rax n      : i64
+          rcx w      : u64
+    stack wasted : u64                 # bytes the extra copies take
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, copies
+        mov 0, wasted
+        mov 0, number
+        mov groups, g
+        mov ngroups, n
+        mov groups, stop
+        lea stop[n], stop
+        loop {
+            cmp stop, g
+            jae break                  # every group shown
+            inc number
+            mov g.count, n
+            dec n
+            add n, copies
+            mov g.waste, w
+            add w, wasted
+            if options.quiet = 0 {
+                if options.porcelain = 0 {
+                    if number != 1 { call print("\n") }
+                    call print(g.count, " identical files, ")
+                    call print_size(g.size as u64)
+                    call print(" each (")
+                    call print_size(g.waste)
+                    call print(" wasted):\n")
+                }
+                mov g.first, n
+                mov files, f
+                lea f[n], f
+                add g.total, n
+                mov files, last
+                lea last[n], last
+                loop {
+                    cmp last, f
+                    jae break          # every file of the group shown
+                    if options.porcelain != 0 {
+                        if f.state != LINK { call print(number, " ", g.size, " ", f.path, "\n") }
+                    } else {
+                        if f.state = LINK {
+                            call print("      also named ", f.path, " (a hard link: the same file)\n")
+                        } else {
+                            call print("  ", f.path, "\n")
+                        }
+                    }
+                    add sizeof(File), f
+                }
+            }
+            add sizeof(Group), g
+        }
+        if options.porcelain != 0 { return }
+        mov nfiles, n
+        sub repeats, n
+        if ngroups = 0 {
+            call print("No duplicate files (", n, " files compared).\n")
+            return
+        }
+        if options.quiet = 0 { call print("\n") }
+        call print(ngroups, " groups of identical files: ", copies, " extra copies, ")
+        call print_size(wasted)
+        mov nfiles, n
+        sub repeats, n
+        call print(" wasted (", n, " files compared).\n")
+    }
+}
+
+# ---- start --------------------------------------------------------------------------------
+function start {
+    regs  rbx i     : i64
+          r12 list  : **u8
+          r13 s     : i64
+          rax p     : *u8
+          rax modes : i32
+          rcx a     : *Arena
+          rdi raw   : *u8
+          rsi fp    : *File
+          rsi gp    : *Group
+
+    mov 1, options.min_size            # the two options that do not start at 0
+    mov -1, options.depth_limit
+    mov argc, nargs
+    mov argv, args
+    mov argc, s
+    shl 3, s                           # a pointer for every argument, at most
+    mov heap_alloc(s), p
+    if p = 0 { call out_of_memory() }
+    mov p as **u8, roots
+    mov 1024, s
+    imul sizeof(File), s
+    mov heap_alloc(s), p
+    if p = 0 { call out_of_memory() }
+    mov p as *File, files
+    mov 1024, room
+    lea paths, a
+    mov arena_init(a, 1048576), s
+    if s < 0 { call out_of_memory() }
+
+    call parse_options()
+    # what the option tables cannot say: which options go together
+    mov options.want_delete, modes
+    add options.want_choose, modes
+    add options.want_link, modes
+    if modes > 1 { call fail("-D, -i and -L do not mix") }
+    if options.porcelain != 0 && options.quiet != 0 { call fail("-p and -q do not mix") }
+    if modes != 0 {
+        if options.porcelain != 0 || options.quiet != 0 {
+            call fail("-p and -q do not go with -D, -i or -L (the plan is always shown in full)")
+        }
+    } else {
+        if options.dry_run != 0 || options.say_yes != 0 || options.nprefer != 0 {
+            call fail("--dry-run, --yes and -K need -D, -i or -L")
+        }
+    }
+    # checked as nasmkit checks them, but not in this version
+    if modes != 0 {
+        call eprint("dupes: -D, -i and -L are not in this version\n")
+        call exit(2)
+    }
+    if options.use_sha != 0 {
+        call eprint("dupes: --hash sha256 is not in this version\n")
+        call exit(2)
+    }
+    if nroots = 0 {                    # nothing named: the current folder
+        lea here, p
+        mov roots, list
+        mov p, list[0]
+        mov 1, nroots
+    }
+
+    mov roots, list
+    mov 0, i
+    loop {
+        cmp nroots, i
+        jge break                      # every one scanned
+        call scan_root(list[i])
+        inc i
+    }
+    call match_files()
+    call report()
+    if options.verbose != 0 {
+        mov nfiles, s
+        sub repeats, s
+        call eprint("dupes: ", s, " files, ", links, " extra names (hard links) counted once, ")
+        call eprint(bytes_read, " bytes read, ", errors, " errors\n")
+    }
+    call print_end()
+
+    # every piece of memory back, which the tests check
+    lea paths, a
+    call arena_free(a)
+    mov files, fp
+    mov fp as *u8, raw
+    call heap_free(raw)
+    mov groups, gp
+    mov gp as *u8, raw
+    call heap_free(raw)
+    mov roots, list
+    mov list as *u8, raw
+    call heap_free(raw)
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("dupes: memory was not all given back\n")
+        call exit(3)
+    }
+    if errors != 0 { call exit(1) }
+    call exit(0)
+}

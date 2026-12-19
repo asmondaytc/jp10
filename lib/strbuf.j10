@@ -1,0 +1,522 @@
+######################################################################
+##  strbuf.j10: text that grows (stage 9)
+######################################################################
+# A StrBuf holds text in a piece from the heap.  When the piece is full it
+# doubles, so adding a little at a time copies each byte only a few times
+# in all, never the whole text on every add.  There is always a zero byte
+# after the text, so b.p can go straight to print, and b.length says how
+# many bytes there are.
+#
+#     buffers line : StrBuf
+#     ...
+#     lea line, b
+#     call strbuf_init(b)
+#     call strbuf_add(b, "total: ")
+#     call strbuf_add_i64(b, n)
+#     call print(line.p, "\n")
+#     call strbuf_free(b)
+#
+# Every function that can grow the piece returns 0, or -12 when the heap
+# has no room left; the text is then as it was.  A text being added or
+# inserted must not lie inside the StrBuf itself: growing may move it.
+# Positions count bytes from 0.  strbuf_free gives the memory back and
+# leaves the StrBuf empty, ready for strbuf_init again.
+library strbuf
+use heap
+
+const   FIRST    = 16                  # bytes in a new piece
+        MAX_TEXT = 0x400000000000      # 64 TiB, as the heap: doubling cannot overflow
+
+struct  public StrBuf {
+            p:      *u8                # the text, then a zero byte
+            length: i64                # bytes of text
+            room:   i64                # bytes in the piece, the zero byte's included
+        }
+
+functions
+    public strbuf_init(rdi b: *StrBuf)
+        returns rax status: i64        # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_add(rdi b: *StrBuf, rsi s: reads *u8)               # s up to its zero byte
+        returns rax status: i64        # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_add_bytes(rdi b: *StrBuf, rsi s: reads *u8, rdx n: i64)  # n bytes, zeros too
+        returns rax status: i64        # 0, -12, or -22: n is below 0
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_add_i64(rdi b: *StrBuf, rsi n: i64)                 # in decimal
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_add_u64(rdi b: *StrBuf, rsi n: u64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_insert(rdi b: *StrBuf, rsi at: i64, rdx s: reads *u8)  # s before byte at
+        returns rax status: i64        # 0, -12, or -22: at is not 0 to b.length
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_remove(rdi b: *StrBuf, rsi at: i64, rdx n: i64)     # n bytes from at
+        returns rax status: i64        # 0, or -22: they are not all inside the text
+        changes rcx, rdx, rsi, rdi, r8-r10
+    public strbuf_find(rdi b: reads *StrBuf, rsi s: reads *u8, rdx from: i64)
+        returns rax at: i64            # where s first starts, at from or later; -1:
+                                       # nowhere, or from is not 0 to b.length
+        changes rcx, rdx, rsi, rdi, r8-r10
+    public strbuf_replace(rdi b: *StrBuf, rsi old: reads *u8, rdx new: reads *u8)
+        returns rax count: i64         # how many were replaced, left to right, none
+                                       # overlapping; -12, and nothing replaced; or
+                                       # -22: old is empty
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public strbuf_compare(rdi b: reads *StrBuf, rsi s: reads *u8)
+        returns rax order: i32         # -1, 0 or 1, as str_compare: the bytes
+                                       # unsigned, up to the first zero byte
+        changes rcx, rdx, rdi, r8
+    public strbuf_free(rdi b: *StrBuf) # the memory given back; empty; safe twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the library's own ----
+    grow(rdi b: *StrBuf, rsi need: i64)     # room for need bytes of text, and the zero
+        returns rax status: i64        # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11
+    move_bytes(rdi from: reads *u8, rsi to: *u8, rdx n: i64)   # the two may overlap
+        changes rcx, r8
+    text_length(rdi s: reads *u8)
+        returns rax n: i64
+    add_digits(rdi b: *StrBuf, rsi v: u64, r9 minus: i32)     # v in decimal, - first if minus
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+# ---- making and giving back ------------------------------------------------------------
+function strbuf_init {
+    mov 0, b.p
+    mov 0, b.length
+    mov 0, b.room
+    mov grow(b, 0), status
+}
+
+function strbuf_free {
+    regs  rbx keep : *StrBuf
+          rdi q    : *u8
+
+    preserve rbx {
+        mov b, keep
+        mov keep.p, q
+        cmp 0, q
+        je {                           # nothing to give back: skip
+            call heap_free(q)
+        }
+        mov 0, keep.p
+        mov 0, keep.length
+        mov 0, keep.room
+    }
+}
+
+# ---- adding ----------------------------------------------------------------------------
+function strbuf_add {
+    regs  r9  keep : *StrBuf
+          rdx n    : i64
+
+    mov b, keep
+    mov text_length(s), n
+    mov strbuf_add_bytes(keep, s, n), status
+}
+
+function strbuf_add_bytes {
+    regs  rbx keep  : *StrBuf
+          r12 from  : reads *u8
+          r13 count : i64
+          rcx need  : i64
+          rsi at    : *u8
+
+    mov -22, status
+    if n < 0 { return }
+    preserve rbx, r12, r13 {
+        mov b, keep
+        mov s, from
+        mov n, count
+        mov keep.length, need
+        add count, need
+        jno {                          # it fits: skip
+            mov -12, status
+            return
+        }
+        mov grow(keep, need), status
+        if status < 0 { return }
+        mov keep.p, at
+        add keep.length, at
+        call move_bytes(from, at, count)
+        add count, keep.length
+        mov keep.p, at
+        mov keep.length, need
+        mov 0, at[need]
+        mov 0, status
+    }
+}
+
+function strbuf_add_i64 {
+    regs  r8  v     : u64
+          r9  minus : i32
+
+    mov 0, minus
+    mov n as u64, v
+    if n < 0 {
+        mov 1, minus
+        neg v                          # the lowest i64 comes out right as a u64
+    }
+    mov add_digits(b, v, minus), status
+}
+
+function strbuf_add_u64 {
+    mov add_digits(b, n, 0), status
+}
+
+function add_digits {
+    stack digits : u8[24]
+    regs  rcx first : i64
+          r8  d     : u8
+          r10 at    : *u8
+          r10 ten   : u8               # so the remainder is a u8
+          rdx count : i64
+
+    mov 10, ten
+    mov 24, first
+    loop {
+        dec first
+        div ten, v -> v, d
+        add '0', d
+        mov d, digits[first]
+        cmp 0, v
+    } jne                              # more digits: go back
+    if minus != 0 {
+        dec first
+        mov '-', digits[first]
+    }
+    lea digits[first], at
+    mov 24, count
+    sub first, count
+    mov strbuf_add_bytes(b, at, count), status
+}
+
+# ---- changing ----------------------------------------------------------------------------
+function strbuf_insert {
+    regs  rbx keep  : *StrBuf
+          r12 from  : reads *u8
+          r13 place : i64
+          r14 count : i64
+          rcx need  : i64
+          rdi src   : *u8
+          rsi dst   : *u8
+          rdx n     : i64
+
+    mov -22, status
+    if at < 0 { return }
+    if at > b.length { return }
+    preserve rbx, r12-r14 {
+        mov b, keep
+        mov s, from
+        mov at, place
+        mov text_length(from), count
+        mov keep.length, need
+        add count, need
+        jno {                          # it fits: skip
+            mov -12, status
+            return
+        }
+        mov grow(keep, need), status
+        if status < 0 { return }
+        # what follows, the zero byte too, moves up to make room
+        mov keep.p, src
+        add place, src
+        mov src, dst
+        add count, dst
+        mov keep.length, n
+        sub place, n
+        inc n
+        call move_bytes(src, dst, n)
+        mov keep.p, dst
+        add place, dst
+        call move_bytes(from, dst, count)
+        add count, keep.length
+        mov 0, status
+    }
+}
+
+function strbuf_remove {
+    regs  rcx last : i64
+          r8  src  : *u8
+          r9  dst  : *u8
+          r10 keep : *StrBuf
+
+    mov -22, status
+    if at < 0 || n < 0 { return }
+    mov b.length, last
+    sub at, last                       # bytes from at to the end
+    if last < 0 { return }
+    if n > last { return }
+    mov b, keep
+    mov keep.p, dst
+    add at, dst
+    mov dst, src
+    add n, src
+    sub n, last
+    inc last                           # what follows, the zero byte too
+    sub n, keep.length
+    call move_bytes(src, dst, last)
+    mov 0, status
+}
+
+function strbuf_replace {
+    stack place  : i64                 # where the search goes on from
+          put    : i64                 # where the next bytes go in the new piece
+          total  : i64                 # the new length
+          piece  : *u8                 # the new piece
+    regs  rbx keep  : *StrBuf
+          r12 o     : reads *u8
+          r13 nw    : reads *u8
+          r14 ol    : i64              # the old text's length
+          r15 nl    : i64              # the new text's length
+          rbp n     : i64              # how many
+          rax at    : i64
+          rcx k     : i64
+          rdi src   : *u8
+          rsi dst   : *u8
+          rdx bytes : i64
+
+    mov -22, count
+    if old[0] = 0 { return }
+    preserve rbx, r12-r15, rbp {
+        mov b, keep
+        mov old, o
+        mov new, nw
+        mov text_length(o), ol
+
+        # how many, and so how long the result is
+        mov 0, n
+        mov 0, place
+        loop {
+            mov strbuf_find(keep, o, place), at
+            cmp 0, at
+            jl break                   # no more
+            inc n
+            add ol, at
+            mov at, place
+        }
+        mov 0, count
+        if n = 0 { return }
+        mov text_length(nw), nl
+        mov nl, k
+        sub ol, k
+        imul n, k
+        jno {                          # it fits: skip
+            mov -12, count
+            return
+        }
+        add keep.length, k
+        jno {
+            mov -12, count
+            return
+        }
+        mov k, total
+        inc k
+        mov heap_alloc(k), dst
+        if dst = 0 {
+            mov -12, count
+            return
+        }
+        mov dst, piece
+
+        # the bytes between, and the new text for each old one
+        mov 0, place
+        mov 0, put
+        loop {
+            mov strbuf_find(keep, o, place), at
+            cmp 0, at
+            jl break
+            mov at, bytes
+            sub place, bytes
+            mov keep.p, src
+            add place, src
+            mov piece, dst
+            add put, dst
+            call move_bytes(src, dst, bytes)
+            add bytes, put
+            mov piece, dst
+            add put, dst
+            call move_bytes(nw, dst, nl)
+            add nl, put
+            mov at, k                  # on from just after the old text
+            add ol, k
+            mov k, place
+        }
+        mov keep.length, bytes
+        sub place, bytes
+        mov keep.p, src
+        add place, src
+        mov piece, dst
+        add put, dst
+        call move_bytes(src, dst, bytes)
+        add bytes, put
+        mov piece, dst
+        mov put, k
+        mov 0, dst[k]
+
+        call heap_free(keep.p)
+        mov piece, dst
+        mov dst, keep.p
+        mov total, k
+        mov k, keep.length
+        inc k
+        mov k, keep.room
+        mov n, count
+    }
+}
+
+# ---- looking ----------------------------------------------------------------------------
+function strbuf_find {
+    regs  rcx m    : i64               # the length of s
+          rdx last : i64               # the last place s can start
+          r8  k    : i64
+          r9  i    : i64
+          r10 chars : reads *u8
+          rdi j    : i64
+          rax c    : u8
+
+    if from < 0 {
+        mov -1, at
+        return
+    }
+    mov from, i
+    mov b.length, last
+    mov b.p, chars
+    mov 0, m
+    loop {
+        cmp 0, s[m]
+        je break
+        inc m
+    }
+    sub m, last
+    loop {
+        cmp last, i
+        jg break                       # past the last place: nowhere
+        mov 0, k
+        loop {
+            cmp m, k
+            jge break                  # all of s matched
+            mov i, j
+            add k, j
+            mov chars[j], c
+            cmp s[k], c
+            jne break
+            inc k
+        }
+        if k = m {
+            mov i, at
+            return
+        }
+        inc i
+    }
+    mov -1, at
+}
+
+function strbuf_compare {
+    regs  rcx k  : i64
+          rdx ca : u8
+          r8  cb : u8
+          rdi chars : reads *u8
+
+    mov b.p, chars
+    mov 0, k
+    loop {
+        mov chars[k], ca
+        mov s[k], cb
+        if ca != cb {
+            mov 1, order
+            if ca < cb { mov -1, order }
+            return
+        }
+        if ca = 0 {
+            mov 0, order
+            return
+        }
+        inc k
+    }
+}
+
+# ---- the library's own -------------------------------------------------------------------
+function grow {
+    regs  rbx keep : *StrBuf
+          r12 size : i64
+          rcx want : i64
+          rax q    : *u8
+          rdi old  : *u8
+
+    mov need, want
+    inc want                           # and the zero byte
+    if want <= b.room {
+        mov 0, status
+        return
+    }
+    if want > MAX_TEXT {
+        mov -12, status
+        return
+    }
+    preserve rbx, r12 {
+        mov b, keep
+        mov keep.room, size
+        if size < FIRST { mov FIRST, size }
+        loop {
+            cmp want, size
+            jge break                  # big enough
+            add size, size
+        }
+        mov keep.p, old
+        cmp 0, old
+        jne {                          # none yet: a new piece
+            mov heap_alloc(size), q
+        } else {                       # a piece already: made larger
+            mov heap_resize(old, size), q
+        }
+        if q = 0 {
+            mov -12, status
+            return
+        }
+        mov q, keep.p
+        mov size, keep.room
+        if keep.length = 0 { mov 0, q[0] }
+    }
+    mov 0, status
+}
+
+# Down from the end when moving up, so nothing is overwritten before it is read
+function move_bytes {
+    regs  rcx k : i64
+          r8  c : u8
+
+    cmp from, to
+    jb {                               # moving down: skip
+        mov n, k
+        loop {
+            cmp 0, k
+            jle break
+            dec k
+            mov from[k], c
+            mov c, to[k]
+        }
+    } else {
+        mov 0, k
+        loop {
+            cmp n, k
+            jge break
+            mov from[k], c
+            mov c, to[k]
+            inc k
+        }
+    }
+}
+
+function text_length {
+    mov 0, n
+    loop {
+        cmp 0, s[n]
+        je break
+        inc n
+    }
+}

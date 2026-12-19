@@ -34,6 +34,12 @@ functions
         returns rax at: i64
         changes rcx, rdx, rsi, rdi, r8-r11
 
+    # 1 if the n bytes at a and at b are the same, 0 if not (stage 9).
+    # Zero bytes are compared like any other; n of 0 or less gives 1.
+    public bytes_equal(rdi a: reads *u8, rsi b: reads *u8, rdx n: i64)
+        returns rax same: i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+
     # 0 worked, -1 not a number, -2 too big.  A number already too big
     # gives -2 even if something that is not a digit comes later.  On
     # failure, out is left as it was.
@@ -147,6 +153,44 @@ function str_copy {
         inc n
     }
     mov 0, to[n]
+}
+
+# Eight bytes at a time while there are eight, then one at a time.
+function bytes_equal {
+    regs  r8  x  : u64
+          r8  c  : u8
+          r9  wa : reads *u64
+          r10 wb : reads *u64
+
+    mov 1, same
+    loop {
+        cmp 8, n
+        jl break                       # fewer than eight left
+        mov a as reads *u64, wa
+        mov b as reads *u64, wb
+        mov wa[0], x
+        cmp wb[0], x
+        je {                           # the same: skip
+            mov 0, same
+            return
+        }
+        add 8, a
+        add 8, b
+        sub 8, n
+    }
+    loop {
+        cmp 0, n
+        jle break                      # all compared
+        mov a[0], c
+        cmp b[0], c
+        je {                           # the same: skip
+            mov 0, same
+            return
+        }
+        add 1, a
+        add 1, b
+        dec n
+    }
 }
 
 function str_find {

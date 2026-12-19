@@ -58,6 +58,8 @@ OUT=tests/out
 pass=0
 fail=0
 
+# (stage 9's folders have parts that cannot be read: make them deletable)
+[ -d "$OUT" ] && chmod -R u+rwx "$OUT" 2> /dev/null
 rm -rf "$OUT"
 mkdir -p "$OUT"
 # The tests never write into lib/: its files now, checked at the end.
@@ -136,6 +138,9 @@ HAVE_GDB=no
 have gdb && HAVE_GDB=yes
 HAVE_PKG=no
 have pkg-config && HAVE_PKG=yes
+NEED_NASMKIT="nasmkit's dupes, found through NASMKIT_DUPES or as dupes in PATH"
+NASMKIT=${NASMKIT_DUPES:-$(command -v dupes 2> /dev/null)}
+[ -n "$NASMKIT" ] && [ ! -x "$NASMKIT" ] && NASMKIT=
 
 # ------------------------------------------------------------------
 # 1. Programs that run
@@ -855,6 +860,49 @@ check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
     return 0
 }
 
+# Stage 9: the libraries written in JP10, quickly: the walk against find
+# on the difficult folder, and the sorts against C.  The full tests are in
+# section 23; this is what broken copies must fail.
+check_libs() {   # JP10
+    j10=$1
+    L9="$OUT/libs"
+    mkdir -p "$L9"
+    if [ ! -d "$L9/difficult" ]; then
+        sh tests/dupes-scripts/make-folder.sh "$L9/difficult" difficult 2> /dev/null
+        find "$L9/difficult" -printf '%y %d %p\0' 2> /dev/null | sed -z 's/^[pscb] /o /' \
+            | LC_ALL=C awk 'BEGIN { RS = "\0"; ORS = "\0" } { if (length($0) - index($0, $3) + 1 < 4096) print }' \
+            | sort -z > "$L9/find.list"
+        for set in "i64 1000 random" "i64 17 reversed" "f64 1000 random" "text 1000 random" \
+                   "rec 300 random" "rec 100 few"; do
+            set -- $set
+            mkdir -p "$L9/$1-$2-$3"
+            tests/tools/sortagree "$L9/$1-$2-$3" "$1" "$2" "$3" 5
+        done
+    fi
+    $j10 build tests/files/walkprint.j10 2> /dev/null || { why="walkprint does not build"; return 1; }
+    tests/files/walkprint "$L9/difficult" > "$L9/walk.bin" 2> /dev/null
+    grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
+    cmp -s "$L9/find.list" "$L9/walk.list" || { why="the walk differs from find"; return 1; }
+    $j10 build tests/hash/hashcheck.j10 2> /dev/null || { why="hashcheck does not build"; return 1; }
+    [ -f "$L9/hash.want" ] || tests/tools/hashagree "$L9"
+    tests/hash/hashcheck "$L9/hash.data" 2> /dev/null | cmp -s - "$L9/hash.want" \
+        || { why="the hash differs from C"; return 1; }
+    $j10 build tests/strbuf/strbufdrive.j10 2> /dev/null || { why="strbufdrive does not build"; return 1; }
+    [ -f "$L9/steps" ] || tests/tools/strbufagree "$L9" 20000 3
+    tests/strbuf/strbufdrive "$L9/steps" > "$L9/strbuf.got" 2> "$L9/strbuf.err"
+    cmp -s "$L9/strbuf.got" "$L9/want" && grep -qx 'pieces left 0' "$L9/strbuf.err" \
+        || { why="strbuf differs from the C model: $(cat "$L9/strbuf.err")"; return 1; }
+    $j10 build tests/sort/sortcheck.j10 2> /dev/null || { why="sortcheck does not build"; return 1; }
+    for d in "$L9"/*-*-*/; do
+        kind=$(basename "$d")
+        kind=${kind%%-*}
+        tests/sort/sortcheck "$kind" "$d/sort.in" > "$L9/sort.got" 2> "$L9/sort.err"
+        cmp -s "$L9/sort.got" "$d/sort.want" || { why="sort differs from C on $(basename "$d")"; return 1; }
+        grep -qx 'pieces left 0' "$L9/sort.err" || { why="sort leaves pieces on the heap"; return 1; }
+    done
+    return 0
+}
+
 # Stage 8: calls to C.  csort against sort -n, the C call programs, the
 # program that uses jp10 header's description of mylib, and C's exit.
 check_c() {   # JP10
@@ -1185,7 +1233,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term decimals c jumps; do
+    for test in errors runs data checks arguments contracts paths heap term decimals c libs jumps; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -2620,6 +2668,254 @@ command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
     -- $JP10 header nope no/such_header.h
+
+# ------------------------------------------------------------------
+# 23. Stage 9: the everyday libraries, written in JP10
+# ------------------------------------------------------------------
+
+# The difficult folder (tests/dupes-scripts/make-folder.sh) holds what a
+# walk must get right: links that are not followed, a loop of links, a
+# folder that cannot be read, odd names, a path longer than Linux takes.
+# As root everything can be read, so the folder that cannot be read is not
+# missed.
+S9="$OUT/s9"
+mkdir -p "$S9"
+sh tests/dupes-scripts/make-folder.sh "$S9/difficult" difficult 2> "$S9/make.err" \
+    || bad "make-folder.sh makes the difficult folder" "$(cat "$S9/make.err")"
+ROOT_USER=no
+[ "$(id -u)" = 0 ] && ROOT_USER=yes
+
+# files: the walk against find.  find lists what is past 4095 bytes too;
+# the walk gives "File name too long" for the folder holding each, as
+# nasmkit does, so those are taken out of find's list and counted.
+find "$S9/difficult" -printf '%y %d %p\0' 2> /dev/null | sed -z 's/^[pscb] /o /' \
+    | LC_ALL=C awk 'BEGIN { RS = "\0"; ORS = "\0" } { if (length($0) - index($0, $3) + 1 < 4096) print }' \
+    | sort -z > "$S9/find.list"
+toolong=$(find "$S9/difficult" -printf '%p\0' 2> /dev/null | LC_ALL=C awk 'BEGIN { RS = "\0" }
+    length($0) >= 4096 { d = $0; sub(/\/[^\/]*$/, "", d); if (length(d) < 4096) n++ }
+    END { print n + 0 }')       # (each in a folder Linux can still open)
+for kind in normal junk check; do
+    case $kind in
+        normal) $JP10 build tests/files/walkprint.j10 2> "$S9/build.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/files/walkprint.j10 2> "$S9/build.err" ;;
+        check)  $JP10 build --check tests/files/walkprint.j10 2> "$S9/build.err" ;;
+    esac
+    tests/files/walkprint "$S9/difficult" > "$S9/walk.bin" 2> "$S9/walk.err"
+    grep -zav '^e ' "$S9/walk.bin" | sort -z > "$S9/walk.list"
+    long=$(grep -zac ': File name too long$' "$S9/walk.bin")
+    locked=$(grep -zac 'locked: Permission denied$' "$S9/walk.bin")
+    want_locked=1
+    [ $ROOT_USER = yes ] && want_locked=0
+    if cmp -s "$S9/find.list" "$S9/walk.list" && [ "$long" = "$toolong" ] \
+       && [ "$locked" = $want_locked ] && grep -qx 'pieces left: 0' "$S9/walk.err"; then
+        ok "files: the walk finds what find finds, never follows a link, reports the folder it cannot read and each path too long, and gives back its memory ($kind build)"
+    else
+        bad "files: the walk agrees with find ($kind build)" "$(grep -v '^jp10: note' "$S9/build.err")" \
+            "too long: $long of $toolong; unreadable folder: $locked" "$(cat "$S9/walk.err")" \
+            "$(tr '\0' '\n' < "$S9/find.list" > "$S9/find.txt"; tr '\0' '\n' < "$S9/walk.list" > "$S9/walk.txt"; diff "$S9/find.txt" "$S9/walk.txt" | head -6)"
+    fi
+done
+
+# files: file_info against stat, on every path the walk can reach; the
+# list is read with file_read_all
+$JP10 build tests/files/infoprint.j10 2> "$S9/build.err"
+find "$S9/difficult" -printf '%p\0' 2> /dev/null \
+    | LC_ALL=C awk 'BEGIN { RS = "\0"; ORS = "\0" } length($0) < 4096' > "$S9/info.list"
+tests/files/infoprint "$S9/info.list" > "$S9/info.got" 2> "$S9/info.err"
+xargs -0 stat -c '%F|%s|%.9Y|%.9Z|%i|%h|%f' < "$S9/info.list" 2> /dev/null | LC_ALL=C awk -F'|' '{
+    k = ($1 ~ /^regular/) ? "f" : ($1 == "directory") ? "d" : ($1 == "symbolic link") ? "l" : "o"
+    split($3, m, "."); split($4, c, ".")
+    printf "%s|%s|%s|%d|%s|%d|%s|%s|%s\n", k, $2, m[1], m[2], c[1], c[2], $5, $6, $7 }' > "$S9/info.want"
+if cmp -s "$S9/info.want" "$S9/info.got" && grep -qx 'pieces left: 0' "$S9/info.err"; then
+    ok "files: kind, size, dates to the nanosecond, inode, links and mode agree with stat on $(wc -l < "$S9/info.want") paths"
+else
+    bad "files: file_info agrees with stat" "$(cat "$S9/build.err" "$S9/info.err")" \
+        "$(diff "$S9/info.want" "$S9/info.got" | head -6)"
+fi
+
+# files: whole files read and written: empty, small, large, and every way
+# it can fail
+$JP10 build tests/files/fileops.j10 2> "$S9/build.err" \
+    || bad "fileops builds" "$(cat "$S9/build.err")"
+FO="$S9/fileops"
+mkdir -p "$FO"
+fo_ok=yes
+for n in 0 1 4095 4096 4097 65536 3000000; do
+    tests/files/fileops write "$FO/w$n" $n 2> "$FO/err" || fo_ok="write $n: $(cat "$FO/err")"
+    tests/files/fileops read "$FO/w$n" > "$FO/r$n" 2> "$FO/err"
+    head=$(head -1 "$FO/r$n")
+    tail -c +$((${#head} + 2)) "$FO/r$n" > "$FO/b$n"
+    { [ "$head" = "size $n" ] && cmp -s "$FO/b$n" "$FO/w$n" && [ "$(wc -c < "$FO/w$n")" = $n ] \
+      && grep -qx 'pieces left 0' "$FO/err"; } || fo_ok="read back $n bytes: $head"
+done
+tests/files/fileops copy "$FO/w3000000" "$FO/copy" 2> /dev/null && cmp -s "$FO/w3000000" "$FO/copy" \
+    || fo_ok="copy"
+[ "$fo_ok" = yes ] && ok "files: written and read back whole, 0 bytes to 3 MB, and copied" \
+    || bad "files: written and read back whole" "$fo_ok"
+fo_case() {   # fo_case WHAT EXPECTED fileops ARGS...
+    what=$1
+    want=$2
+    shift 2
+    got=$(tests/files/fileops "$@" 2> /dev/null)
+    if [ "$got" = "$want" ]; then
+        ok "files: $what gives: $want"
+    else
+        bad "files: $what" "wanted: $want" "got: $got"
+    fi
+}
+fo_case "reading a file that is not there" "error No such file or directory" read "$FO/none"
+fo_case "reading a folder" "error Is a directory" read "$FO"
+fo_case "writing a folder" "error Is a directory" write "$FO" 5
+fo_case "writing a full disk (/dev/full)" "error No space left on device" write /dev/full 100
+if [ $ROOT_USER = no ]; then
+    : > "$FO/locked"
+    chmod 000 "$FO/locked"
+    fo_case "reading a file with no permission" "error Permission denied" read "$FO/locked"
+else
+    skip "files: a file with no permission (as root, every file can be read)" "a user other than root"
+fi
+mkdir -p "$FO/vanish"
+echo gone > "$FO/vanish/file"
+fo_case "a file found by the walk and gone before it is read" "error No such file or directory" vanish "$FO/vanish"
+tests/files/fileops write "$FO/growing" 20000000 2> /dev/null
+( while :; do echo more >> "$FO/growing"; done ) &
+grower=$!
+fo_case "a file that grows while it is read" "changed" changing "$FO/growing" 500
+kill $grower 2> /dev/null
+wait $grower 2> /dev/null
+fo_case "a file that does not change" "steady" changing "$FO/w65536" 20
+
+# files: path_match against fnmatch, on 100,000 random patterns and names
+$JP10 build tests/files/globcheck.j10 2> "$S9/build.err"
+tests/tools/globagree "$S9" 100000
+tests/files/globcheck "$S9/glob.in" > "$S9/glob.got" 2>&1
+if cmp -s "$S9/glob.want" "$S9/glob.got"; then
+    ok "files: path_match agrees with fnmatch on 100,000 random patterns and names"
+else
+    bad "files: path_match agrees with fnmatch" "$(cat "$S9/build.err")" \
+        "first difference on pair $(paste -d' ' "$S9/glob.want" "$S9/glob.got" | awk '$1 != $2 { print NR; exit }')"
+fi
+
+# files: path names and error words
+$JP10 build tests/files/paths.j10 2> "$S9/build.err"
+if tests/files/paths | cmp -s - tests/files/paths.expected; then
+    ok "files: path_join, path_base, path_dir_length and error_text"
+else
+    bad "files: path names and error words" "$(cat "$S9/build.err")" \
+        "$(tests/files/paths | diff tests/files/paths.expected - | head -6)"
+fi
+# sort: every kind against C, on random input and on the inputs that make
+# simple sorts slow or unstable, from 0 items to a million.  A million
+# must take under 3 seconds: a sort that is slow on bad input takes hours.
+$JP10 build tests/sort/sortcheck.j10 2> "$S9/build.err" \
+    || bad "sortcheck builds" "$(cat "$S9/build.err")"
+SO="$S9/sort"
+mkdir -p "$SO"
+sort_ok=yes
+sort_runs=0
+for kind in i64 u64 f64 text reads rec; do
+    gen=$kind
+    [ $kind = reads ] && gen=text
+    for pattern in random sorted reversed equal few pipe saw; do
+        for n in 0 1 2 15 16 17 33 100 1000; do
+            tests/tools/sortagree "$SO" $gen $n $pattern $n
+            tests/sort/sortcheck $kind "$SO/sort.in" > "$SO/got" 2> "$SO/err"
+            sort_runs=$((sort_runs + 1))
+            cmp -s "$SO/got" "$SO/sort.want" && grep -qx 'pieces left 0' "$SO/err" \
+                || { sort_ok="$kind, $pattern, $n items: $(cat "$SO/err")"; break 3; }
+        done
+    done
+done
+[ "$sort_ok" = yes ] && ok "sort: $sort_runs sorts of 0 to 1000 items agree with C, every kind, random and bad input, stable, nothing left on the heap" \
+    || bad "sort agrees with C" "$sort_ok"
+sort_ok=yes
+slowest=0
+for kind in i64 u64 f64 text reads rec; do
+    gen=$kind
+    [ $kind = reads ] && gen=text
+    n=1000000
+    [ $kind = rec ] && n=200000        # 12 sorts each
+    for pattern in random sorted reversed equal few pipe saw; do
+        tests/tools/sortagree "$SO" $gen $n $pattern 11
+        start=$(date +%s%N)
+        tests/sort/sortcheck $kind "$SO/sort.in" > "$SO/got" 2> "$SO/err"
+        took=$((($(date +%s%N) - start) / 1000000))
+        [ $took -gt $slowest ] && slowest=$took
+        cmp -s "$SO/got" "$SO/sort.want" && grep -qx 'pieces left 0' "$SO/err" \
+            || { sort_ok="$kind, $pattern, $n items: $(cat "$SO/err")"; break 2; }
+        [ $took -lt 3000 ] || { sort_ok="$kind, $pattern, $n items took $took ms"; break 2; }
+    done
+done
+[ "$sort_ok" = yes ] && ok "sort: a million items of each kind (records: 200,000, 12 ways) agree with C, each under 3 s (slowest $slowest ms)" \
+    || bad "sort: a million items" "$sort_ok"
+$JP10 build tests/sort/sortbad.j10 2> "$S9/build.err"
+if tests/sort/sortbad | cmp -s - tests/sort/sortbad.expected; then
+    ok "sort: sort_records refuses a key outside the first record, a kind that is not one, and n or bytes below 0, with -22"
+else
+    bad "sort: sort_records refusals" "$(cat "$S9/build.err")" "$(tests/sort/sortbad | diff tests/sort/sortbad.expected - | head -6)"
+fi
+
+# strbuf: 100,000 random steps against a C model, in a normal build and in
+# a --check build, whose heap checks its guard bytes; after every step the
+# text must end in a zero byte inside a piece as large as room says
+for kind in normal check; do
+    flag=
+    [ $kind = check ] && flag=--check
+    $JP10 build $flag tests/strbuf/strbufdrive.j10 2> "$S9/build.err" \
+        || bad "strbufdrive builds ($kind)" "$(cat "$S9/build.err")"
+    sb_ok=yes
+    for seed in 1 2 3; do
+        tests/tools/strbufagree "$S9" 100000 $seed
+        tests/strbuf/strbufdrive "$S9/steps" > "$S9/strbuf.got" 2> "$S9/strbuf.err"
+        cmp -s "$S9/strbuf.got" "$S9/want" && grep -qx 'pieces left 0' "$S9/strbuf.err" \
+            || { sb_ok="seed $seed: $(cat "$S9/strbuf.err") $(diff "$S9/want" "$S9/strbuf.got" | head -3)"; break; }
+    done
+    [ "$sb_ok" = yes ] && ok "strbuf: 3 x 100,000 random steps agree with a C model, the zero byte always there, nothing left on the heap ($kind build)" \
+        || bad "strbuf agrees with a C model ($kind build)" "$sb_ok"
+done
+
+# hash: every length from 0 to 1000, whole and in pieces, and a large file,
+# whole and by its first bytes, against XXH64 in C
+$JP10 build tests/hash/hashcheck.j10 2> "$S9/build.err" \
+    || bad "hashcheck builds" "$(cat "$S9/build.err")"
+if ! tests/tools/hashagree "$S9"; then
+    bad "hash: the C XXH64 gives the published values"
+elif tests/hash/hashcheck "$S9/hash.data" 2> "$S9/hash.err" | cmp -s - "$S9/hash.want"; then
+    ok "hash: XXH64 of every length 0 to 1000 agrees with C, all at once and in pieces of 1 to 40 bytes"
+else
+    bad "hash: lengths 0 to 1000" "$(cat "$S9/hash.err")"
+fi
+head -c 100000000 /dev/urandom > "$S9/big" 2> /dev/null
+printf 'tail' >> "$S9/big"
+hash_ok=yes
+for args in "--file" "--first 0" "--first 4096" "--first 4097" "--first 100000004" "--first 999999999"; do
+    want=$(tests/tools/hashagree "$S9/big" $args)
+    got=$(tests/hash/hashcheck $args "$S9/big")
+    [ "$want" = "$got" ] || { hash_ok="$args: C $want, JP10 $got"; break; }
+done
+[ "$hash_ok" = yes ] && ok "hash: hash_file of a 100 MB file agrees with C, whole and by its first 0, 4096, 4097 and more bytes" \
+    || bad "hash: a large file" "$hash_ok"
+rm -f "$S9/big"
+got=$(tests/hash/hashcheck --file "$S9" 2>&1)
+[ "$got" = "error Is a directory" ] && ok "hash: hash_file of a folder gives: $got" \
+    || bad "hash: hash_file of a folder" "$got"
+
+# dupes: 6,000 random sets of options and operands, against nasmkit's
+# dupes: the same status, standard output and standard error, but for what
+# this version leaves out (-D, -i, -L and --hash sha256, refused once
+# nasmkit's own checks pass)
+$JP10 build tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
+if [ -z "$NASMKIT" ]; then
+    skip "dupes: options against nasmkit's dupes" "$NEED_NASMKIT"
+elif ! have setsid || ! have timeout; then
+    skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
+elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1; then
+    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
+else
+    bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
+fi
+
+chmod -R u+rwx "$S9" 2> /dev/null
 
 # ------------------------------------------------------------------
 

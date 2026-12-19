@@ -1,0 +1,6 @@
+# Text that forgets its ending zero: removing bytes moves what follows down, but not the zero byte after it.
+file lib/strbuf.j10
+old
+    inc last                           # what follows, the zero byte too
+new
+end

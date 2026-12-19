@@ -41,7 +41,8 @@
 
 /* The libraries that come with JP10, and those that come later (chapter 11):
  * stage 0 is the "Later, if needed" list. */
-static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "cstd",
+static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
+                                         "strbuf", "hash", "cstd",
                                          "cmath", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
     { "ncurses", 0 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }

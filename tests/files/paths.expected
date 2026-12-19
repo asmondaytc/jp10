@@ -1,0 +1,18 @@
+join 'a' name: a/name
+join 'a/' name: a/name
+join '' name: name
+join '/' name: /name
+join 'a//' name: a//name
+'b/c': base 'c', folder 1 bytes
+'/x': base 'x', folder 0 bytes
+'file': base 'file', folder 0 bytes
+'': base '', folder 0 bytes
+-1: Operation not permitted
+-2: No such file or directory
+-13: Permission denied
+-36: File name too long
+-40: Too many levels of symbolic links
+-115: Operation now in progress
+-116: Unknown error
+-5000: File changed while being read
+pieces left 0

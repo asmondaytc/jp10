@@ -1,0 +1,14 @@
+# A hash that skips the last bytes: the one to three bytes after the last group of four are left out.
+file lib/hash.j10
+old
+        loop {
+            cmp left, i
+            jge break
+            mov rp[i], c
+new
+        mov i, left
+        loop {
+            cmp left, i
+            jge break
+            mov rp[i], c
+end

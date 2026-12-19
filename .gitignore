@@ -82,5 +82,19 @@
 /tests/tools/hdrcheck
 /tests/tools/words
 /tests/tools/jumpagree
+/tests/tools/globagree
+/tests/tools/sortagree
+/tests/tools/strbufagree
+/tests/tools/hashagree
 # the hand-written assembly of the widening test
 !/tests/widen/whole.s
+/tests/files/walkprint
+/tests/files/infoprint
+/tests/files/fileops
+/tests/files/globcheck
+/tests/files/paths
+/tests/sort/sortcheck
+/tests/sort/sortbad
+/tests/strbuf/strbufdrive
+/tests/hash/hashcheck
+/tests/dupes

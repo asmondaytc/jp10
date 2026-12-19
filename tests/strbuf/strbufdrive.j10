@@ -1,0 +1,250 @@
+# strbufdrive: the steps tests/tools/strbufagree writes, done with the
+# strbuf library (stage 9).  It prints what strbufagree's C model expects.
+# After every step it checks that a zero byte follows the text and that
+# the piece is as large as room says; the heap's guard bytes catch a write
+# past the piece when it is resized or given back.  At the end, "pieces
+# left N" on standard error.
+program strbufdrive
+use print
+use strings
+use heap
+use files
+use strbuf
+
+buffers sb : StrBuf
+
+functions
+    next_field(rdi at: *u8)
+        returns rax after: *u8         # just past the zero byte that ends at
+    number(rdi at: reads *u8)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    unumber(rdi at: reads *u8)
+        returns rax n: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    check()                            # the zero byte and the room; exit 1 if wrong
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    sb
+    show(rdi what: reads *u8, rsi s: i64)  # "WHAT S LENGTH"
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    sb
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function next_field {
+    mov at, after
+    loop {
+        cmp 0, after[0]
+        je break
+        add 1, after
+    }
+    add 1, after
+}
+
+function number {
+    stack v : i64
+    regs  rsi vp : *i64
+
+    mov 0, v
+    lea v, vp
+    call str_to_i64(at, vp)
+    mov v, n
+}
+
+function unumber {
+    stack v : u64
+    regs  rsi vp : *u64
+
+    mov 0, v
+    lea v, vp
+    call str_to_u64(at, vp)
+    mov v, n
+}
+
+function check {
+    regs  rbx p    : *u8
+          r12 n    : i64
+          rax size : i64
+
+    preserve rbx, r12 {
+        mov sb.p, p
+        mov sb.length, n
+        if p[n] != 0 {
+            call eprint("strbufdrive: no zero byte after the text\n")
+            call exit(1)
+        }
+        inc n
+        if n > sb.room {
+            call eprint("strbufdrive: the text and its zero byte are larger than room\n")
+            call exit(1)
+        }
+        mov heap_size(p), size
+        if size < sb.room {
+            call eprint("strbufdrive: room is larger than the piece\n")
+            call exit(1)
+        }
+    }
+}
+
+function show {
+    call print(what, " ", s, " ", sb.length, "\n")
+}
+
+function start {
+    stack bytes : *u8                  # the steps
+          size  : i64
+    regs  rbx at   : *u8               # the step being done
+          r12 end  : *u8
+          r13 op   : *u8
+          r14 a1   : *u8               # its first and second fields
+          r14 k1   : i64
+          r15 a2   : *u8
+          rbp b    : *StrBuf
+          rax s    : i64
+          rax u    : u64
+          rax o    : i32
+          rcx bp   : **u8
+          rdx sp   : *i64
+          rdx n    : i64
+          rsi m    : i64
+          rdi why  : reads *u8
+
+    cmp 2, argc
+    je {                               # one file of steps: skip
+        call eprint("usage: strbufdrive STEPS\n")
+        call exit(2)
+    }
+    lea bytes, bp
+    lea size, sp
+    mov file_read_all(argv[1], bp, sp), s
+    if s < 0 {
+        mov error_text(s), why
+        call eprint("strbufdrive: ", argv[1], ": ", why, "\n")
+        call exit(1)
+    }
+    lea sb, b
+    mov strbuf_init(b), s
+    if s != 0 { call exit(1) }
+    mov bytes, at
+    mov bytes, end
+    add size, end
+    loop {
+        cmp end, at
+        jae break                      # every step done
+        mov at, op
+        mov next_field(at), at
+        mov at, a1
+        mov str_compare(op, "show"), s
+        if s = 0 {
+            call print("[")
+            call print_bytes(sb.p, sb.length)
+            call print("]\n")
+            call check()
+            continue
+        }
+        mov str_compare(op, "free"), s
+        if s = 0 {
+            lea sb, b
+            call strbuf_free(b)
+            call strbuf_free(b)        # safe twice
+            lea sb, b
+            mov strbuf_init(b), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov next_field(at), at         # every other step has a field
+        mov at, a2
+        mov str_compare(op, "add"), s
+        if s = 0 {
+            lea sb, b
+            mov strbuf_add(b, a1), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "i64"), s
+        if s = 0 {
+            mov number(a1), n
+            lea sb, b
+            mov strbuf_add_i64(b, n), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "u64"), s
+        if s = 0 {
+            mov unumber(a1), u
+            lea sb, b
+            mov strbuf_add_u64(b, u), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "cmp"), s
+        if s = 0 {
+            lea sb, b
+            mov strbuf_compare(b, a1), o
+            mov o, n
+            call show(op, n)
+            call check()
+            continue
+        }
+        mov next_field(at), at         # the rest have two
+        mov str_compare(op, "bytes"), s
+        if s = 0 {
+            mov number(a2), n
+            lea sb, b
+            mov strbuf_add_bytes(b, a1, n), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "ins"), s
+        if s = 0 {
+            mov number(a1), m
+            lea sb, b
+            mov strbuf_insert(b, m, a2), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "rem"), s
+        if s = 0 {
+            mov number(a1), m
+            mov m, k1
+            mov number(a2), n
+            lea sb, b
+            mov strbuf_remove(b, k1, n), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "find"), s
+        if s = 0 {
+            mov number(a2), n
+            lea sb, b
+            mov strbuf_find(b, a1, n), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        mov str_compare(op, "rep"), s
+        if s = 0 {
+            lea sb, b
+            mov strbuf_replace(b, a1, a2), s
+            call show(op, s)
+            call check()
+            continue
+        }
+        call eprint("strbufdrive: no step ", op, "\n")
+        call exit(1)
+    }
+    lea sb, b
+    call strbuf_free(b)
+    call heap_free(bytes)
+    call print_end()
+    mov heap_in_use(), s
+    call eprint("pieces left ", s, "\n")
+    call exit(0)
+}

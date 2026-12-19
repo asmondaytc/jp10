@@ -1,0 +1,10 @@
+# A walk that stops at the first folder it cannot read, instead of reporting it and going on.
+file lib/files.j10
+old
+            if s < 0 { return s }      # w.path is the folder that could not be read
+new
+            if s < 0 {                 # w.path is the folder that could not be read
+                mov 2, keep.state
+                return s
+            }
+end

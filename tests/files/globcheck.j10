@@ -1,0 +1,54 @@
+# globcheck: path_match on each pattern and name in a list (stage 9), for
+# comparing with fnmatch: the list holds pairs, each text ending in a zero
+# byte; one line each, 1 or 0.
+program globcheck
+use print
+use heap
+use files
+
+functions
+    next_text(rdi at: *u8)
+        returns rax after: *u8         # just after the zero byte that ends AT
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function next_text {
+    mov at, after
+    loop {
+        cmp 0, after[0]
+        je break
+        add 1, after
+    }
+    add 1, after
+}
+
+function start {
+    stack list : *u8
+          size : i64
+    regs  rbx at   : *u8
+          r12 end  : *u8
+          r13 name : *u8
+          rbp lp   : **u8
+          rax s    : i64
+          rdx sp   : *i64
+
+    lea list, lp
+    lea size, sp
+    mov file_read_all(argv[1], lp, sp), s
+    cmp 0, s
+    jge { call exit(1) }               # read: skip
+    mov list, at
+    mov list, end
+    add size, end
+    loop {
+        cmp end, at
+        jae break                      # every pair
+        mov next_text(at), name
+        mov path_match(at, name), s
+        call print(s, "\n")
+        mov next_text(name), at
+    }
+    call heap_free(list)
+    call exit(0)
+}
