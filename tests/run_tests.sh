@@ -60,6 +60,8 @@ fail=0
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+# The tests never write into lib/: its files now, checked at the end.
+ls -la --time-style=+%s lib > "$OUT/lib.before"
 
 # The files wc is compared on (section 15), and the comparison: the
 # system's numbers and ours, for a file.
@@ -70,6 +72,8 @@ for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expect
 done
 : > "$OUT/empty"
 printf 'two words\nand no newline' > "$OUT/no_newline"
+# words with no printable ASCII byte in them: UTF-8 text, control bytes
+printf 'caf\303\251 \342\234\223 \001\002 \177\nx \200\377 y\n' > "$OUT/odd_words"
 : > "$OUT/long"
 for round in 1 2 3 4 5 6 7 8; do
     cat $wc_files >> "$OUT/long"
@@ -82,11 +86,12 @@ print_values=$(tests/tools/printagree "$OUT/print" $PRINT_PROGRAMS)
 dec_print_values=$(tests/tools/printagree --decimals "$OUT/print" 10 100000)
 str_cases=$(tests/tools/stragree "$OUT/str" $STRINGS_PROGRAMS)
 
-# wc_same FILE: the system's numbers and ours, for a file.
+# wc_same FILE: the right numbers and ours, for a file.  Lines and bytes
+# from the system's wc; words from tests/tools/words, as older versions of
+# GNU wc do not count a word with no printable ASCII byte in it.
 wc_same() {
-    set -- $(LC_ALL=C wc < "$1") "$1"
-    want="$1 $2 $3"
-    set -- $(./tests/wc "$4")
+    want="$(LC_ALL=C wc -l < "$1" | tr -d ' ') $(tests/tools/words "$1") $(LC_ALL=C wc -c < "$1" | tr -d ' ')"
+    set -- $(./tests/wc "$1")
     [ "$want" = "$1 $2 $3" ]
 }
 
@@ -1229,10 +1234,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.0" ]; then
-    ok "jp10 --version prints JP10 1.0"
+if [ "$($JP10 --version)" = "JP10 1.0.1" ]; then
+    ok "jp10 --version prints JP10 1.0.1"
 else
-    bad "jp10 --version prints JP10 1.0" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.0.1" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -1653,6 +1658,16 @@ fi
 # 20. The editor (stage 6)
 # ------------------------------------------------------------------
 
+# notty, the editor's helper for F9 on a full-screen program, builds
+# (into tests/out: nothing is written beside the plugin).
+mkdir -p "$OUT/notty"
+cp editor/lite-xl/jp10/notty.j10 "$OUT/notty/"
+if $JP10 build "$OUT/notty/notty.j10" 2> "$OUT/notty.err" && [ ! -s "$OUT/notty.err" ]; then
+    ok "the editor's helper notty builds, with no warning"
+else
+    bad "the editor's helper notty builds" "$(cat "$OUT/notty.err")"
+fi
+
 # The real Lite XL runs the plugin with no visible window: once with the
 # plugin alone, once beside nasmkit and pascalkit, both at the same time.  Each prints
 # "pass WHAT" or "FAIL WHAT" and the details (tests/editor/run.sh).
@@ -1719,20 +1734,19 @@ for kind in normal junk check; do
     fi
     differ=""
     count=0
-    for f in $wc_files "$OUT/empty" "$OUT/no_newline"; do
+    for f in $wc_files "$OUT/empty" "$OUT/no_newline" "$OUT/odd_words"; do
         count=$((count + 1))
         wc_same "$f" || differ="$differ $f"
     done
     if [ -z "$differ" ]; then
-        ok "wc matches the system's wc on $count files, an empty one and one with no newline at the end ($kind build)"
+        ok "wc's lines and bytes match the system's wc, and its words tests/tools/words, on $count files, an empty one, one with no newline at the end and one with words of no printable ASCII ($kind build)"
     else
         bad "wc matches the system's wc ($kind build)" "it differs on:$differ"
     fi
-    set -- $(LC_ALL=C wc < "$OUT/long")
-    want="$1 $2 $3"
+    want="$(LC_ALL=C wc -l < "$OUT/long" | tr -d ' ') $(tests/tools/words "$OUT/long") $(LC_ALL=C wc -c < "$OUT/long" | tr -d ' ')"
     set -- $(cat "$OUT/long" | ./tests/wc)
     if [ "$want" = "$1 $2 $3" ]; then
-        ok "wc matches the system's wc on a long pipe, $want ($kind build)"
+        ok "wc matches the system's wc and tests/tools/words on a long pipe, $want ($kind build)"
     else
         bad "wc matches the system's wc on a long pipe ($kind build)" "wanted $want, got $1 $2 $3"
     fi
@@ -2365,10 +2379,16 @@ printf '3\n1\n2\n' > "$OUT/csort-gdb.txt"
 gdb -nx -batch -ex 'break compare' -ex "run $OUT/csort-gdb.txt" -ex 'bt' tests/csort \
     > "$OUT/csort-gdb.out" 2>&1
 qline=$(grep -n 'call qsort(' tests/csort.j10 | cut -d: -f1)
-if grep -q '^#0  compare () at tests/csort.j10:' "$OUT/csort-gdb.out" \
-   && grep -q '^#[1-9].* in qsort' "$OUT/csort-gdb.out" \
-   && grep -q "^#[1-9].* in main () at tests/csort.j10:$qline\$" "$OUT/csort-gdb.out"; then
-    ok "gdb: stopped in compare, bt goes through C's qsort to start's line $qline"
+# The frames between are the C library's, whatever their names
+# (qsort_r, msort_with_tmp ... differ between versions): there must be at
+# least one, and none of them in csort.j10.
+grep '^#[0-9]' "$OUT/csort-gdb.out" > "$OUT/csort-gdb.frames"
+nframes=$(wc -l < "$OUT/csort-gdb.frames")
+if head -1 "$OUT/csort-gdb.frames" | grep -q '^#0  compare () at tests/csort.j10:' \
+   && tail -1 "$OUT/csort-gdb.frames" | grep -q " in main () at tests/csort.j10:$qline\$" \
+   && [ "$nframes" -ge 3 ] \
+   && [ "$(sed '1d;$d' "$OUT/csort-gdb.frames" | grep -c 'csort.j10')" -eq 0 ]; then
+    ok "gdb: stopped in compare, bt goes through $((nframes - 2)) frames of C's qsort to start's line $qline"
 else
     bad "gdb: stopped in compare, bt goes through C's qsort to start" \
         "$(cat "$OUT/csort-gdb.err")" "$(grep '^#' "$OUT/csort-gdb.out")"
@@ -2425,6 +2445,15 @@ for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2
         bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
     fi
 done
+# gcc before 14 (Ubuntu 24.04 has gcc 13) does not take a type in
+# __builtin_classify_type: there a probe written that way does not compile,
+# and a callback became *u8.  Neither jp10 header nor hdrcheck asks so;
+# whether a pointer points to a function is asked with _Generic.
+if grep -n '__builtin_classify_type(__typeof__' src/header.c tests/tools/hdrcheck.c > "$OUT/classify.txt"; then
+    bad "jp10 header and hdrcheck ask only what gcc 13 can answer" "$(cat "$OUT/classify.txt")"
+else
+    ok "jp10 header and hdrcheck ask only what gcc 13 can answer (no type given to __builtin_classify_type)"
+fi
 # lib/cstd.j10 and lib/cmath.j10, written by hand, against the headers
 # installed here
 for spec in "cstd:cstd.h" "cmath:math.h"; do
@@ -2571,6 +2600,13 @@ command_error "jp10 header with a header gcc cannot find" 1 \
     -- $JP10 header nope no/such_header.h
 
 # ------------------------------------------------------------------
+
+ls -la --time-style=+%s lib > "$OUT/lib.after"
+if cmp -s "$OUT/lib.before" "$OUT/lib.after"; then
+    ok "the tests wrote nothing into lib/"
+else
+    bad "the tests wrote nothing into lib/" "$(diff "$OUT/lib.before" "$OUT/lib.after")"
+fi
 
 echo
 echo "$pass passed, $fail failed, $skipped skipped"

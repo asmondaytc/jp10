@@ -236,16 +236,25 @@ return function(J)
     local line = self.doc:get_selection()
     local list = J.line_marks(self.doc.abs_filename, line)
     if not list then return r end
-    local rows = J.mark_box_lines(list)
     local font = self:get_font()
     local lh = self:get_line_height()
     local pad = math.floor(4 * SCALE)
     local _, ly = self:get_line_screen_position(line)
     local x = self.position.x + self:get_gutter_width() + pad
     local y = ly + lh
+    -- a line too long for the view wraps instead of being cut off
+    local room = self.position.x + self.size.x - x - pad
+    local cols = math.floor((room - 2 * pad) / font:get_width("m"))
+    local rows = {}
+    for _, row in ipairs(J.mark_box_lines(list)) do
+      for _, piece in ipairs(J.wrap(row.text, cols, row.text:match("^ *"))) do
+        table.insert(rows, { color = row.color, text = piece })
+      end
+    end
+    J.last_mark_box = rows             -- (for the tests)
     local w = 0
     for _, row in ipairs(rows) do w = math.max(w, font:get_width(row.text)) end
-    w = math.min(w + 2 * pad, self.position.x + self.size.x - x - pad)
+    w = math.min(w + 2 * pad, room)
     local h = #rows * lh + 2 * pad
     if y + h > self.position.y + self.size.y then y = ly - h end   -- no room: above
     core.push_clip_rect(self.position.x, self.position.y, self.size.x, self.size.y)

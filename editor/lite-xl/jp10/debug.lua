@@ -362,8 +362,13 @@ return function(J)
     local lh = draw_line_gutter(self, line, x, y, width)
     local set = self.doc.abs_filename and breakpoints[self.doc.abs_filename]
     if set and set[line] then
-      local r = math.floor(self:get_line_height() / 4)
-      local cx, cy = x + math.floor(8 * SCALE) + r, y + math.floor(self:get_line_height() / 2)
+      -- beside the line number, in the gutter's padding on its left: past
+      -- the mistake mark's bar (3 pixels at x), short of the digits
+      local pad = style.padding.x
+      local r = math.max(2, math.min(math.floor(self:get_line_height() / 4),
+                                     math.floor((pad - 6 * SCALE) / 2)))
+      local cx = x + math.floor(pad / 2 + 1.5 * SCALE)
+      local cy = y + math.floor(self:get_line_height() / 2)
       for dy = -r, r do
         local w = math.floor(math.sqrt(r * r - dy * dy) + 0.5)
         renderer.draw_rect(cx - w, cy + dy, 2 * w + 1, 1, style.error)
@@ -567,11 +572,37 @@ return function(J)
   -- A full-screen program (stage 7): a terminal window that only shows the
   -- program's input and output.  Returns the window's process and its
   -- terminal's name, such as /dev/pts/3, or nil.
+  -- notty (editor/lite-xl/jp10/notty.j10), built once into Lite XL's user
+  -- folder: the window's shell runs it to give up the terminal, so that
+  -- gdb can make it the debugged program's controlling terminal.  Without
+  -- it, gdb says it failed to, in the window.  nil if it cannot be built.
+  local notty_built
+  local function notty()
+    if notty_built ~= nil then return notty_built or nil end
+    notty_built = false
+    local jp10 = J.find_tool("jp10", "jp10")
+    local f0 = io.open(J.base .. "/jp10/notty.j10", "rb")
+    local src = f0 and f0:read("a")
+    if f0 then f0:close() end
+    if not (jp10 and src) then return nil end
+    local dir = USERDIR .. PATHSEP .. "jp10"
+    system.mkdir(dir)
+    local f = io.open(dir .. "/notty.j10", "wb")
+    if not f then return nil end
+    f:write(src)
+    f:close()
+    local _, _, rc = J.capture({ jp10, "build", dir .. "/notty.j10" }, nil, dir)
+    if rc == 0 then notty_built = dir .. "/notty" end
+    return notty_built or nil
+  end
+
   local function program_terminal(sess)
     sess.tty_file = os.tmpname()
+    local helper = notty()
     local script = "tty > " .. J.quoted(sess.tty_file) .. "\n"
       .. "printf '%s runs here while Lite XL debugs it.\\n' " .. J.quoted(sess.name) .. "\n"
-      .. "exec sleep 2147483647\n"
+      .. (helper and ("trap '' HUP\nexec " .. J.quoted(helper) .. "\n")
+                 or "exec sleep 2147483647\n")
     local proc = J.start_terminal(script, sess.name .. " (debugging)")
     if not proc then return nil end
     local t0 = system.get_time()

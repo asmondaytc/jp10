@@ -345,7 +345,8 @@ typedef struct {
     int asked;          /* the first round has been run */
     int complete;       /* it compiled: the type is complete */
     int cls, size, sgn;
-    int pointee;        /* a pointer: its target's class, or 0 if unknown */
+    int pointee;        /* a pointer: K_FUNCTION if it points to a function, -1 if
+                           to anything else, 0 if the compiler could not say */
 } Probe;
 
 static Probe *probes;
@@ -479,8 +480,13 @@ static void ask_probes(void)
             snprintf(buf, sizeof buf, "printf(\"%d s %%d\\n\", (int)((__typeof__(%s))-1 < "
                      "(__typeof__(%s))0));", i, probes[i].name, probes[i].name);
         else if (c == K_POINTER)
-            snprintf(buf, sizeof buf, "{ __typeof__(%s) p = 0; printf(\"%d p %%d\\n\", "
-                     "__builtin_classify_type(__typeof__(*p))); (void)p; }", probes[i].name, i);
+            /* Does it point to a function?  A function designator becomes a
+             * pointer to itself in _Generic's first operand; anything else
+             * stays what it is.  (__builtin_classify_type takes no type
+             * before gcc 14, so it is not asked.) */
+            snprintf(buf, sizeof buf, "printf(\"%d p %%d\\n\", _Generic(*(__typeof__(%s))0, "
+                     "__typeof__(*(__typeof__(%s))0) *: 1, default: 0));", i, probes[i].name,
+                     probes[i].name);
         else
             continue;
         add_to(&lines, buf);
@@ -497,7 +503,7 @@ static void ask_probes(void)
                 if (what == 's')
                     probes[id].sgn = v ? 1 : 2;     /* 1 signed, 2 unsigned */
                 else
-                    probes[id].pointee = v;
+                    probes[id].pointee = v ? K_FUNCTION : -1;
             }
             line = strchr(line, '\n');
             if (line != NULL)
@@ -764,6 +770,11 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
                  "***************", pr->size * 8);
         return o;
     case K_POINTER:
+        if (pr->pointee == 0) {
+            /* never guessed: the function is listed instead */
+            *why = "the compiler could not say whether a pointer type points to a function";
+            return NULL;
+        }
         if (pr->pointee == K_FUNCTION && stars == 0)
             return "callback";
         snprintf(o, 600, "%.*s*u8", stars, "***************");

@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.0, as it stands after stage 8, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.0.1, as it stands after stage 8, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
@@ -476,7 +476,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
-| `jp10 --version` | Prints `JP10 1.0` |
+| `jp10 --version` | Prints the version, such as `JP10 1.0.1` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.
 

@@ -1,0 +1,41 @@
+######################################################################
+##  notty: give up the terminal, and wait until its window closes
+######################################################################
+# For F9 on a program that uses term (chapter 7).  The terminal window's
+# shell runs this, with SIGHUP ignored.  It stops being the controlling
+# process of the window's terminal (TIOCNOTTY), so that gdb can make that
+# terminal the controlling terminal of the program it debugs; otherwise
+# gdb fails to and says so in the window.  Then it waits until the window
+# is closed (its terminal hangs up), and ends, so it never outlives it.
+program notty
+
+const   TIOCNOTTY = 0x5422
+
+struct  PollFd { fd: i32, events: i16, revents: i16 }
+
+buffers watch : PollFd
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx fd  : i32
+          r12 got : i32
+          r13 p   : *PollFd
+
+    mov open("/dev/tty", O_RDWR), fd
+    cmp 0, fd
+    jge {
+        call exit(1)                   # no terminal: nothing to give up
+    }
+    mov ioctl(fd, TIOCNOTTY, 0), got
+    mov fd, watch.fd
+    mov 0, watch.events                # only a hang-up wakes it
+    lea watch, p
+    loop {
+        mov poll(p as *u8, 1, -1), got
+        cmp 0, got
+    } jl                               # interrupted: wait again
+    call exit(0)
+}

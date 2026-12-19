@@ -26,7 +26,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/stragree tests/tools/doccheck tests/tools/regsagree \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
         tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
-        tests/tools/hdrcheck
+        tests/tools/hdrcheck tests/tools/words
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -53,7 +53,7 @@ install: $(SOURCES) src/jp10.h
 	    -o "$(DIR)/jp10" $(SOURCES)
 	cp lib/*.j10 "$(DIR)/lib/"
 	cp editor/lite-xl/jp10.lua "$(DIR)/editor/lite-xl/"
-	cp editor/lite-xl/jp10/*.lua "$(DIR)/editor/lite-xl/jp10/"
+	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(DIR)/editor/lite-xl/jp10/"
 	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
 
 .PHONY: test clean sanitize install

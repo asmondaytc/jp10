@@ -365,6 +365,7 @@ static char *run_probes(char **lines, int n, int *dropped)
 typedef struct {
     char *ctext;                /* the C type as gcc wrote it */
     int cls, size, sgn, pointee_fn, known;
+    int pointee_known;          /* the probe of what a pointer points to ran */
 } CType;
 
 static CType ctypes[40000];
@@ -529,8 +530,10 @@ static void find_function_types(void)
             snprintf(buf, sizeof buf, "printf(\"s %d %%d\\n\", (int)((__typeof__(%s))-1 < "
                      "(__typeof__(%s))0));", i, t, t);
             lines[n++] = xstrdup(buf);
-            snprintf(buf, sizeof buf, "{ __typeof__(%s) p = 0; printf(\"f %d %%d\\n\", "
-                     "__builtin_classify_type(__typeof__(*p)) == 10); }", t, i);
+            /* a pointer to a function?  (_Generic works on every gcc;
+               __builtin_classify_type takes no type before gcc 14) */
+            snprintf(buf, sizeof buf, "printf(\"f %d %%d\\n\", _Generic(*(__typeof__(%s))0, "
+                     "__typeof__(*(__typeof__(%s))0) *: 1, default: 0));", i, t, t);
             lines[n++] = xstrdup(buf);
         }
         out = run_probes(lines, n, dropped);
@@ -551,6 +554,7 @@ static void find_function_types(void)
                 ctypes[id].sgn = a;
             } else if (kind == 'f') {
                 ctypes[id].pointee_fn = a;
+                ctypes[id].pointee_known = 1;
             }
         }
         free(out);
@@ -575,6 +579,8 @@ static const char *fits(const char *j, const CType *c)
         return NULL;
     }
     if (strcmp(j, "callback") == 0) {
+        if (c->cls == 5 && !c->pointee_known)
+            return "the compiler could not say whether C's pointer points to a function";
         if (c->cls != 5 || !c->pointee_fn)
             return "JP10 has a callback, C has no function pointer";
         return NULL;

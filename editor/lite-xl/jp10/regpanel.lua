@@ -71,13 +71,48 @@ return function(J)
   function RegPanel:set_target_size(axis, value)
     if axis == "x" then self.target_width = value; return true end
   end
+  -- A long row wraps instead of being cut off: at a space where it can,
+  -- the rest indented by INDENT and four more spaces.  COLS is the width
+  -- in characters (the code font is the same width for every one).
+  function J.wrap(text, cols, indent)
+    indent = (indent or "") .. "    "
+    if cols < #indent + 8 or #text <= cols then return { text } end
+    local out = {}
+    while #text > cols do
+      local cut = cols
+      local space = text:sub(1, cols + 1):match(".*() ")
+      if space and space - 1 > #indent + (cols - #indent) / 2 then cut = space - 1 end
+      table.insert(out, text:sub(1, cut))
+      text = indent .. text:sub(cut + 1):gsub("^ +", "")
+    end
+    table.insert(out, text)
+    return out
+  end
+
+  -- Each row's lines and where it starts: self.lines[i] (a list of the
+  -- texts drawn), self.tops[i] (in lines from the top), self.nlines.
+  function RegPanel:lay_out()
+    local cols = math.floor((self.size.x - 2 * style.padding.x) / font():get_width("m"))
+    self.lines, self.tops, self.nlines = {}, {}, 0
+    for i, r in ipairs(self.rows) do
+      self.tops[i] = self.nlines
+      if r.kind then
+        self.lines[i] = { "" }
+      else
+        self.lines[i] = J.wrap(r.text, cols, r.text:match("^ *"))
+      end
+      self.nlines = self.nlines + #self.lines[i]
+    end
+  end
+
   function RegPanel:get_scrollable_size()
-    return #self.rows * row_h() + 2 * style.padding.y
+    return (self.nlines or #self.rows) * row_h() + 2 * style.padding.y
   end
   function RegPanel:update()
     local w = self:wanted_width()
     self:move_towards(self.size, "x", w, 0.4)
     self:build_rows()
+    self:lay_out()
     RegPanel.super.update(self)
   end
 
@@ -588,21 +623,26 @@ return function(J)
     core.push_clip_rect(self.position.x, self.position.y, self.size.x, self.size.y)
     self.light_hits = {}
     local width = self.size.x - 2 * style.padding.x
+    if not self.lines or #self.lines ~= #self.rows then self:lay_out() end
     for i, r in ipairs(self.rows) do
+      local lines = self.lines[i] or { r.text }
+      local rh = h * #lines
       if i == self.selected then
-        renderer.draw_rect(self.position.x, y, self.size.x, h, style.line_highlight)
+        renderer.draw_rect(self.position.x, y, self.size.x, rh, style.line_highlight)
       end
       if r.changed then
         -- changed by the last step: a bar at the left, and the text bright
-        renderer.draw_rect(self.position.x, y, math.max(3, math.floor(4 * SCALE)), h, style.accent)
+        renderer.draw_rect(self.position.x, y, math.max(3, math.floor(4 * SCALE)), rh, style.accent)
       end
       if r.kind then
         draw_lights_row(r, x, y, h, width, self.light_hits)
       else
-        renderer.draw_text(font(), r.text, x, y + (h - font():get_height()) / 2,
-                           r.changed and style.accent or r.color)
+        for k, text in ipairs(lines) do
+          renderer.draw_text(font(), text, x, y + (k - 1) * h + (h - font():get_height()) / 2,
+                             r.changed and style.accent or r.color)
+        end
       end
-      y = y + h
+      y = y + rh
     end
     core.pop_clip_rect()
     self:draw_scrollbar()
@@ -611,12 +651,20 @@ return function(J)
   -- The middle of row I on the screen (for the tests' clicks).
   function J.reg_row_y(i)
     local p = J.reg_panel()
-    return p.position.y + style.padding.y - p.scroll.y + (i - 1) * row_h() + row_h() / 2
+    p:lay_out()
+    return p.position.y + style.padding.y - p.scroll.y + (p.tops[i] or (i - 1)) * row_h()
+           + row_h() / 2
   end
 
   function RegPanel:row_at(y)
-    local i = math.floor((y - self.position.y - style.padding.y + self.scroll.y) / row_h()) + 1
-    if self.rows[i] then return i end
+    self:lay_out()
+    local at = math.floor((y - self.position.y - style.padding.y + self.scroll.y) / row_h())
+    for i = #self.rows, 1, -1 do
+      if self.tops[i] <= at then
+        if at < self.tops[i] + #self.lines[i] then return i end
+        return nil
+      end
+    end
   end
 
   function RegPanel:open_row(i)

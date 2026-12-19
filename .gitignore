@@ -77,5 +77,6 @@
 /tests/tools/cagree
 /tests/tools/xwdpng
 /tests/tools/hdrcheck
+/tests/tools/words
 # the hand-written assembly of the widening test
 !/tests/widen/whole.s

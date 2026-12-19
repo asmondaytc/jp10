@@ -3,8 +3,10 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.0
+assembly, line for line, with nothing hidden. It is at version 1.0.1
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
+
+JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
 Start with [docs/getting-started.md](docs/getting-started.md). The
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)

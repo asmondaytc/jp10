@@ -203,6 +203,23 @@ local function count(img, x1, y1, x2, y2, c, tol)
 end
 local function rgb(c) return string.format("%d,%d,%d", math.floor(c[1] + 0.5), math.floor(c[2] + 0.5), math.floor(c[3] + 0.5)) end
 
+-- The processes whose name (/proc/PID/comm) is NAME: { pid, tty_nr }.
+local function processes(name)
+  local list = {}
+  for _, pid in ipairs(system.list_dir("/proc") or {}) do
+    if pid:match("^%d+$") then
+      local comm = read_file("/proc/" .. pid .. "/comm")
+      if comm and comm:gsub("\n$", "") == name then
+        local stat = read_file("/proc/" .. pid .. "/stat") or ""
+        -- after the name in brackets: state, ppid, pgrp, session, tty_nr
+        local tty = stat:match("%) %S+ %d+ %d+ %d+ (%-?%d+)")
+        table.insert(list, { pid = pid, tty = tonumber(tty) or 0 })
+      end
+    end
+  end
+  return list
+end
+
 local function sess() return J.debug_session() end
 local function stopped()
   local s = sess()
@@ -301,6 +318,21 @@ local function tests()
     check("a marked mistake: the box with the message opens under the line",
           border >= 100 and message and message[1].msg:find("nx", 1, true),
           border .. " pixels of " .. rgb(red) .. " where the box's top edge goes")
+    do
+      -- the hint is longer than the view is wide: it wraps, and every
+      -- line drawn fits in the box
+      local rows, font = J.last_mark_box or {}, view:get_font()
+      local room = view.position.x + view.size.x - (bx + math.floor(4 * SCALE)) - math.floor(4 * SCALE)
+      local fits, longest = true, 0
+      for _, r in ipairs(rows) do
+        longest = math.max(longest, font:get_width(r.text))
+        if font:get_width(r.text) > room then fits = false end
+      end
+      check("a marked mistake: a line longer than the view wraps in the box instead of being cut off",
+            #rows > #J.mark_box_lines(message) and fits,
+            #rows .. " lines drawn from " .. #J.mark_box_lines(message) .. ", the longest "
+            .. longest .. " pixels in " .. room)
+    end
     doc:undo()
     doc:save()
   end
@@ -321,6 +353,16 @@ local function tests()
     check("F10 pressed on the keyboard goes to the next line",
           step("F10") and sess().snap.line == 34, sess() and sess().snap.line)
     img = assert(picture("registers"))
+    do
+      -- the breakpoint's dot on line 33: beside the number, not on it
+      local _, y = bview:get_line_screen_position(33, 1)
+      local lh, gx = bview:get_line_height(), bview.position.x
+      local pad, gw = style.padding.x, bview:get_gutter_width()
+      local beside = count(img, gx + 3, y, gx + pad, y + lh, style.error, 4)
+      local on = count(img, gx + pad, y, gx + gw, y + lh, style.error, 4)
+      check("the breakpoint's dot sits beside the line number, not on it", beside >= 12 and on == 0,
+            beside .. " red pixels beside the number, " .. on .. " on it")
+    end
     local panel = J.reg_panel()
     panel:build_rows()
     local at
@@ -373,6 +415,23 @@ local function tests()
       img = assert(picture("flags-flipped"))
     else
       check("the flags row has a ZF light", false)
+    end
+    do
+      -- the jump's row is longer than the panel is wide: it wraps, and
+      -- every line drawn fits
+      panel:build_rows()
+      panel:lay_out()
+      local room = panel.size.x - 2 * style.padding.x
+      local wrapped, fits = false, true
+      for i, lines in ipairs(panel.lines) do
+        if #lines > 1 then wrapped = true end
+        for _, t in ipairs(lines) do
+          if style.code_font:get_width(t) > room then fits = false end
+        end
+      end
+      check("a row longer than the register panel is wide wraps instead of being cut off",
+            wrapped and fits)
+      assert(picture("panel-wrapped"))
     end
     focus(WIN)
     press("shift+F5")
@@ -470,6 +529,14 @@ local function tests()
     if not ok then return end
     pause(1.0)
     assert(picture("term-f9"))
+    do
+      -- the program has the window's terminal as its controlling terminal:
+      -- gdb could set it, so it gave no warning in the window
+      local menus = processes("menu")
+      check("under F9 the program's controlling terminal is the window's, so gdb gives no warning there",
+            #menus == 1 and menus[1].tty ~= 0,
+            #menus .. " processes named menu" .. (menus[1] and (", tty " .. menus[1].tty) or ""))
+    end
     check("the register panel works as always: it shows start's line",
           J.reg_panel().rows[1] ~= nil and sess().snap.line ~= nil)
     step("F9")
@@ -489,6 +556,9 @@ local function tests()
     press("shift+F5")
     check("Shift+F5 ends the session and closes the window",
           ok and wait(ended, 10) and gone("^menu \\(debugging\\)$"))
+    pause(0.5)
+    check("nothing is left of the window: no notty is running", #processes("notty") == 0,
+          #processes("notty") .. " running")
   end
 end
 

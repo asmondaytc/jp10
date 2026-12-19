@@ -633,7 +633,7 @@ int main(int argc, char **argv)
 
     /* From 1.0 on, nothing already written may break (chapter 11). */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("JP10 1.0");
+        puts("JP10 1.0.1");
         return 0;
     }
 

@@ -69,25 +69,39 @@ static int capture(const char *cmd, char *buf, size_t size)
     return status == -1 ? -1 : (status >> 8) & 0xFF;
 }
 
-/* The file being compared, and where its copy goes: beside it, so that a
- * program finds the libraries of its own folder (stage 7). */
+/* The file being compared, and where its copy goes: in a folder of its
+ * own under OUT, with a copy of every .j10 file of the file's folder, so
+ * that a program finds the libraries of its own folder (stage 7).  Never
+ * beside the file itself: a test stopped half way would leave the copy
+ * there, in lib/ for a library. */
 static const char *cur_file;
-static char copy_path[1024];
+static char copy_path[1100];
+static int ncopies;
 
 static void set_copy_path(const char *file)
 {
     const char *slash = strrchr(file, '/');
     int dir = slash != NULL ? (int)(slash - file + 1) : 0;
+    char folder[1024], cmd[3000];
 
     cur_file = file;
-    snprintf(copy_path, sizeof copy_path, "%.*sregsagree-copy.j10", dir, file);
+    snprintf(folder, sizeof folder, "%s/copies/%d", out_dir, ++ncopies);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s' && cp '%.*s'*.j10 '%s/'", folder, dir,
+             dir > 0 ? file : "./", folder);
+    if (dir == 0)
+        snprintf(cmd, sizeof cmd, "mkdir -p '%s' && cp ./*.j10 '%s/'", folder, folder);
+    if (system(cmd) != 0) {
+        fprintf(stderr, "regsagree: cannot copy %s's folder into %s\n", file, folder);
+        exit(2);
+    }
+    snprintf(copy_path, sizeof copy_path, "%s/regsagree-copy.j10", folder);
 }
 
 /* The copy with TEXT put in before line AT; does the check refuse that
  * line?  (Only an error on that very line counts.) */
 static int refused_at(const char *text, int at)
 {
-    char path[1024], cmd[2048], out[8192], want[1200];
+    char path[1100], cmd[2400], out[8192], want[1200];
     FILE *f;
     int i;
 
