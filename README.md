@@ -1,0 +1,95 @@
+# JP10
+
+JP10 is a structured assembly language for x86-64 Linux. You write real
+instructions, with names for registers, declared functions, and blocks
+instead of labels; `jp10` checks what you wrote and turns it into GNU
+assembly, line for line, with nothing hidden. It is at version 1.0
+(`jp10 --version`): from 1.0 on, nothing already written breaks.
+
+Start with [docs/getting-started.md](docs/getting-started.md). The
+[reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
+cover the whole language, [docs/why.md](docs/why.md) says why it is the
+way it is, and [PLAN.md](PLAN.md) is the design.
+
+## What you need
+
+- x86-64 Linux
+- gcc, make, as and ld (on Debian and Ubuntu: `apt install gcc make binutils`;
+  on Fedora: `dnf install gcc make binutils`)
+- the commands every Linux has: sh, cat, grep, sed, awk, sort, diff and so on
+
+That is all `jp10` needs to build programs, and all `make test` needs.
+
+## Building and installing
+
+```
+make                        # builds jp10 here; it finds its libraries in lib/
+make test                   # every test (half an hour or so)
+make install DIR=~/jp10     # jp10, lib/ and the editor plugin, in a folder you choose
+export PATH="$HOME/jp10:$PATH"
+```
+
+`jp10` finds its libraries in the `lib` folder beside where it was built
+or installed; nothing else needs to be in a particular place.
+
+## What is optional, and what each gives you
+
+| Install | Gives you | Debian and Ubuntu |
+| --- | --- | --- |
+| gdb | Debugging: gdb shows your JP10 source lines, steps through them and shows the call stack. The editor's debugger uses it. The tests of debugging need it | `gdb` |
+| pkg-config | Programs that use C libraries found through pkg-config (`link pkg-config NAME`), and `jp10 header NAME HEADER PKG` | `pkg-config` |
+| A C library's development package | Calling that library from JP10, through a description file `jp10 header` writes. The tests check it on zlib, SDL2, ncurses and GTK 3 when they are installed | `zlib1g-dev`, `libsdl2-dev`, `libncurses-dev`, `libgtk-3-dev` |
+| Lite XL 2.1 | The editor plugin: build, run, error marks, the register panel and its lights, debugging, declaring names (`editor/lite-xl`) | from lite-xl.com, as `lite-xl` or an AppImage in PATH, or `LITE_XL` set to it |
+| xfce4-terminal or xterm | Full-screen programs (those that `use term`) run from the editor in a terminal window | `xfce4-terminal` or `xterm` |
+| Xvfb, xdotool, xwd and xmodmap | The editor's tests in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
+
+C's own library and its maths library (`use cstd`, `use cmath`) come with
+gcc and need nothing more.
+
+## The tests
+
+`make test` runs every test it can. A part that needs something that is
+not installed is skipped, never counted as a pass, and listed at the end
+with what to install for it:
+
+```
+996 passed, 0 failed, 16 skipped
+
+Skipped, because something they need is not installed here ...
+  - gdb: source lines, stepping and the call stack (section 3)
+      it needs gdb (Debian and Ubuntu: apt install gdb; Fedora: dnf install gdb)
+```
+
+With `JP10_NO_SKIP=1 make test`, every skip is a failure instead, for a
+computer where everything should run. `make sanitize` runs the same tests
+with a copy of `jp10` built with gcc's address and undefined-behaviour
+sanitizers.
+
+The editor's tests also run JP10's plugin beside two other Lite XL
+plugins, nasmkit and pascalkit, when they are installed in Lite XL's
+plugins folder (or `NASMKIT` and `PASCALKIT` name their files).
+
+## C libraries
+
+A C library comes into JP10 as a description file, which
+`jp10 header` writes from the library's header:
+
+```
+jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10
+```
+
+The file says which version of the library it was made from, and how. If
+the version installed is a different one, a program that uses the file
+gets a warning with the command that makes it again for that version:
+
+```
+jp10 header --again sdl2.j10
+```
+
+A program that uses a C library that is not installed gets one message,
+at the library's link line, naming the library and saying that its
+development package is needed.
+
+`lib/cstd.j10` and `lib/cmath.j10` are written by hand, for C's own
+library, which keeps these functions the same in every version; `make
+test` checks them against the headers installed.

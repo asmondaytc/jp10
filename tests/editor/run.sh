@@ -11,29 +11,35 @@
 # OUT/results.txt: "pass WHAT", or "FAIL WHAT" and the details.  Afterwards,
 # the program it left running must have been stopped when the editor closed.
 #
-# LITE_XL names the Lite XL program; NASMKIT and PASCALKIT name the plugin
-# files of the other two kits.
+# LITE_XL names the Lite XL program (else it is looked for in PATH:
+# tests/editor/find-lite-xl.sh); NASMKIT and PASCALKIT name the plugin
+# files of the other two kits, by default in Lite XL's own plugins folder.
+# What cannot run here gives one line, "skip WHAT -- WHAT IT NEEDS".
 JP10=$1
 OUT=$2
 WITH=$3
-LITE_XL=${LITE_XL:-$HOME/bin/LiteXL-v2.1.8-addons-x86_64.AppImage}
-NASMKIT=${NASMKIT:-$HOME/development/nasmkit/editor/lite-xl/nasmkit.lua}
-PASCALKIT=${PASCALKIT:-$HOME/development/pascal/editor/lite-xl/pascalkit.lua}
 ROOT=$(pwd)
+. "$ROOT/tests/editor/find-lite-xl.sh"
+PLUGINS=${XDG_CONFIG_HOME:-$HOME/.config}/lite-xl/plugins
+NASMKIT=${NASMKIT:-$PLUGINS/nasmkit.lua}
+PASCALKIT=${PASCALKIT:-$PLUGINS/pascalkit.lua}
 
 rm -rf "$OUT"
 mkdir -p "$OUT/user/plugins" "$OUT/work"
 OUT=$(cd "$OUT" && pwd)         # Lite XL works in the project folder
-if [ ! -x "$LITE_XL" ]; then
-    echo "FAIL Lite XL is installed"
-    echo "      $LITE_XL is not there: set LITE_XL to the Lite XL program"
+if [ -z "$LITE_XL" ] || [ ! -x "$LITE_XL" ]; then
+    echo "skip its tests in Lite XL -- $NEED_LITE_XL"
+    exit 0
+fi
+if ! command -v gdb > /dev/null 2>&1; then
+    echo "skip its tests in Lite XL, which debug with gdb -- gdb"
     exit 0
 fi
 ln -s "$ROOT/editor/lite-xl/jp10.lua" "$OUT/user/plugins/jp10.lua"
 if [ "$WITH" = kits ]; then
     for kit in "$NASMKIT" "$PASCALKIT"; do
         if [ ! -f "$kit" ]; then
-            echo "skip $kit is not there, so JP10 is not tested beside the other kits"
+            echo "skip its tests beside them -- both installed in Lite XL ($PLUGINS), or NASMKIT and PASCALKIT set to their plugin files"
             exit 0
         fi
         ln -s "$kit" "$OUT/user/plugins/$(basename "$kit")"

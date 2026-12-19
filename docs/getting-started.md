@@ -4,6 +4,8 @@ This guide builds eleven programs, each adding a few ideas. It assumes you have 
 
 ## 1. Hello
 
+First get `jp10`: in the JP10 folder, `make`, then `make install DIR=~/jp10` and add that folder to `PATH` (the README says what you need, and what is optional).
+
 Type this into `hello.j10`:
 
 ```

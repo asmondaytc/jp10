@@ -210,8 +210,8 @@ static void read_file(const char *path)
             f->name = xstrdup(trim(s + 9));
             *close_p = '\0';
             ret = strstr(close_p + 1, "returns ");
-            if (ret != NULL)
-                f->ret = xstrdup(trim(ret + 8));
+            if (ret != NULL && strcmp(trim(ret + 8), "never") != 0)
+                f->ret = xstrdup(trim(ret + 8));        /* returns never: no result */
             for (p = strtok(open_p + 1, ","); p != NULL; p = strtok(NULL, ",")) {
                 char *colon;
 

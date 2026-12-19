@@ -1,0 +1,18 @@
+# In a program that uses C, printf and print take turns, and the lines
+# come out in the order they were written, also into a file (stage 8):
+# print empties C's buffer before it writes.
+program cprint
+use print
+use cstd
+
+functions
+    start()
+
+code
+function start {
+    call printf("%s\n", "one, from printf")
+    call print("two, from print\n")
+    call printf("%s\n", "three, from printf")
+    call print("four, from print\n")
+    call exit(0)
+}

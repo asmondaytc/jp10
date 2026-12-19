@@ -73,6 +73,7 @@
 *.o
 /tests/csort
 /tests/cexit
+/tests/cprint
 /tests/tools/cagree
 /tests/tools/xwdpng
 /tests/tools/hdrcheck

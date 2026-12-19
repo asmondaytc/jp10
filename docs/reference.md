@@ -463,6 +463,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`. What it cannot turn into a line (a macro that looks like a function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
 
+**Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
+
 ## 19. Commands
 
 | Command | Does |
@@ -473,6 +475,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
+| `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 --version` | Prints `JP10 1.0` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.

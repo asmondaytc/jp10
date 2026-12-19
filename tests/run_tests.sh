@@ -1,8 +1,12 @@
 #!/bin/sh
 #
 # run_tests.sh - every test.  "make test" runs it from the project folder.
-# Besides jp10, gcc and gdb it uses only sh, cmp, diff, grep and the basic
-# file commands cat, cp, rm and mkdir.
+# It needs only what jp10 needs (gcc, make, as and ld) and the commands
+# every Linux has: sh, cmp, diff, grep, awk, sed, sort, tac, wc and the
+# basic file commands.  A part that needs something more (gdb, pkg-config
+# and C libraries, Lite XL, Xvfb ...) is skipped when that is missing, and
+# listed at the end with what to install for it.  A skip is never a pass;
+# with JP10_NO_SKIP=1 every skip is a failure instead.
 #
 #   1. Programs that run: output and exit status
 #   2. jp10 run and jp10 asm
@@ -100,6 +104,33 @@ bad() {
         echo "      $line"
     done
 }
+
+# skip WHAT NEEDS: a part that cannot run here, and what it needs.  It is
+# counted, and listed at the end; with JP10_NO_SKIP=1 it is a failure.
+skipped=0
+skip_list=""
+skip() {
+    if [ "$JP10_NO_SKIP" = 1 ]; then
+        bad "$1: it would be skipped, and JP10_NO_SKIP is set" "it needs $2"
+        return
+    fi
+    skipped=$((skipped + 1))
+    echo "skip  $1 (it needs $2)"
+    skip_list="$skip_list
+  - $1
+      it needs $2"
+}
+
+# have COMMAND: is it installed?
+have() { command -v "$1" > /dev/null 2>&1; }
+
+# What to install, for the messages.
+NEED_GDB="gdb (Debian and Ubuntu: apt install gdb; Fedora: dnf install gdb)"
+NEED_PKG="pkg-config (Debian and Ubuntu: apt install pkg-config; Fedora: dnf install pkgconf)"
+HAVE_GDB=no
+have gdb && HAVE_GDB=yes
+HAVE_PKG=no
+have pkg-config && HAVE_PKG=yes
 
 # ------------------------------------------------------------------
 # 1. Programs that run
@@ -268,9 +299,6 @@ fi
 # 3. gdb
 # ------------------------------------------------------------------
 
-# -nx: ignore any personal .gdbinit, so the test sees plain gdb.
-gdb -q -nx -batch -x tests/hello.gdb tests/hello > "$OUT/gdb.out" 2>&1
-
 # gdb_shows TEXT DESCRIPTION: the gdb session printed this line.
 gdb_shows() {
     if grep -qF -- "$1" "$OUT/gdb.out"; then
@@ -279,6 +307,12 @@ gdb_shows() {
         bad "gdb: $2" "expected to see: $1" "gdb printed:" "$(cat "$OUT/gdb.out")"
     fi
 }
+
+if [ $HAVE_GDB = no ]; then
+    skip "gdb: source lines, stepping and the call stack (section 3)" "$NEED_GDB"
+else
+# -nx: ignore any personal .gdbinit, so the test sees plain gdb.
+gdb -q -nx -batch -x tests/hello.gdb tests/hello > "$OUT/gdb.out" 2>&1
 
 tab=$(printf '\t')
 gdb_shows "Breakpoint 1, start () at tests/hello.j10:8" "the breakpoint stops on the write line"
@@ -364,6 +398,7 @@ if $JP10 build tests/greet.j10 2> "$OUT/greet.err"; then
 else
     bad "greet builds" "$(cat "$OUT/greet.err")"
 fi
+fi      # gdb
 
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
@@ -535,8 +570,10 @@ gcc -shared -fPIC -Itests/header/inc -o "$OUT/header/libmylib.so" tests/header/m
 mkdir -p "$OUT/widen"
 gcc -shared -o "$OUT/widen/libwhole.so" tests/widen/whole.s
 cp tests/widen/widen.j10 tests/widen/whole.j10 "$OUT/widen/"
-PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
-    2> "$OUT/header/mylib.err"
+if [ $HAVE_PKG = yes ]; then
+    PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
+        2> "$OUT/header/mylib.err"
+fi
 cp tests/header/use.j10 tests/header/mylib_extra.j10 "$OUT/header/"
 
 # Struct layouts: tests/tools/layout writes each struct twice, in JP10
@@ -812,15 +849,22 @@ check_c() {   # JP10
         [ "$status" -eq 0 ] || { why="C call program $i: case $status: $(sed -n "${status}p" "$OUT/cagree/cagree$i.cases")"; return 1; }
         i=$((i + 1))
     done
-    PKG_CONFIG_PATH=tests/header $1 build "$OUT/header/use.j10" 2> /dev/null \
-        || { why="the mylib program does not build"; return 1; }
-    LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
-    cmp -s "$OUT/header/use.got" tests/header/use.expected || { why="the mylib program: $(diff tests/header/use.expected "$OUT/header/use.got" | head -3 | tr '\n' ' ')"; return 1; }
+    # mylib is found through pkg-config: without it, this part cannot run
+    if [ $HAVE_PKG = yes ]; then
+        PKG_CONFIG_PATH=tests/header $1 build "$OUT/header/use.j10" 2> /dev/null \
+            || { why="the mylib program does not build"; return 1; }
+        LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
+        cmp -s "$OUT/header/use.got" tests/header/use.expected || { why="the mylib program: $(diff tests/header/use.expected "$OUT/header/use.got" | head -3 | tr '\n' ' ')"; return 1; }
+    fi
     LIBRARY_PATH="$OUT/widen" $1 build "$OUT/widen/widen.j10" 2> /dev/null \
         || { why="widen does not build"; return 1; }
     LD_LIBRARY_PATH="$OUT/widen" "$OUT/widen/widen" > "$OUT/widen.got" 2> /dev/null
     cmp -s "$OUT/widen.got" tests/widen/widen.expected \
         || { why="widen: $(diff tests/widen/widen.expected "$OUT/widen.got" | head -3 | tr '\n' ' ')"; return 1; }
+    $1 build tests/cprint.j10 2> /dev/null || { why="cprint does not build"; return 1; }
+    tests/cprint > "$OUT/cprint.out" 2> /dev/null
+    cmp -s "$OUT/cprint.out" tests/cprint.expected \
+        || { why="cprint: printf and print out of order: $(tr '\n' ' ' < "$OUT/cprint.out")"; return 1; }
     $1 build tests/cexit.j10 2> /dev/null || { why="cexit does not build"; return 1; }
     tests/cexit > "$OUT/cexit.out"
     status=$?
@@ -1180,6 +1224,7 @@ command_error "an unknown command" 2 \
        for the editor: jp10 regs FILE [LINE], jp10 names FILE,
        jp10 where FILE LINE NAME
        jp10 header NAME HEADER [PKG]   a description file for a C library
+       jp10 header --again FILE        that file again, for the version installed
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
@@ -1635,7 +1680,7 @@ for kind in alone kits x11; do
         case "$line" in
             "version "*) echo "note  $label: Lite XL ${line#version }" ;;
             "pass "*) ok "$label: ${line#pass }" ;;
-            "skip "*) echo "note  $label: ${line#skip }" ;;
+            "skip "*) what_skip=${line#skip }; skip "$label: ${what_skip% -- *}" "${what_skip##* -- }" ;;
             "pictures "*) echo "note  $label: pictures in ${line#pictures }" ;;
             "FAIL "*)
                 [ -n "$what" ] && bad "$label: $what" "$detail"
@@ -1790,11 +1835,15 @@ fi
 
 # gdb stops in a library of the program's folder, on its own lines, and
 # the call stack goes back through the program's file.
-$JP10 build tests/libs7/three/main.j10 2> /dev/null
-gdb -q -nx -batch -x tests/libs7/three/main.gdb tests/libs7/three/main > "$OUT/gdb.out" 2>&1
-gdb_shows "Breakpoint 1, stock_add () at tests/libs7/three/stock.j10:" "it stops in the program's own library"
-gdb_shows "in sell () at tests/libs7/three/main.j10:" "the call stack goes back to the program's file"
-gdb_shows "Current source file is tests/libs7/three/stock.j10" "the source file is the library's"
+if [ $HAVE_GDB = yes ]; then
+    $JP10 build tests/libs7/three/main.j10 2> /dev/null
+    gdb -q -nx -batch -x tests/libs7/three/main.gdb tests/libs7/three/main > "$OUT/gdb.out" 2>&1
+    gdb_shows "Breakpoint 1, stock_add () at tests/libs7/three/stock.j10:" "it stops in the program's own library"
+    gdb_shows "in sell () at tests/libs7/three/main.j10:" "the call stack goes back to the program's file"
+    gdb_shows "Current source file is tests/libs7/three/stock.j10" "the source file is the library's"
+else
+    skip "gdb in a library of the program's folder (section 21)" "$NEED_GDB"
+fi
 
 # jp10 regs: the libraries a program ends up with, and a library's own
 # lines, with a public variable of another library.
@@ -1895,6 +1944,9 @@ fi
 
 # A million short lines take fewer than 10,000 write calls: gdb counts
 # them (it stops twice for each, going in and coming out).
+if [ $HAVE_GDB = no ]; then
+    skip "tac's count of write calls, which gdb counts (section 21)" "$NEED_GDB"
+else
 $JP10 build tests/tac.j10 2> /dev/null
 printf 'set pagination off\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nset $n = 0\nrun %s > /dev/null\nprint $n\n' \
     "$OUT/tac-million" > "$OUT/tac.gdb"
@@ -1906,6 +1958,7 @@ if [ -n "$stops" ] && [ "$((stops / 2))" -gt 0 ] && [ "$((stops / 2))" -lt 10000
 else
     bad "tac writes a million short lines with fewer than 10,000 write calls" "$(tail -5 "$OUT/gdb.out")"
 fi
+fi      # gdb
 
 # --- The heap and the arena (chapter 8) ----------------------------
 
@@ -1967,6 +2020,10 @@ fi
 for prog in overrun:17 after_free:14; do
     name=${prog%:*}
     line=${prog#*:}
+    if [ $HAVE_GDB = no ]; then
+        skip "gdb shows where guard mode stops $name (section 21)" "$NEED_GDB"
+        continue
+    fi
     $JP10 build --check "tests/heap/$name.j10" 2> /dev/null
     gdb -q -nx -batch -ex run -ex "bt 1" "tests/heap/$name" > "$OUT/gdb.out" 2>&1
     gdb_shows "SIGSEGV" "guard mode stops $name"
@@ -2053,6 +2110,9 @@ term_run tests/term/keys tests/term/keys.script 0 \
 
 # The output of a full screen goes out together: gdb counts every write
 # call of a whole run of menu, in a pseudo-terminal.
+if [ $HAVE_GDB = no ]; then
+    skip "menu's count of write calls, which gdb counts (section 21)" "$NEED_GDB"
+else
 printf 'set pagination off\nset $n = 0\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nrun\nprint $n\n' > "$OUT/menu.gdb"
 $JP10 build tests/menu.j10 2> /dev/null
 tests/tools/ptyrun "$OUT/term.out" tests/term/menu_q.script "$(command -v gdb)" -q -nx -batch \
@@ -2066,6 +2126,7 @@ if [ -n "$writes" ] && [ "$writes" -le 8 ]; then
 else
     bad "term output goes out together" "writes: $writes" "$(tail -c 300 "$OUT/term.out")"
 fi
+fi      # gdb
 
 # ------------------------------------------------------------------
 # 22. Stage 8: stats against the same program in C
@@ -2222,6 +2283,17 @@ for kind in normal junk check; do
     else
         bad "exit in a program that uses C ($kind build)" "status $status" "$(cat "$OUT/cexit.out")"
     fi
+    case "$kind" in
+        normal) $JP10 build tests/cprint.j10 2> "$OUT/cprint.err" ;;
+        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cprint.j10 2> "$OUT/cprint.err" ;;
+        check)  $JP10 build --check tests/cprint.j10 2> "$OUT/cprint.err" ;;
+    esac
+    tests/cprint > "$OUT/cprint.out" 2>&1
+    if cmp -s "$OUT/cprint.out" tests/cprint.expected; then
+        ok "printf and print take turns, in order, into a file ($kind build)"
+    else
+        bad "printf and print take turns, in order ($kind build)" "$(cat "$OUT/cprint.out")"
+    fi
 done
 diff lib/print.j10 lib/print_c.j10 > "$OUT/print_c.diff"
 if cmp -s "$OUT/print_c.diff" tests/print_c.diff; then
@@ -2241,13 +2313,16 @@ fi
 # mylib (tests/header): a header with one of each thing jp10 header turns
 # into a line or lists; then a program that uses the file it wrote, and
 # mylib_extra, written by hand, in the three builds.
-if cmp -s "$OUT/header/mylib.j10" tests/header/mylib.expected; then
+if [ $HAVE_PKG = no ]; then
+    skip "jp10 header on mylib, the tests' own C library, and a program that uses it (section 22)" "$NEED_PKG"
+elif cmp -s "$OUT/header/mylib.j10" tests/header/mylib.expected; then
     ok "jp10 header writes mylib's description file as expected"
 else
     bad "jp10 header on mylib" "$(cat "$OUT/header/mylib.err")" \
         "$(diff tests/header/mylib.expected "$OUT/header/mylib.j10" | head -10)"
 fi
 for kind in normal junk check; do
+    [ $HAVE_PKG = yes ] || break
     case "$kind" in
         normal) PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
         junk)   PKG_CONFIG_PATH=tests/header JP10_TEST_BUILD=1 $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
@@ -2282,6 +2357,9 @@ done
 # goes from compare through the C library's qsort back to the line of
 # start that calls qsort.  (A program that uses C starts as main, so gdb
 # names start's frame main.)
+if [ $HAVE_GDB = no ]; then
+    skip "gdb: stopped in csort's compare, bt goes through C's qsort (section 22)" "$NEED_GDB"
+else
 $JP10 build tests/csort.j10 2> "$OUT/csort-gdb.err"
 printf '3\n1\n2\n' > "$OUT/csort-gdb.txt"
 gdb -nx -batch -ex 'break compare' -ex "run $OUT/csort-gdb.txt" -ex 'bt' tests/csort \
@@ -2295,15 +2373,25 @@ else
     bad "gdb: stopped in compare, bt goes through C's qsort to start" \
         "$(cat "$OUT/csort-gdb.err")" "$(grep '^#' "$OUT/csort-gdb.out")"
 fi
+fi      # gdb
 
 # The C libraries installed here: each description file must be one jp10
-# takes, whole.  A library pkg-config does not know is left out.
+# takes, whole.  A library that is not installed is skipped, and listed
+# with its development package.
 header_libs=""
 # math.h and string.h are the C library's own, with no pkg-config name.
-for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" \
-            "ncurses:ncurses.h:ncurses" "gtk3:gtk/gtk.h:gtk+-3.0"; do
-    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
-    [ -z "$pkg" ] || pkg-config --exists "$pkg" 2> /dev/null || continue
+for spec in "cmath_h:math.h::" "string_h:string.h::" \
+            "zlib:zlib.h:zlib:zlib1g-dev; Fedora: zlib-devel" \
+            "sdl2:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
+            "ncurses:ncurses.h:ncurses:libncurses-dev; Fedora: ncurses-devel" \
+            "gtk3:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
+    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}
+    dev=${rest#*:}
+    if [ -n "$pkg" ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists "$pkg" 2> /dev/null; }; then
+        skip "jp10 header on $h, the check of its file against the header, and the programs that use it (section 22)" \
+            "$NEED_PKG, and $lib's development package (Debian and Ubuntu: $dev)"
+        continue
+    fi
     mkdir -p "$OUT/header/$lib"
     if ! $JP10 header "$lib" "$h" $pkg > "$OUT/header/$lib/$lib.j10" 2> "$OUT/header/$lib.err"; then
         bad "jp10 header on $h" "$(cat "$OUT/header/$lib.err")"
@@ -2337,9 +2425,23 @@ for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2
         bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
     fi
 done
+# lib/cstd.j10 and lib/cmath.j10, written by hand, against the headers
+# installed here
+for spec in "cstd:cstd.h" "cmath:math.h"; do
+    lib=${spec%%:*}; h=${spec#*:}
+    mkdir -p "$OUT/header/$lib-check"
+    if tests/tools/hdrcheck "lib/$lib.j10" "$h" "$OUT/header/$lib-check" "-Itests/c" \
+           > "$OUT/header/$lib-check.txt" 2>&1; then
+        ok "lib/$lib.j10 agrees with the C headers installed: $(tail -1 "$OUT/header/$lib-check.txt")"
+    else
+        bad "lib/$lib.j10 agrees with the C headers installed" "$(head -12 "$OUT/header/$lib-check.txt")"
+    fi
+done
 # and on mylib, the tests' own small library
 mkdir -p "$OUT/header/mylib-check"
-if tests/tools/hdrcheck "$OUT/header/mylib.j10" mylib/mylib.h "$OUT/header/mylib-check" \
+if [ $HAVE_PKG = no ]; then
+    :       # skipped above, with mylib's other tests
+elif tests/tools/hdrcheck "$OUT/header/mylib.j10" mylib/mylib.h "$OUT/header/mylib-check" \
        "$(PKG_CONFIG_PATH=tests/header pkg-config --cflags mylib)" > "$OUT/header/mylib-check.txt" 2>&1; then
     ok "jp10 header's file for mylib.h agrees with the header: $(tail -1 "$OUT/header/mylib-check.txt")"
 else
@@ -2396,10 +2498,73 @@ EOF2
         bad "a program calls zlib's crc32" "$(cat "$OUT/header/zcrc.err")"
     fi
 fi
+if [ $HAVE_PKG = yes ]; then
 command_error "jp10 header with a package pkg-config does not know" 1 \
 "jp10: error: pkg-config does not know no_such_package
     Install its development package, or check the name with: pkg-config --list-all" \
     -- $JP10 header nope nope.h no_such_package
+else
+command_error "jp10 header with a package, and no pkg-config" 1 \
+"jp10: error: pkg-config is not installed
+    jp10 header asks it where no_such_package's headers are.  Install pkg-config, or leave PKG out for a header gcc finds on its own." \
+    -- $JP10 header nope nope.h no_such_package
+fi
+
+# A program that uses a C library that is not installed: one message, at
+# the link line, naming the library and its development package.
+mkdir -p "$OUT/missing"
+printf 'library nolib\nlink lib no_such_lib\n\nfunctions\n    public c nf() returns i32\n' \
+    > "$OUT/missing/nolib.j10"
+printf 'library nopkg\nlink pkg-config no_such_pkg\n\nfunctions\n    public c nf() returns i32\n' \
+    > "$OUT/missing/nopkg.j10"
+for l in nolib nopkg; do
+    printf 'program uses_%s\nuse %s\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call nf()\n    call exit(0)\n}\n' \
+        $l $l > "$OUT/missing/uses_$l.j10"
+done
+command_error "a program that uses a C library that is not installed (link lib)" 1 \
+"$OUT/missing/nolib.j10:2: error: the C library no_such_lib is not installed
+    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora)." \
+    -- $JP10 build "$OUT/missing/uses_nolib.j10"
+if [ $HAVE_PKG = yes ]; then
+command_error "a program that uses a C library that is not installed (link pkg-config)" 1 \
+"$OUT/missing/nopkg.j10:2: error: the C library no_such_pkg is not installed
+    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora)." \
+    -- $JP10 build "$OUT/missing/uses_nopkg.j10"
+else
+command_error "a program that uses a C library through pkg-config, with no pkg-config" 1 \
+"$OUT/missing/nopkg.j10:2: error: pkg-config is not installed, and this line needs it to find the C library no_such_pkg
+    Install pkg-config, and the development package of no_such_pkg." \
+    -- $JP10 build "$OUT/missing/uses_nopkg.j10"
+fi
+
+# A description file made from another version of its library: a warning
+# with the command that makes it again; jp10 header --again does, and
+# then there is no warning.
+if [ $HAVE_PKG = yes ]; then
+    mkdir -p "$OUT/again"
+    sed 's/^# Made from: mylib 1.0$/# Made from: mylib 0.9/' tests/header/mylib.expected > "$OUT/again/mylib.j10"
+    cp tests/header/use.j10 tests/header/mylib_extra.j10 "$OUT/again/"
+    PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
+    printf '%s\n' "$OUT/again/mylib.j10:4: warning: this file was made from mylib 0.9, and mylib 1.0 is installed" \
+        "    Make it again for the version installed: jp10 header --again $OUT/again/mylib.j10" > "$OUT/again/warn.want"
+    if cmp -s "$OUT/again/warn.txt" "$OUT/again/warn.want"; then
+        ok "a description file made from another version than the one installed gives a warning"
+    else
+        bad "a description file made from another version gives a warning" "$(cat "$OUT/again/warn.txt")"
+    fi
+    root=$(pwd)
+    (cd "$OUT/again" && PKG_CONFIG_PATH="$root/tests/header" "$root/$JP10" header --again mylib.j10) \
+        2> "$OUT/again/again.err"
+    PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
+    if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
+        ok "jp10 header --again makes the file again for the version installed, and the warning goes"
+    else
+        bad "jp10 header --again makes the file again" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
+            "$(diff tests/header/mylib.expected "$OUT/again/mylib.j10" | head -5)"
+    fi
+else
+    skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG"
+fi
 command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
@@ -2408,5 +2573,10 @@ command_error "jp10 header with a header gcc cannot find" 1 \
 # ------------------------------------------------------------------
 
 echo
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $skipped skipped"
+if [ "$skipped" -gt 0 ]; then
+    echo
+    echo "Skipped, because something they need is not installed here (a skip is"
+    echo "not a pass; JP10_NO_SKIP=1 makes each one a failure):$skip_list"
+fi
 [ "$fail" -eq 0 ]

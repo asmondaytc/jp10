@@ -1,6 +1,9 @@
 #############################################################
 ##  cmath.j10: C's maths library (chapter 9)
 #############################################################
+# Written by hand, for glibc 2.43; C's standard library keeps these
+# functions the same in every version, and make test checks them against
+# the headers installed (tests/tools/hdrcheck).
 # A description file, like cstd.j10: C does the work, in libm.  Every
 # function takes and gives f64, in xmm0 and xmm1, and destroys rax, rcx,
 # rdx, rsi, rdi, r8-r11 and every xmm register (chapter 9).  The f32

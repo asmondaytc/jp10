@@ -1,9 +1,12 @@
 #############################################################
 ##  mylib.j10: written by jp10 header from mylib/mylib.h
 #############################################################
-# Do not change this file: running jp10 header again replaces it.
-# Lines written by hand go in a second library that uses this one
-# (chapter 9).  The list at the end says what was left out, and why.
+# Made from: mylib 1.0
+# Made by: jp10 header mylib mylib/mylib.h mylib
+# Do not change this file: jp10 header --again FILE makes it again,
+# for the version installed.  Lines written by hand go in a second
+# library that uses this one (chapter 9).  The list at the end says
+# what was left out, and why.
 library mylib
 link pkg-config mylib
 

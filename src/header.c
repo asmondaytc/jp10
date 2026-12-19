@@ -86,6 +86,49 @@ static int shell(const char *cmd)
     return (status >> 8) & 0xFF;
 }
 
+/*
+ * The version of a C library as installed here, such as "zlib 1.3.1":
+ * pkg-config's, for a library with a pkg-config name, or the C library's
+ * own ("glibc 2.41", from getconf) for a header that has none.  NULL if
+ * neither says.  SCRATCH is a file it may write and removes.
+ */
+char *jp10_library_version(const char *pkg, const char *scratch)
+{
+    char cmd[1200], line[200], *out;
+    FILE *f;
+    size_t n;
+
+    if (pkg != NULL)
+        snprintf(cmd, sizeof cmd, "pkg-config --modversion '%s' > '%s' 2> /dev/null", pkg,
+                 scratch);
+    else
+        snprintf(cmd, sizeof cmd, "getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
+    if (shell(cmd) != 0) {
+        remove(scratch);
+        return NULL;
+    }
+    f = fopen(scratch, "r");
+    if (f == NULL || fgets(line, sizeof line, f) == NULL) {
+        if (f != NULL)
+            fclose(f);
+        remove(scratch);
+        return NULL;
+    }
+    fclose(f);
+    remove(scratch);
+    n = strlen(line);
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == ' '))
+        line[--n] = '\0';
+    if (n == 0)
+        return NULL;
+    out = xmalloc(strlen(line) + (pkg != NULL ? strlen(pkg) : 0) + 2);
+    if (pkg != NULL)
+        sprintf(out, "%s %s", pkg, line);
+    else
+        strcpy(out, line);
+    return out;
+}
+
 /* A file in the work folder. */
 static const char *in_tmp(const char *name)
 {
@@ -1788,6 +1831,11 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     put(&left, "%s", "");
 
     /* PKG's flags and include folders */
+    if (pkg != NULL && shell("pkg-config --version > /dev/null 2>&1") != 0) {
+        remove_tmpdir();
+        error_plain("pkg-config is not installed\njp10 header asks it where %s's headers are.  "
+                    "Install pkg-config, or leave PKG out for a header gcc finds on its own.", pkg);
+    }
     if (pkg != NULL) {
         snprintf(cmd, sizeof cmd, "pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
                  in_tmp("cflags.txt"));
@@ -1950,13 +1998,21 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     probe_values();
 
     /* ---- Write the file ---- */
-    printf("#############################################################\n"
-           "##  %s.j10: written by jp10 header from %s\n"
-           "#############################################################\n"
-           "# Do not change this file: running jp10 header again replaces it.\n"
-           "# Lines written by hand go in a second library that uses this one\n"
-           "# (chapter 9).  The list at the end says what was left out, and why.\n"
-           "library %s\n", name, header, name);
+    {
+        char *version = jp10_library_version(pkg, in_tmp("version.txt"));
+
+        printf("#############################################################\n"
+               "##  %s.j10: written by jp10 header from %s\n"
+               "#############################################################\n"
+               "# Made from: %s\n"
+               "# Made by: jp10 header %s %s%s%s\n"
+               "# Do not change this file: jp10 header --again FILE makes it again,\n"
+               "# for the version installed.  Lines written by hand go in a second\n"
+               "# library that uses this one (chapter 9).  The list at the end says\n"
+               "# what was left out, and why.\n"
+               "library %s\n", name, header, version != NULL ? version : "a version no one knows",
+               name, header, pkg != NULL ? " " : "", pkg != NULL ? pkg : "", name);
+    }
     if (pkg != NULL)
         printf("link pkg-config %s\n", pkg);
 

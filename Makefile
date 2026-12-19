@@ -1,8 +1,10 @@
 # Makefile for jp10.
 #
-#   make        build the jp10 command
-#   make test   build it and run every test
-#   make clean  remove what make built
+#   make                    build the jp10 command
+#   make test               build it and run every test
+#   make install DIR=FOLDER put jp10, its libraries and the editor plugin
+#                           in FOLDER (FOLDER/jp10, FOLDER/lib, FOLDER/editor)
+#   make clean              remove what make built
 
 CC      = gcc
 CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
@@ -36,10 +38,25 @@ clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
-	      tests/arrays tests/printbytes tests/stats tests/csort tests/cexit
+	      tests/arrays tests/printbytes tests/stats tests/csort tests/cexit tests/cprint
 	rm -rf tests/out
 
-.PHONY: test clean sanitize
+# make install DIR=FOLDER: jp10 is built again, to find its libraries in
+# FOLDER/lib, and copied there with them and the editor plugin.
+install: $(SOURCES) src/jp10.h
+	@if [ -z "$(DIR)" ]; then \
+	    echo "make install DIR=FOLDER: say which folder, such as: make install DIR=$$HOME/jp10"; \
+	    exit 2; \
+	fi
+	mkdir -p "$(DIR)/lib" "$(DIR)/editor/lite-xl/jp10"
+	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(abspath $(DIR))/lib/syscalls.j10"' \
+	    -o "$(DIR)/jp10" $(SOURCES)
+	cp lib/*.j10 "$(DIR)/lib/"
+	cp editor/lite-xl/jp10.lua "$(DIR)/editor/lite-xl/"
+	cp editor/lite-xl/jp10/*.lua "$(DIR)/editor/lite-xl/jp10/"
+	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
+
+.PHONY: test clean sanitize install
 
 # A copy of jp10 built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:

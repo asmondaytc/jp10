@@ -2,10 +2,10 @@
 -- =============================================================================
 --  jp10.lua - the JP10 plugin for Lite XL                         (stage 6)
 -- =============================================================================
---  Install: link this file into Lite XL's plugins folder, the way nasmkit is
---  installed:
+--  Install: link this file into Lite XL's plugins folder, from where JP10
+--  is (the project's folder, or the folder make install put it in):
 --
---      ln -s ~/development/jp10/editor/lite-xl/jp10.lua ~/.config/lite-xl/plugins/
+--      ln -s JP10_FOLDER/editor/lite-xl/jp10.lua ~/.config/lite-xl/plugins/
 --
 --  The parts live in editor/lite-xl/jp10/, next to this file:
 --

@@ -1,6 +1,9 @@
 #############################################################
 ##  cstd.j10: C's standard library (chapter 9)
 #############################################################
+# Written by hand, for glibc 2.43; C's standard library keeps these
+# functions the same in every version, and make test checks them against
+# the headers installed (tests/tools/hdrcheck).
 # A description file: each c line says what a C function takes and
 # gives, and the C library itself does the work.  The C library is
 # always linked into a program that uses C, so there is no link line.

@@ -11,22 +11,24 @@
 # no Wayland display.  Prints "pass WHAT", or "FAIL WHAT" and the details,
 # and "pictures DIR NAME..." for the pictures in OUT/pictures.
 #
-# If Xvfb, xdotool, xwd, xmodmap or xfce4-terminal is missing, prints one "skip"
-# line and nothing else.  LITE_XL names the Lite XL program.
+# If something it needs is missing, prints one line, "skip WHAT -- WHAT IT
+# NEEDS", and nothing else.  LITE_XL names the Lite XL program (else it is
+# looked for in PATH: tests/editor/find-lite-xl.sh).
 JP10=$1
 OUT=$2
-LITE_XL=${LITE_XL:-$HOME/bin/LiteXL-v2.1.8-addons-x86_64.AppImage}
 ROOT=$(pwd)
+. "$ROOT/tests/editor/find-lite-xl.sh"
 
-for tool in Xvfb xdotool xwd xmodmap xfce4-terminal; do
-    if ! command -v $tool > /dev/null 2>&1; then
-        echo "skip $tool is not installed, so the tests in a real window (Xvfb) are skipped"
-        exit 0
-    fi
+if [ -z "$LITE_XL" ] || [ ! -x "$LITE_XL" ]; then
+    echo "skip its tests -- $NEED_LITE_XL"
+    exit 0
+fi
+missing=""
+for tool in gdb Xvfb xdotool xwd xmodmap xfce4-terminal; do
+    command -v $tool > /dev/null 2>&1 || missing="$missing $tool"
 done
-if [ ! -x "$LITE_XL" ]; then
-    echo "FAIL Lite XL is installed"
-    echo "      $LITE_XL is not there: set LITE_XL to the Lite XL program"
+if [ -n "$missing" ]; then
+    echo "skip its tests, on an X display of their own --$missing (Debian and Ubuntu: apt install gdb xvfb xdotool x11-apps x11-xserver-utils xfce4-terminal)"
     exit 0
 fi
 

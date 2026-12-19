@@ -907,5 +907,6 @@ void write_listing(FILE *out, const Lowered *low, const Source *src);
 /* Write a description file for the C library HEADER (with pkg-config's
  * PKG, or NULL) to standard output. */
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path);
+char *jp10_library_version(const char *pkg, const char *scratch);
 
 #endif

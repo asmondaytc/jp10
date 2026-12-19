@@ -421,16 +421,138 @@ static char *output_name(const char *path)
     return xstrndup(path, n - 4);
 }
 
+/*
+ * The words of a description file's "# Made by: jp10 header NAME HEADER
+ * [PKG]" line, among its first lines (written by jp10 header): NAME,
+ * HEADER and PKG go into WORDS.  Returns how many, or 0 if there is no
+ * such line.
+ */
+static int made_by(const char *path, char **words)
+{
+    long size;
+    char *text = read_file(path, &size), *line, *next;
+    int k;
+
+    if (text == NULL)
+        error_plain("cannot read %s\nCheck the name.", path);
+    for (line = text, k = 0; line != NULL && *line && k < 12; line = next, k++) {
+        const char *key = "# Made by: jp10 header ";
+        int n = 0;
+        char *w;
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = '\0';
+        if (strncmp(line, key, strlen(key)) != 0)
+            continue;
+        for (w = strtok(line + strlen(key), " \t\r"); w != NULL && n < 4;
+             w = strtok(NULL, " \t\r"))
+            words[n++] = xstrdup(w);
+        return n >= 2 && n <= 3 ? n : 0;
+    }
+    return 0;
+}
+
+/* The "# Made from:" line of a description file: the version it was
+ * made from, or NULL. */
+static char *made_from(const char *path, int *at)
+{
+    long size;
+    char *text = read_file(path, &size), *line, *next;
+    int k;
+
+    for (line = text, k = 0; line != NULL && *line && k < 12; line = next, k++) {
+        const char *key = "# Made from: ";
+
+        next = strchr(line, '\n');
+        if (next != NULL)
+            *next++ = '\0';
+        if (strncmp(line, key, strlen(key)) == 0) {
+            *at = k + 1;
+            return xstrdup(line + strlen(key));
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Before a program that uses C is linked: every C library its libraries'
+ * link lines name must be installed, or one message says which, at the
+ * link line.  And a description file jp10 header wrote for another
+ * version than the one installed gets a warning, with the command that
+ * makes it again (stage 8, after 1.0).
+ */
+static void check_c_libraries(Program *prog, const char *base)
+{
+    char *scratch = join(base, "", ".jp10-check"), *cmd;
+    int i, k, have_pkg_config = -1;
+
+    for (k = 0; k < prog->nlibs; k++) {
+        Program *lib = prog->libs[k];
+        char *words[4], *from, *now;
+        int nwords, from_line = 1;
+
+        for (i = 0; i < lib->nlinks; i++) {
+            const char *link = lib->links[i];
+
+            cmd = xmalloc(strlen(link) + strlen(scratch) + 200);
+            if (strncmp(link, "pkg-config ", 11) == 0) {
+                if (have_pkg_config < 0)
+                    have_pkg_config = run_command("pkg-config --version > /dev/null 2>&1") == 0;
+                if (!have_pkg_config)
+                    error_at(lib->src->path, lib->link_lines[i],
+                             "pkg-config is not installed, and this line needs it to find the C "
+                             "library %s\nInstall pkg-config, and the development package of %s.",
+                             link + 11, link + 11);
+                sprintf(cmd, "pkg-config --exists '%s'", link + 11);
+                if (run_command(cmd) != 0)
+                    error_at(lib->src->path, lib->link_lines[i],
+                             "the C library %s is not installed\nInstall its development package "
+                             "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
+                             "Fedora).", link + 11);
+            } else {
+                /* link lib NAME: can gcc link a program with it? */
+                sprintf(cmd, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '%s' %s "
+                        "> /dev/null 2>&1", scratch, link);
+                if (run_command(cmd) != 0)
+                    error_at(lib->src->path, lib->link_lines[i],
+                             "the C library %s is not installed\nInstall its development package "
+                             "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
+                             "Fedora).", strncmp(link, "-l", 2) == 0 ? link + 2 : link);
+                remove(scratch);
+            }
+            free(cmd);
+        }
+
+        /* made by jp10 header for another version? */
+        nwords = made_by(lib->src->path, words);
+        from = nwords >= 2 ? made_from(lib->src->path, &from_line) : NULL;
+        if (from == NULL)
+            continue;
+        now = jp10_library_version(nwords == 3 ? words[2] : NULL, scratch);
+        if (now != NULL && strcmp(now, from) != 0)
+            warning_at(lib->src->path, from_line, "this file was made from %s, and %s is installed\n"
+                       "Make it again for the version installed: jp10 header --again %s",
+                       from, now, lib->src->path);
+    }
+    free(scratch);
+}
+
 /* Translate, assemble and link.  Returns the program's path. */
 static char *build(const char *path)
 {
-    Lowered *low = translate(path, NULL);
+    Program *prog = read_program(path, NULL);
+    Lowered *low;
     char *base = output_name(path);
     size_t n = strlen(base);
     char *s_file = xmalloc(n + 3), *o_file = xmalloc(n + 3);
     char *cmd = xmalloc(3 * n + 100);
     FILE *f;
 
+    check_program(prog);                /* step 3 */
+    low = lower_program(prog);          /* step 4 */
+    if (low->uses_c)
+        check_c_libraries(prog, base);
     sprintf(s_file, "%s.s", base);
     sprintf(o_file, "%s.o", base);
 
@@ -468,14 +590,6 @@ static char *build(const char *path)
         sprintf(cmd, "gcc -no-pie -o '%s' '%s'", base, o_file);
         for (i = 0; i < low->nlinks; i++) {
             if (strncmp(low->links[i], "pkg-config ", 11) == 0) {
-                char *check = xmalloc(strlen(low->links[i]) + 40);
-
-                sprintf(check, "pkg-config --exists '%s'", low->links[i] + 11);
-                if (run_command(check) != 0)
-                    error_plain("pkg-config does not know %s\n"
-                                "Install its development package, or check the link line.",
-                                low->links[i] + 11);
-                free(check);
                 sprintf(cmd + strlen(cmd), " $(pkg-config --libs '%s')", low->links[i] + 11);
             } else {
                 sprintf(cmd + strlen(cmd), " '%s'", low->links[i]);
@@ -504,6 +618,7 @@ static void usage(void)
           "       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n"
           "       jp10 where FILE LINE NAME\n"
           "       jp10 header NAME HEADER [PKG]   a description file for a C library\n"
+          "       jp10 header --again FILE        that file again, for the version installed\n"
           "       jp10 --version    which JP10 this is\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
@@ -567,10 +682,30 @@ int main(int argc, char **argv)
     if (argc >= 2 && strcmp(argv[1], "header") == 0) {
         const char *decl_path = getenv("JP10_SYSCALLS");
 
-        if (argc != 4 && argc != 5)
-            usage();
         if (decl_path == NULL || decl_path[0] == '\0')
             decl_path = JP10_SYSCALLS;
+        /* jp10 header --again FILE: the file again, for the version
+         * installed, from its "# Made by:" line */
+        if (argc == 4 && strcmp(argv[2], "--again") == 0) {
+            char *words[4], *tmp;
+            int nwords = made_by(argv[3], words);
+
+            if (nwords < 2)
+                error_plain("%s was not written by jp10 header\nIt has no \"# Made by: jp10 "
+                            "header ...\" line near its top, so there is nothing to make again.",
+                            argv[3]);
+            tmp = join(argv[3], "", ".new");
+            if (freopen(tmp, "w", stdout) == NULL)
+                error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
+            jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
+            if (fclose(stdout) != 0 || rename(tmp, argv[3]) != 0) {
+                remove(tmp);
+                error_plain("cannot write %s\nCheck that you can write to that folder.", argv[3]);
+            }
+            return 0;
+        }
+        if (argc != 4 && argc != 5)
+            usage();
         jp10_header(argv[2], argv[3], argc == 5 ? argv[4] : NULL, decl_path);
         return 0;
     }
