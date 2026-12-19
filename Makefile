@@ -38,7 +38,8 @@ clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
-	      tests/arrays tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint
+	      tests/arrays tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint \
+	      tests/fitedge tests/stackkeep
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

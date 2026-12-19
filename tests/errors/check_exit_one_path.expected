@@ -1,2 +1,2 @@
-tests/errors/check_exit_one_path.j10:14: error: line 14 changes rbx, which is not in the changes of f, and at the closing } on line 15 rbx does not hold its starting value
+tests/errors/check_exit_one_path.j10:14: error: line 14 changes rbx, which is not in the changes of f, and nothing puts rbx back before the closing } on line 15
     List rbx in changes, or preserve it and restore it before every way out.

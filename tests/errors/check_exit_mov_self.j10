@@ -1,0 +1,23 @@
+# mov n, n leaves rbx as it was, but only preserve and restore put a
+# register back as far as jp10 can tell: rbx must be listed in changes.
+program check_exit_mov_self
+
+functions
+    f(rbx n: i64)
+        returns rax r: i32
+    start()
+
+code
+function f {
+    mov n, n
+    mov 1, r
+}
+
+function start {
+    regs  rbx n : i64
+          rax r : i32
+
+    mov 4, n
+    mov f(n), r
+    call exit(r)
+}

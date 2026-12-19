@@ -226,7 +226,7 @@ functions
 | `changes` | Registers and variables it changes, including through functions it calls |
 
 - Do not list the result register under `changes`.
-- A register that holds its starting value again at every exit need not be listed.
+- A register that `preserve` or `restore` puts back at every exit need not be listed. They are the only way jp10 can tell: `mov n, n`, `inc n` then `dec n`, or a copy moved back, still count as changes.
 - Listing something that is never touched gives a warning.
 - `start` takes nothing, an `i64` (the count), or an `i64` and a `**u8` (the count and the list). It has no other lines, and it must end the program on every path.
 

@@ -1,2 +1,2 @@
-tests/warnings/changes_restored.j10:5: warning: rbx is in the changes of f, but it holds its starting value again at every way out
+tests/warnings/changes_restored.j10:5: warning: rbx is in the changes of f, but preserve or restore puts it back at every way out
     It can come off the list.

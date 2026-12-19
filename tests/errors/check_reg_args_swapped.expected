@@ -1,0 +1,2 @@
+tests/errors/check_reg_args_swapped.j10:26: error: x is in rdi, which loading the arguments of sum on line 25 destroys
+    rdi is where sum takes an argument.  Keep x in another register, or preserve it first.

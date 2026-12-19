@@ -664,9 +664,9 @@ add 1, count                 # error: count was destroyed by sent, one line up
 
 - Reading a variable needs it in `uses` or in `changes`; writing it needs it in `changes`. A variable in both gets a warning, because `changes` is enough. This holds through the functions it runs: what they use or change must be in its own lists.
 - Listing the result register in `changes` is an error.
-- **A register that holds its starting value again at every exit does not need to be listed in `changes`**, wherever the `preserve` was. Writing a register that is not listed is an error only if some exit finds it changed; the error is on the line that changed it, and names that exit.
+- **A register that `preserve` or `restore` puts back at every exit does not need to be listed in `changes`**, wherever the `preserve` was. Only they count, because they are the only way jp10 can tell: `mov n, n`, `inc n` then `dec n`, or a copy kept in another register and moved back, are changes, and the register must be listed (a failing program shows `mov n, n`). Writing a register that is not listed is an error only if some exit finds it changed; the error is on the line that changed it, and names that exit.
 - Writing a variable that is not in `changes` is an error at once: memory has no `restore`.
-- Warnings for things listed but never touched: a `uses` variable nothing reads, a `changes` entry nothing changes, and a register in `changes` that holds its starting value again at every exit, which can come off the list. A function calling itself does not count as touching anything: a `changes` entry needs a real change somewhere else in the body.
+- Warnings for things listed but never touched: a `uses` variable nothing reads, a `changes` entry nothing changes, and a register in `changes` that `preserve` or `restore` puts back at every exit, which can come off the list. A function calling itself does not count as touching anything: a `changes` entry needs a real change somewhere else in the body.
 
 **What it can be sure of**
 
@@ -763,7 +763,7 @@ preserve rcx, rdx {          # the block: restored at the closing brace
 - Restoring a register that was not preserved on every path to that line is an error.
 - Restoring over a result you have not used yet is an error. This includes a returned value at the end of a block. Only results are protected: a value stored from a call, and a value being returned. A restore loses a result only if the result was stored after the copy was made and nothing has read it since. It is an error only when every path reaching the restore loses an unread result; using a result on one branch only is normal. Each register is judged on its own. Any `return` from inside a block that preserves the result register is an error. Other writes that are never read are fine, because the last step of a loop counter is never read.
 - A restored register counts as good again, if it was good when preserved.
-- A register that holds its starting value again at every exit can be left out of `changes`, wherever it was preserved.
+- A register that `preserve` or `restore` puts back at every exit can be left out of `changes`, wherever it was preserved. Nothing else counts: `mov n, n` is a change.
 
 ### Printing and strings
 
@@ -1439,6 +1439,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 **Notes for the next version (after 1.0.1).**
 
 - Fixed: `jp break`, `jnp break`, `break NAME` and `continue` after `jp` or `jnp`, inside a `preserve` block, jumped the wrong way (1.0 and 1.0.1). Leaving a `preserve` block with a conditional jump is made as the opposite jump over the putting back of its registers, and jp and jnp had no opposite. A jump with no opposite now stops jp10 with an internal error, and a test runs every conditional jump with `break`, `break NAME` and `continue`, inside and outside `preserve`, taken and not taken.
+- Changed words, not rules: only `preserve` and `restore` put a register back as far as jp10 can tell, so a register changed and set back any other way (`mov n, n` too) must be listed in `changes`. The docs said "holds its starting value again", which promised more than the check does. The message now says "nothing puts rbx back before the closing } on line 12".
 - Refused now (a bug fix): taking the address of a list of `reads` pointers, or passing it, as a pointer without the inner `reads`. Declare the pointer `*reads *u8`.
 - New: `reads` pointers on the stack, in `data` and in struct fields; the type `*reads *u8`.
 - New names: (added as they come: the system calls, the new libraries' public names, `bytes_equal` in `strings`).

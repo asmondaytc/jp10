@@ -1,2 +1,2 @@
-tests/errors/check_exit_unlisted.j10:12: error: line 12 changes rbx, which is not in the changes of f, and at the return on line 14 rbx does not hold its starting value
+tests/errors/check_exit_unlisted.j10:12: error: line 12 changes rbx, which is not in the changes of f, and nothing puts rbx back before the return on line 14
     List rbx in changes, or preserve it and restore it before every way out.

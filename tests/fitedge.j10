@@ -1,0 +1,188 @@
+# fitedge: fit at the edges of each type (from a hole-finding run against
+# 1.0.1, which got them all right).  Each failure exits with its own
+# number; when a value does not fit, nothing may be stored, so the
+# destination keeps the 7 put there first.
+program fitedge
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm0 x      : f64
+          xmm1 y      : f32
+          rax  bits   : u64
+          rbx  got    : i64
+          rcx  want   : i64
+          rdx  small  : i8
+          rsi  usmall : u8
+          r8   n32    : i32
+          r9   u32    : u32
+
+    # 2^63 does not fit an i64: nothing is stored
+    mov 0x43E0000000000000, bits
+    mov bits as f64, x
+    mov 7, got
+    fit x, got
+    jne { call exit(1) }               # it did not fit: skip
+    cmp 7, got
+    je { call exit(11) }
+
+    # the next f64 down, 2^63 - 1024, fits and is itself
+    mov 0x43DFFFFFFFFFFFFF, bits
+    mov bits as f64, x
+    fit x, got
+    je { call exit(2) }                # it fit: skip
+    mov 9223372036854774784, want
+    cmp want, got
+    je { call exit(12) }
+
+    # -2^63 fits an i64
+    mov 0xC3E0000000000000, bits
+    mov bits as f64, x
+    fit x, got
+    je { call exit(3) }
+    mov -9223372036854775808, want
+    cmp want, got
+    je { call exit(13) }
+
+    # 2147483648.0 does not fit an i32; 2147483647.0 and -2147483648.0 do;
+    # -2147483649.0 does not
+    mov 2147483648.0, x
+    mov 7, n32
+    fit x, n32
+    jne { call exit(4) }
+    cmp 7, n32
+    je { call exit(14) }
+    mov 2147483647.0, x
+    fit x, n32
+    je { call exit(5) }
+    cmp 2147483647, n32
+    je { call exit(15) }
+    mov -2147483648.0, x
+    fit x, n32
+    je { call exit(30) }
+    cmp -2147483648, n32
+    je { call exit(31) }
+    mov -2147483649.0, x
+    mov 7, n32
+    fit x, n32
+    jne { call exit(32) }
+    cmp 7, n32
+    je { call exit(33) }
+
+    # 127.9 fits an i8 as 127; 128.0 does not
+    mov 127.9, x
+    fit x, small
+    je { call exit(6) }
+    cmp 127, small
+    je { call exit(16) }
+    mov 128.0, x
+    mov 7, small
+    fit x, small
+    jne { call exit(7) }
+    cmp 7, small
+    je { call exit(17) }
+
+    # -128.0 fits an i8; -129.0 does not
+    mov -128.0, x
+    fit x, small
+    je { call exit(8) }
+    cmp -128, small
+    je { call exit(18) }
+    mov -129.0, x
+    mov 7, small
+    fit x, small
+    jne { call exit(9) }
+    cmp 7, small
+    je { call exit(19) }
+
+    # 255.9 fits a u8 as 255; 256.0 does not, nor does -1.0
+    mov 255.9, x
+    fit x, usmall
+    je { call exit(20) }
+    cmp 255, usmall
+    je { call exit(21) }
+    mov 256.0, x
+    mov 7, usmall
+    fit x, usmall
+    jne { call exit(22) }
+    cmp 7, usmall
+    je { call exit(23) }
+    mov -1.0, x
+    mov 7, usmall
+    fit x, usmall
+    jne { call exit(24) }
+    cmp 7, usmall
+    je { call exit(25) }
+
+    # whole numbers: 256 does not fit an i8; 127 does
+    mov 7, small
+    mov 256, got
+    fit got, small
+    jne { call exit(26) }
+    cmp 7, small
+    je { call exit(27) }
+    mov 127, got
+    fit got, small
+    je { call exit(28) }
+    cmp 127, small
+    je { call exit(29) }
+
+    # f32: the largest f32 below 2^31 fits an i32; 2^31 does not
+    mov 2147483520.0, y
+    fit y, n32
+    je { call exit(40) }
+    cmp 2147483520, n32
+    je { call exit(41) }
+    mov 2147483648.0, y
+    mov 7, n32
+    fit y, n32
+    jne { call exit(42) }
+    cmp 7, n32
+    je { call exit(43) }
+
+    # f32: the largest f32 below 2^63 fits an i64; 2^63 does not
+    mov 9223371487098961920.0, y
+    fit y, got
+    je { call exit(44) }
+    mov 9223371487098961920, want
+    cmp want, got
+    je { call exit(45) }
+    mov 9223372036854775808.0, y
+    mov 7, got
+    fit y, got
+    jne { call exit(46) }
+    cmp 7, got
+    je { call exit(47) }
+
+    # f32: the largest f32 below 2^32 fits a u32; 2^32 does not; -0.9 fits
+    # as 0, since the fraction is dropped first
+    mov 4294967040.0, y
+    fit y, u32
+    je { call exit(48) }
+    cmp 4294967040, u32
+    je { call exit(49) }
+    mov 4294967296.0, y
+    mov 7, u32
+    fit y, u32
+    jne { call exit(50) }
+    cmp 7, u32
+    je { call exit(51) }
+    mov -0.9, y
+    fit y, u32
+    je { call exit(52) }
+    cmp 0, u32
+    je { call exit(53) }
+
+    # f32: not a number never fits
+    mov 0.0, y
+    divss y, y
+    mov 7, n32
+    fit y, n32
+    jne { call exit(54) }
+    cmp 7, n32
+    je { call exit(55) }
+
+    call exit(0)
+}

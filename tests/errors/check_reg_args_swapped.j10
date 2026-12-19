@@ -1,0 +1,28 @@
+# Two arguments already in each other's registers: sum(y, x) loads y into
+# rdi and x into rsi, so neither x nor y is there afterwards (from a
+# hole-finding run against 1.0.1, which refused it too).
+program callreg
+use print
+
+functions
+    sum(rdi a: i64, rsi b: i64)
+        returns rax n: i64
+    start()
+
+code
+function sum {
+    mov a, n
+    add b, n
+}
+
+function start {
+    regs  rdi x : i64
+          rsi y : i64
+          rax n : i64
+
+    mov 3, x
+    mov 4, y
+    mov sum(y, x), n
+    call print(n, " ", x, " ", y, "\n")
+    call exit(0)
+}

@@ -48,6 +48,8 @@
 /tests/arrays
 /tests/printbytes
 /tests/readslists
+/tests/fitedge
+/tests/stackkeep
 /tests/stats
 /tests/tools/ptyrun
 /tests/tools/heapagree

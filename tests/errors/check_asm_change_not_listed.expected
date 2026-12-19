@@ -1,2 +1,2 @@
-tests/errors/check_asm_change_not_listed.j10:10: error: line 10 changes rcx, which is not in the changes of f, and at the closing } on line 13 rcx does not hold its starting value
+tests/errors/check_asm_change_not_listed.j10:10: error: line 10 changes rcx, which is not in the changes of f, and nothing puts rcx back before the closing } on line 13
     List rcx in changes, or preserve it and restore it before every way out.

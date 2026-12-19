@@ -933,11 +933,12 @@ static void check_exit(Walk *w, State *st, int line, const char *where)
             continue;
         if (d->has_result && d->result_reg == r)
             continue;
+        /* Only preserve and restore put a register back as far as jp10 can
+         * tell: mov n, n, or a copy moved back, does not. */
         error_at(w->path, ri->changed_line, "line %d changes %s, which is not in the "
-                 "changes of %s, and at %s on line %d %s does not hold its starting "
-                 "value\n"
+                 "changes of %s, and nothing puts %s back before %s on line %d\n"
                  "List %s in changes, or preserve it and restore it before every way out.",
-                 ri->changed_line, reg_names[r], d->name, where, line, reg_names[r],
+                 ri->changed_line, reg_names[r], d->name, reg_names[r], where, line,
                  reg_names[r]);
     }
 }
@@ -2071,8 +2072,8 @@ void regcheck_function(Program *prog, FuncDef *f)
                            "never changes it\n"
                            "Remove it from the list.", reg_names[r], d->name, d->name);
             else if (w.exits > 0 && w.all_original[r])
-                warning_at(w.path, d->change_line[i], "%s is in the changes of %s, but it "
-                           "holds its starting value again at every way out\n"
+                warning_at(w.path, d->change_line[i], "%s is in the changes of %s, but "
+                           "preserve or restore puts it back at every way out\n"
                            "It can come off the list.", reg_names[r], d->name);
         }
     }

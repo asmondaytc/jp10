@@ -1,0 +1,38 @@
+# stackkeep: a preserve block puts back only its registers.  A stack
+# entry changed inside it keeps the change, and a result kept from a call
+# before it is still there after (from a hole-finding run against 1.0.1,
+# which got it right).
+program stackkeep
+
+functions
+    id(rdi a: i64)
+        returns rax n: i64
+    start()
+
+code
+function id {
+    mov a, n
+}
+
+function start {
+    stack k : i64
+    regs  rbx n : i64
+          rdi x : i64
+          rax r : i64
+
+    mov 11, k
+    mov 22, n
+    mov 5, x
+    mov id(x), r
+    preserve rbx {
+        mov 33, n
+        mov 44, k
+    }
+    cmp 22, n
+    je { call exit(1) }                # rbx put back: skip
+    cmp 44, k
+    je { call exit(2) }                # the stack keeps its change: skip
+    cmp 5, r
+    je { call exit(3) }                # the result is still there: skip
+    call exit(0)
+}
