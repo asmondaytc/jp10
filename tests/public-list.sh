@@ -8,9 +8,11 @@
 # The list holds, for each library in lib/, what jp10 public gives: each
 # public declaration on a line of its own, and each note of its Changes
 # banner as "note DATE NAME".  check fails when a declaration in the list
-# has changed or gone, and the library has no new note for its name: a note
-# that is not in the list yet.  Something new needs no note (chapter 5);
-# check names it, and make public-list adds it.
+# has changed or gone, and the library has no new note for its name: the
+# library has more notes for that name than the list has, so a second change
+# on the same day needs a second note.  Something new needs no note
+# (chapter 5); check names it, and make public-list adds it.  write runs
+# check first, and writes nothing if it fails: it is not a way round it.
 LIST=tests/public.list
 JP10=${2:-./jp10}
 TAB=$(printf '\t')
@@ -24,12 +26,7 @@ current() {
     rm -f "$LIST.one"
 }
 
-case $1 in
-write)
-    current > "$LIST.new" && mv "$LIST.new" "$LIST"
-    echo "$LIST: $(grep -cv "${TAB}note " "$LIST") public declarations, $(grep -c "${TAB}note " "$LIST") notes"
-    ;;
-check)
+check() {
     [ -f "$LIST" ] || { echo "there is no $LIST: make public-list writes it"; exit 1; }
     current > "$LIST.now" || exit 2
     awk -F "$TAB" -v list="$LIST" '
@@ -47,20 +44,18 @@ check)
         return name
     }
     FNR == NR {                         # the list
-        if ($2 ~ /^note /) { split($2, n, " "); oldnote[$1 " " n[3] " " n[2]] = 1; next }
+        if ($2 ~ /^note /) { split($2, n, " "); oldnote[$1 " " n[3]]++; next }
         k = key($1, $2); old[k] = $2; oldfile[k] = $1; order[++nold] = k
         next
     }
     {                                   # lib/ now
-        if ($2 ~ /^note /) { split($2, n, " "); newnote[$1 " " n[3] " " n[2]] = 1; next }
+        if ($2 ~ /^note /) { split($2, n, " "); newnote[$1 " " n[3]]++; next }
         k = key($1, $2); now[k] = $2; nowfile[k] = $1; norder[++nnow] = k
     }
-    # a new note for this name in this file: one the list does not have
-    function noted(file, name,    nk) {
-        for (nk in newnote)
-            if (index(nk, file " " name " ") == 1 && !(nk in oldnote))
-                return 1
-        return 0
+    # a new note for this name in this file: more notes than the list has,
+    # so two notes with the same date and name count as two
+    function noted(file, name) {
+        return newnote[file " " name] + 0 > oldnote[file " " name] + 0
     }
     END {
         bad = 0
@@ -90,7 +85,20 @@ check)
     }' "$LIST" "$LIST.now"
     status=$?
     rm -f "$LIST.now"
-    exit $status
+    return $status
+}
+
+case $1 in
+write)
+    if [ -f "$LIST" ]; then
+        check || { echo "$LIST is not written: add the notes above first"; exit 1; }
+    fi
+    current > "$LIST.new" && mv "$LIST.new" "$LIST"
+    echo "$LIST: $(grep -cv "${TAB}note " "$LIST") public declarations, $(grep -c "${TAB}note " "$LIST") notes"
+    ;;
+check)
+    check
+    exit $?
     ;;
 *)
     echo "usage: sh tests/public-list.sh write|check [JP10]"

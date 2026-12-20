@@ -3145,6 +3145,36 @@ if (cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>
 else
     bad "the public list: changes with notes" "$(cat "$S9/public.out")"
 fi
+# make public-list is no way round the check: a change with no note is
+# refused, and the list is left as it was.
+PU2="$S9/public2"
+mkdir -p "$PU2/tests"
+cp -r lib "$PU2/"
+cp tests/public.list tests/public-list.sh "$PU2/tests/"
+sed -i 's/^        public SORT_DOWN = 16 /        public SORT_DOWN = 32 /' "$PU2/lib/sort.j10"
+(cd "$PU2" && sh tests/public-list.sh write "$JP10_ABS") > "$S9/public.out" 2>&1
+status=$?
+if [ $status = 1 ] && cmp -s tests/public.list "$PU2/tests/public.list" \
+   && grep -qx 'lib/sort.j10: SORT_DOWN changed without a note' "$S9/public.out"; then
+    ok "make public-list refuses a change with no note, and leaves the list as it was"
+else
+    bad "make public-list with a change that has no note" "status $status" "$(cat "$S9/public.out")"
+fi
+# The same thing changed twice on one day: once the first change is
+# accepted, the second needs a note of its own, with the same date and name,
+# and passes with it.
+(cd "$PU" && sh tests/public-list.sh write "$JP10_ABS") > "$S9/public.out" 2>&1 \
+    || bad "make public-list accepts changes with notes" "$(cat "$S9/public.out")"
+sed -i 's/^        public SORT_DOWN = 32 /        public SORT_DOWN = 64 /' "$PU/lib/sort.j10"
+(cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>&1
+status=$?
+sed -i '/^##  Changes, newest first/a ##  2026-12-21  SORT_DOWN\n##      was: 32  now: 64' "$PU/lib/sort.j10"
+if [ $status = 1 ] && grep -qx 'lib/sort.j10: SORT_DOWN changed without a note' "$S9/public.out" \
+   && (cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>&1; then
+    ok "the public list: a second change on the same day needs a second note, and passes with it"
+else
+    bad "the public list: a second change on the same day" "status $status" "$(cat "$S9/public.out")"
+fi
 
 chmod -R u+rwx "$S9" 2> /dev/null
 
