@@ -1459,6 +1459,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - Changed words, not rules: only `preserve` and `restore` put a register back as far as jp10 can tell, so a register changed and set back any other way (`mov n, n` too) must be listed in `changes`. The docs said "holds its starting value again", which promised more than the check does. The message now says "nothing puts rbx back before the closing } on line 12".
 - Refused now (a bug fix): taking the address of a list of `reads` pointers, or passing it, as a pointer without the inner `reads`. Declare the pointer `*reads *u8`.
 - New: `reads` pointers on the stack, in `data` and in struct fields; the type `*reads *u8`.
+- Refused now (a bug fix): a shift or rotate by a variable count with `via rcx`, such as `shl n, b[i] via rcx` (1.0 and 1.0.1). The address was put in `rcx`, then the count overwrote `cl`, and the line shifted the wrong item. The message is "via rcx is the register the count goes through", also when the count is already in `rcx`. A constant count does not use `rcx`, so `via rcx` stays allowed with one. The only other instruction with registers of its own is division, which already refuses `via rax` and `via rdx`.
 - New names, which can clash with a program's own (the fix is to rename the program's one):
   - system calls: `getdents64`, `newfstatat`, `fstat`;
   - `strings`: `bytes_equal`;

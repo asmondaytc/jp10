@@ -2766,6 +2766,13 @@ static void assign_scratch(Ctx *ctx, Stmt *s, int own)
         if (s->via == R11)
             error_at(ctx->path, s->line, "via r11 is not needed\n"
                      "r11 is already the scratch register.  Remove via, or name another one.");
+        /* A shift by a variable writes its count into cl after the
+         * address is made, so rcx cannot carry the address (as rax and
+         * rdx cannot for a division).  Also when the count is already in
+         * rcx: the via register would overwrite the count. */
+        if (s->via == RCX && is_shift(s) && s->places[0].kind != P_CONST)
+            error_at(ctx->path, s->line, "via rcx is the register the count goes through\n"
+                     "Name another register: %s by a variable puts its count in cl.", s->op);
         if (n == 0)
             error_at(ctx->path, s->line, "this line needs no scratch register\n"
                      "Remove via %s.", reg_names[s->via]);

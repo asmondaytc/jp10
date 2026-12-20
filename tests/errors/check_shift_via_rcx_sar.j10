@@ -1,0 +1,18 @@
+# via rcx would carry the address of b[i], and the count then overwrites cl.
+program bad
+
+data    b : i8[4] = { 0, 0, 0, 0 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rax i : i32
+          rdx n : u8
+
+    mov 2, i
+    mov 1, n
+    sar n, b[i] via rcx
+    call exit(0)
+}

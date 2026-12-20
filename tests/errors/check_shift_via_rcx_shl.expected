@@ -1,0 +1,2 @@
+tests/errors/check_shift_via_rcx_shl.j10:16: error: via rcx is the register the count goes through
+    Name another register: shl by a variable puts its count in cl.

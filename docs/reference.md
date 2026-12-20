@@ -170,7 +170,7 @@ If the value does not fit, nothing is stored. A `je` or `jne` must come next. Wh
 
 ### Shifts
 
-A constant count must be smaller than the type. A variable count goes through `rcx`, which is destroyed unless the count is already there. The processor uses only the low 5 bits of the count, or 6 for 64-bit values.
+A constant count must be smaller than the type. A variable count goes through `rcx`, which is destroyed unless the count is already there. So a line with a variable count cannot name `via rcx` for its address: `shl n, b[i] via rcx` is refused, as a division refuses `via rax` and `via rdx`. Name another register. A constant count does not use `rcx`, so `shl 1, b[i] via rcx` is allowed. The processor uses only the low 5 bits of the count, or 6 for 64-bit values.
 
 ## 7. Jumps and blocks
 
