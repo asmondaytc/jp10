@@ -1,0 +1,30 @@
+######################################################################
+##  widen.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn widen.c, from gcc's -Og code
+######################################################################
+library widen
+
+functions
+    public low_byte(rdi c: i8)
+        returns rax i64
+    public pick(rdi a: reads *i32, rsi i: i32)
+        returns rax i64
+        changes rsi
+    public wide(rdi x: i32)
+        returns rax u64
+
+code
+function low_byte {
+    return c as u8                      # return (unsigned char)c;    gcc: movzbl
+}
+
+function pick {
+    regs  rsi i2 : i64                  # i, widened to 64 bits
+
+    mov i, i2                           # return a[i];
+    return a[i2]                        # gcc: movslq
+}
+
+function wide {
+    return x as u32                     # return (unsigned)x;
+}

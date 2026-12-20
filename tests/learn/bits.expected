@@ -1,0 +1,59 @@
+######################################################################
+##  bits.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn bits.c, from gcc's -Og code
+######################################################################
+library bits
+
+functions
+    public count_bits(rdi x: u64)
+        returns rax i32
+        changes rdx, rdi
+    public rotate_left(rdi x: u64, rsi k: i32)
+        returns rax u64
+        changes rcx
+    public set_bits(rdi flags: u32, rsi on: u32, rdx off: u32)
+        returns rax u32
+        changes rdx, rdi
+
+code
+function count_bits {
+    regs  rax n  : i32
+          rdx v1 : u64                  # no name in the C
+
+    mov 0, n                            # int n = 0;
+    loop {
+        test x, x                       # while (x != 0) {
+        je break                        # gcc: jne back
+        mov x, v1                       #     x &= x - 1;    gcc: leaq -1(%rdi), %rdx
+        sub 1, v1
+        and v1, x
+        add 1, n                        #     n++;
+    }
+    return n                            # return n;
+}
+
+# parity: not written in JP10
+#   bits.c:21:  return x & 1;
+#   gcc:  andl $1, %eax
+#   why:  gcc: andl $1, %eax reads the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused for now (PLAN.md, jp10 learn, decision 1)
+
+function rotate_left {
+    regs  rax v1 : u64                  # no name in the C
+          rcx v2 : i32                  # no name in the C
+
+    mov x, v1                           # return (x << (k & 63)) | (x >> (-k & 63));
+    mov k, v2
+    and 63, v2                          # gcc: none; the processor keeps the low 6 bits of the count itself, and --check wants it said
+    rol v2, v1                          # gcc: rolq %cl, %rax
+    return v1
+}
+
+function set_bits {
+    regs  rax v1 : u32                  # no name in the C
+
+    or on, flags                        # return (flags | on) & ~off;
+    not off
+    mov flags, v1
+    and off, v1
+    return v1
+}

@@ -3258,11 +3258,24 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
         fi
     done
 }
-for lesson in count length reverse pairs fib divide; do
+for lesson in count length reverse pairs fib divide primes; do
     learn_lesson $lesson
 done
+learn_lesson bits learn 1               # parity is refused: decision 1
+learn_lesson widen tests/learn          # widenings gcc does each way
+# a refused function: no JP10 for it, its C line, gcc's instruction and the
+# reason where it would be, and its name at the end with status 1
+if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
+   && grep -q '^#   bits.c:21:  return x & 1;$' "$LE/bits.j10" \
+   && grep -q '^#   gcc:  andl \$1, %eax$' "$LE/bits.j10" \
+   && grep -q 'decision 1' "$LE/bits.j10" && ! grep -q 'parity(' "$LE/bits.j10" \
+   && grep -q 'not written in JP10: parity$' "$LE/bits.err"; then
+    ok "learn: a refused function gets its C line, gcc's instruction and the reason, and no JP10"
+else
+    bad "learn: the refused parity" "$(cat "$LE/bits.err")"
+fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length reverse pairs fib divide; do
+for lesson in count length reverse pairs fib divide bits primes widen; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else

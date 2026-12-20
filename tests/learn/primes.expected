@@ -1,0 +1,140 @@
+######################################################################
+##  primes.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn primes.c, from gcc's -Og code
+######################################################################
+library primes
+
+functions
+    public gcd(rdi a: i64, rsi b: i64)
+        returns rax i64
+        changes rdx, rsi
+    public lcm(rdi a: i64, rsi b: i64)
+        returns rax i64
+        changes rcx, rdx, rsi
+    public is_prime(rdi n: i64)
+        returns rax i32
+        changes rcx, rdx
+    public next_prime(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    public sum_primes(rdi below: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+    public lcm_of_primes(rdi below: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+
+code
+function gcd {
+    regs  rax a2 : i64                  # a, here too
+          rdx b2 : i64                  # b, here too
+
+    mov a, a2
+    loop {
+        test b, b                       # while (b != 0) {
+        je break                        # gcc: jne back
+        idiv b, a2 -> _, b2             #     long t = a % b;    gcc: cqto; idivq %rsi
+        mov b, a2                       #     a = b;
+        mov b2, b                       #     b = t;
+    }
+    return a2                           # return a;
+}
+
+function lcm {
+    regs  rbx a2 : i64                  # a, here too
+          rbp b2 : i64                  # b, here too
+          rax v1 : u8                   # no name in the C
+          rdx v2 : u8                   # no name in the C
+          rax v3 : i64                  # no name in the C
+          rcx v5 : i64                  # no name in the C
+
+    preserve rbp, rbx {                 # gcc: pushq %rbp, pushq %rbx
+        mov a, a2
+        mov b, b2
+        test a, a                       # if (a == 0 || b == 0)
+        mov 0, v1                       # gcc: sete %al
+        jne { mov 1, v1 }               # only when a is 0: skip this if it is not
+        test b, b
+        mov 0, v2                       # gcc: sete %dl
+        jne { mov 1, v2 }               # only when b is 0: skip this if it is not
+        or v2, v1
+        je { return 0 }                 #     return 0;    only when v1 is not 0: skip this if it is
+        mov gcd(a, b), v5               # return a / gcd(a, b) * b;
+        idiv v5, a2 -> v3               # gcc: movq %rbx, %rax; cqto; idivq %rcx
+        imul b2, v3
+        return v3
+    }
+}
+
+function is_prime {
+    regs  rcx d  : i64
+          rax v1 : i64                  # no name in the C
+          rdx v4 : i64                  # no name in the C
+
+    if n <= 1 { return 0 }              # if (n < 2) return 0;    gcc: cmpq $1, %rdi; jle to it
+    mov 2, d                            # for (long d = 2; d * d <= n; d++)
+    loop {
+        mov d, v1
+        imul d, v1
+        cmp n, v1
+        jg break
+        idiv d, n -> _, v4              #     if (n % d == 0)    gcc: movq %rdi, %rax; cqto; idivq %rcx
+        test v4, v4
+        jne { return 0 }                # only when v4 is 0: skip this if it is not   gcc: je to it
+        add 1, d
+    }
+    return 1                            # return 1;
+}
+
+function next_prime {
+    regs  rbx n2 : i64                  # n, here too
+          rax v2 : i32                  # no name in the C
+
+    preserve rbx {                      # gcc: pushq %rbx
+        mov n, n2
+        loop {
+            add 1, n2                   #     n++;
+            mov is_prime(n2), v2        # while (!is_prime(n));
+            test v2, v2
+        } je
+        return n2                       # return n;
+    }
+}
+
+function sum_primes {
+    regs  rbp below2 : i64              # below, here too
+          rdi p      : i64
+          rbx sum    : i64
+
+    preserve rbp, rbx {                 # gcc: pushq %rbp, pushq %rbx
+        mov below, below2
+        mov next_prime(1), p            # for (long p = next_prime(1); p < below; p = next_prime(p))
+        mov 0, sum                      # long sum = 0;
+        loop {
+            cmp below2, p
+            jge break                   # gcc: jl back
+            add p, sum                  #     sum += p;
+            mov next_prime(p), p
+        }
+        return sum                      # return sum;
+    }
+}
+
+function lcm_of_primes {
+    regs  r12 below2 : i64              # below, here too
+          rbx p      : i64
+          rbp l      : i64
+
+    preserve r12, rbp, rbx {            # gcc: pushq %r12, pushq %rbp, pushq %rbx
+        mov below, below2
+        mov 2, p                        # for (long p = 2; p < below; p = next_prime(p))
+        mov 1, l                        # long l = 1;
+        loop {
+            cmp below2, p
+            jge break                   # gcc: jl back
+            mov lcm(l, p), l            #     l = lcm(l, p);
+            mov next_prime(p), p
+        }
+        return l                        # return l;
+    }
+}
