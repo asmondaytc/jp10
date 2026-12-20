@@ -19,8 +19,7 @@ function count_char {
         mov s[0], v1                    # while (*s != 0) {     gcc: movzbl
         test v1, v1
         je break
-        cmp c, v1                       #     if (*s == c)
-        jne { add 1, n }                #         n++;
+        if v1 = c { add 1, n }          #     if (*s == c) n++;   gcc: cmpb %sil, %al; jne
         add 1, s                        #     s++;
     }
     return n                            # return n;

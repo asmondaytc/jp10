@@ -24,8 +24,7 @@ function largest {
         cmp n, i
         jge break
         mov a[i], v1                    #     if (a[i] > best)
-        cmp best, v1
-        jle { mov v1, best }            #         best = a[i];
+        if v1 > best { mov v1, best }   #         best = a[i];    gcc: cmpl %ecx, %edx; jle
         add 1, i
     }
     return best                         # return best;
@@ -39,7 +38,8 @@ function average {
           xmm0 r   : f64                # no name in the C: the answer
 
     test n, n                           # if (n == 0)
-    jne { return 0.0 }                  #     return 0.0;       gcc: je to a pxor %xmm0, %xmm0 at the end
+    jne { return 0.0 }                  #     return 0.0;       only when n is 0: skip this if it is not
+                                        #                       gcc: je to a pxor %xmm0, %xmm0 at the end
     mov 0, i                            # for (long i = 0; i < n; i++)
     mov 0, sum                          # long sum = 0;
     loop {

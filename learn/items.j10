@@ -51,14 +51,15 @@ function cheapest {
     loop {
         cmp n, i
         jge break
-        cmp 0, best                     #     if (best == 0 || items[i].price < best->price)    gcc: testq
-        jne {
+        if best = 0 {                   #     if (best == 0 || items[i].price < best->price)    gcc: testq; je
             lea items[i], best          #         best = &items[i];
         } else {
             mov best.price, v1
             ucomisd items[i].price, v1  #     gcc: comisd, which sets the same flags
-            jp {                        #     not a number: not cheaper, as for gcc's jbe
-                jbe { lea items[i], best }
+            jp {                        #     only when both are numbers: skip this if one is not,
+                jbe {                   #       which gcc's jbe skips too
+                    lea items[i], best  #     only when items[i] is cheaper: skip this if not
+                }
             }
         }
         add 1, i

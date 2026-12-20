@@ -49,8 +49,7 @@ function list_sum {
 function list_last {
     regs  rax last : *node              # p, one step behind
 
-    cmp 0, p                            # if (p == 0)           gcc: testq
-    jne { return p }                    #     return 0;
+    if p = 0 { return p }               # if (p == 0) return 0;     gcc: testq; je
     loop {
         mov p, last                     # while (p->next != 0)  p = p->next;
         mov p.next, p

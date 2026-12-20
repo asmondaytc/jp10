@@ -1,5 +1,5 @@
 ######################################################################
-##  primes.c: one file with five functions that call each other  (lesson 12)
+##  primes.c: one file with six functions that call each other  (lesson 12)
 ######################################################################
 library primes
 
@@ -52,12 +52,12 @@ function lcm {
         mov b, b2
         test a, a                       # if (a == 0 || b == 0)
         mov 0, z1                       #                       gcc: sete %al
-        jne { mov 1, z1 }
+        jne { mov 1, z1 }               #   only when a is 0: skip this if it is not
         test b, b
         mov 0, z2                       #                       gcc: sete %dl
-        jne { mov 1, z2 }
+        jne { mov 1, z2 }               #   only when b is 0: skip this if it is not
         or z2, z1
-        je { return 0 }                 #     return 0;
+        je { return 0 }                 #     return 0;   only when one of them is 0: skip this if neither is
         mov gcd(a, b), g                # return a / gcd(a, b) * b;
         idiv g, a2 -> r                 #                       gcc: movq %rbx, %rax; cqto; idivq %rcx
         imul b2, r
@@ -70,8 +70,7 @@ function is_prime {
           rax v1 : i64                  # no name in the C: d * d
           rdx v2 : i64                  # no name in the C: n % d
 
-    cmp 1, n                            # if (n < 2)
-    jg { return 0 }                     #     return 0;         gcc: jle to it
+    if n <= 1 { return 0 }              # if (n < 2) return 0;      gcc: cmpq $1, %rdi; jle to it
     mov 2, d                            # for (long d = 2; d * d <= n; d++)
     loop {
         mov d, v1
@@ -80,7 +79,8 @@ function is_prime {
         jg break
         idiv d, n -> _, v2              #     if (n % d == 0)   gcc: movq %rdi, %rax; cqto; idivq %rcx
         test v2, v2
-        jne { return 0 }                #         return 0;     gcc: je to it
+        jne { return 0 }                #         return 0;     only when n % d is 0: skip this if not
+                                        #                       gcc: je to it
         add 1, d
     }
     return 1                            # return 1;

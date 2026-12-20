@@ -30,8 +30,7 @@ function find_pair {
             jge break
             mov a[j], v2                #         if (a[i] + a[j] == sum)
             add a[i], v2
-            cmp sum, v2
-            jne {                       #             goto found;
+            if v2 = sum {               #             goto found;       gcc: cmpl %edx, %eax; jne
                 mov i, r                # return i * 1000 + j;  gcc: imulq $1000, %r8, %rax
                 imul 1000, r
                 add j, r

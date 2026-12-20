@@ -16,8 +16,7 @@ function fib {
 
     preserve r14, rbx {                 # gcc: pushq %r14, pushq %rbx, and subq $8, %rsp,
         mov n, n2                       #   which JP10 does itself
-        cmp 1, n                        # if (n < 2)
-        jg { return n }                 #     return n;         gcc: jle to it
+        if n <= 1 { return n }          # if (n < 2) return n;      gcc: cmpl $1, %edi; jle to it
         sub 1, n                        # return fib(n - 1) + fib(n - 2);   gcc: leal -1(%rdi), %edi
         mov fib(n), v1
         mov n2, n                       #                       gcc: leal -2(%rbx), %edi

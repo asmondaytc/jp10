@@ -44,6 +44,9 @@ function digits {
             mulq %rsi
         }
         shr 3, n2
+                                        #     Written by hand: div 10, n2 -> n2
+                                        #     gcc's way is faster; div is the one to use
+                                        #     unless you have measured.
         add 1, count                    #     count++;
     }
     return count                        # return count;
@@ -74,6 +77,9 @@ function digit_sum {
         sub v1, n                       #     n - q * 10 is n % 10
         add n, sum
         mov q, n                        #     n /= 10;
+                                        #     Written by hand: idiv 10, n -> n, r
+                                        #     gcc's way is faster; idiv is the one to use
+                                        #     unless you have measured.
     }
     return sum                          # return sum;
 }
