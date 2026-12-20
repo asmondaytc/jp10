@@ -228,19 +228,18 @@ def main():
 
     # where JP10's dupes spends its time
     print("  stages ...")
-    names = ["walk", "sort", "group_sort_path", "group_sort", "hash", "compare", "other", "report", "free"]
+    names = ["walk", "sort", "group_sort", "hash", "compare", "other", "report", "free"]
     label = {"walk": "walking the folders (getdents64, newfstatat)",
              "sort": "sorting: by inode twice, by key three times, the groups",
-             "group_sort_path": "sort_by_group: its pass over the paths",
-             "group_sort": "sort_by_group: its other three passes",
+             "group_sort": "sorting by group: every file, also those in no group",
              "hash": "hashing: the first 4096 bytes, then whole files",
              "compare": "comparing byte by byte",
              "other": "the rest of matching: links, runs, groups",
              "report": "the report: printing", "free": "giving the memory back"}
     L += ["## Where JP10's dupes spends its time", "",
           "A copy of dupes.j10 that reads the clock between its stages (bench/dupes/stages.py) and prints the "
-          f"same; median of {REPS['small']} runs for each stage. Sorting by group is split in two to show the "
-          "pass over the paths, which takes every file, also the ones in no group.", "",
+          f"same; median of {REPS['small']} runs for each stage. Sorting by group is shown on its own, as it "
+          "takes every file, also those in no group, which nasmkit's compare skips.", "",
           "| Stage | small | mixed | large |", "|---|---|---|---|"]
     st = {}
     for ds in SETS[1:]:

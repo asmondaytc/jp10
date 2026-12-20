@@ -65,9 +65,9 @@ static int cmp_f64(double a, double b)
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
-static int compare(const void *pa, const void *pb)
+/* -1, 0, 1 for items a and b by one key: kind and down */
+static int compare_one(long a, long b)
 {
-    long a = *(const long *)pa, b = *(const long *)pb;
     int c = 0;
 
     switch (kind) {
@@ -100,9 +100,26 @@ static int compare(const void *pa, const void *pb)
     }
     if (down)
         c = -c;
+    return c;
+}
+
+/* the keys of a record sort: kind and down for each; the first decides */
+static int nkeys;
+static int keykind[3], keydown[3];
+
+static int compare(const void *pa, const void *pb)
+{
+    long a = *(const long *)pa, b = *(const long *)pb;
+    int c = 0;
+
+    for (int i = 0; i < nkeys && c == 0; i++) {
+        kind = keykind[i];
+        down = keydown[i];
+        c = compare_one(a, b);
+    }
     if (c != 0)
         return c;
-    return a < b ? -1 : a > b;
+    return a < b ? -1 : a > b;          /* stable */
 }
 
 /* the value for item k of n under the pattern, from 0 to range-1 */
@@ -167,7 +184,6 @@ int main(int argc, char **argv)
     const char *what, *pattern;
     FILE *in, *want;
     long n, k, *order;
-    int f, d;
 
     if (argc != 6) {
         fprintf(stderr, "usage: sortagree DIR KIND N PATTERN SEED\n");
@@ -197,7 +213,7 @@ int main(int argc, char **argv)
         for (k = 0; k < n; k++)       /* across the whole range, both signs */
             uvals[k] = pattern_value(pattern, k, n, 1000003) * 18446000000000ULL;
         fwrite(ivals, 8, (size_t)n, in);
-        kind = what[0] == 'i' ? 13 : 14;
+        nkeys = 1; keydown[0] = 0; keykind[0] = what[0] == 'i' ? 13 : 14;
         qsort(order, (size_t)n, sizeof *order, compare);
         for (k = 0; k < n; k++)
             fwrite(&ivals[order[k]], 8, 1, want);
@@ -206,7 +222,7 @@ int main(int argc, char **argv)
         for (k = 0; k < n; k++)
             fvals[k] = decimal(pattern, k, n);
         fwrite(fvals, 8, (size_t)n, in);
-        kind = 15;
+        nkeys = 1; keydown[0] = 0; keykind[0] = 15;
         qsort(order, (size_t)n, sizeof *order, compare);
         for (k = 0; k < n; k++)
             fwrite(&fvals[order[k]], 8, 1, want);
@@ -216,7 +232,7 @@ int main(int argc, char **argv)
             texts[k] = text(pattern, k, n);
             fwrite(texts[k], 1, strlen(texts[k]) + 1, in);
         }
-        kind = 6;
+        nkeys = 1; keydown[0] = 0; keykind[0] = 6;
         qsort(order, (size_t)n, sizeof *order, compare);
         for (k = 0; k < n; k++)
             fwrite(texts[order[k]], 1, strlen(texts[order[k]]) + 1, want);
@@ -238,17 +254,31 @@ int main(int argc, char **argv)
         fwrite(recs, sizeof *recs, (size_t)n, in);
         for (k = 0; k < n; k++)
             fwrite(texts[k], 1, strlen(texts[k]) + 1, in);
-        /* fields i u s(as i64) s(as u64) x t, each up then down */
-        for (f = 1; f <= 6; f++)
-            for (d = 0; d <= 1; d++) {
-                kind = f;
-                down = d;
-                for (k = 0; k < n; k++)
-                    order[k] = k;
-                qsort(order, (size_t)n, sizeof *order, compare);
-                for (k = 0; k < n; k++)
-                    fwrite(&recs[order[k]].id, 8, 1, want);
+        /* fields i u s(as i64) s(as u64) x t, each up then down; then
+           several keys: u, i down; x down, t, s; t down, u */
+        static const int multi[3][4][2] = {
+            { {2, 0}, {1, 1} },
+            { {5, 1}, {6, 0}, {3, 0} },
+            { {6, 1}, {2, 0} } };
+        static const int nmulti[3] = { 2, 3, 2 };
+        for (int sort = 0; sort < 15; sort++) {
+            if (sort < 12) {
+                nkeys = 1;
+                keykind[0] = sort / 2 + 1;
+                keydown[0] = sort % 2;
+            } else {
+                nkeys = nmulti[sort - 12];
+                for (int i = 0; i < nkeys; i++) {
+                    keykind[i] = multi[sort - 12][i][0];
+                    keydown[i] = multi[sort - 12][i][1];
+                }
             }
+            for (k = 0; k < n; k++)
+                order[k] = k;
+            qsort(order, (size_t)n, sizeof *order, compare);
+            for (k = 0; k < n; k++)
+                fwrite(&recs[order[k]].id, 8, 1, want);
+        }
     } else {
         fprintf(stderr, "sortagree: no kind %s\n", what);
         return 2;

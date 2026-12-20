@@ -12,3 +12,8 @@ c as SORT_I64: past the record: -22
 c as SORT_U32, in 12-byte records: -22
 an offset below 0: -22
 an offset at the record's end: -22
+no keys: -22
+keys below 0: -22
+a, then c as SORT_I32: 0
+a, then kind 7: -22
+a, then c as SORT_I64: past the record: -22

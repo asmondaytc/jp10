@@ -4,8 +4,8 @@
 Each mark(STAGE) adds the time since the last mark to that stage, read
 with clock_gettime(CLOCK_MONOTONIC) in an asm block (JP10 declares no
 clock).  At the end the totals go to standard error, in nanoseconds, as
-one line: "stages walk=N sort=N group_sort=N group_sort_path=N hash=N
-compare=N other=N report=N free=N".  Each change is an exact piece of
+one line: "stages walk=N sort=N group_sort=N hash=N compare=N other=N
+report=N free=N".  Each change is an exact piece of
 text, so a change to dupes.j10 that moves one stops this script instead of
 timing the wrong thing.  The copy gives the same output as dupes.j10."""
 import sys
@@ -20,15 +20,14 @@ def change(old, new, count=1):
         sys.exit(f"stages.py: expected {count} of {old!r} in {src}, found {n}")
     text = text.replace(old, new)
 
-STAGES = ["walk", "sort", "group_sort", "group_sort_path", "hash", "compare",
-          "other", "report", "free"]
+STAGES = ["walk", "sort", "group_sort", "hash", "compare", "other", "report", "free"]
 # slots 0 and 1: the clock's answer; 2: the last mark; 3 on: the stages; 15: before the first
 consts = "".join(f"        T_{s.upper()} = {i + 3}\n" for i, s in enumerate(STAGES))
 change("const   HEAD       = 4096", "const   T_START = 15\n" + consts + "        HEAD       = 4096")
 change("buffers ", "buffers timer : i64[16]\n        ", 1)
 change("    narrow(rdi step: i64)\n", "    mark(rdi stage: i64)\n        changes timer\n    narrow(rdi step: i64)\n")
 # the functions that mark, and those that call them, change timer
-for fn in ("    narrow(rdi step: i64)\n", "    match_files()\n", "    sort_by_group()                    # group (none last), first name, state, path\n"):
+for fn in ("    narrow(rdi step: i64)\n", "    match_files()\n"):
     i = text.index(fn) + len(fn)
     j = text.index("\n    ", i)                     # the end of its declaration
     while text[j + 5] == " ":                       # continuation lines
@@ -81,7 +80,4 @@ change("        # before it: nasmkit moved onto it, and lost the link (dupes a a
        "        # before it: nasmkit moved onto it, and lost the link (dupes a a b,\n        # with b a hard link of a).\n        call sort_by_inode()\n        call mark(T_SORT)\n")
 change("        call sort_by_group()\n        mov groups, g\n", "        call mark(T_OTHER)\n        call sort_by_group()\n        call mark(T_GROUP_SORT)\n        mov groups, g\n")
 change("        call sort_groups()\n    }\n}", "        call mark(T_OTHER)\n        call sort_groups()\n        call mark(T_SORT)\n    }\n}")
-# sort_by_group: its pass over the paths on its own
-change("function sort_by_group {\n    call by_field(offsetof(File, path), SORT_TEXT)\n",
-       "function sort_by_group {\n    call by_field(offsetof(File, path), SORT_TEXT)\n    call mark(T_GROUP_SORT_PATH)\n")
 open(dst, "w").write(text)

@@ -152,6 +152,21 @@ data    long_names  : reads *u8[NOPTIONS] = { "min-size", "empty", "name", "dept
             "Exit status: 0, 1 if a file or folder could not be read, 2 a bad option." }
         units       : reads *u8[6] = { "KiB", "MiB", "GiB", "TiB", "PiB", "EiB" }
         here        : u8[2] = { '.', 0 }      # the current folder, when none is named
+        # the keys of each sort: where each is in the record, and its
+        # kind; the first decides, the next only between equals
+        by_inode    : i64[6] = { offsetof(File, dev),   SORT_U64,
+                                 offsetof(File, ino),   SORT_U64,
+                                 offsetof(File, path),  SORT_TEXT }
+        by_key      : i64[8] = { offsetof(File, state), SORT_U64,
+                                 offsetof(File, size),  SORT_I64,
+                                 offsetof(File, h1),    SORT_U64,
+                                 offsetof(File, h2),    SORT_U64 }
+        by_group    : i64[8] = { offsetof(File, order), SORT_U64,   # files in no group last
+                                 offsetof(File, prim),  SORT_TEXT,
+                                 offsetof(File, state), SORT_U64,
+                                 offsetof(File, path),  SORT_TEXT }
+        by_waste    : i64[4] = { offsetof(Group, waste), SORT_U64 + SORT_DOWN,
+                                 offsetof(Group, path),  SORT_TEXT }
         # the command line, and the folders and files it names
         nargs       : i64 = 0
         args        : **u8 = 0
@@ -246,22 +261,22 @@ functions
         changes files, nfiles, room, paths, info, errors, walk
         uses    options
 
-    # ---- sorting: stable, one field at a time, the last field first ----
-    by_field(rdi at: i64, rsi kind: i32)      # files sorted by the field at offset at
+    # ---- sorting: stable, by a list of keys ----
+    by_keys(rdi keys: reads *i64, rsi n: i64)  # the files, by n keys
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         uses    files, nfiles
     sort_by_inode()                    # device, inode, path
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        uses    files, nfiles
+        uses    files, nfiles, by_inode
     sort_by_key()                      # state, size, h1, h2
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        uses    files, nfiles
+        uses    files, nfiles, by_key
     sort_by_group()                    # group (none last), first name, state, path
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        uses    files, nfiles
+        uses    files, nfiles, by_group
     sort_groups()                      # most bytes wasted first, then by path
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        uses    groups, ngroups
+        uses    groups, ngroups, by_waste
 
     # ---- narrowing them down ----
     run_end(rdi i: i64, rsi step: i64)
@@ -287,12 +302,12 @@ functions
     narrow(rdi step: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes bufa, bufb, bad_path, last_group, bytes_read, errors
-        uses    files, nfiles
+        uses    files, nfiles, by_key
     match_files()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes bufa, bufb, bad_path, last_group, bytes_read, errors, links, repeats
         changes groups, ngroups
-        uses    files, nfiles
+        uses    files, nfiles, by_inode, by_key, by_group, by_waste
 
     # ---- the report ----
     print_size(rdi n: u64)             # "1.5 KiB", added to the line
@@ -863,36 +878,29 @@ function scan_root {
 
 # ---- sorting ---------------------------------------------------------------------------
 # A key is a field's place in File, with the kind of that field: the
-# offset says nothing of its type, so each kind below must match its field.
-function by_field {
+# offset says nothing of its type, so each kind in the lists must match
+# its field.
+function by_keys {
     regs  rax s   : i64
           r9  f   : *File
           r9  raw : *u8
 
     mov files, f
     mov f as *u8, raw
-    mov sort_records(raw, nfiles, sizeof(File), at, kind), s
+    mov sort_records(raw, nfiles, sizeof(File), keys, n), s
     if s < 0 { call out_of_memory() }
 }
 
 function sort_by_inode {
-    call by_field(offsetof(File, path), SORT_TEXT)
-    call by_field(offsetof(File, ino), SORT_U64)
-    call by_field(offsetof(File, dev), SORT_U64)
+    call by_keys(by_inode, 3)
 }
 
 function sort_by_key {
-    call by_field(offsetof(File, h2), SORT_U64)
-    call by_field(offsetof(File, h1), SORT_U64)
-    call by_field(offsetof(File, size), SORT_I64)
-    call by_field(offsetof(File, state), SORT_U64)
+    call by_keys(by_key, 4)
 }
 
 function sort_by_group {
-    call by_field(offsetof(File, path), SORT_TEXT)
-    call by_field(offsetof(File, state), SORT_U64)
-    call by_field(offsetof(File, prim), SORT_TEXT)
-    call by_field(offsetof(File, order), SORT_U64)
+    call by_keys(by_group, 4)
 }
 
 function sort_groups {
@@ -902,11 +910,7 @@ function sort_groups {
 
     mov groups, g
     mov g as *u8, raw
-    mov sort_records(raw, ngroups, sizeof(Group), offsetof(Group, path), SORT_TEXT), s
-    if s < 0 { call out_of_memory() }
-    mov groups, g
-    mov g as *u8, raw
-    mov sort_records(raw, ngroups, sizeof(Group), offsetof(Group, waste), SORT_U64 + SORT_DOWN), s
+    mov sort_records(raw, ngroups, sizeof(Group), by_waste, 2), s
     if s < 0 { call out_of_memory() }
 }
 

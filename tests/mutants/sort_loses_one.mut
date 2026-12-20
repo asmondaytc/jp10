@@ -1,24 +1,10 @@
 # A sort that loses one item: when the right run runs out first, the left run's first leftover is skipped.
 file lib/sort.j10
 old
-        loop {
+        loop {                         # what is left of the left run
             cmp m, i
-            jae break
-            call copy_bytes(i, k, w)
-            add w, i
-            add w, k
-        }
-        loop {
-            cmp h, j
 new
-        add w, i
-        loop {
+        inc i
+        loop {                         # what is left of the left run
             cmp m, i
-            jae break
-            call copy_bytes(i, k, w)
-            add w, i
-            add w, k
-        }
-        loop {
-            cmp h, j
 end

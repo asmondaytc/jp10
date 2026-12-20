@@ -1,22 +1,35 @@
 ######################################################################
 ##  sort.j10: sorting (stage 9)
 ######################################################################
-# Whole numbers, decimals, texts, and records by one of their fields.
+##  Changes, newest first
+##  2026-12-19  sort_records
+##      was: sort_records(p, n, bytes, at, how), one key
+##      now: sort_records(p, n, bytes, keys, nkeys), a list of keys
+##      fix: keys holds two numbers for each key, at and how:
+##           { offsetof(Item, size), SORT_I64 }, and nkeys is 1
+##      why: dupes sorted by four keys with four sorts, each moving
+##           every whole record many times
+# Whole numbers, decimals, texts, and records by a list of their fields.
 # Every sort is stable: equal items keep their order.  It is a merge sort,
 # so a list in order, backwards, or all the same takes at most n log n
 # steps.  Runs of 16 are sorted first by insertion, and two runs already in
-# order are copied without being compared item by item.  It needs scratch
-# space as large as the list, from the heap: -12 if there is none.
+# order are copied without being compared item by item.  Texts are sorted
+# as their list of pointers.  Records, and whole numbers and decimals,
+# which are records of one 8-byte key, are sorted as a list of their
+# numbers; then each record is moved once, to its place.  The scratch space
+# comes from the heap once for each sort: -12 if there is none.
 #
 # Decimals: -0.0 and 0.0 are equal; not a number comes last, whichever
 # way the list is sorted.  Texts: byte by byte, the bytes unsigned, a
 # shorter text before a longer one that starts with it.
 #
-# A record's key is named by where it is in the record, offsetof(Item,
-# size), and by its kind.  The offset says nothing of the field's type,
-# so the kind must be right: a 32-bit field sorted as SORT_I64 is read
-# past its end, into the next field, and nothing notices.  The key must
-# lie inside the record: -22 if not.
+# A record's keys are a list of two numbers for each: where the key is in
+# the record, offsetof(Item, size), and its kind.  The first key decides;
+# the second only between records the first finds equal, and so on.  The
+# offset says nothing of the field's type, so the kind must be right: a
+# 32-bit field sorted as SORT_I64 is read past its end, into the next
+# field, and nothing notices.  Each key must lie inside the record: -22 if
+# not.
 library sort
 use heap
 
@@ -30,40 +43,42 @@ const   public SORT_I32  = 1           # the kind of a record's key
         RUN = 16                       # sorted by insertion before merging
 
 # The sort being done: one at a time, as a program has one thread
-data    base  : *u8 = 0                # the records
-        items : i64 = 0                # how many
-        size  : i64 = 0                # bytes in each
-        off   : i64 = 0                # where the key is in a record
-        kind  : i32 = 0                # SORT_I32 ... SORT_TEXT
-        down  : i32 = 0                # 1: largest first
+data    base     : *u8 = 0             # the records
+        items    : i64 = 0             # how many
+        size     : i64 = 0             # bytes in each
+        keylist  : reads *i64 = 0      # two numbers for each key: where, what kind
+        keycount : i64 = 0
+        one      : i64[2] = { 0, 0 }   # the one key of sort_i64, sort_u64, sort_f64
 
 functions
     public sort_i64(rdi p: *i64, rsi n: i64)
         returns rax status: i64        # 0, or -12: no memory for the scratch space
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        changes base, items, size, off, kind, down
+        changes base, items, size, keylist, keycount, one
     public sort_u64(rdi p: *u64, rsi n: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        changes base, items, size, off, kind, down
+        changes base, items, size, keylist, keycount, one
     public sort_f64(rdi p: *f64, rsi n: i64)    # -0.0 = 0.0; not a number last
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        changes base, items, size, off, kind, down
+        changes base, items, size, keylist, keycount, one
     public sort_text(rdi p: **u8, rsi n: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
     public sort_text_reads(rdi p: *reads *u8, rsi n: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    # n records of `bytes` bytes from p, by the key `at` bytes into each,
-    # of the kind `how` (SORT_I32 ... SORT_TEXT, + SORT_DOWN)
-    public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx at: i64, r8 how: i32)
-        returns rax status: i64        # 0; -12; -22: how is not a kind, n or bytes
-                                       # is below 0, or the key does not lie inside
-                                       # the record (at below 0, or past its end)
+    # n records of `bytes` bytes from p, by nkeys keys.  keys holds two
+    # numbers for each: where the key is in a record (offsetof), and its
+    # kind (SORT_I32 ... SORT_TEXT, + SORT_DOWN).  The first key decides;
+    # the next only between records the first finds equal.
+    public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx keys: reads *i64, r8 nkeys: i64)
+        returns rax status: i64        # 0; -12; -22: n or bytes below 0, nkeys
+                                       # below 1, a kind that is not one, or a key
+                                       # that does not lie inside the record
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        changes base, items, size, off, kind, down
+        changes base, items, size, keylist, keycount
 
     # ---- the library's own ----
     copy_bytes(rdi from: reads *u8, rsi to: *u8, rdx n: i64)
@@ -71,20 +86,29 @@ functions
     text_before(rdi a: reads *u8, rsi b: reads *u8)
         returns rax i32                # 1 if a comes strictly before b
         changes rcx, rdx, r8
-    before(rdi a: reads *u8, rsi b: reads *u8)
-        returns rax first: i32         # 1 if record a's key comes strictly before b's
-        changes rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
-        uses    off, kind, down
-    insertion(rdi lo: i64, rsi hi: i64, rdx spare: *u8)   # base's records lo to hi
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
-        uses    base, size, off, kind, down
-    merge(rdi src: *u8, rsi dst: *u8, rdx lo: i64, rcx mid: i64, r8 hi: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, xmm0, xmm1, xmm2
-        uses    size, off, kind, down
-    run_sort()                         # base, items and size, by off, kind and down
+    text_order(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax i32                # -1: a first, 0: the same, 1: b first
+        changes rcx, rdx, r8
+    key_order(rdi a: reads *u8, rsi b: reads *u8, rdx how: i64)   # a and b: the keys
+        returns rax order: i32         # -1: a first, 0: the same, 1: b first
+        changes rcx, rdx, rsi, rdi, r8, r10, xmm0, xmm1
+    compare(rdi i: i64, rsi j: i64)    # records i and j of base, by every key
+        returns rax order: i32         # -1: i first, 0: the same, 1: j first
+        changes rcx, rdx, rsi, rdi, r8, r10, xmm0, xmm1
+        uses    base, size, keylist, keycount
+    insertion(rdi list: *i64, rsi lo: i64, rdx hi: i64)   # the record numbers lo to hi
+        changes rax, rcx, rdx, rsi, rdi, r8, r10, xmm0, xmm1
+        uses    base, size, keylist, keycount
+    merge(rdi src: *i64, rsi dst: *i64, rdx lo: i64, rcx mid: i64, r8 hi: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r10, xmm0, xmm1
+        uses    base, size, keylist, keycount
+    place(rdi order: *i64, rsi hold: *u8)   # record order[i] to place i, each moved once
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
+        uses    base, items, size
+    run_sort()                         # base, items and size, by keylist and keycount
         returns rax status: i64        # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
-        uses    base, items, size, off, kind, down
+        uses    base, items, size, keylist, keycount
     text_insertion(rdi list: *reads *u8, rsi lo: i64, rdx hi: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
     text_merge(rdi src: *reads *u8, rsi dst: *reads *u8, rdx lo: i64, rcx mid: i64, r8 hi: i64)
@@ -94,14 +118,15 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
 
 code
-# ---- whole numbers and decimals ----------------------------------------------------------
+# ---- whole numbers and decimals: records of one 8-byte key -------------------------------
 function sort_i64 {
     mov p as *u8, base
     mov n, items
     mov 8, size
-    mov 0, off
-    mov SORT_I64, kind
-    mov 0, down
+    mov 0, one[0]
+    mov SORT_I64, one[1]
+    lea one, keylist
+    mov 1, keycount
     mov run_sort(), status
 }
 
@@ -109,9 +134,10 @@ function sort_u64 {
     mov p as *u8, base
     mov n, items
     mov 8, size
-    mov 0, off
-    mov SORT_U64, kind
-    mov 0, down
+    mov 0, one[0]
+    mov SORT_U64, one[1]
+    lea one, keylist
+    mov 1, keycount
     mov run_sort(), status
 }
 
@@ -119,43 +145,60 @@ function sort_f64 {
     mov p as *u8, base
     mov n, items
     mov 8, size
-    mov 0, off
-    mov SORT_F64, kind
-    mov 0, down
+    mov 0, one[0]
+    mov SORT_F64, one[1]
+    lea one, keylist
+    mov 1, keycount
     mov run_sort(), status
 }
 
 # ---- records -----------------------------------------------------------------------------
 function sort_records {
-    regs  r9  k     : i32              # the kind, without SORT_DOWN
-          r10 rest  : i32
-          r11 width : i64              # bytes in the key
-          r9  last  : i64              # the last place a key can start
+    regs  rdi k     : i64              # where the next key is in keys
+          rsi stop  : i64              # two numbers for each key
+          r8  width : i64              # bytes in the key, then where it ends
+          r9  how   : i64
+          r10 kind  : i64
+          rax at    : i64
 
     mov -22, status
-    if bytes <= 0 || n < 0 || at < 0 { return }
-    mov how, rest
-    and -32, rest                      # anything above SORT_DOWN
-    if rest != 0 { return }
-    mov how, k
-    and 15, k
-    if k < SORT_I32 || k > SORT_TEXT { return }
-    mov k, kind
-    mov 0, down
-    mov how, rest
-    and SORT_DOWN, rest
-    if rest != 0 { mov 1, down }
-    mov 8, width
-    if kind <= SORT_U32 { mov 4, width }
-
-    # the key must lie inside the record
-    mov bytes, last
-    sub width, last
-    if at > last { return }
-    mov at, off
+    if bytes <= 0 || n < 0 || nkeys < 1 { return }
     mov p, base
     mov n, items
     mov bytes, size
+    mov keys, keylist
+    mov nkeys, keycount
+    mov nkeys, stop
+    shl 1, stop
+    mov 0, k
+    loop {
+        cmp stop, k
+        jge break                      # every key checked
+        mov keys[k], at
+        inc k
+        mov keys[k], how
+        inc k
+        mov how, kind
+        and -32, kind                  # anything above SORT_DOWN
+        if kind != 0 {
+            mov -22, status
+            return
+        }
+        mov how, kind
+        and 15, kind
+        if kind < SORT_I32 || kind > SORT_TEXT {
+            mov -22, status
+            return
+        }
+        # the key must lie inside the record
+        mov 8, width
+        if kind <= SORT_U32 { mov 4, width }
+        add at, width
+        if at < 0 || width > bytes {
+            mov -22, status
+            return
+        }
+    }
     mov run_sort(), status
 }
 
@@ -439,264 +482,377 @@ function text_before {
     }
 }
 
-# Is record a's key strictly before record b's, in the order asked for?
-function before {
-    regs  rcx o  : i64
-          r9  ka : reads *u8           # the two keys
-          r10 kb : reads *u8
-          rdx t  : reads *u8
-          rdx tl : reads *reads *u8
-          rdx p4 : reads *i32
-          rdx q4 : reads *u32
-          rdx p8 : reads *i64
-          rdx q8 : reads *u64
-          rdx pf : reads *f64
-          r8  x4 : i32
-          r8  y4 : u32
-          r8  x8 : i64
-          r8  y8 : u64
-          rdi ta : reads *u8
-          rsi tb : reads *u8
-          xmm0 xa : f64
-          xmm1 xb : f64
-          xmm2 xt : f64
+# -1, 0 or 1: a before b, the same, or after, byte by byte, unsigned
+function text_order {
+    regs  rcx k  : i64
+          rdx ca : u8
+          r8  cb : u8
 
-    mov off, o
-    lea a + o*1, ka
-    lea b + o*1, kb
+    mov 0, k
+    loop {
+        mov a[k], ca
+        mov b[k], cb
+        if ca != cb {
+            if ca < cb { return -1 }
+            return 1
+        }
+        if ca = 0 { return 0 }         # the same text
+        inc k
+    }
+}
+
+# One key of two records, in the order asked for: a and b point at the keys
+function key_order {
+    regs  rcx kind : i64
+          r10 down : i64
+          rdx tl   : reads *reads *u8
+          rdx p4   : reads *i32
+          rdx q4   : reads *u32
+          rdx p8   : reads *i64
+          rdx q8   : reads *u64
+          rdx pf   : reads *f64
+          r8  x4   : i32
+          r8  y4   : u32
+          r8  x8   : i64
+          r8  y8   : u64
+          rdi ta   : reads *u8
+          rsi tb   : reads *u8
+          xmm0 xa  : f64
+          xmm1 xb  : f64
+
+    mov how, kind
+    and 15, kind
+    mov how, down
+    and SORT_DOWN, down
+    mov 0, order
 
     # decimals: not a number last, either way
     if kind = SORT_F64 {
-        mov ka as reads *f64, pf
+        mov a as reads *f64, pf
         mov pf[0], xa
-        mov kb as reads *f64, pf
+        mov b as reads *f64, pf
         mov pf[0], xb
-        mov 0, first
         ucomisd xa, xa
         jnp {                          # a is a number: skip
+            ucomisd xb, xb
+            jnp { return }             # b is not a number either: the same
+            mov 1, order               # a is not: after b
             return
         }
-        mov 1, first
         ucomisd xb, xb
         jnp {                          # b is a number: skip
+            mov -1, order              # b is not: a first
             return
         }
-        if down = 1 {
-            mov xa, xt
-            mov xb, xa
-            mov xt, xb
+        mov -1, order
+        ucomisd xa, xb
+        ja {                           # b above a: a first, skip
+            mov 1, order
+            ucomisd xb, xa
+            ja {                       # a above b: b first, skip
+                mov 0, order           # neither: the same
+            }
         }
-        mov 1, first
-        ucomisd xa, xb                 # b against a
-        ja {                           # b above a: skip
-            mov 0, first
-        }
-        return
     }
-
-    if down = 1 {
-        mov ka, t
-        mov kb, ka
-        mov t, kb
-    }
-    mov 0, first
     if kind = SORT_TEXT {
-        mov ka as reads *reads *u8, tl
+        mov a as reads *reads *u8, tl
         mov tl[0], ta
-        mov kb as reads *reads *u8, tl
+        mov b as reads *reads *u8, tl
         mov tl[0], tb
-        mov text_before(ta, tb), first
+        mov text_order(ta, tb), order
+        if down != 0 { neg order }
         return
     }
     if kind = SORT_I32 {
-        mov ka as reads *i32, p4
+        mov a as reads *i32, p4
         mov p4[0], x4
-        mov kb as reads *i32, p4
-        cmp p4[0], x4
-        jge {                          # a is not below b: skip
-            mov 1, first
-        }
-        return
+        mov b as reads *i32, p4
+        if x4 < p4[0] { mov -1, order }
+        if x4 > p4[0] { mov 1, order }
     }
     if kind = SORT_U32 {
-        mov ka as reads *u32, q4
+        mov a as reads *u32, q4
         mov q4[0], y4
-        mov kb as reads *u32, q4
-        cmp q4[0], y4
-        jae {
-            mov 1, first
-        }
-        return
+        mov b as reads *u32, q4
+        if y4 < q4[0] { mov -1, order }
+        if y4 > q4[0] { mov 1, order }
     }
     if kind = SORT_I64 {
-        mov ka as reads *i64, p8
+        mov a as reads *i64, p8
         mov p8[0], x8
-        mov kb as reads *i64, p8
-        cmp p8[0], x8
-        jge {
-            mov 1, first
-        }
-        return
+        mov b as reads *i64, p8
+        if x8 < p8[0] { mov -1, order }
+        if x8 > p8[0] { mov 1, order }
     }
-    mov ka as reads *u64, q8
-    mov q8[0], y8
-    mov kb as reads *u64, q8
-    cmp q8[0], y8
-    jae {
-        mov 1, first
+    if kind = SORT_U64 {
+        mov a as reads *u64, q8
+        mov q8[0], y8
+        mov b as reads *u64, q8
+        if y8 < q8[0] { mov -1, order }
+        if y8 > q8[0] { mov 1, order }
     }
+    if down != 0 { neg order }
 }
 
-# Base's records lo to hi, sorted by moving each up past those after it
-function insertion {
-    regs  rbx at   : *u8               # the record being placed
-          r12 end  : *u8
-          r13 low  : *u8               # record lo
-          r14 hole : *u8               # where it may go
-          r15 keep : *u8               # a copy of it
-          rbp w    : i64
-          r9  t    : i64
-          r10 back : *u8
-          rax first : i32
+# Records i and j of base, by every key: the first that is not the same
+# decides
+function compare {
+    regs  r12 ra  : reads *u8          # the two records
+          r13 rb  : reads *u8
+          r14 k   : i64                # where the next key is in keylist
+          r15 end : i64
+          rcx t   : i64
+          rdx kl  : reads *i64
+          rdx how : i64
+          rdi ka  : reads *u8
+          rsi kb  : reads *u8
 
-    preserve rbx, r12-r15, rbp {
-        mov size, w
-        mov spare, keep
-        mov lo, t
-        imul w, t
-        mov base, low
-        add t, low
-        mov hi, t
-        imul w, t
-        mov base, end
-        add t, end
-        mov low, at
-        add w, at
+    preserve r12-r15 {
+        mov i, t
+        imul size, t
+        mov base, ra
+        add t, ra
+        mov j, t
+        imul size, t
+        mov base, rb
+        add t, rb
+        mov keycount, end
+        shl 1, end
+        mov 0, k
         loop {
-            cmp end, at
-            jae break                  # every record placed
-            call copy_bytes(at, keep, w)
-            mov at, hole
-            loop {
-                cmp low, hole
-                jbe break              # at the start of the run
-                mov hole, back
-                sub w, back
-                mov before(keep, back), first
-                cmp 0, first
-                je break               # not before the one above: here
-                mov hole, back
-                sub w, back
-                call copy_bytes(back, hole, w)
-                sub w, hole
-            }
-            call copy_bytes(keep, hole, w)
-            add w, at
+            mov keylist, kl
+            mov kl[k], t               # where the key is
+            inc k
+            mov kl[k], how
+            inc k
+            lea ra + t*1, ka
+            lea rb + t*1, kb
+            mov key_order(ka, kb, how), order
+            cmp 0, order
+            jne break                  # this key decides
+            cmp end, k
+            jge break                  # every key the same
         }
     }
 }
 
-# Src's records lo to mid and mid to hi, each in order, merged into dst
-function merge {
-    regs  rbx i    : *u8               # the next of the left run
-          r12 m    : *u8               # its end
-          r13 j    : *u8               # the next of the right run
-          r14 h    : *u8               # its end
-          r15 k    : *u8               # where the next goes
-          rbp w    : i64
-          r9  t    : i64
-          r10 back : *u8
-          rax first : i32
+# The record numbers lo to hi of list, sorted by moving each up past
+# those after it
+function insertion {
+    regs  rbx i    : i64               # the one being placed
+          r12 j    : i64               # where it may go
+          r13 x    : i64               # the one being placed
+          r14 at   : *i64
+          r15 low  : i64
+          rbp end  : i64
+          r10 k    : i64
+          rsi y    : i64
+          rax order : i32
 
     preserve rbx, r12-r15, rbp {
-        mov size, w
-        mov lo, t
-        imul w, t
-        mov src, i
-        add t, i
-        mov dst, k
-        add t, k
-        mov mid, t
-        imul w, t
-        mov src, m
-        add t, m
+        mov list, at
+        mov lo, low
+        mov hi, end
+        mov low, i
+        inc i
+        loop {
+            cmp end, i
+            jge break                  # every one placed
+            mov at[i], x
+            mov i, j
+            loop {
+                cmp low, j
+                jle break              # at the start of the run
+                mov j, k
+                dec k
+                mov at[k], y
+                mov compare(x, y), order
+                cmp 0, order
+                jge break              # not before the one above: here
+                mov j, k
+                dec k
+                mov at[k], y
+                mov y, at[j]
+                dec j
+            }
+            mov x, at[j]
+            inc i
+        }
+    }
+}
+
+# The record numbers lo to mid and mid to hi of src, each run in order,
+# merged into dst
+function merge {
+    stack m : i64                      # the end of the left run
+          h : i64                      # the end of the right run
+    regs  rbx i     : i64
+          r12 j     : i64
+          r13 k     : i64
+          r14 from  : *i64
+          r15 to    : *i64
+          rdi right : i64
+          rsi left  : i64
+          r10 last  : i64
+          rax order : i32
+
+    mov mid, m
+    mov hi, h
+    preserve rbx, r12-r15 {
+        mov src, from
+        mov dst, to
+        mov lo, i
         mov m, j
-        mov hi, t
-        imul w, t
-        mov src, h
-        add t, h
+        mov lo, k
 
         # already in order: the right run's first is not before the left's last
-        mov 0, first
+        mov 0, order
         cmp h, j
-        jae {                          # there is no right run: skip
-            mov j, back
-            sub w, back
-            mov before(j, back), first
+        jge {                          # there is no right run: skip
+            mov j, last
+            dec last
+            mov from[j], right
+            mov from[last], left
+            mov compare(right, left), order
         }
-        cmp 0, first
-        jne {                          # out of order: skip
+        cmp 0, order
+        jl {                           # out of order: skip
             loop {
                 cmp h, i
-                jae break
-                call copy_bytes(i, k, w)
-                add w, i
-                add w, k
+                jge break
+                mov from[i], left
+                mov left, to[i]
+                inc i
             }
             return
         }
 
         loop {
             cmp m, i
-            jae break                  # the left run is used up
+            jge break                  # the left run is used up
             cmp h, j
-            jae break                  # the right run is used up
-            mov before(j, i), first
-            cmp 0, first
-            jne {                      # the right one is not first: skip
-                call copy_bytes(i, k, w)
-                add w, i
+            jge break                  # the right run is used up
+            mov from[j], right
+            mov from[i], left
+            mov compare(right, left), order
+            cmp 0, order
+            jl {                       # the right one is first: skip
+                mov from[i], left
+                mov left, to[k]
+                inc i
             } else {
-                call copy_bytes(j, k, w)
-                add w, j
+                mov from[j], right
+                mov right, to[k]
+                inc j
             }
-            add w, k
+            inc k
         }
-        loop {
+        loop {                         # what is left of the left run
             cmp m, i
-            jae break
-            call copy_bytes(i, k, w)
-            add w, i
-            add w, k
+            jge break
+            mov from[i], left
+            mov left, to[k]
+            inc i
+            inc k
         }
-        loop {
+        loop {                         # what is left of the right run
             cmp h, j
-            jae break
-            call copy_bytes(j, k, w)
-            add w, j
-            add w, k
+            jge break
+            mov from[j], right
+            mov right, to[k]
+            inc j
+            inc k
         }
     }
 }
 
+# Record order[i] goes to place i.  Each record is moved once, along the
+# cycles of the order: the first of a cycle is held aside in hold, the
+# others move up one by one, and the one held goes into the last place.
+# A place filled is marked by its own number in order.
+function place {
+    regs  rbx i    : i64               # the first place of a cycle
+          r12 j    : i64               # the place being filled
+          r13 from : i64               # the record that goes there
+          r14 w    : i64
+          r15 list : *i64
+          rbp keep : *u8
+          rax t    : i64
+          rdi a    : *u8
+          rsi b    : *u8
+
+    preserve rbx, r12-r15, rbp {
+        mov order, list
+        mov hold, keep
+        mov size, w
+        mov 0, i
+        loop {
+            cmp items, i
+            jge break                  # every place filled
+            if list[i] = i {           # already in its place
+                inc i
+                continue
+            }
+            mov i, t
+            imul w, t
+            mov base, a
+            add t, a
+            call copy_bytes(a, keep, w)
+            mov i, j
+            loop {
+                mov list[j], from
+                mov j, list[j]         # filled
+                mov j, t
+                imul w, t
+                mov base, b
+                add t, b
+                if from = i {          # the end of the cycle
+                    call copy_bytes(keep, b, w)
+                    break
+                }
+                if list[from] = from { # filled already: only an order that is
+                    call copy_bytes(keep, b, w)    # wrong gets here; stop, and
+                    break              # never go round for ever
+                }
+                mov from, t
+                imul w, t
+                mov base, a
+                add t, a
+                call copy_bytes(a, b, w)
+                mov from, j
+            }
+            inc i
+        }
+    }
+}
+
+# The record numbers sorted by merging, back and forth between two lists,
+# then each record moved once.  One piece of scratch space: the two lists,
+# and room to hold one record.
 function run_sort {
-    regs  rbx scratch : *u8            # the scratch space
-          r12 src     : *u8            # the runs being merged
-          r13 dst     : *u8            # where they go
+    regs  rbx scratch : *u8
+          r12 src     : *i64           # the runs being merged
+          r13 dst     : *i64           # where they go
           r14 width   : i64            # the length of a run
           r15 lo      : i64
           rbp count   : i64
           rcx mid     : i64
           rsi hi      : i64
-          rdi other   : *u8
+          rdi other   : *i64
           rcx bytes   : i64
+          rdi hold    : *u8
 
     mov 0, status
     if items < 2 { return }
     preserve rbx, r12-r15, rbp {
         mov items, count
         mov count, bytes
-        imul size, bytes
+        imul 16, bytes
+        jno {                          # it fits: skip
+            mov -12, status
+            return
+        }
+        add size, bytes
         jno {                          # it fits: skip
             mov -12, status
             return
@@ -706,9 +862,19 @@ function run_sort {
             mov -12, status
             return
         }
+        mov scratch as *i64, src
+        lea src + count*8, dst
 
-        # runs of RUN, by insertion; the scratch space holds the record
-        # being placed
+        # every record's number, in the order they are
+        mov 0, lo
+        loop {
+            cmp count, lo
+            jge break
+            mov lo, src[lo]
+            inc lo
+        }
+
+        # runs of RUN, by insertion
         mov 0, lo
         loop {
             cmp count, lo
@@ -716,13 +882,11 @@ function run_sort {
             mov lo, hi
             add RUN, hi
             if hi > count { mov count, hi }
-            call insertion(lo, hi, scratch)
+            call insertion(src, lo, hi)
             add RUN, lo
         }
 
-        # then merged in pairs, back and forth between the list and the scratch
-        mov base, src
-        mov scratch, dst
+        # then merged in pairs, back and forth between the two lists
         mov RUN, width
         loop {
             cmp count, width
@@ -747,14 +911,12 @@ function run_sort {
             add width, width
         }
 
-        # the last merge may have left them in the scratch space
-        mov base, other
-        cmp other, src
-        je {                           # they are in the list already: skip
-            mov count, bytes
-            imul size, bytes
-            call copy_bytes(src, other, bytes)
-        }
+        # each record to its place; the one held aside goes after both lists
+        mov count, bytes
+        shl 4, bytes
+        mov scratch, hold
+        add bytes, hold
+        call place(src, hold)
         call heap_free(scratch)
     }
     mov 0, status

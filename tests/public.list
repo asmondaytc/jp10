@@ -186,7 +186,8 @@ lib/sort.j10	function sort_u64(rdi: *u64, rsi: i64) returns rax: i64 changes rcx
 lib/sort.j10	function sort_f64(rdi: *f64, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
 lib/sort.j10	function sort_text(rdi: **u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/sort.j10	function sort_text_reads(rdi: *reads *u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
-lib/sort.j10	function sort_records(rdi: *u8, rsi: i64, rdx: i64, rcx: i64, r8: i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/sort.j10	function sort_records(rdi: *u8, rsi: i64, rdx: i64, rcx: reads *i64, r8: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/sort.j10	note 2026-12-19 sort_records
 lib/strbuf.j10	struct StrBuf { p: *u8, length: i64, room: i64 }
 lib/strbuf.j10	function strbuf_init(rdi: *StrBuf) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/strbuf.j10	function strbuf_add(rdi: *StrBuf, rsi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11

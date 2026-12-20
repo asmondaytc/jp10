@@ -3,11 +3,13 @@
 #   sortcheck i64|u64|f64 IN    the values, sorted, to standard output
 #   sortcheck text|reads IN     the texts, sorted with sort_text or
 #                               sort_text_reads, each ending in a zero byte
-#   sortcheck rec IN            the records sorted 12 ways: by i (SORT_I32),
+#   sortcheck rec IN            the records sorted 15 ways: by i (SORT_I32),
 #                               u (SORT_U32), s (SORT_I64, then SORT_U64),
 #                               x (SORT_F64) and t (SORT_TEXT), each rising
-#                               and then with SORT_DOWN; after each, the ids
-#                               in order
+#                               and then with SORT_DOWN; then by several
+#                               keys: u, then i falling; x falling, then t,
+#                               then s; t falling, then u.  After each, the
+#                               ids in order
 # At the end, "pieces left N" on standard error: the heap must be empty.
 program sortcheck
 use print
@@ -15,6 +17,8 @@ use strings
 use heap
 use files
 use sort
+
+const   SORTS = 15
 
 struct  Rec {                          # as sortagree writes them, 40 bytes
             id: i64
@@ -25,7 +29,25 @@ struct  Rec {                          # as sortagree writes them, 40 bytes
             t:  *u8                    # the record's text, set here
         }
 
-data    hows : i32[12] = { 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22 }
+# each sort: up to three keys, two numbers each, and how many keys
+data    keys : i64[90] = {
+            offsetof(Rec, i), SORT_I32,              0, 0, 0, 0,
+            offsetof(Rec, i), SORT_I32 + SORT_DOWN,  0, 0, 0, 0,
+            offsetof(Rec, u), SORT_U32,              0, 0, 0, 0,
+            offsetof(Rec, u), SORT_U32 + SORT_DOWN,  0, 0, 0, 0,
+            offsetof(Rec, s), SORT_I64,              0, 0, 0, 0,
+            offsetof(Rec, s), SORT_I64 + SORT_DOWN,  0, 0, 0, 0,
+            offsetof(Rec, s), SORT_U64,              0, 0, 0, 0,
+            offsetof(Rec, s), SORT_U64 + SORT_DOWN,  0, 0, 0, 0,
+            offsetof(Rec, x), SORT_F64,              0, 0, 0, 0,
+            offsetof(Rec, x), SORT_F64 + SORT_DOWN,  0, 0, 0, 0,
+            offsetof(Rec, t), SORT_TEXT,             0, 0, 0, 0,
+            offsetof(Rec, t), SORT_TEXT + SORT_DOWN, 0, 0, 0, 0,
+            offsetof(Rec, u), SORT_U32, offsetof(Rec, i), SORT_I32 + SORT_DOWN, 0, 0,
+            offsetof(Rec, x), SORT_F64 + SORT_DOWN, offsetof(Rec, t), SORT_TEXT,
+                offsetof(Rec, s), SORT_I64,
+            offsetof(Rec, t), SORT_TEXT + SORT_DOWN, offsetof(Rec, u), SORT_U32, 0, 0 }
+        nkeys : i64[SORTS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 2 }
 
 functions
     fail(rdi what: reads *u8, rsi s: i64)  # "sortcheck: WHAT: WORDS", then exit 1
@@ -113,7 +135,7 @@ function start {
           wpiece : *u8                 # the records being sorted
           ids   : *i64                 # the ids, after each sort
           ipiece : *u8
-          j     : i64                  # which of the 12 sorts
+          j     : i64                  # which of the SORTS sorts
     regs  rbx mode : *u8
           r12 k    : i64
           r13 w    : *Rec
@@ -125,8 +147,7 @@ function start {
           rdx sp   : *i64
           rsi at   : i64               # where the key is in a record
           rdi t    : *u8
-          r8  how  : i32
-          r9  kk   : i32
+          r8  kp   : reads *i64
           r9  id   : i64
           r10 ip   : *i64
           r10 up   : *u64
@@ -251,7 +272,7 @@ function start {
     mov raw, wpiece
     mov raw as *Rec, w
     mov n, s
-    imul 96, s
+    imul SORTS * 8, s
     add 8, s
     mov heap_alloc(s), raw
     if raw = 0 { call fail("the ids", -12) }
@@ -263,8 +284,8 @@ function start {
 
     mov 0, j
     loop {
-        cmp 12, j
-        jge break                      # all 12 sorts done
+        cmp SORTS, j
+        jge break                      # every sort done
         # a fresh copy of the records
         mov from as *u64, wf
         mov w as *u64, wt
@@ -277,15 +298,10 @@ function start {
             inc k
         }
         mov j, k
-        mov hows[k], how
-        mov how, kk
-        and 15, kk
-        mov offsetof(Rec, s), at       # SORT_I64 and SORT_U64
-        if kk = SORT_I32 { mov offsetof(Rec, i), at }
-        if kk = SORT_U32 { mov offsetof(Rec, u), at }
-        if kk = SORT_F64 { mov offsetof(Rec, x), at }
-        if kk = SORT_TEXT { mov offsetof(Rec, t), at }
-        mov sort_records(wpiece, n, sizeof(Rec), at, how), s
+        imul 6, k
+        lea keys[k], kp
+        mov j, k
+        mov sort_records(wpiece, n, sizeof(Rec), kp, nkeys[k]), s
         if s != 0 { call fail("sort_records", s) }
         mov j, s
         imul n, s
@@ -302,7 +318,7 @@ function start {
         inc j
     }
     mov n, s
-    imul 96, s
+    imul SORTS * 8, s
     mov ipiece, t
     call print_bytes(t, s)
     call heap_free(ipiece)
