@@ -539,6 +539,20 @@ static void check_c_libraries(Program *prog, const char *base)
     free(scratch);
 }
 
+/* Is there a folder at this path?  Standard C has no stat: a folder opens
+ * for reading on Linux, but reading it fails. */
+static int is_folder(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    int folder;
+
+    if (f == NULL)
+        return 0;
+    folder = fgetc(f) == EOF && ferror(f);
+    fclose(f);
+    return folder;
+}
+
 /* Translate, assemble and link.  Returns the program's path. */
 static char *build(const char *path)
 {
@@ -551,6 +565,10 @@ static char *build(const char *path)
     FILE *f;
 
     check_program(prog);                /* step 3 */
+    if (is_folder(base))
+        error_plain("cannot make the program %s: there is a folder of that name\n"
+                    "The program goes beside %s, named after it.  Rename the folder, or the "
+                    ".j10 file.", shown_path(base), shown_path(path));
     low = lower_program(prog);          /* step 4 */
     if (low->uses_c)
         check_c_libraries(prog, base);

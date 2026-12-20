@@ -1,0 +1,7 @@
+# A circle between an xmm and a whole-number register is turned with xchg, as in 1.0.1, which does not assemble.
+file lower.c
+old
+                if (IS_XMM(from) != IS_XMM(to)) {
+new
+                if (0) {
+end

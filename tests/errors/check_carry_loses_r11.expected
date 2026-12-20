@@ -1,0 +1,2 @@
+tests/errors/check_carry_loses_r11.j10:25: error: k is in r11, which loading the arguments of g on line 24 uses to carry a value
+    An xmm register and a whole-number register read each other there.  Keep k in another register.

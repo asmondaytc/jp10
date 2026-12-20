@@ -1,0 +1,26 @@
+# x as u64 goes to rdi and p[0] to xmm0, so the loads read each other's
+# registers: r11 carries one value across, and cannot hold an argument.
+program bad
+
+buffers cell : f64
+
+functions
+    g(rdi a: u64, xmm0 b: f64, rsi c: u64)
+    start()
+
+code
+function g {
+    return
+}
+
+function start {
+    regs  xmm0 x : f64
+          rdi  p : *f64
+          r11  k : u64
+
+    mov 2.0, x
+    lea cell, p
+    mov 5, k
+    call g(x as u64, p[0], k)
+    call exit(0)
+}

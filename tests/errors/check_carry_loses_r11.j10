@@ -1,0 +1,26 @@
+# The circle between xmm0 and rdi is carried through r11, so a value kept
+# in r11 is lost, though g itself leaves r11 alone.
+program bad
+
+buffers cell : f64
+
+functions
+    g(rdi a: u64, xmm0 b: f64)
+    start()
+
+code
+function g {
+    return
+}
+
+function start {
+    regs  xmm0 x : f64
+          rdi  p : *f64
+          r11  k : i32
+
+    mov 2.0, x
+    lea cell, p
+    mov 5, k
+    call g(x as u64, p[0])
+    call exit(k)
+}

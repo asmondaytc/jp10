@@ -340,6 +340,10 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
             emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->src), operand(&s->dst));
             emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->dst), operand(&s->src));
             emit(out, s->line, 0, "xorpd", "%s, %s", operand(&s->src), operand(&s->dst));
+        } else if (is_xmm_op(&s->src) || is_xmm_op(&s->dst)) {
+            /* lower.c carries such a value through r11 instead */
+            error_plain("internal error: an xchg between an xmm register and a whole-number "
+                        "one, on line %d\nThis is a bug in jp10.", s->line);
         } else {
             emit(out, s->line, 0, "xchgq", "%s, %s", operand(&s->src), operand(&s->dst));
         }

@@ -1,0 +1,7 @@
+# Carrying an argument through r11 is not counted: a value kept in r11 seems to survive the call.
+file regcheck.c
+old
+    if (s->carry_r11)
+        lose_reg(w, st, R11, line, BY_CARRY, d, counts);
+new
+end

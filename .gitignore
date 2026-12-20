@@ -82,6 +82,7 @@
 /tests/tools/hdrcheck
 /tests/tools/words
 /tests/tools/jumpagree
+/tests/tools/argmix
 /tests/tools/globagree
 /tests/tools/sortagree
 /tests/tools/strbufagree

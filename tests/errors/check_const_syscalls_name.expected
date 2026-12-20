@@ -1,0 +1,2 @@
+tests/errors/check_const_syscalls_name.j10:5: error: O_RDONLY is already declared, in lib/syscalls.j10 on line 57
+    The system call declarations come with every program, and their names are taken.  Give yours another name.

@@ -628,6 +628,9 @@ typedef struct Stmt {
     Reg scratch[2];             /* which ones: r11, or the via register */
     Reg xscratch;               /* decimals (stage 8): xmm15, the via register,
                                    or REG_NONE */
+    int carry_r11;              /* S_CALL: loading the arguments turns a circle
+                                   between an xmm and a whole-number register
+                                   by carrying one value through r11 */
     Place answers[2];           /* div, idiv: where the quotient and the
                                    remainder go */
     Type *answer_type[2];       /* div, idiv: the quotient's type and the

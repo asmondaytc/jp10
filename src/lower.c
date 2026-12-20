@@ -621,7 +621,10 @@ static void prepare_stmt(Lower *L, Stmt *s)
 /* Instructions                                                       */
 /* ------------------------------------------------------------------ */
 
-static StepKind step_kind(const char *op)
+/* The step for an instruction.  Every instruction that reaches here must
+ * be in the list: one that is missing stops jp10, because writing it as
+ * something else would give a program that looks right and is not. */
+static StepKind step_kind(const char *op, int line)
 {
     if (strcmp(op, "add") == 0) return L_ADD;
     if (strcmp(op, "sub") == 0) return L_SUB;
@@ -637,6 +640,8 @@ static StepKind step_kind(const char *op)
     if (strcmp(op, "shl") == 0) return L_SHL;
     if (strcmp(op, "shr") == 0) return L_SHR;
     if (strcmp(op, "sar") == 0) return L_SAR;
+    error_plain("internal error: no step for the instruction %s on line %d\n"
+                "This is a bug in jp10.", op, line);
     return L_MOV;
 }
 
@@ -686,7 +691,7 @@ static void lower_arith(Lower *L, const Stmt *s)
 {
     const Place *a = &s->places[0], *b = &s->places[1];
     int bits = b->type->bits, line = s->line;
-    StepKind k = step_kind(s->op);
+    StepKind k = step_kind(s->op, s->line);
 
     if (a->kind == P_CONST) {
         if (s->nown == 1) {
@@ -768,7 +773,7 @@ static void lower_shift(Lower *L, const Stmt *s)
 {
     const Place *a = &s->places[0], *b = &s->places[1];
     int bits = b->type->bits;
-    StepKind k = step_kind(s->op);
+    StepKind k = step_kind(s->op, s->line);
 
     if (a->kind == P_CONST) {
         op2(L, k, s->line, bits, place_op(a, 8), place_op(b, bits));
@@ -1446,12 +1451,12 @@ static void lower_op_steps(Lower *L, const Stmt *s)
     else if (strcmp(op, "imul") == 0)
         lower_imul(L, s);
     else if (strcmp(op, "cmp") == 0 || strcmp(op, "test") == 0)
-        lower_compare(L, step_kind(op), s->line, &s->places[0], &s->places[1],
+        lower_compare(L, step_kind(op, s->line), s->line, &s->places[0], &s->places[1],
                       s->nown, s->nown ? scratch(s, 0) : REG_NONE);
     else if (strcmp(op, "shl") == 0 || strcmp(op, "shr") == 0 || strcmp(op, "sar") == 0)
         lower_shift(L, s);
     else if (s->nops == 1)
-        op1(L, step_kind(op), s->line, s->places[0].type->bits, place_op(&s->places[0],
+        op1(L, step_kind(op, s->line), s->line, s->places[0].type->bits, place_op(&s->places[0],
                                                                        s->places[0].type->bits));
     else
         lower_arith(L, s);
@@ -1580,6 +1585,23 @@ static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
         if (moves[i].kind == M_MEM || moves[i].kind == M_ADDR) {
             rename_reg(&moves[i].mem.base, a, b);
             rename_reg(&moves[i].mem.index, a, b);
+        }
+    }
+}
+
+/* After copying a to b: whatever read a reads b instead. */
+static void carry_in_moves(ArgMove *moves, int n, Reg a, Reg b)
+{
+    int i;
+
+    for (i = 0; i < n; i++) {
+        if (moves[i].kind == M_REG && moves[i].src == a)
+            moves[i].src = b;
+        if (moves[i].kind == M_MEM || moves[i].kind == M_ADDR) {
+            if (moves[i].mem.base == a)
+                moves[i].mem.base = b;
+            if (moves[i].mem.index == a)
+                moves[i].mem.index = b;
         }
     }
 }
@@ -1770,6 +1792,23 @@ static void load_arguments(Lower *L, const Stmt *s)
             if (found < 0)
                 error_plain("internal error: no circle among the arguments of %s on line %d\n"
                             "This is a bug in jp10.", d->name, s->line);
+            {
+                /* xchg cannot join an xmm register and a whole-number one:
+                 * carry the value read through r11 instead, which check.c
+                 * set aside for this line, and read it from there. */
+                Reg from = moves[found].kind == M_REG ? moves[found].src : q;
+                Reg to = moves[found].dst;
+
+                if (IS_XMM(from) != IS_XMM(to)) {
+                    if (!s->carry_r11)
+                        error_plain("internal error: the arguments of %s on line %d need r11 "
+                                    "to carry a value, and check.c did not set it aside\n"
+                                    "This is a bug in jp10.", d->name, s->line);
+                    op2(L, L_MOV, s->line, 64, reg_op(from, 64), reg_op(R11, 64));
+                    carry_in_moves(moves, nmoves, from, R11);
+                    continue;
+                }
+            }
             if (moves[found].kind == M_REG) {
                 ArgMove m = moves[found];
 
@@ -2044,6 +2083,14 @@ static void lower_call(Lower *L, const Stmt *s)
 /* if                                                                 */
 /* ------------------------------------------------------------------ */
 
+/* An if compares with one of six relations; the parser allows no other.
+ * Anything else stops jp10 rather than becoming some other test. */
+static void unknown_rel(const char *rel)
+{
+    error_plain("internal error: an if with the relation %s\n"
+                "This is a bug in jp10.", rel);
+}
+
 /* The jump for a test that is true, by its sign. */
 static const char *rel_jump(const char *rel, int is_signed)
 {
@@ -2052,7 +2099,9 @@ static const char *rel_jump(const char *rel, int is_signed)
     if (strcmp(rel, "<") == 0)  return is_signed ? "jl" : "jb";
     if (strcmp(rel, "<=") == 0) return is_signed ? "jle" : "jbe";
     if (strcmp(rel, ">") == 0)  return is_signed ? "jg" : "ja";
-    return is_signed ? "jge" : "jae";
+    if (strcmp(rel, ">=") == 0) return is_signed ? "jge" : "jae";
+    unknown_rel(rel);
+    return NULL;
 }
 
 /* The test that is true when rel is false. */
@@ -2063,7 +2112,9 @@ static const char *rel_not(const char *rel)
     if (strcmp(rel, "<") == 0)  return ">=";
     if (strcmp(rel, "<=") == 0) return ">";
     if (strcmp(rel, ">") == 0)  return "<=";
-    return "<";
+    if (strcmp(rel, ">=") == 0) return "<";
+    unknown_rel(rel);
+    return NULL;
 }
 
 /* The same test with its two sides swapped: a < b is b > a. */
@@ -2073,7 +2124,9 @@ static const char *rel_swap(const char *rel)
     if (strcmp(rel, "<=") == 0) return ">=";
     if (strcmp(rel, ">") == 0)  return "<";
     if (strcmp(rel, ">=") == 0) return "<=";
-    return rel;
+    if (strcmp(rel, "=") == 0 || strcmp(rel, "!=") == 0) return rel;
+    unknown_rel(rel);
+    return NULL;
 }
 
 typedef struct {
@@ -2105,6 +2158,9 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     Reg xr;
     char buf[256];
 
+    if (strcmp(rel, "=") != 0 && strcmp(rel, "!=") != 0 && strcmp(rel, "<") != 0
+        && strcmp(rel, "<=") != 0 && strcmp(rel, ">") != 0 && strcmp(rel, ">=") != 0)
+        unknown_rel(rel);
     {
         Reg pool[1] = { R11 };
         int next = 0;

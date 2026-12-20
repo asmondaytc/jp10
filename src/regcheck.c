@@ -59,7 +59,9 @@ typedef enum {
     BY_SHIFT,       /* a shift by a variable puts its count in cl */
     BY_NAME,        /* a write through another name for the register */
     BY_ASM,         /* an asm block that lists it in changes */
-    BY_DIV          /* a division: rax and rdx */
+    BY_DIV,         /* a division: rax and rdx */
+    BY_CARRY        /* r11, carrying an argument across a circle of an
+                       xmm and a whole-number register */
 } LostBy;
 
 typedef struct {
@@ -363,6 +365,12 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
                  "Name another scratch register with via on that line, or keep %s in "
                  "another register.", name, reg, ri->line, name);
         break;
+    case BY_CARRY:
+        error_at(w->path, line, "%s is in %s, which loading the arguments of %s on line %d "
+                 "uses to carry a value\n"
+                 "An xmm register and a whole-number register read each other there.  "
+                 "Keep %s in another register.", name, reg, ri->callee->name, ri->line, name);
+        break;
     case BY_VIA:
         error_at(w->path, line, "%s is in %s, which via %s on line %d destroys\n"
                  "Name a different register with via, or keep %s in another register.",
@@ -615,7 +623,7 @@ static const char *const jump_names[] = {
     "je", "jne", "jz", "jnz", "jl", "jle", "jg", "jge",
     "jb", "jbe", "ja", "jae", "jo", "jno", "jp", "jnp"
 };
-#define NJUMPS 16
+#define NJUMPS ((int)(sizeof jump_names / sizeof jump_names[0]))
 #define J_EQUAL     0x000Fu     /* je jne jz jnz */
 #define J_SIGNED    0x00F0u     /* jl jle jg jge */
 #define J_UNSIGNED  0x0F00u     /* jb jbe ja jae */
@@ -633,6 +641,8 @@ static unsigned jump_bit(const char *jump)
     for (i = 0; i < NJUMPS; i++)
         if (strcmp(jump_names[i], jump) == 0)
             return 1u << i;
+    error_plain("internal error: the register check does not know the jump %s\n"
+                "This is a bug in jp10.", jump);
     return 0;
 }
 
@@ -642,12 +652,15 @@ static const char *other_kind(const char *jump)
     static const char *const pairs[][2] = {
         { "jl", "jb" }, { "jle", "jbe" }, { "jg", "ja" }, { "jge", "jae" }
     };
-    int i;
 
-    for (i = 0; i < 4; i++) {
+    size_t i;
+
+    for (i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
         if (strcmp(pairs[i][0], jump) == 0) return pairs[i][1];
         if (strcmp(pairs[i][1], jump) == 0) return pairs[i][0];
     }
+    error_plain("internal error: no signed or unsigned twin for %s\n"
+                "This is a bug in jp10.", jump);
     return jump;
 }
 
@@ -708,8 +721,11 @@ static Flags flags_after_op(const Stmt *s, Flags in)
         return set_by(s, J_EQUAL | (sig ? J_SIGNED | J_OVERFLOW : 0), sig);
     if (is_op(s, "add") || is_op(s, "sub") || is_op(s, "neg"))
         return set_by(s, J_EQUAL | (sig ? J_SIGNED | J_OVERFLOW : J_UNSIGNED), sig);
-    /* and, or, xor */
-    return set_by(s, J_EQUAL | (sig ? J_SIGNED : J_UNSIGNED), sig);
+    if (is_op(s, "and") || is_op(s, "or") || is_op(s, "xor"))
+        return set_by(s, J_EQUAL | (sig ? J_SIGNED : J_UNSIGNED), sig);
+    error_plain("internal error: no flags known after %s on line %d\n"
+                "This is a bug in jp10.", op, s->line);
+    return in;
 }
 
 /* Can this jump use the flags it finds?  If not, say why. */
@@ -1274,6 +1290,9 @@ static const char *lost_reason(const RegInfo *ri)
     case BY_SHIFT:   snprintf(buf, sizeof buf, "a shift by a variable"); break;
     case BY_ASM:     snprintf(buf, sizeof buf, "the asm block"); break;
     case BY_DIV:     snprintf(buf, sizeof buf, "the division"); break;
+    case BY_CARRY:
+        snprintf(buf, sizeof buf, "carrying an argument of %s", ri->callee->name);
+        break;
     case BY_NAME:
         if (ri->name2 != NULL)
             snprintf(buf, sizeof buf, "%s or %s, on some paths", ri->name, ri->name2);
@@ -1447,6 +1466,9 @@ static void walk_op(Walk *w, State *st, Stmt *s)
     if (is_op(s, "lea")) {
         walk_lea(w, st, s);
     } else if (s->nops == 1) {
+        if (!is_op(s, "inc") && !is_op(s, "dec") && !is_op(s, "neg") && !is_op(s, "not"))
+            error_plain("internal error: %s on line %d has one operand, and the register "
+                        "check does not know it\nThis is a bug in jp10.", s->op, line);
         read_place(w, st, a, line);
         lose_scratch(w, st, s);
         write_place(w, st, a, line);
@@ -1486,8 +1508,14 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         w->fit_old = *st;
         write_place(w, st, b, line);
     } else {
-        /* add, sub, and, or, xor, imul */
+        /* add, sub, and, or, xor, imul, and decimal arithmetic: b is read
+         * and written */
         int made;
+
+        if (!is_op(s, "add") && !is_op(s, "sub") && !is_op(s, "and") && !is_op(s, "or")
+            && !is_op(s, "xor") && !is_op(s, "imul") && !keeps_flags(s))
+            error_plain("internal error: the register check does not know %s on line %d\n"
+                        "This is a bug in jp10.", s->op, line);
 
         read_place(w, st, a, line);
         read_place(w, st, b, line);
@@ -1563,6 +1591,11 @@ static void walk_call(Walk *w, State *st, Stmt *s)
         if (s->values[i].kind == V_ADDRESS)
             read_address(w, st, &s->values[i].place, line);
     }
+
+    /* A circle between an xmm and a whole-number register carries one
+     * value through r11. */
+    if (s->carry_r11)
+        lose_reg(w, st, R11, line, BY_CARRY, d, counts);
 
     /* Loading the parameter registers. */
     for (i = 0; i < d->nparams; i++) {

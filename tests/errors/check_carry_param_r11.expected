@@ -1,0 +1,2 @@
+tests/errors/check_carry_param_r11.j10:22: error: loading the arguments of g needs r11 to carry one value, but g takes c in r11
+    An xmm register and a whole-number register read each other here.  Put one of those arguments in another register first.

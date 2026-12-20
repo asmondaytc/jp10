@@ -1,0 +1,13 @@
+# O_RDONLY is a constant of lib/syscalls.j10, which comes with every
+# program: the message names that file, at this line.
+program bad
+
+const   O_RDONLY = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

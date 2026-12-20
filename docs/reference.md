@@ -234,6 +234,7 @@ functions
 
 - `mov f(a, b), place` keeps the result. `call f(a, b)` throws it away.
 - All arguments are read before any argument register is written, so `f(b, a)` is safe.
+- When arguments read each other's registers in a circle that joins an `xmm` register and a whole-number one, as `g(x as u64, p[0])` with `x` in `xmm0` going to `rdi` and `p` in `rdi`, one value is carried through `r11`: that call then changes `r11`, which may not hold one of its arguments.
 - Calls do not nest.
 - An argument can be a number, a variable, a string, a text name or an array, which is passed as its address.
 - In a system call declaration, `len: i64 = buf.len` lets the caller leave the length out for a string or text name.

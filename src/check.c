@@ -390,9 +390,30 @@ static void check_global_names(Program *prog)
         check_not_reserved(prog, prog->consts[i].name, prog->consts[i].line);
         if (find_func(prog, prog->consts[i].name) != NULL)
             continue;   /* reported below */
-        if (first != prog->consts[i].line)
+        if (first != prog->consts[i].line) {
+            /* A constant of the declarations file (lib/syscalls.j10) is
+             * in the same set: name that file, and point at the program's
+             * own line. */
+            int j;
+
+            for (j = 0; j < i; j++)
+                if (strcmp(prog->consts[j].name, prog->consts[i].name) == 0)
+                    break;
+            if (j < i && prog->consts[j].file != NULL && prog->consts[i].file != NULL
+                && strcmp(prog->consts[j].file, prog->consts[i].file) != 0) {
+                const ConstEntry *mine = strcmp(prog->consts[i].file, path) == 0
+                                         ? &prog->consts[i] : &prog->consts[j];
+                const ConstEntry *theirs = mine == &prog->consts[i]
+                                           ? &prog->consts[j] : &prog->consts[i];
+
+                error_at(path, mine->line, "%s is already declared, in %s on line %d\n"
+                         "The system call declarations come with every program, and their "
+                         "names are taken.  Give yours another name.", mine->name,
+                         shown_path(theirs->file), theirs->line);
+            }
             error_at(path, prog->consts[i].line, "%s is already declared, on line %d\n"
                      "Give one of them another name.", prog->consts[i].name, first);
+        }
     }
     for (i = 0; i < prog->ndatas; i++) {
         int first = global_line(prog, prog->datas[i].name);
@@ -3897,6 +3918,176 @@ static void check_c_stack_args(Ctx *ctx, Stmt *s)
     }
 }
 
+/*
+ * Loading the arguments (chapter 5): when the loads that wait read each
+ * other's registers in a circle, lower.c turns it with xchg.  xchg cannot
+ * join an xmm register and a whole-number one, so such a circle carries
+ * one value through r11 instead.  This follows lower.c's order exactly,
+ * on the registers alone, to find out whether that happens: then r11 is
+ * part of the line's contract, and it must not hold an argument or be a
+ * parameter of the call.
+ */
+#define CARRIER (-2)                /* r11, while it carries a value */
+
+typedef struct {
+    int is_reg;                     /* a register to a register */
+    int src;                        /* is_reg: the register read */
+    int reads[REG_COUNT];           /* otherwise: the registers its address reads */
+    int carried;                    /* it reads the carried value */
+    Reg dst;
+} SimMove;
+
+static int sim_reads(const SimMove *m, int r)
+{
+    if (r == CARRIER)
+        return m->is_reg ? m->src == CARRIER : m->carried;
+    if (m->is_reg)
+        return m->src == r;
+    return m->reads[r];
+}
+
+static void sim_rename(SimMove *m, int from, int to, int both_ways)
+{
+    if (m->is_reg) {
+        if (m->src == from)
+            m->src = to;
+        else if (both_ways && m->src == to)
+            m->src = from;
+        return;
+    }
+    if (to == CARRIER) {
+        if (m->reads[from]) {
+            m->reads[from] = 0;
+            m->carried = 1;
+        }
+        return;
+    }
+    {
+        int a = m->reads[from], b = m->reads[to];
+
+        m->reads[from] = both_ways ? b : 0;
+        m->reads[to] = a || (both_ways ? 0 : b);
+    }
+}
+
+static int needs_carrier(const Decl *d, const Stmt *s)
+{
+    SimMove moves[MAX_PARAMS];
+    int n = 0, i, j, k, turns = 0;
+
+    for (i = 0; i < d->nparams; i++) {
+        const Value *v = &s->values[i];
+        SimMove m;
+        int r;
+
+        if (d->params[i].reg == REG_NONE)
+            continue;
+        memset(&m, 0, sizeof m);
+        m.dst = d->params[i].reg;
+        if (v->kind == V_PLACE && v->place.kind == P_REG) {
+            if (v->place.reg == m.dst)
+                continue;
+            m.is_reg = 1;
+            m.src = v->place.reg;
+        } else if ((v->kind == V_PLACE && v->place.kind == P_MEM) || v->kind == V_ADDRESS) {
+            for (r = 0; r < REG_COUNT; r++)
+                m.reads[r] = place_uses_reg(&v->place, (Reg)r);
+        }
+        moves[n++] = m;
+    }
+
+    while (n > 0) {
+        int pick = -1, found = -1, q = -1;
+
+        for (k = 0; k < 2 && pick < 0; k++)
+            for (i = 0; i < n && pick < 0; i++) {
+                int read = 0;
+
+                if ((k == 0) != moves[i].is_reg)
+                    continue;
+                for (j = 0; j < n; j++)
+                    if (j != i && sim_reads(&moves[j], moves[i].dst))
+                        read = 1;
+                if (!read)
+                    pick = i;
+            }
+        if (pick >= 0) {
+            if (moves[pick].is_reg) {
+                moves[pick] = moves[--n];
+            } else {
+                memmove(&moves[pick], &moves[pick + 1], (size_t)(n - pick - 1) * sizeof *moves);
+                n--;
+            }
+            continue;
+        }
+        if (++turns > REG_COUNT * REG_COUNT)
+            return 0;                   /* lower.c gives its own error */
+        for (k = 0; k < 2 && found < 0; k++)
+            for (i = 0; i < n && found < 0; i++) {
+                if ((k == 0) != moves[i].is_reg)
+                    continue;
+                for (j = 0; j < n && found < 0; j++)
+                    if (j != i && sim_reads(&moves[i], moves[j].dst)) {
+                        found = i;
+                        q = moves[j].dst;
+                    }
+            }
+        if (found < 0)
+            return 0;
+        {
+            int own = moves[found].is_reg ? moves[found].src : moves[found].dst;
+            int other = moves[found].is_reg ? moves[found].dst : q;
+
+            if (IS_XMM(own) != IS_XMM(other))
+                return 1;
+            if (moves[found].is_reg) {
+                SimMove m = moves[found];
+
+                moves[found] = moves[--n];
+                for (i = 0; i < n; i++)
+                    sim_rename(&moves[i], m.src, m.dst, 1);
+            } else {
+                for (i = 0; i < n; i++)
+                    sim_rename(&moves[i], q, moves[found].dst, 1);
+            }
+        }
+        for (i = 0; i < n; ) {
+            if (moves[i].is_reg && moves[i].src == (int)moves[i].dst)
+                moves[i] = moves[--n];
+            else
+                i++;
+        }
+    }
+    return 0;
+}
+
+static void check_carry(Ctx *ctx, Stmt *s)
+{
+    const Decl *d = s->decl;
+    int i;
+
+    s->carry_r11 = needs_carrier(d, s);
+    if (!s->carry_r11)
+        return;
+    for (i = 0; i < d->nparams; i++) {
+        const Value *v = &s->values[i];
+
+        if (d->params[i].reg == R11)
+            error_at(ctx->path, s->line, "loading the arguments of %s needs r11 to carry one "
+                     "value, but %s takes %s in r11\n"
+                     "An xmm register and a whole-number register read each other here.  "
+                     "Put one of those arguments in another register first.",
+                     d->name, d->name, d->params[i].name);
+        if ((v->kind == V_PLACE || v->kind == V_ADDRESS)
+            && ((v->kind == V_PLACE && v->place.kind == P_REG && v->place.reg == R11)
+                || (v->place.kind == P_MEM && place_uses_reg(&v->place, R11))))
+            error_at(ctx->path, s->line, "loading the arguments of %s needs r11 to carry one "
+                     "value, but %s is in r11\n"
+                     "An xmm register and a whole-number register read each other here.  "
+                     "Keep %s in another register.", d->name, v->place.name, v->place.name);
+    }
+}
+
 static void check_call(Ctx *ctx, Stmt *s)
 {
     Program *prog = ctx->prog;
@@ -3972,6 +4163,7 @@ static void check_call(Ctx *ctx, Stmt *s)
     }
     if (d->is_c)
         check_c_stack_args(ctx, s);
+    check_carry(ctx, s);
 
     if (s->has_dest)
         check_dest(ctx, s);

@@ -1135,6 +1135,15 @@ check_arguments() {
         done
         i=$((i + 1))
     done
+    # Arguments that read each other's registers, whole numbers and
+    # decimals mixed (tests/tools/argmix, seed 1): circles of xmm and
+    # whole-number registers go through r11, which 1.0.1 got wrong.
+    for env in "" "$TEST_ENV"; do
+        $env $1 build "$OUT/args/argmix.j10" 2> "$OUT/args.err" \
+            || { why="argmix is refused: $(grep error "$OUT/args.err")"; return 1; }
+        "$OUT/args/argmix" > "$OUT/args/argmix.out" 2>&1 \
+            || { why="argmix${env:+ in the test build}: $(head -3 "$OUT/args/argmix.out")"; return 1; }
+    done
     return 0
 }
 
@@ -1197,8 +1206,9 @@ fi
 
 mkdir -p "$OUT/args"
 ARG_PROGRAMS=$(tests/tools/argorder "$OUT/args")
+tests/tools/argmix "$OUT/args" 1500 1
 if check_arguments "$JP10"; then
-    ok "every order of up to 4 arguments, and mixed calls, arrive as C works them out"
+    ok "every order of up to 4 arguments, mixed calls, and 1,500 calls whose whole-number and decimal arguments read each other's registers arrive as C works them out"
 else
     bad "arguments loaded in a safe order" "$why"
 fi
@@ -1271,6 +1281,13 @@ command_error "a file that does not end in .j10" 1 \
 "jp10: error: tests/hello.expected does not end in .j10
     JP10 source files end in .j10." \
     -- $JP10 check tests/hello.expected
+
+mkdir -p "$OUT/folder/hello"
+cp tests/hello.j10 "$OUT/folder/hello.j10"
+command_error "a program whose name is taken by a folder" 1 \
+"jp10: error: cannot make the program $OUT/folder/hello: there is a folder of that name
+    The program goes beside $OUT/folder/hello.j10, named after it.  Rename the folder, or the .j10 file." \
+    -- $JP10 build "$OUT/folder/hello.j10"
 
 command_error "a file that does not exist" 1 \
 "jp10: error: cannot open tests/nothing.j10

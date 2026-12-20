@@ -1,0 +1,24 @@
+# A circle between xmm0 and rdi is carried through r11, which g takes a
+# parameter in.
+program bad
+
+buffers cell : f64
+
+functions
+    g(rdi a: u64, xmm0 b: f64, r11 c: u64)
+    start()
+
+code
+function g {
+    return
+}
+
+function start {
+    regs  xmm0 x : f64
+          rdi  p : *f64
+
+    mov 2.0, x
+    lea cell, p
+    call g(x as u64, p[0], 7)
+    call exit(0)
+}
