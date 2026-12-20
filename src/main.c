@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include "jp10.h"
+#include "learn.h"
 
 #ifndef JP10_SYSCALLS
 #define JP10_SYSCALLS "lib/syscalls.j10"
@@ -640,6 +641,7 @@ static void usage(void)
           "       jp10 header --again FILE        that file again, for the version installed\n"
           "       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n"
           "       jp10 public LIBRARY                      a library's public declarations\n"
+          "       jp10 learn FILE.c [NAME]  each C function as gcc compiled it, in JP10\n"
           "       jp10 --version    which JP10 this is\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
@@ -657,6 +659,10 @@ int main(int argc, char **argv)
         puts("JP10 1.0.1");
         return 0;
     }
+
+    /* jp10 learn FILE.c [NAME]: C as gcc compiled it, in JP10 (after stage 9) */
+    if (argc >= 2 && strcmp(argv[1], "learn") == 0)
+        return learn_main(argc, argv);
 
     /* jp10 regs [--text] FILE [LINE] (stage 6): without LINE, every line */
     if (argc >= 2 && strcmp(argv[1], "regs") == 0) {

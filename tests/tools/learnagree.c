@@ -1,0 +1,521 @@
+/*
+ * learnagree.c - the lessons' functions against their C (jp10 learn)
+ *
+ *   learnagree LESSON DIR [COUNT]
+ *
+ * For each function of learn/LESSON.c that DIR/LESSON.j10 (what jp10 learn
+ * wrote) declares, COUNT random inputs (10,000 if not given) and the
+ * difficult ones: 0, -1, the largest and smallest numbers, empty text, an
+ * empty array.  It writes
+ *
+ *   DIR/LESSON.in        the inputs, one record each
+ *   DIR/LESSON.want      what the C functions give for them, and the memory
+ *                        they leave behind, one line each
+ *   DIR/drive_LESSON.j10 a JP10 program that reads LESSON.in, calls the
+ *                        JP10 functions and prints the same lines
+ *
+ * and prints how many inputs each function got.  Inputs where C itself
+ * gives no defined answer (an overflow, a division by 0) are left out, and
+ * so are inputs that would take too long (fib(60)).
+ *
+ * A record: the function's number (8 bytes), then each argument in a slot:
+ * a number 8 bytes, little-endian, read at the parameter's own size; text
+ * and a buffer 64 bytes; an array 256 bytes (64 int); a place for an
+ * answer 8 bytes.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../../learn/count.c"
+#include "../../learn/length.c"
+#include "../../learn/reverse.c"
+#include "../../learn/pairs.c"
+#include "../../learn/fib.c"
+#include "../../learn/divide.c"
+#include "../../learn/bits.c"
+#include "../../learn/primes.c"
+#include "../learn/widen.c"
+
+enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT };
+enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF };
+
+typedef struct {
+    const char *lesson, *name;
+    int result;
+    int args[4];
+} Spec;
+
+static const Spec specs[] = {
+    { "count", "count_char", R_I64, { A_TEXT, A_U8 } },
+    { "length", "length", R_I64, { A_TEXT } },
+    { "length", "copy", R_PTR_BUF, { A_BUF, A_TEXT } },
+    { "reverse", "reverse", R_NONE, { A_ARR, A_I64 } },
+    { "pairs", "find_pair", R_I64, { A_ARR, A_I64, A_I32 } },
+    { "fib", "fib", R_I64, { A_I32 } },
+    { "divide", "divide", R_I64, { A_I64, A_I64, A_OUT } },
+    { "divide", "digits", R_I32, { A_U64 } },
+    { "divide", "digit_sum", R_I64, { A_I64 } },
+    { "bits", "count_bits", R_I32, { A_U64 } },
+    { "bits", "parity", R_I32, { A_U64 } },
+    { "bits", "rotate_left", R_U64, { A_U64, A_I32 } },
+    { "bits", "set_bits", R_U32, { A_U32, A_U32, A_U32 } },
+    { "primes", "gcd", R_I64, { A_I64, A_I64 } },
+    { "primes", "lcm", R_I64, { A_I64, A_I64 } },
+    { "primes", "is_prime", R_I32, { A_I64 } },
+    { "primes", "next_prime", R_I64, { A_I64 } },
+    { "primes", "sum_primes", R_I64, { A_I64 } },
+    { "primes", "lcm_of_primes", R_I64, { A_I64 } },
+    { "widen", "low_byte", R_I64, { A_I8 } },
+    { "widen", "pick", R_I64, { A_ARR, A_I32 } },
+    { "widen", "wide", R_U64, { A_I32 } },
+};
+#define NSPECS ((int)(sizeof specs / sizeof specs[0]))
+
+static uint64_t seed = 0x9E3779B97F4A7C15ULL;
+
+static uint64_t rnd(void)
+{
+    seed ^= seed << 13;
+    seed ^= seed >> 7;
+    seed ^= seed << 17;
+    return seed;
+}
+
+static int64_t between(int64_t lo, int64_t hi)
+{
+    return lo + (int64_t)(rnd() % (uint64_t)(hi - lo + 1));
+}
+
+/* A number of the kind, with the difficult ones now and then */
+static int64_t number(int kind, int k)
+{
+    static const int64_t i64e[] = { 0, -1, 1, INT64_MAX, INT64_MIN };
+    static const int64_t i32e[] = { 0, -1, 1, INT32_MAX, INT32_MIN };
+    static const uint64_t u64e[] = { 0, 1, UINT64_MAX, 10, 9 };
+    int which = (int)(rnd() % 4);
+
+    if (k < 5) {
+        switch (kind) {
+        case A_I64: return i64e[k];
+        case A_I32: return i32e[k];
+        case A_U64: return (int64_t)u64e[k];
+        case A_U32: return (int64_t)(uint32_t)(k == 2 ? UINT32_MAX : (uint64_t)k);
+        case A_U8: return k == 2 ? 255 : k;
+        case A_I8: return k == 2 ? 127 : k == 3 ? -128 : k == 1 ? -1 : k;
+        }
+    }
+    switch (kind) {
+    case A_I64: return which == 0 ? between(-100, 100) : which == 1 ? (int64_t)rnd() >> (rnd() % 64)
+                                                                  : (int64_t)rnd();
+    case A_I32: return which == 0 ? between(-100, 100) : (int32_t)rnd();
+    case A_U64: return which == 0 ? between(0, 100) : (int64_t)(rnd() >> (rnd() % 64));
+    case A_U32: return (int64_t)(uint32_t)rnd();
+    case A_U8: return (int64_t)"abcxyz\x80\xff"[rnd() % 8];
+    case A_I8: return (int8_t)rnd();
+    }
+    return 0;
+}
+
+typedef struct {
+    int64_t num[4];
+    char text[4][64];
+    int32_t arr[4][64];
+} Input;
+
+/* Make an input for spec s; 0 if C has no defined answer for it */
+static int make_input(const Spec *s, Input *in, int k)
+{
+    int a;
+
+    memset(in, 0, sizeof *in);
+    for (a = 0; a < 4 && s->args[a] != A_NONE; a++) {
+        int kind = s->args[a];
+
+        if (kind == A_TEXT) {
+            int len = k == 0 ? 0 : (int)(rnd() % 60), j;
+
+            for (j = 0; j < len; j++)
+                in->text[a][j] = "abcab xyz\x80\xff"[rnd() % 11];
+        } else if (kind == A_BUF) {
+            int j;
+
+            for (j = 0; j < 64; j++)
+                in->text[a][j] = (char)(0xA0 + j);       /* what was there before */
+        } else if (kind == A_ARR) {
+            int j;
+
+            for (j = 0; j < 64; j++)
+                in->arr[a][j] = (int32_t)(rnd() % 2 ? between(-50, 50) : (int32_t)rnd());
+        } else if (kind != A_OUT) {
+            in->num[a] = number(kind, k);
+        }
+    }
+    /* what each function can take */
+    if (!strcmp(s->name, "reverse") || !strcmp(s->name, "find_pair")) {
+        in->num[1] = k == 0 ? 0 : between(0, 64);
+        if (!strcmp(s->name, "find_pair")) {
+            int j;
+
+            /* a[i] + a[j] must not overflow */
+            for (j = 0; j < 64; j++)
+                in->arr[0][j] = (int32_t)between(-50, 50);
+            in->num[2] = between(-100, 100);
+        }
+    }
+    if (!strcmp(s->name, "pick"))
+        in->num[1] = between(0, 63);
+    if (!strcmp(s->name, "fib"))
+        in->num[0] = k < 5 ? (int64_t)(k == 1 ? -1 : k) : between(-5, 25);
+    if (!strcmp(s->name, "divide")) {
+        if (in->num[1] == 0 || (in->num[0] == INT64_MIN && in->num[1] == -1))
+            return 0;
+    }
+    if (!strcmp(s->name, "rotate_left")) {
+        /* -k & 63 is fine for every k but INT_MIN, where -k overflows */
+        if (in->num[1] == INT32_MIN)
+            return 0;
+    }
+    if (!strcmp(s->name, "gcd")) {
+        if (in->num[0] == INT64_MIN || in->num[1] == INT64_MIN)
+            return 0;               /* % overflows on the way */
+    }
+    if (!strcmp(s->name, "lcm")) {
+        in->num[0] = k < 5 ? number(A_I64, k) % 1000000 : between(-1000000, 1000000);
+        in->num[1] = between(-1000000, 1000000);
+    }
+    if (!strcmp(s->name, "is_prime"))
+        in->num[0] = k < 5 ? (k == 3 ? 2147483647 : number(A_I64, k) % 100000) : between(-10, 2000000);
+    if (!strcmp(s->name, "next_prime"))
+        in->num[0] = between(-10, 100000);
+    if (!strcmp(s->name, "sum_primes"))
+        in->num[0] = between(-10, 300);
+    if (!strcmp(s->name, "lcm_of_primes"))
+        in->num[0] = between(-10, 40);
+    return 1;
+}
+
+/* What the C gives, as one line */
+static void run_c(const Spec *s, Input *in, FILE *out)
+{
+    long r = 0;
+    unsigned long ur = 0;
+    char *pr = NULL;
+    int j;
+
+#define T(a) (in->text[a])
+#define N(a) (in->num[a])
+    if (!strcmp(s->name, "count_char")) r = count_char(T(0), (char)N(1));
+    else if (!strcmp(s->name, "length")) r = length(T(0));
+    else if (!strcmp(s->name, "copy")) pr = copy(T(0), T(1));
+    else if (!strcmp(s->name, "reverse")) reverse(in->arr[0], N(1));
+    else if (!strcmp(s->name, "find_pair")) r = find_pair(in->arr[0], N(1), (int)N(2));
+    else if (!strcmp(s->name, "fib")) r = fib((int)N(0));
+    else if (!strcmp(s->name, "divide")) r = divide(N(0), N(1), (long *)&in->num[2]);
+    else if (!strcmp(s->name, "digits")) r = digits((unsigned long)N(0));
+    else if (!strcmp(s->name, "digit_sum")) r = digit_sum(N(0));
+    else if (!strcmp(s->name, "count_bits")) r = count_bits((unsigned long)N(0));
+    else if (!strcmp(s->name, "parity")) r = parity((unsigned long)N(0));
+    else if (!strcmp(s->name, "rotate_left")) ur = rotate_left((unsigned long)N(0), (int)N(1));
+    else if (!strcmp(s->name, "set_bits")) ur = set_bits((unsigned)N(0), (unsigned)N(1), (unsigned)N(2));
+    else if (!strcmp(s->name, "gcd")) r = gcd(N(0), N(1));
+    else if (!strcmp(s->name, "lcm")) r = lcm(N(0), N(1));
+    else if (!strcmp(s->name, "is_prime")) r = is_prime(N(0));
+    else if (!strcmp(s->name, "next_prime")) r = next_prime(N(0));
+    else if (!strcmp(s->name, "sum_primes")) r = sum_primes(N(0));
+    else if (!strcmp(s->name, "lcm_of_primes")) r = lcm_of_primes(N(0));
+    else if (!strcmp(s->name, "low_byte")) r = low_byte((signed char)N(0));
+    else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
+    else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
+#undef T
+#undef N
+    fprintf(out, "%s", s->name);
+    switch (s->result) {
+    case R_I32: case R_I64: fprintf(out, " %ld", r); break;
+    case R_U32: case R_U64: fprintf(out, " %lu", ur); break;
+    case R_PTR_BUF: fprintf(out, " %s", pr == in->text[0] ? "the buffer" : "elsewhere"); break;
+    }
+    /* the memory it leaves behind */
+    for (j = 0; j < 4 && s->args[j] != A_NONE; j++) {
+        int q;
+
+        if (s->args[j] == A_BUF)
+            for (q = 0; q < 64; q++)
+                fprintf(out, " %x", (unsigned char)in->text[j][q]);
+        if (s->args[j] == A_ARR)
+            for (q = 0; q < 64; q++)
+                fprintf(out, " %d", in->arr[j][q]);
+        if (s->args[j] == A_OUT)
+            fprintf(out, " %ld", (long)in->num[j]);
+    }
+    fputc('\n', out);
+}
+
+static void write_record(const Spec *s, int id, const Input *in, FILE *f)
+{
+    int64_t v = id;
+    int a;
+
+    fwrite(&v, 8, 1, f);
+    for (a = 0; a < 4 && s->args[a] != A_NONE; a++) {
+        switch (s->args[a]) {
+        case A_TEXT: case A_BUF: fwrite(in->text[a], 64, 1, f); break;
+        case A_ARR: fwrite(in->arr[a], 256, 1, f); break;
+        case A_OUT: v = 0; fwrite(&v, 8, 1, f); break;
+        default: fwrite(&in->num[a], 8, 1, f); break;
+        }
+    }
+}
+
+static const char *jtype(int kind)
+{
+    switch (kind) {
+    case A_I32: return "i32";
+    case A_I64: return "i64";
+    case A_U32: return "u32";
+    case A_U64: return "u64";
+    case A_U8: return "u8";
+    case A_I8: return "i8";
+    }
+    return "?";
+}
+
+/* The JP10 driver: the same records, the same lines */
+static void write_driver(FILE *f, const char *lesson, int *have)
+{
+    int k, a;
+
+    fprintf(f, "# drive_%s: the functions jp10 learn wrote for learn/%s.c, on the\n"
+               "# inputs learnagree wrote; prints what learnagree's C printed\n"
+               "program drive_%s\nuse print\nuse heap\nuse files\nuse %s\n\n",
+            lesson, lesson, lesson, lesson);
+    fprintf(f, "functions\n    start(r14 argc: i64, r15 argv: **u8)\n\ncode\n"
+               "function start {\n"
+               "    stack bytes : *u8\n          size  : i64\n");
+    for (k = 0; k < NSPECS; k++) {
+        if (!have[k])
+            continue;
+        for (a = 0; a < 4 && specs[k].args[a] != A_NONE; a++) {
+            int kind = specs[k].args[a];
+
+            if (kind == A_TEXT)
+                fprintf(f, "          f%d_%d : reads *u8\n", k, a);
+            else if (kind == A_BUF)
+                fprintf(f, "          f%d_%d : *u8\n", k, a);
+            else if (kind == A_ARR)
+                fprintf(f, "          f%d_%d : *i32\n", k, a);
+            else if (kind == A_OUT)
+                fprintf(f, "          f%d_%d : *i64\n", k, a);
+            else
+                fprintf(f, "          f%d_%d : %s\n", k, a, jtype(kind));
+        }
+    }
+    fprintf(f, "    regs  rbx p    : *u8\n"
+               "          r12 end  : *u8\n"
+               "          r13 id   : i64\n"
+               "          r15 k    : i64\n"
+               "          rax s    : i64\n"
+               "          rax r32  : i32\n"
+               "          rax r64  : i64\n"
+               "          rax ru32 : u32\n"
+               "          rax ru64 : u64\n"
+               "          rax rp   : *u8\n"
+               "          rcx w    : *i64\n"
+               "          rcx w32  : *i32\n"
+               "          rcx wu8  : *u8\n"
+               "          rcx wi8  : *i8\n"
+               "          rcx wu32 : *u32\n"
+               "          rcx wu64 : *u64\n"
+               "          rdx bp   : **u8\n"
+               "          rsi sp   : *i64\n"
+               
+               "          rbp t    : *u8\n"
+               "          r8  v    : i64\n\n");
+    fprintf(f, "    lea bytes, bp\n    lea size, sp\n"
+               "    mov file_read_all(argv[1], bp, sp), s\n"
+               "    if s < 0 {\n        call eprint(\"drive: cannot read \", argv[1], \"\\n\")\n"
+               "        call exit(2)\n    }\n"
+               "    mov bytes, p\n    mov bytes, end\n    mov size, s\n    add s, end\n"
+               "    loop {\n        cmp end, p\n        jae break\n"
+               "        mov p as *i64, w\n        mov w[0], id\n        add 8, p\n");
+    for (k = 0; k < NSPECS; k++) {
+        const Spec *s = &specs[k];
+        int na = 0;
+
+        if (!have[k])
+            continue;
+        fprintf(f, "        if id = %d {\n", k);
+        for (a = 0; a < 4 && s->args[a] != A_NONE; a++, na++) {
+            int kind = s->args[a];
+
+            switch (kind) {
+            case A_TEXT:
+            case A_BUF:
+                fprintf(f, "            mov p, f%d_%d\n            add 64, p\n", k, a);
+                break;
+            case A_ARR:
+                fprintf(f, "            mov p as *i32, w32\n            mov w32, f%d_%d\n"
+                           "            add 256, p\n", k, a);
+                break;
+            case A_OUT:
+                fprintf(f, "            mov p as *i64, w\n            mov w, f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_I32:
+                fprintf(f, "            mov p as *i32, w32\n            mov w32[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_I64:
+                fprintf(f, "            mov p as *i64, w\n            mov w[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_U32:
+                fprintf(f, "            mov p as *u32, wu32\n            mov wu32[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_U64:
+                fprintf(f, "            mov p as *u64, wu64\n            mov wu64[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_U8:
+                fprintf(f, "            mov p as *u8, wu8\n            mov wu8[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_I8:
+                fprintf(f, "            mov p as *i8, wi8\n            mov wi8[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            }
+        }
+        {
+            const char *rv = s->result == R_I32 ? "r32" : s->result == R_I64 ? "r64"
+                           : s->result == R_U32 ? "ru32" : s->result == R_U64 ? "ru64"
+                           : s->result == R_PTR_BUF ? "rp" : NULL;
+
+            fprintf(f, "            ");
+            if (rv != NULL)
+                fprintf(f, "mov %s(", s->name);
+            else
+                fprintf(f, "call %s(", s->name);
+            for (a = 0; a < na; a++)
+                fprintf(f, "%sf%d_%d", a ? ", " : "", k, a);
+            fprintf(f, ")%s%s\n", rv != NULL ? ", " : "", rv != NULL ? rv : "");
+            if (s->result == R_PTR_BUF) {
+                fprintf(f, "            mov f%d_0, t\n"
+                           "            if rp = t {\n                call print(\"%s the buffer\")\n"
+                           "            } else {\n                call print(\"%s elsewhere\")\n            }\n",
+                        k, s->name, s->name);
+            } else if (rv != NULL) {
+                fprintf(f, "            call print(\"%s \", %s)\n", s->name, rv);
+            } else {
+                fprintf(f, "            call print(\"%s\")\n", s->name);
+            }
+        }
+        for (a = 0; a < na; a++) {
+            int kind = s->args[a];
+
+            if (kind == A_BUF)
+                fprintf(f, "            mov f%d_%d, t\n            mov 0, k\n            loop {\n"
+                           "                cmp 64, k\n                jge break\n"
+                           "                mov t[k], v\n"
+                           "                call print(\" \", hex(v))\n                inc k\n"
+                           "            }\n", k, a);
+            if (kind == A_ARR)
+                fprintf(f, "            mov f%d_%d, w32\n            mov 0, k\n            loop {\n"
+                           "                cmp 64, k\n                jge break\n"
+                           "                mov f%d_%d, w32\n                mov w32[k], v\n"
+                           "                call print(\" \", v)\n                inc k\n"
+                           "            }\n", k, a, k, a);
+            if (kind == A_OUT)
+                fprintf(f, "            mov f%d_%d, w\n            mov w[0], v\n"
+                           "            call print(\" \", v)\n", k, a);
+        }
+        fprintf(f, "            call print(\"\\n\")\n            continue\n        }\n");
+    }
+    fprintf(f, "        call eprint(\"drive: a record for no function\\n\")\n"
+               "        call exit(2)\n    }\n    call exit(0)\n}\n");
+}
+
+int main(int argc, char **argv)
+{
+    const char *lesson, *dir;
+    char path[1000];
+    int count = 10000, k, have[64] = { 0 }, any = 0;
+    FILE *fin, *fwant, *fdrv, *fj;
+    char *jt = NULL;
+    long n = 0;
+
+    if (argc < 3) {
+        fprintf(stderr, "usage: learnagree LESSON DIR [COUNT]\n");
+        return 2;
+    }
+    lesson = argv[1];
+    dir = argv[2];
+    if (argc > 3)
+        count = atoi(argv[3]);
+    /* the functions jp10 learn wrote */
+    snprintf(path, sizeof path, "%s/%s.j10", dir, lesson);
+    fj = fopen(path, "rb");
+    if (fj == NULL) {
+        fprintf(stderr, "learnagree: no %s\n", path);
+        return 2;
+    }
+    fseek(fj, 0, SEEK_END);
+    n = ftell(fj);
+    fseek(fj, 0, SEEK_SET);
+    jt = malloc((size_t)n + 1);
+    if (jt == NULL || fread(jt, 1, (size_t)n, fj) != (size_t)n)
+        return 2;
+    jt[n] = '\0';
+    fclose(fj);
+    for (k = 0; k < NSPECS; k++) {
+        char decl[200];
+
+        if (strcmp(specs[k].lesson, lesson) != 0)
+            continue;
+        snprintf(decl, sizeof decl, "public %s(", specs[k].name);
+        have[k] = strstr(jt, decl) != NULL;
+        any |= have[k];
+    }
+    if (!any) {
+        fprintf(stderr, "learnagree: %s has no function of lesson %s\n", path, lesson);
+        return 2;
+    }
+    snprintf(path, sizeof path, "%s/%s.in", dir, lesson);
+    fin = fopen(path, "wb");
+    snprintf(path, sizeof path, "%s/%s.want", dir, lesson);
+    fwant = fopen(path, "w");
+    snprintf(path, sizeof path, "%s/drive_%s.j10", dir, lesson);
+    fdrv = fopen(path, "w");
+    if (fin == NULL || fwant == NULL || fdrv == NULL) {
+        fprintf(stderr, "learnagree: cannot write in %s\n", dir);
+        return 2;
+    }
+    for (k = 0; k < NSPECS; k++) {
+        int made = 0, tries = 0;
+
+        if (strcmp(specs[k].lesson, lesson) != 0)
+            continue;
+        if (!have[k]) {
+            printf("%s: not written by jp10 learn, so not run\n", specs[k].name);
+            continue;
+        }
+        while (made < count && tries < count * 20) {
+            Input in;
+
+            tries++;
+            if (!make_input(&specs[k], &in, tries - 1))
+                continue;
+            write_record(&specs[k], k, &in, fin);
+            run_c(&specs[k], &in, fwant);
+            made++;
+        }
+        printf("%s: %d inputs\n", specs[k].name, made);
+    }
+    write_driver(fdrv, lesson, have);
+    fclose(fin);
+    fclose(fwant);
+    fclose(fdrv);
+    return 0;
+}

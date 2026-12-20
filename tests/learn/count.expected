@@ -1,0 +1,26 @@
+######################################################################
+##  count.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn count.c, from gcc's -Og code
+######################################################################
+library count
+
+functions
+    public count_char(rdi s: reads *u8, rsi c: u8)
+        returns rax i64
+        changes rdx, rdi
+
+code
+function count_char {
+    regs  rdx n  : i64
+          rax v1 : u8                   # no name in the C
+
+    mov 0, n                            # long n = 0;
+    loop {
+        mov s[0], v1                    # while (*s != 0) {    gcc: movzbl
+        test v1, v1
+        je break
+        if v1 = c { add 1, n }          #     if (*s == c) n++;    gcc: cmpb %sil, %al; jne
+        add 1, s                        #     s++;
+    }
+    return n                            # return n;
+}

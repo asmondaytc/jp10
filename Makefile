@@ -14,9 +14,9 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c src/header.c src/users.c
+          src/lower.c src/write.c src/header.c src/users.c src/learn.c src/learn_read.c
 
-jp10: $(SOURCES) src/jp10.h
+jp10: $(SOURCES) src/jp10.h src/learn.h
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
 # Programs the tests use: the forms checker and the agreement generator.
@@ -29,9 +29,13 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
         tests/tools/hdrcheck tests/tools/words tests/tools/jumpagree tests/tools/globagree tests/tools/sortagree \
         tests/tools/strbufagree tests/tools/hashagree tests/tools/argmix \
-        tests/tools/dupesfolder
+        tests/tools/dupesfolder tests/tools/learnagree
 
 tests/tools/%: tests/tools/%.c
+	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
+
+# learnagree holds the lessons' C
+tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
 
 test: jp10 $(TOOLS)

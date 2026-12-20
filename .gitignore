@@ -107,3 +107,4 @@
 /bench/primes/measure
 /bench/dupes/__pycache__/
 /tests/nomem/nomem
+/tests/tools/learnagree

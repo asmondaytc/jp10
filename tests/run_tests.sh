@@ -1319,6 +1319,7 @@ command_error "an unknown command" 2 \
        jp10 header --again FILE        that file again, for the version installed
        jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used
        jp10 public LIBRARY                      a library's public declarations
+       jp10 learn FILE.c [NAME]  each C function as gcc compiled it, in JP10
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
@@ -3210,6 +3211,86 @@ fi
 chmod -R u+rwx "$S9" 2> /dev/null
 
 # ------------------------------------------------------------------
+
+# ------------------------------------------------------------------
+# 24. jp10 learn: C as gcc compiled it, in JP10 (after stage 9)
+# ------------------------------------------------------------------
+
+# Each lesson in learn/: jp10 learn's output is what tests/learn/LESSON.expected
+# says, and builds; then tests/tools/learnagree runs each function on 10,000
+# random inputs and the difficult ones, through the C and through the
+# JP10, in the normal, junk and --check builds, and the results and the
+# memory left behind must be the same.
+LE="$OUT/learn"
+mkdir -p "$LE"
+learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
+    src="${2:-learn}/$1.c"
+    $JP10 learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"
+    status=$?
+    if [ $status != "${3:-0}" ]; then
+        bad "jp10 learn $src exits with ${3:-0}" "status $status" "$(cat "$LE/$1.err")"
+        return
+    fi
+    if cmp -s "$LE/$1.j10" "tests/learn/$1.expected"; then
+        ok "jp10 learn $src writes what tests/learn/$1.expected says"
+    else
+        bad "jp10 learn $src" "$(diff "tests/learn/$1.expected" "$LE/$1.j10" | head -20)"
+    fi
+    if ! tests/tools/learnagree "$1" "$LE" > "$LE/$1.counts" 2>&1; then
+        bad "learnagree $1" "$(cat "$LE/$1.counts")"
+        return
+    fi
+    for kind in normal junk check; do
+        case $kind in
+            normal) (cd "$LE" && $JP10_ABS build "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
+            junk) (cd "$LE" && JP10_TEST_BUILD=1 $JP10_ABS build "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
+            check) (cd "$LE" && $JP10_ABS build --check "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
+        esac
+        if [ $? != 0 ] || { [ $kind != junk ] && [ -s "$LE/$1.build" ]; }; then
+            bad "the driver for $1 builds ($kind)" "$(cat "$LE/$1.build")"
+            continue
+        fi
+        (cd "$LE" && "./drive_$1" "$1.in") > "$LE/$1.got" 2>&1
+        if cmp -s "$LE/$1.got" "$LE/$1.want"; then
+            ok "learn: $1 agrees with its C in the $kind build ($(paste -sd, "$LE/$1.counts" | sed 's/,/; /g'))"
+        else
+            bad "learn: $1 against its C ($kind build)" "$(diff "$LE/$1.want" "$LE/$1.got" | head -6)"
+        fi
+    done
+}
+for lesson in count length; do
+    learn_lesson $lesson
+done
+# what jp10 learn writes must build as it is, with nothing to say
+for lesson in count length; do
+    if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
+        ok "learn: $lesson.j10 checks with no error or warning"
+    else
+        bad "learn: $lesson.j10 checks" "$(cat "$LE/check.out")"
+    fi
+done
+# C that does not compile: gcc's own message, and status 1
+$JP10 learn tests/learn/broken.c > "$LE/broken.out" 2>&1
+status=$?
+if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
+   && grep -q "gcc could not compile" "$LE/broken.out"; then
+    ok "learn: C that does not compile shows gcc's message, and status 1"
+else
+    bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
+fi
+# one function by name
+$JP10 learn learn/length.c length > "$LE/one.out" 2>&1
+if [ $? = 0 ] && grep -q '^function length {' "$LE/one.out" && ! grep -q 'function copy' "$LE/one.out"; then
+    ok "learn: jp10 learn FILE.c NAME shows only that function"
+else
+    bad "learn: jp10 learn FILE.c NAME" "$(cat "$LE/one.out")"
+fi
+$JP10 learn learn/length.c nosuch > "$LE/one.out" 2>&1
+if [ $? = 1 ] && grep -q 'has no function nosuch' "$LE/one.out"; then
+    ok "learn: a function the file does not have is an error"
+else
+    bad "learn: a function the file does not have" "$(cat "$LE/one.out")"
+fi
 
 ls -la --time-style=+%s lib > "$OUT/lib.after"
 if cmp -s "$OUT/lib.before" "$OUT/lib.after"; then
