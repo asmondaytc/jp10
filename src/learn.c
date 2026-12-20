@@ -915,21 +915,87 @@ static void effects(LFn *F, int i, unsigned *use, unsigned *def, unsigned *clob,
     *def |= bit(d->reg);
 }
 
-/* The C variable in register r just after address a */
-static char *cname_at(LFn *F, int r, unsigned long a)
+static int at_place(const CVar *v, int r, unsigned long a)
 {
-    int i, k;
+    int k;
 
-    for (i = 0; i < F->c->nvars + F->c->nparams; i++) {
+    if (v->whole_function && v->whole_reg == r)
+        return 1;
+    for (k = 0; k < v->nranges; k++)
+        if (v->ranges[k].reg == r && v->ranges[k].lo <= a && a < v->ranges[k].hi)
+            return 1;
+    return 0;
+}
+
+/* Does C line n give name a value: "name = ...", "name += ...", "name++",
+ * "long name = ..."? */
+static int line_assigns(CFile *f, int n, const char *name)
+{
+    const char *s, *p;
+    size_t len = strlen(name);
+
+    if (n < 1 || n > f->nlines)
+        return 0;
+    s = f->lines[n - 1];
+    for (p = s; (p = strstr(p, name)) != NULL; p += len) {
+        const char *q = p + len;
+
+        if ((p > s && (isalnum((unsigned char)p[-1]) || p[-1] == '_'))
+            || isalnum((unsigned char)*q) || *q == '_')
+            continue;
+        if ((q[0] == '+' && q[1] == '+') || (q[0] == '-' && q[1] == '-'))
+            return 1;
+        if (p >= s + 2 && ((p[-1] == '+' && p[-2] == '+') || (p[-1] == '-' && p[-2] == '-')))
+            return 1;
+        while (*q == ' ')
+            q++;
+        if (q[0] == '=' && q[1] != '=')
+            return 1;
+        if (strchr("+-*/%&|^", q[0]) != NULL && q[0] != '\0' && q[1] == '=')
+            return 1;
+        if ((q[0] == '<' || q[0] == '>') && q[1] == q[0] && q[2] == '=')
+            return 1;
+    }
+    return 0;
+}
+
+/* The C variable in register r just after address a.  When the register
+ * has two names there, the one the writing C line (line, 0 if none) gives
+ * a value to; else the one in no other register there; else the first. */
+static char *cname_at_line(LFn *F, int r, unsigned long a, int line)
+{
+    int i, n = F->c->nvars + F->c->nparams;
+    CVar *cand[16];
+    int nc = 0;
+
+    for (i = 0; i < n && nc < 16; i++) {
         CVar *v = i < F->c->nparams ? &F->c->params[i] : &F->c->vars[i - F->c->nparams];
 
-        if (v->whole_function && v->whole_reg == r)
-            return v->name;
-        for (k = 0; k < v->nranges; k++)
-            if (v->ranges[k].reg == r && v->ranges[k].lo <= a && a < v->ranges[k].hi)
-                return v->name;
+        if (at_place(v, r, a))
+            cand[nc++] = v;
     }
-    return NULL;
+    if (nc == 0)
+        return NULL;
+    if (nc == 1)
+        return cand[0]->name;
+    for (i = 0; i < nc && line > 0; i++)
+        if (line_assigns(F->file, line, cand[i]->name))
+            return cand[i]->name;
+    for (i = 0; i < nc; i++) {
+        int other = 0, q;
+
+        for (q = 0; q < NR && !other; q++)
+            if (q != r && at_place(cand[i], q, a))
+                other = 1;
+        if (!other)
+            return cand[i]->name;
+    }
+    return cand[0]->name;
+}
+
+static char *cname_at(LFn *F, int r, unsigned long a)
+{
+    return cname_at_line(F, r, a, 0);
 }
 
 static void liveness(LFn *F)
@@ -1026,7 +1092,7 @@ static void values(LFn *F)
         for (r = 0; r < NR; r++) {
             if (d & bit(r)) {
                 F->dfn[i][r] = new_def(F, r, i, D_INSN);
-                F->defs[F->dfn[i][r]].cname = cname_at(F, r, F->in[i].next);
+                F->defs[F->dfn[i][r]].cname = cname_at_line(F, r, F->in[i].next, F->in[i].line);
             } else if (c & bit(r)) {
                 F->dfn[i][r] = new_def(F, r, i, D_CLOBBER);
             }
@@ -1546,6 +1612,51 @@ static int name_taken(LFn *F, const char *n, LWeb *self)
     return is_reserved_word(n);
 }
 
+/* Why a C variable is in this register too, when the code says it */
+static char *why_here(LFn *F, LWeb *x)
+{
+    int i, calls = 0, live_calls = 0;
+    const char *divname = NULL;
+
+    for (i = 0; i < F->ninsns; i++) {
+        CInsn *in = &F->in[i];
+        char bm[24];
+
+        if (F->skip[i] == 2)
+            continue;
+        base_mn(in, bm);
+        if (strcmp(bm, "idiv") == 0 || strcmp(bm, "div") == 0) {
+            divname = bm[0] == 'i' ? "idiv" : "div";
+            if (F->at[i][RAX] >= 0 && web_use(F, i, RAX) == x)
+                return fmt("%s, where %s wants it", x->cname, divname);
+            if (F->dfn[i][RDX] >= 0 && web_out(F, i, RDX) == x)
+                return fmt("%s, where %s leaves the remainder", x->cname, divname);
+            if (F->dfn[i][RAX] >= 0 && web_out(F, i, RAX) == x)
+                return fmt("%s, where %s leaves the quotient", x->cname, divname);
+        }
+        if ((strcmp(bm, "mul") == 0 || strcmp(bm, "imul") == 0) && in->nops == 1
+            && F->dfn[i][RDX] >= 0 && web_out(F, i, RDX) == x)
+            return fmt("%s, where %.*s leaves the top half", x->cname,
+                       (int)strcspn(in->text, " "), in->text);
+        if (is_mn(in, "call")) {
+            calls++;
+            if (F->at[i][x->reg] >= 0 && web_use(F, i, x->reg) == x)
+                live_calls++;
+        }
+    }
+    if (callee_saved(x->reg) && live_calls > 0)
+        return fmt("%s, kept across the call%s", x->cname, live_calls > 1 || calls > 1 ? "s" : "");
+    /* copied out of rax or rdx, which a division after it uses */
+    if (divname != NULL && x->first >= 0 && x->first < F->ninsns) {
+        CInsn *d = &F->in[x->first];
+
+        if (starts(d, "mov") && d->nops == 2 && d->op[0].kind == O_REG
+            && (d->op[0].reg == RDX || d->op[0].reg == RAX))
+            return fmt("%s, out of %s, which %s uses", x->cname, reg_names[d->op[0].reg], divname);
+    }
+    return fmt("%s, here too", x->cname);
+}
+
 static void name_webs(LFn *F)
 {
     int w, order, v = 1;
@@ -1585,7 +1696,7 @@ static void name_webs(LFn *F)
             for (k = 2; name_taken(F, cand, x); k++)
                 snprintf(cand, sizeof cand, "%s%d", x->cname, k);
             if (k > 2 && x->comment == NULL)
-                x->comment = fmt("%s, here too", x->cname);
+                x->comment = why_here(F, x);
             snprintf(x->name, sizeof x->name, "%s", cand);
         } else {
             do

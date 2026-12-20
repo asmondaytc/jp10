@@ -17,7 +17,7 @@ functions
 
 code
 function divide {
-    regs  rcx rest2 : *i64              # rest, here too
+    regs  rcx rest2 : *i64              # rest, out of rdx, which idiv uses
           rax v3    : i64               # no name in the C
 
     mov rest, rest2
@@ -26,7 +26,7 @@ function divide {
 }
 
 function digits {
-    regs  rdx n2    : u64               # n, here too
+    regs  rdx n2    : u64               # n, where mulq leaves the top half
           rcx count : i32
           rax v2    : u64               # no name in the C
 

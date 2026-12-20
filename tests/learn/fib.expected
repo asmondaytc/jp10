@@ -11,7 +11,7 @@ functions
 
 code
 function fib {
-    regs  rbx n2 : i32                  # n, here too
+    regs  rbx n2 : i32                  # n, kept across the calls
           r14 v2 : i64                  # no name in the C
           rdi v3 : i32                  # no name in the C
           rax v4 : i64                  # no name in the C

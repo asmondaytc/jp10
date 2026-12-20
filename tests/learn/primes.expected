@@ -26,23 +26,23 @@ functions
 
 code
 function gcd {
-    regs  rax a2 : i64                  # a, here too
-          rdx b2 : i64                  # b, here too
+    regs  rax a2 : i64                  # a, where idiv wants it
+          rdx t  : i64
 
     mov a, a2
     loop {
         test b, b                       # while (b != 0) {
         je break                        # gcc: jne back
-        idiv b, a2 -> _, b2             #     long t = a % b;    gcc: cqto; idivq %rsi
+        idiv b, a2 -> _, t              #     long t = a % b;    gcc: cqto; idivq %rsi
         mov b, a2                       #     a = b;
-        mov b2, b                       #     b = t;
+        mov t, b                        #     b = t;
     }
     return a2                           # return a;
 }
 
 function lcm {
-    regs  rbx a2 : i64                  # a, here too
-          rbp b2 : i64                  # b, here too
+    regs  rbx a2 : i64                  # a, kept across the call
+          rbp b2 : i64                  # b, kept across the call
           rax v1 : u8                   # no name in the C
           rdx v2 : u8                   # no name in the C
           rax v3 : i64                  # no name in the C
@@ -87,7 +87,7 @@ function is_prime {
 }
 
 function next_prime {
-    regs  rbx n2 : i64                  # n, here too
+    regs  rbx n2 : i64                  # n, kept across the call
           rax v2 : i32                  # no name in the C
 
     preserve rbx {                      # gcc: pushq %rbx
@@ -102,7 +102,7 @@ function next_prime {
 }
 
 function sum_primes {
-    regs  rbp below2 : i64              # below, here too
+    regs  rbp below2 : i64              # below, kept across the calls
           rdi p      : i64
           rbx sum    : i64
 
@@ -121,7 +121,7 @@ function sum_primes {
 }
 
 function lcm_of_primes {
-    regs  r12 below2 : i64              # below, here too
+    regs  r12 below2 : i64              # below, kept across the calls
           rbx p      : i64
           rbp l      : i64
 
