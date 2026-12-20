@@ -1,0 +1,42 @@
+######################################################################
+##  length.c: the length of a text, and copying one  (lesson 2)
+######################################################################
+library length
+
+functions
+    public length(rdi s: reads *u8)
+        returns rax i64
+    public copy(rdi to: *u8, rsi from: reads *u8)
+        returns rax *u8
+        changes rcx, rdx, rsi
+
+code
+function length {
+    regs  rax n : i64
+
+    mov 0, n                            # long n = 0;
+    loop {
+        cmp 0, s[n]                     # while (s[n] != 0)     gcc: jne back, at the bottom
+        je break
+        add 1, n                        #     n++;
+    }
+    return n                            # return n;
+}
+
+function copy {
+    regs  rax start : *u8
+          rcx to2   : *u8               # to, from here on
+          rdx v1    : u8                # no name in the C: *from
+
+    mov to, start                       # char *start = to;
+    mov to, to2                         # while ((*to = *from) != 0) {
+    loop {
+        mov from[0], v1                 #                       gcc: movzbl
+        mov v1, to2[0]
+        test v1, v1
+        je break                        #                       gcc: jne back
+        add 1, to2                      #     to++;
+        add 1, from                     #     from++;
+    }
+    return start                        # return start;
+}

@@ -1,0 +1,60 @@
+######################################################################
+##  list.c: a linked list, walked to its end  (lesson 8)
+######################################################################
+library list
+
+struct  public node {
+            value: i64
+            next:  *node
+        }
+
+functions
+    public list_length(rdi p: reads *node)
+        returns rax i64
+        changes rdi
+    public list_sum(rdi p: reads *node)
+        returns rax i64
+        changes rdi
+    public list_last(rdi p: *node)
+        returns rax *node
+        changes rdi
+
+code
+function list_length {
+    regs  rax n : i64
+
+    mov 0, n                            # long n = 0;
+    loop {
+        cmp 0, p                        # while (p != 0) {      gcc: testq, and jne back
+        je break
+        add 1, n                        #     n++;
+        mov p.next, p                   #     p = p->next;
+    }
+    return n                            # return n;
+}
+
+function list_sum {
+    regs  rax sum : i64
+
+    mov 0, sum                          # long sum = 0;
+    loop {
+        cmp 0, p                        # for (; p != 0; p = p->next)    gcc: testq
+        je break
+        add p.value, sum                #     sum += p->value;
+        mov p.next, p
+    }
+    return sum                          # return sum;
+}
+
+function list_last {
+    regs  rax last : *node              # p, one step behind
+
+    cmp 0, p                            # if (p == 0)           gcc: testq
+    jne { return p }                    #     return 0;
+    loop {
+        mov p, last                     # while (p->next != 0)  p = p->next;
+        mov p.next, p
+        cmp 0, p                        #                       gcc: testq
+    } jne
+    return last                         # return p;
+}

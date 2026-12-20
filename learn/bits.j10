@@ -1,0 +1,57 @@
+######################################################################
+##  bits.c: and, or, xor and shifts  (lesson 11)
+######################################################################
+library bits
+
+functions
+    public count_bits(rdi x: u64)
+        returns rax i32
+        changes rdx, rdi
+    public rotate_left(rdi x: u64, rsi k: i32)
+        returns rax u64
+        changes rcx
+    public set_bits(rdi flags: u32, rsi on: u32, rdx off: u32)
+        returns rax u32
+        changes rdx, rdi
+
+code
+function count_bits {
+    regs  rax n  : i32
+          rdx v1 : u64                  # no name in the C: x - 1
+
+    mov 0, n                            # int n = 0;
+    loop {
+        test x, x                       # while (x != 0) {      gcc: jne back
+        je break
+        mov x, v1                       #     x &= x - 1;       gcc: leaq -1(%rdi), %rdx
+        sub 1, v1
+        and v1, x
+        add 1, n                        #     n++;
+    }
+    return n                            # return n;
+}
+
+# parity: refused.  "return x & 1" turns the unsigned long into an int:
+# gcc's andl reads the low half of rax, last written as 64 bits, and JP10
+# has no way to read that half without fit (see the questions).
+
+function rotate_left {
+    regs  rax v1    : u64               # no name in the C: the answer
+          rcx count : i32               # no name in the C: k, for the rotate
+
+    mov x, v1                           # return (x << (k & 63)) | (x >> (-k & 63));
+    mov k, count
+    and 63, count                       # gcc: none; the processor keeps the low 6 bits itself,
+    rol count, v1                       #   and --check wants the C's & 63 written   gcc: rolq %cl, %rax
+    return v1
+}
+
+function set_bits {
+    regs  rax v1 : u32                  # no name in the C: the answer
+
+    or on, flags                        # return (flags | on) & ~off;
+    not off
+    mov flags, v1
+    and off, v1
+    return v1
+}

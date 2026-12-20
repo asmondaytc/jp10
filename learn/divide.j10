@@ -1,0 +1,79 @@
+######################################################################
+##  divide.c: division and remainder, by a variable and by 10  (lesson 10)
+######################################################################
+# gcc divides by 10 without dividing: it multiplies by a number close to
+# 2^64 / 10 and keeps the top 64 bits of the 128-bit answer.  JP10 has no
+# instruction for that top half, so gcc's mulq and imulq are asm blocks.
+library divide
+
+functions
+    public divide(rdi a: i64, rsi b: i64, rdx rest: *i64)
+        returns rax i64
+        changes rcx, rdx
+    public digits(rdi n: u64)
+        returns rax i32
+        changes rcx, rdx, rsi
+    public digit_sum(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+
+code
+function divide {
+    regs  rcx rest2 : *i64              # rest, out of rdx, which idiv uses
+          rax q     : i64
+
+    mov rest, rest2                     # *rest = a % b;
+    idiv b, a -> q, rest2[0]            # gcc: movq %rdi, %rax; cqto; idivq %rsi; movq %rdx, (%rcx)
+    return q                            # return a / b;
+}
+
+function digits {
+    regs  rdx n2    : u64               # n, from here on: mulq leaves its top half here
+          rcx count : i32
+          rax v1    : u64               # no name in the C: n, for mulq
+          rsi m     : u64               # no name in the C: 2^67 / 10, rounded up
+
+    mov n, n2
+    mov 1, count                        # int count = 1;
+    loop {
+        cmp 9, n2                       # while (n >= 10) {     gcc: ja back
+        jbe break
+        mov 0xCCCCCCCCCCCCCCCD, m       #     n /= 10;  n times m, top half, then shifted right 3
+        mov n2, v1
+        asm reads rax, rsi returns rdx changes rax {
+            mulq %rsi
+        }
+        shr 3, n2
+        add 1, count                    #     count++;
+    }
+    return count                        # return count;
+}
+
+function digit_sum {
+    regs  rcx sum : i64
+          rdx q   : i64                 # no name in the C: n / 10
+          rax v1  : i64                 # no name in the C
+
+    mov 0, sum                          # long sum = 0;
+    loop {
+        test n, n                       # while (n != 0) {      gcc: jne back
+        je break
+        mov 0x6666666666666667, q       #     sum += n % 10;   n / 10 first: n times 2^66 / 10,
+        mov n, v1                       #     rounded up, top half, shifted right 2,
+        asm reads rax, rdx returns rdx changes rax {
+            imulq %rdx
+        }
+        sar 2, q                        #     then plus 1 when n is negative
+        mov n, v1
+        sar 63, v1
+        sub v1, q
+        mov q, v1                       #     q * 10            gcc: leaq (%rdx,%rdx,4), %rax; addq %rax, %rax
+        shl 2, v1
+        add q, v1
+        add v1, v1
+        sub v1, n                       #     n - q * 10 is n % 10
+        add n, sum
+        mov q, n                        #     n /= 10;
+    }
+    return sum                          # return sum;
+}

@@ -1,0 +1,45 @@
+######################################################################
+##  pairs.c: a loop inside a loop, leaving both at once  (lesson 5)
+######################################################################
+# The C leaves both loops with goto found.  gcc put the code at found
+# inside the inner loop, ending in ret, so here a return leaves both.
+library pairs
+
+functions
+    public find_pair(rdi a: reads *i32, rsi n: i64, rdx sum: i32)
+        returns rax i64
+        changes rcx, r8, r9
+
+code
+function find_pair {
+    regs  r8  i  : i64
+          rcx j  : i64
+          r9  v1 : i64                  # no name in the C: i + 1
+          rax v2 : i32                  # no name in the C: a[i] + a[j]
+          rax r  : i64                  # no name in the C: the answer
+
+    mov 0, i                            # for (i = 0; i < n; i++)
+    loop {
+        cmp n, i
+        jge break
+        mov i, v1                       #     for (j = i + 1; j < n; j++)   gcc: leaq 1(%r8), %r9
+        add 1, v1
+        mov v1, j
+        loop {
+            cmp n, j
+            jge break
+            mov a[j], v2                #         if (a[i] + a[j] == sum)
+            add a[i], v2
+            cmp sum, v2
+            jne {                       #             goto found;
+                mov i, r                # return i * 1000 + j;  gcc: imulq $1000, %r8, %rax
+                imul 1000, r
+                add j, r
+                return r
+            }
+            add 1, j
+        }
+        mov v1, i                       # gcc: i++ is the i + 1 it kept in r9
+    }
+    return -1                           # return -1;
+}

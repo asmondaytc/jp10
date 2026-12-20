@@ -1,0 +1,56 @@
+######################################################################
+##  largest.c: the largest number in an array, and its average as a
+##  decimal  (lesson 3)
+######################################################################
+library largest
+
+functions
+    public largest(rdi a: reads *i32, rsi n: i64)
+        returns rax i32
+        changes rcx, rdx
+    public average(rdi a: reads *i32, rsi n: i64)
+        returns xmm0 f64
+        changes rax, rcx, rdx, xmm1
+
+code
+function largest {
+    regs  rcx best : i32
+          rax i    : i64
+          rdx v1   : i32                # no name in the C: a[i]
+
+    mov a[0], best                      # int best = a[0];
+    mov 1, i                            # for (long i = 1; i < n; i++)
+    loop {
+        cmp n, i
+        jge break
+        mov a[i], v1                    #     if (a[i] > best)
+        cmp best, v1
+        jle { mov v1, best }            #         best = a[i];
+        add 1, i
+    }
+    return best                         # return best;
+}
+
+function average {
+    regs  rax i    : i64
+          rdx sum  : i64
+          rcx v1   : i64                # no name in the C: a[i]
+          xmm1 v2  : f64                # no name in the C: n as a decimal
+          xmm0 r   : f64                # no name in the C: the answer
+
+    test n, n                           # if (n == 0)
+    jne { return 0.0 }                  #     return 0.0;       gcc: je to a pxor %xmm0, %xmm0 at the end
+    mov 0, i                            # for (long i = 0; i < n; i++)
+    mov 0, sum                          # long sum = 0;
+    loop {
+        cmp n, i
+        jge break                       #                       gcc: jl back
+        mov a[i], v1                    #     sum += a[i];      gcc: movslq
+        add v1, sum
+        add 1, i
+    }
+    cvtsi2sd sum, r                     # return (double)sum / n;   gcc: pxor %xmm0, %xmm0 first
+    cvtsi2sd n, v2                      #                       gcc: pxor %xmm1, %xmm1 first
+    divsd v2, r
+    return r
+}

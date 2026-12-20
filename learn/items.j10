@@ -1,0 +1,71 @@
+######################################################################
+##  items.c: a struct with several fields, an array of them, and a
+##  pointer to one  (lesson 7)
+######################################################################
+library items
+
+struct  public item {
+            id:    i32
+            count: i32
+            price: f64
+        }
+
+functions
+    public stock_value(rdi items: reads *item, rsi n: i64)
+        returns xmm0 f64
+        changes rax, rdx, r11, xmm1
+    public cheapest(rdi items: *item, rsi n: i64)
+        returns rax *item
+        changes rdx, r11, xmm0
+    public restock(rdi it: *item, rsi more: i32)
+
+code
+function stock_value {
+    regs  rdx i     : i64
+          rax p     : reads *item       # no name in the C: &items[i]
+          xmm0 v1   : f64               # no name in the C: items[i].count as a decimal
+          xmm1 total : f64
+
+    mov 0, i                            # for (long i = 0; i < n; i++)
+    mov 0.0, total                      # double total = 0.0;   gcc: pxor %xmm1, %xmm1
+    loop {
+        cmp n, i
+        jge break
+        lea items[i], p                 #     total += items[i].count * items[i].price;
+                                        #     gcc: movq %rdx, %rax; salq $4, %rax; addq %rdi, %rax
+        cvtsi2sd p.count, v1            #     gcc: pxor %xmm0, %xmm0 first
+        mulsd p.price, v1
+        addsd v1, total
+        add 1, i
+    }
+    return total                        # return total;         gcc: movapd %xmm1, %xmm0
+}
+
+function cheapest {
+    regs  rdx i    : i64
+          rax best : *item
+          xmm0 v1  : f64                # no name in the C: best->price
+
+    mov 0, i                            # for (long i = 0; i < n; i++)
+    mov 0, best                         # struct item *best = 0;
+    loop {
+        cmp n, i
+        jge break
+        cmp 0, best                     #     if (best == 0 || items[i].price < best->price)    gcc: testq
+        jne {
+            lea items[i], best          #         best = &items[i];
+        } else {
+            mov best.price, v1
+            ucomisd items[i].price, v1  #     gcc: comisd, which sets the same flags
+            jp {                        #     not a number: not cheaper, as for gcc's jbe
+                jbe { lea items[i], best }
+            }
+        }
+        add 1, i
+    }
+    return best                         # return best;
+}
+
+function restock {
+    add more, it.count                  # it->count += more;
+}

@@ -1,0 +1,35 @@
+######################################################################
+##  reverse.c: reverse an array in place  (lesson 4)
+######################################################################
+# "data" is a JP10 word, so the C's data is data_ here.
+library reverse
+
+functions
+    public reverse(rdi data_: *i32, rsi n: i64)
+        changes rax, rcx, rdx, rsi, r8, r9
+
+code
+function reverse {
+    regs  rsi j  : i64                  # j takes over n's register
+          rax i  : i64
+          rcx pi : *i32                 # no name in the C: &data[i]
+          rdx pj : *i32                 # no name in the C: &data[j]
+          r8  t  : i32
+          r9  v1 : i32                  # no name in the C: data[j]
+
+    mov n, j                            # long i = 0, j = n - 1;    gcc: no instruction; j is n's register
+    sub 1, j
+    mov 0, i
+    loop {
+        cmp j, i                        # while (i < j) {       gcc: jl back
+        jge break
+        lea data_[i], pi                #     int t = data[i];
+        mov pi[0], t
+        lea data_[j], pj                #     data[i] = data[j];
+        mov pj[0], v1
+        mov v1, pi[0]
+        mov t, pj[0]                    #     data[j] = t;
+        add 1, i                        #     i++;
+        sub 1, j                        #     j--;
+    }
+}

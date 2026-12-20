@@ -1,0 +1,33 @@
+######################################################################
+##  months.c: a switch  (lesson 6)
+######################################################################
+# gcc tests the month against a mask of bits, one bit for each month:
+# 1 << month, then test with 5546 (bits 1, 3, 5, 7, 8, 10 and 12) and
+# 2640 (bits 4, 6, 9 and 11).
+library months
+
+functions
+    public days_in_month(rdi month: i32, rsi leap: i32)
+        returns rax i32
+        changes rcx
+
+code
+function days_in_month {
+    regs  rax bits  : u64               # no name in the C: 1 << month
+          rcx count : i32               # no name in the C: month, for the shift
+
+    cmp 12, month as u32                # switch (month) {      unsigned: below 1 is above 12 too
+    jbe { return -1 }                   # default: return -1;   gcc: ja to it
+    mov 1, bits
+    mov month, count
+    shl count, bits                     # gcc: salq %cl, %rax
+    test 5546, bits                     # case 1: case 3: ... case 12:    gcc: testl
+    je { return 31 }                    #     return 31;        gcc: jne to it
+    test 2640, bits                     # case 4: case 6: case 9: case 11:    gcc: testl
+    je { return 30 }                    #     return 30;
+    cmp 2, month                        # case 2:
+    je { return -1 }                    #                       gcc: jne to the default
+    test leap, leap                     #     return leap ? 29 : 28;
+    je { return 29 }
+    return 28
+}
