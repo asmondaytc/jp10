@@ -1,0 +1,35 @@
+######################################################################
+##  reverse.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn reverse.c, from gcc's -Og code
+######################################################################
+library reverse
+
+functions
+    public reverse(rdi data_: *i32, rsi n: i64)    # data is a JP10 word, so data_ here
+        changes rax, rcx, rdx, rsi, r8, r9
+
+code
+function reverse {
+    regs  rsi j  : i64
+          rax i  : i64
+          rcx v1 : *i32                 # no name in the C
+          r8  t  : i32
+          rdx v2 : *i32                 # no name in the C
+          r9  v3 : i32                  # no name in the C
+
+    mov n, j                            # long i = 0, j = n - 1;    gcc: none; j takes over n's register
+    sub 1, j
+    mov 0, i
+    loop {
+        cmp j, i                        # while (i < j) {
+        jge break                       # gcc: jl back
+        lea data_[i], v1                #     int t = data[i];
+        mov v1[0], t
+        lea data_[j], v2                #     data[i] = data[j];
+        mov v2[0], v3
+        mov v3, v1[0]
+        mov t, v2[0]                    #     data[j] = t;
+        add 1, i                        #     i++;
+        sub 1, j                        #     j--;
+    }
+}
