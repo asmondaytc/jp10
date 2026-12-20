@@ -693,9 +693,11 @@ XXH64 with seed 0: 64 bits from any number of bytes, fast, and not for secrets. 
 | --- | --- |
 | `hash_bytes(p, n)` | `u64`: the hash of `n` bytes from `p` |
 | `hash_start(h)`, `hash_add(h, p, n)`, `hash_end(h)` | The same a piece at a time, in a `Hash` made with `lea`; the answer does not depend on how the bytes are split. `hash_end` leaves `h` as it was, so more can be added |
-| `hash_file(path, limit, out)` | `i64`: 0, and in `*out` the hash of the first `limit` bytes of the file, or all of it if `limit` is below 0; -errno; or `FILE_CHANGED` (section 18) |
+| `hash_file(path, limit, out)` | `i64`: 0, and in `*out` the hash of the first `limit` bytes of the file, or all of it if `limit` is below 0; -errno; or `FILE_CHANGED` (section 18), only for a file that takes more than one read |
 
 All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
+
+**What `hash_file` checks.** It reads 64 KiB at a time. A file it reads in one go, up to 64 KiB or up to `limit` bytes, is taken as it comes: it is not looked at, and a change while it is read is not noticed. When a second read is needed, it looks at the file (its size, times and names), and at the end checks that they are the same: `FILE_CHANGED` if not. So what can be missed is a change in a file read in one go, and in a longer file, a change during its first 64 KiB, before it is looked at; and, as always, a change within one tick of the file system's clock. This saves two system calls for every small file, which is most of them when finding duplicates. To be sure of a small file, read it with `file_read_all`, which always checks.
 
 ```
 program hashes

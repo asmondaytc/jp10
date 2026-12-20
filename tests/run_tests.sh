@@ -2920,6 +2920,22 @@ rm -f "$S9/big"
 got=$(tests/hash/hashcheck --file "$S9" 2>&1)
 [ "$got" = "error Is a directory" ] && ok "hash: hash_file of a folder gives: $got" \
     || bad "hash: hash_file of a folder" "$got"
+# hash_file notices a change in a file that takes more than one read
+# (a file read in one go is taken as it comes): a file of 20 MB that grows
+# while it is hashed, tried up to 50 times
+head -c 20000000 /dev/zero > "$S9/growing" 2> /dev/null
+( while :; do echo more >> "$S9/growing"; done ) &
+grower=$!
+got=
+for try in $(seq 1 50); do
+    got=$(tests/hash/hashcheck --file "$S9/growing" 2>&1)
+    [ "$got" = "error File changed while being read" ] && break
+done
+kill $grower 2> /dev/null
+wait $grower 2> /dev/null
+[ "$got" = "error File changed while being read" ] && ok "hash: hash_file of a large file that grows while it is read gives: $got" \
+    || bad "hash: hash_file of a growing file" "$got"
+rm -f "$S9/growing"
 
 # dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp
 # and awk alone), and byte for byte what nasmkit's dupes -j 1 gives:

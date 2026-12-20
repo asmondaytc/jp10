@@ -5,7 +5,8 @@
 # number of bytes, fast, and not for secrets.  hash_bytes hashes memory;
 # hash_start, hash_add and hash_end hash it a piece at a time, with the
 # same answer however the bytes are split; hash_file hashes a file, or its
-# first bytes, 64 KiB at a time.
+# first bytes, 64 KiB at a time, and notices a change while it reads only
+# in a file that takes more than one read (see hash_file).
 #
 # XXH64 turns its numbers with rol.  Until rol came (after 1.0.1), each
 # was two shifts and an or, half as fast in memory (PLAN.md, "Stage 9:
@@ -49,7 +50,8 @@ functions
     public hash_file(rdi path: reads *u8, rsi limit: i64, rdx out: *u64)
         returns rax status: i64        # 0, and *out the hash of the first limit bytes,
                                        # or all of them if limit is below 0; -errno;
-                                       # or FILE_CHANGED: it changed while being read
+                                       # or FILE_CHANGED: it changed while being read,
+                                       # noticed only if it took more than one read
         changes rcx, rdx, rsi, rdi, r8-r11
         changes chunk, state, info
 
@@ -338,10 +340,21 @@ function hash_end {
     }
 }
 
+# One read of up to 64 KiB is taken as it comes.  When a second read is
+# needed, the file is looked at (by its path, following a link, as open
+# does), and when it is all read file_same checks that it is still the
+# same: FILE_CHANGED if not.  So a change while a file is read is caught
+# only in a file that takes more than one read: more than 64 KiB, or more
+# than limit bytes wanted.  What can be missed: a change in a file read in
+# one go, and in a longer file, a change before it is first looked at,
+# while its first 64 KiB are read.  Two system calls fewer for every file
+# that takes one read, which in dupes is most of them.
 function hash_file {
-    stack outp : *u64
-          lim  : i64                   # limit, kept
-          done : i64                   # bytes hashed
+    stack outp   : *u64
+          where  : reads *u8           # path, kept
+          lim    : i64                 # limit, kept
+          done   : i64                 # bytes hashed
+          looked : i64                 # 1 once the file has been looked at
     regs  rbx fd   : i32
           r12 left : i64               # bytes still wanted; below 0: all
           r13 ask  : i64
@@ -356,10 +369,10 @@ function hash_file {
 
     preserve rbx, r12-r14 {
         mov out, outp
+        mov path, where
         mov limit, lim
         mov limit, left
-        lea info, ip
-        mov file_open(path, ip), fd
+        mov open(path, O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip
             mov fd, status
@@ -368,11 +381,24 @@ function hash_file {
         lea state, hp
         call hash_start(hp)
         mov 0, done
+        mov 0, looked
         loop {
             mov CHUNK, ask
             if left >= 0 && left < ask { mov left, ask }
             cmp 0, ask
             je break                   # as many as were wanted
+            if done > 0 && looked = 0 {
+                # a second read: from here on, a change is noticed
+                lea info, ip
+                mov file_info_follow(where, ip), s
+                if s < 0 {
+                    mov s, got         # kept across close
+                    call close(fd)
+                    mov got, status
+                    return
+                }
+                mov 1, looked
+            }
             lea chunk, q
             mov file_read_full(fd, q, ask), got
             cmp 0, got
@@ -389,20 +415,24 @@ function hash_file {
             cmp ask, got
             jl break                   # the end of the file
         }
-        lea info, ip
-        mov file_same(fd, ip), got
-        call close(fd)
-        cmp 0, got
-        je {                           # the same: skip
-            mov got, status
-            return
-        }
-        # a file of the size it had when opened gives exactly that many bytes
-        mov info.size, want
-        if lim >= 0 && lim < want { mov lim, want }
-        if info.kind = KIND_FILE && done != want {
-            mov FILE_CHANGED, status
-            return
+        if looked = 0 {                # one read: taken as it came
+            call close(fd)
+        } else {
+            lea info, ip
+            mov file_same(fd, ip), got
+            call close(fd)
+            cmp 0, got
+            je {                       # the same: skip
+                mov got, status
+                return
+            }
+            # a file of the size it had when looked at gives that many bytes
+            mov info.size, want
+            if lim >= 0 && lim < want { mov lim, want }
+            if info.kind = KIND_FILE && done != want {
+                mov FILE_CHANGED, status
+                return
+            }
         }
         lea state, hp
         mov hash_end(hp), v
