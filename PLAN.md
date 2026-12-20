@@ -262,7 +262,7 @@ JP10 uses the real instruction names in AT&T order, source first: `mov from, to`
 
 **Reading `cmp` and `sub`.** Both work on the second value. `cmp 0, n` then `jg` jumps if **n** is greater than 0. `sub a, b` takes `a` away from `b`.
 
-**Instructions in version 1:** `mov`, `lea`, `add`, `sub`, `inc`, `dec`, `neg`, `and`, `or`, `xor`, `not`, `shl`, `shr`, `sar`, `imul`, `div`, `idiv`, `cmp`, `test`.
+**Instructions in version 1:** `mov`, `lea`, `add`, `sub`, `inc`, `dec`, `neg`, `and`, `or`, `xor`, `not`, `shl`, `shr`, `sar`, `imul`, `div`, `idiv`, `cmp`, `test`. After 1.0.1: `rol` and `ror` (see "Shifting by a variable" below).
 
 JP10 adds one of its own: `fit`, for storing a value in a smaller place safely, and from stage 8 for turning a decimal into a whole number.
 
@@ -424,7 +424,7 @@ It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and ca
 | `inc`, `dec` | Set, but not for `jb`, `jbe`, `ja` or `jae` |
 | `mov`, `lea`, `not`, `preserve`, `restore` | Left alone |
 | `imul` | Set for `jo` and `jno` only |
-| `div`, `idiv`, shifts, running a function | Destroyed: a jump after them is an error |
+| `div`, `idiv`, shifts, `rol` and `ror`, running a function | Destroyed: a jump after them is an error |
 | Any line with a variable index into an odd-sized item | Destroyed first, because finding the item takes an `imul` |
 
 The last row matters. Such a line between a `cmp` and its jump gave the wrong answer in a test, so the translator must refuse it.
@@ -554,6 +554,8 @@ idiv 5, total -> _, left_over          # remainder only
 - A constant count runs from 0 to the size less 1.
 - A variable count can be any integer type. Its low byte goes into `cl`, so `rcx` counts as changed unless the count is already in it.
 - A variable count of the type's size or more follows the processor's rule: only the low 5 bits of the count are used, or the low 6 for a 64-bit value. So shifting a `u8` left by 20 gives 0, and shifting an `i64` by 65 shifts it by 1. In stage 4, `--check` will stop the program on such a count.
+
+**Rotating (after 1.0.1, decided with Ted).** `rol n, x` and `ror n, x` turn `x` left or right: the bits that leave at one end come back at the other. The count follows the rules for `shl` in every way: a constant from 0 to the size less 1, a variable count in `cl` (so `rcx` counts as changed), the processor's rule for a variable count of the size or more (an 8- or 16-bit value then turns by what is left after the mask, modulo its size), and `--check` stops on such a count with `check: rotate count 40 is too large for a u32`. Both work on signed and unsigned types alike. Every flag counts as destroyed afterwards, as after a shift: the processor sets the carry, and the overflow only for a count of 1, which is too little to be worth a rule. `lib/hash.j10` turns XXH64's numbers with `rol`; it had two shifts and an `or` for each, and ran at half the speed in memory (8.85 against 17.12 GB/s).
 
 ## 5. Registers and contracts
 
@@ -1447,6 +1449,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Notes for the next version (after 1.0.1).**
 
+- New: `rol` and `ror` (chapter 4). They are instruction names now, so a program that used `rol` or `ror` as a name stops building; none in the project or its tests did.
 - New: `offsetof(STRUCT, field)`, a constant (chapter 3). `offsetof` is now a word JP10 keeps for itself, so a program that used it as a name stops building; none in the project or its tests did.
 - Fixed: arguments that read each other's registers in a circle joining an `xmm` register and a whole-number one gave an `xchg` that did not assemble (1.0 and 1.0.1). One value is now carried through `r11` (chapter 5, "Arguments"). New errors, each with a failing program: a value kept in `r11` across such a call, an argument in `r11`, and a parameter in `r11`.
 - Fixed messages: a constant whose name `lib/syscalls.j10` already takes, such as `O_RDONLY`, now names that file and the program's own line; before, it gave the program's file with the declarations file's line number. A program whose name is taken by a folder is now refused before building, with a message; before, `ld` failed and jp10 called it a bug of its own.
@@ -1481,7 +1484,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - nasmkit's dupes is found through `NASMKIT_DUPES`, else `dupes` in `PATH`, else the tests that need it are skipped (an error with `JP10_NO_SKIP=1`).
 - A library's Changes banner: `##` lines after its title banner, `##  Changes, newest first`, `##  2026-12-20  NAME`, `##      was: … now: … fix: … why: …`.
 - `jp10 users`: with `--check`, show the change note when the error, or any line its message names, is a use, and test that case; a file jp10 cannot read is reported, never skipped in silence; if two libraries declare the same name, show each with its own uses.
-- Measure the hash's rotates done with shifts against `rol`. Suggest `rol` only if it shows in dupes itself (see the benchmark below).
+- Measure the hash's rotates done with shifts against `rol`. Suggest `rol` only if it shows in dupes itself (see the benchmark below). It did, on large files; Ted decided to add `rol` and `ror` to the language (chapter 4), and `hash.j10` uses `rol`.
 - No options library and no growing-list library in this stage (both in "Later, if needed").
 - dupes' style: values that must last across calls in `rbx` and `r12`-`r15` inside `preserve`; pointers loaded once from `data` in each function; a record's address in two lines (`mov files, ref` / `lea ref[first], ref`). The option settings are one struct, `options : Options`, in `buffers`; `start` sets the two that do not start at 0.
 - Messages that name the option name it as typed, as nasmkit does (`option --pref given more than 16 times`).
@@ -1499,7 +1502,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **The rotates.** In memory, shifts 8.85 GB/s, `rol` 17.12 (C++ 12.62): the shift loop is held by its extra ALU work (two shifts, an `or` and a `movabsq` before each `imul` with a 64-bit constant), `rol` by `imul`. In dupes it shows only on large files: large 335 against 314 ms (6%), mixed 166 against 162, small none. So `rol` would show, a little, where files are large.
 - **primes**: JP10 38 ms, C 21, C without vectors or built-ins 25: a branch per byte in the counting loop where gcc has none (5 ms), `n` compared in memory (2 to 3 ms), the rest not measured (see its RESULTS.md).
 
-*Left, in this order.* 0. When nasmkit's hard-link bug is fixed: take its two exceptions out of the tests (see above). 1. From the benchmark, decided: several keys in `sort_records` (done); `rol` and `ror` (chapter 4); hash_file without its two `fstat`s measured in a copy, not changed; the primes loops stay as they are. 2. The docs: one chapter per library with examples built and run, the `as`/scratch example, `offsetof` with `sort_records` and, said plainly with the mistake shown, that jp10 cannot check that the kind matches the field; the `FILE_CHANGED` tick. 3. The final report. 4. Before the push: take out the Changes notes of libraries that were never released (sort's for `sort_records`), since nobody has the old version; then `make public-list`.
+*Left, in this order.* 0. When nasmkit's hard-link bug is fixed: take its two exceptions out of the tests (see above). 1. From the benchmark, decided: several keys in `sort_records` (done); `rol` and `ror` (chapter 4, done); hash_file without its two `fstat`s measured in a copy, not changed; the primes loops stay as they are. 2. The docs: one chapter per library with examples built and run, the `as`/scratch example, `offsetof` with `sort_records` and, said plainly with the mistake shown, that jp10 cannot check that the kind matches the field; the `FILE_CHANGED` tick. 3. The final report. 4. Before the push: take out the Changes notes of libraries that were never released (sort's for `sort_records`), since nobody has the old version; then `make public-list`.
 
 *Known faults found during the stage.* All fixed (see the notes for the next version): the circle of an xmm and a whole-number register (now through `r11`, tested by `tests/tools/argmix` with a fixed seed: 1,500 calls whose whole-number and decimal arguments, `as u64` and `as f64`, and loads through argument registers read each other's registers, in the normal and test builds); the lookups that carried on (`step_kind`, which also covers `lower_decimal`'s filter; `flags_after_op` and `walk_op`; `jump_bit` and `other_kind`, with `NJUMPS` from the table; the relation functions and `lower_dec_test`; an `xchg` between the two kinds of register in write.c); and the two messages. write.c's switch over step kinds has no `default`, so `gcc -Wall` names a missing one.
 

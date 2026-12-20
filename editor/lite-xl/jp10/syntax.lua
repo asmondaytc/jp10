@@ -24,7 +24,7 @@ return function(J)
   local instructions = {
     "inc", "dec", "neg", "not",
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv",
+    "shl", "shr", "sar", "rol", "ror", "imul", "fit", "lea", "div", "idiv",
     "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
     "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss",
     "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss",

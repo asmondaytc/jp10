@@ -2203,9 +2203,12 @@ static int is_op(const Stmt *s, const char *op)
     return s->kind == S_OP && strcmp(s->op, op) == 0;
 }
 
+/* shl, shr and sar, and the rotates rol and ror (after 1.0.1), which
+ * follow the same rules for the count */
 static int is_shift(const Stmt *s)
 {
-    return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar");
+    return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar")
+        || is_op(s, "rol") || is_op(s, "ror");
 }
 
 /*

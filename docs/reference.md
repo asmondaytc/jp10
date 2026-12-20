@@ -100,6 +100,7 @@ All of them are source first. Either side may be in memory; when both are, `r11`
 | `shl n, b` | Shifts left | Destroyed |
 | `shr n, b` | Shifts right, unsigned types only | Destroyed |
 | `sar n, b` | Shifts right, signed types only | Destroyed |
+| `rol n, b`, `ror n, b` | Rotates left or right: the bits that leave at one end come back at the other. Any type; the count as for `shl` | Destroyed |
 | `imul a, b` | `b` = `b` × `a` | `jo` and `jno` only, for signed types; destroyed for unsigned and 8-bit |
 | `idiv a, b -> q, r` | Signed division | Destroyed |
 | `div a, b -> q, r` | Unsigned division | Destroyed |
@@ -109,7 +110,7 @@ All of them are source first. Either side may be in memory; when both are, `r11`
 
 Running a function or system call also destroys the flags. So does any line that uses a variable index into an item whose size is not 1, 2, 4 or 8.
 
-**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does.
+**Multiplying: use `imul`.** `shl 2, x` then `add` for times 5 is allowed, but `imul 5, x` is better: it says what it means, and on an `i16`, `i32` or `i64` the next line can test it with `jo`, while nothing can test a shift for overflow. Shifting to multiply is a trick from when multiplying was slow; today it saves a cycle at most, often nothing, so measure before using it. Shifts are the normal tool for working with bits: moving a field into place, building a mask, reading one bit, as `bits` does. Hashes turn their numbers with `rol`, as `lib/hash.j10` does.
 
 **`lea` is for addresses.** `lea x + x*4, y` with `x` a number is refused: `lea` never sets the flags, so a result too big would be wrong with nothing to test. Use `imul`, then `jo`. `lea` on pointers works as above.
 
@@ -487,7 +488,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
 | `jp10 --version` | Prints the version, such as `JP10 1.0.1` |
 
-`--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.
+`--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
 ## 20. Limits and weak spots
 

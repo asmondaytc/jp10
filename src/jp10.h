@@ -780,6 +780,7 @@ typedef enum {
     L_ADD, L_SUB, L_AND, L_OR, L_XOR, L_CMP, L_TEST,   /* src, dst */
     L_INC, L_DEC, L_NEG, L_NOT,                         /* dst */
     L_SHL, L_SHR, L_SAR,        /* shift dst by src: a constant or cl */
+    L_ROL, L_ROR,               /* rotate dst by src, the same way (after 1.0.1) */
     L_IMUL,         /* dst = dst * src; dst is a register */
     L_IMUL3,        /* dst = src2 * src (a constant); dst is a register */
     L_LOAD_ADDRESS, /* put the address of a string into a register */

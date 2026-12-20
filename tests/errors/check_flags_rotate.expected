@@ -1,0 +1,2 @@
+tests/errors/check_flags_rotate.j10:20: error: je needs the flags, but rol on line 19 destroyed them
+    Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

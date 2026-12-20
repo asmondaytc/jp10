@@ -34,6 +34,9 @@ function start {
     shl 3, a                     #= shlq $3, %rbx
     sar count, b                 #= movb count(%rip), %cl ; sarl %cl, %r12d
     shr 1, d                     #= shrw $1, %r14w
+    rol 31, a                    #= rolq $31, %rbx
+    ror count, b                 #= movb count(%rip), %cl ; rorl %cl, %r12d
+    rol 1, c                     #= rolb $1, %r13b
     imul 5, b                    #= imull $5, %r12d, %r12d
     imul c, a                    #= movzbq %r13b, %r11 ; imulq %r11, %rbx
     imul 3, e                    #= movsbl %r15b, %r15d ; imull $3, %r15d, %r15d

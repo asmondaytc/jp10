@@ -17,5 +17,7 @@ function start {
     shl k, a                     #= shlq %cl, %rbx
     sar k, a                     #= sarq %cl, %rbx
     shr k, u                     #= shrl %cl, %r12d
+    rol k, a                     #= rolq %cl, %rbx
+    ror k, u                     #= rorl %cl, %r12d
     call exit(0)
 }

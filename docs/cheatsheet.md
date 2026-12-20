@@ -49,7 +49,7 @@ function start {
 
 ## Instructions
 
-`mov` `lea` `add` `sub` `inc` `dec` `neg` `and` `or` `xor` `not` `shl` `shr` (unsigned) `sar` (signed) `imul` `cmp` `test`
+`mov` `lea` `add` `sub` `inc` `dec` `neg` `and` `or` `xor` `not` `shl` `shr` (unsigned) `sar` (signed) `rol` `ror` `imul` `cmp` `test`
 
 ```
 idiv 5, total -> answer, left_over   # signed; div for unsigned
@@ -202,7 +202,7 @@ use cmath                                # sqrt, sin, pow ...
 | Command | Does |
 | --- | --- |
 | `jp10 build FILE` | Makes the program beside the source |
-| `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shifts and division; the heap in guard mode |
+| `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shift and rotate counts and division; the heap in guard mode |
 | `jp10 run FILE ARGS...` | Builds and runs |
 | `jp10 asm FILE` | Shows the assembly under each line |
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |

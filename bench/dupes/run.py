@@ -16,11 +16,9 @@ exactly the same, then measures each with bench/measure (the kernel's own
 accounting, from a launcher with no C library, so its own memory does not
 count).  The tables give the median of the runs after one warm-up run.
 
-Then for JP10 alone:
-  where dupes spends its time  a copy that times its own stages (stages.py)
-  shifts against rol           a copy of jp10 whose lib/hash.j10 rotates
-                               with rol (rol.py), in dupes and on 1 GiB in
-                               memory (hashspeed.j10)
+Then for JP10 alone, where dupes spends its time: a copy that times its
+own stages (stages.py).  And the hash on 1 GiB in memory (hashspeed.j10),
+against nasmkit's C++.
 Results: bench/dupes/RESULTS.md.  Run it with nothing else running."""
 import os, re, shutil, statistics, subprocess, sys, time
 
@@ -63,22 +61,6 @@ def build():
     sh(JP10, "build", b("stages", "dupes.j10"))
     shutil.copy(os.path.join(HERE, "hashspeed.j10"), b("hashspeed.j10"))
     sh(JP10, "build", b("hashspeed.j10"))
-    # the same three with a jp10 whose lib/hash.j10 rotates with rol
-    r = b("rol")
-    os.makedirs(os.path.join(r, "lib"))
-    os.makedirs(os.path.join(r, "stages"))
-    for f in os.listdir(os.path.join(ROOT, "src")):
-        shutil.copy(os.path.join(ROOT, "src", f), r)
-    for f in os.listdir(os.path.join(ROOT, "lib")):
-        shutil.copy(os.path.join(ROOT, "lib", f), os.path.join(r, "lib"))
-    sh(PY, os.path.join(HERE, "rol.py"), os.path.join(ROOT, "lib", "hash.j10"), os.path.join(r, "lib", "hash.j10"))
-    sources = [os.path.join(r, f) for f in os.listdir(r) if f.endswith(".c")]
-    sh("gcc", "-std=c99", "-O1", f'-DJP10_SYSCALLS="{r}/lib/syscalls.j10"', "-o", os.path.join(r, "jp10"), *sources)
-    for f in ("dupes.j10", "hashspeed.j10"):
-        shutil.copy(b(f), r)
-        sh(os.path.join(r, "jp10"), "build", os.path.join(r, f))
-    shutil.copy(b("stages", "dupes.j10"), os.path.join(r, "stages"))
-    sh(os.path.join(r, "jp10"), "build", os.path.join(r, "stages", "dupes.j10"))
     # C++, as nasmkit's benchmark builds it
     for f in ("dupes", "hashspeed"):
         sh("g++", "-O2", "-std=c++20", "-o", b(f + "_cpp"), os.path.join(HERE, "cpp", f + ".cpp"), "-lcrypto")
@@ -89,7 +71,6 @@ DUPES = [   # name, command for a folder
     ("C++ -O2",             lambda d: [b("dupes_cpp"), "--hash", "xxh64", "-p", d]),
     ("Python (hashlib SHA-256)", lambda d: [PY, os.path.join(HERE, "python", "dupes.py"), "-p", d]),
     ("nasmkit, all threads", lambda d: [NK, "-p", d]),
-    ("JP10 with rol",       lambda d: [b("rol", "dupes"), "-j", "1", "-p", d]),
 ]
 ONE = 4     # the first four: one thread each; the rest are extra columns
 
@@ -185,7 +166,7 @@ def main():
           "what JP10's dupes prints before it was timed. Median of the measured runs after one warm-up run; "
           "the range is the fastest and slowest. Peak memory is the kernel's (wait4), counted in steps of "
           "64 pages, so a very small program shows as under 0.3 MiB. One thread each; nasmkit on all its "
-          f"threads ({os.cpu_count()} here) and JP10 with rol are extra columns. Python hashes with hashlib's "
+          f"threads ({os.cpu_count()} here) is an extra column. Python hashes with hashlib's "
           "SHA-256 (C code), as nasmkit's benchmark does: xxh64 in plain Python takes minutes.", ""]
 
     print("checking that every program agrees ...")
@@ -204,7 +185,7 @@ def main():
         groups[ds] = ref.count(b"\n")
     # the stage copies print the same too
     for ds in SETS[1:]:
-        for exe in (b("stages", "dupes"), b("rol", "stages", "dupes")):
+        for exe in (b("stages", "dupes"),):
             run_once([exe, "-p", os.path.join(DATA, ds)])
             if open(OUTF, "rb").read().count(b"\n") != groups[ds]:
                 sys.exit(f"run.py: {exe} on {ds} printed something else")
@@ -257,38 +238,23 @@ def main():
     L.append("| the whole run, start to exit | " + " | ".join(ms(st[ds]["_wall"]) for ds in SETS[1:]) + " |")
     L.append("")
 
-    # shifts against rol
+    # the hash in memory
     print("  hash speed ...")
     hs = {}
-    for name, exe in (("JP10, shifts (as lib/hash.j10)", b("hashspeed")), ("JP10, rol", b("rol", "hashspeed")),
-                      ("C++ -O2", b("hashspeed_cpp"))):
+    for name, exe in (("JP10", b("hashspeed")), ("C++ -O2", b("hashspeed_cpp"))):
         best, h = 0, None
         for _ in range(1 if QUICK else 5):
-            out = sh(exe)
-            for line in out.splitlines():
+            for line in sh(exe).splitlines():
                 w = line.split()
                 if w[0] == "xxh64":
                     h = w[1].lstrip("0")
                     best = max(best, int(w[2]))
         hs[name] = (best, h)
-    agree = len({h for _, h in hs.values()}) == 1
-    vr = {}
-    for ds in ("mixed", "large"):
-        vr[ds] = measure([b("rol", "stages", "dupes"), "-p", os.path.join(DATA, ds)], REPS["small"])
-        vr[ds]["hash"] = statistics.median(
-            int(dict(x.split("=") for x in r["err"].split("stages ", 1)[1].split())["hash"]) for r in vr[ds]["runs"]) / 1e9
-    L += ["## The hash: shifts against rol", "",
-          "JP10 has no rol, so lib/hash.j10 turns each number with two shifts and an or. bench/dupes/rol.py "
-          "writes a copy with rolq in an asm block instead, built into a copy of jp10.", "",
-          "| Hashing 1 GiB in memory | xxh64 |", "|---|---|"]
+    L += ["## The hash: xxh64 over 1 GiB in memory", "",
+          "| Program | xxh64 |", "|---|---|"]
     for name, (rate, _) in hs.items():
         L.append(f"| {name} | {rate / 1000:.2f} GB/s |")
-    L += ["", f"All three gave the same hash: {'yes' if agree else 'NO'}.", "",
-          "| In dupes | Hashing, shifts | Hashing, rol | Whole run, shifts | Whole run, rol |", "|---|---|---|---|---|"]
-    for ds in ("mixed", "large"):
-        L.append(f"| {ds} | {ms(st[ds]['hash'])} | {ms(vr[ds]['hash'])} | {ms(res[ds]['JP10']['wall'])} | "
-                 f"{ms(res[ds]['JP10 with rol']['wall'])} |")
-    L.append("")
+    L += ["", f"Both gave the same hash: {'yes' if len({h for _, h in hs.values()}) == 1 else 'NO'}.", ""]
 
     # sizes and lines
     print("  sizes ...")

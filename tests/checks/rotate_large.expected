@@ -1,0 +1,1 @@
+tests/checks/rotate_large.j10:16: check: rotate count 40 is too large for a u32

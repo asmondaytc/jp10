@@ -19,8 +19,8 @@
  *     is allowed, with the source a constant, a register or memory, and
  *     the destination a register or memory, and via for scratch work
  *   - cmp and test for every pair that can be compared
- *   - inc, dec, neg, not, shl, shr and sar on every type, including
- *     variable counts of the type's size or more
+ *   - inc, dec, neg, not, shl, shr, sar, rol and ror on every type,
+ *     including variable counts of the type's size or more
  *   - fit for every pair that needs it, both fitting and not
  *   - every jump, taken and not taken, after each kind of instruction
  *     whose flags it can use, including jo and jno
@@ -691,6 +691,17 @@ static uint64_t shift(const char *op, uint64_t v, int count, Ty t)
         return cut(x << count, t.bits);
     if (strcmp(op, "shr") == 0)
         return x >> count;
+    /* rol and ror: an 8- or 16-bit value turns by the count left after
+     * the processor's mask, modulo its size */
+    if (strcmp(op, "rol") == 0 || strcmp(op, "ror") == 0) {
+        int c = count % t.bits;
+
+        if (c == 0)
+            return x;
+        if (strcmp(op, "ror") == 0)
+            c = t.bits - c;
+        return cut((x << c) | (x >> (t.bits - c)), t.bits);
+    }
     /* sar: shift the signed value, filling with its sign */
     {
         int64_t s = as_signed(x, t.bits);
@@ -701,10 +712,10 @@ static uint64_t shift(const char *op, uint64_t v, int count, Ty t)
 
 static void shift_cases(Ty t)
 {
-    const char *ops[2] = { "shl", t.letter == 'i' ? "sar" : "shr" };
+    const char *ops[4] = { "shl", t.letter == 'i' ? "sar" : "shr", "rol", "ror" };
     int o, cform, dform, i;
 
-    for (o = 0; o < 2; o++) {
+    for (o = 0; o < 4; o++) {
         for (cform = 0; cform < 3; cform++) {
             for (dform = 0; dform < 2; dform++) {
                 for (i = 0; i < 6; i++) {

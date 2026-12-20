@@ -640,6 +640,8 @@ static StepKind step_kind(const char *op, int line)
     if (strcmp(op, "shl") == 0) return L_SHL;
     if (strcmp(op, "shr") == 0) return L_SHR;
     if (strcmp(op, "sar") == 0) return L_SAR;
+    if (strcmp(op, "rol") == 0) return L_ROL;
+    if (strcmp(op, "ror") == 0) return L_ROR;
     error_plain("internal error: no step for the instruction %s on line %d\n"
                 "This is a bug in jp10.", op, line);
     return L_MOV;
@@ -769,6 +771,13 @@ static void lower_compare(Lower *L, StepKind k, int line, const Place *a, const 
     op2(L, k, line, a->type->bits, place_op(a, a->type->bits), place_op(b, b->type->bits));
 }
 
+/* shl, shr, sar, and the rotates rol and ror: the same rules for the count */
+static int is_shift_op(const char *op)
+{
+    return strcmp(op, "shl") == 0 || strcmp(op, "shr") == 0 || strcmp(op, "sar") == 0
+        || strcmp(op, "rol") == 0 || strcmp(op, "ror") == 0;
+}
+
 static void lower_shift(Lower *L, const Stmt *s)
 {
     const Place *a = &s->places[0], *b = &s->places[1];
@@ -785,7 +794,8 @@ static void lower_shift(Lower *L, const Stmt *s)
         char before[600], after[100];
         char *fail;
 
-        check_prefix(L, before, sizeof before, s->line, "shift count ");
+        check_prefix(L, before, sizeof before, s->line,
+                     k == L_ROL || k == L_ROR ? "rotate count " : "shift count ");
         snprintf(after, sizeof after, " is too large for an i%d\n", bits);
         if (b->type->letter == 'u')
             snprintf(after, sizeof after, " is too large for a u%d\n", bits);
@@ -1432,7 +1442,7 @@ static void lower_op(Lower *L, const Stmt *s)
     check_overflow(L, s);
     junk_scratch(L, s);
     /* A shift by a count elsewhere put it in cl: rcx is changed. */
-    if ((strcmp(s->op, "shl") == 0 || strcmp(s->op, "shr") == 0 || strcmp(s->op, "sar") == 0)
+    if (is_shift_op(s->op)
         && s->places[0].kind != P_CONST
         && !(s->places[0].kind == P_REG && s->places[0].reg == RCX))
         junk(L, s->line, RCX);
@@ -1453,7 +1463,7 @@ static void lower_op_steps(Lower *L, const Stmt *s)
     else if (strcmp(op, "cmp") == 0 || strcmp(op, "test") == 0)
         lower_compare(L, step_kind(op, s->line), s->line, &s->places[0], &s->places[1],
                       s->nown, s->nown ? scratch(s, 0) : REG_NONE);
-    else if (strcmp(op, "shl") == 0 || strcmp(op, "shr") == 0 || strcmp(op, "sar") == 0)
+    else if (is_shift_op(op))
         lower_shift(L, s);
     else if (s->nops == 1)
         op1(L, step_kind(op, s->line), s->line, s->places[0].type->bits, place_op(&s->places[0],

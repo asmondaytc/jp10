@@ -7,8 +7,8 @@
 # same answer however the bytes are split; hash_file hashes a file, or its
 # first bytes, 64 KiB at a time.
 #
-# XXH64 turns its numbers with a rotate.  JP10 has no rol, so each one is
-# two shifts and an or; the difference was measured (PLAN.md, "Stage 9:
+# XXH64 turns its numbers with rol.  Until rol came (after 1.0.1), each
+# was two shifts and an or, half as fast in memory (PLAN.md, "Stage 9:
 # where it stands").
 library hash
 use heap
@@ -164,8 +164,7 @@ function hash_add {
 # times P1
 function stripes {
     stack hp : *Hash
-    regs  rbx t   : u64
-          r8  v1  : u64
+    regs  r8  v1  : u64
           r9  v2  : u64
           r10 v3  : u64
           rcx v4  : u64
@@ -174,56 +173,42 @@ function stripes {
           rdi wq  : reads *u64
 
     mov h, hp
-    preserve rbx {
-        mov h.v1, v1
-        mov h.v2, v2
-        mov h.v3, v3
-        mov h.v4, v4
-        lea p + n*1, end
-        loop {
-            cmp end, p
-            jae break                  # every stripe
-            mov p as reads *u64, wq
-            mov wq[0], k
-            imul P2, k
-            add k, v1
-            mov v1, t
-            shl 31, v1
-            shr 33, t
-            or t, v1
-            imul P1, v1
-            mov wq[1], k
-            imul P2, k
-            add k, v2
-            mov v2, t
-            shl 31, v2
-            shr 33, t
-            or t, v2
-            imul P1, v2
-            mov wq[2], k
-            imul P2, k
-            add k, v3
-            mov v3, t
-            shl 31, v3
-            shr 33, t
-            or t, v3
-            imul P1, v3
-            mov wq[3], k
-            imul P2, k
-            add k, v4
-            mov v4, t
-            shl 31, v4
-            shr 33, t
-            or t, v4
-            imul P1, v4
-            add 32, p
-        }
-        mov hp, h
-        mov v1, h.v1
-        mov v2, h.v2
-        mov v3, h.v3
-        mov v4, h.v4
+    mov h.v1, v1
+    mov h.v2, v2
+    mov h.v3, v3
+    mov h.v4, v4
+    lea p + n*1, end
+    loop {
+        cmp end, p
+        jae break                      # every stripe
+        mov p as reads *u64, wq
+        mov wq[0], k
+        imul P2, k
+        add k, v1
+        rol 31, v1
+        imul P1, v1
+        mov wq[1], k
+        imul P2, k
+        add k, v2
+        rol 31, v2
+        imul P1, v2
+        mov wq[2], k
+        imul P2, k
+        add k, v3
+        rol 31, v3
+        imul P1, v3
+        mov wq[3], k
+        imul P2, k
+        add k, v4
+        rol 31, v4
+        imul P1, v4
+        add 32, p
     }
+    mov hp, h
+    mov v1, h.v1
+    mov v2, h.v2
+    mov v3, h.v3
+    mov v4, h.v4
 }
 
 function hash_end {
@@ -245,65 +230,41 @@ function hash_end {
         if left >= 32 {
             # the lanes, turned by 1, 7, 12 and 18, added
             mov h.v1, acc
-            mov acc, t
-            shl 1, acc
-            shr 63, t
-            or t, acc
+            rol 1, acc
             mov h.v2, k
-            mov k, t
-            shl 7, k
-            shr 57, t
-            or t, k
+            rol 7, k
             add k, acc
             mov h.v3, k
-            mov k, t
-            shl 12, k
-            shr 52, t
-            or t, k
+            rol 12, k
             add k, acc
             mov h.v4, k
-            mov k, t
-            shl 18, k
-            shr 46, t
-            or t, k
+            rol 18, k
             add k, acc
             # then each lane merged in
             mov h.v1, k
             imul P2, k
-            mov k, t
-            shl 31, k
-            shr 33, t
-            or t, k
+            rol 31, k
             imul P1, k
             xor k, acc
             imul P1, acc
             add P4, acc
             mov h.v2, k
             imul P2, k
-            mov k, t
-            shl 31, k
-            shr 33, t
-            or t, k
+            rol 31, k
             imul P1, k
             xor k, acc
             imul P1, acc
             add P4, acc
             mov h.v3, k
             imul P2, k
-            mov k, t
-            shl 31, k
-            shr 33, t
-            or t, k
+            rol 31, k
             imul P1, k
             xor k, acc
             imul P1, acc
             add P4, acc
             mov h.v4, k
             imul P2, k
-            mov k, t
-            shl 31, k
-            shr 33, t
-            or t, k
+            rol 31, k
             imul P1, k
             xor k, acc
             imul P1, acc
@@ -327,16 +288,10 @@ function hash_end {
             mov at as reads *u64, q8
             mov q8[0], k
             imul P2, k
-            mov k, t
-            shl 31, k
-            shr 33, t
-            or t, k
+            rol 31, k
             imul P1, k
             xor k, acc
-            mov acc, t
-            shl 27, acc
-            shr 37, t
-            or t, acc
+            rol 27, acc
             imul P1, acc
             add P4, acc
             add 8, i
@@ -350,10 +305,7 @@ function hash_end {
             mov w4, k
             imul P1, k
             xor k, acc
-            mov acc, t
-            shl 23, acc
-            shr 41, t
-            or t, acc
+            rol 23, acc
             imul P2, acc
             add P3, acc
             add 4, i
@@ -365,10 +317,7 @@ function hash_end {
             mov c, k
             imul P5, k
             xor k, acc
-            mov acc, t
-            shl 11, acc
-            shr 53, t
-            or t, acc
+            rol 11, acc
             imul P1, acc
             inc i
         }

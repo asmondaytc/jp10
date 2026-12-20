@@ -1,2 +1,2 @@
 tests/errors/check_flags_odd_index.j10:18: error: jg needs the flags, but the index of an odd-sized item on line 17 destroyed them
-    Shifts, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.
+    Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.

@@ -200,7 +200,7 @@ static int in_list(const char *const *list, const char *word)
 static const char *const one_operand_ops[] = { "inc", "dec", "neg", "not", NULL };
 static const char *const two_operand_ops[] = {
     "mov", "add", "sub", "and", "or", "xor", "cmp", "test",
-    "shl", "shr", "sar", "imul", "fit", "lea", "div", "idiv",
+    "shl", "shr", "sar", "rol", "ror", "imul", "fit", "lea", "div", "idiv",
     /* decimals (stage 8) */
     "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd",
     "addss", "subss", "mulss", "divss", "sqrtss", "ucomiss",

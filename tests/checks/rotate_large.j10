@@ -1,0 +1,18 @@
+# --check stops on a rotate count of the type's size or more, as for shl.
+program check
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : u32
+          rcx c : u8
+
+    mov 1, n
+    mov 31, c
+    rol c, n
+    mov 40, c
+    rol c, n
+    call exit(0)
+}

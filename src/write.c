@@ -298,7 +298,8 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         [L_ADD] = "add", [L_SUB] = "sub", [L_AND] = "and", [L_OR] = "or",
         [L_XOR] = "xor", [L_CMP] = "cmp", [L_TEST] = "test",
         [L_INC] = "inc", [L_DEC] = "dec", [L_NEG] = "neg", [L_NOT] = "not",
-        [L_SHL] = "shl", [L_SHR] = "shr", [L_SAR] = "sar", [L_IMUL] = "imul"
+        [L_SHL] = "shl", [L_SHR] = "shr", [L_SAR] = "sar", [L_ROL] = "rol",
+        [L_ROR] = "ror", [L_IMUL] = "imul"
     };
     char ext[16];
 
@@ -315,7 +316,7 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         break;
     case L_ADD: case L_SUB: case L_AND: case L_OR: case L_XOR:
     case L_CMP: case L_TEST: case L_IMUL:
-    case L_SHL: case L_SHR: case L_SAR:
+    case L_SHL: case L_SHR: case L_SAR: case L_ROL: case L_ROR:
         emit(out, s->line, 0, sized(names[s->kind], s->bits), "%s, %s",
              operand(&s->src), operand(&s->dst));
         break;

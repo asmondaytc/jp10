@@ -163,9 +163,11 @@ static int is_op(const Stmt *s, const char *op)
     return s->kind == S_OP && strcmp(s->op, op) == 0;
 }
 
+/* the shifts, and the rotates rol and ror */
 static int is_shift(const Stmt *s)
 {
-    return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar");
+    return is_op(s, "shl") || is_op(s, "shr") || is_op(s, "sar")
+        || is_op(s, "rol") || is_op(s, "ror");
 }
 
 /* Decimal instructions (stage 8): a compare, and those that write their
@@ -745,7 +747,7 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
                      "Put a cmp or test right before the jump.", jump);
         if (f.lost_line != 0)
             error_at(w->path, line, "%s needs the flags, but %s on line %d destroyed them\n"
-                     "Shifts, calls, division, 8-bit and unsigned imul, and if all destroy the "
+                     "Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the "
                      "flags.  "
                      "Put a cmp or test right before the jump.", jump, f.lost_by, f.lost_line);
         error_at(w->path, line, "%s needs the flags, but nothing before it sets them\n"
