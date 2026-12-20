@@ -347,6 +347,7 @@ Text here means bytes ending with a zero byte.
 | `str_to_i64(s, out)` | `i32`: 0 worked, -1 not a number, -2 too big. `out` is a `*i64` |
 | `str_to_u64(s, out)` | The same, with a `*u64` |
 | `str_to_f64(s, out)` | `i32`: 0 worked, -1 not a number, -2 too large for an `f64`. `out` is a `*f64`. It reads what plain `print` writes, and agrees with C's `strtod` to the bit |
+| `bytes_equal(a, b, n)` | `i32`: 1 if the first `n` bytes of `a` and `b` are the same, zero bytes included; else 0 |
 
 Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is left alone. All of these destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
 
@@ -434,7 +435,305 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 - Ctrl+C is a key, not a signal. Put the terminal back on every way out: call `term_end` once, in `start`, after the function that runs the screen returns.
 - The functions with a result destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`; the others destroy `rax` too.
 
-## 18. Calling C
+## 18. Files and folders: use files
+
+What a file is, a whole file read or written at once, a folder walked a step at a time, path names, and an error number in words. Only system calls and the heap: no C.
+
+| Function | Gives |
+| --- | --- |
+| `file_info(path, info)` | `i64`: 0, or -errno. Fills a `FileInfo`: `size`, `mtime`, `ctime` (and `_ns`), `dev`, `ino`, `nlink`, `mode`, and `kind`: `KIND_FILE`, `KIND_FOLDER`, `KIND_LINK` or `KIND_OTHER`. A link is described, not followed |
+| `file_info_follow(path, info)` | The same for what a link points to |
+| `file_read_all(path, out, size)` | `i64`: 0, and in `*out` a piece from the heap holding the file and a zero byte after it, its size in `*size`; or -errno, or `FILE_CHANGED`. `heap_free` the piece |
+| `file_write_all(path, p, n)` | `i64`: 0, or -errno. Makes the file, or replaces it |
+| `file_open(path, info)`, `file_read_full(fd, p, n)`, `file_same(fd, info)` | A file read in pieces: open it, read as often as needed (`n` bytes each time, fewer only at the end), then ask whether it changed meanwhile, then `close` |
+| `walk_start(w, root)`, `walk_next(w)`, `walk_skip(w)`, `walk_end(w)` | A folder and everything below it, one entry at a time: `walk_next` gives the entry's `KIND_`, 0 at the end, or -errno for a folder it could not read (`w.path` says which), and the walk goes on. `w` is a `*Walk` made with `lea`; `w.path`, `w.name` and `w.depth` describe the entry |
+| `path_join(dir, name)` | `*u8`: `dir/name`, a piece from the heap, or 0 |
+| `path_base(path)`, `path_dir_length(path)` | The part after the last `/`; the bytes before it |
+| `path_match(pattern, name)` | `i32`: 1 if `name` matches, as the shell matches `*`, `?`, `[a-z]`, `[!a]` and `\x` |
+| `error_text(err)` | `reads *u8`: the words for a -errno, such as "Permission denied", or "File changed while being read" |
+
+- The walk goes depth first, each folder's entries in the folder's own order, and never follows a symbolic link, so a loop of links cannot trap it. A path may be any length Linux takes; folders more than 512 deep are not entered (-40). `walk_next` reuses `w.path`: copy what you keep.
+- **`FILE_CHANGED`** (-5000) means the size, the modification or change time, or the number of names was different at the end of reading than at the start. The times come from the file system's clock, which moves in ticks, often of a few milliseconds: a change within one tick of the first look can be missed. A smaller change that leaves the size, times and names alone cannot be seen at all.
+- All of them destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
+
+This program lists the libraries' guard-mode twins:
+
+```
+program findcheck
+use print
+use heap
+use files
+use sort
+
+const   MAX = 64                       # names it keeps, at most
+buffers w : Walk
+
+functions
+    start()
+
+code
+# The libraries' guard-mode twins: every NAME_check.j10 under lib, in
+# byte order.  The walk gives entries in the folder's own order, so they
+# are kept, then sorted.
+function start {
+    regs  rbx list : **u8
+          r12 n    : i64
+          r13 k    : i64
+          rax s    : i64
+          rax yes  : i32
+          rax p    : *u8
+          rcx wp   : *Walk
+          rdx name : *u8
+
+    mov heap_alloc(MAX * 8), p
+    if p = 0 { call exit(1) }
+    mov p as **u8, list
+    mov 0, n
+    lea w, wp
+    mov walk_start(wp, "lib"), s
+    if s < 0 { call exit(1) }
+    loop {
+        lea w, wp
+        mov walk_next(wp), s
+        cmp 0, s
+        je break                       # the end of the walk
+        if s = KIND_FILE && n < MAX {
+            mov w.name, name
+            mov path_match("*_check.j10", name), yes
+            if yes = 1 {
+                mov w.name, name
+                mov path_join("", name), p     # a copy: the walk reuses its path
+                if p = 0 { call exit(1) }
+                mov p, list[n]
+                inc n
+            }
+        }
+    }
+    lea w, wp
+    call walk_end(wp)
+    mov sort_text(list, n), s
+    mov 0, k
+    loop {
+        cmp n, k
+        jge break
+        call print(list[k], "\n")
+        call heap_free(list[k])
+        inc k
+    }
+    call heap_free(list as *u8)
+    call exit(0)
+}
+```
+
+## 19. Sorting: use sort
+
+Every sort is stable: equal items keep their order. It is a merge sort, so a list in order, backwards or all the same takes at most n log n steps. It needs scratch space from the heap, once for each sort: -12 if there is none.
+
+| Function | Sorts |
+| --- | --- |
+| `sort_i64(p, n)`, `sort_u64(p, n)`, `sort_f64(p, n)` | `n` numbers from `p`. For decimals, -0.0 and 0.0 are equal and not a number comes last |
+| `sort_text(p, n)`, `sort_text_reads(p, n)` | A list of `n` texts, a `**u8` or a `*reads *u8`, byte by byte, the bytes unsigned |
+| `sort_records(p, n, bytes, keys, nkeys)` | `n` records of `bytes` bytes from `p`, by `nkeys` keys |
+
+All give `i64`: 0, -12, or for `sort_records` -22: `n` or `bytes` below 0, `nkeys` below 1, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
+
+**Keys.** `keys` is a list of two numbers for each key: where the key is in a record, `offsetof(Person, age)`, and its kind: `SORT_I32`, `SORT_U32`, `SORT_I64`, `SORT_U64`, `SORT_F64` or `SORT_TEXT` (a pointer to text), with `+ SORT_DOWN` for largest first. The first key decides; the next only between records the first finds equal. A list in `data` can hold them, as `by_age` below.
+
+**The kind must match the field, and jp10 cannot check it.** The offset is only a number: it says nothing of the field's type. A mistake builds, runs, and gives a wrong order with no message:
+
+```
+struct  Person { name: reads *u8, age: i32, _pad: u32 }
+data    wrong  : i64[2] = { offsetof(Person, age), SORT_I64 }   # age is an i32
+...
+```
+
+Here the sort reads eight bytes from `age`: the age and the four bytes after it, which belong to `_pad`. If `_pad` held anything but zeros, the order would be wrong. Read each key next to its field when you write the list.
+
+**A list of texts on the heap.** The heap gives bytes, a `*u8`. To sort them as texts, read the piece as a `*reads *u8` with `as`: a list the sort may reorder, of texts it only reads. Keep the `*u8` for `heap_free`. This program shows both:
+
+```
+program ages
+use print
+use heap
+use sort
+
+const   COUNT = 4
+struct  Person {
+            name: reads *u8
+            age:  i32
+            _pad: u32
+        }
+data    names  : reads *u8[COUNT] = { "Ada", "Bea", "Cy", "Dan" }
+        years  : i32[COUNT] = { 36, 41, 36, 29 }
+        # oldest first, then by name: two numbers for each key
+        by_age : i64[4] = { offsetof(Person, age),  SORT_I32 + SORT_DOWN,
+                            offsetof(Person, name), SORT_TEXT }
+buffers people : Person[COUNT]
+text    pear   = "pear"
+        fig    = "fig"
+        apple  = "apple"
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx k     : i64
+          r12 raw   : *u8
+          r13 list  : *reads *u8
+          rax s     : i64
+          rcx t     : reads *u8
+          rdx y     : i32
+          rsi pp    : *Person
+          rdi p     : *u8
+
+    # the records, filled in code
+    mov 0, k
+    loop {
+        cmp COUNT, k
+        jge break
+        mov names[k], t
+        mov t, people[k].name
+        mov years[k], y
+        mov y, people[k].age
+        inc k
+    }
+    lea people, pp
+    mov pp as *u8, p
+    mov sort_records(p, COUNT, sizeof(Person), by_age, 2), s
+    if s < 0 { call exit(1) }
+    mov 0, k
+    loop {
+        cmp COUNT, k
+        jge break
+        lea people[k], pp
+        call print(pp.name, " ", pp.age, "\n")
+        inc k
+    }
+
+    # a list of texts on the heap: the heap gives bytes, and as makes them
+    # a *reads *u8, a list it may reorder of texts it only reads; raw is
+    # kept for heap_free
+    mov heap_alloc(3 * 8), raw
+    if raw = 0 { call exit(1) }
+    mov raw as *reads *u8, list
+    lea pear, t
+    mov t, list[0]
+    lea fig, t
+    mov t, list[1]
+    lea apple, t
+    mov t, list[2]
+    mov sort_text_reads(list, 3), s
+    call print(list[0], " ", list[1], " ", list[2], "\n")
+    call heap_free(raw)
+    call exit(0)
+}
+```
+
+## 20. Text that grows: use strbuf
+
+A `StrBuf` holds text in a piece from the heap that doubles when it is full, so adding a little at a time never copies the whole text each time. There is always a zero byte after the text: `line.p` goes straight to `print`, and `line.length` is the number of bytes.
+
+| Function | Does |
+| --- | --- |
+| `strbuf_init(b)`, `strbuf_free(b)` | Starts it empty; gives the memory back (safe twice) |
+| `strbuf_add(b, s)`, `strbuf_add_bytes(b, s, n)` | Adds a text, or `n` bytes, zeros too |
+| `strbuf_add_i64(b, n)`, `strbuf_add_u64(b, n)` | Adds a number in decimal |
+| `strbuf_insert(b, at, s)`, `strbuf_remove(b, at, n)` | Puts `s` before byte `at`; takes `n` bytes out from `at` |
+| `strbuf_find(b, s, from)` | `i64`: where `s` first starts, at `from` or later, or -1 |
+| `strbuf_replace(b, old, new)` | `i64`: how many were replaced, left to right; -22 if `old` is empty |
+| `strbuf_compare(b, s)` | `i32`: -1, 0 or 1, as `str_compare` |
+
+Those that can grow the piece give 0, or -12 when the heap has no room, and the text is then as it was. A text being added must not lie inside the `StrBuf` itself, because growing may move it. Positions count bytes from 0. All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
+
+```
+program line
+use print
+use heap
+use strbuf
+
+buffers line : StrBuf
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx b : *StrBuf
+          r12 i : i64
+          r13 n : i64                  # how many were replaced
+          rax s : i64
+
+    lea line, b
+    mov strbuf_init(b), s
+    if s < 0 { call exit(1) }
+    mov 1, i
+    loop {                             # "1 2 3" up to 10: it grows as it goes
+        call strbuf_add_i64(b, i)
+        if i < 10 { call strbuf_add(b, " ") }
+        inc i
+        cmp 10, i
+    } jle
+    call print(line.p, " (", line.length, " bytes)\n")
+    mov strbuf_replace(b, " ", ","), n
+    call strbuf_insert(b, 0, "count: ")
+    call print(line.p, " (", n, " replaced)\n")
+    mov strbuf_find(b, "10", 0), s
+    call print("10 starts at ", s, "\n")
+    call strbuf_free(b)
+    call exit(0)
+}
+```
+
+## 21. Hashing: use hash
+
+XXH64 with seed 0: 64 bits from any number of bytes, fast, and not for secrets. It is the hash nasmkit's `dupes` uses.
+
+| Function | Gives |
+| --- | --- |
+| `hash_bytes(p, n)` | `u64`: the hash of `n` bytes from `p` |
+| `hash_start(h)`, `hash_add(h, p, n)`, `hash_end(h)` | The same a piece at a time, in a `Hash` made with `lea`; the answer does not depend on how the bytes are split. `hash_end` leaves `h` as it was, so more can be added |
+| `hash_file(path, limit, out)` | `i64`: 0, and in `*out` the hash of the first `limit` bytes of the file, or all of it if `limit` is below 0; -errno; or `FILE_CHANGED` (section 18) |
+
+All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
+
+```
+program hashes
+use print
+use heap
+use files
+use hash
+
+buffers h : Hash
+
+functions
+    start()
+
+code
+function start {
+    stack v   : u64
+    regs  rbx hp  : *Hash
+          rax x   : u64
+          rax s   : i64
+          rcx vp  : *u64
+
+    mov hash_bytes("hello world", 11), x
+    call print("all at once: ", hex(x), "\n")
+    lea h, hp                          # the same bytes in two pieces
+    call hash_start(hp)
+    call hash_add(hp, "hello ", 6)
+    call hash_add(hp, "world", 5)
+    mov hash_end(hp), x
+    call print("in pieces:   ", hex(x), "\n")
+    lea v, vp
+    mov hash_file("docs/examples/hello.out", -1, vp), s
+    if s < 0 { call exit(1) }
+    call print("hello.out:   ", hex(v), "\n")
+    call exit(0)
+}
+```
+
+## 22. Calling C
 
 **Description files.** A C library comes in as a library whose `functions` section holds `c` lines. `lib/cstd.j10` covers C's standard library (`printf`, `qsort`, `strcmp`, `malloc` ...) and `lib/cmath.j10` its maths (`link lib m`). Only a library may have `c` and `link` lines; for C of your own, put a small one in the program's folder.
 
@@ -473,7 +772,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
 
-## 19. Commands
+## 23. Commands
 
 | Command | Does |
 | --- | --- |
@@ -482,7 +781,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
-| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
+| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 22) |
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
@@ -490,7 +789,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
-## 20. Limits and weak spots
+## 24. Limits and weak spots
 
 - A function can have 64 numbers and pointers on its stack. Arrays do not count.
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.

@@ -1579,9 +1579,11 @@ fi
 # compared with docs/examples/NAME.out if there is one.  Any other piece
 # must appear, line for line, in a program under docs/examples, and
 # every one of those is built.  A piece that only shows a form, with ...
-# or a word in capitals no example uses, is skipped and listed.
+# or a word in capitals no example uses, is skipped and listed.  The
+# libraries are read too, so a name they declare, such as KIND_FILE, is
+# no placeholder.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10) \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 lib/*.j10) \
     | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in

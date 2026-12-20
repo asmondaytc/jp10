@@ -160,6 +160,7 @@ call print(x, " ", places(n, 3), "\n")
 | `str_find(s, c)` | Position from 0, or -1 |
 | `str_to_i64(s, out)`, `str_to_u64(s, out)` | 0 worked, -1 not a number, -2 too big |
 | `str_to_f64(s, out)` | The same, for a decimal |
+| `bytes_equal(a, b, n)` | 1 if the first `n` bytes are the same |
 
 ## Libraries, memory and the screen
 
@@ -173,6 +174,11 @@ call print(x, " ", places(n, 3), "\n")
 | `arena_init(a, size)`, `arena_alloc(a, n)`, `arena_free(a)` | Many pieces, given back at once |
 | `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |
 | `print_bytes(p, n)` | `n` bytes into the line, zero bytes too |
+| `file_info(path, info)`, `file_read_all(path, out, size)`, `file_write_all(path, p, n)` | `use files`: what a file is; a whole file at once |
+| `walk_start(w, root)`, `walk_next(w)`, `walk_end(w)` | Every entry below a folder, one at a time; links not followed |
+| `sort_i64(p, n)`, `sort_text(p, n)`, `sort_records(p, n, bytes, keys, nkeys)` | `use sort`: stable; `keys` is pairs of `offsetof` and `SORT_` kind, the first deciding |
+| `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf`: text that grows; `b.p` is ready to print |
+| `hash_bytes(p, n)`, `hash_file(path, limit, out)` | `use hash`: XXH64 |
 
 ## Calling C
 

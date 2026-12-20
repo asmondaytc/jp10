@@ -105,3 +105,4 @@
 /bench/primes/primes_c_plain
 /bench/dupes/build/
 /bench/primes/measure
+/bench/dupes/__pycache__/

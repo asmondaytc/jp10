@@ -8,3 +8,7 @@ grow 0
 count 0
 circle 0
 angle 0
+findcheck 0
+ages 0
+line 0
+hashes 0
