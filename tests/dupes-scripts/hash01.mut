@@ -1,0 +1,8 @@
+# Every hash is 0 or 1: files of the same size nearly always share their hashes, and only the byte-by-byte compare tells them apart.
+file lib/hash.j10
+old
+        mov acc, value
+new
+        and 1, acc
+        mov acc, value
+end

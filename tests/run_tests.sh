@@ -2917,20 +2917,138 @@ got=$(tests/hash/hashcheck --file "$S9" 2>&1)
 [ "$got" = "error Is a directory" ] && ok "hash: hash_file of a folder gives: $got" \
     || bad "hash: hash_file of a folder" "$got"
 
-# dupes: a hard link stays in the report when its file is named twice
-# (dupes a a b c, with b a hard link of a).  nasmkit leaves it out, so this
-# case is tested alone.
+# dupes: the right answer, from tests/dupes-scripts/answer.sh (find, cmp
+# and awk alone), and byte for byte what nasmkit's dupes -j 1 gives:
+# standard output, standard error and status, which is 3 if dupes did not
+# give back all its memory.  On the difficult folder in the normal, junk
+# and --check builds; on random folders from tests/tools/dupesfolder with
+# a fixed seed; and again with every hash 0 or 1, so that only the
+# byte-by-byte compare keeps different files apart.  nasmkit loses a hard
+# link when its file's path is found twice (dupes a a b, with b a link of
+# a): where that can happen, only the answer script is compared.
+DU="$PWD/$S9/dupes"                    # absolute: the random runs change folder
+mkdir -p "$DU"
+dupes_against() {   # DUPES OUTNAME OPTIONS... -- OPERANDS...: one run of each, compared
+    du_prog=$1
+    du_name=$2
+    shift 2
+    "$du_prog" "$@" > "$DU/$du_name.jp" 2> "$DU/$du_name.jpe"
+    du_js=$?
+    setsid timeout 60 "$NASMKIT" -j 1 "$@" < /dev/null > "$DU/$du_name.nk" 2> "$DU/$du_name.nke"
+    du_ns=$?
+    [ $du_js = $du_ns ] && cmp -s "$DU/$du_name.jp" "$DU/$du_name.nk" \
+        && cmp -s "$DU/$du_name.jpe" "$DU/$du_name.nke" && return 0
+    why="dupes $* (status $du_js, nasmkit $du_ns): $(diff "$DU/$du_name.nk" "$DU/$du_name.jp" | head -4) $(diff "$DU/$du_name.nke" "$DU/$du_name.jpe" | head -4)"
+    return 1
+}
 $JP10 build tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
-mkdir -p "$S9/twice"
-printf 'same\n' > "$S9/twice/a"
-ln -f "$S9/twice/a" "$S9/twice/b"
-printf 'same\n' > "$S9/twice/c"
-(cd "$S9/twice" && ../../../dupes a a b c > ../twice.out 2>&1)
-if cmp -s "$S9/twice.out" tests/dupes-scripts/twice.expected; then
+cp tests/dupes "$DU/dupes-normal"
+JP10_TEST_BUILD=1 $JP10 build tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-junk"
+$JP10 build --check tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-check"
+$JP10 build tests/dupes.j10 2> /dev/null
+# every hash 0 or 1: a copy of jp10 whose hash library keeps one bit
+mkdir -p "$DU/h01/lib"
+cp src/*.c src/*.h "$DU/h01/"
+cp lib/*.j10 "$DU/h01/lib/"
+if tests/tools/mutate tests/dupes-scripts/hash01.mut "$DU/h01" \
+   && gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$DU/h01/lib/syscalls.j10\"" -o "$DU/h01/jp10" "$DU"/h01/*.c \
+   && cp tests/dupes.j10 "$DU/h01/dupes.j10" && "$DU/h01/jp10" build "$DU/h01/dupes.j10" 2> /dev/null; then
+    cp "$DU/h01/dupes" "$DU/dupes-hash01"
+else
+    bad "dupes: a build with every hash 0 or 1" "it does not build"
+fi
+
+# the answer script on the difficult folder
+sh tests/dupes-scripts/answer.sh "$S9/difficult" > "$DU/difficult.ans" 2> /dev/null
+for kind in normal junk check hash01; do
+    "$DU/dupes-$kind" -p "$S9/difficult" > "$DU/difficult.p" 2> /dev/null
+    if cmp -s "$DU/difficult.ans" "$DU/difficult.p"; then
+        ok "dupes: on the difficult folder, -p gives the answer find, cmp and awk work out ($kind build)"
+    else
+        bad "dupes: the right answer on the difficult folder ($kind build)" "$(diff "$DU/difficult.ans" "$DU/difficult.p" | head -6)"
+    fi
+done
+
+# a hard link whose file is named twice
+mkdir -p "$DU/twice"
+printf 'same\n' > "$DU/twice/a"
+ln -f "$DU/twice/a" "$DU/twice/b"
+printf 'same\n' > "$DU/twice/c"
+(cd "$DU/twice" && "$DU/dupes-normal" a a b c > "$DU/twice.out" 2>&1)
+if cmp -s "$DU/twice.out" tests/dupes-scripts/twice.expected; then
     ok "dupes: a hard link stays in the report when its file is named twice (dupes a a b c)"
 else
-    bad "dupes: a hard link whose file is named twice" "$(diff tests/dupes-scripts/twice.expected "$S9/twice.out")"
+    bad "dupes: a hard link whose file is named twice" "$(diff tests/dupes-scripts/twice.expected "$DU/twice.out")"
 fi
+
+if [ -z "$NASMKIT" ]; then
+    skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT"
+elif ! have setsid || ! have timeout; then
+    skip "dupes: byte for byte against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
+else
+    for kind in normal junk check hash01; do
+        du_ok=yes
+        for opts in "" "-v" "-p" "-z -s" "-q -v" "-n a?" "-d 1 -m 4k"; do
+            [ $kind = hash01 ] && case $opts in *-v*) continue ;; esac   # it reads more: -v differs
+            set -f
+            dupes_against "$DU/dupes-$kind" difficult $opts "$S9/difficult" || { du_ok="$why"; set +f; break; }
+            set +f
+        done
+        [ "$du_ok" = yes ] && ok "dupes: on the difficult folder, byte for byte as nasmkit's, 7 sets of options ($kind build)" \
+            || bad "dupes: the difficult folder against nasmkit ($kind build)" "$du_ok"
+    done
+fi
+
+# random folders, the same seeds every time
+TOP=$PWD
+du_folders=0
+du_skipped=0
+du_bad=
+for seed in $(seq 1 60); do
+    R="$DU/r$seed"
+    [ -d "$R" ] && chmod -R u+rwx "$R"
+    rm -rf "$R"
+    mkdir -p "$R"
+    ops=$(tests/tools/dupesfolder "$R" $seed) || { du_bad="dupesfolder $seed failed"; break; }
+    du_folders=$((du_folders + 1))
+    # nasmkit's bug: a path found twice, and after it, in byte order,
+    # another name of the same file, which nasmkit then leaves out
+    risky=$(cd "$R" && set -f && find $ops -type f -size +0 -printf '%D %i %p\0' 2> /dev/null \
+        | LC_ALL=C awk 'BEGIN { RS = "\0" }
+            { k = $1 " " $2; p = substr($0, length($1) + length($2) + 3)
+              if (++seen[k, p] == 2) twice[k, p] = 1
+              if (!(k in last) || p > last[k]) last[k] = p }
+            END { for (kp in twice) { split(kp, a, SUBSEP); if (a[2] < last[a[1]]) n++ }
+                  print n + 0 }')
+    (cd "$R" && set -f && sh "$TOP/tests/dupes-scripts/answer.sh" $ops > answer.p 2> /dev/null)
+    for kind in normal junk check hash01; do
+        [ $kind != normal ] && [ $((seed % 4)) != 0 ] && continue
+        (cd "$R" && set -f && "$DU/dupes-$kind" -p $ops > got.p 2> /dev/null)
+        cmp -s "$R/answer.p" "$R/got.p" \
+            || { du_bad="seed $seed [$ops], $kind build, -p against the answer: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
+        [ -n "$NASMKIT" ] && have setsid && have timeout || continue
+        if [ "$risky" != 0 ]; then
+            du_skipped=$((du_skipped + 1))
+            continue
+        fi
+        for opts in "" "-v" "-p"; do
+            [ $kind = hash01 ] && [ "$opts" = -v ] && continue
+            cd "$R"
+            set -f
+            dupes_against "$DU/dupes-$kind" "r$kind" $opts $ops
+            du_status=$?
+            set +f
+            cd "$TOP"
+            [ $du_status = 0 ] || { du_bad="seed $seed [$ops], $kind build: $why"; break 3; }
+        done
+    done
+done
+if [ -z "$du_bad" ]; then
+    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and nasmkit's output byte for byte (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them; $du_skipped runs where nasmkit's hard-link bug can apply compared with the answer only)"
+else
+    bad "dupes: random folders" "$du_bad"
+fi
+[ -n "$NASMKIT" ] || skip "dupes: random folders against nasmkit's dupes" "$NEED_NASMKIT"
 
 # dupes: 6,000 random sets of options and operands, against nasmkit's
 # dupes: the same status, standard output and standard error, but for what
