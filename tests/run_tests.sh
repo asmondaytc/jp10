@@ -2159,7 +2159,7 @@ $JP10 build tests/heap/sizes.j10 2> /dev/null
 tests/heap/sizes
 status=$?
 if [ "$status" -eq 0 ]; then
-    ok "sizes that are 0, negative or too big give 0, and a failed resize keeps the piece"
+    ok "sizes that are 0, negative or too big give 0, a failed resize keeps the piece, and arena_init refuses a block above 64 TiB"
 else
     bad "sizes that are 0, negative or too big" "case $status failed"
 fi

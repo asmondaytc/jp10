@@ -406,7 +406,7 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 
 | `arena` | Gives |
 | --- | --- |
-| `arena_init(a, block)` | `i64`: 0, or -22 for a block size of 0 or less. `a` is a `*Arena`, made with `lea` from `buffers ar : Arena` |
+| `arena_init(a, block)` | `i64`: 0, or -22 for a block size of 0 or less, or more than 64 TiB. `a` is a `*Arena`, made with `lea` from `buffers ar : Arena` |
 | `arena_alloc(a, size)` | A piece from the current block, or 0 |
 | `arena_reset(a)` | Nothing: every piece gone, the first block kept |
 | `arena_free(a)` | `i64`: every block given back; 0, or a negative error |

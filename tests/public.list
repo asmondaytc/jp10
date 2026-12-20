@@ -4,12 +4,14 @@ lib/arena.j10	function arena_alloc(rdi: *Arena, rsi: i64) returns rax: *u8 chang
 lib/arena.j10	function arena_reset(rdi: *Arena) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena.j10	function arena_free(rdi: *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena.j10	function arena_mapped(rdi: reads *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena.j10	note 2026-12-20 arena_init
 lib/arena_check.j10	struct Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, mapped: i64 }
 lib/arena_check.j10	function arena_init(rdi: *Arena, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	function arena_alloc(rdi: *Arena, rsi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	function arena_reset(rdi: *Arena) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	function arena_free(rdi: *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/arena_check.j10	function arena_mapped(rdi: reads *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	note 2026-12-20 arena_init
 lib/cmath.j10	c sqrt(f64) returns f64
 lib/cmath.j10	c cbrt(f64) returns f64
 lib/cmath.j10	c pow(f64, f64) returns f64

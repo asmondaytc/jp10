@@ -148,7 +148,7 @@ function sort_f64 {
 function sort_records {
     regs  rdi k     : i64              # where the next key is in keys
           rsi stop  : i64              # two numbers for each key
-          r8  width : i64              # bytes in the key, then where it ends
+          r8  width : i64              # bytes in the key, then where it may start
           r9  how   : i64
           r10 kind  : i64
           rax at    : i64
@@ -182,11 +182,14 @@ function sort_records {
             mov -22, status
             return
         }
-        # the key must lie inside the record
+        # the key must lie inside the record: it starts at most its
+        # width before the record's end.  at + width could overflow for
+        # an at near the largest i64; bytes less the width cannot.
         mov 8, width
         if kind <= SORT_U32 { mov 4, width }
-        add at, width
-        if at < 0 || width > bytes {
+        neg width
+        add bytes, width               # the last place the key may start
+        if at < 0 || at > width {
             mov -22, status
             return
         }

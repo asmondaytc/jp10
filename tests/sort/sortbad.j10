@@ -65,10 +65,17 @@ function start {
     call try("c as SORT_U32, in 12-byte records", offsetof(Pair, c), SORT_U32, 3, 12, 1)
     call try("an offset below 0", -1, SORT_I64, 3, sizeof(Pair), 1)
     call try("an offset at the record's end", sizeof(Pair), SORT_I32, 3, sizeof(Pair), 1)
+    # where the key ends overflows an i64: the offset is compared with
+    # the record's size less the key's, so nothing can overflow
+    call try("an offset of the largest i64", 9223372036854775807, SORT_I64, 3, sizeof(Pair), 1)
+    call try("the largest i64 less 7", 9223372036854775800, SORT_I64, 3, sizeof(Pair), 1)
+    call try("the largest i64 less 3, as SORT_I32", 9223372036854775804, SORT_I32, 3, sizeof(Pair), 1)
+    call try("the largest i64 less 8", 9223372036854775799, SORT_I64, 3, sizeof(Pair), 1)
     call try("no keys", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), 0)
     call try("keys below 0", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), -1)
     call try("a, then c as SORT_I32", offsetof(Pair, c), SORT_I32, 3, sizeof(Pair), 2)
     call try("a, then kind 7", offsetof(Pair, c), 7, 3, sizeof(Pair), 2)
     call try("a, then c as SORT_I64: past the record", offsetof(Pair, c), SORT_I64, 3, sizeof(Pair), 2)
+    call try("a, then the largest i64", 9223372036854775807, SORT_I64, 3, sizeof(Pair), 2)
     call exit(0)
 }

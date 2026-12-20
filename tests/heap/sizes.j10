@@ -1,8 +1,12 @@
 # Sizes that are 0, negative, or so large that adding the bookkeeping
 # would overflow give 0, and so does a resize to one; the piece is left
-# as it was.  Exits with 0 when all is well.
+# as it was.  An arena's block of more than 64 TiB gives -22: rounding it
+# up to whole pages overflowed.  Exits with 0 when all is well.
 program sizes
 use heap
+use arena
+
+buffers ar : Arena
 
 functions
     start()
@@ -12,6 +16,8 @@ function start {
     regs  rbx p : *u8
           r12 q : *u8
           r13 n : i64
+          r14 a : *Arena
+          rax s : i64
 
     mov heap_alloc(0), p
     cmp 0, p
@@ -42,5 +48,26 @@ function start {
     cmp 10, n
     je { call exit(8) }
     call heap_free(p)
+
+    lea ar, a
+    mov 0x7FFFFFFFFFFFFFFF, n
+    mov arena_init(a, n), s
+    cmp -22, s
+    je { call exit(9) }
+    mov 0x7FFFFFFFFFFFF001, n           # the largest that wrapped round
+    mov arena_init(a, n), s
+    cmp -22, s
+    je { call exit(10) }
+    mov 0x400000000001, n               # 64 TiB and 1
+    mov arena_init(a, n), s
+    cmp -22, s
+    je { call exit(11) }
+    mov 0x400000000000, n               # 64 TiB: taken, nothing mapped yet
+    mov arena_init(a, n), s
+    cmp 0, s
+    je { call exit(12) }
+    mov arena_free(a), s
+    cmp 0, s
+    je { call exit(13) }
     call exit(0)
 }

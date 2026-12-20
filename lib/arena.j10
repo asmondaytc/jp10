@@ -1,6 +1,14 @@
 ###############################################################
 ##  arena.j10: many pieces, given back all at once (chapter 8)
 ###############################################################
+##  Changes, newest first
+##  2026-12-20  arena_init
+##      was: a block near the largest i64 wrapped round when it
+##      was rounded up to whole pages, and the arena took it.
+##      now: -22 for a block of more than 64 TiB (MAX_SIZE), as arena_alloc
+##      refuses a piece that size.
+##      fix: ask for blocks of 64 TiB or less; none can be mapped anyway.
+##      why: rounding up the largest sizes overflowed.
 # An arena maps a block of memory and hands out the next piece of it
 # each time; arena_reset and arena_free give everything back at once.
 # Pieces start at a multiple of 16 and are not cleared.  It uses only
@@ -31,7 +39,7 @@ struct  public Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, m
 
 functions
     # Get ready to hand out pieces from blocks of at least block bytes.
-    # 0, or -22 if block is 0 or less.
+    # 0, or -22 if block is 0 or less, or more than 64 TiB.
     public arena_init(rdi a: *Arena, rsi block: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -86,7 +94,9 @@ function arena_init {
     mov -22, status
     cmp 0, block
     jg { return }                       # above 0: skip the failure
-    add PAGE - 1, block
+    cmp MAX_SIZE, block
+    jle { return }                      # not too big: skip the failure
+    add PAGE - 1, block                 # cannot overflow: MAX_SIZE is far below
     and -PAGE, block                    # whole pages
     mov 0, a.first
     mov 0, a.last
