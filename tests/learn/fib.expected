@@ -1,0 +1,30 @@
+######################################################################
+##  fib.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn fib.c, from gcc's -Og code
+######################################################################
+library fib
+
+functions
+    public fib(rdi n: i32)
+        returns rax i64
+        changes rdi
+
+code
+function fib {
+    regs  rbx n2 : i32                  # n, here too
+          r14 v2 : i64                  # no name in the C
+          rdi v3 : i32                  # no name in the C
+          rax v4 : i64                  # no name in the C
+
+    preserve r14, rbx {                 # gcc: pushq %r14, pushq %rbx; and subq $8, %rsp, to line up the stack, which JP10 does itself
+        mov n, n2
+        if n <= 1 { return n }          # if (n < 2) return n;    gcc: cmpl $1, %edi; jle to it   gcc: movslq
+        sub 1, n                        # return fib(n - 1) + fib(n - 2);    gcc: leal -1(%rdi), %edi
+        mov fib(n), v2
+        mov n2, v3                      # gcc: leal -2(%rbx), %edi
+        sub 2, v3
+        mov fib(v3), v4
+        add v4, v2
+        return v2
+    }
+}

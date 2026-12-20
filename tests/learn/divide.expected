@@ -1,0 +1,84 @@
+######################################################################
+##  divide.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn divide.c, from gcc's -Og code
+######################################################################
+library divide
+
+functions
+    public divide(rdi a: i64, rsi b: i64, rdx rest: *i64)
+        returns rax i64
+        changes rcx, rdx
+    public digits(rdi n: u64)
+        returns rax i32
+        changes rcx, rdx, rsi
+    public digit_sum(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rdi
+
+code
+function divide {
+    regs  rcx rest2 : *i64              # rest, here too
+          rax v3    : i64               # no name in the C
+
+    mov rest, rest2
+    idiv b, a -> v3, rest2[0]           # *rest = a % b;    gcc: movq %rdi, %rax; cqto; idivq %rsi; movq %rdx, (%rcx)
+    return v3                           # return a / b;
+}
+
+function digits {
+    regs  rdx n2    : u64               # n, here too
+          rcx count : i32
+          rax v2    : u64               # no name in the C
+
+    mov n, n2
+    mov 1, count                        # int count = 1;
+    loop {
+        cmp 9, n2                       # while (n >= 10) {
+        jbe break                       # gcc: ja back
+        mov n2, v2                      #     n /= 10;
+        asm reads rax returns rdx changes rax, rsi {  # gcc: mulq %rsi: the top half of a 128-bit multiply, which JP10 has no instruction for
+            movabsq $-3689348814741910323, %rsi
+            mulq %rsi
+        }
+        # the top half of n2 times 0xCCCCCCCCCCCCCCCD, shifted right 3: n2 / 10
+        # as gcc does it, without dividing.  Written by hand: div 10, n2 -> q.
+        # gcc's way is faster; div is the one to use unless you have measured.
+        shr 3, n2
+        add 1, count                    #     count++;
+    }
+    return count                        # return count;
+}
+
+function digit_sum {
+    regs  rcx sum : i64
+          rax v2  : i64                 # no name in the C
+          rdx v3  : i64                 # no name in the C
+          rax v4  : i64                 # no name in the C
+          rax v5  : i64                 # no name in the C
+
+    mov 0, sum                          # long sum = 0;
+    loop {
+        test n, n                       # while (n != 0) {
+        je break                        # gcc: jne back
+        mov n, v2                       #     sum += n % 10;
+        asm reads rax returns rdx changes rax {  # gcc: imulq %rdx: the top half of a 128-bit multiply, which JP10 has no instruction for
+            movabsq $7378697629483820647, %rdx
+            imulq %rdx
+        }
+        # the top half of n times 0x6666666666666667, shifted right 2: n / 10 plus 1 when it is negative
+        # as gcc does it, without dividing.  Written by hand: idiv 10, n -> q.
+        # gcc's way is faster; idiv is the one to use unless you have measured.
+        sar 2, v3
+        mov n, v4
+        sar 63, v4
+        sub v4, v3
+        mov v3, v5                      # gcc: leaq (%rdx,%rdx,4), %rax
+        shl 2, v5
+        add v3, v5
+        add v5, v5
+        sub v5, n
+        add n, sum
+        mov v3, n                       #     n /= 10;
+    }
+    return sum                          # return sum;
+}

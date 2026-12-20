@@ -3258,11 +3258,11 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
         fi
     done
 }
-for lesson in count length reverse pairs; do
+for lesson in count length reverse pairs fib divide; do
     learn_lesson $lesson
 done
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length reverse pairs; do
+for lesson in count length reverse pairs fib divide; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
