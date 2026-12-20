@@ -740,6 +740,11 @@ const char *type_text(const Type *t);
 
 /* jp10 names (stage 6): every name the code uses that nothing declares. */
 void names_report(const Program *prog, FILE *out);
+void public_report(Program *prog, FILE *out);              /* jp10 public (stage 9) */
+
+/* users.c: jp10 users, and a library's Changes notes (stage 9) */
+void jp10_users(int argc, char **argv, const char *self, const char *builtin);
+int change_notes(const char *path, const char *only, FILE *out);
 
 /* jp10 where (stage 6): the file and line that declare NAME, as used on
  * LINE; nothing if none does. */

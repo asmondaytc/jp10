@@ -638,6 +638,8 @@ static void usage(void)
           "       jp10 where FILE LINE NAME\n"
           "       jp10 header NAME HEADER [PKG]   a description file for a C library\n"
           "       jp10 header --again FILE        that file again, for the version installed\n"
+          "       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n"
+          "       jp10 public LIBRARY                      a library's public declarations\n"
           "       jp10 --version    which JP10 this is\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);
@@ -726,6 +728,30 @@ int main(int argc, char **argv)
         if (argc != 4 && argc != 5)
             usage();
         jp10_header(argv[2], argv[3], argc == 5 ? argv[4] : NULL, decl_path);
+        return 0;
+    }
+    /* jp10 users [--check] NAME [FOLDER ...] (stage 9): never edits */
+    if (argc >= 2 && strcmp(argv[1], "users") == 0) {
+        char *lib = folder_of(JP10_SYSCALLS);
+
+        set_builtin_dir(lib);
+        jp10_users(argc, argv, argv[0], lib);
+        return 0;
+    }
+    /* jp10 public LIBRARY (stage 9): its public declarations, one to a
+     * line, and the notes in its Changes banner */
+    if (argc == 3 && strcmp(argv[1], "public") == 0) {
+        Program *prog;
+
+        free(output_name(argv[2]));
+        allow_library = 1;
+        prog = read_program(argv[2], NULL);
+        if (!prog->is_library)
+            error_plain("%s is a program, not a library\n"
+                        "jp10 public lists what a library makes public.", shown_path(argv[2]));
+        check_program(prog);
+        public_report(prog, stdout);
+        change_notes(argv[2], NULL, stdout);
         return 0;
     }
     /* jp10 names FILE (stage 6) */

@@ -1,0 +1,25 @@
+# two: uses SIDES and Box, and has names that only look like uses: area
+# in this comment, in a string, as a field of its own struct, and as the
+# field of an offsetof
+program two
+use print
+use shapes
+
+const   AT = offsetof(Pair, area)
+        FOUR = SIDES
+struct  Pair { area: i64, sides: i64 }
+
+buffers pair : Pair
+        boxes : Box[SIDES]
+
+text    word = "area"
+
+functions
+    start()
+
+code
+function start {
+    mov SIDES, pair.area
+    call print(word, " ", pair.area, " ", AT, " ", sizeof(Box), "\n")
+    call exit(0)
+}

@@ -1,0 +1,19 @@
+# four: has an area of its own and uses no shapes library: no use
+program four
+
+functions
+    area()
+        returns rax n: i32
+    start()
+
+code
+function area {
+    mov 12, n
+}
+
+function start {
+    regs  rax n : i32
+
+    mov area(), n
+    call exit(n)
+}

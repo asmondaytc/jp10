@@ -1,0 +1,17 @@
+# three: uses b's shapes, not a's
+program three
+use shapes
+
+functions
+    start()
+
+code
+function start {
+    regs  rax n : i32
+          rdi v : i64
+
+    mov area(3), v
+    fit v, n
+    je { call exit(1) }                # it fit: skip
+    call exit(n)
+}

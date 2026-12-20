@@ -108,7 +108,7 @@ bad() {
     echo "FAIL  $1"
     shift
     for line in "$@"; do
-        echo "      $line"
+        printf '%s\n' "$line" | sed 's/^/      /'     # every line of it indented
     done
 }
 
@@ -1317,6 +1317,8 @@ command_error "an unknown command" 2 \
        jp10 where FILE LINE NAME
        jp10 header NAME HEADER [PKG]   a description file for a C library
        jp10 header --again FILE        that file again, for the version installed
+       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used
+       jp10 public LIBRARY                      a library's public declarations
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
@@ -3063,6 +3065,85 @@ elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/option
     ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes, but for the \"also named\" lines its hard-link bug leaves out"
 else
     bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
+fi
+
+# jp10 users: every line that uses a library's public name, and nothing
+# that only looks like one (a comment, a string, a field, offsetof's
+# field, a program's own name); two libraries of one name each with their
+# own; --check with the library's Changes note where the error names a
+# line that uses the name; and files and folders it cannot read, reported
+case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac
+for name in area sides; do
+    want=tests/users/$name.expected
+    [ $name = sides ] && name=SIDES
+    $JP10 users $name tests/users/a tests/users/b tests/users/c > "$S9/users.out" 2>&1
+    if cmp -s "$S9/users.out" "$want"; then
+        ok "jp10 users $name: every use, in the library each file really uses, and no false ones"
+    else
+        bad "jp10 users $name" "$(diff "$want" "$S9/users.out")"
+    fi
+done
+mkdir -p "$S9/users"
+cp -r tests/users/a tests/users/b tests/users/c "$S9/users/"
+cp tests/users/changed-shapes.j10 "$S9/users/a/shapes.j10"
+(cd "$S9/users" && "$JP10_ABS" users --check area a b c) > "$S9/users.out" 2>&1
+if cmp -s "$S9/users.out" tests/users/check.expected; then
+    ok "jp10 users --check: the error on a later line names the call, and the change note is shown beside it"
+else
+    bad "jp10 users --check" "$(diff tests/users/check.expected "$S9/users.out")"
+fi
+if [ $ROOT_USER = no ]; then
+    cp tests/users/a/one.j10 "$S9/users/a/locked.j10"
+    chmod 000 "$S9/users/a/locked.j10"
+    mkdir -p "$S9/users/d/inner"
+    chmod 000 "$S9/users/d/inner"
+    (cd "$S9/users" && "$JP10_ABS" users SIDES a d) > "$S9/users.out" 2>&1
+    status=$?
+    chmod 755 "$S9/users/d/inner"
+    if [ $status = 1 ] && grep -qx 'cannot read a/locked.j10: Permission denied' "$S9/users.out" \
+       && grep -q '^cannot read: .*d/inner' "$S9/users.out"; then
+        ok "jp10 users reports a file and a folder it cannot read, and exits with 1"
+    else
+        bad "jp10 users with a file and a folder it cannot read" "status $status" "$(cat "$S9/users.out")"
+    fi
+else
+    skip "jp10 users with a file it cannot read (as root, every file can be read)" "a user other than root"
+fi
+
+# The public list: every public declaration in lib/ is as tests/public.list
+# says, or has a new note in its library's Changes banner.  Then in a copy:
+# a changed constant and a removed function without notes must fail, and
+# pass once a note is there.
+if sh tests/public-list.sh check "$JP10" > "$S9/public.out" 2>&1; then
+    ok "the public declarations of lib/ are as tests/public.list has them$(grep '^new:' "$S9/public.out" | sed 's/^new:/; new:/')"
+else
+    bad "the public declarations of lib/" "$(cat "$S9/public.out")"
+fi
+PU="$S9/public"
+mkdir -p "$PU/tests"
+cp -r lib "$PU/"
+cp tests/public.list tests/public-list.sh "$PU/tests/"
+sed -i 's/^        public SORT_DOWN = 16 /        public SORT_DOWN = 32 /' "$PU/lib/sort.j10"
+sed -i '/^    public sort_text_reads(/,/^        changes/d' "$PU/lib/sort.j10"
+sed -i '/^function sort_text_reads {/,/^}/d' "$PU/lib/sort.j10"
+(cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>&1
+status=$?
+if [ $status = 1 ] && grep -qx 'lib/sort.j10: SORT_DOWN changed without a note' "$S9/public.out" \
+   && grep -qx 'lib/sort.j10: sort_text_reads is gone without a note' "$S9/public.out"; then
+    ok "the public list: a changed constant and a removed function without notes fail"
+else
+    bad "the public list: changes without notes" "status $status" "$(cat "$S9/public.out")"
+fi
+{
+    sed -n '1,3p' "$PU/lib/sort.j10"
+    printf '%s\n' '##  Changes, newest first' '##  2026-12-21  SORT_DOWN' '##      was: 16  now: 32' \
+        '##  2026-12-21  sort_text_reads' '##      was: a function  now: gone  fix: sort_text'
+    sed -n '4,$p' "$PU/lib/sort.j10"
+} > "$PU/sort.new" && mv "$PU/sort.new" "$PU/lib/sort.j10"
+if (cd "$PU" && sh tests/public-list.sh check "$JP10_ABS") > "$S9/public.out" 2>&1; then
+    ok "the public list: the same changes pass with a note for each in the Changes banner"
+else
+    bad "the public list: changes with notes" "$(cat "$S9/public.out")"
 fi
 
 chmod -R u+rwx "$S9" 2> /dev/null

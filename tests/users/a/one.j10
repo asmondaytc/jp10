@@ -1,0 +1,22 @@
+# one: keeps a value in rbx across a call to area
+program one
+use print
+use shapes
+
+buffers box : Box
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx keep : i64               # kept across area
+          rax a    : i64
+
+    mov SIDES, keep
+    mov 3, box.w
+    mov 4, box.h
+    mov area(box.w, box.h), a          # the area of a Box
+    call print("area: ", a, " sides: ", keep, "\n")
+    call exit(0)
+}

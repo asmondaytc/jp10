@@ -1,0 +1,15 @@
+# shapes: a small library for the tests of jp10 users (stage 9)
+library shapes
+
+const   public SIDES = 4
+struct  public Box { w: i64, h: i64 }
+
+functions
+    public area(rdi w: i64, rsi h: i64)
+        returns rax n: i64
+
+code
+function area {
+    mov w, n
+    imul h, n
+}

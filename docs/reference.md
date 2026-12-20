@@ -483,6 +483,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 18) |
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
+| `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
+| `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
 | `jp10 --version` | Prints the version, such as `JP10 1.0.1` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift counts, and division, and it puts the heap in guard mode.

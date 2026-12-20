@@ -4,6 +4,7 @@
 #   make test               build it and run every test
 #   make install DIR=FOLDER put jp10, its libraries and the editor plugin
 #                           in FOLDER (FOLDER/jp10, FOLDER/lib, FOLDER/editor)
+#   make public-list        accept lib/'s public declarations as they are now
 #   make clean              remove what make built
 
 CC      = gcc
@@ -13,7 +14,7 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c src/header.c
+          src/lower.c src/write.c src/header.c src/users.c
 
 jp10: $(SOURCES) src/jp10.h
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
@@ -35,6 +36,12 @@ tests/tools/%: tests/tools/%.c
 
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh
+
+# The list of every public declaration in lib/, as it is now (stage 9):
+# make test fails when one changes without a note in its library's
+# Changes banner.
+public-list: jp10
+	sh tests/public-list.sh write
 
 clean:
 	rm -f jp10 jp10-sanitize $(TOOLS)

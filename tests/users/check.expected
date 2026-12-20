@@ -1,0 +1,16 @@
+area: a public function of the shapes library, a/shapes.j10 line 17
+  a/one.j10:19:  mov area(box.w, box.h), a          # the area of a Box
+    a/one.j10:20: error: keep is in rbx, which area on line 19 destroys
+    Put it in a register area keeps, such as rbp, or preserve it first.
+      It is on a line that uses area, or names one.  The notes in a/shapes.j10:
+      2026-12-20  area
+          was: area(rdi w: i64, rsi h: i64) returns rax n: i64
+          now: the same, and it changes rbx: it keeps a count there
+          fix: keep a value you need after area in another register, such
+               as r12, or preserve rbx around the call
+          why: a made-up change, for the tests of jp10 users --check
+  1 line in 1 file
+area: a public function of the shapes library, b/shapes.j10 line 6
+  b/three.j10:13:  mov area(3), v
+    b/three.j10: checks without error
+  1 line in 1 file

@@ -1,0 +1,261 @@
+lib/arena.j10	struct Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, mapped: i64 }
+lib/arena.j10	function arena_init(rdi: *Arena, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena.j10	function arena_alloc(rdi: *Arena, rsi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena.j10	function arena_reset(rdi: *Arena) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena.j10	function arena_free(rdi: *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena.j10	function arena_mapped(rdi: reads *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	struct Arena { first: *u8, last: *u8, next: *u8, end: *u8, block: i64, mapped: i64 }
+lib/arena_check.j10	function arena_init(rdi: *Arena, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	function arena_alloc(rdi: *Arena, rsi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	function arena_reset(rdi: *Arena) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	function arena_free(rdi: *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/arena_check.j10	function arena_mapped(rdi: reads *Arena) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/cmath.j10	c sqrt(f64) returns f64
+lib/cmath.j10	c cbrt(f64) returns f64
+lib/cmath.j10	c pow(f64, f64) returns f64
+lib/cmath.j10	c exp(f64) returns f64
+lib/cmath.j10	c exp2(f64) returns f64
+lib/cmath.j10	c log(f64) returns f64
+lib/cmath.j10	c log2(f64) returns f64
+lib/cmath.j10	c log10(f64) returns f64
+lib/cmath.j10	c hypot(f64, f64) returns f64
+lib/cmath.j10	c sin(f64) returns f64
+lib/cmath.j10	c cos(f64) returns f64
+lib/cmath.j10	c tan(f64) returns f64
+lib/cmath.j10	c asin(f64) returns f64
+lib/cmath.j10	c acos(f64) returns f64
+lib/cmath.j10	c atan(f64) returns f64
+lib/cmath.j10	c atan2(f64, f64) returns f64
+lib/cmath.j10	c sinh(f64) returns f64
+lib/cmath.j10	c cosh(f64) returns f64
+lib/cmath.j10	c tanh(f64) returns f64
+lib/cmath.j10	c floor(f64) returns f64
+lib/cmath.j10	c ceil(f64) returns f64
+lib/cmath.j10	c round(f64) returns f64
+lib/cmath.j10	c trunc(f64) returns f64
+lib/cmath.j10	c fabs(f64) returns f64
+lib/cmath.j10	c fmod(f64, f64) returns f64
+lib/cmath.j10	c fmin(f64, f64) returns f64
+lib/cmath.j10	c fmax(f64, f64) returns f64
+lib/cmath.j10	c sqrtf(f32) returns f32
+lib/cmath.j10	c sinf(f32) returns f32
+lib/cmath.j10	c cosf(f32) returns f32
+lib/cmath.j10	c atan2f(f32, f32) returns f32
+lib/cmath.j10	c floorf(f32) returns f32
+lib/cmath.j10	c fabsf(f32) returns f32
+lib/cstd.j10	c printf(reads *u8, ...) returns i32
+lib/cstd.j10	c snprintf(*u8, u64, reads *u8, ...) returns i32
+lib/cstd.j10	c puts(reads *u8) returns i32
+lib/cstd.j10	c putchar(i32) returns i32
+lib/cstd.j10	c fflush(*u8) returns i32
+lib/cstd.j10	c qsort(*u8, u64, u64, c64)
+lib/cstd.j10	c bsearch(reads *u8, reads *u8, u64, u64, c64) returns *u8
+lib/cstd.j10	c strlen(reads *u8) returns u64
+lib/cstd.j10	c strcmp(reads *u8, reads *u8) returns i32
+lib/cstd.j10	c strncmp(reads *u8, reads *u8, u64) returns i32
+lib/cstd.j10	c strchr(reads *u8, i32) returns *u8
+lib/cstd.j10	c strstr(reads *u8, reads *u8) returns *u8
+lib/cstd.j10	c strcpy(*u8, reads *u8) returns *u8
+lib/cstd.j10	c strncpy(*u8, reads *u8, u64) returns *u8
+lib/cstd.j10	c strcat(*u8, reads *u8) returns *u8
+lib/cstd.j10	c strdup(reads *u8) returns *u8
+lib/cstd.j10	c memcpy(*u8, reads *u8, u64) returns *u8
+lib/cstd.j10	c memmove(*u8, reads *u8, u64) returns *u8
+lib/cstd.j10	c memset(*u8, i32, u64) returns *u8
+lib/cstd.j10	c memcmp(reads *u8, reads *u8, u64) returns i32
+lib/cstd.j10	c malloc(u64) returns *u8
+lib/cstd.j10	c calloc(u64, u64) returns *u8
+lib/cstd.j10	c realloc(*u8, u64) returns *u8
+lib/cstd.j10	c free(*u8)
+lib/cstd.j10	c atoi(reads *u8) returns i32
+lib/cstd.j10	c atol(reads *u8) returns i64
+lib/cstd.j10	c strtol(reads *u8, **u8, i32) returns i64
+lib/cstd.j10	c strtoul(reads *u8, **u8, i32) returns u64
+lib/cstd.j10	c strtod(reads *u8, **u8) returns f64
+lib/cstd.j10	c abs(i32) returns i32
+lib/cstd.j10	c labs(i64) returns i64
+lib/cstd.j10	c toupper(i32) returns i32
+lib/cstd.j10	c tolower(i32) returns i32
+lib/cstd.j10	c rand() returns i32
+lib/cstd.j10	c srand(u32)
+lib/cstd.j10	c time(*i64) returns i64
+lib/cstd.j10	c getenv(reads *u8) returns *u8
+lib/cstd.j10	c abort() returns never
+lib/files.j10	const KIND_FILE = 1
+lib/files.j10	const KIND_FOLDER = 2
+lib/files.j10	const KIND_LINK = 3
+lib/files.j10	const KIND_OTHER = 4
+lib/files.j10	const FILE_CHANGED = -5000
+lib/files.j10	struct FileInfo { size: i64, mtime: i64, mtime_ns: i64, ctime: i64, ctime_ns: i64, dev: u64, ino: u64, nlink: u64, mode: u32, kind: i32 }
+lib/files.j10	struct Walk { path: *u8, name: *u8, depth: i64, length: i64, room: i64, levels: *u8, nlevels: i64, lroom: i64, kind: i64, skip: i32, state: i32 }
+lib/files.j10	function file_info(rdi: reads *u8, rsi: *FileInfo) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_info_follow(rdi: reads *u8, rsi: *FileInfo) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_read_all(rdi: reads *u8, rsi: **u8, rdx: *i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_write_all(rdi: reads *u8, rsi: reads *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_read_full(rdi: i32, rsi: *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_open(rdi: reads *u8, rsi: *FileInfo) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_same(rdi: i32, rsi: reads *FileInfo) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function walk_start(rdi: *Walk, rsi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function walk_next(rdi: *Walk) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function walk_skip(rdi: *Walk) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function walk_end(rdi: *Walk) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function path_join(rdi: reads *u8, rsi: reads *u8) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function path_base(rdi: reads *u8) returns rax: reads *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function path_dir_length(rdi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function path_match(rdi: reads *u8, rsi: reads *u8) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function error_text(rdi: i64) returns rax: reads *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/hash.j10	struct Hash { v1: u64, v2: u64, v3: u64, v4: u64, total: i64, kept: i64, rest: u8[32] }
+lib/hash.j10	function hash_bytes(rdi: reads *u8, rsi: i64) returns rax: u64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/hash.j10	function hash_start(rdi: *Hash) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/hash.j10	function hash_add(rdi: *Hash, rsi: reads *u8, rdx: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/hash.j10	function hash_end(rdi: reads *Hash) returns rax: u64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/hash.j10	function hash_file(rdi: reads *u8, rsi: i64, rdx: *u64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_alloc(rdi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_resize(rdi: *u8, rsi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_free(rdi: *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_size(rdi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_in_use() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap.j10	function heap_mapped() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_alloc(rdi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_resize(rdi: *u8, rsi: i64) returns rax: *u8 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_free(rdi: *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_size(rdi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_in_use() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/heap_check.j10	function heap_mapped() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_u64(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_char(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_u64(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_char(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_f32(xmm0: f32) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function print_f32_places(xmm0: f32, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_f32(xmm0: f32) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print.j10	function eprint_f32_places(xmm0: f32, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_u64(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_char(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_text(rdi: reads *u8) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_i64(rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_u64(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_char(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_hex(rdi: u64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_i64_width(rdi: i64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_u64_width(rdi: u64, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_bytes(rdi: reads *u8, rsi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_f32(xmm0: f32) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function print_f32_places(xmm0: f32, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_f32(xmm0: f32) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/print_c.j10	function eprint_f32_places(xmm0: f32, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/sort.j10	const SORT_I32 = 1
+lib/sort.j10	const SORT_U32 = 2
+lib/sort.j10	const SORT_I64 = 3
+lib/sort.j10	const SORT_U64 = 4
+lib/sort.j10	const SORT_F64 = 5
+lib/sort.j10	const SORT_TEXT = 6
+lib/sort.j10	const SORT_DOWN = 16
+lib/sort.j10	function sort_i64(rdi: *i64, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/sort.j10	function sort_u64(rdi: *u64, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/sort.j10	function sort_f64(rdi: *f64, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/sort.j10	function sort_text(rdi: **u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/sort.j10	function sort_text_reads(rdi: *reads *u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/sort.j10	function sort_records(rdi: *u8, rsi: i64, rdx: i64, rcx: i64, r8: i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+lib/strbuf.j10	struct StrBuf { p: *u8, length: i64, room: i64 }
+lib/strbuf.j10	function strbuf_init(rdi: *StrBuf) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_add(rdi: *StrBuf, rsi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_add_bytes(rdi: *StrBuf, rsi: reads *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_add_i64(rdi: *StrBuf, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_add_u64(rdi: *StrBuf, rsi: u64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_insert(rdi: *StrBuf, rsi: i64, rdx: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_remove(rdi: *StrBuf, rsi: i64, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10
+lib/strbuf.j10	function strbuf_find(rdi: reads *StrBuf, rsi: reads *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10
+lib/strbuf.j10	function strbuf_replace(rdi: *StrBuf, rsi: reads *u8, rdx: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strbuf.j10	function strbuf_compare(rdi: reads *StrBuf, rsi: reads *u8) returns rax: i32 changes rcx, rdx, rdi, r8
+lib/strbuf.j10	function strbuf_free(rdi: *StrBuf) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_length(rdi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_compare(rdi: reads *u8, rsi: reads *u8) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_copy(rdi: reads *u8, rsi: *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_find(rdi: reads *u8, rsi: u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function bytes_equal(rdi: reads *u8, rsi: reads *u8, rdx: i64) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_to_i64(rdi: reads *u8, rsi: *i64) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_to_u64(rdi: reads *u8, rsi: *u64) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/strings.j10	function str_to_f64(rdi: reads *u8, rsi: *f64) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	const KEY_CTRL_C = 3
+lib/term.j10	const KEY_TAB = 9
+lib/term.j10	const KEY_ENTER = 13
+lib/term.j10	const KEY_ESCAPE = 27
+lib/term.j10	const KEY_BACKSPACE = 127
+lib/term.j10	const KEY_UP = 256
+lib/term.j10	const KEY_DOWN = 257
+lib/term.j10	const KEY_RIGHT = 258
+lib/term.j10	const KEY_LEFT = 259
+lib/term.j10	const KEY_HOME = 260
+lib/term.j10	const KEY_END = 261
+lib/term.j10	const KEY_INSERT = 262
+lib/term.j10	const KEY_DELETE = 263
+lib/term.j10	const KEY_PAGE_UP = 264
+lib/term.j10	const KEY_PAGE_DOWN = 265
+lib/term.j10	const KEY_F1 = 266
+lib/term.j10	const KEY_F2 = 267
+lib/term.j10	const KEY_F3 = 268
+lib/term.j10	const KEY_F4 = 269
+lib/term.j10	const KEY_F5 = 270
+lib/term.j10	const KEY_F6 = 271
+lib/term.j10	const KEY_F7 = 272
+lib/term.j10	const KEY_F8 = 273
+lib/term.j10	const KEY_F9 = 274
+lib/term.j10	const KEY_F10 = 275
+lib/term.j10	const KEY_F11 = 276
+lib/term.j10	const KEY_F12 = 277
+lib/term.j10	const KEY_RESIZE = 300
+lib/term.j10	const KEY_UNKNOWN = 301
+lib/term.j10	const COLOR_BLACK = 0
+lib/term.j10	const COLOR_RED = 1
+lib/term.j10	const COLOR_GREEN = 2
+lib/term.j10	const COLOR_YELLOW = 3
+lib/term.j10	const COLOR_BLUE = 4
+lib/term.j10	const COLOR_MAGENTA = 5
+lib/term.j10	const COLOR_CYAN = 6
+lib/term.j10	const COLOR_WHITE = 7
+lib/term.j10	const COLOR_BRIGHT = 8
+lib/term.j10	const COLOR_DEFAULT = 16
+lib/term.j10	function term_start() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_end() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_exit(rdi: i32) returns never
+lib/term.j10	function term_fail(rdi: reads *u8, rsi: i32) returns never
+lib/term.j10	function term_clear() changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_move(rdi: i32, rsi: i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_color(rdi: i32, rsi: i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_style_reset() changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_cursor_hide() changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_cursor_show() changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_size(rdi: *i32, rsi: *i32) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_flush() returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/term.j10	function term_key() returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11

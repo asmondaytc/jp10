@@ -1,0 +1,13 @@
+# shapes: another library of the same name, in another folder, that
+# declares area too
+library shapes
+
+functions
+    public area(rdi side: i64)
+        returns rax n: i64
+
+code
+function area {
+    mov side, n
+    imul side, n
+}

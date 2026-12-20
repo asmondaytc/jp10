@@ -1,0 +1,28 @@
+# shapes: a small library for the tests of jp10 users (stage 9)
+##  Changes, newest first
+##  2026-12-20  area
+##      was: area(rdi w: i64, rsi h: i64) returns rax n: i64
+##      now: the same, and it changes rbx: it keeps a count there
+##      fix: keep a value you need after area in another register, such
+##           as r12, or preserve rbx around the call
+##      why: a made-up change, for the tests of jp10 users --check
+##  2026-12-01  SIDES
+##      was: 3  now: 4  fix: none  why: another made-up note
+library shapes
+
+const   public SIDES = 4
+struct  public Box { w: i64, h: i64 }
+
+functions
+    public area(rdi w: i64, rsi h: i64)
+        returns rax n: i64
+        changes rbx
+
+code
+function area {
+    regs  rbx count : i64
+
+    mov w, n
+    imul h, n
+    mov 1, count
+}

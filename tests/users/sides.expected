@@ -1,0 +1,6 @@
+SIDES: a public constant of the shapes library, tests/users/a/shapes.j10 line 4
+  tests/users/a/one.j10:16:  mov SIDES, keep
+  tests/users/a/two.j10:9:  FOUR = SIDES
+  tests/users/a/two.j10:13:  boxes : Box[SIDES]
+  tests/users/a/two.j10:22:  mov SIDES, pair.area
+  4 lines in 2 files

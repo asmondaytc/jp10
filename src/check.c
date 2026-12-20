@@ -5526,3 +5526,147 @@ void regs_places(const Program *prog, const Lowered *low, FILE *out)
         }
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* jp10 public LIBRARY (stage 9)                                      */
+/* ------------------------------------------------------------------ */
+
+static void public_text(FILE *out, const char *bytes, int len)
+{
+    int i;
+
+    fputc('"', out);
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)bytes[i];
+
+        if (c == '"' || c == '\\')
+            fprintf(out, "\\%c", c);
+        else if (c == '\n')
+            fputs("\\n", out);
+        else if (c == '\t')
+            fputs("\\t", out);
+        else if (c < 32 || c >= 127)
+            fprintf(out, "\\x%02x", c);
+        else
+            fputc(c, out);
+    }
+    fputc('"', out);
+}
+
+/* Is name a public variable (data or buffers) of this library itself? */
+static int own_public_var(const Program *prog, const char *name)
+{
+    int i;
+
+    for (i = 0; i < prog->ndatas; i++)
+        if (strcmp(prog->datas[i].name, name) == 0)
+            return prog->datas[i].is_public && prog->datas[i].lib == NULL;
+    for (i = 0; i < prog->nbufs; i++)
+        if (strcmp(prog->bufs[i].name, name) == 0)
+            return prog->bufs[i].is_public && prog->bufs[i].lib == NULL;
+    return 0;
+}
+
+/*
+ * Every public declaration of a library, one to a line, in one form: the
+ * same declaration always gives the same line, however it is laid out.
+ * A function gives its registers and types, not its parameters' names;
+ * the registers in its changes in register order; and of the variables
+ * it uses and changes, only the library's public ones, since a caller
+ * never lists the private ones (chapter 5).
+ */
+void public_report(Program *prog, FILE *out)
+{
+    int i, j, r;
+
+    for (i = 0; i < prog->nconsts; i++) {
+        ConstEntry *c = &prog->consts[i];
+
+        if (!c->is_public || c->lib != NULL)
+            continue;
+        if (c->is_decimal) {
+            fprintf(out, "const %s = %s%s\n", c->name, c->negative ? "-" : "", c->dtext);
+        } else {
+            const_value(prog, c);
+            fprintf(out, "const %s = %s%llu\n", c->name, c->negative ? "-" : "", c->number);
+        }
+    }
+    for (i = 0; i < prog->nstructs; i++) {
+        StructDef *s = &prog->structs[i];
+
+        if (!s->is_public || s->lib != NULL)
+            continue;
+        if (s->opaque) {
+            fprintf(out, "struct %s\n", s->name);
+            continue;
+        }
+        layout_struct(prog, s);
+        fprintf(out, "struct %s {", s->name);
+        for (j = 0; j < s->nfields; j++)
+            fprintf(out, "%s %s: %s", j ? "," : "", s->fields[j].name,
+                    type_name(s->fields[j].type));
+        fprintf(out, " }\n");
+    }
+    for (i = 0; i < prog->ndatas; i++)
+        if (prog->datas[i].is_public && prog->datas[i].lib == NULL)
+            fprintf(out, "data %s : %s\n", prog->datas[i].name, type_name(prog->datas[i].type));
+    for (i = 0; i < prog->nbufs; i++)
+        if (prog->bufs[i].is_public && prog->bufs[i].lib == NULL)
+            fprintf(out, "buffers %s : %s\n", prog->bufs[i].name, type_name(prog->bufs[i].type));
+    for (i = 0; i < prog->ntexts; i++) {
+        TextEntry *t = &prog->texts[i];
+
+        if (!t->is_public || t->lib != NULL)
+            continue;
+        fprintf(out, "text %s = ", t->name);
+        public_text(out, t->bytes, t->len);
+        fputc('\n', out);
+    }
+    for (i = 0; i < prog->ndecls; i++) {
+        Decl *d = &prog->decls[i];
+        int first = 1;
+
+        if (!d->is_public || d->lib != NULL)
+            continue;
+        fprintf(out, "%s %s(", d->is_c ? "c" : d->is_callback ? "callback" : "function", d->name);
+        for (j = 0; j < d->nparams; j++) {
+            const Param *pa = &d->params[j];
+
+            fprintf(out, "%s", j ? ", " : "");
+            if (!d->is_c && pa->reg != REG_NONE)
+                fprintf(out, "%s: ", reg_names[pa->reg]);
+            fprintf(out, "%s", type_name(pa->type));
+            if (pa->length_of >= 0)
+                fprintf(out, " = %s.len", d->params[pa->length_of].name);
+        }
+        if (d->varargs)
+            fprintf(out, "%s...", d->nparams ? ", " : "");
+        fprintf(out, ")");
+        if (d->never_returns)
+            fprintf(out, " returns never");
+        else if (d->has_result)
+            fprintf(out, d->is_c ? " returns %s%s" : " returns %s: %s",
+                    d->is_c ? "" : reg_names[d->result_reg], type_name(d->result_type));
+        if (!d->is_c) {
+            for (r = 0; r < REG_COUNT; r++)
+                for (j = 0; j < d->nchanges; j++)
+                    if (d->changes[j] == (Reg)r) {
+                        fprintf(out, "%s%s", first ? " changes " : ", ", reg_names[r]);
+                        first = 0;
+                        break;
+                    }
+            for (j = 0; j < d->nchange_vars; j++)
+                if (own_public_var(prog, d->change_vars[j].name)) {
+                    fprintf(out, "%s%s", first ? " changes " : ", ", d->change_vars[j].name);
+                    first = 0;
+                }
+            first = 1;
+            for (j = 0; j < d->nuses; j++)
+                if (own_public_var(prog, d->uses[j].name)) {
+                    fprintf(out, "%s%s", first ? " uses " : ", ", d->uses[j].name);
+                    first = 0;
+                }
+        }
+        fputc('\n', out);
+    }
+}
