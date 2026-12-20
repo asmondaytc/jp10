@@ -1,0 +1,34 @@
+sort_i64 of 6 million: -12
+  the list as it was: 1
+sort_text_reads of 6 million: -12
+sort_records of 3 million: -12
+  the records as they were: 1
+walk_start, before: 0
+heap_alloc(16) with the memory used up: 0
+sort_i64: -12
+  the list as it was: 1
+sort_text_reads: -12
+sort_records: -12
+strbuf_init: -12
+strbuf_add: -12
+strbuf_insert: -12
+strbuf_replace: -12
+  the text still abc (0): 0
+walk_next: the root: 2
+walk_next: reading the root: -12
+walk_start: -12
+path_join: 0
+file_read_all: -12
+hash_file, which needs none: 0
+sort_i64: 0
+  sorted: 1
+sort_text_reads: 0
+sort_records: 0
+  the first key: 2
+strbuf_init: 0
+strbuf_add: 0
+  bytes of text: 78
+walk_start: 0
+path_join: tests/nomem
+file_read_all: 0
+pieces left: 0

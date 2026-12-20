@@ -2876,6 +2876,19 @@ else
     bad "sort: sort_records refusals" "$(cat "$S9/build.err")" "$(tests/sort/sortbad | diff tests/sort/sortbad.expected - | head -6)"
 fi
 
+# "No memory" in the new libraries, under a limit of 64 MiB (ulimit -v):
+# sorts too large for it give -12 and leave the list as it was; with the
+# heap used up, sort, strbuf, the walk, path_join and file_read_all say
+# so and change nothing; given the memory back, each works; nothing is
+# left on the heap.  tests/nomem/nomem.j10 says what it does.
+$JP10 build tests/nomem/nomem.j10 2> "$S9/build.err" || bad "nomem builds" "$(cat "$S9/build.err")"
+(ulimit -v 65536 && tests/nomem/nomem tests/nomem/nomem.j10) > "$S9/nomem.out" 2>&1
+if cmp -s "$S9/nomem.out" tests/nomem/nomem.expected; then
+    ok "no memory: sort gives -12, strbuf -12, the walk -12, path_join 0, file_read_all -12, each changing nothing, under a 64 MiB limit; then each works"
+else
+    bad "no memory, under ulimit -v 65536" "$(diff tests/nomem/nomem.expected "$S9/nomem.out" | head -8)"
+fi
+
 # strbuf: 100,000 random steps against a C model, in a normal build and in
 # a --check build, whose heap checks its guard bytes; after every step the
 # text must end in a zero byte inside a piece as large as room says

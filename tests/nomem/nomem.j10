@@ -1,0 +1,346 @@
+# nomem: the "no memory" answers of sort, strbuf and files (stage 9), run
+# with a memory limit: (ulimit -v 65536; tests/nomem/nomem FILE).  FILE is
+# any file to read.
+#
+# First, lists too large to sort within the limit: each sort gives -12,
+# and the list is as it was.  Then the program takes every piece of
+# memory the heap can get, and each function that needs memory must say
+# so, and change nothing: -12, or 0 for a pointer.  Then it gives the
+# memory back, and each must work.  hash_file needs none, and works
+# throughout.  At the end every piece is given back.
+program nomem
+use print
+use strings
+use heap
+use files
+use sort
+use strbuf
+use hash
+
+const   BIG   = 6000000                # 48 MB of i64, or of pointers: their
+                                       # scratch will not fit in 64 MiB
+        SMALL = 100
+        HOGS  = 100000                 # pieces held to use up the memory
+struct  Rec { key: i64, id: i64 }
+data    by_key : i64[2] = { offsetof(Rec, key), SORT_I64 }
+buffers sb    : StrBuf
+        sb2   : StrBuf
+        w     : Walk
+        w2    : Walk
+        hogs  : *u8[HOGS]
+        nhogs : i64
+text    long  = "a text far too long to fit in what strbuf has left, once the memory is gone"
+
+functions
+    say(rdi what: reads *u8, rsi got: i64)       # "WHAT: GOT"
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    hog()                              # every piece the heap will give, in hogs
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hogs, nhogs
+    unhog()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes nhogs
+        uses    hogs
+    fill(rdi p: *i64, rsi n: i64)      # n, n - 1, ... 1: out of order
+        changes rsi, rdi
+    descending(rdi p: reads *i64, rsi n: i64)    # 1 if still n, n - 1, ... 1
+        returns rax yes: i64
+        changes rsi, rdi
+    ascending(rdi p: reads *i64, rsi n: i64)     # 1 if 1, 2, ... n
+        returns rax yes: i64
+        changes rcx, rdi
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function say {
+    call print(what, ": ", got, "\n")
+}
+
+function hog {
+    regs  rax p    : *u8
+          rbx size : i64
+          r12 k    : i64
+
+    preserve rbx, r12 {
+        mov 0, k
+        mov 16777216, size             # large pieces first, then smaller
+        loop {
+            cmp 16, size
+            jl break                   # down to the smallest
+            loop {
+                cmp HOGS, k
+                jge break
+                mov heap_alloc(size), p
+                cmp 0, p
+                je break               # none of this size left
+                mov p, hogs[k]
+                inc k
+            }
+            sar 1, size
+        }
+        mov k, nhogs
+    }
+}
+
+function unhog {
+    regs  rbx k : i64
+          rdi p : *u8
+
+    preserve rbx {
+        mov 0, k
+        loop {
+            cmp nhogs, k
+            jge break
+            mov hogs[k], p
+            call heap_free(p)
+            inc k
+        }
+        mov 0, nhogs
+    }
+}
+
+function fill {
+    loop {
+        cmp 0, n
+        jle break
+        mov n, p[0]
+        add 8, p
+        dec n
+    }
+}
+
+function descending {
+    mov 0, yes
+    loop {
+        cmp 0, n
+        jle break
+        cmp n, p[0]
+        je { return }                  # the same: skip the return
+        add 8, p
+        dec n
+    }
+    mov 1, yes
+}
+
+function ascending {
+    regs  rcx i : i64
+
+    mov 0, yes
+    mov 1, i
+    loop {
+        cmp n, i
+        jg break
+        cmp i, p[0]
+        je { return }                  # the same: skip the return
+        add 8, p
+        inc i
+    }
+    mov 1, yes
+}
+
+function start {
+    stack q     : *i64                 # SMALL numbers
+          tl    : *reads *u8           # SMALL texts
+          traw  : *u8                  # the same piece, for heap_free
+          recs  : *Rec                 # SMALL records
+          rraw  : *u8
+          fpath : *u8                  # the file to read
+          bytes : *u8
+          size  : i64
+          hval  : u64
+    regs  rbx p    : *i64
+          rbx pr   : *Rec
+          rbx pt   : *reads *u8
+          r12 raw  : *u8
+          r13 k    : i64
+          rax s    : i64
+          rax yes  : i64
+          rax got  : *u8
+          rcx t    : reads *u8
+          rdx bp   : **u8
+          rsi zp   : *i64
+          rdi b    : *StrBuf
+          rdi wp   : *Walk
+          rdi hp   : *u64
+
+    cmp 2, argc
+    je {                               # a file named: skip
+        call eprint("usage: nomem FILE, with ulimit -v 65536\n")
+        call exit(2)
+    }
+    mov argv[1], fpath
+
+    # ---- lists too large to sort within the limit ----
+    mov heap_alloc(BIG * 8), raw
+    if raw = 0 { call exit(1) }
+    mov raw as *i64, p
+    call fill(p, BIG)
+    mov sort_i64(p, BIG), s
+    call say("sort_i64 of 6 million", s)
+    mov descending(p, BIG), yes
+    call say("  the list as it was", yes)
+    call heap_free(raw)
+
+    mov heap_alloc(BIG * 8), raw
+    if raw = 0 { call exit(1) }
+    mov raw as *reads *u8, pt
+    mov 0, k
+    loop {
+        cmp BIG, k
+        jge break
+        lea long, t
+        mov t, pt[k]
+        inc k
+    }
+    mov sort_text_reads(pt, BIG), s
+    call say("sort_text_reads of 6 million", s)
+    call heap_free(raw)
+
+    mov heap_alloc(BIG / 2 * sizeof(Rec)), raw
+    if raw = 0 { call exit(1) }
+    mov raw as *i64, p
+    call fill(p, BIG)                  # keys and ids both falling
+    mov sort_records(raw, BIG / 2, sizeof(Rec), by_key, 1), s
+    call say("sort_records of 3 million", s)
+    mov raw as *i64, p
+    mov descending(p, BIG), yes
+    call say("  the records as they were", yes)
+    call heap_free(raw)
+
+    # ---- what is needed later, while there is memory ----
+    mov heap_alloc(SMALL * 8), raw
+    mov raw as *i64, q
+    mov q, p
+    call fill(p, SMALL)
+    mov heap_alloc(SMALL * 8), raw
+    mov raw, traw
+    mov raw as *reads *u8, tl
+    mov tl, pt
+    mov 0, k
+    loop {
+        cmp SMALL, k
+        jge break
+        lea long, t
+        mov t, pt[k]
+        inc k
+    }
+    mov heap_alloc(SMALL * sizeof(Rec)), raw
+    mov raw, rraw
+    mov raw as *Rec, recs
+    mov raw as *i64, p
+    call fill(p, SMALL * 2)
+    lea sb, b
+    call strbuf_init(b)
+    lea sb, b
+    call strbuf_add(b, "abc")
+    lea w, wp
+    mov walk_start(wp, "tests/nomem"), s
+    call say("walk_start, before", s)
+
+    # ---- no memory left ----
+    call hog()
+    mov heap_alloc(16), got
+    call say("heap_alloc(16) with the memory used up", got as i64)
+    mov q, p
+    mov sort_i64(p, SMALL), s
+    call say("sort_i64", s)
+    mov q, p
+    mov descending(p, SMALL), yes
+    call say("  the list as it was", yes)
+    mov tl, pt
+    mov sort_text_reads(pt, SMALL), s
+    call say("sort_text_reads", s)
+    mov rraw, raw
+    mov sort_records(raw, SMALL, sizeof(Rec), by_key, 1), s
+    call say("sort_records", s)
+    lea sb2, b
+    mov strbuf_init(b), s
+    call say("strbuf_init", s)
+    lea sb, b
+    mov strbuf_add(b, long), s
+    call say("strbuf_add", s)
+    lea sb, b
+    mov strbuf_insert(b, 1, long), s
+    call say("strbuf_insert", s)
+    lea sb, b
+    mov strbuf_replace(b, "b", long), s
+    call say("strbuf_replace", s)
+    lea sb, b
+    mov strbuf_compare(b, "abc"), s
+    call say("  the text still abc (0)", s)
+    lea w, wp
+    mov walk_next(wp), s
+    call say("walk_next: the root", s)
+    lea w, wp
+    mov walk_next(wp), s
+    call say("walk_next: reading the root", s)
+    lea w2, wp
+    mov walk_start(wp, "tests/nomem"), s
+    call say("walk_start", s)
+    lea w2, wp
+    call walk_end(wp)                  # safe, though it never started
+    lea w, wp
+    call walk_end(wp)
+    mov path_join("tests", "nomem"), got
+    call say("path_join", got as i64)
+    lea bytes, bp
+    lea size, zp
+    mov file_read_all(fpath, bp, zp), s
+    call say("file_read_all", s)
+    lea hval, hp
+    mov hash_file(fpath, -1, hp), s
+    call say("hash_file, which needs none", s)
+
+    # ---- the memory back: each works ----
+    call unhog()
+    mov q, p
+    mov sort_i64(p, SMALL), s
+    call say("sort_i64", s)
+    mov q, p
+    mov ascending(p, SMALL), yes
+    call say("  sorted", yes)
+    mov tl, pt
+    mov sort_text_reads(pt, SMALL), s
+    call say("sort_text_reads", s)
+    mov rraw, raw
+    mov sort_records(raw, SMALL, sizeof(Rec), by_key, 1), s
+    call say("sort_records", s)
+    mov recs, pr
+    call say("  the first key", pr[0].key)
+    lea sb2, b
+    mov strbuf_init(b), s
+    call say("strbuf_init", s)
+    lea sb2, b
+    call strbuf_free(b)
+    lea sb, b
+    mov strbuf_add(b, long), s
+    call say("strbuf_add", s)
+    call say("  bytes of text", sb.length)
+    lea sb, b
+    call strbuf_free(b)
+    lea w, wp
+    mov walk_start(wp, "tests/nomem"), s
+    call say("walk_start", s)
+    lea w, wp
+    call walk_end(wp)
+    mov path_join("tests", "nomem"), got
+    mov got, raw
+    call print("path_join: ", raw, "\n")
+    call heap_free(raw)
+    lea bytes, bp
+    lea size, zp
+    mov file_read_all(fpath, bp, zp), s
+    call say("file_read_all", s)
+    mov bytes, raw
+    call heap_free(raw)
+    mov q, p
+    mov p as *u8, raw
+    call heap_free(raw)
+    mov traw, raw
+    call heap_free(raw)
+    mov rraw, raw
+    call heap_free(raw)
+    mov heap_in_use(), s
+    call say("pieces left", s)
+    call exit(0)
+}
