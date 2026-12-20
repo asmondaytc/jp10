@@ -44,7 +44,8 @@ data    base     : *u8 = 0             # the records
 
 functions
     public sort_i64(rdi p: *i64, rsi n: i64)
-        returns rax status: i64        # 0, or -12: no memory for the scratch space
+        returns rax status: i64        # 0; -12: no memory for the scratch space;
+                                       # -22: n below 0.  The same for each sort.
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, keylist, keycount, one
     public sort_u64(rdi p: *u64, rsi n: i64)
@@ -98,7 +99,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
         uses    base, items, size
     run_sort()                         # base, items and size, by keylist and keycount
-        returns rax status: i64        # 0, or -12
+        returns rax status: i64        # 0, -12, or -22 for items below 0
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         uses    base, items, size, keylist, keycount
     text_insertion(rdi list: *reads *u8, rsi lo: i64, rdx hi: i64)
@@ -226,6 +227,8 @@ function texts {
           rdx t       : reads *u8
           rcx bytes   : i64
 
+    mov -22, status
+    if n < 0 { return }                # a count below 0
     mov 0, status
     if n < 2 { return }
     mov p, list
@@ -837,6 +840,8 @@ function run_sort {
           rcx bytes   : i64
           rdi hold    : *u8
 
+    mov -22, status
+    if items < 0 { return }            # a count below 0
     mov 0, status
     if items < 2 { return }
     preserve rbx, r12-r15, rbp {

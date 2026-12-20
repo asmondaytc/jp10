@@ -37,7 +37,7 @@ buffers chunk : u8[65536]              # hash_file's: the bytes just read
         info  : FileInfo
 
 functions
-    public hash_bytes(rdi p: reads *u8, rsi n: i64)
+    public hash_bytes(rdi p: reads *u8, rsi n: i64)    # n below 0: as n = 0
         returns rax value: u64
         changes rcx, rdx, rsi, rdi, r8-r11
     public hash_start(rdi h: *Hash)

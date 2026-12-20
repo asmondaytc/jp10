@@ -2860,6 +2860,15 @@ fo_case "a file that grows while it is read" "changed" changing "$FO/growing" 50
 kill $grower 2> /dev/null
 wait $grower 2> /dev/null
 fo_case "a file that does not change" "steady" changing "$FO/w65536" 20
+# a count below 0: -22, and the file as it was (creat used to empty it
+# first), and the read leaves the file where it was
+printf abcde > "$FO/neg"
+got=$(tests/files/fileops negative "$FO/neg" 2> /dev/null | tr '\n' ' ')
+if [ "$got" = "write -22 read -22, 90 then 1, 97 " ] && [ "$(cat "$FO/neg")" = abcde ]; then
+    ok "files: file_write_all and file_read_full with a count below 0 give -22 and change nothing"
+else
+    bad "files: a count below 0" "got: $got" "the file: $(cat "$FO/neg")"
+fi
 
 # files: path_match against fnmatch, on 100,000 random patterns and names
 $JP10 build tests/files/globcheck.j10 2> "$S9/build.err"

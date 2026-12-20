@@ -66,7 +66,8 @@ functions
     public print_end()
         returns rax status: i64                      # 0, or the first -errno
         changes rcx, rdx, rsi, rdi, r8-r11, out
-    public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included
+    public print_bytes(rdi p: reads *u8, rsi n: i64) # n bytes, zero bytes included;
+                                                     # n of 0 or less: nothing
         changes rax, rcx, rdx, rsi, rdi, r8-r11, out
 
     public eprint_text(rdi s: reads *u8)

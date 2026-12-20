@@ -8,6 +8,9 @@
 #                              one read sees it change, else "steady"
 #   fileops vanish FOLDER      walk FOLDER, delete the first file found,
 #                              then read it: "error WORDS"
+#   fileops negative PATH      file_write_all and file_read_full with a
+#                              count of -1: "write N" and "read N", with
+#                              PATH's first byte read before and after
 # At the end, "pieces left N" on standard error: the heap must be empty.
 program fileops
 use print
@@ -16,6 +19,8 @@ use heap
 use files
 
 buffers walk : Walk
+        info : FileInfo
+        one  : u8[8]
 
 functions
     fail(rdi s: i64)                   # "error WORDS", then exit 1
@@ -57,6 +62,8 @@ function start {
           rdi w   : *Walk
           r8  c   : u8
           r9  u   : u64
+          r13 fd  : i32
+          r10 ip  : *FileInfo
 
     cmp 3, argc
     jge {                              # a command and a path: skip
@@ -155,6 +162,23 @@ function start {
         if s < 0 { call fail(s) }
         call print("it was still there\n")
         call exit(1)
+    }
+    mov str_compare(cmd, "negative"), t
+    if t = 0 {
+        mov file_write_all(argv[2], "x", -1), s
+        call print("write ", s, "\n")
+        lea info, ip
+        mov file_open(argv[2], ip), fd
+        if fd < 0 { call fail(fd) }
+        mov 90, one[0]
+        lea one, p
+        mov file_read_full(fd, p, -1), s
+        call print("read ", s, ", ", one[0], "\n")
+        lea one, p
+        mov file_read_full(fd, p, 1), s
+        call print("then ", s, ", ", one[0], "\n")
+        call close(fd)
+        call finish()
     }
     call exit(2)
 }

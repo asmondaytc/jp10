@@ -445,8 +445,8 @@ What a file is, a whole file read or written at once, a folder walked a step at 
 | `file_info(path, info)` | `i64`: 0, or -errno. Fills a `FileInfo`: `size`, `mtime`, `ctime` (and `_ns`), `dev`, `ino`, `nlink`, `mode`, and `kind`: `KIND_FILE`, `KIND_FOLDER`, `KIND_LINK` or `KIND_OTHER`. A link is described, not followed |
 | `file_info_follow(path, info)` | The same for what a link points to |
 | `file_read_all(path, out, size)` | `i64`: 0, and in `*out` a piece from the heap holding the file and a zero byte after it, its size in `*size`; or -errno, or `FILE_CHANGED`. `heap_free` the piece |
-| `file_write_all(path, p, n)` | `i64`: 0, or -errno. Makes the file, or replaces it |
-| `file_open(path, info)`, `file_read_full(fd, p, n)`, `file_same(fd, info)` | A file read in pieces: open it, read as often as needed (`n` bytes each time, fewer only at the end), then ask whether it changed meanwhile, then `close` |
+| `file_write_all(path, p, n)` | `i64`: 0, or -errno. Makes the file, or replaces it. -22 for `n` below 0, and the file is left as it was |
+| `file_open(path, info)`, `file_read_full(fd, p, n)`, `file_same(fd, info)` | A file read in pieces: open it, read as often as needed (`n` bytes each time, fewer only at the end; -22 for `n` below 0), then ask whether it changed meanwhile, then `close` |
 | `walk_start(w, root)`, `walk_next(w)`, `walk_skip(w)`, `walk_end(w)` | A folder and everything below it, one entry at a time: `walk_next` gives the entry's `KIND_`, 0 at the end, or -errno for a folder it could not read (`w.path` says which), and the walk goes on. `w` is a `*Walk` made with `lea`; `w.path`, `w.name` and `w.depth` describe the entry |
 | `path_join(dir, name)` | `*u8`: `dir/name`, a piece from the heap, or 0 |
 | `path_base(path)`, `path_dir_length(path)` | The part after the last `/`; the bytes before it |
@@ -536,7 +536,7 @@ Every sort is stable: equal items keep their order. It is a merge sort, so a lis
 | `sort_text(p, n)`, `sort_text_reads(p, n)` | A list of `n` texts, a `**u8` or a `*reads *u8`, byte by byte, the bytes unsigned |
 | `sort_records(p, n, bytes, keys, nkeys)` | `n` records of `bytes` bytes from `p`, by `nkeys` keys |
 
-All give `i64`: 0, -12, or for `sort_records` -22: `n` or `bytes` below 0, `nkeys` below 1, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
+All give `i64`: 0, -12, or -22 for `n` below 0; and for `sort_records`, -22 also for `bytes` below 1, `nkeys` below 1, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
 
 **Keys.** `keys` is a list of two numbers for each key: where the key is in a record, `offsetof(Person, age)`, and its kind: `SORT_I32`, `SORT_U32`, `SORT_I64`, `SORT_U64`, `SORT_F64` or `SORT_TEXT` (a pointer to text), with `+ SORT_DOWN` for largest first. The first key decides; the next only between records the first finds equal. A list in `data` can hold them, as `by_age` below.
 
@@ -692,7 +692,7 @@ XXH64 with seed 0: 64 bits from any number of bytes, fast, and not for secrets. 
 
 | Function | Gives |
 | --- | --- |
-| `hash_bytes(p, n)` | `u64`: the hash of `n` bytes from `p` |
+| `hash_bytes(p, n)` | `u64`: the hash of `n` bytes from `p`; for `n` below 0, the hash of no bytes |
 | `hash_start(h)`, `hash_add(h, p, n)`, `hash_end(h)` | The same a piece at a time, in a `Hash` made with `lea`; the answer does not depend on how the bytes are split. `hash_end` leaves `h` as it was, so more can be added |
 | `hash_file(path, limit, out)` | `i64`: 0, and in `*out` the hash of the first `limit` bytes of the file, or all of it if `limit` is below 0; -errno; or `FILE_CHANGED` (section 18), only for a file that takes more than one read |
 

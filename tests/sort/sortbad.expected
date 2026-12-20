@@ -22,3 +22,8 @@ a, then c as SORT_I32: 0
 a, then kind 7: -22
 a, then c as SORT_I64: past the record: -22
 a, then the largest i64: -22
+sort_i64, n below 0: -22
+sort_u64, n below 0: -22
+sort_f64, n below 0: -22
+sort_text, n below 0: -22
+sort_text_reads, n below 0: -22

@@ -30,6 +30,7 @@ const   public KIND_FILE    = 1        # a regular file
         EIO          = 5
         ENOMEM       = 12
         EISDIR       = 21
+        EINVAL       = 22
         ENAMETOOLONG = 36
         ELOOP        = 40
         PATH_MAX     = 4096            # Linux takes a path of fewer bytes than this
@@ -148,10 +149,13 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st, whole
     public file_write_all(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
-        returns rax status: i64        # 0, or -errno; makes or replaces the file
+        returns rax status: i64        # 0, or -errno; makes or replaces the file.
+                                       # -22 for n below 0, and the file is left
+                                       # as it was
         changes rcx, rdx, rsi, rdi, r8-r11
     public file_read_full(rdi fd: i32, rsi p: *u8, rdx n: i64)
-        returns rax got: i64           # n, fewer only at the end of the file; or -errno
+        returns rax got: i64           # n, fewer only at the end of the file; or -errno:
+                                       # -22 for n below 0, and nothing is read
         changes rcx, rdx, rsi, rdi, r8-r11
     # A file read in pieces: file_open, file_read_full as often as needed,
     # file_same, then close.  file_same says whether it changed meanwhile.
@@ -335,6 +339,8 @@ function file_read_full {
           r14 want : i64
           rax got1 : i64
 
+    mov -EINVAL, got
+    if n < 0 { return }                # a count below 0: nothing read
     preserve rbx, r12, r13, r14 {
         mov fd, fdk
         mov p, at
@@ -518,6 +524,9 @@ function file_write_all {
           r14 result : i64
           rax sent   : i64
 
+    # a count below 0, before creat empties the file
+    mov -EINVAL, status
+    if n < 0 { return }
     preserve rbx, r12, r13, r14 {
         mov p, at
         mov n, left
