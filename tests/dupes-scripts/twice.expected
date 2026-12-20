@@ -1,0 +1,6 @@
+2 identical files, 5 B each (5 B wasted):
+  a
+      also named b (a hard link: the same file)
+  c
+
+1 groups of identical files: 1 extra copies, 5 B wasted (3 files compared).

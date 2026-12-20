@@ -1230,7 +1230,10 @@ function match_files {
         call narrow(BY_WHOLE)
 
         # hard links join the group of their file: in inode order the first
-        # name comes first, and its other names right after it
+        # name comes first, and its other names right after it.  A path
+        # named twice (REPEAT) is in no group, so p stays on the file
+        # before it: nasmkit moved onto it, and lost the link (dupes a a b,
+        # with b a hard link of a).
         call sort_by_inode()
         mov files, p
         mov files, f
@@ -1239,7 +1242,7 @@ function match_files {
             cmp stop, f
             jae break
             if f.state = LINK { mov p.group, f.group }
-            mov f, p
+            if f.state != REPEAT { mov f, p }
             add sizeof(File), f
         }
 

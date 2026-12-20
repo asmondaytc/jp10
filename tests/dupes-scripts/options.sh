@@ -6,9 +6,12 @@
 # Makes a small folder DIR/base/d, then tries COUNT sets of options and
 # operands, worked out from SEED, on both programs: the exit status,
 # standard output and standard error must be the same.  The one allowed
-# difference is what this version leaves out: when nasmkit accepts -D, -i,
-# -L or --hash sha256, JP10's dupes says that is not in this version and
-# exits 2.  Prints each difference and exits 1 if there is any.
+# differences are what this version leaves out: when nasmkit accepts -D,
+# -i, -L or --hash sha256, JP10's dupes says that is not in this version
+# and exits 2; and nasmkit's hard-link bug: when a file's path is found
+# twice (d named twice, and d/b.hard is a hard link of d/b), nasmkit leaves
+# out the "also named" line of its other name, and nothing else changes.
+# Prints each difference and exits 1 if there is any.
 #
 # nasmkit's dupes can delete or link files (-D, -L with --yes) and can ask
 # on the terminal, so it runs on a fresh copy of the folder each time,
@@ -87,6 +90,7 @@ BEGIN {
 
 n=0
 bad=0
+linkbug=0
 while IFS= read -r set; do
     n=$((n + 1))
     rm -rf run
@@ -104,6 +108,18 @@ while IFS= read -r set; do
             || grep -qx 'dupes: --hash sha256 is not in this version' jp.err; }; then
         continue
     fi
+    # nasmkit's hard-link bug: the same but for "also named" lines, and
+    # every one nasmkit shows, JP10 shows too
+    if [ $ns = $js ] && cmp -s nk.err jp.err; then
+        grep -v '^      also named ' nk.out > nk.rest
+        grep -v '^      also named ' jp.out > jp.rest
+        grep '^      also named ' nk.out > nk.links
+        grep '^      also named ' jp.out > jp.links
+        if cmp -s nk.rest jp.rest && ! grep -Fxvf jp.links nk.links > /dev/null; then
+            linkbug=$((linkbug + 1))
+            continue
+        fi
+    fi
     bad=$((bad + 1))
     echo "set $n:$set"
     echo "    nasmkit exit $ns, JP10 exit $js"
@@ -111,5 +127,5 @@ while IFS= read -r set; do
     diff nk.err jp.err | head -4 | sed 's/^/    /'
     [ $bad -ge 10 ] && break
 done < sets
-echo "$n sets, $bad different"
+echo "$n sets, $bad different, $linkbug where only nasmkit's hard-link bug made a difference"
 [ $bad = 0 ]

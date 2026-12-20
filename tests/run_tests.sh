@@ -2917,6 +2917,21 @@ got=$(tests/hash/hashcheck --file "$S9" 2>&1)
 [ "$got" = "error Is a directory" ] && ok "hash: hash_file of a folder gives: $got" \
     || bad "hash: hash_file of a folder" "$got"
 
+# dupes: a hard link stays in the report when its file is named twice
+# (dupes a a b c, with b a hard link of a).  nasmkit leaves it out, so this
+# case is tested alone.
+$JP10 build tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
+mkdir -p "$S9/twice"
+printf 'same\n' > "$S9/twice/a"
+ln -f "$S9/twice/a" "$S9/twice/b"
+printf 'same\n' > "$S9/twice/c"
+(cd "$S9/twice" && ../../../dupes a a b c > ../twice.out 2>&1)
+if cmp -s "$S9/twice.out" tests/dupes-scripts/twice.expected; then
+    ok "dupes: a hard link stays in the report when its file is named twice (dupes a a b c)"
+else
+    bad "dupes: a hard link whose file is named twice" "$(diff tests/dupes-scripts/twice.expected "$S9/twice.out")"
+fi
+
 # dupes: 6,000 random sets of options and operands, against nasmkit's
 # dupes: the same status, standard output and standard error, but for what
 # this version leaves out (-D, -i, -L and --hash sha256, refused once
@@ -2927,7 +2942,7 @@ if [ -z "$NASMKIT" ]; then
 elif ! have setsid || ! have timeout; then
     skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
 elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1; then
-    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
+    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes, but for the \"also named\" lines its hard-link bug leaves out"
 else
     bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
 fi
