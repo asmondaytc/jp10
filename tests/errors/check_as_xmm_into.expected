@@ -1,0 +1,2 @@
+tests/errors/check_as_xmm_into.j10:14: error: n is i32 and d is i64
+    Bits go into an xmm register only at their own size.  First mov n into an i64.

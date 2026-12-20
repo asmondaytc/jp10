@@ -147,6 +147,7 @@ Add `via rax` to a line to use another register instead. A line that needs two s
 - `cvtsi2sd` takes every whole type but `u64`; `fit` from a decimal goes to every whole type but `u64`. Not a number never fits.
 - `cvttsd2si` and its family are refused, with a pointer to `fit`.
 - `as` reads the bits: `x as u64` for an `f64`, `x as u32` for an `f32`.
+- Those bits move only at their own size: `mov x as u32, n` needs `n` to be 32 bits, and to widen them, move them into one first. An argument is the exception: `call g(x as i32)` with an `i64` parameter puts the bits in the parameter's register, then widens them there.
 - `cmp` on decimals is refused: use `ucomisd`.
 
 **The scratch register for decimals is `xmm15`.** Decimal arithmetic must end in a register, so with the result in memory, as in `addsd x, mean`, the work is done in `xmm15`, which loses its value. `via xmm3` names another. A `mov` of a decimal from memory to memory goes through `r11`.

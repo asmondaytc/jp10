@@ -1,0 +1,118 @@
+# A decimal's bits read as a narrower whole number (f as i32), passed to
+# a wider parameter: the bits go into the whole-number register first,
+# and are widened there.  movslq and movzx take no xmm register, so the
+# line did not assemble before (1.0 and 1.0.1).  To a JP10 function and
+# to C, in a register and on the stack, signed and unsigned.
+program xmmbits
+use print
+use xmmc
+
+data    got  : i64 = 0
+        ugot : u64 = 0
+        bad  : i64 = 0
+
+functions
+    take_i64(rdi n: i64)
+        changes got
+    take_u64(rsi n: u64)
+        changes ugot
+    take_i32(rdx n: i32)
+        changes got, r11
+    same(rdi want: i64)
+        uses    got
+        changes bad, rax, rcx, rdx, rsi, rdi, r8-r11
+    usame(rdi want: u64)
+        uses    ugot
+        changes bad, rax, rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function take_i64 {
+    mov n, got
+}
+
+function take_u64 {
+    mov n, ugot
+}
+
+function take_i32 {
+    mov n, got
+}
+
+function same {
+    if got != want {
+        call print("got ", got, ", not ", want, "\n")
+        inc bad
+    }
+}
+
+function usame {
+    if ugot != want {
+        call print("got ", ugot, ", not ", want, "\n")
+        inc bad
+    }
+}
+
+function start {
+    regs  xmm8  f    : f32
+          xmm9  d    : f64
+          rbx   bits : u32
+          r12   wide : u64
+          rax   r    : i64
+          r13   ur   : u64
+
+    # -5 as an i32: the top bit is set, so signed and unsigned differ.
+    mov 0xFFFFFFFB, bits
+    mov bits as f32, f
+    call take_i64(f as i32)
+    call same(-5)
+    call take_i64(f as u32)
+    call same(4294967291)
+    call take_u64(f as u32)
+    call usame(4294967291)
+    call take_i32(f as i32)
+    call same(-5)
+
+    # The top bit clear: both ways give the same number.
+    mov 0x7FFFFFFF, bits
+    mov bits as f32, f
+    call take_i64(f as i32)
+    call same(2147483647)
+    call take_u64(f as u32)
+    call usame(2147483647)
+
+    # 64 bits: nothing to widen.
+    mov 0xFFFFFFFFFFFFFFFB, wide
+    mov wide as f64, d
+    call take_i64(d as i64)
+    call same(-5)
+    call take_u64(d as u64)
+    call usame(18446744073709551611)
+
+    # C, in a register and on the stack (the seventh whole number).
+    mov 0xFFFFFFFB, bits
+    mov bits as f32, f
+    mov first_i(f as i32), r
+    mov r, got
+    call same(-5)
+    mov bits as f32, f
+    mov first_u(f as u32), ur
+    mov ur, ugot
+    call usame(4294967291)
+    mov bits as f32, f
+    mov seventh_i(1, 2, 3, 4, 5, 6, f as i32), r
+    mov r, got
+    call same(-5)
+    mov bits as f32, f
+    mov seventh_u(1, 2, 3, 4, 5, 6, f as u32), ur
+    mov ur, ugot
+    call usame(4294967291)
+    mov bits as f32, f
+    mov seventh_i(1, 2, 3, 4, 5, 6, f as u32), r
+    mov r, got
+    call same(4294967291)
+
+    if bad != 0 { call exit(1) }
+    call print("xmmbits ok\n")
+    call exit(0)
+}

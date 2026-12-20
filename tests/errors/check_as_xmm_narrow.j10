@@ -1,0 +1,14 @@
+# The bits of d, read as an i64, are in xmm1: a mov cannot narrow them.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 d : f64
+          rax  n : i32
+
+    mov d as i64, n
+    call exit(0)
+}

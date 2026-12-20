@@ -1,0 +1,16 @@
+# n is an i32, and the bits of d read as an i64 are 64: they go into an
+# xmm register only at their own size.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 d : f64
+          rax  n : i32
+
+    mov 5, n
+    mov n, d as i64
+    call exit(0)
+}

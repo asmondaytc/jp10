@@ -1,0 +1,14 @@
+# The bits of f, read as an i32, are in xmm0: a mov cannot widen them.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm0 f : f32
+          rax  w : i64
+
+    mov f as i32, w
+    call exit(0)
+}

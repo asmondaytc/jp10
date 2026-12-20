@@ -362,6 +362,22 @@ static void extend(Lower *L, int line, int is_signed, int from_bits, LOperand sr
         op2(L, L_MOV, line, to_bits, src, dst);
         return;
     }
+    /* A decimal's bits read as a whole number (f as i32): movsx and movzx
+     * take no xmm register, so the bits go into the whole-number register
+     * first (movd also clears its top half), and are widened there. */
+    if (src.kind == LO_REG && IS_XMM(src.reg)) {
+        LOperand narrow = dst;
+
+        if (dst.kind != LO_REG || IS_XMM(dst.reg))
+            error_plain("internal error: line %d widens a value in %s into a place that is "
+                        "not a whole-number register\nThis is a bug in jp10.", line,
+                        reg_names[src.reg]);
+        narrow.bits = from_bits;
+        op2(L, L_MOV, line, from_bits, src, narrow);
+        if (is_signed || from_bits != 32)
+            extend(L, line, is_signed, from_bits, narrow, to_bits, dst);
+        return;
+    }
     if (!is_signed && from_bits == 32) {
         /* Writing a 32-bit register clears its top half. */
         dst.bits = 32;

@@ -1,0 +1,2 @@
+tests/errors/check_as_xmm_narrow.j10:12: error: d is i64 and n is i32
+    Bits in an xmm register move only at their own size.  Move them into an i64 first, then fit it into n.

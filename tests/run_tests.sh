@@ -556,6 +556,37 @@ if [ "$c_fail" -eq 0 ] && [ "$cprograms" -gt 0 ]; then
     ok "calls between JP10 and C get the right values: $cases cases in $cprograms programs, in 3 builds"
 fi
 
+# A decimal's bits read as a narrower whole number (f as i32) and passed
+# to a wider parameter, of JP10 and of C, in a register and on the
+# stack, in the three builds (tests/xmmbits).  Built in a copy, so the
+# folder stays as it is.
+mkdir -p "$OUT/xmmbits"
+cp tests/xmmbits/xmmbits.j10 tests/xmmbits/xmmc.j10 tests/xmmbits/xmmc.c "$OUT/xmmbits/"
+if ! gcc -shared -fPIC -O0 -o "$OUT/xmmbits/libxmmc.so" "$OUT/xmmbits/xmmc.c" 2> "$OUT/xmmbits.err"; then
+    bad "xmmbits' C functions compile" "$(cat "$OUT/xmmbits.err")"
+else
+    x_fail=
+    for how in plain test check; do
+        rm -f "$OUT/xmmbits/xmmbits"
+        case $how in
+            plain) LIBRARY_PATH="$OUT/xmmbits" $JP10 build "$OUT/xmmbits/xmmbits.j10" 2> "$OUT/xmmbits.err" ;;
+            test)  LIBRARY_PATH="$OUT/xmmbits" JP10_TEST_BUILD=1 $JP10 build "$OUT/xmmbits/xmmbits.j10" 2> "$OUT/xmmbits.err" ;;
+            check) LIBRARY_PATH="$OUT/xmmbits" $JP10 build --check "$OUT/xmmbits/xmmbits.j10" 2> "$OUT/xmmbits.err" ;;
+        esac
+        if [ ! -x "$OUT/xmmbits/xmmbits" ]; then
+            x_fail="$x_fail $how: $(cat "$OUT/xmmbits.err")"
+            continue
+        fi
+        got=$(LD_LIBRARY_PATH="$OUT/xmmbits" "$OUT/xmmbits/xmmbits" 2>&1)
+        [ "$got" = "xmmbits ok" ] || x_fail="$x_fail $how: $got"
+    done
+    if [ -z "$x_fail" ]; then
+        ok "f as i32 and f as u32 widen into i64 and u64 parameters, of JP10 and of C, in 3 builds"
+    else
+        bad "f as i32 and f as u32 widen into i64 and u64 parameters" "$x_fail"
+    fi
+fi
+
 # What section 22 and the broken copies (check_c) need: csort's numbers
 # with sort -n's answer, and mylib (tests/header) built into
 # libmylib.so, with the description file jp10 header writes for it.

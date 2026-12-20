@@ -2982,6 +2982,21 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
                          "Whole number to decimal: cvtsi2sd.  Decimal to whole number: fit.  "
                          "The same bits read another way: as.", a->name, type_name(a->type),
                          b->name, type_name(b->type));
+            /* A decimal's bits read as a whole number (f as i32): only
+             * moved, at their own size. */
+            if (!ad && a->type->bits != b->type->bits && in_xmm(a))
+                error_at(path, line, "%s is %s and %s is %s\n"
+                         "Bits in an xmm register move only at their own size.  Move them "
+                         "into %s %s first, then %s it into %s.", a->name,
+                         type_name(a->type), b->name, type_name(b->type),
+                         a->type->letter == 'i' ? "an" : "a", type_name(a->type),
+                         a->type->bits < b->type->bits ? "mov" : "fit", b->name);
+            if (!ad && a->type->bits != b->type->bits)
+                error_at(path, line, "%s is %s and %s is %s\n"
+                         "Bits go into an xmm register only at their own size.  First %s %s "
+                         "into %s %s.", a->name, type_name(a->type), b->name,
+                         type_name(b->type), a->type->bits < b->type->bits ? "mov" : "fit",
+                         a->name, b->type->letter == 'i' ? "an" : "a", type_name(b->type));
             if (a->type->bits != b->type->bits)
                 error_at(path, line, "%s is %s and %s is %s\n"
                          "Change the size with %s.", a->name, type_name(a->type), b->name,

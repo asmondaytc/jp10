@@ -1,0 +1,10 @@
+# The C side of xmmbits: each function gives back one argument, so the
+# program sees the bits that arrived, in a register and on the stack.
+library xmmc
+link lib xmmc
+
+functions
+    public c first_i(a: i64) returns i64
+    public c first_u(a: u64) returns u64
+    public c seventh_i(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64) returns i64
+    public c seventh_u(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: u64) returns u64
