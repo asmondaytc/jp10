@@ -123,12 +123,7 @@ function start {
           rax raw  : *u8
           rcx bp   : **u8
           rdx sp   : *i64
-          rsi key  : reads *u8
-          rdx ki   : *i32              # the key's address, by its type
-          rdx ku   : *u32
-          rdx ks   : *i64
-          rdx kx   : *f64
-          rdx kt   : **u8
+          rsi at   : i64               # where the key is in a record
           rdi t    : *u8
           r8  how  : i32
           r9  kk   : i32
@@ -285,25 +280,12 @@ function start {
         mov hows[k], how
         mov how, kk
         and 15, kk
-        lea w[0].s, ks                 # SORT_I64 and SORT_U64
-        mov ks as reads *u8, key
-        if kk = SORT_I32 {
-            lea w[0].i, ki
-            mov ki as reads *u8, key
-        }
-        if kk = SORT_U32 {
-            lea w[0].u, ku
-            mov ku as reads *u8, key
-        }
-        if kk = SORT_F64 {
-            lea w[0].x, kx
-            mov kx as reads *u8, key
-        }
-        if kk = SORT_TEXT {
-            lea w[0].t, kt
-            mov kt as reads *u8, key
-        }
-        mov sort_records(wpiece, n, 40, key, how), s
+        mov offsetof(Rec, s), at       # SORT_I64 and SORT_U64
+        if kk = SORT_I32 { mov offsetof(Rec, i), at }
+        if kk = SORT_U32 { mov offsetof(Rec, u), at }
+        if kk = SORT_F64 { mov offsetof(Rec, x), at }
+        if kk = SORT_TEXT { mov offsetof(Rec, t), at }
+        mov sort_records(wpiece, n, sizeof(Rec), at, how), s
         if s != 0 { call fail("sort_records", s) }
         mov j, s
         imul n, s

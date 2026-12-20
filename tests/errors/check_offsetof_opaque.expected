@@ -1,0 +1,2 @@
+tests/errors/check_offsetof_opaque.j10:4: error: Win has no fields JP10 knows: only C knows what is in it
+    offsetof works on a struct written with its fields.

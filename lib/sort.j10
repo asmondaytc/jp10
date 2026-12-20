@@ -12,11 +12,11 @@
 # way the list is sorted.  Texts: byte by byte, the bytes unsigned, a
 # shorter text before a longer one that starts with it.
 #
-# A record's key is named by its address in the first record (lea
-# items[0].size, key), read as reads *u8, and by its kind.  That address
-# says nothing of the field's type, so the kind must be right: a 32-bit
-# field sorted as SORT_I64 is read past its end, into the next field, and
-# nothing notices.  The key must be inside the first record: -22 if not.
+# A record's key is named by where it is in the record, offsetof(Item,
+# size), and by its kind.  The offset says nothing of the field's type,
+# so the kind must be right: a 32-bit field sorted as SORT_I64 is read
+# past its end, into the next field, and nothing notices.  The key must
+# lie inside the record: -22 if not.
 library sort
 use heap
 
@@ -56,12 +56,12 @@ functions
     public sort_text_reads(rdi p: *reads *u8, rsi n: i64)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    # n records of `bytes` bytes from p, by the key at `key` in the first
-    # record, of the kind `how` (SORT_I32 ... SORT_TEXT, + SORT_DOWN)
-    public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx key: reads *u8, r8 how: i32)
+    # n records of `bytes` bytes from p, by the key `at` bytes into each,
+    # of the kind `how` (SORT_I32 ... SORT_TEXT, + SORT_DOWN)
+    public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx at: i64, r8 how: i32)
         returns rax status: i64        # 0; -12; -22: how is not a kind, n or bytes
-                                       # is below 0, or the key is not inside the
-                                       # first record
+                                       # is below 0, or the key does not lie inside
+                                       # the record (at below 0, or past its end)
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, off, kind, down
 
@@ -130,12 +130,10 @@ function sort_records {
     regs  r9  k     : i32              # the kind, without SORT_DOWN
           r10 rest  : i32
           r11 width : i64              # bytes in the key
-          r9  at    : i64              # where the key is
-          r10 last  : i64
-          r8  place : reads *u8
+          r9  last  : i64              # the last place a key can start
 
     mov -22, status
-    if bytes <= 0 || n < 0 { return }
+    if bytes <= 0 || n < 0 || at < 0 { return }
     mov how, rest
     and -32, rest                      # anything above SORT_DOWN
     if rest != 0 { return }
@@ -150,22 +148,10 @@ function sort_records {
     mov 8, width
     if kind <= SORT_U32 { mov 4, width }
 
-    # The key must lie inside the first record.  Pointers cannot be
-    # subtracted, so its place is found by stepping through the record:
-    # once a sort, over one record.
+    # the key must lie inside the record
     mov bytes, last
-    sub width, last                    # the last place a key can start
-    mov 0, at
-    loop {
-        cmp last, at
-        jle {                          # still inside: skip
-            return
-        }
-        lea p + at*1, place
-        cmp key, place
-        je break                       # found
-        inc at
-    }
+    sub width, last
+    if at > last { return }
     mov at, off
     mov p, base
     mov n, items

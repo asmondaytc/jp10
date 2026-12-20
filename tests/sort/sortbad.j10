@@ -11,10 +11,9 @@ struct  Pair {                         # 16 bytes
         }
 
 buffers pairs : Pair[3]
-        other : Pair
 
 functions
-    try(rdi what: reads *u8, rsi key: reads *u8, rdx how: i32, rcx n: i64, r8 bytes: i64)
+    try(rdi what: reads *u8, rsi at: i64, rdx how: i32, rcx n: i64, r8 bytes: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes pairs
     start()
@@ -26,44 +25,33 @@ function try {
           r9  p    : *u8
           r9  pp   : *Pair
           r10 h    : i32
-          r11 k    : reads *u8
+          r11 k    : i64
 
     preserve rbx {
         mov what, keep
         lea pairs, pp
         mov pp as *u8, p
         mov how, h
-        mov key, k
+        mov at, k
         mov sort_records(p, n, bytes, k, h), s
         call print(keep, ": ", s, "\n")
     }
 }
 
 function start {
-    regs  rbx key : reads *u8
-          r12 a   : *i64
-          r13 c   : *i32
-          r14 o   : *i64
-
-    lea pairs[0].a, a
-    lea pairs[0].c, c
-    lea other.a, o
-
-    mov a as reads *u8, key
-    call try("a as SORT_I64", key, SORT_I64, 3, 16)
-    call try("a as SORT_U64 + SORT_DOWN", key, SORT_U64 + SORT_DOWN, 3, 16)
-    call try("n = 0", key, SORT_I64, 0, 16)
-    call try("kind 0", key, 0, 3, 16)
-    call try("kind 7", key, 7, 3, 16)
-    call try("kind 32 + SORT_I64", key, 32 + SORT_I64, 3, 16)
-    call try("n below 0", key, SORT_I64, -1, 16)
-    call try("records of 0 bytes", key, SORT_I64, 3, 0)
-    call try("records of 4 bytes, an 8-byte key", key, SORT_I64, 3, 4)
-    mov c as reads *u8, key
-    call try("c as SORT_I32", key, SORT_I32, 3, 16)
-    call try("c as SORT_I64: past the record", key, SORT_I64, 3, 16)
-    call try("c as SORT_U32, in 12-byte records", key, SORT_U32, 3, 12)
-    mov o as reads *u8, key
-    call try("a key in another record", key, SORT_I64, 3, 16)
+    call try("a as SORT_I64", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair))
+    call try("a as SORT_U64 + SORT_DOWN", offsetof(Pair, a), SORT_U64 + SORT_DOWN, 3, sizeof(Pair))
+    call try("n = 0", offsetof(Pair, a), SORT_I64, 0, sizeof(Pair))
+    call try("kind 0", offsetof(Pair, a), 0, 3, sizeof(Pair))
+    call try("kind 7", offsetof(Pair, a), 7, 3, sizeof(Pair))
+    call try("kind 32 + SORT_I64", offsetof(Pair, a), 32 + SORT_I64, 3, sizeof(Pair))
+    call try("n below 0", offsetof(Pair, a), SORT_I64, -1, sizeof(Pair))
+    call try("records of 0 bytes", offsetof(Pair, a), SORT_I64, 3, 0)
+    call try("records of 4 bytes, an 8-byte key", offsetof(Pair, a), SORT_I64, 3, 4)
+    call try("c as SORT_I32", offsetof(Pair, c), SORT_I32, 3, sizeof(Pair))
+    call try("c as SORT_I64: past the record", offsetof(Pair, c), SORT_I64, 3, sizeof(Pair))
+    call try("c as SORT_U32, in 12-byte records", offsetof(Pair, c), SORT_U32, 3, 12)
+    call try("an offset below 0", -1, SORT_I64, 3, sizeof(Pair))
+    call try("an offset at the record's end", sizeof(Pair), SORT_I32, 3, sizeof(Pair))
     call exit(0)
 }

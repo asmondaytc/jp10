@@ -1044,6 +1044,8 @@ static Num num_mul(Num a, Num b, const char *path, int line)
 }
 
 /* Work out a constant sum (chapter 3). */
+static void layout_struct(Program *prog, StructDef *s);
+
 static Num eval_expr(Program *prog, Expr *e, const char *path)
 {
     Num a, b;
@@ -1075,6 +1077,25 @@ static Num eval_expr(Program *prog, Expr *e, const char *path)
     case E_SIZEOF:
         resolve_type(prog, e->type, 1, path);
         return make_num(0, (unsigned long long)type_size(e->type));
+    case E_OFFSETOF: {
+        StructDef *s = find_struct(prog, e->name);
+        int i;
+
+        if (s == NULL)
+            error_at(path, e->line, "%s is not a struct\n"
+                     "offsetof takes a struct and one of its fields, as in: offsetof(Item, size).",
+                     e->name);
+        if (s->opaque)
+            error_at(path, e->line, "%s has no fields JP10 knows: only C knows what is in it\n"
+                     "offsetof works on a struct written with its fields.", e->name);
+        layout_struct(prog, s);
+        for (i = 0; i < s->nfields; i++)
+            if (strcmp(s->fields[i].name, e->field) == 0)
+                return make_num(0, (unsigned long long)s->fields[i].offset);
+        error_at(path, e->line, "%s has no field named %s\n"
+                 "Check the spelling in struct %s.", e->name, e->field, e->name);
+        return make_num(0, 0);
+    }
     case E_NEG:
         a = eval_expr(prog, e->a, path);
         if (!a.negative && a.value > 0x8000000000000000ULL)
@@ -1124,7 +1145,6 @@ static long long type_size(const Type *t)
     }
 }
 
-static void layout_struct(Program *prog, StructDef *s);
 
 /*
  * Find what a type names: a struct's definition and an array's length.
@@ -5172,6 +5192,8 @@ static void names_in_expr(Names *n, const Expr *e, int line)
         name_used(n, e->name, e->line != 0 ? e->line : line);
     if (e->kind == E_SIZEOF)
         names_in_type(n, e->type, e->line != 0 ? e->line : line);
+    if (e->kind == E_OFFSETOF)
+        name_used(n, e->name, e->line != 0 ? e->line : line);
     names_in_expr(n, e->a, line);
     names_in_expr(n, e->b, line);
 }

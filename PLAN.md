@@ -207,6 +207,8 @@ text    grape  = "Grape"
 
 **`sizeof`** takes any type: a number, a pointer, an array or a struct. It does not take a variable.
 
+**`offsetof(STRUCT, field)`** (after 1.0.1) is where a field starts in a struct, in bytes: a constant, like `sizeof`, so it goes in sums and anywhere a number goes. It takes a struct written with its fields and the name of one of them; a struct with no braces (only C knows its fields), any other type, or a field the struct does not have, is an error. `offsetof` is a word JP10 keeps for itself. `dupes` showed the need: its 13 sort keys each went through `as reads *u8`, which hides the field's type.
+
 **Numbers** are written in decimal or in hex: `0xFF` or `0XFF`, with hex digits in either case. There is no binary form.
 
 **Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the six escapes strings use. `''`, `'ab'` and `'é'` are errors.
@@ -215,7 +217,7 @@ text    grape  = "Grape"
 
 - `const LAST = 100` has no type. A constant acts exactly like the number written, and is checked wherever it is used.
 - Its value is a number, a character constant or another constant, with an optional minus sign, or a sum of them.
-- Sums use `+`, `-`, `*` and `/` with parentheses, in the usual order. `/` cuts toward zero, and dividing by 0 is an error, as is a result beyond 64 bits. They may use constants, character constants, `.len` and `sizeof`.
+- Sums use `+`, `-`, `*` and `/` with parentheses, in the usual order. `/` cuts toward zero, and dividing by 0 is an error, as is a result beyond 64 bits. They may use constants, character constants, `.len`, `sizeof` and `offsetof`.
 - A constant, or a sum of constants, can go anywhere a number can: in instructions, as a starting value in `data`, as an array length and as a call argument.
 
 **Variables in `data`** always have a starting value: `total : i64 = 0`. Space without one goes in `buffers`. Each variable is aligned to its own size.
@@ -1441,6 +1443,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 **Notes for the next version (after 1.0.1).**
 
+- New: `offsetof(STRUCT, field)`, a constant (chapter 3). `offsetof` is now a word JP10 keeps for itself, so a program that used it as a name stops building; none in the project or its tests did.
 - Fixed: arguments that read each other's registers in a circle joining an `xmm` register and a whole-number one gave an `xchg` that did not assemble (1.0 and 1.0.1). One value is now carried through `r11` (chapter 5, "Arguments"). New errors, each with a failing program: a value kept in `r11` across such a call, an argument in `r11`, and a parameter in `r11`.
 - Fixed messages: a constant whose name `lib/syscalls.j10` already takes, such as `O_RDONLY`, now names that file and the program's own line; before, it gave the program's file with the declarations file's line number. A program whose name is taken by a folder is now refused before building, with a message; before, `ld` failed and jp10 called it a bug of its own.
 - Every list jp10 looks things up in stops it with an internal error when an entry is missing (instructions, jumps, relations, flags after an instruction), instead of carrying on with a guess, as `opposite_jump` did.
@@ -1464,7 +1467,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 *Decided with Ted.*
 
-- `sort_records(p, n, bytes, key: reads *u8, how)`: the key is the address of the field in the first record (no `offsetof`); `SORT_I32` and `SORT_U32` exist; `-22` if the key is not inside the first record (found by stepping through the record, since pointers cannot be subtracted), the kind is not one, or `n` or `bytes` is below 0. The docs must say that `as *u8` hides the field's type, so a 32-bit field sorted as `SORT_I64` reads past it. Count dupes' `as` when it is done (at the first right answer: 14 `as reads *u8`, all sort keys, and 7 `as *u8`); that decides whether `offsetof` comes back.
+- `sort_records(p, n, bytes, at: i64, how)`: `at` is where the key is in each record, `offsetof(Item, size)`. At first the key was the address of the field in the first record, read as `reads *u8`; dupes then had 14 `as reads *u8`, all sort keys, and Ted decided on `offsetof` (now 0 `as reads *u8` in dupes, 24 `as` in all, from 38). `SORT_I32` and `SORT_U32` exist; `-22` if `at` is below 0 or the key does not fit in the record, the kind is not one, or `n` or `bytes` is below 0. The docs must say that the offset says nothing of the field's type, so a 32-bit field sorted as `SORT_I64` reads past it. sort was never in a released version, so the change needs no Changes note.
 - `sort_text(p: **u8)` and `sort_text_reads(p: *reads *u8)` share one private routine that takes `*reads *u8`, as does its scratch space; the scratch comes from the heap as `*u8`, kept for `heap_free`, and is made a `*reads *u8` with `as`. The docs show this for anyone making a list of texts on the heap.
 - Only the system calls the libraries need are added (`open` is enough; no `openat`). New names are listed in each version's notes.
 - Links are not followed (following them can come later as a new function). `FILE_CHANGED` is -5000: a file whose size, modification time or change time (seconds and nanoseconds) or link count differs between opening and the end of reading; the docs say that a change within one tick of the file system's clock can be missed. `FileInfo` has `ctime` and `ctime_ns`.

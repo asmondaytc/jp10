@@ -247,7 +247,7 @@ functions
         uses    options
 
     # ---- sorting: stable, one field at a time, the last field first ----
-    by_field(rdi key: reads *u8, rsi kind: i32)
+    by_field(rdi at: i64, rsi kind: i32)      # files sorted by the field at offset at
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         uses    files, nfiles
     sort_by_inode()                    # device, inode, path
@@ -862,8 +862,8 @@ function scan_root {
 }
 
 # ---- sorting ---------------------------------------------------------------------------
-# The key is the field's address in the first record, as reads *u8: as
-# hides the field's type, so each kind below must match its field.
+# A key is a field's place in File, with the kind of that field: the
+# offset says nothing of its type, so each kind below must match its field.
 function by_field {
     regs  rax s   : i64
           r9  f   : *File
@@ -871,97 +871,42 @@ function by_field {
 
     mov files, f
     mov f as *u8, raw
-    mov sort_records(raw, nfiles, sizeof(File), key, kind), s
+    mov sort_records(raw, nfiles, sizeof(File), at, kind), s
     if s < 0 { call out_of_memory() }
 }
 
 function sort_by_inode {
-    regs  rdi f   : *File
-          rdi tp  : **u8
-          rdi np  : *u64
-          rdi key : reads *u8
-
-    mov files, f
-    lea f[0].path, tp
-    mov tp as reads *u8, key
-    call by_field(key, SORT_TEXT)
-    mov files, f
-    lea f[0].ino, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
-    mov files, f
-    lea f[0].dev, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
+    call by_field(offsetof(File, path), SORT_TEXT)
+    call by_field(offsetof(File, ino), SORT_U64)
+    call by_field(offsetof(File, dev), SORT_U64)
 }
 
 function sort_by_key {
-    regs  rdi f   : *File
-          rdi np  : *u64
-          rdi ip  : *i64
-          rdi key : reads *u8
-
-    mov files, f
-    lea f[0].h2, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
-    mov files, f
-    lea f[0].h1, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
-    mov files, f
-    lea f[0].size, ip
-    mov ip as reads *u8, key
-    call by_field(key, SORT_I64)
-    mov files, f
-    lea f[0].state, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
+    call by_field(offsetof(File, h2), SORT_U64)
+    call by_field(offsetof(File, h1), SORT_U64)
+    call by_field(offsetof(File, size), SORT_I64)
+    call by_field(offsetof(File, state), SORT_U64)
 }
 
 function sort_by_group {
-    regs  rdi f   : *File
-          rdi tp  : **u8
-          rdi np  : *u64
-          rdi key : reads *u8
-
-    mov files, f
-    lea f[0].path, tp
-    mov tp as reads *u8, key
-    call by_field(key, SORT_TEXT)
-    mov files, f
-    lea f[0].state, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
-    mov files, f
-    lea f[0].prim, tp
-    mov tp as reads *u8, key
-    call by_field(key, SORT_TEXT)
-    mov files, f
-    lea f[0].order, np
-    mov np as reads *u8, key
-    call by_field(key, SORT_U64)
+    call by_field(offsetof(File, path), SORT_TEXT)
+    call by_field(offsetof(File, state), SORT_U64)
+    call by_field(offsetof(File, prim), SORT_TEXT)
+    call by_field(offsetof(File, order), SORT_U64)
 }
 
 function sort_groups {
     regs  rax s   : i64
           rcx g   : *Group
-          rdx tp  : **u8
-          rdx np  : *u64
-          rdx key : reads *u8
           rdi raw : *u8
 
     mov groups, g
-    lea g[0].path, tp
-    mov tp as reads *u8, key
     mov g as *u8, raw
-    mov sort_records(raw, ngroups, sizeof(Group), key, SORT_TEXT), s
+    mov sort_records(raw, ngroups, sizeof(Group), offsetof(Group, path), SORT_TEXT), s
     if s < 0 { call out_of_memory() }
     mov groups, g
-    lea g[0].waste, np
-    mov np as reads *u8, key
     mov g as *u8, raw
-    mov sort_records(raw, ngroups, sizeof(Group), key, SORT_U64 + SORT_DOWN), s
+    mov sort_records(raw, ngroups, sizeof(Group), offsetof(Group, waste), SORT_U64 + SORT_DOWN), s
     if s < 0 { call out_of_memory() }
 }
 

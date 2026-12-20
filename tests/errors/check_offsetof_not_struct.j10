@@ -1,0 +1,12 @@
+# offsetof takes a struct, not another type
+program bad
+
+const   N = offsetof(i64, a)
+
+functions
+    start()
+
+code
+function start {
+    call exit(N)
+}

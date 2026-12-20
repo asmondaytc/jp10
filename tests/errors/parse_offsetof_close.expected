@@ -1,0 +1,2 @@
+tests/errors/parse_offsetof_close.j10:4: error: expected ) after the field, found ','
+    offsetof takes one field, as in: offsetof(Item, size)

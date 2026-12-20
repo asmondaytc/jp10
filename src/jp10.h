@@ -165,6 +165,7 @@ typedef enum {
     E_NAME,     /* a constant's name */
     E_LEN,      /* usage.len */
     E_SIZEOF,   /* sizeof(Item) */
+    E_OFFSETOF, /* offsetof(Item, size): name is the struct, field the field */
     E_NEG,      /* -a */
     E_ADD, E_SUB, E_MUL, E_DIV
 } ExprKind;
@@ -176,6 +177,7 @@ typedef struct Expr {
     char *text;                 /* E_NUM: as written */
     char *name;                 /* E_NAME, E_LEN */
     Type *type;                 /* E_SIZEOF */
+    const char *field;          /* E_OFFSETOF */
     struct Expr *a, *b;
 } Expr;
 

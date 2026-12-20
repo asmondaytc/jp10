@@ -1,0 +1,2 @@
+tests/errors/parse_offsetof_open.j10:4: error: expected ( after offsetof, found 'Item'
+    Write it as: offsetof(Item, size)

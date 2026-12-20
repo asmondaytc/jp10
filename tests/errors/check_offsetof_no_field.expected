@@ -1,0 +1,2 @@
+tests/errors/check_offsetof_no_field.j10:4: error: Item has no field named size
+    Check the spelling in struct Item.

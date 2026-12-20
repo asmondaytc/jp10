@@ -12,9 +12,10 @@
  * must match C's.
  *
  * Both programs set every number in the item at index 1 of a two-item
- * array of each struct to its own value, and then write the two items
- * and the struct's size, as raw bytes, to standard output.  Any field at
- * the wrong offset, or a wrong size, makes the outputs differ.
+ * array of each struct to its own value, and then write the two items,
+ * the struct's size and offsetof of each of its fields (JP10 after 1.0.1),
+ * as raw bytes, to standard output.  Any field at the wrong offset, or a
+ * wrong size, makes the outputs differ.
  *
  * It prints the number of fields it made.
  */
@@ -274,7 +275,7 @@ int main(int argc, char **argv)
         fprintf(j, "\n");
 
         /* The C program. */
-        fprintf(c, "#include <stdint.h>\n#include <stdio.h>\n\n");
+        fprintf(c, "#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n\n");
         pads = 0;
         for (k = 0; k < nstructs; k++) {
             const Struct *s = &structs[k];
@@ -303,6 +304,15 @@ int main(int argc, char **argv)
             fprintf(c, "    fwrite(v%d, sizeof v%d, 1, stdout);\n", k, k);
             fprintf(c, "    size = sizeof(struct S%d);\n", k);
             fprintf(c, "    fwrite(&size, 8, 1, stdout);\n");
+            for (i = 0; i < structs[k].n; i++) {
+                if (structs[k].f[i].kind == K_PAD)
+                    continue;           /* named padN in C */
+                fprintf(j, "    mov offsetof(S%d, f%d), size\n", k, i);
+                fprintf(j, "    lea size, size_at\n");
+                fprintf(j, "    call write(1, size_at as *u8, 8)\n");
+                fprintf(c, "    size = offsetof(struct S%d, f%d);\n", k, i);
+                fprintf(c, "    fwrite(&size, 8, 1, stdout);\n");
+            }
         }
         fprintf(j, "    call exit(0)\n}\n");
         fprintf(c, "    return 0;\n}\n");

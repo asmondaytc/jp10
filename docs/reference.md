@@ -60,7 +60,7 @@ More entries go on the lines below, without repeating the section’s name.
 - Numbers are decimal or hex, such as `100` and `0xFF`.
 - A decimal has a point and digits on both sides: `0.5`, `3.0`, `-2.0`, `1.5e-9`. No `.5`, `5.` or `1e5`. It is rounded once, to the type it goes into. Sums of decimals are not supported.
 - Characters are numbers: `'a'`, `'\n'`.
-- Sums use `+ - * /` and parentheses. `sizeof(Type)` and `NAME.len` can appear in them. They work anywhere a number goes.
+- Sums use `+ - * /` and parentheses. `sizeof(Type)`, `offsetof(Struct, field)` and `NAME.len` can appear in them. They work anywhere a number goes. `offsetof` is where the field starts, in bytes; the struct must be written with its fields.
 - Escapes are `\n` `\t` `\0` `\\` `\"` `\'`.
 - Every string has a zero byte after it, which `.len` does not count.
 - `lea usage, p` gives the address of a text entry, a `reads *u8`, since text cannot be changed. `p` must be `reads *u8`.

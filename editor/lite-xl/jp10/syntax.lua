@@ -18,7 +18,7 @@ return function(J)
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
-    "callback",
+    "callback", "offsetof",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si",
   }
   local instructions = {

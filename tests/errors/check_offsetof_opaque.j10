@@ -1,0 +1,13 @@
+# a struct written with no braces has no fields JP10 knows
+program bad
+
+const   N = offsetof(Win, a)
+struct  Win
+
+functions
+    start()
+
+code
+function start {
+    call exit(N)
+}

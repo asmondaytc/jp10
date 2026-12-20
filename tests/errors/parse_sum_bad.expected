@@ -1,2 +1,2 @@
 tests/errors/parse_sum_bad.j10:3: error: expected a number or a constant, found '+'
-    A sum is made of numbers, constants, name.len and sizeof(TYPE).
+    A sum is made of numbers, constants, name.len, sizeof(TYPE) and offsetof(STRUCT, field).

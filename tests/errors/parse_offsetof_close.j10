@@ -1,0 +1,13 @@
+# offsetof takes one field, then )
+program bad
+
+const   N = offsetof(Item, size, id)
+struct  Item { id: i64, size: i64 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(N)
+}

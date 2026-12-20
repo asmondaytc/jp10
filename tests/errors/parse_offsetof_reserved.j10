@@ -1,0 +1,12 @@
+# offsetof is a word JP10 keeps for itself (after 1.0.1)
+program bad
+
+data    offsetof : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

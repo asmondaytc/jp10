@@ -1,0 +1,2 @@
+tests/errors/parse_offsetof_struct.j10:4: error: expected the name of a struct after offsetof(, found '*'
+    offsetof takes a struct and one of its fields, as in: offsetof(Item, size)

@@ -2867,7 +2867,7 @@ done
     || bad "sort: a million items" "$sort_ok"
 $JP10 build tests/sort/sortbad.j10 2> "$S9/build.err"
 if tests/sort/sortbad | cmp -s - tests/sort/sortbad.expected; then
-    ok "sort: sort_records refuses a key outside the first record, a kind that is not one, and n or bytes below 0, with -22"
+    ok "sort: sort_records refuses a key that does not lie inside the record, a kind that is not one, and n or bytes below 0, with -22"
 else
     bad "sort: sort_records refusals" "$(cat "$S9/build.err")" "$(tests/sort/sortbad | diff tests/sort/sortbad.expected - | head -6)"
 fi

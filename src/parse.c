@@ -262,7 +262,7 @@ static const char *const keywords[] = {
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except", "_",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
-    "callback",
+    "callback", "offsetof",
     "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", NULL
 };
 
@@ -310,7 +310,7 @@ static Expr *new_expr(ExprKind kind, int line)
 
 static Expr *parse_sum(Parser *p);
 
-/* A number, a constant, name.len, sizeof(T), -x, or ( sum ) */
+/* A number, a constant, name.len, sizeof(T), offsetof(S, f), -x, or ( sum ) */
 static Expr *parse_term_expr(Parser *p)
 {
     Token *t = next(p);
@@ -353,6 +353,36 @@ static Expr *parse_term_expr(Parser *p)
                      "sizeof takes a type, as in: sizeof(Item)", describe(u));
         return e;
     }
+    if (is_word(t, "offsetof")) {
+        Token *u = next(p);
+
+        if (!is_punct(u, '('))
+            error_at(p->path, u->line, "expected ( after offsetof, found %s\n"
+                     "Write it as: offsetof(Item, size)", describe(u));
+        e = new_expr(E_OFFSETOF, t->line);
+        u = next(p);
+        if (u->kind != T_WORD)
+            error_at(p->path, u->line, "expected the name of a struct after offsetof(, found %s\n"
+                     "offsetof takes a struct and one of its fields, as in: offsetof(Item, size)",
+                     describe(u));
+        e->name = u->text;
+        u = next(p);
+        if (!is_punct(u, ','))
+            error_at(p->path, u->line, "expected , after the struct's name, found %s\n"
+                     "offsetof takes a struct and one of its fields, as in: offsetof(Item, size)",
+                     describe(u));
+        u = next(p);
+        if (u->kind != T_WORD)
+            error_at(p->path, u->line, "expected the name of a field, found %s\n"
+                     "offsetof takes a struct and one of its fields, as in: offsetof(Item, size)",
+                     describe(u));
+        e->field = u->text;
+        u = next(p);
+        if (!is_punct(u, ')'))
+            error_at(p->path, u->line, "expected ) after the field, found %s\n"
+                     "offsetof takes one field, as in: offsetof(Item, size)", describe(u));
+        return e;
+    }
     if (t->kind == T_WORD) {
         if (is_punct(peek(p), '.') && is_word(peek_at(p, 1), "len")) {
             next(p);
@@ -366,7 +396,8 @@ static Expr *parse_term_expr(Parser *p)
         return e;
     }
     error_at(p->path, t->line, "expected a number or a constant, found %s\n"
-             "A sum is made of numbers, constants, name.len and sizeof(TYPE).",
+             "A sum is made of numbers, constants, name.len, sizeof(TYPE) and "
+             "offsetof(STRUCT, field).",
              describe(t));
     return NULL;
 }
@@ -490,7 +521,7 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
                  "Write p[0] for what p points to, or p.field for one of its fields.");
     }
 
-    if (t->kind == T_WORD && !is_word(t, "sizeof")) {
+    if (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")) {
         Token *after = peek_at(p, 1);
 
         if (is_punct(after, '(') && in_call)
@@ -556,7 +587,7 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
         Expr *e;
 
         if (t->kind != T_NUMBER && !is_punct(t, '-') && !is_punct(t, '(')
-            && !is_word(t, "sizeof"))
+            && !is_word(t, "sizeof") && !is_word(t, "offsetof"))
             error_at(p->path, t->line, "expected %s, found %s\n"
                      "It can be a number, a constant sum, a variable, a string in a call, "
                      "or a text name's .len.", what, describe(t));
@@ -1482,7 +1513,8 @@ static void parse_op(Parser *p, Stmt *s)
 
     /* mov f(...), place keeps the result of a call. */
     if (strcmp(op->text, "mov") == 0 && peek(p)->kind == T_WORD
-        && !is_word(peek(p), "sizeof") && is_punct(peek_at(p, 1), '(')) {
+        && !is_word(peek(p), "sizeof") && !is_word(peek(p), "offsetof")
+        && is_punct(peek_at(p, 1), '(')) {
         Token *t;
 
         s->kind = S_CALL;
