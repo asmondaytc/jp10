@@ -6,7 +6,7 @@ Stage 9 adds four libraries written in JP10 (files, sort, strbuf, hash, and `byt
 
 ## The tests
 
-`JP10_NO_SKIP=1 make test`, with nasmkit's dupes in `NASMKIT_DUPES`: **1,548 passed, 0 failed, 0 skipped** (the last run, after the docs). Nothing is skipped: with `JP10_NO_SKIP=1` a skip counts as a failure.
+`JP10_NO_SKIP=1 make test`, with nasmkit's dupes in `NASMKIT_DUPES`: **1,550 passed, 0 failed, 0 skipped** (the last run, after the "no memory" tests). Nothing is skipped: with `JP10_NO_SKIP=1` a skip counts as a failure.
 
 What stage 9 added to them:
 
@@ -16,6 +16,8 @@ What stage 9 added to them:
 - Broken copies are caught: a sort that loses one item, a walk that stops at the first folder it cannot read, a hash that skips the last bytes, text that forgets its zero byte.
 - `rol` and `ror`: 1,084 cases against C in the agreement programs, every type and count, the processor's rule for large counts; two refusals; `--check` on a count too large; their forms.
 - The docs: each library has a whole program in `docs/reference.md` that is built, run and compared with its output.
+- "No memory": `tests/nomem/nomem.j10` runs under `ulimit -v 65536`. Sorts too large for the limit give -12 and leave the list as it was; with the heap used up, the sorts, strbuf, the walk, `path_join` and `file_read_all` say so and change nothing; given the memory back, each works.
+- `hash_file` on a 20 MB file that grows while it is read gives `FILE_CHANGED`.
 
 ## The benchmark
 
@@ -59,7 +61,7 @@ nasmkit's file is the whole app: it also deletes, links, asks (-D, -L, -i) and r
 
 **What is still slower, and why.** Against nasmkit, small is 1.24x, mixed 1.25x and large 1.09x.
 
-- Hashing on small is mostly system calls: `hash_file` calls `fstat` twice for each file, for `FILE_CHANGED`. Measured in a copy (`bench/dupes/fstat.py`): without them small takes 283 ms instead of 321, mixed 130 instead of 135, large 342 instead of 345. Leaving them out only for the first 4,096 bytes, which always take one read, saves nearly all of it (281 ms). That would lose `FILE_CHANGED` for a file read in one go: a file changing while dupes reads it would no longer be reported, and a file whose size changed since the walk would not be noticed there. No wrong group could come of it, because files are grouped only after the byte-by-byte compare, which reads both again. nasmkit does no such check at all. Not changed: it is your decision, and `hash_file` is public.
+- Hashing on small is mostly system calls: `hash_file` calls `fstat` twice for each file, for `FILE_CHANGED`. Measured in a copy (`bench/dupes/fstat.py`): without them small takes 283 ms instead of 321, mixed 130 instead of 135, large 342 instead of 345. Leaving them out only for the first 4,096 bytes, which always take one read, saves nearly all of it (281 ms). That would lose `FILE_CHANGED` for a file read in one go: a file changing while dupes reads it would no longer be reported, and a file whose size changed since the walk would not be noticed there. No wrong group could come of it, because files are grouped only after the byte-by-byte compare, which reads both again. nasmkit does no such check at all. **Decided and done since:** `hash_file` checks only files that take more than one read, so dupes' times above, measured before, would be about 40 ms lower on small (281 ms in the copy); the benchmark has not been run again. What can be missed is in its comment and in docs section 21.
 - Sorting by group still sorts the files that are in no group (17 ms on small); nasmkit's compare skips them.
 - `sort_i64`, `sort_u64` and `sort_f64` now go through the list of numbers too: 10 to 25% slower on a million items than before (i64, random: 161 to 198 ms).
 
@@ -81,7 +83,7 @@ JP10 is slower than C because its counting loop branches on every byte where gcc
 ## Things to try by hand
 
 - `tests/dupes` on a real disk, cold, with and without `-v`, against nasmkit's `dupes -j 1`: the tests use memory and small folders.
-- dupes on a folder that changes while it runs (copy files into it): files that change should be reported as "File changed while being read", with status 1, and never put in a wrong group.
+- dupes on a folder that changes while it runs (copy files into it): files larger than 64 KiB that change should be reported as "File changed while being read", with status 1; smaller ones are taken as read; none should be put in a wrong group.
 - dupes on `/proc` or `/sys`, where sizes lie: no group should come of it.
 - In Lite XL: open `tests/dupes.j10`, step into `sort_records` and `hash_file` with F9 and Shift+F10, and watch a `rol` in `lib/hash.j10` turn a value in the register panel's lights.
 - `jp10 users sort_records` over your own folders, and `jp10 users --check SORT_DOWN`.
@@ -90,8 +92,8 @@ JP10 is slower than C because its counting loop branches on every byte where gcc
 
 ## What the tests do not cover
 
-- Files that change while dupes reads them: `FILE_CHANGED` is tested through `file_read_all` while another process writes the file, not inside a dupes run, and not through `hash_file`.
-- A real disk, a cold page cache, slow or network file systems, and running out of memory or file descriptors halfway through a walk or a sort: sort's -12 is not tested at all.
+- Files that change while dupes reads them: `FILE_CHANGED` is tested through `file_read_all` and `hash_file` while another process writes the file, not inside a dupes run. A change to a file `hash_file` reads in one go is not noticed, by design.
+- A real disk, a cold page cache, slow or network file systems, and running out of memory or file descriptors halfway through a walk or a sort. "No memory" is tested by using the heap up before a call (`tests/nomem`), not by running out in the middle of one, and file descriptors not at all.
 - `/proc`, `/sys` and other file systems whose sizes are not true.
 - dupes' `-D`, `-i`, `-L` and `--hash sha256`: parsed and refused, not done. Threads.
 - Two runs of dupes on one folder at the same time.
@@ -99,11 +101,13 @@ JP10 is slower than C because its counting loop branches on every byte where gcc
 - The benchmark is not part of `make test`; its numbers depend on the machine.
 - `docs/reference.md`'s `findcheck` example lists `lib/*_check.j10`; a new guard-mode twin changes its output, and the test then says so.
 
-## Left before the push
+## Left before the push of 1.1
 
-- Take out the Changes notes of libraries that were never released (sort's, for `sort_records`), since nobody has the old version; then `make public-list`.
-- When nasmkit's hard-link bug is fixed, take its two exceptions out of the tests.
-- Your decision on `hash_file`'s two `fstat`s.
+The next release is 1.1, not 1.0.2, because it adds to the language (`rol` and `ror`, `offsetof`, `reads` pointers in more places).
+
+- The other AI's findings.
+- The note in `sort.j10`: take out the Changes note for `sort_records`, as sort was never released; then `make public-list`.
+- nasmkit's fix of its hard-link bug, then its two exceptions out of the tests.
 
 ## Appendix A: tests/dupes.j10
 
