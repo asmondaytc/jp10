@@ -1,0 +1,97 @@
+######################################################################
+##  hashspeed: XXH64 over 1 GiB in memory
+######################################################################
+# The same bytes as nasmkit's bench/cpp/hashspeed.cpp: 1 MiB from a
+# linear congruential generator, copied 1024 times.  Prints the hash of
+# the first 16 MiB, then the hash of all of it and the speed in MB/s:
+#     xxh64_16M HASH
+#     xxh64 HASH MBPS
+# JP10 declares no clock, so the time comes from clock_gettime in an asm
+# block, as in bench/dupes/stages.py.
+program hashspeed
+use print
+use heap
+use files
+use hash
+
+const   MIB   = 1048576
+        TOTAL = 1024 * MIB
+buffers clock : i64[2]
+
+functions
+    now()                              # nanoseconds, from CLOCK_MONOTONIC
+        returns rax t: i64
+        changes rcx, rdx, rsi, rdi, r11, clock
+
+    start()
+
+code
+function now {
+    asm changes rax, rcx, rdx, rsi, rdi, r11, clock {
+        movl $228, %eax
+        movl $1, %edi
+        leaq clock(%rip), %rsi
+        syscall
+    }
+    mov clock[0], t
+    imul 1000000000, t
+    add clock[1], t
+}
+
+function start {
+    regs  rbx buf  : *u8
+          rbx wq   : *u64
+          r12 x    : u64
+          r13 i    : i64
+          r14 t0   : i64
+          r15 h    : u64
+          rax p    : *u8
+          rax t    : i64
+          rcx b    : u64
+          rdx k    : i64
+          rsi rate : i64
+
+    mov heap_alloc(TOTAL), p
+    if p = 0 {
+        call eprint("hashspeed: no memory\n")
+        call exit(1)
+    }
+    mov p, buf
+    mov 1, x
+    mov 0, i
+    loop {                             # the first MiB
+        cmp MIB, i
+        jge break
+        imul 6364136223846793005, x
+        add 1442695040888963407, x
+        mov x, b
+        shr 56, b
+        fit b, buf[i]
+        je { call exit(1) }            # it fits, always: skip the exit
+        inc i
+    }
+    mov buf as *u64, wq                # then copies of it, 8 bytes at a time
+    mov MIB / 8, i
+    loop {
+        cmp TOTAL / 8, i
+        jge break
+        mov i, k
+        sub MIB / 8, k
+        mov wq[k], b
+        mov b, wq[i]
+        inc i
+    }
+    mov wq as *u8, buf
+    mov hash_bytes(buf, 16 * MIB), h
+    call print("xxh64_16M ", hex(h), "\n")
+    mov now(), t0
+    mov hash_bytes(buf, TOTAL), h
+    mov now(), t
+    sub t0, t                          # nanoseconds
+    mov TOTAL, rate
+    imul 1000, rate
+    idiv t, rate -> rate               # bytes per microsecond: MB/s
+    call print("xxh64 ", hex(h), " ", rate, "\n")
+    call heap_free(buf)
+    call exit(0)
+}

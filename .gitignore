@@ -103,3 +103,5 @@
 /bench/primes/primes
 /bench/primes/primes_c
 /bench/primes/primes_c_plain
+/bench/dupes/build/
+/bench/primes/measure
