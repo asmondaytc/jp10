@@ -1,0 +1,86 @@
+# primes: how many primes there are below N, by a table and two loops
+# (the sieve of Eratosthenes).  The same plain program as primes.c and
+# primes.py, for the benchmark.
+#
+#   primes N
+program primes
+use print
+use strings
+use heap
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack n : i64
+    regs  rbx table : *u8              # table[k] = 1: k is not a prime
+          r12 i     : i64
+          r13 j     : i64
+          rbp count : i64
+          rax s     : i32
+          rcx np    : *i64
+          rdx k     : i64
+          rsi top   : i64
+          rdi p     : *u8
+
+    cmp 2, argc
+    je {                               # N given: skip
+        call eprint("usage: primes N\n")
+        call exit(2)
+    }
+    lea n, np
+    mov str_to_i64(argv[1], np), s
+    if s < 0 || n < 2 {
+        call eprint("primes: N must be a number of 2 or more\n")
+        call exit(2)
+    }
+    mov n, k
+    mov heap_alloc(k), p
+    if p = 0 {
+        call eprint("primes: no memory\n")
+        call exit(1)
+    }
+    mov p, table
+
+    # every number starts as a prime
+    mov 0, j
+    loop {
+        cmp n, j
+        jge break
+        mov 0, table[j]
+        inc j
+    }
+
+    # the multiples of each prime are not
+    mov 2, i
+    loop {
+        mov i, top
+        imul i, top
+        cmp n, top
+        jge break                      # i * i is past the end: done
+        if table[i] = 0 {
+            mov top, j
+            loop {
+                cmp n, j
+                jge break
+                mov 1, table[j]
+                add i, j
+            }
+        }
+        inc i
+    }
+
+    # and the rest are counted
+    mov 0, count
+    mov 2, j
+    loop {
+        cmp n, j
+        jge break
+        if table[j] = 0 { inc count }
+        inc j
+    }
+    call print(count, "\n")
+    call heap_free(table)
+    call exit(0)
+}

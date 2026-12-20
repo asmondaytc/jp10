@@ -100,3 +100,6 @@
 /tests/strbuf/strbufdrive
 /tests/hash/hashcheck
 /tests/dupes
+/bench/primes/primes
+/bench/primes/primes_c
+/bench/primes/primes_c_plain
