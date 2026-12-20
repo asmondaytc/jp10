@@ -35,6 +35,34 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
+## main is ahead of 1.0.1
+
+The tags `v1.0` and `v1.0.1` are the releases. `main` is ahead of 1.0.1
+and on its way to 1.1, which adds to the language; `jp10 --version` still
+says 1.0.1 until then. What main has that 1.0.1 has not:
+
+- `rol` and `ror`; `offsetof(STRUCT, field)`; `reads` pointers on the
+  stack, in `data` and in struct fields, and the type `*reads *u8`.
+- The libraries `files`, `sort`, `strbuf` and `hash`, and `bytes_equal` in
+  `strings` (docs/reference.md, sections 18 to 21).
+- `jp10 users` and `jp10 public`, and the list of every public declaration
+  that `make test` keeps.
+- Fixes, listed in PLAN.md under "Notes for version 1.1". One of them
+  refuses something that was never safe and that 1.0.1 took: taking the
+  address of a list of `reads` pointers as a pointer without the inner
+  `reads`.
+
+**`jp10 learn` is unfinished.** `jp10 learn FILE.c [NAME]` shows each
+function of a C file as gcc compiled it (`-Og`), in JP10, with the C
+beside it: for reading, not a C compiler. Today it writes functions of
+whole numbers, pointers and text, with `if`, loops and calls between the
+functions of the file; the lessons in `learn/` show it. It refuses, each
+with its C line, gcc's instruction and the reason: decimals, structs and
+arrays of structs, `switch`, calls to the C library, global variables,
+variables on the stack, `main`, and C's silent cut of a `long` to an
+`int`. A refused function gets no JP10, and `jp10 learn` then exits with
+1. Those come in the next parts (PLAN.md, "jp10 learn").
+
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
 Start with [docs/getting-started.md](docs/getting-started.md). The

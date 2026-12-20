@@ -106,7 +106,7 @@ JP10 is slower than C because its counting loop branches on every byte where gcc
 The next release is 1.1, not 1.0.2, because it adds to the language (`rol` and `ror`, `offsetof`, `reads` pointers in more places).
 
 - The other AI's findings.
-- The note in `sort.j10`: take out the Changes note for `sort_records`, as sort was never released; then `make public-list`.
+- The note in `sort.j10`: taken out (sort was never released), and `make public-list` run.
 - nasmkit's fix of its hard-link bug, then its two exceptions out of the tests.
 
 ## Appendix A: tests/dupes.j10
@@ -1836,7 +1836,6 @@ lib/sort.j10	function sort_f64(rdi: *f64, rsi: i64) returns rax: i64 changes rcx
 lib/sort.j10	function sort_text(rdi: **u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/sort.j10	function sort_text_reads(rdi: *reads *u8, rsi: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/sort.j10	function sort_records(rdi: *u8, rsi: i64, rdx: i64, rcx: reads *i64, r8: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
-lib/sort.j10	note 2026-12-19 sort_records
 lib/strbuf.j10	struct StrBuf { p: *u8, length: i64, room: i64 }
 lib/strbuf.j10	function strbuf_init(rdi: *StrBuf) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/strbuf.j10	function strbuf_add(rdi: *StrBuf, rsi: reads *u8) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11

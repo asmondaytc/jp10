@@ -1,14 +1,6 @@
 ######################################################################
 ##  sort.j10: sorting (stage 9)
 ######################################################################
-##  Changes, newest first
-##  2026-12-19  sort_records
-##      was: sort_records(p, n, bytes, at, how), one key
-##      now: sort_records(p, n, bytes, keys, nkeys), a list of keys
-##      fix: keys holds two numbers for each key, at and how:
-##           { offsetof(Item, size), SORT_I64 }, and nkeys is 1
-##      why: dupes sorted by four keys with four sorts, each moving
-##           every whole record many times
 # Whole numbers, decimals, texts, and records by a list of their fields.
 # Every sort is stable: equal items keep their order.  It is a merge sort,
 # so a list in order, backwards, or all the same takes at most n log n
