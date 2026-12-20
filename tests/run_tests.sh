@@ -1223,6 +1223,29 @@ fi
 # 12. Broken copies of jp10 are caught
 # ------------------------------------------------------------------
 
+# jp10 learn (after stage 9), quickly, for the broken copies: what it writes
+# for four lessons, and 300 inputs of each against the C
+check_learn() {     # JP10
+    case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
+    ld="$OUT/learn-check"
+    rm -rf "$ld"
+    mkdir -p "$ld"
+    for lesson in count pairs bits widen; do
+        lsrc=learn/$lesson.c
+        [ $lesson = widen ] && lsrc=tests/learn/widen.c
+        "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
+        cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
+            || { why="jp10 learn $lsrc writes something else"; return 1; }
+        tests/tools/learnagree $lesson "$ld" 300 > /dev/null 2>&1 \
+            || { why="learnagree $lesson failed"; return 1; }
+        (cd "$ld" && "$lj" build "drive_$lesson.j10" > /dev/null 2>&1) \
+            || { why="the driver for $lesson does not build"; return 1; }
+        (cd "$ld" && "./drive_$lesson" "$lesson.in") > "$ld/$lesson.got" 2>&1
+        cmp -s "$ld/$lesson.got" "$ld/$lesson.want" || { why="$lesson differs from its C"; return 1; }
+    done
+    return 0
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 for mut in tests/mutants/*.mut; do
@@ -1243,7 +1266,7 @@ for mut in tests/mutants/*.mut; do
         continue
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term decimals c libs jumps; do
+    for test in errors runs data checks arguments contracts paths heap term decimals c libs jumps learn; do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break

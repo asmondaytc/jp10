@@ -1,0 +1,19 @@
+# jp10 learn turns a jump round: the block gcc's jump skips runs when it should be skipped.
+file learn.c
+old
+                    ol = add_line(F, indent, L_OPEN, fmt("%s {", J));
+                    line_insn(ol, bl->end - 1);
+                    if (words != NULL)
+                        add_note(ol, "%s", words);
+                    emit_seq(F, c, Fa, j, indent + 1);
+                    add_line(F, indent, L_CLOSE, "}");
+                    try_if(F, open, J, setter, 0);
+new
+                    ol = add_line(F, indent, L_OPEN, fmt("%s {", nJ));
+                    line_insn(ol, bl->end - 1);
+                    if (words != NULL)
+                        add_note(ol, "%s", words);
+                    emit_seq(F, c, Fa, j, indent + 1);
+                    add_line(F, indent, L_CLOSE, "}");
+                    try_if(F, open, nJ, setter, 0);
+end

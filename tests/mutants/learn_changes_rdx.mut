@@ -1,0 +1,8 @@
+# jp10 learn leaves rdx out of every changes line.
+file learn.c
+old
+        F->changes &= ~bit(RSP);
+new
+        F->changes &= ~bit(RSP);
+        F->changes &= ~bit(RDX);
+end

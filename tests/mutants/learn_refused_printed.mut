@@ -1,0 +1,10 @@
+# jp10 learn does not stop at a reason to refuse a function, and writes it anyway.
+file learn.c
+old
+    refuse_at = insn;
+    longjmp(refuse_jump, 1);
+new
+    refuse_at = insn;
+    if (insn == -12345)
+        longjmp(refuse_jump, 1);
+end

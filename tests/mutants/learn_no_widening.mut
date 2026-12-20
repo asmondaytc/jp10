@@ -1,0 +1,10 @@
+# jp10 learn forgets that gcc widens a signed value with zeros, so JP10 widens it with its sign.
+file learn.c
+old
+    if ((starts(in, "movz") || (starts(in, "mov") && !starts(in, "movs") && sb == 32))
+        && st[0] == 'i')
+        return fmt("%s as u%d", src, sb);
+    return src;
+new
+    return src;
+end

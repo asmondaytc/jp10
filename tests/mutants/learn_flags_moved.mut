@@ -1,0 +1,20 @@
+# jp10 learn writes the compare before a block's jump one line too early, so an instruction that changes the flags comes between it and the jump.
+file learn.c
+old
+        bl = &F->b[b];
+        for (i = bl->start; i < bl->end; i++)
+            emit_insn(F, indent, i);
+        if (bl->term == T_RET)
+new
+        bl = &F->b[b];
+        if (bl->term == T_JCC && bl->end - bl->start >= 3) {
+            emit_insn(F, indent, bl->end - 2);
+            for (i = bl->start; i < bl->end; i++)
+                if (i != bl->end - 2)
+                    emit_insn(F, indent, i);
+        } else {
+            for (i = bl->start; i < bl->end; i++)
+                emit_insn(F, indent, i);
+        }
+        if (bl->term == T_RET)
+end
