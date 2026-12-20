@@ -3559,7 +3559,7 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
                           F->why_insn >= 0 && F->why_insn < F->ninsns
                               ? fmt("#   gcc:  %s\n", F->in[F->why_insn].text) : "",
                           "", F->why);
-            if (b.n > 1 && b.s[b.n - 2] != '\n') {
+            if (b.n > 1 && b.s[b.n - 2] != '\n' && strcmp(b.s + b.n - 5, "code\n") != 0) {
                 bput(&b, "\n");
                 LINE_OWN(-1);
             }
@@ -3854,7 +3854,7 @@ int learn_main(int argc, char **argv)
     remove_tmpdir();
     if (refused > 0) {
         fprintf(stderr, "jp10 learn: %d of %d function%s not written in JP10:", refused,
-                only != NULL ? 1 : nfns, nfns == 1 ? "" : "s");
+                only != NULL ? 1 : nfns, (only != NULL ? 1 : nfns) == 1 ? "" : "s");
         for (k = 0; k < nfns; k++)
             if (fns[k].refused && (only == NULL || strcmp(only, fns[k].c->name) == 0))
                 fprintf(stderr, " %s", fns[k].c->name);
