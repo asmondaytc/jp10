@@ -62,6 +62,15 @@ fail=0
 [ -d "$OUT" ] && chmod -R u+rwx "$OUT" 2> /dev/null
 rm -rf "$OUT"
 mkdir -p "$OUT"
+# jp10 reads the lib/ of the folder it was built for.  In a copy of the
+# project with the jp10 of the first folder, every test would test that
+# folder's libraries: stop.  make builds jp10 again in a copy.
+if ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$JP10"; then
+    echo "run_tests.sh: $JP10 was built for another folder, and reads its lib/, not $(pwd -P)/lib"
+    echo "    Run make here, which builds it again for this folder."
+    exit 1
+fi
+
 # The tests never write into lib/: its files now, checked at the end.
 ls -la --time-style=+%s lib > "$OUT/lib.before"
 
@@ -3366,6 +3375,25 @@ if [ $? = 1 ] && grep -q 'has no function nosuch' "$LE/one.out"; then
     ok "learn: a function the file does not have is an error"
 else
     bad "learn: a function the file does not have" "$(cat "$LE/one.out")"
+fi
+
+# A copy of the project, with the times kept (cp -p), has the jp10 of
+# the first folder, which reads that folder's lib/: make must build it
+# again, for the copy, and only once.
+MC="$OUT/makecopy"
+mkdir -p "$MC/src" "$MC/lib"
+cp -p Makefile jp10 "$MC/"
+[ -f .jp10-folder ] && cp -p .jp10-folder "$MC/"
+cp -p src/*.c src/*.h "$MC/src/"
+cp -p lib/*.j10 "$MC/lib/"
+(cd "$MC" && make jp10 > make1.out 2>&1 && make jp10 > make2.out 2>&1)
+if grep -qaF "$(cd "$MC" && pwd -P)/lib/syscalls.j10" "$MC/jp10" \
+   && ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$MC/jp10" \
+   && grep -q 'gcc' "$MC/make1.out" && ! grep -q 'gcc' "$MC/make2.out"; then
+    ok "make in a copy of the project builds jp10 again for the copy's lib/, and only once"
+else
+    bad "make in a copy of the project" "first: $(cat "$MC/make1.out" | cut -c1-80)" \
+        "second: $(cat "$MC/make2.out" | cut -c1-80)"
 fi
 
 ls -la --time-style=+%s lib > "$OUT/lib.after"
