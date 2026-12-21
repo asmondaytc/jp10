@@ -1,0 +1,9 @@
+# jp10 learn leaves out a copy into another register when the two registers have the same C name, so list_last returns what p points to next.
+file learn.c
+old
+            if (s->kind == O_REG && s->reg < NR && web_use(F, i, s->reg) == out)
+new
+            if (s->kind == O_REG && s->reg < NR && (web_use(F, i, s->reg) == out
+                || (out->cname != NULL && web_use(F, i, s->reg)->cname != NULL
+                    && strcmp(out->cname, web_use(F, i, s->reg)->cname) == 0)))
+end

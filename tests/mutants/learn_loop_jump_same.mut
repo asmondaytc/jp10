@@ -1,0 +1,7 @@
+# jp10 learn ends loop { ...; J break } with } J, not its opposite, so the loop goes back when it should stop.
+file learn.c
+old
+            ol = add_line(F, indent, L_CLOSE, fmt("} %s", opposite(keep.jump)));
+new
+            ol = add_line(F, indent, L_CLOSE, fmt("} %s", keep.jump));
+end

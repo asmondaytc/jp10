@@ -1,0 +1,60 @@
+######################################################################
+##  list.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn list.c, from gcc's -Og code
+######################################################################
+library list
+
+struct  public node {
+            value: i64
+            next:  *node
+        }
+
+functions
+    public list_length(rdi p: reads *node)
+        returns rax i64
+        changes rdi
+    public list_sum(rdi p: reads *node)
+        returns rax i64
+        changes rdi
+    public list_last(rdi p: *node)
+        returns rax *node
+        changes rdi
+
+code
+function list_length {
+    regs  rax n : i64
+
+    mov 0, n                            # long n = 0;
+    loop {
+        cmp 0, p                        # while (p != 0) {    gcc: testq %rdi, %rdi
+        je break                        # gcc: jne back
+        add 1, n                        #     n++;
+        mov p.next, p                   #     p = p->next;
+    }
+    return n                            # return n;
+}
+
+function list_sum {
+    regs  rax sum : i64
+
+    mov 0, sum                          # long sum = 0;
+    loop {
+        cmp 0, p                        # for (; p != 0; p = p->next)    gcc: testq %rdi, %rdi
+        je break                        # gcc: jne back
+        add p.value, sum                #     sum += p->value;
+        mov p.next, p
+    }
+    return sum                          # return sum;
+}
+
+function list_last {
+    regs  rax p2 : *node                # p, here too
+
+    if p = 0 { return p }               # if (p == 0) return 0;    gcc: testq %rdi, %rdi; je to it
+    loop {
+        mov p, p2                       # while (p->next != 0)
+        mov p.next, p
+        cmp 0, p                        # gcc: testq %rdi, %rdi
+    } jne
+    return p2
+}

@@ -21,7 +21,9 @@
  * A record: the function's number (8 bytes), then each argument in a slot:
  * a number 8 bytes, little-endian, read at the parameter's own size; text
  * and a buffer 64 bytes; an array 256 bytes (64 int, or 16 struct item);
- * a place for an answer 8 bytes.  A decimal result is compared bit for
+ * a place for an answer 8 bytes; a linked list 16 nodes of 16 bytes, each
+ * next the number of the node it points to (-1 for none), then the number
+ * of the first node (-1 for an empty list).  A decimal result is compared bit for
  * bit; a pointer into an array of items, as the item's number.
  */
 #include <stdint.h>
@@ -40,8 +42,9 @@
 #include "../learn/widen.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
+#include "../../learn/list.c"
 
-enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS };
+enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST };
 enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
 
 typedef struct {
@@ -75,6 +78,9 @@ static const Spec specs[] = {
     { "widen", "wide", R_U64, { A_I32 } },
     { "largest", "largest", R_I32, { A_ARR, A_I64 } },
     { "largest", "average", R_F64, { A_ARR, A_I64 } },
+    { "list", "list_length", R_I64, { A_LIST } },
+    { "list", "list_sum", R_I64, { A_LIST } },
+    { "list", "list_last", R_ITEM, { A_LIST } },
     { "items", "stock_value", R_F64, { A_ITEMS, A_I64 } },
     { "items", "cheapest", R_ITEM, { A_ITEMS, A_I64 } },
     { "items", "restock", R_NONE, { A_ITEMS, A_I32 } },
@@ -170,6 +176,24 @@ static int make_input(const Spec *s, Input *in, int k)
                 it[j].price = r % 8 == 0 ? odd[rnd() % 8]
                             : (double)between(-100000, 100000) / (double)between(1, 1000);
             }
+        } else if (kind == A_LIST) {
+            int64_t *q = (int64_t *)in->arr[a];
+            int order[16], len = k == 0 ? 0 : (int)between(0, 16), j;
+
+            for (j = 0; j < 16; j++) {
+                order[j] = j;
+                q[2 * j] = k < 5 ? number(A_I64, k) % 1000 : between(-1000000000000, 1000000000000);
+                q[2 * j + 1] = -1;
+            }
+            for (j = 15; j > 0; j--) {
+                int x = (int)between(0, j), t = order[j];
+
+                order[j] = order[x];
+                order[x] = t;
+            }
+            for (j = 0; j + 1 < len; j++)
+                q[2 * order[j] + 1] = order[j + 1];
+            in->num[a] = len == 0 ? -1 : order[0];
         } else if (kind != A_OUT) {
             in->num[a] = number(kind, k);
         }
@@ -266,6 +290,21 @@ static void run_c(const Spec *s, Input *in, FILE *out)
         double d = average(in->arr[0], N(1));
 
         memcpy(&ur, &d, 8);
+    } else if (!strcmp(s->name, "list_length") || !strcmp(s->name, "list_sum")
+               || !strcmp(s->name, "list_last")) {
+        struct node *nd = (struct node *)in->arr[0], *head;
+        int64_t *q = (int64_t *)in->arr[0];
+
+        for (j = 0; j < 16; j++)
+            nd[j].next = q[2 * j + 1] < 0 ? NULL : &nd[q[2 * j + 1]];
+        head = in->num[0] < 0 ? NULL : &nd[in->num[0]];
+        if (!strcmp(s->name, "list_length")) r = list_length(head);
+        else if (!strcmp(s->name, "list_sum")) r = list_sum(head);
+        else {
+            struct node *b = list_last(head);
+
+            r = b == NULL ? -1 : b - nd;
+        }
     } else if (!strcmp(s->name, "stock_value")) {
         double d = stock_value((const struct item *)in->arr[0], N(1));
 
@@ -316,6 +355,7 @@ static void write_record(const Spec *s, int id, const Input *in, FILE *f)
         switch (s->args[a]) {
         case A_TEXT: case A_BUF: fwrite(in->text[a], 64, 1, f); break;
         case A_ARR: case A_ITEMS: fwrite(in->arr[a], 256, 1, f); break;
+        case A_LIST: fwrite(in->arr[a], 256, 1, f); fwrite(&in->num[a], 8, 1, f); break;
         case A_OUT: v = 0; fwrite(&v, 8, 1, f); break;
         default: fwrite(&in->num[a], 8, 1, f); break;
         }
@@ -338,11 +378,13 @@ static const char *jtype(int kind)
 /* The JP10 driver: the same records, the same lines */
 static void write_driver(FILE *f, const char *lesson, int *have)
 {
-    int k, a, items = 0;
+    int k, a, items = 0, lists = 0;
 
     for (k = 0; k < NSPECS; k++)
-        for (a = 0; a < 4 && have[k]; a++)
+        for (a = 0; a < 4 && have[k]; a++) {
             items |= specs[k].args[a] == A_ITEMS;
+            lists |= specs[k].args[a] == A_LIST;
+        }
 
     fprintf(f, "# drive_%s: the functions jp10 learn wrote for learn/%s.c, on the\n"
                "# inputs learnagree wrote; prints what learnagree's C printed\n"
@@ -367,6 +409,8 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                 fprintf(f, "          f%d_%d : *i64\n", k, a);
             else if (kind == A_ITEMS)
                 fprintf(f, "          f%d_%d : *item\n          f%d_%dr : *u64\n", k, a, k, a);
+            else if (kind == A_LIST)
+                fprintf(f, "          f%d_%d : *node\n          f%d_%db : *node\n", k, a, k, a);
             else
                 fprintf(f, "          f%d_%d : %s\n", k, a, jtype(kind));
         }
@@ -398,6 +442,11 @@ static void write_driver(FILE *f, const char *lesson, int *have)
         fprintf(f, "          rcx wit  : *item\n"
                    "          rax rit  : *item\n"
                    "          rdi t3   : *item\n");
+    if (lists)
+        fprintf(f, "          rax rit  : *node\n"
+                   "          rdi t3   : *node\n"
+                   "          r9  j    : i64\n"
+                   "          r10 x    : *node\n");
     fprintf(f, "\n");
     fprintf(f, "    lea bytes, bp\n    lea size, sp\n"
                "    mov file_read_all(argv[1], bp, sp), s\n"
@@ -428,6 +477,23 @@ static void write_driver(FILE *f, const char *lesson, int *have)
             case A_OUT:
                 fprintf(f, "            mov p as *i64, w\n            mov w, f%d_%d\n"
                            "            add 8, p\n", k, a);
+                break;
+            case A_LIST:
+                fprintf(f, "            mov p as *node, t3\n            mov t3, f%d_%db\n"
+                           "            mov 0, k\n            loop {\n"
+                           "                cmp 16, k\n                jge break\n"
+                           "                mov p as *i64, w\n"
+                           "                mov k, j\n                add k, j\n                add 1, j\n"
+                           "                mov w[j], v\n                mov f%d_%db, t3\n"
+                           "                if v < 0 {\n                    mov 0, t3[k].next\n"
+                           "                } else {\n                    lea t3[v], x\n"
+                           "                    mov x, t3[k].next\n                }\n"
+                           "                inc k\n            }\n"
+                           "            add 256, p\n            mov p as *i64, w\n            mov w[0], v\n"
+                           "            mov 0, f%d_%d\n"
+                           "            if v >= 0 {\n                mov f%d_%db, t3\n"
+                           "                lea t3[v], x\n                mov x, f%d_%d\n            }\n"
+                           "            add 8, p\n", k, a, k, a, k, a, k, a, k, a);
                 break;
             case A_ITEMS:
                 fprintf(f, "            mov p as *item, wit\n            mov wit, f%d_%d\n"
@@ -485,9 +551,10 @@ static void write_driver(FILE *f, const char *lesson, int *have)
             } else if (s->result == R_ITEM) {
                 fprintf(f, "            mov -1, v\n            mov 0, k\n            loop {\n"
                            "                cmp 16, k\n                jge break\n"
-                           "                mov f%d_0, t3\n                lea t3[k], t3\n"
+                           "                mov f%d_0%s, t3\n                lea t3[k], t3\n"
                            "                if rit = t3 { mov k, v }\n                inc k\n"
-                           "            }\n            call print(\"%s \", v)\n", k, s->name);
+                           "            }\n            call print(\"%s \", v)\n", k,
+                        s->args[0] == A_LIST ? "b" : "", s->name);
             } else if (rv != NULL) {
                 fprintf(f, "            call print(\"%s \", %s)\n", s->name, rv);
             } else {
