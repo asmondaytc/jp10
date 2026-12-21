@@ -39,6 +39,7 @@
 #include "../../learn/primes.c"
 #include "../learn/widen.c"
 #include "../../learn/items.c"
+#include "../../learn/largest.c"
 
 enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS };
 enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
@@ -72,6 +73,8 @@ static const Spec specs[] = {
     { "widen", "low_byte", R_I64, { A_I8 } },
     { "widen", "pick", R_I64, { A_ARR, A_I32 } },
     { "widen", "wide", R_U64, { A_I32 } },
+    { "largest", "largest", R_I32, { A_ARR, A_I64 } },
+    { "largest", "average", R_F64, { A_ARR, A_I64 } },
     { "items", "stock_value", R_F64, { A_ITEMS, A_I64 } },
     { "items", "cheapest", R_ITEM, { A_ITEMS, A_I64 } },
     { "items", "restock", R_NONE, { A_ITEMS, A_I32 } },
@@ -171,6 +174,8 @@ static int make_input(const Spec *s, Input *in, int k)
             in->num[a] = number(kind, k);
         }
     }
+    if (!strcmp(s->name, "largest") || !strcmp(s->name, "average"))
+        in->num[1] = k == 0 ? 0 : between(0, 64);
     if (!strcmp(s->name, "stock_value") || !strcmp(s->name, "cheapest"))
         in->num[1] = k == 0 ? 0 : between(0, 16);
     if (!strcmp(s->name, "restock")) {
@@ -256,7 +261,12 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "low_byte")) r = low_byte((signed char)N(0));
     else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
     else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
-    else if (!strcmp(s->name, "stock_value")) {
+    else if (!strcmp(s->name, "largest")) r = largest(in->arr[0], N(1));
+    else if (!strcmp(s->name, "average")) {
+        double d = average(in->arr[0], N(1));
+
+        memcpy(&ur, &d, 8);
+    } else if (!strcmp(s->name, "stock_value")) {
         double d = stock_value((const struct item *)in->arr[0], N(1));
 
         memcpy(&ur, &d, 8);

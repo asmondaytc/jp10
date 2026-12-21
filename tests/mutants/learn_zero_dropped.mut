@@ -1,0 +1,9 @@
+# jp10 learn takes every pxor for one that only breaks a wait, so a 0.0 gcc gives a value is never written.
+file learn.c
+old
+        if (!out->used)
+            return 1;                   /* only breaks a wait: said where it is written */
+new
+        if (out->used || !out->used)
+            return 1;                   /* only breaks a wait: said where it is written */
+end

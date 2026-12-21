@@ -1,0 +1,55 @@
+######################################################################
+##  largest.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn largest.c, from gcc's -Og code
+######################################################################
+library largest
+
+functions
+    public largest(rdi a: reads *i32, rsi n: i64)
+        returns rax i32
+        changes rcx, rdx
+    public average(rdi a: reads *i32, rsi n: i64)
+        returns xmm0 f64
+        changes rax, rcx, rdx, xmm1
+
+code
+function largest {
+    regs  rcx best : i32
+          rax i    : i64
+          rdx v1   : i32                # no name in the C
+
+    mov a[0], best                      # int best = a[0];
+    mov 1, i                            # for (long i = 1; i < n; i++)
+    loop {
+        cmp n, i
+        jge break
+        mov a[i], v1                    #     if (a[i] > best)
+        if v1 > best { mov v1, best }   #         best = a[i];    gcc: cmpl %ecx, %edx; jle
+        add 1, i
+    }
+    return best                         # return best;
+}
+
+function average {
+    regs  rax i   : i64
+          rdx sum : i64
+          rcx v1  : i64                 # no name in the C
+          xmm0 v2 : f64                 # no name in the C
+          xmm1 v3 : f64                 # no name in the C
+
+    test n, n                           # if (n == 0)
+    jne { return 0.0 }                  #     return 0.0;    only when n is 0: skip this if it is not   gcc: je to it   gcc: pxor %xmm0, %xmm0
+    mov 0, i                            # for (long i = 0; i < n; i++)
+    mov 0, sum                          # long sum = 0;
+    loop {
+        cmp n, i
+        jge break                       # gcc: jl back
+        mov a[i], v1                    #     sum += a[i];    gcc: movslq
+        add v1, sum
+        add 1, i
+    }
+    cvtsi2sd sum, v2                    # return (double)sum / n;    gcc: pxor %xmm0, %xmm0 first
+    cvtsi2sd n, v3                      # gcc: pxor %xmm1, %xmm1 first
+    divsd v3, v2
+    return v2
+}

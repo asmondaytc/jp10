@@ -1264,13 +1264,13 @@ fi
 # ------------------------------------------------------------------
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for five lessons, and 300 inputs of each against the C
+# for six lessons, and 300 inputs of each against the C
 check_learn() {     # JP10
     case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
     ld="$OUT/learn-check"
     rm -rf "$ld"
     mkdir -p "$ld"
-    for lesson in count pairs bits widen items; do
+    for lesson in count pairs bits widen items largest; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
@@ -3330,7 +3330,7 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
         fi
     done
 }
-for lesson in count length reverse pairs fib divide primes items; do
+for lesson in count length largest reverse pairs fib divide primes items; do
     learn_lesson $lesson
 done
 learn_lesson bits learn 1               # parity is refused: decision 1
@@ -3347,7 +3347,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length reverse pairs fib divide bits primes widen items; do
+for lesson in count length largest reverse pairs fib divide bits primes widen items; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else

@@ -1,0 +1,7 @@
+# jp10 learn writes a decimal instruction's two operands the wrong way round: divsd n, sum divides n by sum.
+file learn.c
+old
+        stmt(F, indent, i, fmt("%s %s, %s", in->mn, src, out->name));
+new
+        stmt(F, indent, i, fmt("%s %s, %s", in->mn, out->name, src));
+end

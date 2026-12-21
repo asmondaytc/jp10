@@ -3449,6 +3449,15 @@ static void emit_insn(LFn *F, int indent, int i)
             if (F->at[i][F->result_reg] < 0)
                 refuse(i, "a ret with no value in %s", reg_names[F->result_reg]);
             rw = web_use(F, i, F->result_reg);
+            /* gcc's pxor gave the result register a 0.0 that only this ret reads */
+            if (j >= 0 && last->indent == indent && is_mn(&F->in[j], "pxor")
+                && F->dfn[j][F->result_reg] >= 0 && web_out(F, j, F->result_reg) == rw
+                && !read_elsewhere(F, rw, i)) {
+                last->code = xstrdup("return 0.0");
+                last->kind = L_RETURN;
+                line_insn(last, i);
+                return;
+            }
             /* the line just written moved the value into rax, and only rets read it */
             if (j >= 0 && last->indent == indent && starts(&F->in[j], "mov") && F->in[j].nops == 2
                 && F->in[j].op[1].kind == O_REG && F->in[j].op[1].reg == F->result_reg
@@ -3470,7 +3479,7 @@ static void emit_insn(LFn *F, int indent, int i)
                 last->code = fmt("return %s", v);
                 last->kind = L_RETURN;
                 line_insn(last, i);
-                if (starts(m, "movz") || starts(m, "movs"))
+                if ((starts(m, "movz") || starts(m, "movs")) && strstr(last->note, m->mn) == NULL)
                     add_note(last, "gcc: %s", m->mn);
                 return;
             }
@@ -3630,7 +3639,7 @@ static void emit_insn(LFn *F, int indent, int i)
                        "learn, decision 1)", in->text, src, out->bits);
             l = stmt(F, indent, i, fmt("mov %s, %s", src, out->name));
             if ((starts(in, "movz") || starts(in, "movs")) && st != NULL
-                && type_bits(st) == out->bits)
+                && (type_bits(st) == out->bits || s->kind == O_MEM))
                 add_note(l, "gcc: %s", in->mn);
             return;
         }
