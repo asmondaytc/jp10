@@ -49,6 +49,12 @@ tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh
 
+# The quick run, for everyday work: small counts, and only the broken
+# copies of what changed (tests/run_tests.sh, JP10_QUICK).  make test is
+# the test before a push.
+check: jp10 $(TOOLS)
+	JP10_QUICK=1 sh tests/run_tests.sh
+
 # The list of every public declaration in lib/, as it is now (stage 9):
 # make test fails when one changes without a note in its library's
 # Changes banner.
@@ -81,7 +87,7 @@ install: $(SOURCES) src/jp10.h
 	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(DIR)/editor/lite-xl/jp10/"
 	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
 
-.PHONY: test clean sanitize install FORCE
+.PHONY: test check clean sanitize install FORCE
 
 # A copy of jp10 built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:

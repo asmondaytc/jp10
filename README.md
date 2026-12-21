@@ -83,13 +83,18 @@ That is all `jp10` needs to build programs, and all `make test` needs.
 
 ```
 make                        # builds jp10 here; it finds its libraries in lib/
-make test                   # every test (half an hour or so)
+make test                   # every test, before a push (about 9 minutes on 12 cores)
+make check                  # the quick run, for everyday work (about 3 minutes)
 make install DIR=~/jp10     # jp10, lib/ and the editor plugin, in a folder you choose
 export PATH="$HOME/jp10:$PATH"
 ```
 
 `jp10` finds its libraries in the `lib` folder beside where it was built
 or installed; nothing else needs to be in a particular place.
+
+Both use every core (`nproc`) where tests can run side by side;
+`JP10_JOBS=2 make test` uses two, and `JP10_JOBS=1` runs everything one
+after another.
 
 ## What is optional, and what each gives you
 

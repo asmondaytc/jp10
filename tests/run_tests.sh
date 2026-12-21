@@ -48,12 +48,32 @@
 #      the C libraries installed
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
-LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-100}
-MEMORY_PROGRAMS=${MEMORY_PROGRAMS:-100}
-POINTER_PROGRAMS=${POINTER_PROGRAMS:-50}
-DIVISION_PROGRAMS=${DIVISION_PROGRAMS:-60}
-PRINT_PROGRAMS=${PRINT_PROGRAMS:-20}
-STRINGS_PROGRAMS=${STRINGS_PROGRAMS:-30}
+
+# How many things run at once where they can (the broken copies, the
+# jp10 regs comparison): every core, or JP10_JOBS.  1 runs them one after
+# another, as before.  A timed test never runs beside them: each of those
+# steps waits for all its jobs before the next test starts.
+JOBS=${JP10_JOBS:-$(nproc 2> /dev/null || echo 1)}
+case $JOBS in ''|*[!0-9]*|0) JOBS=1 ;; esac
+
+# The quick run (make check, JP10_QUICK=1), for everyday work: every
+# program and failing program once, the random tests with small counts,
+# the jp10 regs comparison on every 20th line, and only the broken copies
+# of what changed since the last commit.  make test runs everything, and
+# is the test before a push.
+QUICK=${JP10_QUICK:-0}
+[ "$QUICK" = 1 ] || QUICK=0
+q() { if [ $QUICK = 1 ]; then echo "$1"; else echo "$2"; fi; }    # QUICK FULL
+
+LAYOUT_PROGRAMS=${LAYOUT_PROGRAMS:-$(q 20 100)}
+MEMORY_PROGRAMS=${MEMORY_PROGRAMS:-$(q 20 100)}
+POINTER_PROGRAMS=${POINTER_PROGRAMS:-$(q 10 50)}
+DIVISION_PROGRAMS=${DIVISION_PROGRAMS:-$(q 12 60)}
+PRINT_PROGRAMS=${PRINT_PROGRAMS:-$(q 5 20)}
+STRINGS_PROGRAMS=${STRINGS_PROGRAMS:-$(q 6 30)}
+DEC_PRINT_VALUES=$(q 10000 100000)
+LEARN_INPUTS=$(q 300 10000)
+REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
 OUT=tests/out
 pass=0
 fail=0
@@ -94,7 +114,7 @@ done
 # them too.
 mkdir -p "$OUT/print" "$OUT/str"
 print_values=$(tests/tools/printagree "$OUT/print" $PRINT_PROGRAMS)
-dec_print_values=$(tests/tools/printagree --decimals "$OUT/print" 10 100000)
+dec_print_values=$(tests/tools/printagree --decimals "$OUT/print" 10 $DEC_PRINT_VALUES)
 str_cases=$(tests/tools/stragree "$OUT/str" $STRINGS_PROGRAMS)
 
 # wc_same FILE: the right numbers and ours, for a file.  Lines and bytes
@@ -1101,7 +1121,7 @@ check_errors() {
 
 # The register check in both directions: tests/tools/pathcheck worked out
 # whether each program must be accepted or refused.
-PATH_PROGRAMS=5000
+PATH_PROGRAMS=$(q 500 5000)
 check_paths() {
     i=1
     while [ "$i" -le "$PATH_PROGRAMS" ]; do
@@ -1289,25 +1309,46 @@ check_learn() {     # JP10
 
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
-for mut in tests/mutants/*.mut; do
+
+# The checks in the order a broken copy tries them: first those for the
+# file it breaks (its "file" line), then the rest.  Any check that fails
+# catches it; the order only saves time.
+mutant_tests() {   # MUT
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps learn"
+    case $(sed -n 's/^file //p' "$1" | head -1) in
+        learn.c|learn_read.c) first=learn ;;
+        lib/*) first="libs heap term c" ;;
+        *) first= ;;
+    esac
+    echo $first
+    for t in $all; do
+        case " $first " in *" $t "*) ;; *) echo $t ;; esac
+    done
+}
+
+# One broken copy, built in ROOT's $OUT/mutants: its line, on standard
+# output.  It runs in the folder it is started in: the project, or a copy
+# of it (below).
+run_mutant() {   # MUT ROOT
+    mut=$1
     short=${mut#tests/mutants/}
     short=${short%.mut}
     read -r what < "$mut"
-    dir="$OUT/mutants/$short"
+    dir="$2/$OUT/mutants/$short"
     mkdir -p "$dir"
     cp src/*.c src/*.h "$dir/"
     mkdir -p "$dir/lib"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
     if ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
-        continue
+        return
     fi
-    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$dir/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
         bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
-        continue
+        return
     fi
     caught=""
-    for test in errors runs data checks arguments contracts paths heap term decimals c libs jumps learn; do
+    for test in $(mutant_tests "$mut"); do
         if ! check_$test "$dir/jp10" 2> /dev/null; then
             caught="$test: $why"
             break
@@ -1318,7 +1359,71 @@ for mut in tests/mutants/*.mut; do
     else
         bad "broken copy not caught: ${what#\# }"
     fi
+}
+
+# Which broken copies run: every one, or in the quick run those of what
+# changed since the last commit (the file a copy breaks, or the copy itself)
+ROOT=$(pwd -P)
+mutants=""
+if [ $QUICK = 1 ] && git rev-parse --git-dir > /dev/null 2>&1; then
+    changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) 2> /dev/null)
+    for mut in tests/mutants/*.mut; do
+        f=$(sed -n 's/^file //p' "$mut" | head -1)
+        case $f in lib/*) ;; *) f=src/$f ;; esac
+        if printf '%s\n' "$changed" | grep -qxF -e "$f" -e "$mut"; then
+            mutants="$mutants $mut"
+        fi
+    done
+    [ -n "$mutants" ] || echo "note  broken copies: none belongs to what changed since the last commit; make test runs all $(echo tests/mutants/*.mut | wc -w)"
+else
+    mutants=$(echo tests/mutants/*.mut)     # in the shell's order, as always
+fi
+
+# Each copy's line goes to a file of its own, and the files are shown in
+# order.  With more than one job, each job works in a copy of the project
+# (the checks build their programs beside their sources) with a copy of
+# $OUT as it is now, and takes the next copy not yet taken (mkdir is the
+# lock).
+rm -rf "$OUT/mutres" "$OUT/work"
+mkdir -p "$OUT/mutres"
+nmut=$(echo $mutants | wc -w)
+if [ "$JOBS" -gt 1 ] && [ "$nmut" -gt 1 ]; then
+    slots=$JOBS
+    [ "$slots" -gt "$nmut" ] && slots=$nmut
+    s=1
+    while [ $s -le $slots ]; do
+        W="$ROOT/$OUT/work/$s"
+        mkdir -p "$W/$OUT"
+        tar -cf - --exclude=./.git --exclude="./$OUT" . | (cd "$W" && tar -xf -)
+        (cd "$OUT" && tar -cf - --exclude=./work --exclude=./mutants --exclude=./mutres .) \
+            | (cd "$W/$OUT" && tar -xf -)
+        (
+            cd "$W" || exit 1
+            k=0
+            for mut in $mutants; do
+                k=$((k + 1))
+                mkdir "$ROOT/$OUT/mutres/$k.taken" 2> /dev/null || continue
+                run_mutant "$mut" "$ROOT" > "$ROOT/$OUT/mutres/$k.out" 2>&1
+            done
+        ) &
+        s=$((s + 1))
+    done
+    wait
+else
+    k=0
+    for mut in $mutants; do
+        k=$((k + 1))
+        (run_mutant "$mut" "$ROOT") > "$OUT/mutres/$k.out" 2>&1     # counted below
+    done
+fi
+k=0
+for mut in $mutants; do
+    k=$((k + 1))
+    cat "$OUT/mutres/$k.out"
+    pass=$((pass + $(grep -c '^pass  ' "$OUT/mutres/$k.out")))
+    fail=$((fail + $(grep -c '^FAIL  ' "$OUT/mutres/$k.out")))
 done
+rm -rf "$OUT/work"
 
 # ------------------------------------------------------------------
 # 13. Errors from the jp10 command itself
@@ -1724,15 +1829,31 @@ done > "$OUT/regs.list"
 mkdir -p "$OUT/regs"
 ls lib/print.j10 lib/strings.j10 lib/arena.j10 lib/arena_check.j10 lib/heap.j10 \
    lib/heap_check.j10 lib/term.j10 >> "$OUT/regs.list"     # the libraries too
-if tests/tools/regsagree "$JP10" "$OUT/regs" $(cat "$OUT/regs.list") > "$OUT/regs.out"; then
-    ok "jp10 regs agrees with the register check on every line of $(wc -l < "$OUT/regs.list") programs and libraries: $(tail -1 "$OUT/regs.out")"
+# The files in $JOBS groups of about as many lines each (the longest
+# first, each to the group with the fewest lines so far), one regsagree
+# for each group at once; then their counts added up.
+xargs wc -l < "$OUT/regs.list" | grep -v ' total$' | sort -rn \
+    | awk -v jobs="$JOBS" -v dir="$OUT/regs" '
+        { g = 1; for (k = 2; k <= jobs; k++) if (n[k] < n[g]) g = k
+          n[g] += $1; print $2 > (dir "/group" g ".list") }'
+for list in "$OUT"/regs/group*.list; do
+    g=${list%.list}
+    tests/tools/regsagree --every $REGS_EVERY "$JP10" "$g" $(cat "$list") > "$g.out" &
+done
+wait
+cat "$OUT"/regs/group*.out > "$OUT/regs.out"
+regs_counts=$(awk '/^compared / { c += $2; r += substr($3, 2); d += $NF }
+                   END { printf "compared %d (%d where it has no value or the flags are not set), disagreed %d", c, r, d }' "$OUT/regs.out")
+if ! grep -v '^compared ' "$OUT/regs.out" | grep -q . && [ "${regs_counts##* }" = 0 ] \
+   && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$(ls "$OUT"/regs/group*.list | wc -l)" ]; then
+    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $(ls "$OUT"/regs/group*.list | wc -l) jobs: $regs_counts"
 else
-    bad "jp10 regs agrees with the register check on every line" "$(head -20 "$OUT/regs.out")"
+    bad "jp10 regs agrees with the register check on every line" "$(grep -v '^compared ' "$OUT/regs.out" | head -20)" "$regs_counts"
 fi
 
 # 1,000 random functions: what every path brings to each line, worked
 # out by tests/tools/pathcheck its own way.
-REGS_PROGRAMS=${REGS_PROGRAMS:-1000}
+REGS_PROGRAMS=${REGS_PROGRAMS:-$(q 100 1000)}
 rm -rf "$OUT/regpaths"
 mkdir -p "$OUT/regpaths"
 tests/tools/pathcheck --regs "$OUT/regpaths" "$REGS_PROGRAMS" > /dev/null
@@ -2132,7 +2253,7 @@ fi      # gdb
 
 # --- The heap and the arena (chapter 8) ----------------------------
 
-HEAP_REQUESTS=${HEAP_REQUESTS:-100000}
+HEAP_REQUESTS=${HEAP_REQUESTS:-$(q 10000 100000)}
 for build in normal test check; do
     case $build in
         normal) $JP10 build tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
@@ -2882,7 +3003,7 @@ fi
 
 # files: path_match against fnmatch, on 100,000 random patterns and names
 $JP10 build tests/files/globcheck.j10 2> "$S9/build.err"
-tests/tools/globagree "$S9" 100000
+tests/tools/globagree "$S9" $(q 10000 100000)
 tests/files/globcheck "$S9/glob.in" > "$S9/glob.got" 2>&1
 if cmp -s "$S9/glob.want" "$S9/glob.got"; then
     ok "files: path_match agrees with fnmatch on 100,000 random patterns and names"
@@ -2928,8 +3049,8 @@ slowest=0
 for kind in i64 u64 f64 text reads rec; do
     gen=$kind
     [ $kind = reads ] && gen=text
-    n=1000000
-    [ $kind = rec ] && n=200000        # 12 sorts each
+    n=$(q 100000 1000000)
+    [ $kind = rec ] && n=$(q 20000 200000)        # 12 sorts each
     for pattern in random sorted reversed equal few pipe saw; do
         tests/tools/sortagree "$SO" $gen $n $pattern 11
         start=$(date +%s%N)
@@ -2941,7 +3062,7 @@ for kind in i64 u64 f64 text reads rec; do
         [ $took -lt 3000 ] || { sort_ok="$kind, $pattern, $n items took $took ms"; break 2; }
     done
 done
-[ "$sort_ok" = yes ] && ok "sort: a million items of each kind (records: 200,000, 12 ways) agree with C, each under 3 s (slowest $slowest ms)" \
+[ "$sort_ok" = yes ] && ok "sort: $(q "100,000" "a million") items of each kind (records: $(q "20,000" "200,000"), 12 ways) agree with C, each under 3 s (slowest $slowest ms)" \
     || bad "sort: a million items" "$sort_ok"
 $JP10 build tests/sort/sortbad.j10 2> "$S9/build.err"
 if tests/sort/sortbad | cmp -s - tests/sort/sortbad.expected; then
@@ -2973,7 +3094,7 @@ for kind in normal check; do
         || bad "strbufdrive builds ($kind)" "$(cat "$S9/build.err")"
     sb_ok=yes
     for seed in 1 2 3; do
-        tests/tools/strbufagree "$S9" 100000 $seed
+        tests/tools/strbufagree "$S9" $(q 10000 100000) $seed
         tests/strbuf/strbufdrive "$S9/steps" > "$S9/strbuf.got" 2> "$S9/strbuf.err"
         cmp -s "$S9/strbuf.got" "$S9/want" && grep -qx 'pieces left 0' "$S9/strbuf.err" \
             || { sb_ok="seed $seed: $(cat "$S9/strbuf.err") $(diff "$S9/want" "$S9/strbuf.got" | head -3)"; break; }
@@ -3309,7 +3430,7 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
     else
         bad "jp10 learn $src" "$(diff "tests/learn/$1.expected" "$LE/$1.j10" | head -20)"
     fi
-    if ! tests/tools/learnagree "$1" "$LE" > "$LE/$1.counts" 2>&1; then
+    if ! tests/tools/learnagree "$1" "$LE" $LEARN_INPUTS > "$LE/$1.counts" 2>&1; then
         bad "learnagree $1" "$(cat "$LE/$1.counts")"
         return
     fi
@@ -3417,6 +3538,11 @@ fi
 
 echo
 echo "$pass passed, $fail failed, $skipped skipped"
+if [ $QUICK = 1 ]; then
+    echo
+    echo "This was the quick run (make check): small counts, and only the broken"
+    echo "copies of what changed.  make test runs everything, before a push."
+fi
 if [ "$skipped" -gt 0 ]; then
     echo
     echo "Skipped, because something they need is not installed here (a skip is"

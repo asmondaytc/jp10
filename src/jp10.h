@@ -131,6 +131,7 @@ Source *source_load(const char *path);
 
 /* --text (stage 6): the file at PATH is read from standard input. */
 void source_use_stdin(const char *path);
+void source_use_text(const char *path, const char *text);
 TokenList read_tokens(const Source *src);
 
 /* ------------------------------------------------------------------ */

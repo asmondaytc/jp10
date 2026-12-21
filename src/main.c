@@ -17,6 +17,15 @@
  * regs and asm take --text before FILE: the text comes from standard
  * input instead of the file, so the editor can ask about unsaved text.
  *
+ *   jp10 regs --probes FILE   for the tests (tests/tools/regsagree): reads
+ *                         "LINE<tab>TEXT" lines on standard input, and for
+ *                         each, checks FILE with TEXT put in before LINE
+ *                         and prints "LINE<tab>refused" when the check
+ *                         refuses that very line, else "LINE<tab>accepted".
+ *                         FILE and its libraries are read once; each copy
+ *                         is checked in a process of its own (fork), as
+ *                         the check stops at its first error.
+ *
  * build, run and asm also take --check before the file: array limits,
  * signed overflow and shift counts are then tested while the program
  * runs (chapter 6).
@@ -29,9 +38,13 @@
  * variable of the same name can point somewhere else; the tests use
  * that to try broken declaration files.
  */
+#define _POSIX_C_SOURCE 200809L    /* fork, pipe, waitpid: jp10 regs --probes */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "jp10.h"
 #include "learn.h"
@@ -629,6 +642,106 @@ static char *build(const char *path)
     return base;
 }
 
+static void regs_probe(const char *path, Source *src, char *line);
+
+/* jp10 regs --probes FILE: see the head of this file */
+static void regs_probes(const char *path)
+{
+    Source *src;
+    char line[4096];
+
+    allow_library = 1;
+    {
+        /* the file and its libraries, read and checked once: each copy
+         * below finds the libraries already read */
+        Program *prog = read_program(path, NULL);
+
+        check_program(prog);
+    }
+    src = source_load(path);
+    /* every probe read before the first copy runs: a copy that stops at
+     * an error leaves through exit, which would move the standard input
+     * the two processes share back to where its own buffer stood */
+    {
+        char **all = NULL;
+        int nall = 0, q;
+
+        while (fgets(line, sizeof line, stdin) != NULL) {
+            all = xrealloc(all, sizeof *all * (size_t)(nall + 1));
+            all[nall++] = xstrdup(line);
+        }
+        for (q = 0; q < nall; q++)
+            regs_probe(path, src, all[q]);
+    }
+}
+
+/* One probe of jp10 regs --probes: "LINE<tab>TEXT" */
+static void regs_probe(const char *path, Source *src, char *line)
+{
+    {
+        char *tab = strchr(line, '\t'), *text, want[1200], out[8192];
+        size_t before = 0, n = 0;
+        int at, k, fd[2];
+        ssize_t got;
+        pid_t pid;
+
+        if (tab == NULL)
+            error_plain("jp10 regs --probes: a line without a tab on standard input\n"
+                        "Write each as: LINE<tab>TEXT");
+        at = atoi(line);
+        if (at < 1 || at > src->nlines + 1)
+            error_plain("jp10 regs --probes: %d is not a line of %s", at, path);
+        tab++;
+        tab[strcspn(tab, "\n")] = '\0';
+        /* the copy: the lines before AT, the text, then the rest */
+        for (k = 0; k < at - 1; k++)
+            before += strlen(src->lines[k]) + 1;
+        text = xmalloc(src->size + strlen(tab) + 2);
+        memcpy(text, src->text, before < src->size ? before : src->size);
+        n = before < src->size ? before : src->size;
+        if (n > 0 && text[n - 1] != '\n')
+            text[n++] = '\n';
+        memcpy(text + n, tab, strlen(tab));
+        n += strlen(tab);
+        text[n++] = '\n';
+        if (before < src->size) {
+            memcpy(text + n, src->text + before, src->size - before);
+            n += src->size - before;
+        }
+        text[n] = '\0';
+        fflush(stdout);
+        fflush(stderr);
+        if (pipe(fd) != 0)
+            error_plain("jp10 regs --probes: cannot make a pipe for a copy");
+        pid = fork();
+        if (pid < 0)
+            error_plain("jp10 regs --probes: cannot start a process for a copy");
+        if (pid == 0) {
+            Program *copy;
+
+            close(fd[0]);
+            dup2(fd[1], 2);
+            source_use_text(path, text);
+            copy = read_program(path, NULL);
+            check_program(copy);
+            fflush(stderr);
+            _exit(0);
+        }
+        close(fd[1]);
+        n = 0;
+        while ((got = read(fd[0], out + n, sizeof out - 1 - n)) > 0)
+            n += (size_t)got;
+        out[n] = '\0';
+        while ((got = read(fd[0], want, sizeof want)) > 0)
+            ;                               /* the rest, unread */
+        close(fd[0]);
+        waitpid(pid, NULL, 0);
+        free(text);
+        snprintf(want, sizeof want, "%s:%d: error:", path, at);
+        printf("%d\t%s\n", at, strstr(out, want) != NULL ? "refused" : "accepted");
+    }
+}
+
 static void usage(void)
 {
     fputs("usage: jp10 build FILE   translate, assemble and link\n"
@@ -664,6 +777,12 @@ int main(int argc, char **argv)
     if (argc >= 2 && strcmp(argv[1], "learn") == 0)
         return learn_main(argc, argv);
 
+    /* jp10 regs --probes FILE: many copies of FILE, each with one line put
+     * in, checked in one run (for tests/tools/regsagree) */
+    if (argc == 4 && strcmp(argv[1], "regs") == 0 && strcmp(argv[2], "--probes") == 0) {
+        regs_probes(argv[3]);
+        return 0;
+    }
     /* jp10 regs [--text] FILE [LINE] (stage 6): without LINE, every line */
     if (argc >= 2 && strcmp(argv[1], "regs") == 0) {
         int text = argc >= 3 && strcmp(argv[2], "--text") == 0;

@@ -35,6 +35,17 @@ void source_use_stdin(const char *path)
     text_for = path;
 }
 
+/* The text "jp10 regs --probes" gives instead of the file: a copy of it
+ * with one line put in, checked without writing it anywhere.  NULL for
+ * none. */
+static const char *given_path = NULL, *given_text = NULL;
+
+void source_use_text(const char *path, const char *text)
+{
+    given_path = path;
+    given_text = text;
+}
+
 Source *source_load(const char *path)
 {
     FILE *f;
@@ -45,13 +56,21 @@ Source *source_load(const char *path)
     char *p, *start;
     int from_stdin = text_for != NULL && strcmp(text_for, path) == 0;
 
-    f = from_stdin ? stdin : fopen(path, "rb");
-    if (f == NULL)
+    int given = given_path != NULL && strcmp(given_path, path) == 0;
+
+    f = given ? NULL : from_stdin ? stdin : fopen(path, "rb");
+    if (f == NULL && !given)
         error_plain("cannot open %s\nCheck the file name and that you can read it.",
                     path);
+    if (given) {
+        size = strlen(given_text);
+        cap = size + 1;
+        text = xmalloc(cap);
+        memcpy(text, given_text, size);
+    }
 
     /* Read the whole file, however long it is. */
-    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) {
+    while (!given && (n = fread(chunk, 1, sizeof chunk, f)) > 0) {
         if (size + n + 1 > cap) {
             cap = (size + n + 1) * 2;
             text = xrealloc(text, cap);
@@ -59,7 +78,7 @@ Source *source_load(const char *path)
         memcpy(text + size, chunk, n);
         size += n;
     }
-    if (!from_stdin)
+    if (!from_stdin && !given)
         fclose(f);
     if (text == NULL)
         text = xmalloc(1);

@@ -23,6 +23,16 @@
  * by its jump.  It prints how many it compared, or each disagreement, and
  * exits 1 if there was one.
  *
+ * For speed, jp10 regs answers for every line of FILE in one run ("JP10
+ * regs FILE"), and the copies are checked in one run too ("JP10 regs
+ * --probes FILE", which reads FILE and its libraries once).  Every 50th
+ * line is also asked on its own ("JP10 regs FILE LINE", as the editor
+ * does), and its copies checked one run each, as a copy in a file of its
+ * own: the two ways must agree.
+ *
+ * With --every N first, only every Nth line that holds a statement (the
+ * first always), and every 50th line (the quick run, make check).
+ *
  *   regsagree --paths JP10 DIR COUNT
  *
  * compares "JP10 regs" with what tests/tools/pathcheck --regs worked out
@@ -42,6 +52,7 @@ static char *lines[MAX_LINES];
 static int nlines;
 static const char *jp10, *out_dir;
 static long compared, refusals, wrong;
+static int every = 1;           /* --every N: only every Nth line (the quick run) */
 
 static char *dup(const char *s)
 {
@@ -67,6 +78,31 @@ static int capture(const char *cmd, char *buf, size_t size)
     buf[n] = '\0';
     status = pclose(p);
     return status == -1 ? -1 : (status >> 8) & 0xFF;
+}
+
+/* Run a command and keep all it prints, however long */
+static char *capture_all(const char *cmd, int *status)
+{
+    FILE *p = popen(cmd, "r");
+    size_t n = 0, cap = 1 << 16, got;
+    char *buf = malloc(cap);
+    int st;
+
+    if (p == NULL || buf == NULL)
+        exit(2);
+    while ((got = fread(buf + n, 1, cap - n - 1, p)) > 0) {
+        n += got;
+        if (n + 1 >= cap) {
+            cap *= 2;
+            buf = realloc(buf, cap);
+            if (buf == NULL)
+                exit(2);
+        }
+    }
+    buf[n] = '\0';
+    st = pclose(p);
+    *status = st == -1 ? -1 : (st >> 8) & 0xFF;
+    return buf;
 }
 
 /* The file being compared, and where its copy goes: in a folder of its
@@ -124,17 +160,115 @@ static int refused_at(const char *text, int at)
     return strstr(out, want) != NULL;
 }
 
+/* The copies of one file, checked together by jp10 regs --probes */
+typedef struct {
+    int line, expect_refused;
+    char *text, *what;
+} Probe;
+
+static Probe *probes;
+static int nprobes, cprobes;
+
 static void compare(const char *file, int line, const char *what, int expect_refused,
                     const char *text)
 {
-    int refused = refused_at(text, line);
+    (void)file;
+    if (nprobes == cprobes) {
+        cprobes = cprobes ? cprobes * 2 : 1024;
+        probes = realloc(probes, sizeof *probes * (size_t)cprobes);
+        if (probes == NULL)
+            exit(2);
+    }
+    probes[nprobes].line = line;
+    probes[nprobes].expect_refused = expect_refused;
+    probes[nprobes].text = dup(text);
+    probes[nprobes].what = dup(what);
+    nprobes++;
+}
 
-    compared++;
-    refusals += expect_refused;
-    if (refused != expect_refused) {
-        wrong++;
-        printf("%s:%d: jp10 regs says %s, but the check %s \"%s\" there\n", file, line, what,
-               refused ? "refuses" : "accepts", text);
+/* Check every copy of the file at once, and every 50th line's copies one
+ * by one as well */
+static void run_probes(const char *file)
+{
+    char path[1200], cmd[3200], *out, *p;
+    FILE *f;
+    int k, status;
+
+    snprintf(path, sizeof path, "%s.probes", copy_path);
+    f = fopen(path, "w");
+    if (f == NULL) {
+        fprintf(stderr, "regsagree: cannot write %s\n", path);
+        exit(2);
+    }
+    for (k = 0; k < nprobes; k++)
+        fprintf(f, "%d\t%s\n", probes[k].line, probes[k].text);
+    fclose(f);
+    /* warnings go to standard error, and only the answers come out */
+    snprintf(cmd, sizeof cmd, "%s regs --probes '%s' < '%s' 2> '%s.err'", jp10, file, path, path);
+    out = capture_all(cmd, &status);
+    p = out;
+    for (k = 0; k < nprobes; k++) {
+        Probe *q = &probes[k];
+        int line, refused;
+        char word[16];
+
+        if (status != 0 || sscanf(p, "%d\t%15s", &line, word) != 2 || line != q->line) {
+            wrong++;
+            printf("%s: jp10 regs --probes did not answer for every copy:\n%.400s\n", file, out);
+            break;
+        }
+        refused = strcmp(word, "refused") == 0;
+        compared++;
+        refusals += q->expect_refused;
+        if (refused != q->expect_refused) {
+            wrong++;
+            printf("%s:%d: jp10 regs says %s, but the check %s \"%s\" there\n", file, q->line,
+                   q->what, refused ? "refuses" : "accepts", q->text);
+        }
+        if (q->line % 50 == 0 && refused_at(q->text, q->line) != refused) {
+            wrong++;
+            printf("%s:%d: \"%s\" is %s by jp10 regs --probes, but not in a copy of its own\n",
+                   file, q->line, q->text, refused ? "refused" : "accepted");
+        }
+        p = strchr(p, '\n');
+        if (p == NULL)
+            break;
+        p++;
+    }
+    for (k = 0; k < nprobes; k++) {
+        free(probes[k].text);
+        free(probes[k].what);
+    }
+    nprobes = 0;
+    free(out);
+    remove(path);
+    snprintf(cmd, sizeof cmd, "%s.err", path);
+    remove(cmd);
+}
+
+/* What jp10 regs says before one line, from its "at" line to the next:
+ * in the answer for every line, or the answer for one; NULL if none */
+static char *block_of(const char *out, int line)
+{
+    char want[32];
+    const char *at, *end;
+
+    snprintf(want, sizeof want, "at\t%d\t", line);
+    at = strncmp(out, want, strlen(want)) == 0 ? out : strstr(out, want);
+    while (at != NULL && at != out && at[-1] != '\n')
+        at = strstr(at + 1, want);
+    if (at == NULL)
+        return NULL;
+    end = strstr(at + 1, "\nat\t");
+    end = end != NULL ? end + 1 : at + strlen(at);
+    {
+        char *b = malloc((size_t)(end - at) + 1);
+
+        if (b == NULL)
+            exit(2);
+        memcpy(b, at, (size_t)(end - at));
+        b[end - at] = '\0';
+        return b;
     }
 }
 
@@ -154,6 +288,8 @@ static void probe(char *text, size_t size, const char *name, const char *type)
 static void one_file(const char *file)
 {
     long before = compared;
+    char *whole;
+    int nstmt = 0;
 
     FILE *f = fopen(file, "r");
     char buf[4096];
@@ -168,15 +304,42 @@ static void one_file(const char *file)
         lines[nlines++] = dup(buf);
     fclose(f);
     set_copy_path(file);
+    {
+        char cmd[2048];
+        int st;
+
+        snprintf(cmd, sizeof cmd, "%s regs '%s' 2>/dev/null", jp10, file);
+        whole = capture_all(cmd, &st);
+        if (st != 0) {
+            wrong++;
+            printf("%s: jp10 regs for every line failed\n", file);
+        }
+    }
 
     for (line = 1; line <= nlines; line++) {
-        char cmd[2048], out[16384], *p, *save;
+        char out[16384], *p, *save, *blk;
         int at, found, fline;
         char func[256];
 
-        snprintf(cmd, sizeof cmd, "%s regs '%s' %d 2>/dev/null", jp10, file, line);
-        if (capture(cmd, out, sizeof out) != 0)
-            continue;
+        blk = block_of(whole, line);
+        if (line % 50 == 0) {
+            /* asked on its own, as the editor does: the same answer */
+            char cmd[2048], one[16384], *b1;
+
+            snprintf(cmd, sizeof cmd, "%s regs '%s' %d 2>/dev/null", jp10, file, line);
+            capture(cmd, one, sizeof one);
+            b1 = block_of(one, line);
+            if ((b1 == NULL) != (blk == NULL) || (b1 != NULL && strcmp(b1, blk) != 0)) {
+                wrong++;
+                printf("%s:%d: jp10 regs answers for this line on its own otherwise than for "
+                       "every line\n", file, line);
+            }
+            free(b1);
+        }
+        if (blk == NULL)
+            continue;       /* outside a function */
+        snprintf(out, sizeof out, "%s", blk);
+        free(blk);
         /* the "at" line, after the stackat and data lines */
         {
             const char *a = strncmp(out, "at\t", 3) == 0 ? out : strstr(out, "\nat\t");
@@ -192,6 +355,8 @@ static void one_file(const char *file)
             continue;       /* no statement here, or the function's first line */
         if (strstr(out, "\tfit\t") != NULL)
             continue;       /* straight after fit */
+        if (nstmt++ % every != 0 && line % 50 != 0)
+            continue;       /* --every: the first statement, then every Nth */
 
         for (p = strtok_r(out, "\n", &save); p != NULL; p = strtok_r(NULL, "\n", &save)) {
             char kind[16], f1[256], f2[512], f3[256], f4[256], f5[64];
@@ -242,6 +407,8 @@ static void one_file(const char *file)
             }
         }
     }
+    run_probes(file);
+    free(whole);
     /* a file with statements but nothing compared means the test went
      * blind, as it once did when jp10 regs added lines before "at" */
     remove(copy_path);
@@ -373,8 +540,15 @@ int main(int argc, char **argv)
     if (argc >= 2 && strcmp(argv[1], "--paths") == 0)
         return paths(argc, argv);
 
+    if (argc >= 3 && strcmp(argv[1], "--every") == 0) {
+        every = atoi(argv[2]);
+        if (every < 1)
+            every = 1;
+        argc -= 2;
+        argv += 2;
+    }
     if (argc < 4) {
-        fprintf(stderr, "usage: regsagree JP10 OUT FILE...\n");
+        fprintf(stderr, "usage: regsagree [--every N] JP10 OUT FILE...\n");
         return 2;
     }
     jp10 = argv[1];
