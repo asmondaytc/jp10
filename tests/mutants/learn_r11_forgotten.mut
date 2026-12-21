@@ -1,0 +1,7 @@
+# jp10 learn leaves r11 out of changes, which an index into items of 16 bytes uses.
+file learn.c
+old
+        if (F->uses_r11)
+            F->changes |= bit(R11);
+new
+end

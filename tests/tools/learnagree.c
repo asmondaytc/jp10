@@ -20,8 +20,9 @@
  *
  * A record: the function's number (8 bytes), then each argument in a slot:
  * a number 8 bytes, little-endian, read at the parameter's own size; text
- * and a buffer 64 bytes; an array 256 bytes (64 int); a place for an
- * answer 8 bytes.
+ * and a buffer 64 bytes; an array 256 bytes (64 int, or 16 struct item);
+ * a place for an answer 8 bytes.  A decimal result is compared bit for
+ * bit; a pointer into an array of items, as the item's number.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -37,9 +38,10 @@
 #include "../../learn/bits.c"
 #include "../../learn/primes.c"
 #include "../learn/widen.c"
+#include "../../learn/items.c"
 
-enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT };
-enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF };
+enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS };
+enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
 
 typedef struct {
     const char *lesson, *name;
@@ -70,6 +72,9 @@ static const Spec specs[] = {
     { "widen", "low_byte", R_I64, { A_I8 } },
     { "widen", "pick", R_I64, { A_ARR, A_I32 } },
     { "widen", "wide", R_U64, { A_I32 } },
+    { "items", "stock_value", R_F64, { A_ITEMS, A_I64 } },
+    { "items", "cheapest", R_ITEM, { A_ITEMS, A_I64 } },
+    { "items", "restock", R_NONE, { A_ITEMS, A_I32 } },
 };
 #define NSPECS ((int)(sizeof specs / sizeof specs[0]))
 
@@ -148,9 +153,32 @@ static int make_input(const Spec *s, Input *in, int k)
 
             for (j = 0; j < 64; j++)
                 in->arr[a][j] = (int32_t)(rnd() % 2 ? between(-50, 50) : (int32_t)rnd());
+        } else if (kind == A_ITEMS) {
+            struct item *it = (struct item *)in->arr[a];
+            static const double odd[] = { 0.0, -0.0, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1e308,
+                                          -1e308, 5e-324 };
+            int j;
+
+            for (j = 0; j < 16; j++) {
+                uint64_t r = rnd();
+
+                it[j].id = (int)rnd();
+                it[j].count = rnd() % 3 ? (int)between(-1000, 1000) : (int)rnd();
+                it[j].price = r % 8 == 0 ? odd[rnd() % 8]
+                            : (double)between(-100000, 100000) / (double)between(1, 1000);
+            }
         } else if (kind != A_OUT) {
             in->num[a] = number(kind, k);
         }
+    }
+    if (!strcmp(s->name, "stock_value") || !strcmp(s->name, "cheapest"))
+        in->num[1] = k == 0 ? 0 : between(0, 16);
+    if (!strcmp(s->name, "restock")) {
+        int c = ((struct item *)in->arr[0])->count;
+
+        /* it->count += more must not overflow */
+        if ((int64_t)c + in->num[1] > INT32_MAX || (int64_t)c + in->num[1] < INT32_MIN)
+            return 0;
     }
     /* what each function can take */
     if (!strcmp(s->name, "reverse") || !strcmp(s->name, "find_pair")) {
@@ -228,12 +256,21 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "low_byte")) r = low_byte((signed char)N(0));
     else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
     else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
+    else if (!strcmp(s->name, "stock_value")) {
+        double d = stock_value((const struct item *)in->arr[0], N(1));
+
+        memcpy(&ur, &d, 8);
+    } else if (!strcmp(s->name, "cheapest")) {
+        struct item *b = cheapest((struct item *)in->arr[0], N(1));
+
+        r = b == NULL ? -1 : b - (struct item *)in->arr[0];
+    } else if (!strcmp(s->name, "restock")) restock((struct item *)in->arr[0], (int)N(1));
 #undef T
 #undef N
     fprintf(out, "%s", s->name);
     switch (s->result) {
-    case R_I32: case R_I64: fprintf(out, " %ld", r); break;
-    case R_U32: case R_U64: fprintf(out, " %lu", ur); break;
+    case R_I32: case R_I64: case R_ITEM: fprintf(out, " %ld", r); break;
+    case R_U32: case R_U64: case R_F64: fprintf(out, " %lu", ur); break;
     case R_PTR_BUF: fprintf(out, " %s", pr == in->text[0] ? "the buffer" : "elsewhere"); break;
     }
     /* the memory it leaves behind */
@@ -248,6 +285,13 @@ static void run_c(const Spec *s, Input *in, FILE *out)
                 fprintf(out, " %d", in->arr[j][q]);
         if (s->args[j] == A_OUT)
             fprintf(out, " %ld", (long)in->num[j]);
+        if (s->args[j] == A_ITEMS)
+            for (q = 0; q < 32; q++) {
+                uint64_t w;
+
+                memcpy(&w, (char *)in->arr[j] + q * 8, 8);
+                fprintf(out, " %lu", (unsigned long)w);
+            }
     }
     fputc('\n', out);
 }
@@ -261,7 +305,7 @@ static void write_record(const Spec *s, int id, const Input *in, FILE *f)
     for (a = 0; a < 4 && s->args[a] != A_NONE; a++) {
         switch (s->args[a]) {
         case A_TEXT: case A_BUF: fwrite(in->text[a], 64, 1, f); break;
-        case A_ARR: fwrite(in->arr[a], 256, 1, f); break;
+        case A_ARR: case A_ITEMS: fwrite(in->arr[a], 256, 1, f); break;
         case A_OUT: v = 0; fwrite(&v, 8, 1, f); break;
         default: fwrite(&in->num[a], 8, 1, f); break;
         }
@@ -284,7 +328,11 @@ static const char *jtype(int kind)
 /* The JP10 driver: the same records, the same lines */
 static void write_driver(FILE *f, const char *lesson, int *have)
 {
-    int k, a;
+    int k, a, items = 0;
+
+    for (k = 0; k < NSPECS; k++)
+        for (a = 0; a < 4 && have[k]; a++)
+            items |= specs[k].args[a] == A_ITEMS;
 
     fprintf(f, "# drive_%s: the functions jp10 learn wrote for learn/%s.c, on the\n"
                "# inputs learnagree wrote; prints what learnagree's C printed\n"
@@ -307,6 +355,8 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                 fprintf(f, "          f%d_%d : *i32\n", k, a);
             else if (kind == A_OUT)
                 fprintf(f, "          f%d_%d : *i64\n", k, a);
+            else if (kind == A_ITEMS)
+                fprintf(f, "          f%d_%d : *item\n          f%d_%dr : *u64\n", k, a, k, a);
             else
                 fprintf(f, "          f%d_%d : %s\n", k, a, jtype(kind));
         }
@@ -331,7 +381,14 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                "          rsi sp   : *i64\n"
                
                "          rbp t    : *u8\n"
-               "          r8  v    : i64\n\n");
+               "          r8  v    : i64\n"
+               "          r8  vu   : u64\n"
+               "          xmm0 rf  : f64\n");
+    if (items)
+        fprintf(f, "          rcx wit  : *item\n"
+                   "          rax rit  : *item\n"
+                   "          rdi t3   : *item\n");
+    fprintf(f, "\n");
     fprintf(f, "    lea bytes, bp\n    lea size, sp\n"
                "    mov file_read_all(argv[1], bp, sp), s\n"
                "    if s < 0 {\n        call eprint(\"drive: cannot read \", argv[1], \"\\n\")\n"
@@ -362,6 +419,11 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                 fprintf(f, "            mov p as *i64, w\n            mov w, f%d_%d\n"
                            "            add 8, p\n", k, a);
                 break;
+            case A_ITEMS:
+                fprintf(f, "            mov p as *item, wit\n            mov wit, f%d_%d\n"
+                           "            mov p as *u64, wu64\n            mov wu64, f%d_%dr\n"
+                           "            add 256, p\n", k, a, k, a);
+                break;
             case A_I32:
                 fprintf(f, "            mov p as *i32, w32\n            mov w32[0], f%d_%d\n"
                            "            add 8, p\n", k, a);
@@ -391,7 +453,8 @@ static void write_driver(FILE *f, const char *lesson, int *have)
         {
             const char *rv = s->result == R_I32 ? "r32" : s->result == R_I64 ? "r64"
                            : s->result == R_U32 ? "ru32" : s->result == R_U64 ? "ru64"
-                           : s->result == R_PTR_BUF ? "rp" : NULL;
+                           : s->result == R_PTR_BUF ? "rp" : s->result == R_F64 ? "rf"
+                           : s->result == R_ITEM ? "rit" : NULL;
 
             fprintf(f, "            ");
             if (rv != NULL)
@@ -406,6 +469,15 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                            "            if rp = t {\n                call print(\"%s the buffer\")\n"
                            "            } else {\n                call print(\"%s elsewhere\")\n            }\n",
                         k, s->name, s->name);
+            } else if (s->result == R_F64) {
+                fprintf(f, "            mov rf as u64, ru64\n"
+                           "            call print(\"%s \", ru64)\n", s->name);
+            } else if (s->result == R_ITEM) {
+                fprintf(f, "            mov -1, v\n            mov 0, k\n            loop {\n"
+                           "                cmp 16, k\n                jge break\n"
+                           "                mov f%d_0, t3\n                lea t3[k], t3\n"
+                           "                if rit = t3 { mov k, v }\n                inc k\n"
+                           "            }\n            call print(\"%s \", v)\n", k, s->name);
             } else if (rv != NULL) {
                 fprintf(f, "            call print(\"%s \", %s)\n", s->name, rv);
             } else {
@@ -430,6 +502,12 @@ static void write_driver(FILE *f, const char *lesson, int *have)
             if (kind == A_OUT)
                 fprintf(f, "            mov f%d_%d, w\n            mov w[0], v\n"
                            "            call print(\" \", v)\n", k, a);
+            if (kind == A_ITEMS)
+                fprintf(f, "            mov 0, k\n            loop {\n"
+                           "                cmp 32, k\n                jge break\n"
+                           "                mov f%d_%dr, wu64\n                mov wu64[k], vu\n"
+                           "                call print(\" \", vu)\n                inc k\n"
+                           "            }\n", k, a);
         }
         fprintf(f, "            call print(\"\\n\")\n            continue\n        }\n");
     }

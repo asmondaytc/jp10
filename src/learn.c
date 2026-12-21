@@ -41,7 +41,8 @@
 
 #include "learn.h"
 
-#define NR 16                   /* the general registers, RAX ... R15 */
+#define NR 32                   /* the registers followed: RAX ... R15, XMM0 ... XMM15 */
+#define NG 16                   /* the general registers, RAX ... R15 */
 #define EXIT_BLOCK (-2)         /* past the end: the function returns */
 
 /* ------------------------------------------------------------------ */
@@ -168,6 +169,9 @@ typedef struct {
     int maxdef;
     int copy_of_param;
     char *comment;
+    int scaled_of;              /* an index gcc scaled itself: 1 + the web it scales */
+    int scaled_at;              /* the mov that starts gcc's scaling */
+    int lea_of;                 /* the add that ends a folded &base[index]: 1 + the base's web */
 } LWeb;
 
 typedef struct {
@@ -230,6 +234,7 @@ struct LFn {
     char *regs_text;
     char *param_note;
     int param_ok[6];
+    int uses_r11;               /* a line JP10 writes with r11: an index into odd-sized items */
 };
 
 static LFn *fns;
@@ -240,7 +245,6 @@ static int is_jcc(const char *m)
     return m[0] == 'j' && strcmp(m, "jmp") != 0;
 }
 
-static const char *const arg_regs_names[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
 static const int arg_regs[6] = { RDI, RSI, RDX, RCX, R8, R9 };
 
 static int callee_saved(int r)
@@ -261,6 +265,73 @@ static LFn *find_fn(const char *name)
 /* ------------------------------------------------------------------ */
 /* Types                                                              */
 /* ------------------------------------------------------------------ */
+
+/* The structs the functions use, declared at the top of the output */
+static CType **lstructs;
+static int nlstructs;
+
+static CType *struct_named(const char *name)
+{
+    int k;
+
+    for (k = 0; k < nlstructs; k++)
+        if (strcmp(lstructs[k]->name, name) == 0)
+            return lstructs[k];
+    return NULL;
+}
+
+static char *jp10_type(CType *t, const char **why);
+
+/* A struct a function uses: its fields must all have JP10 types */
+static char *use_struct(CType *t, const char **why)
+{
+    int k;
+
+    if (t->name == NULL || t->name[0] == '\0') {
+        *why = "a struct with no name";
+        return NULL;
+    }
+    if (struct_named(t->name) != NULL)
+        return xstrdup(t->name);
+    if (is_reserved_word(t->name)) {
+        *why = "a struct whose name is a JP10 word";
+        return NULL;
+    }
+    if (t->nmembers == 0) {
+        *why = "a struct whose fields the debugging information does not give";
+        return NULL;
+    }
+    /* listed before its fields are looked at: a struct may point to itself */
+    lstructs = grow_one(lstructs, (size_t)nlstructs, sizeof *lstructs);
+    lstructs[nlstructs++] = t;
+    for (k = 0; k < t->nmembers; k++) {
+        CType *m = learn_strip(t->members[k].type);
+        char *ft;
+
+        if (t->members[k].name == NULL || is_reserved_word(t->members[k].name)) {
+            nlstructs--;
+            *why = "a struct with a field whose name is a JP10 word, or that has none";
+            return NULL;
+        }
+        if (m != NULL && m->kind == LT_ARRAY) {
+            CType *it = learn_strip(m->target);
+
+            ft = it != NULL && (it->kind == LT_INT || it->kind == LT_CHAR || it->kind == LT_FLOAT)
+                 && m->count > 0 ? jp10_type(it, why) : NULL;
+            if (ft == NULL)
+                *why = "a struct with an array field JP10 has no form for";
+        } else if (m != NULL && m->kind == LT_STRUCT) {
+            ft = use_struct(m, why);
+        } else {
+            ft = jp10_type(m, why);
+        }
+        if (ft == NULL) {
+            nlstructs--;
+            return NULL;
+        }
+    }
+    return xstrdup(t->name);
+}
 
 /* The JP10 type of a C type, or NULL with *why set */
 static char *jp10_type(CType *t, const char **why)
@@ -297,27 +368,25 @@ static char *jp10_type(CType *t, const char **why)
                 return xstrdup("reads *u8");  /* const void * */
         }
         to = learn_strip(to);
-        if (to != NULL && to->kind == LT_STRUCT) {
-            *why = "a struct (structs come in part 3)";
-            return NULL;
-        }
-        if (to != NULL && to->kind == LT_FLOAT) {
-            *why = "a decimal (decimals come in part 3)";
-            return NULL;
-        }
-        inner = jp10_type(to, why);
+        if (to != NULL && to->kind == LT_STRUCT)
+            inner = use_struct(to, why);
+        else
+            inner = jp10_type(to, why);
         if (inner == NULL)
             return NULL;
         return fmt("%s*%s", ro ? "reads " : "", inner);
     }
     case LT_FLOAT:
-        *why = "a decimal (decimals come in part 3)";
-        return NULL;
+        if (t->size != 4 && t->size != 8) {
+            *why = "a decimal of a size JP10 does not have (long double)";
+            return NULL;
+        }
+        return fmt("f%ld", t->size * 8);
     case LT_STRUCT:
-        *why = "a struct (structs come in part 3)";
+        *why = "a struct as a value (a JP10 function takes and gives a pointer to one)";
         return NULL;
     case LT_ARRAY:
-        *why = "an array (arrays of structs come in part 3)";
+        *why = "an array variable (it would be on the stack)";
         return NULL;
     case LT_CONST:
         return jp10_type(t->target, why);
@@ -344,7 +413,17 @@ static int pointee_size(const char *t)
     p++;
     if (*p == '*' || strncmp(p, "reads", 5) == 0)
         return 8;
+    if (struct_named(p) != NULL)
+        return (int)struct_named(p)->size;
     return atoi(p + 1) / 8;
+}
+
+/* The struct a pointer type points to, or NULL */
+static CType *pointee_struct(const char *t)
+{
+    const char *p = strchr(t, '*');
+
+    return p != NULL ? struct_named(p + 1) : NULL;
 }
 
 static char *pointee_type(const char *t)
@@ -826,6 +905,60 @@ static int fn_returns_value(CFunc *c)
     return t != NULL && t->kind != LT_VOID;
 }
 
+static int is_decimal_type(CType *t)
+{
+    t = learn_strip(t);
+    while (t != NULL && t->kind == LT_CONST)
+        t = learn_strip(t->target);
+    return t != NULL && t->kind == LT_FLOAT;
+}
+
+/* The register a function's result comes back in */
+static int result_reg_of(CFunc *c)
+{
+    return is_decimal_type(c->type) ? XMM0 : RAX;
+}
+
+/* The register parameter k comes in: whole numbers and pointers in rdi,
+ * rsi ..., decimals in xmm0, xmm1 ...; REG_NONE past them */
+static int param_reg(CFunc *c, int k)
+{
+    int j, ints = 0, decs = 0;
+
+    for (j = 0; j < k; j++) {
+        if (is_decimal_type(c->params[j].type))
+            decs++;
+        else
+            ints++;
+    }
+    if (is_decimal_type(c->params[k].type))
+        return decs < 8 ? XMM0 + decs : REG_NONE;
+    return ints < 6 ? arg_regs[ints] : REG_NONE;
+}
+
+static unsigned xmm_all(void)
+{
+    unsigned m = 0;
+    int r;
+
+    for (r = XMM0; r <= XMM15; r++)
+        m |= 1u << r;
+    return m;
+}
+
+/* Decimal instructions: SSE's scalar ones gcc uses */
+static int is_sse_arith(const char *m)
+{
+    static const char *const a[] = { "addsd", "subsd", "mulsd", "divsd", "addss", "subss",
+                                     "mulss", "divss", "minsd", "maxsd", "minss", "maxss", NULL };
+    int k;
+
+    for (k = 0; a[k] != NULL; k++)
+        if (strcmp(m, a[k]) == 0)
+            return 1;
+    return 0;
+}
+
 /* What an instruction reads and writes, among the general registers.
  * *two: the registers it reads and writes as one value. */
 static void effects(LFn *F, int i, unsigned *use, unsigned *def, unsigned *clob, unsigned *two)
@@ -840,18 +973,56 @@ static void effects(LFn *F, int i, unsigned *use, unsigned *def, unsigned *clob,
     if (F->skip[i] == 2)                    /* the prologue and epilogue */
         return;
     if (is_mn(in, "call")) {
-        int na = callee_nargs(F, in);
+        LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
 
-        for (k = 0; k < na && k < 6; k++)
-            *use |= bit(arg_regs[k]);
+        if (g != NULL) {
+            for (k = 0; k < g->c->nparams; k++)
+                *use |= bit(param_reg(g->c, k));
+        } else {
+            for (k = 0; k < 6; k++)
+                *use |= bit(arg_regs[k]);
+        }
         *clob = bit(RAX) | bit(RCX) | bit(RDX) | bit(RSI) | bit(RDI) | bit(R8) | bit(R9)
-                | bit(R10) | bit(R11);
-        *def = bit(RAX);
+                | bit(R10) | bit(R11) | xmm_all();
+        *def = g != NULL && fn_returns_value(g->c) ? bit(result_reg_of(g->c)) : bit(RAX);
         return;
     }
     if (is_mn(in, "ret")) {
         if (fn_returns_value(F->c))
-            *use = bit(RAX);
+            *use = bit(result_reg_of(F->c));
+        return;
+    }
+    /* decimals */
+    if (d != NULL && n == 2 && (strcmp(bm, "pxor") == 0 || strcmp(bm, "xorpd") == 0
+                                || strcmp(bm, "xorps") == 0)
+        && in->op[0].kind == O_REG && d->kind == O_REG && in->op[0].reg == d->reg) {
+        *def = bit(d->reg);                 /* a new zero */
+        return;
+    }
+    if (d != NULL && n == 2 && (is_sse_arith(in->mn) || strncmp(in->mn, "cvt", 3) == 0
+                                || strncmp(in->mn, "ucomis", 6) == 0
+                                || strncmp(in->mn, "comis", 5) == 0
+                                || is_mn(in, "movsd") || is_mn(in, "movss")
+                                || is_mn(in, "movapd") || is_mn(in, "movaps")
+                                || is_mn(in, "sqrtsd") || is_mn(in, "sqrtss"))) {
+        COp *a = &in->op[0];
+
+        *use = a->kind == O_REG ? bit(a->reg) : addr_regs(a);
+        if (d->kind == O_MEM) {
+            *use |= addr_regs(d);
+            return;
+        }
+        if (strncmp(in->mn, "ucomis", 6) == 0 || strncmp(in->mn, "comis", 5) == 0) {
+            *use |= bit(d->reg);
+            return;
+        }
+        if (is_sse_arith(in->mn)) {
+            *use |= bit(d->reg);
+            *two = bit(d->reg);
+        }
+        /* cvtsi2sd keeps the top of the register, but gcc clears it first
+         * (pxor) only to break a wait: the value written is new */
+        *def = bit(d->reg);
         return;
     }
     if (in->has_target || is_nop(in))
@@ -1077,8 +1248,9 @@ static void values(LFn *F)
         entry[r] = new_def(F, r, -1, D_ENTRY);
         F->defs[entry[r]].cname = NULL;
     }
-    for (k = 0; k < F->c->nparams && k < 6; k++)
-        F->defs[entry[arg_regs[k]]].cname = F->c->params[k].name;
+    for (k = 0; k < F->c->nparams; k++)
+        if (param_reg(F->c, k) != REG_NONE)
+            F->defs[entry[param_reg(F->c, k)]].cname = F->c->params[k].name;
     for (b = 0; b < F->nb; b++)
         for (r = 0; r < NR; r++)
             in[b][r] = b == 0 ? entry[r] : -1;
@@ -1257,13 +1429,11 @@ static void make_webs(LFn *F)
         }
     }
     /* parameters */
-    for (k = 0; k < F->c->nparams && k < 6; k++) {
-        LWeb *w = web_def(F, k == 0 ? 0 : 0);
+    for (k = 0; k < F->c->nparams; k++) {
         int e;
 
-        (void)w;
         for (e = 0; e < F->ndefs; e++)
-            if (F->defs[e].kind == D_ENTRY && F->defs[e].reg == arg_regs[k]) {
+            if (F->defs[e].kind == D_ENTRY && F->defs[e].reg == param_reg(F->c, k)) {
                 LWeb *pw = web_def(F, e);
 
                 pw->is_param = k + 1;
@@ -1314,7 +1484,7 @@ static void make_webs(LFn *F)
                 if (o->index >= 0 && o->index < NR)
                     note_use(web_use(F, i, o->index), ab);
             }
-            if (o->kind != O_REG || o->reg >= NR)
+            if (o->kind != O_REG || o->reg >= NG)
                 continue;
             if ((strcmp(bm, "shl") == 0 || strcmp(bm, "shr") == 0 || strcmp(bm, "sar") == 0
                  || strcmp(bm, "sal") == 0 || strcmp(bm, "rol") == 0 || strcmp(bm, "ror") == 0)
@@ -1336,16 +1506,105 @@ static void make_webs(LFn *F)
             LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
 
             if (g != NULL) {
-                for (k = 0; k < g->c->nparams && k < 6; k++) {
+                for (k = 0; k < g->c->nparams; k++) {
                     const char *why;
                     char *pt = jp10_type(g->c->params[k].type, &why);
 
-                    if (pt != NULL)
-                        note_use(web_use(F, i, arg_regs[k]), type_bits(pt));
+                    if (pt != NULL && param_reg(g->c, k) != REG_NONE && pt[0] != 'f')
+                        note_use(web_use(F, i, param_reg(g->c, k)), type_bits(pt));
                 }
             }
         }
         (void)bits;
+    }
+}
+
+/* gcc's own scaling of an index into items of 16, 32 ... bytes, which no
+ * address can scale by: movq %rdx, %rax / salq $4, %rax, then either addq
+ * %rdi, %rax (the address of items[i]: lea items[i], p) or the result as an
+ * index scaled by 1 (items[i].price).  The two steps are folded into the
+ * line that uses them; JP10 scales with r11 itself. */
+static void struct_index_folds(LFn *F)
+{
+    int j;
+
+    for (j = 0; j + 2 < F->ninsns; j++) {
+        CInsn *m = &F->in[j], *sh = &F->in[j + 1], *ad = &F->in[j + 2];
+        char b1[24], b2[24], b3[24];
+        LWeb *iw, *rw;
+        int r, k, sz;
+
+        base_mn(m, b1);
+        base_mn(sh, b2);
+        base_mn(ad, b3);
+        if (F->skip[j] || F->skip[j + 1] || strcmp(b1, "mov") != 0 || m->nops != 2
+            || m->op[0].kind != O_REG || m->op[1].kind != O_REG || m->op[0].bits != 64
+            || m->op[1].bits != 64 || m->op[0].reg >= NG || m->op[1].reg >= NG
+            || F->block_of[j + 1] != F->block_of[j]
+            || (strcmp(b2, "shl") != 0 && strcmp(b2, "sal") != 0) || sh->nops != 2
+            || sh->op[0].kind != O_IMM || sh->op[1].kind != O_REG
+            || sh->op[1].reg != m->op[1].reg || sh->op[0].imm < 4 || sh->op[0].imm > 12)
+            continue;
+        r = m->op[1].reg;
+        sz = 1 << sh->op[0].imm;
+        iw = web_use(F, j, m->op[0].reg);
+        rw = web_out(F, j + 1, r);
+        if (iw->is_ptr)
+            continue;
+        /* &base[index] */
+        if (F->block_of[j + 2] == F->block_of[j] && strcmp(b3, "add") == 0 && ad->nops == 2
+            && ad->op[0].kind == O_REG && ad->op[0].reg < NG && ad->op[1].kind == O_REG
+            && ad->op[1].reg == r && ad->op[1].bits == 64) {
+            LWeb *bw = web_use(F, j + 2, ad->op[0].reg), *out = web_out(F, j + 2, r);
+
+            if (bw->is_ptr && pointee_struct(bw->type) != NULL && pointee_size(bw->type) == sz) {
+                F->skip[j] = F->skip[j + 1] = 6;
+                out->lea_of = 1 + (int)(bw - F->webs);
+                if (out->type[0] == '\0') {
+                    snprintf(out->type, sizeof out->type, "%s", bw->type);
+                    out->is_ptr = 1;
+                }
+                continue;
+            }
+        }
+        /* an index scaled by 1: every read of it must be one */
+        {
+            int ok = 1, any = 0;
+
+            for (k = j + 2; k < F->ninsns && ok; k++) {
+                CInsn *u = &F->in[k];
+                unsigned use, df, cl, tw;
+                int q;
+
+                if (F->skip[k] == 2)
+                    continue;
+                effects(F, k, &use, &df, &cl, &tw);
+                if (!(use & bit(r)) || F->at[k][r] < 0 || web_use(F, k, r) != rw)
+                    continue;
+                for (q = 0; q < u->nops; q++) {
+                    COp *o = &u->op[q];
+
+                    if (o->kind == O_REG && o->reg == r)
+                        ok = 0;
+                    if (o->kind == O_MEM && o->base == r)
+                        ok = 0;
+                    if (o->kind == O_MEM && o->index == r) {
+                        LWeb *bw = o->base >= 0 && o->base < NG ? web_use(F, k, o->base) : NULL;
+
+                        if (o->scale != 1 || bw == NULL || !bw->is_ptr
+                            || pointee_struct(bw->type) == NULL || pointee_size(bw->type) != sz
+                            || web_use(F, k, m->op[0].reg) != iw)
+                            ok = 0;
+                        any = 1;
+                    }
+                }
+            }
+            if (ok && any) {
+                F->skip[j] = F->skip[j + 1] = 6;
+                rw->scaled_of = 1 + (int)(iw - F->webs);
+                rw->scaled_at = j;
+            }
+        }
     }
 }
 
@@ -1387,6 +1646,7 @@ static void assign_types(LFn *F)
             x->comment = fmt("%s, widened to %d bits", x->cname, x->maxuse);
         }
     }
+    struct_index_folds(F);
     /* values that share a type: copies, the two sides of arithmetic and compares */
     for (i = 0; i < F->ninsns; i++) {
         CInsn *in = &F->in[i];
@@ -1395,8 +1655,8 @@ static void assign_types(LFn *F)
         if (F->skip[i] == 2 || in->nops != 2)
             continue;
         base_mn(in, bm);
-        if (in->op[0].kind == O_REG && in->op[1].kind == O_REG && in->op[0].reg < NR
-            && in->op[1].reg < NR && in->op[0].bits == in->op[1].bits
+        if (in->op[0].kind == O_REG && in->op[1].kind == O_REG && in->op[0].reg < NG
+            && in->op[1].reg < NG && in->op[0].bits == in->op[1].bits
             && (strcmp(bm, "mov") == 0 || strcmp(bm, "add") == 0 || strcmp(bm, "sub") == 0
                 || strcmp(bm, "cmp") == 0 || strcmp(bm, "and") == 0 || strcmp(bm, "or") == 0
                 || strcmp(bm, "xor") == 0 || strcmp(bm, "imul") == 0)) {
@@ -1409,7 +1669,7 @@ static void assign_types(LFn *F)
         }
         /* lea k(%a), %b on numbers: b is a's kind of number */
         if (strcmp(bm, "lea") == 0 && in->op[0].kind == O_MEM && in->op[0].base >= 0
-            && in->op[0].base < NR && in->op[1].kind == O_REG && in->op[1].reg < NR) {
+            && in->op[0].base < NG && in->op[1].kind == O_REG && in->op[1].reg < NG) {
             LWeb *a = web_use(F, i, in->op[0].base), *b = web_out(F, i, in->op[1].reg);
 
             if (!a->is_ptr && !b->is_ptr)
@@ -1429,7 +1689,7 @@ static void assign_types(LFn *F)
             int s = jump_sign(F->in[i + 1].mn);
 
             for (k = 0; k < in->nops && s >= 0; k++)
-                if (in->op[k].kind == O_REG && in->op[k].reg < NR)
+                if (in->op[k].kind == O_REG && in->op[k].reg < NG)
                     set_sign(F, web_use(F, i, in->op[k].reg), s);
         }
         if ((strcmp(bm, "sar") == 0 || strcmp(bm, "shr") == 0) && in->op[in->nops - 1].kind == O_REG)
@@ -1453,7 +1713,7 @@ static void assign_types(LFn *F)
                 set_sign(F, web_use(F, i, in->op[0].reg), 1);
         }
         if ((starts(in, "movs") || starts(in, "movz")) && in->op[0].kind == O_REG
-            && in->op[0].reg < NR && !is_mn(in, "movsd") && !is_mn(in, "movss"))
+            && in->op[0].reg < NG && !is_mn(in, "movsd") && !is_mn(in, "movss"))
             set_sign(F, web_use(F, i, in->op[0].reg), in->mn[3] == 's');
         if (is_mn(in, "call")) {
             LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
@@ -1489,7 +1749,7 @@ static void assign_types(LFn *F)
             char bm[24];
             COp *d = in->nops > 0 ? &in->op[in->nops - 1] : NULL;
 
-            if (F->skip[i] == 2 || d == NULL || d->kind != O_REG || d->reg >= NR)
+            if (F->skip[i] == 2 || d == NULL || d->kind != O_REG || d->reg >= NG)
                 continue;
             base_mn(in, bm);
             if (F->dfn[i][d->reg] < 0)
@@ -1500,12 +1760,12 @@ static void assign_types(LFn *F)
 
                 if (out->type[0] != '\0')
                     continue;
-                if (strcmp(bm, "mov") == 0 && in->op[0].kind == O_REG && in->op[0].reg < NR)
+                if (strcmp(bm, "mov") == 0 && in->op[0].kind == O_REG && in->op[0].reg < NG)
                     src = web_use(F, i, in->op[0].reg);
-                if (strcmp(bm, "lea") == 0 && in->op[0].base >= 0 && in->op[0].base < NR)
+                if (strcmp(bm, "lea") == 0 && in->op[0].base >= 0 && in->op[0].base < NG)
                     src = web_use(F, i, in->op[0].base);
                 if (strcmp(bm, "lea") == 0 && src != NULL && !src->is_ptr) {
-                    if (in->op[0].index >= 0 && in->op[0].index < NR
+                    if (in->op[0].index >= 0 && in->op[0].index < NG
                         && web_use(F, i, in->op[0].index)->is_ptr)
                         src = web_use(F, i, in->op[0].index);
                 }
@@ -1515,7 +1775,7 @@ static void assign_types(LFn *F)
                 }
                 /* a pointer loaded from a list of pointers */
                 if (strcmp(bm, "mov") == 0 && in->op[0].kind == O_MEM && in->op[0].base >= 0
-                    && in->op[0].base < NR) {
+                    && in->op[0].base < NG) {
                     LWeb *bw = web_use(F, i, in->op[0].base);
 
                     if (bw->is_ptr && pointee_size(bw->type) == 8) {
@@ -1529,6 +1789,26 @@ static void assign_types(LFn *F)
                 }
             }
         }
+    /* decimals with no name: their type from the instructions that write them */
+    for (i = 0; i < F->ninsns; i++) {
+        CInsn *in = &F->in[i];
+        COp *d = in->nops > 0 ? &in->op[in->nops - 1] : NULL;
+        size_t ml = strlen(in->mn);
+
+        if (F->skip[i] == 2 || d == NULL || d->kind != O_REG || !IS_XMM(d->reg)
+            || F->dfn[i][d->reg] < 0)
+            continue;
+        {
+            LWeb *x = web_out(F, i, d->reg);
+
+            if (x->type[0] != '\0')
+                continue;
+            snprintf(x->type, sizeof x->type, "%s",
+                     (ml >= 2 && (strcmp(in->mn + ml - 2, "ss") == 0
+                                  || strcmp(in->mn + ml - 2, "ps") == 0))
+                     || strncmp(in->mn, "cvtsi2ss", 8) == 0 ? "f32" : "f64");
+        }
+    }
     /* the rest: whole numbers, their width from how they are read */
     for (w = 0; w < F->nwebs; w++) {
         LWeb *x = &F->webs[w];
@@ -1576,7 +1856,7 @@ static void assign_types(LFn *F)
             char bm[24];
 
             base_mn(in, bm);
-            if (o->kind != O_REG || o->reg >= NR || F->at[i][o->reg] < 0)
+            if (o->kind != O_REG || o->reg >= NG || F->at[i][o->reg] < 0)
                 continue;
             if (k2 == 0 && in->nops == 2 && (strcmp(bm, "shl") == 0 || strcmp(bm, "shr") == 0
                 || strcmp(bm, "sar") == 0 || strcmp(bm, "sal") == 0 || strcmp(bm, "rol") == 0
@@ -1682,7 +1962,7 @@ static void name_webs(LFn *F)
     for (order = 0; order < n; order++) {
         LWeb *x = &F->webs[idx[order]];
 
-        if (!x->used && !x->is_param)
+        if ((!x->used && !x->is_param) || x->scaled_of > 0)
             continue;
         if (x->cname != NULL) {
             char cand[72];
@@ -1765,12 +2045,39 @@ static char *num_text(long long v, int bits, int is_signed)
     return fmt("%llu", u);
 }
 
+/* The field of struct st at byte off, as ".name", with its JP10 type */
+static char *field_at(int i, CType *st, long off, int bits, char **ftype)
+{
+    int k;
+
+    for (k = 0; k < st->nmembers; k++) {
+        CMember *m = &st->members[k];
+        CType *mt = learn_strip(m->type);
+        const char *why;
+
+        if (m->offset != off || mt == NULL)
+            continue;
+        if (mt->kind == LT_ARRAY || mt->kind == LT_STRUCT)
+            refuse(i, "a field inside the field %s, which jp10 learn does not write yet", m->name);
+        if (bits != 0 && mt->size * 8 != bits)
+            refuse(i, "gcc reads %d bits of the field %s, of %ld", bits, m->name, mt->size * 8);
+        if (ftype != NULL)
+            *ftype = jp10_type(mt, &why);
+        return fmt(".%s", m->name);
+    }
+    refuse(i, "an address inside a field of %s", st->name);
+    return NULL;
+}
+
 /* The JP10 place for a memory operand */
+static char *place_note;        /* gcc's steps folded into it, for the line */
+
 static char *place(LFn *F, int i, const COp *o, int bits, char **ptype)
 {
     LWeb *bw, *iw = NULL;
     int sz;
     char *pt;
+    CType *st;
 
     if (o->sym != NULL || o->base == -2)
         refuse(i, "a global variable (globals come in part 3)");
@@ -1783,6 +2090,38 @@ static char *place(LFn *F, int i, const COp *o, int bits, char **ptype)
         refuse(i, "an address made from %s, which is not a pointer", bw->name);
     sz = pointee_size(bw->type);
     pt = pointee_type(bw->type);
+    st = pointee_struct(bw->type);
+    if (st != NULL) {
+        long item = 0, off = o->disp;
+        char *at;
+
+        if (o->index >= 0) {
+            iw = web_use(F, i, o->index);
+            if (iw->scaled_of > 0 && o->scale == 1) {
+                place_note = fmt("gcc: %s; %s before it", F->in[iw->scaled_at].text,
+                                 F->in[iw->scaled_at + 1].text);
+                iw = &F->webs[iw->scaled_of - 1];
+            } else if (o->scale != sz) {
+                refuse(i, "an index scaled by %d for items of %d bytes", o->scale, sz);
+            }
+            if (iw->is_ptr)
+                refuse(i, "an address made of two pointers");
+            if (sz != 1 && sz != 2 && sz != 4 && sz != 8)
+                F->uses_r11 = 1;
+        }
+        item = off >= 0 ? off / sz : -((-off + sz - 1) / sz);
+        off -= item * sz;
+        if (iw != NULL && item != 0)
+            refuse(i, "an item a fixed number of places from an index (gcc: %s), which JP10 "
+                   "has no form for", F->in[i].text);
+        if (iw != NULL)
+            at = fmt("%s[%s]", bw->name, iw->name);
+        else if (item != 0)
+            at = fmt("%s[%ld]", bw->name, item);
+        else
+            at = xstrdup(bw->name);
+        return fmt("%s%s", at, field_at(i, st, off, bits, ptype));
+    }
     if (ptype != NULL)
         *ptype = pt;
     if (bits != 0 && sz * 8 != bits)
@@ -1816,8 +2155,6 @@ static char *operand(LFn *F, int i, const COp *o, const char *type, char **otype
     if (o->kind == O_REG) {
         LWeb *w;
 
-        if (o->reg >= NR)
-            refuse(i, "a decimal register (decimals come in part 3)");
         w = web_use(F, i, o->reg);
         if (otype != NULL)
             *otype = w->type;
@@ -1882,6 +2219,8 @@ static char *jump_words(LFn *F, int setter, const char *jump)
     const char *run = opposite(jump), *rw, *jw;
     char *lhs, *rhs;
 
+    char *saved = place_note, *res;
+
     if (setter < 0 || run == NULL)
         return NULL;
     s = &F->in[setter];
@@ -1890,9 +2229,12 @@ static char *jump_words(LFn *F, int setter, const char *jump)
     jw = rel_words(jump);
     if (rw == NULL)
         return NULL;
-    if (strcmp(bm, "cmp") == 0) {
+    if (strncmp(bm, "ucomis", 6) == 0 || strncmp(bm, "comis", 5) == 0) {
         lhs = operand(F, setter, &s->op[1], NULL, NULL);
-        rhs = operand(F, setter, &s->op[0], s->op[1].kind == O_REG && s->op[1].reg < NR
+        rhs = operand(F, setter, &s->op[0], NULL, NULL);
+    } else if (strcmp(bm, "cmp") == 0) {
+        lhs = operand(F, setter, &s->op[1], NULL, NULL);
+        rhs = operand(F, setter, &s->op[0], s->op[1].kind == O_REG && s->op[1].reg < NG
                       ? web_use(F, setter, s->op[1].reg)->type : NULL, NULL);
     } else if (strcmp(bm, "test") == 0) {
         rhs = xstrdup("0");
@@ -1900,7 +2242,7 @@ static char *jump_words(LFn *F, int setter, const char *jump)
             lhs = operand(F, setter, &s->op[1], NULL, NULL);
         else
             lhs = fmt("%s & %s", operand(F, setter, &s->op[1], NULL, NULL),
-                      operand(F, setter, &s->op[0], s->op[1].kind == O_REG && s->op[1].reg < NR
+                      operand(F, setter, &s->op[0], s->op[1].kind == O_REG && s->op[1].reg < NG
                               ? web_use(F, setter, s->op[1].reg)->type : NULL, NULL));
     } else if (s->nops >= 1 && s->op[s->nops - 1].kind == O_REG) {
         lhs = xstrdup(web_out(F, setter, s->op[s->nops - 1].reg)->name);
@@ -1912,9 +2254,12 @@ static char *jump_words(LFn *F, int setter, const char *jump)
         return NULL;
     }
     if ((!strcmp(jump, "je") || !strcmp(jump, "jne") || !strcmp(jump, "jz") || !strcmp(jump, "jnz")))
-        return fmt("only when %s %s %s: skip this if it %s", lhs, rw, rhs,
-                   strstr(jw, "not") != NULL ? "is not" : "is");
-    return fmt("only when %s %s %s: skip this if not", lhs, rw, rhs);
+        res = fmt("only when %s %s %s: skip this if it %s", lhs, rw, rhs,
+                  strstr(jw, "not") != NULL ? "is not" : "is");
+    else
+        res = fmt("only when %s %s %s: skip this if not", lhs, rw, rhs);
+    place_note = saved;
+    return res;
 }
 
 /* the relation an if uses when its block runs: the jump that skips it is j */
@@ -1938,6 +2283,10 @@ static LLine *stmt(LFn *F, int indent, int i, const char *code)
     LLine *l = add_line(F, indent, L_STMT, code);
 
     line_insn(l, i);
+    if (place_note != NULL) {
+        add_note(l, "%s", place_note);
+        place_note = NULL;
+    }
     ninsn_lines++;
     return l;
 }
@@ -2190,10 +2539,19 @@ static void try_if(LFn *F, int open_line, const char *jump, int setter, int to_i
         return;
     s = &F->in[setter];
     base_mn(s, bm);
-    if (strcmp(bm, "cmp") != 0 || s->op[1].kind == O_IMM)
-        return;
-    y = operand(F, setter, &s->op[1], NULL, &yt);
-    x = operand(F, setter, &s->op[0], yt, NULL);
+    if (strcmp(bm, "test") == 0 && s->op[0].kind == O_REG && s->op[1].kind == O_REG
+        && s->op[0].reg == s->op[1].reg && s->op[0].reg < NG
+        && web_use(F, setter, s->op[0].reg)->is_ptr
+        && (!strcmp(jump, "je") || !strcmp(jump, "jne"))) {
+        /* a pointer: JP10 writes cmp 0, p for gcc's test, and so does if */
+        y = operand(F, setter, &s->op[1], NULL, &yt);
+        x = xstrdup("0");
+    } else {
+        if (strcmp(bm, "cmp") != 0 || s->op[1].kind == O_IMM)
+            return;
+        y = operand(F, setter, &s->op[1], NULL, &yt);
+        x = operand(F, setter, &s->op[0], yt, NULL);
+    }
     /* the signedness of the jump must be the type's */
     if (yt != NULL && jump_sign(jump) >= 0 && (yt[0] == 'i') != jump_sign(jump)) {
         if (jump_sign(jump) == 0 && yt[0] == 'i')
@@ -2219,7 +2577,7 @@ static void try_if(LFn *F, int open_line, const char *jump, int setter, int to_i
             for (k = 0; k < ol->ninsns; k++)
                 line_insn(cl, ol->insns[k]);
             cl->note[0] = '\0';
-            if (note[0] != '\0')
+            if (note[0] != '\0' && strcmp(note, fmt("gcc: %s", s->text)) != 0)
                 add_note(cl, "%s", note);
             /* the words go: the if says it */
             add_note(cl, "%s", jn);
@@ -2227,6 +2585,47 @@ static void try_if(LFn *F, int open_line, const char *jump, int setter, int to_i
         memmove(ol, ol + 1, sizeof *ol * (size_t)(F->nlines - open_line - 1));
         F->nlines--;
     }
+}
+
+/* A block of one line that goes straight on to stop: reached from two
+ * places, it is written at each */
+static int small_block(LFn *F, int b, int stop)
+{
+    LBlock *bl = &F->b[b];
+    int i, n = 0, next;
+
+    if (bl->term != T_FALL && bl->term != T_JMP)
+        return 0;
+    next = bl->term == T_JMP ? bl->taken : bl->fall;
+    if (next != stop)
+        return 0;
+    for (i = bl->start; i < bl->end; i++)
+        if (!F->skip[i] && !F->in[i].has_target)
+            n++;
+    return n <= 1;
+}
+
+/* After a decimal compare, jb, jbe and je are true when a value is not a
+ * number, and JP10 has them only inside jp { }: gcc's jump skips the block
+ * then too, so the jp { } around it does the same */
+static int needs_jp(LFn *F, int setter, const char *w)
+{
+    char bm[24];
+
+    if (setter < 0)
+        return 0;
+    base_mn(&F->in[setter], bm);
+    if (strncmp(bm, "ucomis", 6) != 0 && strncmp(bm, "comis", 5) != 0)
+        return 0;
+    return !strcmp(w, "jb") || !strcmp(w, "jbe") || !strcmp(w, "je") || !strcmp(w, "jz");
+}
+
+static void open_jp(LFn *F, int indent, int jump_insn)
+{
+    LLine *l = add_line(F, indent, L_OPEN, "jp {");
+
+    line_insn(l, jump_insn);
+    add_note(l, "only when both are numbers: skip this if one is not,");
 }
 
 static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
@@ -2277,7 +2676,7 @@ static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
             }
         }
         first = 0;
-        if (F->b[b].done)
+        if (F->b[b].done && !small_block(F, b, stop))
             refuse(F->b[b].start, "gcc's code reaches the same place in two ways JP10 cannot "
                    "write without a label");
         F->b[b].done = 1;
@@ -2304,7 +2703,14 @@ static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
             flags_read(F, bl->end - 1);
             if (tctl) {
                 char *w = loop_word(F, c, tw, tk);
-                LLine *l = add_line(F, indent, tw == 1 ? L_JCONT : L_JBREAK, fmt("%s %s", J, w));
+                LLine *l;
+
+                if (needs_jp(F, setter, J)) {
+                    l = add_line(F, indent, tw == 1 ? L_STMT : L_STMT, fmt("jp %s", w));
+                    line_insn(l, bl->end - 1);
+                    add_note(l, "when a value is not a number, as gcc's %s does", J);
+                }
+                l = add_line(F, indent, tw == 1 ? L_JCONT : L_JBREAK, fmt("%s %s", J, w));
 
                 snprintf(l->jump, sizeof l->jump, "%s", J);
                 line_insn(l, bl->end - 1);
@@ -2319,7 +2725,14 @@ static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
             }
             if (fctl) {
                 char *w = loop_word(F, c, fw, fk);
-                LLine *l = add_line(F, indent, fw == 1 ? L_JCONT : L_JBREAK, fmt("%s %s", nJ, w));
+                LLine *l;
+
+                if (needs_jp(F, setter, nJ)) {
+                    l = add_line(F, indent, L_STMT, fmt("jp %s", w));
+                    line_insn(l, bl->end - 1);
+                    add_note(l, "when a value is not a number, which gcc's %s does not take", J);
+                }
+                l = add_line(F, indent, fw == 1 ? L_JCONT : L_JBREAK, fmt("%s %s", nJ, w));
 
                 snprintf(l->jump, sizeof l->jump, "%s", nJ);
                 line_insn(l, bl->end - 1);
@@ -2328,6 +2741,11 @@ static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
                     strcpy(l->note + strlen(l->note) - 4, "back");
                 b = T;
                 continue;
+            }
+            if ((F->b[T].retchain && T != stop) || (F->b[Fa].retchain && Fa != stop)) {
+                if (needs_jp(F, setter, J) || needs_jp(F, setter, nJ))
+                    refuse(bl->end - 1, "gcc: %s after a decimal compare, to a return: "
+                           "jp10 learn does not write this yet", ji->text);
             }
             if (F->b[T].retchain && T != stop) {
                 /* gcc jumps to a ret: here, the ret is written where the jump is */
@@ -2370,26 +2788,65 @@ static void emit_seq(LFn *F, LCtx *c, int b, int stop, int indent)
 
                 if (T == j) {
                     char *words = jump_words(F, setter, J);
+                    int jp = needs_jp(F, setter, J);
 
+                    if (jp)
+                        open_jp(F, indent++, bl->end - 1);
                     ol = add_line(F, indent, L_OPEN, fmt("%s {", J));
                     line_insn(ol, bl->end - 1);
-                    if (words != NULL)
+                    if (jp)
+                        add_note(ol, "  which gcc's %s skips too%s%s", J, words ? "; " : "",
+                                 words ? words : "");
+                    else if (words != NULL)
                         add_note(ol, "%s", words);
                     emit_seq(F, c, Fa, j, indent + 1);
                     add_line(F, indent, L_CLOSE, "}");
-                    try_if(F, open, J, setter, 0);
+                    if (jp)
+                        add_line(F, --indent, L_CLOSE, "}");
+                    else
+                        try_if(F, open, J, setter, 0);
                 } else if (Fa == j) {
                     char *words = jump_words(F, setter, nJ);
+                    int jp = needs_jp(F, setter, nJ);
 
+                    if (jp)
+                        open_jp(F, indent++, bl->end - 1);
+                    ol = add_line(F, indent, L_OPEN, fmt("%s {", nJ));
+                    line_insn(ol, bl->end - 1);
+                    if (jp)
+                        add_note(ol, "  which gcc's %s does not run either%s%s", J,
+                                 words ? "; " : "", words ? words : "");
+                    else if (words != NULL)
+                        add_note(ol, "%s", words);
+                    add_note(ol, "gcc: %s to it", J);
+                    emit_seq(F, c, T, j, indent + 1);
+                    add_line(F, indent, L_CLOSE, "}");
+                    if (jp)
+                        add_line(F, --indent, L_CLOSE, "}");
+                    else
+                        try_if(F, open, nJ, setter, 1);
+                } else if (F->b[T].start < F->b[Fa].start) {
+                    /* the block gcc jumps to comes first, as it does in gcc's code */
+                    char *words = jump_words(F, setter, nJ);
+
+                    if (needs_jp(F, setter, nJ))
+                        refuse(bl->end - 1, "gcc: %s after a decimal compare, with an else: "
+                               "jp10 learn does not write this yet", ji->text);
                     ol = add_line(F, indent, L_OPEN, fmt("%s {", nJ));
                     line_insn(ol, bl->end - 1);
                     if (words != NULL)
                         add_note(ol, "%s", words);
                     add_note(ol, "gcc: %s to it", J);
                     emit_seq(F, c, T, j, indent + 1);
+                    add_line(F, indent, L_ELSE, "} else {");
+                    gcc_setter = jp10_setter = setter;
+                    emit_seq(F, c, Fa, j, indent + 1);
                     add_line(F, indent, L_CLOSE, "}");
                     try_if(F, open, nJ, setter, 1);
                 } else {
+                    if (needs_jp(F, setter, J))
+                        refuse(bl->end - 1, "gcc: %s after a decimal compare, with an else: "
+                               "jp10 learn does not write this yet", ji->text);
                     char *words = jump_words(F, setter, J);
 
                     ol = add_line(F, indent, L_OPEN, fmt("%s {", J));
@@ -2536,7 +2993,7 @@ static void folds(LFn *F)
             }
         }
         if ((starts(in, "mul") || starts(in, "imul")) && in->nops == 1 && in->op[0].kind == O_REG
-            && in->op[0].reg < NR) {
+            && in->op[0].reg < NG) {
             LWeb *mw = web_use(F, i, in->op[0].reg);
             int j;
 
@@ -2843,6 +3300,122 @@ static void takeover(LFn *F, int indent, int i, int reg)
     add_note(l, "gcc: none; %s takes over %s's register", b->name, a->name);
 }
 
+/* A decimal's type from the instruction: ...sd is f64, ...ss f32 */
+static const char *sse_type(const CInsn *in)
+{
+    size_t n = strlen(in->mn);
+
+    if (strncmp(in->mn, "cvtsi2s", 7) == 0)
+        return in->mn[7] == 'd' ? "f64" : "f32";
+    if (n >= 2 && strcmp(in->mn + n - 2, "ss") == 0)
+        return "f32";
+    if (n >= 2 && strcmp(in->mn + n - 2, "ps") == 0)
+        return "f32";
+    return "f64";
+}
+
+/* The instructions on decimals; 0 if i is not one */
+static int emit_decimal(LFn *F, int indent, int i)
+{
+    CInsn *in = &F->in[i];
+    int n = in->nops;
+    COp *s = n > 0 ? &in->op[0] : NULL, *d = n > 0 ? &in->op[n - 1] : NULL;
+    LLine *l;
+
+    if (n != 2)
+        return 0;
+    if ((is_mn(in, "pxor") || is_mn(in, "xorpd") || is_mn(in, "xorps")) && s->kind == O_REG
+        && d->kind == O_REG && s->reg == d->reg && IS_XMM(d->reg)) {
+        LWeb *out = web_out(F, i, d->reg);
+
+        if (!out->used)
+            return 1;                   /* only breaks a wait: said where it is written */
+        l = stmt(F, indent, i, fmt("mov %s, %s", strcmp(out->type, "f32") == 0 ? "0.0" : "0.0",
+                                   out->name));
+        add_note(l, "gcc: %s", in->text);
+        return 1;
+    }
+    if (strncmp(in->mn, "cvtsi2s", 7) == 0 && d->kind == O_REG) {
+        LWeb *out = web_out(F, i, d->reg);
+        char *st = NULL, *src;
+        char m = in->mn[strlen(in->mn) - 1];
+        int sb = m == 'l' ? 32 : m == 'q' ? 64 : 0;
+
+        if (s->kind == O_MEM)
+            src = place(F, i, s, sb, &st);
+        else
+            src = operand(F, i, s, NULL, &st);
+        if (sb == 0 && s->kind == O_REG)
+            sb = s->bits;
+        if (st != NULL && type_bits(st) != sb)
+            refuse(i, "gcc: %s reads %d bits of %s, a value of %d", in->text, sb, src,
+                   type_bits(st));
+        if (st != NULL && st[0] == 'u' && sb == 64)
+            refuse(i, "gcc: %s on a u64, which cvtsi2sd reads as signed", in->text);
+        if (st != NULL && st[0] == 'u')
+            src = fmt("%s as i%d", src, sb);
+        l = stmt(F, indent, i, fmt("cvtsi2s%c %s, %s", out->type[1] == '6' ? 'd' : 's', src,
+                                   out->name));
+        if (i > 0 && (is_mn(&F->in[i - 1], "pxor") || is_mn(&F->in[i - 1], "xorps"))
+            && F->in[i - 1].op[1].kind == O_REG && F->in[i - 1].op[1].reg == d->reg
+            && F->block_of[i - 1] == F->block_of[i] && F->dfn[i - 1][d->reg] >= 0
+            && !web_out(F, i - 1, d->reg)->used) {
+            line_insn(l, i - 1);
+            add_note(l, "gcc: %s first", F->in[i - 1].text);
+        }
+        return 1;
+    }
+    if (is_sse_arith(in->mn) || is_mn(in, "sqrtsd") || is_mn(in, "sqrtss")) {
+        LWeb *out;
+        char *src;
+
+        if (d->kind != O_REG)
+            refuse(i, "gcc: %s into memory", in->text);
+        out = web_out(F, i, d->reg);
+        if (is_sse_arith(in->mn))
+            takeover(F, indent, i, d->reg);
+        src = operand(F, i, s, NULL, NULL);
+        stmt(F, indent, i, fmt("%s %s, %s", in->mn, src, out->name));
+        return 1;
+    }
+    if (is_mn(in, "movsd") || is_mn(in, "movss") || is_mn(in, "movapd") || is_mn(in, "movaps")) {
+        if (d->kind == O_REG) {
+            LWeb *out = web_out(F, i, d->reg);
+            char *src;
+
+            if (!out->used)
+                return 1;
+            if (s->kind == O_REG && web_use(F, i, s->reg) == out)
+                return 1;
+            src = operand(F, i, s, NULL, NULL);
+            l = stmt(F, indent, i, fmt("mov %s, %s", src, out->name));
+            if (is_mn(in, "movapd") || is_mn(in, "movaps"))
+                add_note(l, "gcc: %s", in->text);
+            return 1;
+        }
+        stmt(F, indent, i, fmt("mov %s, %s", operand(F, i, s, NULL, NULL),
+                               place(F, i, d, 0, NULL)));
+        return 1;
+    }
+    if ((strncmp(in->mn, "ucomis", 6) == 0 || strncmp(in->mn, "comis", 5) == 0)
+        && d->kind == O_REG) {
+        char *x = operand(F, i, s, NULL, NULL), *y = operand(F, i, d, NULL, NULL);
+        const char *u = in->mn[0] == 'u' ? in->mn : fmt("u%s", in->mn);
+        char *pn = place_note;
+
+        place_note = NULL;
+        l = stmt(F, indent, i, fmt("%s %s, %s", u, x, y));
+        if (in->mn[0] == 'c')
+            add_note(l, "gcc: %s, which sets the same flags", in->mn);
+        if (pn != NULL)
+            add_note(l, "%s", pn);
+        gcc_setter = jp10_setter = i;
+        return 1;
+    }
+    (void)sse_type;
+    return 0;
+}
+
 static void emit_insn(LFn *F, int indent, int i)
 {
     CInsn *in = &F->in[i];
@@ -2851,7 +3424,7 @@ static void emit_insn(LFn *F, int indent, int i)
     COp *s = n > 0 ? &in->op[0] : NULL, *d = n > 0 ? &in->op[n - 1] : NULL;
     LLine *l = NULL;
 
-    if (F->skip[i] == 2 || F->skip[i] == 3 || F->skip[i] == 5)
+    if (F->skip[i] == 2 || F->skip[i] == 3 || F->skip[i] == 5 || F->skip[i] == 6)
         return;
     base_mn(in, bm);
     ninsn_lines = 0;
@@ -2859,6 +3432,8 @@ static void emit_insn(LFn *F, int indent, int i)
         /* folded into the line after it; a cqto keeps the flags */
         return;
     }
+    if (emit_decimal(F, indent, i))
+        return;
     if (in->has_target)
         return;                         /* the shape writes it */
     if (is_mn(in, "call")) {
@@ -2871,13 +3446,13 @@ static void emit_insn(LFn *F, int indent, int i)
             LLine *last = F->nlines > 0 ? &F->lines[F->nlines - 1] : NULL;
             int j = last != NULL && last->kind == L_STMT && last->ninsns == 1 ? last->insns[0] : -1;
 
-            if (F->at[i][RAX] < 0)
-                refuse(i, "a ret with no value in rax");
-            rw = web_use(F, i, RAX);
+            if (F->at[i][F->result_reg] < 0)
+                refuse(i, "a ret with no value in %s", reg_names[F->result_reg]);
+            rw = web_use(F, i, F->result_reg);
             /* the line just written moved the value into rax, and only rets read it */
             if (j >= 0 && last->indent == indent && starts(&F->in[j], "mov") && F->in[j].nops == 2
-                && F->in[j].op[1].kind == O_REG && F->in[j].op[1].reg == RAX
-                && F->dfn[j][RAX] >= 0 && web_out(F, j, RAX) == rw
+                && F->in[j].op[1].kind == O_REG && F->in[j].op[1].reg == F->result_reg
+                && F->dfn[j][F->result_reg] >= 0 && web_out(F, j, F->result_reg) == rw
                 && (F->in[j].op[0].kind != O_REG || F->in[j].op[0].reg < NR)) {
                 CInsn *m = &F->in[j];
                 char *st = NULL;
@@ -2957,7 +3532,7 @@ static void emit_insn(LFn *F, int indent, int i)
             j--;
         if (j >= 0 && F->block_of[j] == F->block_of[i] && !F->skip[j] && starts(&F->in[j], "mov")
             && F->in[j].nops == 2 && F->in[j].op[1].kind == O_REG && F->in[j].op[1].reg == RAX
-            && F->in[j].op[0].kind == O_REG && F->in[j].op[0].reg < NR
+            && F->in[j].op[0].kind == O_REG && F->in[j].op[0].reg < NG
             && F->in[j].op[0].bits == F->in[j].op[1].bits
             && !read_elsewhere(F, web_out(F, j, RAX), i)) {
             dividend = xstrdup(web_use(F, j, F->in[j].op[0].reg)->name);
@@ -3004,7 +3579,7 @@ static void emit_insn(LFn *F, int indent, int i)
         return;
     }
     if (strcmp(bm, "lea") == 0) {
-        LWeb *bw = s->base >= 0 && s->base < NR ? web_use(F, i, s->base) : NULL;
+        LWeb *bw = s->base >= 0 && s->base < NG ? web_use(F, i, s->base) : NULL;
         LWeb *out;
 
         if (d->kind != O_REG)
@@ -3165,6 +3740,23 @@ static void emit_insn(LFn *F, int indent, int i)
             gcc_setter = jp10_setter = i;
             return;
         }
+        if (d->kind == O_REG && strcmp(bm, "add") == 0 && web_out(F, i, d->reg)->lea_of > 0
+            && i >= 2 && F->skip[i - 1] == 6 && F->skip[i - 2] == 6) {
+            /* &base[index], with gcc's own scaling folded in */
+            LWeb *out = web_out(F, i, d->reg), *bw = web_use(F, i, s->reg);
+            LWeb *iw = web_use(F, i - 2, F->in[i - 2].op[0].reg);
+            int sz = pointee_size(bw->type);
+
+            l = stmt(F, indent, i, fmt("lea %s[%s], %s", bw->name, iw->name, out->name));
+            line_insn(l, i - 2);
+            line_insn(l, i - 1);
+            add_note(l, "gcc: %s; %s; %s", F->in[i - 2].text, F->in[i - 1].text, in->text);
+            if (sz != 1 && sz != 2 && sz != 4 && sz != 8)
+                F->uses_r11 = 1;
+            gcc_setter = i;
+            jp10_setter = -2;           /* lea leaves the flags that add sets */
+            return;
+        }
         if (d->kind == O_REG) {
             LWeb *out = web_out(F, i, d->reg);
 
@@ -3181,11 +3773,6 @@ static void emit_insn(LFn *F, int indent, int i)
     }
     if (starts(in, "cmov"))
         refuse(i, "gcc: %s, a move that depends on the flags; JP10 has none", in->text);
-    if (starts(in, "pxor") || starts(in, "cvt") || starts(in, "movsd") || starts(in, "movss")
-        || starts(in, "addsd") || starts(in, "mulsd") || starts(in, "divsd")
-        || starts(in, "subsd") || starts(in, "ucomi") || starts(in, "comi")
-        || starts(in, "movap") || starts(in, "movdq") || starts(in, "movup"))
-        refuse(i, "gcc: %s works on decimals (decimals come in part 3)", in->text);
     refuse(i, "gcc: %s, which jp10 learn does not know", in->text);
 }
 
@@ -3246,7 +3833,7 @@ static void translate(LFn *F)
         if (t == NULL)
             refuse(-1, "the function gives %s", why);
         snprintf(F->result_type, sizeof F->result_type, "%s", t);
-        F->result_reg = RAX;
+        F->result_reg = result_reg_of(F->c);
     }
     if (F->c->nparams > 6)
         refuse(-1, "more than six parameters");
@@ -3306,6 +3893,8 @@ static unsigned written_regs(LFn *F)
         effects(F, i, &u, &d, &c, &t);
         if (F->skip[i] == 1 && !is_mn(&F->in[i], "cqto") && !is_mn(&F->in[i], "cltd"))
             continue;               /* a folded argument: the call loads it */
+        if (F->skip[i] == 6)
+            continue;               /* gcc's scaling of an index: JP10 does it in r11 */
         for (r = 0; r < NR; r++)
             if ((d & bit(r)) && F->dfn[i][r] >= 0) {
                 LWeb *w = web_out(F, i, r);
@@ -3406,7 +3995,7 @@ static void write_function(LFn *F)
             for (w = 0; w < F->nwebs; w++)
                 if (F->webs[w].is_param == k + 1)
                     pw = &F->webs[w];
-            bput(&d, "%s%s %s: %s", k ? ", " : "", arg_regs_names[k],
+            bput(&d, "%s%s %s: %s", k ? ", " : "", reg_names[param_reg(F->c, k)],
                  pw != NULL ? pw->name : F->c->params[k].name,
                  jp10_type(F->c->params[k].type, &why));
         }
@@ -3425,7 +4014,7 @@ static void write_function(LFn *F)
         }
         bput(&d, "\n");
         if (F->has_result)
-            bput(&d, "        returns rax %s\n", F->result_type);
+            bput(&d, "        returns %s %s\n", reg_names[F->result_reg], F->result_type);
         if (F->changes != 0)
             bput(&d, "        changes %s\n", reg_list(F->changes));
         F->decl = d.s;
@@ -3454,19 +4043,22 @@ static void write_function(LFn *F)
         {
             int wn = 0, wt = 0;
 
+            /* the colons in a line: a register's name and the value's together */
             for (i = 0; i < n; i++) {
                 LWeb *x = &F->webs[idx[i]];
+                int rl = (int)strlen(reg_names[x->reg]);
 
-                if ((int)strlen(x->name) > wn)
-                    wn = (int)strlen(x->name);
+                if ((rl < 3 ? 3 : rl) + 1 + (int)strlen(x->name) > wn)
+                    wn = (rl < 3 ? 3 : rl) + 1 + (int)strlen(x->name);
                 (void)wt;
             }
             for (i = 0; i < n; i++) {
                 LWeb *x = &F->webs[idx[i]];
                 char code[200];
+                int rl = (int)strlen(reg_names[x->reg]);
 
                 snprintf(code, sizeof code, "%s %-3s %-*s : %s", first ? "regs " : "     ",
-                         reg_names[x->reg], wn, x->name, x->type);
+                         reg_names[x->reg], wn - (rl < 3 ? 3 : rl) - 1, x->name, x->type);
                 put_line(&b, 1, code, x->comment);
                 first = 0;
             }
@@ -3613,6 +4205,67 @@ typedef struct {
     int fn;                     /* which function a line of the file belongs to, or -1 */
 } LineOwner;
 
+/* A struct's declaration, with C's padding said as fields */
+static char *struct_text(CType *t)
+{
+    LBuf b = { 0 };
+    int k, w = 0, npad = 0;
+    long at = 0, align = 1;
+    char **names = NULL, **types = NULL;
+    int n = 0;
+
+    for (k = 0; k < t->nmembers; k++) {
+        CMember *m = &t->members[k];
+        CType *mt = learn_strip(m->type);
+        const char *why;
+        char *ft;
+        long a;
+
+        if (m->offset > at) {
+            names = grow_one(names, (size_t)n, sizeof *names);
+            types = grow_one(types, (size_t)n, sizeof *types);
+            names[n] = npad == 0 ? xstrdup("_pad") : fmt("_pad%d", npad + 1);
+            types[n++] = fmt("u8[%ld]", m->offset - at);
+            npad++;
+        }
+        if (mt->kind == LT_ARRAY) {
+            ft = fmt("%s[%ld]", jp10_type(mt->target, &why), mt->count);
+            a = learn_strip(mt->target)->size;
+        } else if (mt->kind == LT_STRUCT) {
+            ft = xstrdup(mt->name);
+            a = 8;
+        } else {
+            ft = jp10_type(mt, &why);
+            a = mt->size;
+        }
+        if (a > align)
+            align = a;
+        names = grow_one(names, (size_t)n, sizeof *names);
+        types = grow_one(types, (size_t)n, sizeof *types);
+        names[n] = xstrdup(m->name);
+        types[n++] = ft;
+        at = m->offset + mt->size;
+    }
+    if (t->size > at) {
+        names = grow_one(names, (size_t)n, sizeof *names);
+        types = grow_one(types, (size_t)n, sizeof *types);
+        names[n] = npad == 0 ? xstrdup("_pad") : fmt("_pad%d", npad + 1);
+        types[n++] = fmt("u8[%ld]", t->size - at);
+    }
+    (void)align;
+    for (k = 0; k < n; k++)
+        if ((int)strlen(names[k]) + 1 > w)
+            w = (int)strlen(names[k]) + 1;
+    bput(&b, "struct  public %s {\n", t->name);
+    for (k = 0; k < n; k++) {
+        char *nm = fmt("%s:", names[k]);
+
+        bput(&b, "            %-*s %s\n", w, nm, types[k]);
+    }
+    bput(&b, "        }\n");
+    return b.s;
+}
+
 static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only)
 {
     LBuf b = { 0 };
@@ -3631,9 +4284,20 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     LINE_OWN(-1);
     bput(&b, "######################################################################\n");
     LINE_OWN(-1);
-    bput(&b, "library %s\n\nfunctions\n", f->base);
+    bput(&b, "library %s\n\n", f->base);
     LINE_OWN(-1);
     LINE_OWN(-1);
+    for (k = 0; k < nlstructs; k++) {
+        char *st = struct_text(lstructs[k]);
+        const char *p;
+
+        for (p = st; *p; p++)
+            if (*p == '\n')
+                LINE_OWN(-1);
+        bput(&b, "%s\n", st);
+        LINE_OWN(-1);
+    }
+    bput(&b, "functions\n");
     LINE_OWN(-1);
     for (k = 0; k < nfns; k++) {
         const char *p;
@@ -3813,7 +4477,7 @@ static void contracts(void)
                 LFn *g = find_fn(F->callees[j]);
 
                 if (g != NULL && g != F)
-                    m |= g->changes | (fn_returns_value(g->c) ? bit(RAX) : 0);
+                    m |= g->changes | (fn_returns_value(g->c) ? bit(result_reg_of(g->c)) : 0);
             }
             if (m != F->changes) {
                 F->changes = m;
@@ -3827,7 +4491,9 @@ static void contracts(void)
         if (F->refused)
             continue;
         if (F->has_result)
-            F->changes &= ~bit(RAX);
+            F->changes &= ~bit(F->result_reg);
+        if (F->uses_r11)
+            F->changes |= bit(R11);
         for (j = 0; j < F->npushed; j++)
             F->changes &= ~bit(F->pushed[j]);
         F->changes &= ~bit(RSP);

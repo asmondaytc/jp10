@@ -1,0 +1,7 @@
+# jp10 learn writes jbe after a decimal compare with no jp { } around it, so a value that is not a number is read as smaller.
+file learn.c
+old
+    return !strcmp(w, "jb") || !strcmp(w, "jbe") || !strcmp(w, "je") || !strcmp(w, "jz");
+new
+    return 0;
+end

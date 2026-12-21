@@ -1,0 +1,9 @@
+# jp10 learn names the field after the one gcc reads.
+file learn.c
+old
+        if (m->offset != off || mt == NULL)
+            continue;
+new
+        if (k == 0 || st->members[k - 1].offset != off || mt == NULL)
+            continue;
+end

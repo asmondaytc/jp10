@@ -250,7 +250,7 @@ static Die *read_dies(char **lines, int n, int *count)
                 d->declaration = 1;
             else if (strstr(l, "DW_AT_location ") != NULL)
                 d->location = xstrdup(v);
-            else if (strstr(l, "DW_AT_data_member_location ") != NULL)
+            else if (strstr(l, "DW_AT_data_member_location") != NULL)
                 d->member_off = strtol(v, NULL, 0);
             else if (strstr(l, "DW_AT_decl_line ") != NULL)
                 d->decl_line = atoi(v);

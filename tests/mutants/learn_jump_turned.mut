@@ -3,17 +3,29 @@ file learn.c
 old
                     ol = add_line(F, indent, L_OPEN, fmt("%s {", J));
                     line_insn(ol, bl->end - 1);
-                    if (words != NULL)
+                    if (jp)
+                        add_note(ol, "  which gcc's %s skips too%s%s", J, words ? "; " : "",
+                                 words ? words : "");
+                    else if (words != NULL)
                         add_note(ol, "%s", words);
                     emit_seq(F, c, Fa, j, indent + 1);
                     add_line(F, indent, L_CLOSE, "}");
-                    try_if(F, open, J, setter, 0);
+                    if (jp)
+                        add_line(F, --indent, L_CLOSE, "}");
+                    else
+                        try_if(F, open, J, setter, 0);
 new
                     ol = add_line(F, indent, L_OPEN, fmt("%s {", nJ));
                     line_insn(ol, bl->end - 1);
-                    if (words != NULL)
+                    if (jp)
+                        add_note(ol, "  which gcc's %s skips too%s%s", J, words ? "; " : "",
+                                 words ? words : "");
+                    else if (words != NULL)
                         add_note(ol, "%s", words);
                     emit_seq(F, c, Fa, j, indent + 1);
                     add_line(F, indent, L_CLOSE, "}");
-                    try_if(F, open, nJ, setter, 0);
+                    if (jp)
+                        add_line(F, --indent, L_CLOSE, "}");
+                    else
+                        try_if(F, open, nJ, setter, 0);
 end
