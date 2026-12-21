@@ -1,0 +1,12 @@
+# jp10 learn puts the first multiply's constant in every asm block of a function, so a second division by a constant multiplies by the first one's (found by the random functions).
+file learn.c
+old
+            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
+                inside = j;
+                break;
+            }
+new
+            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
+                inside = j;
+            }
+end

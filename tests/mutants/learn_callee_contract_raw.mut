@@ -1,0 +1,7 @@
+# jp10 learn takes a callee's changes as the registers it writes, not its contract: what its C calls destroy is left out of its callers' changes.
+file learn.c
+old
+                    m |= contract_of(g, g->changes)
+new
+                    m |= g->changes
+end

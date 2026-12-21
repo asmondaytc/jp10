@@ -166,6 +166,7 @@ typedef struct {
     int first;                  /* the first instruction that writes or reads it */
     int tclass;                 /* union-find over webs that share a type */
     int maxuse, minuse;         /* the widths it is read at */
+    int alias;                  /* named after another value in its register (asm_result_names) */
     int maxdef;
     int copy_of_param;
     char *comment;
@@ -2240,6 +2241,25 @@ static void assign_types(LFn *F)
                        "part of a register only through fit, so this is refused for now (PLAN.md, "
                        "jp10 learn, decision 1)", in->text, o->bits, reg_names[o->reg], x->bits);
         }
+        /* lea on numbers reads its registers at the width it writes */
+        if (starts(in, "lea") && in->nops == 2 && in->op[0].kind == O_MEM
+            && in->op[1].kind == O_REG && in->op[1].bits == 32) {
+            int rr[2] = { in->op[0].base, in->op[0].index }, q;
+
+            for (q = 0; q < 2; q++) {
+                LWeb *x;
+
+                if (rr[q] < 0 || rr[q] >= NG || F->at[i][rr[q]] < 0)
+                    continue;
+                x = web_use(F, i, rr[q]);
+                if (x->bits > 32 && !x->is_ptr)
+                    refuse(i, "gcc: %s reads the low 32 bits of %s, last written as %d bits: C "
+                           "cuts a value to a smaller type without a word here.  JP10 reads a "
+                           "smaller part of a register only through fit, so this is refused for "
+                           "now (PLAN.md, jp10 learn, decision 1)", in->text, reg_names[rr[q]],
+                           x->bits);
+            }
+        }
         /* a division or a multiply of one operand reads rax at its width too */
         if (in->nops == 1 && in->op[0].kind == O_REG && in->op[0].bits < 64
             && (starts(in, "div") || starts(in, "idiv") || starts(in, "mul") || starts(in, "imul"))
@@ -2315,6 +2335,52 @@ static char *why_here(LFn *F, LWeb *x)
             return fmt("%s, out of %s, which %s uses", x->cname, reg_names[d->op[0].reg], divname);
     }
     return fmt("%s, here too", x->cname);
+}
+
+/* An asm block's result register has one name in the whole function
+ * (reference, chapter 11).  The asm blocks here are gcc's 128-bit
+ * multiplies, which return in rdx: every value in rdx gets one name, the
+ * parameter's if one is there, when they are all of one type. */
+static void asm_result_names(LFn *F)
+{
+    int i, w, one = -1;
+
+    for (i = 0; i < F->ninsns; i++)
+        if (F->skip[i] != 2 && F->in[i].nops == 1
+            && (starts(&F->in[i], "mul") || starts(&F->in[i], "imul")))
+            break;
+    if (i == F->ninsns)
+        return;
+    for (w = 0; w < F->nwebs; w++) {
+        LWeb *x = &F->webs[w];
+
+        if (x->reg != RDX || x->name[0] == '\0' || (!x->used && !x->is_param))
+            continue;
+        if (x->is_param)
+            one = w;
+    }
+    if (one < 0)
+        one = (int)(web_out(F, i, RDX) - F->webs);     /* the multiply's own result */
+    for (w = 0; w < F->nwebs; w++) {
+        LWeb *x = &F->webs[w];
+
+        if (x->reg != RDX || x->name[0] == '\0' || (!x->used && !x->is_param) || w == one
+            || (x->first >= 0 && x->first < F->ninsns && F->skip[x->first] == 1))
+            continue;                   /* a value folded into a line is never named */
+        if (strcmp(x->type, F->webs[one].type) != 0)
+            refuse(i, "gcc: %s returns in rdx, which also holds %s (%s) and %s (%s): the "
+                   "asm block JP10 writes for it needs one name for rdx in the function, "
+                   "and one name has one type", F->in[i].text, F->webs[one].name,
+                   F->webs[one].type, x->name, x->type);
+    }
+    for (w = 0; w < F->nwebs; w++) {
+        LWeb *x = &F->webs[w];
+
+        if (x->reg == RDX && x->name[0] != '\0' && w != one) {
+            memcpy(x->name, F->webs[one].name, sizeof x->name);
+            x->alias = 1;
+        }
+    }
 }
 
 static void name_webs(LFn *F)
@@ -2523,6 +2589,8 @@ static char *place(LFn *F, int i, const COp *o, int bits, char **ptype)
 }
 
 /* An operand read as a value of the given type */
+static char *as_sign(char *src, const char *st, const char *want);
+
 static char *operand(LFn *F, int i, const COp *o, const char *type, char **otype)
 {
     int bits = type != NULL ? type_bits(type) : o->bits;
@@ -2971,12 +3039,16 @@ static void try_if(LFn *F, int open_line, const char *jump, int setter, int to_i
     CInsn *s;
     char bm[24];
     const char *rel = if_rel(jump);
-    char *x, *y, *yt = NULL;
+    char *x, *y, *yt = NULL, *xt = NULL;
 
     if (open_line == 0 || rel == NULL || setter < 0)
         return;
     cl = &F->lines[open_line - 1];
     if (!cl->is_cmp_setter_line || cl->ninsns != 1 || cl->insns[0] != setter)
+        return;
+    /* a second jump on the same compare (gcc's je then jg) needs its flags
+       after the block: if compares inside itself, so the cmp line stays */
+    if (setter + 2 < F->ninsns && is_jcc(F->in[setter + 1].mn) && is_jcc(F->in[setter + 2].mn))
         return;
     s = &F->in[setter];
     base_mn(s, bm);
@@ -2991,14 +3063,17 @@ static void try_if(LFn *F, int open_line, const char *jump, int setter, int to_i
         if (strcmp(bm, "cmp") != 0 || s->op[1].kind == O_IMM)
             return;
         y = operand(F, setter, &s->op[1], NULL, &yt);
-        x = operand(F, setter, &s->op[0], yt, NULL);
+        x = operand(F, setter, &s->op[0], yt, &xt);
     }
-    /* the signedness of the jump must be the type's */
-    if (yt != NULL && jump_sign(jump) >= 0 && (yt[0] == 'i') != jump_sign(jump)) {
-        if (jump_sign(jump) == 0 && yt[0] == 'i')
-            y = fmt("%s as u%d", y, type_bits(yt));
-        else
-            return;
+    /* the signedness of the jump must be the type's: C's cast, with as */
+    if (yt != NULL && jump_sign(jump) >= 0 && (yt[0] == 'i' || yt[0] == 'u')
+        && (yt[0] == 'i') != jump_sign(jump)) {
+        char *want = fmt("%c%d", jump_sign(jump) ? 'i' : 'u', type_bits(yt));
+
+        y = as_sign(y, yt, want);
+        x = as_sign(x, xt, want);
+    } else if (xt != NULL) {
+        x = as_sign(x, xt, yt);
     }
     {
         char *code = fmt("if %s %s %s {", y, rel, x);
@@ -3454,6 +3529,24 @@ static void folds(LFn *F)
                 }
             }
         }
+        if (starts(in, "div") && in->nops == 1 && F->at[i][RDX] >= 0) {
+            /* gcc's 0 in rdx before an unsigned division: JP10's div puts it there */
+            LWeb *zw = web_use(F, i, RDX);
+            int j;
+
+            for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--) {
+                CInsn *m = &F->in[j];
+
+                if (F->dfn[j][RDX] < 0)
+                    continue;
+                if (web_out(F, j, RDX) == zw && m->nops == 2 && m->op[1].kind == O_REG
+                    && m->op[1].reg == RDX && !read_elsewhere(F, zw, i)
+                    && ((starts(m, "mov") && m->op[0].kind == O_IMM && m->op[0].imm == 0)
+                        || (starts(m, "xor") && m->op[0].kind == O_REG && m->op[0].reg == RDX)))
+                    F->skip[j] = 1;
+                break;
+            }
+        }
         if (is_mn(in, "cqto") || is_mn(in, "cltd")) {
             /* a step of the division after it */
             if (i + 1 >= F->ninsns || !(starts(&F->in[i + 1], "idiv")))
@@ -3493,11 +3586,18 @@ static void emit_call(LFn *F, int indent, int i)
             if (F->dfn[j][r] >= 0)
                 break;
         }
-        if (found >= 0)
-            bput(&args, "%s%s", k ? ", " : "", operand(F, found, &F->in[found].op[0],
-                                                       ci->type[k][0] ? ci->type[k] : NULL, NULL));
-        else
-            bput(&args, "%s%s", k ? ", " : "", web_use(F, i, r)->name);
+        if (found >= 0) {
+            char *st = NULL;
+            const char *pt = ci->type[k][0] ? ci->type[k] : NULL;
+            char *a = operand(F, found, &F->in[found].op[0], pt, &st);
+
+            bput(&args, "%s%s", k ? ", " : "", as_sign(a, st, pt));
+        } else {
+            LWeb *aw = web_use(F, i, r);
+
+            bput(&args, "%s%s", k ? ", " : "",
+                 as_sign(xstrdup(aw->name), aw->type, ci->type[k][0] ? ci->type[k] : NULL));
+        }
     }
     rr = ci->result_reg;
     if (rr != REG_NONE && F->dfn[i][rr] >= 0 && web_out(F, i, rr)->used) {
@@ -3575,9 +3675,12 @@ static void emit_mul128(LFn *F, int indent, int i)
     {
         int j, inside = -1;
 
+        /* the constant's own movabs: the nearest one, not an earlier multiply's */
         for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
-            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg)
+            if (F->skip[j] == 5 && F->in[j].op[1].reg == o->reg) {
                 inside = j;
+                break;
+            }
         if (inside >= 0) {
             l = stmt(F, indent, i, fmt("asm reads rax returns rdx changes rax%s%s {",
                                        o->reg == RDX ? "" : ", ",
@@ -3661,15 +3764,21 @@ static void emit_lea_number(LFn *F, int indent, int i)
     LWeb *out = web_out(F, i, d->reg);
     char *dn = out->name;
     int bits = d->bits, sc = a->scale, shift = sc == 1 ? 0 : sc == 2 ? 1 : sc == 4 ? 2 : 3;
-    const char *base = a->base >= 0 ? web_use(F, i, a->base)->name : NULL;
-    const char *idx = a->index >= 0 ? web_use(F, i, a->index)->name : NULL;
+    const char *base = a->base >= 0 ? as_sign(xstrdup(web_use(F, i, a->base)->name),
+                                              web_use(F, i, a->base)->type, out->type) : NULL;
+    const char *idx = a->index >= 0 ? as_sign(xstrdup(web_use(F, i, a->index)->name),
+                                              web_use(F, i, a->index)->type, out->type) : NULL;
     int dbase = a->base == d->reg && web_use(F, i, d->reg) == out;
     int didx = a->index == d->reg && web_use(F, i, d->reg) == out;
     LLine *first = NULL, *l;
     char *disp = a->disp != 0 ? num_text(a->disp < 0 ? -a->disp : a->disp, bits, 1) : NULL;
     const char *dop = a->disp < 0 ? "sub" : "add";
 
-    (void)bits;
+    if (out->bits > bits && !out->is_ptr)
+        refuse(i, "gcc: %s adds at %d bits, and the sum is read as %d bits: JP10's steps on "
+               "the %d-bit value would keep the carry that C's %d-bit sum loses, and jp10 learn "
+               "does not write a %d-bit step first yet", in->text, bits, out->bits, out->bits,
+               bits, bits);
 #define S(code) do { l = stmt(F, indent, i, code); if (first == NULL) first = l; } while (0)
     if (idx == NULL) {
         if (!dbase)
@@ -3723,6 +3832,22 @@ static int ext_src_bits(const CInsn *in)
     return c == 'b' ? 8 : c == 'w' ? 16 : c == 'l' ? 32 : 0;
 }
 
+/* C's cast between signed and unsigned of one size: gcc writes nothing, as
+ * the bits are the same; JP10 says it with as.  So is a decimal's bits in a
+ * whole-number register (gcc's movq %xmm1, %r14 keeps it across a call). */
+static int sign_cast(const char *st, const char *want)
+{
+    return st != NULL && want != NULL && (st[0] == 'i' || st[0] == 'u' || st[0] == 'f')
+           && (want[0] == 'i' || want[0] == 'u' || want[0] == 'f') && st[0] != want[0]
+           && st[1] >= '0' && st[1] <= '9' && want[1] >= '0' && want[1] <= '9'
+           && type_bits(st) == type_bits(want);
+}
+
+static char *as_sign(char *src, const char *st, const char *want)
+{
+    return sign_cast(st, want) ? fmt("%s as %s", src, want) : src;
+}
+
 /* src, read the way gcc's move widens it: movs fills with the sign, movz
  * and a 32-bit movl with zeros.  JP10 widens by the type, so a value of
  * the other kind is read "as" the kind that widens the same way. */
@@ -3741,6 +3866,32 @@ static char *widen_as(const CInsn *in, char *src, const char *st, int out_bits)
         && st[0] == 'i')
         return fmt("%s as u%d", src, sb);
     return src;
+}
+
+/* A second name in a register, for a step JP10 needs and gcc does not
+ * write: a signed value widened into an unsigned type goes through a signed
+ * one of the wider size, as JP10 widens by the type it moves into. */
+static char *extra_name(LFn *F, int reg, const char *type, int at, char *comment)
+{
+    LWeb w;
+    int k;
+
+    memset(&w, 0, sizeof w);
+    snprintf(w.name, sizeof w.name, "wide");
+    for (k = 2; name_taken(F, w.name, NULL); k++)
+        snprintf(w.name, sizeof w.name, "wide%d", k);
+    w.reg = reg;
+    snprintf(w.type, sizeof w.type, "%s", type);
+    w.bits = type_bits(type);
+    w.sign = type[0] == 'i';
+    w.used = 1;
+    w.first = at;
+    w.root = -1;
+    w.tclass = F->nwebs;
+    w.comment = comment;
+    F->webs = grow_one(F->webs, (size_t)F->nwebs, sizeof w);
+    F->webs[F->nwebs++] = w;
+    return xstrdup(w.name);
 }
 
 /* An instruction that reads and writes one register, where the value it
@@ -3929,12 +4080,32 @@ static void emit_insn(LFn *F, int indent, int i)
                 if (m->op[0].kind == O_MEM && ext_src_bits(m) != 0)
                     m->op[0].bits = ext_src_bits(m);
                 v = operand(F, j, &m->op[0], F->result_type, &st);
+                if (st != NULL && starts(m, "movs") && st[0] == 'i' && F->result_type[0] == 'u'
+                    && type_bits(st) < type_bits(F->result_type)) {
+                    /* C widens a signed value into an unsigned result: by its sign */
+                    char *wn = extra_name(F, F->result_reg,
+                                          fmt("i%d", type_bits(F->result_type)), j,
+                                          fmt("%s, widened by its sign", v));
+
+                    last->code = fmt("mov %s, %s", v, wn);
+                    if (strstr(last->note, m->mn) == NULL)
+                        add_note(last, "gcc: %s", m->mn);
+                    l = stmt(F, indent, i, fmt("return %s as %s", wn, F->result_type));
+                    add_note(l, "the same bits, as C's cast to %s reads them", F->result_type);
+                    l->kind = L_RETURN;
+                    return;
+                }
                 if (st != NULL && strcmp(st, F->result_type) != 0) {
                     if (type_bits(st) > type_bits(F->result_type))
                         refuse(j, "gcc: %s cuts %s to %d bits (C's silent cut: PLAN.md, jp10 "
                                "learn, decision 1)", m->text, v, type_bits(F->result_type));
                     v = widen_as(m, v, st, type_bits(F->result_type));
+                    v = as_sign(v, st, F->result_type);
                 }
+                if (v[0] == '"')
+                    refuse(j, "the result is a text constant: a JP10 function returns numbers "
+                           "and pointers, and a text's address needs a text section, which jp10 "
+                           "learn does not write yet");
                 last->code = fmt("return %s", v);
                 last->kind = L_RETURN;
                 line_insn(last, i);
@@ -3975,13 +4146,28 @@ static void emit_insn(LFn *F, int indent, int i)
                    w->bits);
         l = stmt(F, indent, i, fmt("mov 0, %s", w->name));
         add_note(l, "gcc: %s", in->text);
-        l = add_line(F, indent, L_OPEN, fmt("%s {", nj));
-        line_insn(l, i);
-        words = jump_words(F, gcc_setter, nj);
-        if (words != NULL)
-            add_note(l, "%s", words);
-        l = add_line(F, indent + 1, L_STMT, fmt("mov 1, %s", w->name));
-        add_line(F, indent, L_CLOSE, "}");
+        {
+            /* after a decimal compare, jb, jbe and je wait for a jp, as for
+               jumps: not a number skips both, and gcc's set gives 0 then too */
+            int dec = gcc_setter >= 0 && (starts(&F->in[gcc_setter], "ucomis")
+                                          || starts(&F->in[gcc_setter], "comis"));
+            int wrap = dec && (!strcmp(nj, "jb") || !strcmp(nj, "jbe") || !strcmp(nj, "je"));
+            int in2 = indent + wrap;
+
+            if (wrap) {
+                l = add_line(F, indent, L_OPEN, "jp {");
+                add_note(l, "not a number: %s stays 0, as gcc's %s leaves it", w->name, in->mn);
+            }
+            l = add_line(F, in2, L_OPEN, fmt("%s {", nj));
+            line_insn(l, i);
+            words = jump_words(F, gcc_setter, nj);
+            if (words != NULL)
+                add_note(l, "%s", words);
+            l = add_line(F, in2 + 1, L_STMT, fmt("mov 1, %s", w->name));
+            add_line(F, in2, L_CLOSE, "}");
+            if (wrap)
+                add_line(F, indent, L_CLOSE, "}");
+        }
         /* mov leaves the flags: they are still the compare's */
         return;
     }
@@ -3996,8 +4182,11 @@ static void emit_insn(LFn *F, int indent, int i)
     if (strcmp(bm, "idiv") == 0 || strcmp(bm, "div") == 0) {
         /* cqto (or xor %edx) folded; the dividend is what is in rax */
         LWeb *dv = web_use(F, i, RAX), *q = web_out(F, i, RAX), *r = web_out(F, i, RDX);
-        char *divisor = operand(F, i, s, dv->type, NULL);
+        char *vt = NULL;
+        char *divisor = operand(F, i, s, dv->type, &vt);
         char *dividend = xstrdup(dv->name);
+        char *dt = fmt("%c%d", bm[0] == 'i' ? 'i' : 'u', type_bits(dv->type));
+        const char *dvt = dv->type;
         const char *qn = q->used ? q->name : "_", *rn = r->used ? r->name : "_";
         int j = i - 1, k;
         char *rem_to = NULL;
@@ -4013,6 +4202,7 @@ static void emit_insn(LFn *F, int indent, int i)
             && F->in[j].op[0].bits == F->in[j].op[1].bits
             && !read_elsewhere(F, web_out(F, j, RAX), i)) {
             dividend = xstrdup(web_use(F, j, F->in[j].op[0].reg)->name);
+            dvt = web_use(F, j, F->in[j].op[0].reg)->type;
             /* take its line back */
             for (k = F->nlines - 1; k >= 0; k--)
                 if (F->lines[k].ninsns == 1 && F->lines[k].insns[0] == j) {
@@ -4037,13 +4227,18 @@ static void emit_insn(LFn *F, int indent, int i)
         if (j < 0)
             bput(&note, "gcc: ");
         for (k = i - 1; k >= 0 && F->block_of[k] == F->block_of[i]; k--)
-            if (F->skip[k] == 1 && (is_mn(&F->in[k], "cqto") || is_mn(&F->in[k], "cltd"))) {
+            if (F->skip[k] == 1 && (is_mn(&F->in[k], "cqto") || is_mn(&F->in[k], "cltd")
+                                    || (F->in[k].nops == 2 && F->in[k].op[1].kind == O_REG
+                                        && F->in[k].op[1].reg == RDX))) {
                 bput(&note, "%s; ", F->in[k].text);
                 break;
             }
         bput(&note, "%s", in->text);
         if (rem_to != NULL)
             bput(&note, "; %s", F->in[i + 1].text);
+        /* idiv reads both as signed, div as unsigned: C's cast, if the types say otherwise */
+        divisor = as_sign(divisor, vt, dt);
+        dividend = as_sign(dividend, dvt, dt);
         l = stmt(F, indent, i, fmt("%s %s, %s -> %s, %s", bm, divisor, dividend, qn, rn));
         if (strcmp(rn, "_") == 0)
             l->code = fmt("%s %s, %s -> %s", bm, divisor, dividend, qn);
@@ -4102,9 +4297,23 @@ static void emit_insn(LFn *F, int indent, int i)
             /* widenings must go the same way as gcc's */
             if (st != NULL && strcmp(st, out->type) != 0 && type_bits(st) < out->bits)
                 src = widen_as(in, src, st, out->bits);
+            src = as_sign(src, st, out->type);
             if (st != NULL && type_bits(st) > out->bits && !(s->kind == O_MEM))
                 refuse(i, "gcc: %s cuts %s to %d bits (C's silent cut: see PLAN.md, jp10 "
                        "learn, decision 1)", in->text, src, out->bits);
+            if (st != NULL && starts(in, "movs") && st[0] == 'i' && out->type[0] == 'u'
+                && type_bits(st) < out->bits) {
+                /* C widens a signed value into an unsigned type: by its sign */
+                char *on = xstrdup(out->name), *ot = xstrdup(out->type);
+                char *wn = extra_name(F, out->reg, fmt("i%d", out->bits), i,
+                                      fmt("%s, widened by its sign", src));
+
+                l = stmt(F, indent, i, fmt("mov %s, %s", src, wn));
+                add_note(l, "gcc: %s", in->mn);
+                l = stmt(F, indent, i, fmt("mov %s as %s, %s", wn, ot, on));
+                add_note(l, "gcc: none; the same bits, as C's cast to %s reads them", ot);
+                return;
+            }
             l = stmt(F, indent, i, fmt("mov %s, %s", src, out->name));
             if ((starts(in, "movz") || starts(in, "movs")) && st != NULL
                 && (type_bits(st) == out->bits || s->kind == O_MEM))
@@ -4114,16 +4323,37 @@ static void emit_insn(LFn *F, int indent, int i)
         if (d->kind == O_MEM) {
             char *pt = NULL;
             char *dst = place(F, i, d, d->bits ? d->bits : s->bits, &pt);
-            char *src = operand(F, i, s, pt, NULL);
+            char *st = NULL;
+            char *src = operand(F, i, s, pt, &st);
+
+            src = as_sign(src, st, pt);
 
             stmt(F, indent, i, fmt("mov %s, %s", src, dst));
             return;
         }
     }
     if (n == 2 && (strcmp(bm, "cmp") == 0 || strcmp(bm, "test") == 0)) {
-        char *yt = NULL;
+        char *yt = NULL, *xt = NULL;
         char *y = operand(F, i, d, NULL, &yt);
-        char *x = operand(F, i, s, yt, NULL);
+        char *x = operand(F, i, s, yt, &xt);
+        int js = i + 1 < F->ninsns && is_jcc(F->in[i + 1].mn) ? jump_sign(F->in[i + 1].mn) : -1;
+
+        if (i + 1 < F->ninsns && starts(&F->in[i + 1], "set")) {
+            /* setbe and the like read the flags as their jump would */
+            char *jn = fmt("j%s", F->in[i + 1].mn + 3);
+
+            js = jump_sign(jn);
+        }
+
+        if (js >= 0 && yt != NULL && (yt[0] == 'i' || yt[0] == 'u') && (yt[0] == 'i') != js) {
+            /* a signed jump on an unsigned value, or the other way: C's cast */
+            char *want = fmt("%c%d", js ? 'i' : 'u', type_bits(yt));
+
+            y = as_sign(y, yt, want);
+            x = as_sign(x, xt, want);
+        } else {
+            x = as_sign(x, xt, yt);
+        }
         int ptr = yt != NULL && (yt[0] == '*' || strncmp(yt, "reads", 5) == 0);
 
         if (strcmp(bm, "test") == 0 && ptr && s->kind == O_REG && d->kind == O_REG
@@ -4212,8 +4442,10 @@ static void emit_insn(LFn *F, int indent, int i)
         if (n == 3) {
             /* imul $k, a, b: b = a * k */
             LWeb *out = web_out(F, i, d->reg);
-            char *a = operand(F, i, &in->op[1], out->type, NULL);
+            char *at = NULL;
+            char *a = operand(F, i, &in->op[1], out->type, &at);
 
+            a = as_sign(a, at, out->type);
             l = stmt(F, indent, i, fmt("mov %s, %s", a, out->name));
             add_note(l, "gcc: %s", in->text);
             stmt(F, indent, i, fmt("imul %s, %s", operand(F, i, s, out->type, NULL), out->name));
@@ -4246,7 +4478,17 @@ static void emit_insn(LFn *F, int indent, int i)
         } else {
             dst = place(F, i, d, d->bits ? d->bits : s->bits, &dt);
         }
-        src = operand(F, i, s, dt, NULL);
+        {
+            char *st = NULL;
+
+            src = operand(F, i, s, dt, &st);
+            src = as_sign(src, st, dt);
+            if (strcmp(bm, "sub") == 0 && st != NULL && dt != NULL
+                && (st[0] == '*' || strncmp(st, "reads", 5) == 0)
+                && (dt[0] == '*' || strncmp(dt, "reads", 5) == 0))
+                refuse(i, "gcc: %s takes one pointer from another, which JP10 refuses for now: "
+                       "it keeps a count in a number", in->text);
+        }
         l = stmt(F, indent, i, fmt("%s %s, %s", bm, src, dst));
         gcc_setter = jp10_setter = i;
         return;
@@ -4336,6 +4578,7 @@ static void translate(LFn *F)
     assign_types(F);
     name_webs(F);
     folds(F);
+    asm_result_names(F);
     ipdom_cache = xmalloc(sizeof(int) * (size_t)F->nb);
     memset(&c, 0, sizeof c);
     c.loop = -1;
@@ -4499,6 +4742,8 @@ static void write_function(LFn *F)
 
             if (x->is_param || !x->used || x->name[0] == '\0' || !name_written(F, x->name))
                 continue;
+            if (x->alias)
+                continue;               /* one name for several values: declared once */
             idx[n++] = w;
         }
         for (i = 0; i < n; i++)
@@ -4945,6 +5190,27 @@ static void refuse_callers(void)
     } while (changed);
 }
 
+/* What F's changes line says, from the registers it and its callees write:
+ * r11 for JP10's own steps, all C destroys after a call to C, less the
+ * result and what preserve puts back */
+static unsigned contract_of(LFn *F, unsigned m)
+{
+    int j;
+
+    if (F->has_result)
+        m &= ~bit(F->result_reg);
+    if (F->uses_r11)
+        m |= bit(R11);
+    if (F->uses_c) {
+        m |= c_destroys();
+        if (F->has_result)
+            m &= ~bit(F->result_reg);
+    }
+    for (j = 0; j < F->npushed; j++)
+        m &= ~bit(F->pushed[j]);
+    return m & ~bit(RSP);
+}
+
 static void contracts(void)
 {
     int k, j, changed;
@@ -4968,8 +5234,10 @@ static void contracts(void)
             for (j = 0; j < F->ncallees; j++) {
                 LFn *g = find_fn(F->callees[j]);
 
-                if (g != NULL && g != F)
-                    m |= g->changes | (fn_returns_value(g->c) ? bit(result_reg_of(g->c)) : 0);
+                /* the callee's contract, not the registers it writes and puts back */
+                if (g != NULL && g != F && !g->refused)
+                    m |= contract_of(g, g->changes)
+                         | (fn_returns_value(g->c) ? bit(result_reg_of(g->c)) : 0);
             }
             if (m != F->changes) {
                 F->changes = m;
@@ -4982,18 +5250,7 @@ static void contracts(void)
 
         if (F->refused)
             continue;
-        if (F->has_result)
-            F->changes &= ~bit(F->result_reg);
-        if (F->uses_r11)
-            F->changes |= bit(R11);
-        if (F->uses_c) {
-            F->changes |= c_destroys();
-            if (F->has_result)
-                F->changes &= ~bit(F->result_reg);
-        }
-        for (j = 0; j < F->npushed; j++)
-            F->changes &= ~bit(F->pushed[j]);
-        F->changes &= ~bit(RSP);
+        F->changes = contract_of(F, F->changes);
     }
 }
 

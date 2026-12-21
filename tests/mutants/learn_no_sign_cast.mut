@@ -1,0 +1,7 @@
+# jp10 learn leaves out the as for C's cast between signed and unsigned of one size, so jp10 check refuses what it wrote.
+file learn.c
+old
+    return sign_cast(st, want) ? fmt("%s as %s", src, want) : src;
+new
+    return sign_cast(st, want) && 0 ? fmt("%s as %s", src, want) : src;
+end

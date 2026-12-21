@@ -1312,6 +1312,8 @@ check_learn() {     # JP10
     "$lj" learn "$ld/random/rnd.c" > "$ld/random/rnd.j10" 2> "$ld/random/rnd.err"
     [ $? -le 1 ] && ! grep -q 'This is a bug in jp10 learn' "$ld/random/rnd.err" \
         || { why="jp10 learn on the random functions failed"; return 1; }
+    ! grep -q "^#   why:  jp10's own check" "$ld/random/rnd.j10" \
+        || { why="jp10 check refused a random function learn wrote"; return 1; }
     gcc -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
         -lm > /dev/null 2>&1 \
         && "$ld/random/randagree" rnd "$ld/random" 100 > /dev/null 2>&1 \
@@ -3527,6 +3529,39 @@ else
     bad "learn: a function the file does not have" "$(cat "$LE/one.out")"
 fi
 
+# jp10 learn's reasons for refusing, counted: one line each, "COUNT REASON",
+# with the names and numbers taken out, and the three about variables on the
+# stack (learn's gap, not JP10's) made one
+learn_reasons() {
+    sed 's/^#   why:  //
+         s/^gcc: .* reads the low .*decision 1)$/C cuts a value to a smaller type (decision 1)/
+         s/^gcc: .* cuts .* to [0-9]* bits (C.s silent cut.*/C cuts a value to a smaller type (decision 1)/
+         s/^room on the stack for variables.*/variables on the stack (learn does not write them yet)/
+         s/^a variable on the stack.*/variables on the stack (learn does not write them yet)/
+         s/^the variable [A-Za-z_0-9]* is an array variable (it would be on the stack)/variables on the stack (learn does not write them yet)/
+         s/^jp10.s own check: .*/jp10 check refused what learn wrote/
+         s/^the parameter [A-Za-z_0-9]* /a parameter /
+         s/^the variable [A-Za-z_0-9]* /a variable /
+         s/^it calls [A-Za-z_0-9]*, which is not written in JP10/it calls a function that is refused/
+         s/^a call to [A-Za-z_0-9]*, which is neither/a call to a C function, which is neither/
+         s/^gcc: .*, which jp10 learn does not know$/an instruction jp10 learn does not know/
+         s/^gcc: .* shifts .*, a signed value, as unsigned$/a shift whose sign is the other way/
+         s/^gcc: .* shifts .*, an unsigned value, as signed$/a shift whose sign is the other way/
+         s/^gcc: .* returns in rdx, which also holds .*/the asm block of a 128-bit multiply needs one type for rdx/
+         s/^gcc: .* adds at [0-9]* bits, and the sum is read as .*/a 32-bit lea read as 64 bits/
+         s/^gcc: .*, a move that depends on the flags.*/cmov, a move that depends on the flags/
+         s/^gcc: .* on a u[0-9]*, which cvtsi2.. reads as signed/cvtsi2sd on an unsigned value/
+         s/^the jump j[a-z]*, which JP10 does not have/a jump JP10 does not have (js, jns)/
+         s/^the flags this jump reads would be changed.*/a step JP10 writes would change the flags a jump reads/
+         s/^gcc: .* takes one pointer from another.*/one pointer taken from another/
+         s/^gcc: [^ ]* [^ ]* //
+         s/decision \([0-9]\)/decisionQ\1/
+         s/\([^A-Za-z0-9_]\)[0-9][0-9]*\([^0-9]\)/\1N\2/g
+         s/^[0-9][0-9]*\([^0-9]\)/N\1/
+         s/  .*//
+         s/decisionQ/decision /' | sort | uniq -c | sort -rn
+}
+
 # 500 random C functions, from tests/tools/cgen with its fixed seed: each
 # one jp10 learn writes checks, and agrees with its C on RANDOM_INPUTS
 # inputs (those C has an answer for, as each function's twin says) in the
@@ -3541,17 +3576,22 @@ status=$?
 written=$(grep -c '^function r[0-9]* {' "$LR/rnd.j10")
 refused=$(grep -c '^# r[0-9]*: not written in JP10$' "$LR/rnd.j10")
 whys=$(grep -c '^#   why:  ' "$LR/rnd.j10")
-grep '^#   why:  ' "$LR/rnd.j10" \
-    | sed 's/^#   why:  //; s/^gcc: .* reads the low .*decision 1)$/C cuts a value to a smaller type (decision 1)/;
-           s/jp10.s own check: .*/jp10 check refused what it wrote/; s/^gcc: [^ ]* [^ ]* //;
-           s/r[0-9][0-9][0-9]/rN/g; s/[0-9][0-9]*/N/g; s/  .*//; s/(decision N)/(decision 1)/' \
-    | sort | uniq -c | sort -rn > "$LR/reasons"
+bycheck=$(grep -c "^#   why:  jp10's own check" "$LR/rnd.j10")
+grep -h '^#   why:  ' "$LR/rnd.j10" | learn_reasons > "$LR/reasons"
 if [ $status -le 1 ] && [ $((written + refused)) = 500 ] && [ "$whys" = "$refused" ] \
    && [ "$written" -gt 0 ] && ! grep -q 'This is a bug in jp10 learn' "$LR/rnd.err"; then
     ok "learn: 500 random C functions: $written written, $refused refused, each with a reason"
 else
     bad "learn: 500 random C functions" "status $status, $written written, $refused refused, $whys reasons" \
         "$(tail -3 "$LR/rnd.err" | cut -c1-200)"
+fi
+# learn refuses what it cannot write before jp10 check sees it: the check
+# refusing one is a mistake in learn, caught before it was printed
+if [ "$bycheck" = 0 ]; then
+    ok "learn: jp10 check refuses none of what learn writes for the random functions"
+else
+    bad "learn: jp10 check refused $bycheck random functions learn wrote" \
+        "$(grep "^#   why:  jp10's own check" "$LR/rnd.j10" | head -3 | cut -c1-160)"
 fi
 if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/check.out" ]; then
     ok "learn: the random functions' JP10 checks with no error or warning"
@@ -3581,6 +3621,65 @@ else
                 "these disagree: $(diff "$LR/rnd.want" "$LR/rnd.got" | awk '/^[<>]/ { print $2 }' | sort -u | tr '\n' ' ')"
         fi
     done
+fi
+
+# jp10 learn on JP10's own source, src/ and tests/tools/: it never crashes or
+# hangs (60 s a file), and every function is written and checked, or refused
+# with a reason; jp10 check refuses none of what it writes.  Two files get a
+# line first, in a copy: learn.c the JP10_SYSCALLS the Makefile gives it, and
+# regcheck.c no C23 unreachable from stddef.h (gcc 16 is C23; JP10 is built
+# as C99).  The reasons, counted beside the random functions', are in
+# tests/out/learn/own/reasons.
+LO="$LE/own"
+rm -rf "$LO"
+mkdir -p "$LO/src"
+cp src/*.c src/*.h "$LO/src/"
+{ echo '#define JP10_SYSCALLS "syscalls.j10"  /* jp10 learn: what the Makefile gives */'
+  cat src/learn.c; } > "$LO/src/learn.c"
+{ echo '#include <stddef.h>'
+  echo '#undef unreachable  /* jp10 learn: C23 has one, and JP10 is built as C99 */'
+  cat src/regcheck.c; } > "$LO/src/regcheck.c"
+own_files=0 own_written=0 own_refused=0 own_bad=
+for f in "$LO"/src/*.c tests/tools/*.c; do
+    b=$(basename "$f" .c)
+    case $f in tests/*) b=tools_$b ;; esac
+    timeout 60 $JP10 learn "$f" > "$LO/$b.j10" 2> "$LO/$b.err"
+    st=$?
+    w=$(grep -c '^function ' "$LO/$b.j10")
+    r=$(grep -c '^# [A-Za-z_0-9]*: not written in JP10$' "$LO/$b.j10")
+    y=$(grep -c '^#   why:  ' "$LO/$b.j10")
+    m=$(sed -n 's/^jp10 learn: \([0-9]*\) of \([0-9]*\) functions* not written.*/\1 \2/p' "$LO/$b.err")
+    own_files=$((own_files + 1))
+    if [ $st -gt 1 ]; then
+        own_bad="$own_bad $f (status $st$( [ $st = 124 ] && echo ', 60 s'))"
+    elif grep -q 'This is a bug in jp10 learn' "$LO/$b.err" || [ "$y" != "$r" ] \
+         || { [ $st = 1 ] && [ "$m" != "$r $((w + r))" ]; } || { [ $st = 0 ] && [ $r != 0 ]; }; then
+        own_bad="$own_bad $f ($w written, $r refused, $y reasons, stderr: $m)"
+    fi
+    own_written=$((own_written + w))
+    own_refused=$((own_refused + r))
+done
+cat "$LO"/*.j10 | grep '^#   why:  ' | learn_reasons > "$LO/reasons.own"
+own_stack=$(awk '/variables on the stack/ { print $1 }' "$LO/reasons.own")
+own_bycheck=$(awk '/jp10 check refused what learn wrote/ { print $1 }' "$LO/reasons.own")
+if [ -z "$own_bad" ] && [ -z "$own_bycheck" ]; then
+    ok "learn: JP10's own source, $own_files files: $own_written functions written and checked, $own_refused refused with a reason (${own_stack:-0} for variables on the stack); no crash or hang"
+else
+    bad "learn on JP10's own source" "${own_bad:-jp10 check refused $own_bycheck functions learn wrote}"
+fi
+# the table: each reason, its count on JP10's source and in the 500
+{ printf '%6s %6s  %s\n' source random reason
+  awk 'FNR == 1 { f++ } { n = $1; $1 = ""; sub(/^ /, ""); c[f, $0] = n; all[$0] = 1 }
+       END { for (r in all) printf "%6d %6d  %s\n", c[1, r], c[2, r], r }' \
+      "$LO/reasons.own" "$LR/reasons" | sort -k1,1nr -k2,2nr; } > "$LO/reasons"
+for f in "$LO"/*.j10; do
+    (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && [ ! -s "$LO/check.out" ] \
+        || { own_bad="$own_bad $f"; break; }
+done
+if [ -z "$own_bad" ]; then
+    ok "learn: what it writes for JP10's own source checks with no error or warning"
+else
+    bad "learn: what it writes for JP10's own source checks" "$own_bad" "$(head -3 "$LO/check.out")"
 fi
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of

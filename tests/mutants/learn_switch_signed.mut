@@ -1,7 +1,10 @@
 # jp10 learn forgets that gcc's ja compares unsigned, so switch's month above 12 lets a negative month through to the shift.
 file learn.c
 old
-            y = fmt("%s as u%d", y, type_bits(yt));
+        y = as_sign(y, yt, want);
+        x = as_sign(x, xt, want);
+    } else if (xt != NULL) {
 new
-            y = fmt("%s", y);
+        x = as_sign(x, xt, want);
+    } else if (xt != NULL) {
 end
