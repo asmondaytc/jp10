@@ -1,0 +1,29 @@
+######################################################################
+##  months.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn months.c, from gcc's -Og code
+######################################################################
+library months
+
+functions
+    public days_in_month(rdi month: i32, rsi leap: i32)
+        returns rax i32
+        changes rcx
+
+code
+function days_in_month {
+    regs  rax v1 : u64                  # no name in the C
+          rcx v2 : i32                  # no name in the C
+
+    if month as u32 > 12 { return -1 }  # switch (month) { return -1;    gcc: cmpl $12, %edi; ja to it
+    mov 1, v1
+    mov month, v2
+    shl v2, v1                          # gcc: shlq %cl, %rax
+    test 5546, v1                       # gcc: testl, on the low 32 bits: the same flags
+    je { return 31 }                    #     return 31;    only when month is 1, 3, 5, 7, 8, 10 or 12: skip this for the others   gcc: jne to it
+    test 2640, v1                       # gcc: testl, on the low 32 bits: the same flags
+    je { return 30 }                    # only when month is 4, 6, 9 or 11: skip this for the others   gcc: jne to it
+    if month != 2 { return -1 }         # gcc: cmpl $2, %edi; jne to it
+    test leap, leap                     #     return leap ? 29 : 28;
+    jne { return 28 }                   # only when leap is 0: skip this if it is not   gcc: je to it
+    return 29
+}

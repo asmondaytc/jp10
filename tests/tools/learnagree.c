@@ -43,6 +43,7 @@
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
+#include "../../learn/months.c"
 
 enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST };
 enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
@@ -78,6 +79,7 @@ static const Spec specs[] = {
     { "widen", "wide", R_U64, { A_I32 } },
     { "largest", "largest", R_I32, { A_ARR, A_I64 } },
     { "largest", "average", R_F64, { A_ARR, A_I64 } },
+    { "months", "days_in_month", R_I32, { A_I32, A_I32 } },
     { "list", "list_length", R_I64, { A_LIST } },
     { "list", "list_sum", R_I64, { A_LIST } },
     { "list", "list_last", R_ITEM, { A_LIST } },
@@ -198,6 +200,13 @@ static int make_input(const Spec *s, Input *in, int k)
             in->num[a] = number(kind, k);
         }
     }
+    if (!strcmp(s->name, "days_in_month")) {
+        /* months near 1 to 12 most of the time, and leap 0, 1 or any */
+        if (k >= 5 && rnd() % 4 != 0)
+            in->num[0] = between(-3, 16);
+        if (rnd() % 2)
+            in->num[1] = between(0, 1);
+    }
     if (!strcmp(s->name, "largest") || !strcmp(s->name, "average"))
         in->num[1] = k == 0 ? 0 : between(0, 64);
     if (!strcmp(s->name, "stock_value") || !strcmp(s->name, "cheapest"))
@@ -285,6 +294,7 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "low_byte")) r = low_byte((signed char)N(0));
     else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
     else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
+    else if (!strcmp(s->name, "days_in_month")) r = days_in_month((int)N(0), (int)N(1));
     else if (!strcmp(s->name, "largest")) r = largest(in->arr[0], N(1));
     else if (!strcmp(s->name, "average")) {
         double d = average(in->arr[0], N(1));

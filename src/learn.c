@@ -1608,6 +1608,19 @@ static void struct_index_folds(LFn *F)
     }
 }
 
+/* gcc's test of a mask against the low half of a register: with the mask's
+ * top bit clear, testing the whole register sets the same flags (ZF from the
+ * same bits, SF 0 both ways, CF and OF 0) */
+static int narrow_test(const CInsn *in)
+{
+    char bm[24];
+
+    base_mn(in, bm);
+    return strcmp(bm, "test") == 0 && in->nops == 2 && in->op[0].kind == O_IMM
+           && in->op[1].kind == O_REG && in->op[1].bits < 64 && in->op[1].bits >= 8
+           && in->op[0].imm >= 0 && in->op[0].imm < (1LL << (in->op[1].bits - 1));
+}
+
 /* The types: from the C's own, then from how the code uses each value */
 static void assign_types(LFn *F)
 {
@@ -1692,6 +1705,8 @@ static void assign_types(LFn *F)
                 if (in->op[k].kind == O_REG && in->op[k].reg < NG)
                     set_sign(F, web_use(F, i, in->op[k].reg), s);
         }
+        if (narrow_test(in) && in->op[1].reg < NG && F->at[i][in->op[1].reg] >= 0)
+            set_sign(F, web_use(F, i, in->op[1].reg), 0);       /* bits tested by a mask */
         if ((strcmp(bm, "sar") == 0 || strcmp(bm, "shr") == 0) && in->op[in->nops - 1].kind == O_REG)
             set_sign(F, web_use(F, i, in->op[in->nops - 1].reg), strcmp(bm, "sar") == 0);
         if ((strcmp(bm, "idiv") == 0 || strcmp(bm, "div") == 0) && in->op[0].kind == O_REG) {
@@ -1866,6 +1881,8 @@ static void assign_types(LFn *F)
                 && !is_two_addr(bm))
                 continue;           /* only written */
             x = web_use(F, i, o->reg);
+            if (narrow_test(in))
+                continue;           /* the same flags as the whole register's test */
             if (x->bits != 0 && o->bits < x->bits && x->maxuse > o->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of %s, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
@@ -2211,6 +2228,43 @@ static const char *rel_words(const char *j)
     return NULL;
 }
 
+/* gcc's switch as a bit test: mov $1, %rax; mov %edi, %ecx; shl %cl, %rax;
+ * test $MASK, %eax.  The name of what is shifted (month), or NULL. */
+static char *bit_test_of(LFn *F, int setter)
+{
+    int r = F->in[setter].op[1].reg, j, sh = -1, one = 0;
+    char *name = NULL;
+
+    for (j = setter - 1; j >= 0; j--) {
+        CInsn *p = &F->in[j];
+        char bm[24];
+
+        base_mn(p, bm);
+        if (p->nops == 2 && p->op[1].kind == O_REG && p->op[1].reg == r && sh < 0) {
+            if ((strcmp(bm, "shl") == 0 || strcmp(bm, "sal") == 0) && p->op[0].kind == O_REG
+                && p->op[0].reg == RCX)
+                sh = j;
+            else if (strcmp(bm, "test") != 0)
+                return NULL;
+            continue;
+        }
+        if (sh < 0)
+            continue;
+        if (strcmp(bm, "mov") == 0 && p->nops == 2 && p->op[1].kind == O_REG
+            && p->op[1].reg == RCX && p->op[0].kind == O_REG && name == NULL)
+            name = web_use(F, j, p->op[0].reg)->name;
+        else if (strcmp(bm, "mov") == 0 && p->nops == 2 && p->op[1].kind == O_REG
+                 && p->op[1].reg == r && p->op[0].kind == O_IMM && p->op[0].imm == 1)
+            one = 1;
+        if (name != NULL && one)
+            break;
+    }
+    if (sh < 0 || name == NULL || !one)
+        return NULL;
+    /* the same value of rcx and of r at the shl as the moves gave */
+    return name;
+}
+
 /* "only when n is not 2: skip this if it is" */
 static char *jump_words(LFn *F, int setter, const char *jump)
 {
@@ -2229,6 +2283,28 @@ static char *jump_words(LFn *F, int setter, const char *jump)
     jw = rel_words(jump);
     if (rw == NULL)
         return NULL;
+    if (strcmp(bm, "test") == 0 && s->op[0].kind == O_IMM && s->op[1].kind == O_REG
+        && (!strcmp(jump, "je") || !strcmp(jump, "jne"))) {
+        char *what = bit_test_of(F, setter);
+
+        if (what != NULL) {
+            LBuf l = { 0 };
+            int k, nb = 0, seen = 0;
+
+            for (k = 0; k < 63; k++)
+                nb += (s->op[0].imm >> k) & 1;
+            for (k = 0; k < 63; k++)
+                if ((s->op[0].imm >> k) & 1) {
+                    seen++;
+                    bput(&l, "%s%d", seen == 1 ? "" : seen == nb ? " or " : ", ", k);
+                }
+            place_note = saved;
+            /* je skips the block when no bit is set: it runs for these */
+            if (!strcmp(jump, "je"))
+                return fmt("only when %s is %s: skip this for the others", what, l.s);
+            return fmt("only when %s is not %s: skip this for those", what, l.s);
+        }
+    }
     if (strncmp(bm, "ucomis", 6) == 0 || strncmp(bm, "comis", 5) == 0) {
         lhs = operand(F, setter, &s->op[1], NULL, NULL);
         rhs = operand(F, setter, &s->op[0], NULL, NULL);
@@ -3664,6 +3740,9 @@ static void emit_insn(LFn *F, int indent, int i)
             add_note(l, "gcc: %s", in->text);
         } else {
             l = stmt(F, indent, i, fmt("%s %s, %s", bm, x, y));
+            if (narrow_test(in) && yt != NULL && type_bits(yt) > d->bits)
+                add_note(l, "gcc: %.*s, on the low %d bits: the same flags", (int)strcspn(in->text, " "),
+                         in->text, d->bits);
         }
         l->is_cmp_setter_line = 1;
         gcc_setter = jp10_setter = i;
@@ -3854,17 +3933,6 @@ static void translate(LFn *F)
 
         if (F->c->vars[k - 1].type != NULL && jp10_type(F->c->vars[k - 1].type, &w2) == NULL)
             refuse(-1, "the variable %s is %s", F->c->vars[k - 1].name, w2);
-    }
-    /* switch comes in part 3 */
-    {
-        int i;
-
-        for (i = 0; i < F->ninsns; i++) {
-            const char *l = c_line(F->file, F->in[i].line);
-
-            if (l != NULL && strstr(l, "switch") != NULL && (strstr(l, "switch (") || strstr(l, "switch(")))
-                refuse(i, "a switch (switch comes in part 3)");
-        }
     }
     prologue(F);
     make_blocks(F);

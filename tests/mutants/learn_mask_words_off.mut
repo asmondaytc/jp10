@@ -1,0 +1,7 @@
+# jp10 learn explains a switch's mask one bit off: month 2, 4 ... for gcc's 1, 3 ...
+file learn.c
+old
+                    bput(&l, "%s%d", seen == 1 ? "" : seen == nb ? " or " : ", ", k);
+new
+                    bput(&l, "%s%d", seen == 1 ? "" : seen == nb ? " or " : ", ", k + 1);
+end
