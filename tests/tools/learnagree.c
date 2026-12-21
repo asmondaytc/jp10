@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef LEARN_RANDOM
 #include "../../learn/count.c"
 #include "../../learn/length.c"
 #include "../../learn/reverse.c"
@@ -45,53 +46,75 @@
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
 #include "../../learn/months.c"
+#endif
 
-enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST, A_F64 };
+/* A_N64 and A_N16: a count for the array before it, from 0 to 64 or 16 */
+enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST,
+       A_F64, A_N64, A_N16 };
 enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
+
+struct Input;
 
 typedef struct {
     const char *lesson, *name;
     int result;
     int args[4];
+    /* a random function (cgen): runs it, or with ck its twin, which sets
+       cg_ub where C has no defined answer */
+    void (*call)(struct Input *in, int ck, long *r, unsigned long *ur);
 } Spec;
 
+typedef struct Input {
+    int64_t num[4];
+    char text[4][64];
+    int32_t arr[4][64];
+} Input;
+
+#ifdef LEARN_RANDOM
+/* tests/tools/cgen's functions: built with -DLEARN_RANDOM -IDIR */
+#include "rnd_wrap.c"
+#define specs rand_specs
+#else
+static int cg_ub;
+
 static const Spec specs[] = {
-    { "count", "count_char", R_I64, { A_TEXT, A_U8 } },
-    { "length", "length", R_I64, { A_TEXT } },
-    { "length", "copy", R_PTR_BUF, { A_BUF, A_TEXT } },
-    { "reverse", "reverse", R_NONE, { A_ARR, A_I64 } },
-    { "pairs", "find_pair", R_I64, { A_ARR, A_I64, A_I32 } },
-    { "fib", "fib", R_I64, { A_I32 } },
-    { "divide", "divide", R_I64, { A_I64, A_I64, A_OUT } },
-    { "divide", "digits", R_I32, { A_U64 } },
-    { "divide", "digit_sum", R_I64, { A_I64 } },
-    { "bits", "count_bits", R_I32, { A_U64 } },
-    { "bits", "parity", R_I32, { A_U64 } },
-    { "bits", "rotate_left", R_U64, { A_U64, A_I32 } },
-    { "bits", "set_bits", R_U32, { A_U32, A_U32, A_U32 } },
-    { "primes", "gcd", R_I64, { A_I64, A_I64 } },
-    { "primes", "lcm", R_I64, { A_I64, A_I64 } },
-    { "primes", "is_prime", R_I32, { A_I64 } },
-    { "primes", "next_prime", R_I64, { A_I64 } },
-    { "primes", "sum_primes", R_I64, { A_I64 } },
-    { "primes", "lcm_of_primes", R_I64, { A_I64 } },
-    { "widen", "low_byte", R_I64, { A_I8 } },
-    { "widen", "pick", R_I64, { A_ARR, A_I32 } },
-    { "widen", "wide", R_U64, { A_I32 } },
-    { "largest", "largest", R_I32, { A_ARR, A_I64 } },
-    { "largest", "average", R_F64, { A_ARR, A_I64 } },
-    { "months", "days_in_month", R_I32, { A_I32, A_I32 } },
-    { "clib", "distance", R_F64, { A_F64, A_F64 } },
-    { "clib", "text_length", R_I64, { A_TEXT } },
-    { "clib", "same_text", R_I32, { A_TEXT, A_TEXT } },
-    { "clib", "show", R_NONE, { A_I64, A_F64 } },
-    { "list", "list_length", R_I64, { A_LIST } },
-    { "list", "list_sum", R_I64, { A_LIST } },
-    { "list", "list_last", R_ITEM, { A_LIST } },
-    { "items", "stock_value", R_F64, { A_ITEMS, A_I64 } },
-    { "items", "cheapest", R_ITEM, { A_ITEMS, A_I64 } },
-    { "items", "restock", R_NONE, { A_ITEMS, A_I32 } },
+    { "count", "count_char", R_I64, { A_TEXT, A_U8 }, NULL },
+    { "length", "length", R_I64, { A_TEXT }, NULL },
+    { "length", "copy", R_PTR_BUF, { A_BUF, A_TEXT }, NULL },
+    { "reverse", "reverse", R_NONE, { A_ARR, A_I64 }, NULL },
+    { "pairs", "find_pair", R_I64, { A_ARR, A_I64, A_I32 }, NULL },
+    { "fib", "fib", R_I64, { A_I32 }, NULL },
+    { "divide", "divide", R_I64, { A_I64, A_I64, A_OUT }, NULL },
+    { "divide", "digits", R_I32, { A_U64 }, NULL },
+    { "divide", "digit_sum", R_I64, { A_I64 }, NULL },
+    { "bits", "count_bits", R_I32, { A_U64 }, NULL },
+    { "bits", "parity", R_I32, { A_U64 }, NULL },
+    { "bits", "rotate_left", R_U64, { A_U64, A_I32 }, NULL },
+    { "bits", "set_bits", R_U32, { A_U32, A_U32, A_U32 }, NULL },
+    { "primes", "gcd", R_I64, { A_I64, A_I64 }, NULL },
+    { "primes", "lcm", R_I64, { A_I64, A_I64 }, NULL },
+    { "primes", "is_prime", R_I32, { A_I64 }, NULL },
+    { "primes", "next_prime", R_I64, { A_I64 }, NULL },
+    { "primes", "sum_primes", R_I64, { A_I64 }, NULL },
+    { "primes", "lcm_of_primes", R_I64, { A_I64 }, NULL },
+    { "widen", "low_byte", R_I64, { A_I8 }, NULL },
+    { "widen", "pick", R_I64, { A_ARR, A_I32 }, NULL },
+    { "widen", "wide", R_U64, { A_I32 }, NULL },
+    { "largest", "largest", R_I32, { A_ARR, A_I64 }, NULL },
+    { "largest", "average", R_F64, { A_ARR, A_I64 }, NULL },
+    { "months", "days_in_month", R_I32, { A_I32, A_I32 }, NULL },
+    { "clib", "distance", R_F64, { A_F64, A_F64 }, NULL },
+    { "clib", "text_length", R_I64, { A_TEXT }, NULL },
+    { "clib", "same_text", R_I32, { A_TEXT, A_TEXT }, NULL },
+    { "clib", "show", R_NONE, { A_I64, A_F64 }, NULL },
+    { "list", "list_length", R_I64, { A_LIST }, NULL },
+    { "list", "list_sum", R_I64, { A_LIST }, NULL },
+    { "list", "list_last", R_ITEM, { A_LIST }, NULL },
+    { "items", "stock_value", R_F64, { A_ITEMS, A_I64 }, NULL },
+    { "items", "cheapest", R_ITEM, { A_ITEMS, A_I64 }, NULL },
+    { "items", "restock", R_NONE, { A_ITEMS, A_I32 }, NULL },
 };
+#endif
 #define NSPECS ((int)(sizeof specs / sizeof specs[0]))
 
 static uint64_t seed = 0x9E3779B97F4A7C15ULL;
@@ -138,12 +161,6 @@ static int64_t number(int kind, int k)
     }
     return 0;
 }
-
-typedef struct {
-    int64_t num[4];
-    char text[4][64];
-    int32_t arr[4][64];
-} Input;
 
 /* Make an input for spec s; 0 if C has no defined answer for it */
 static int make_input(const Spec *s, Input *in, int k)
@@ -208,9 +225,21 @@ static int make_input(const Spec *s, Input *in, int k)
                      : (double)between(-1000000, 1000000) / (double)between(1, 1000);
 
             memcpy(&in->num[a], &d, 8);
+        } else if (kind == A_N64 || kind == A_N16) {
+            in->num[a] = k == 0 ? 0 : between(0, kind == A_N64 ? 64 : 16);
         } else if (kind != A_OUT) {
             in->num[a] = number(kind, k);
         }
+    }
+    if (s->call != NULL) {
+        /* the twin, on a copy: C must have an answer for these inputs */
+        Input copy = *in;
+        long r;
+        unsigned long ur;
+
+        cg_ub = 0;
+        s->call(&copy, 1, &r, &ur);
+        return !cg_ub;
     }
     if (!strcmp(s->name, "same_text") && rnd() % 3 == 0)
         memcpy(in->text[1], in->text[0], 64);
@@ -286,7 +315,9 @@ static void run_c(const Spec *s, Input *in, FILE *out)
 
 #define T(a) (in->text[a])
 #define N(a) (in->num[a])
-    if (!strcmp(s->name, "count_char")) r = count_char(T(0), (char)N(1));
+    if (s->call != NULL) s->call(in, 0, &r, &ur);
+#ifndef LEARN_RANDOM
+    else if (!strcmp(s->name, "count_char")) r = count_char(T(0), (char)N(1));
     else if (!strcmp(s->name, "length")) r = length(T(0));
     else if (!strcmp(s->name, "copy")) pr = copy(T(0), T(1));
     else if (!strcmp(s->name, "reverse")) reverse(in->arr[0], N(1));
@@ -354,6 +385,9 @@ static void run_c(const Spec *s, Input *in, FILE *out)
 
         r = b == NULL ? -1 : b - (struct item *)in->arr[0];
     } else if (!strcmp(s->name, "restock")) restock((struct item *)in->arr[0], (int)N(1));
+#endif
+    (void)j;
+    (void)pr;
 #undef T
 #undef N
     fprintf(out, "%s", s->name);
@@ -406,7 +440,7 @@ static const char *jtype(int kind)
 {
     switch (kind) {
     case A_I32: return "i32";
-    case A_I64: return "i64";
+    case A_I64: case A_N64: case A_N16: return "i64";
     case A_U32: return "u32";
     case A_U64: return "u64";
     case A_U8: return "u8";
@@ -419,7 +453,7 @@ static const char *jtype(int kind)
 /* The JP10 driver: the same records, the same lines */
 static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
 {
-    int k, a, items = 0, lists = 0;
+    int k, a, items = 0, lists = 0, seen[16][4] = { { 0 } };
 
     for (k = 0; k < NSPECS; k++)
         for (a = 0; a < 4 && have[k]; a++) {
@@ -441,20 +475,25 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
         for (a = 0; a < 4 && specs[k].args[a] != A_NONE; a++) {
             int kind = specs[k].args[a];
 
+            /* one variable for each kind of argument in each place, shared */
+            if (seen[kind][a])
+                continue;
+            seen[kind][a] = 1;
+
             if (kind == A_TEXT)
-                fprintf(f, "          f%d_%d : reads *u8\n", k, a);
+                fprintf(f, "          f%d_%d : reads *u8\n", kind, a);
             else if (kind == A_BUF)
-                fprintf(f, "          f%d_%d : *u8\n", k, a);
+                fprintf(f, "          f%d_%d : *u8\n", kind, a);
             else if (kind == A_ARR)
-                fprintf(f, "          f%d_%d : *i32\n", k, a);
+                fprintf(f, "          f%d_%d : *i32\n", kind, a);
             else if (kind == A_OUT)
-                fprintf(f, "          f%d_%d : *i64\n", k, a);
+                fprintf(f, "          f%d_%d : *i64\n", kind, a);
             else if (kind == A_ITEMS)
-                fprintf(f, "          f%d_%d : *item\n          f%d_%dr : *u64\n", k, a, k, a);
+                fprintf(f, "          f%d_%d : *item\n          f%d_%dr : *u64\n", kind, a, kind, a);
             else if (kind == A_LIST)
-                fprintf(f, "          f%d_%d : *node\n          f%d_%db : *node\n", k, a, k, a);
+                fprintf(f, "          f%d_%d : *node\n          f%d_%db : *node\n", kind, a, kind, a);
             else
-                fprintf(f, "          f%d_%d : %s\n", k, a, jtype(kind));
+                fprintf(f, "          f%d_%d : %s\n", kind, a, jtype(kind));
         }
     }
     fprintf(f, "    regs  rbx p    : *u8\n"
@@ -486,8 +525,8 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
                    "          rax rit  : *item\n"
                    "          rdi t3   : *item\n");
     if (lists)
-        fprintf(f, "          rax rit  : *node\n"
-                   "          rdi t3   : *node\n"
+        fprintf(f, "          rax rln  : *node\n"
+                   "          rdi t4   : *node\n"
                    "          r9  j    : i64\n"
                    "          r10 x    : *node\n");
     fprintf(f, "\n");
@@ -511,65 +550,67 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
             switch (kind) {
             case A_TEXT:
             case A_BUF:
-                fprintf(f, "            mov p, f%d_%d\n            add 64, p\n", k, a);
+                fprintf(f, "            mov p, f%d_%d\n            add 64, p\n", kind, a);
                 break;
             case A_ARR:
                 fprintf(f, "            mov p as *i32, w32\n            mov w32, f%d_%d\n"
-                           "            add 256, p\n", k, a);
+                           "            add 256, p\n", kind, a);
                 break;
             case A_OUT:
                 fprintf(f, "            mov p as *i64, w\n            mov w, f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_LIST:
-                fprintf(f, "            mov p as *node, t3\n            mov t3, f%d_%db\n"
+                fprintf(f, "            mov p as *node, t4\n            mov t4, f%d_%db\n"
                            "            mov 0, k\n            loop {\n"
                            "                cmp 16, k\n                jge break\n"
                            "                mov p as *i64, w\n"
                            "                mov k, j\n                add k, j\n                add 1, j\n"
-                           "                mov w[j], v\n                mov f%d_%db, t3\n"
-                           "                if v < 0 {\n                    mov 0, t3[k].next\n"
-                           "                } else {\n                    lea t3[v], x\n"
-                           "                    mov x, t3[k].next\n                }\n"
+                           "                mov w[j], v\n                mov f%d_%db, t4\n"
+                           "                if v < 0 {\n                    mov 0, t4[k].next\n"
+                           "                } else {\n                    lea t4[v], x\n"
+                           "                    mov x, t4[k].next\n                }\n"
                            "                inc k\n            }\n"
                            "            add 256, p\n            mov p as *i64, w\n            mov w[0], v\n"
                            "            mov 0, f%d_%d\n"
-                           "            if v >= 0 {\n                mov f%d_%db, t3\n"
-                           "                lea t3[v], x\n                mov x, f%d_%d\n            }\n"
-                           "            add 8, p\n", k, a, k, a, k, a, k, a, k, a);
+                           "            if v >= 0 {\n                mov f%d_%db, t4\n"
+                           "                lea t4[v], x\n                mov x, f%d_%d\n            }\n"
+                           "            add 8, p\n", kind, a, kind, a, kind, a, kind, a, kind, a);
                 break;
             case A_ITEMS:
                 fprintf(f, "            mov p as *item, wit\n            mov wit, f%d_%d\n"
                            "            mov p as *u64, wu64\n            mov wu64, f%d_%dr\n"
-                           "            add 256, p\n", k, a, k, a);
+                           "            add 256, p\n", kind, a, kind, a);
                 break;
             case A_I32:
                 fprintf(f, "            mov p as *i32, w32\n            mov w32[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_I64:
+            case A_N64:
+            case A_N16:
                 fprintf(f, "            mov p as *i64, w\n            mov w[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_U32:
                 fprintf(f, "            mov p as *u32, wu32\n            mov wu32[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_U64:
                 fprintf(f, "            mov p as *u64, wu64\n            mov wu64[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_U8:
                 fprintf(f, "            mov p as *u8, wu8\n            mov wu8[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_I8:
                 fprintf(f, "            mov p as *i8, wi8\n            mov wi8[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             case A_F64:
                 fprintf(f, "            mov p as *f64, wf\n            mov wf[0], f%d_%d\n"
-                           "            add 8, p\n", k, a);
+                           "            add 8, p\n", kind, a);
                 break;
             }
         }
@@ -577,7 +618,7 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
             const char *rv = s->result == R_I32 ? "r32" : s->result == R_I64 ? "r64"
                            : s->result == R_U32 ? "ru32" : s->result == R_U64 ? "ru64"
                            : s->result == R_PTR_BUF ? "rp" : s->result == R_F64 ? "rf"
-                           : s->result == R_ITEM ? "rit" : NULL;
+                           : s->result == R_ITEM ? (s->args[0] == A_LIST ? "rln" : "rit") : NULL;
 
             fprintf(f, "            ");
             if (rv != NULL)
@@ -585,23 +626,25 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
             else
                 fprintf(f, "call %s(", s->name);
             for (a = 0; a < na; a++)
-                fprintf(f, "%sf%d_%d", a ? ", " : "", k, a);
+                fprintf(f, "%sf%d_%d", a ? ", " : "", s->args[a], a);
             fprintf(f, ")%s%s\n", rv != NULL ? ", " : "", rv != NULL ? rv : "");
             if (s->result == R_PTR_BUF) {
                 fprintf(f, "            mov f%d_0, t\n"
                            "            if rp = t {\n                call print(\"%s the buffer\")\n"
                            "            } else {\n                call print(\"%s elsewhere\")\n            }\n",
-                        k, s->name, s->name);
+                        s->args[0], s->name, s->name);
             } else if (s->result == R_F64) {
                 fprintf(f, "            mov rf as u64, ru64\n"
                            "            call print(\"%s \", ru64)\n", s->name);
             } else if (s->result == R_ITEM) {
+                const char *t = s->args[0] == A_LIST ? "t4" : "t3";
+
                 fprintf(f, "            mov -1, v\n            mov 0, k\n            loop {\n"
                            "                cmp 16, k\n                jge break\n"
-                           "                mov f%d_0%s, t3\n                lea t3[k], t3\n"
-                           "                if rit = t3 { mov k, v }\n                inc k\n"
-                           "            }\n            call print(\"%s \", v)\n", k,
-                        s->args[0] == A_LIST ? "b" : "", s->name);
+                           "                mov f%d_0%s, %s\n                lea %s[k], %s\n"
+                           "                if %s = %s { mov k, v }\n                inc k\n"
+                           "            }\n            call print(\"%s \", v)\n", s->args[0],
+                        s->args[0] == A_LIST ? "b" : "", t, t, t, rv, t, s->name);
             } else if (rv != NULL) {
                 fprintf(f, "            call print(\"%s \", %s)\n", s->name, rv);
             } else {
@@ -616,22 +659,22 @@ static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
                            "                cmp 64, k\n                jge break\n"
                            "                mov t[k], v\n"
                            "                call print(\" \", hex(v))\n                inc k\n"
-                           "            }\n", k, a);
+                           "            }\n", kind, a);
             if (kind == A_ARR)
                 fprintf(f, "            mov f%d_%d, w32\n            mov 0, k\n            loop {\n"
                            "                cmp 64, k\n                jge break\n"
                            "                mov f%d_%d, w32\n                mov w32[k], v\n"
                            "                call print(\" \", v)\n                inc k\n"
-                           "            }\n", k, a, k, a);
+                           "            }\n", kind, a, kind, a);
             if (kind == A_OUT)
                 fprintf(f, "            mov f%d_%d, w\n            mov w[0], v\n"
-                           "            call print(\" \", v)\n", k, a);
+                           "            call print(\" \", v)\n", kind, a);
             if (kind == A_ITEMS)
                 fprintf(f, "            mov 0, k\n            loop {\n"
                            "                cmp 32, k\n                jge break\n"
                            "                mov f%d_%dr, wu64\n                mov wu64[k], vu\n"
                            "                call print(\" \", vu)\n                inc k\n"
-                           "            }\n", k, a);
+                           "            }\n", kind, a);
         }
         fprintf(f, "            call print(\"\\n\")\n            continue\n        }\n");
     }
@@ -643,7 +686,7 @@ int main(int argc, char **argv)
 {
     const char *lesson, *dir;
     char path[1000];
-    int count = 10000, k, have[64] = { 0 }, any = 0;
+    int count = 10000, k, *have = calloc(NSPECS, sizeof *have), any = 0;
     FILE *fin, *fwant, *fdrv, *fj;
     char *jt = NULL;
     long n = 0;

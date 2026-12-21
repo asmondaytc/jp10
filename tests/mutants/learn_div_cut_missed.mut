@@ -1,0 +1,7 @@
+# jp10 learn takes divl's one operand for one it only writes, so a 64-bit value divided as 32 bits is not refused (decision 1) and JP10's div divides all 64 (found by the random functions).
+file learn.c
+old
+                && !(in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0
+new
+                && !(in->nops == 1 && (strcmp(bm, "div") == 1 || strcmp(bm, "idiv") == 1
+end

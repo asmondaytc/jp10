@@ -1,0 +1,22 @@
+# jp10 learn looks for a call's argument past the call before it, so a second call to labs gets the first one's 0 (found by the random functions).
+file learn.c
+old
+        for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && !is_mn(&F->in[j], "call");
+             j--) {
+            if (F->skip[j] == 1 && F->in[j].nops == 2 && F->in[j].op[1].kind == O_REG
+                && F->in[j].op[1].reg == r) {
+                found = j;
+                break;
+            }
+            if (F->dfn[j][r] >= 0)
+                break;
+        }
+new
+        for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--) {
+            if (F->skip[j] == 1 && F->in[j].nops == 2 && F->in[j].op[1].kind == O_REG
+                && F->in[j].op[1].reg == r) {
+                found = j;
+                break;
+            }
+        }
+end

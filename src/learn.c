@@ -2225,16 +2225,32 @@ static void assign_types(LFn *F)
                 || strcmp(bm, "ror") == 0))
                 continue;
             if (k2 == in->nops - 1 && !(strcmp(bm, "cmp") == 0 || strcmp(bm, "test") == 0)
-                && !is_two_addr(bm))
-                continue;           /* only written */
+                && !is_two_addr(bm)
+                && !(in->nops == 1 && (strcmp(bm, "div") == 0 || strcmp(bm, "idiv") == 0
+                                       || strcmp(bm, "mul") == 0 || strcmp(bm, "imul") == 0
+                                       || strcmp(bm, "not") == 0 || strcmp(bm, "neg") == 0
+                                       || strcmp(bm, "inc") == 0 || strcmp(bm, "dec") == 0)))
+                continue;           /* only written; div, mul, not and the like read theirs */
             x = web_use(F, i, o->reg);
             if (narrow_test(in))
                 continue;           /* the same flags as the whole register's test */
-            if (x->bits != 0 && o->bits < x->bits && x->maxuse > o->bits && !x->is_ptr)
+            if (x->bits != 0 && o->bits < x->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of %s, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
                        "part of a register only through fit, so this is refused for now (PLAN.md, "
                        "jp10 learn, decision 1)", in->text, o->bits, reg_names[o->reg], x->bits);
+        }
+        /* a division or a multiply of one operand reads rax at its width too */
+        if (in->nops == 1 && in->op[0].kind == O_REG && in->op[0].bits < 64
+            && (starts(in, "div") || starts(in, "idiv") || starts(in, "mul") || starts(in, "imul"))
+            && F->at[i][RAX] >= 0) {
+            LWeb *x = web_use(F, i, RAX);
+
+            if (x->bits != 0 && in->op[0].bits < x->bits && !x->is_ptr)
+                refuse(i, "gcc: %s reads the low %d bits of rax, last written as %d bits: C cuts "
+                       "a value to a smaller type without a word here.  JP10 reads a smaller "
+                       "part of a register only through fit, so this is refused for now (PLAN.md, "
+                       "jp10 learn, decision 1)", in->text, in->op[0].bits, x->bits);
         }
     }
 }
@@ -3464,13 +3480,19 @@ static void emit_call(LFn *F, int indent, int i)
     for (k = 0; k < ci->nargs; k++) {
         int r = ci->reg[k], found = -1;
 
-        /* a folded move gives the argument; else the value in the register */
-        for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
+        /* a folded move gives the argument; else the value in the register.
+           Only back to the call before, or to a line that writes r: a move
+           folded into an earlier call is that call's */
+        for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && !is_mn(&F->in[j], "call");
+             j--) {
             if (F->skip[j] == 1 && F->in[j].nops == 2 && F->in[j].op[1].kind == O_REG
                 && F->in[j].op[1].reg == r) {
                 found = j;
                 break;
             }
+            if (F->dfn[j][r] >= 0)
+                break;
+        }
         if (found >= 0)
             bput(&args, "%s%s", k ? ", " : "", operand(F, found, &F->in[found].op[0],
                                                        ci->type[k][0] ? ci->type[k] : NULL, NULL));
@@ -3490,7 +3512,7 @@ static void emit_call(LFn *F, int indent, int i)
         code = fmt("call %s(%s)", name, args.s != NULL ? args.s : "");
     }
     l = stmt(F, indent, i, code);
-    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
+    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i] && !is_mn(&F->in[j], "call"); j--)
         if (F->skip[j] == 1)
             line_insn(l, j);
     if (i + 1 < F->ninsns && F->skip[i + 1] == 3)
@@ -4656,7 +4678,7 @@ typedef struct {
 } LineOwner;
 
 /* A struct's declaration, with C's padding said as fields */
-static char *struct_text(CType *t)
+static char *struct_text(CType *t, int first)
 {
     LBuf b = { 0 };
     int k, w = 0, npad = 0;
@@ -4706,7 +4728,8 @@ static char *struct_text(CType *t)
     for (k = 0; k < n; k++)
         if ((int)strlen(names[k]) + 1 > w)
             w = (int)strlen(names[k]) + 1;
-    bput(&b, "struct  public %s {\n", t->name);
+    /* one struct section: the word struct only before the first */
+    bput(&b, "%spublic %s {\n", first ? "struct  " : "        ", t->name);
     for (k = 0; k < n; k++) {
         char *nm = fmt("%s:", names[k]);
 
@@ -4754,13 +4777,16 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     bput(&b, "\n");
     LINE_OWN(-1);
     for (k = 0; k < nlstructs; k++) {
-        char *st = struct_text(lstructs[k]);
+        char *st = struct_text(lstructs[k], k == 0);
         const char *p;
 
         for (p = st; *p; p++)
             if (*p == '\n')
                 LINE_OWN(-1);
-        bput(&b, "%s\n", st);
+        bput(&b, "%s", st);
+    }
+    if (nlstructs > 0) {
+        bput(&b, "\n");
         LINE_OWN(-1);
     }
     bput(&b, "functions\n");

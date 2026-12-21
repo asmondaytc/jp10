@@ -73,6 +73,7 @@ PRINT_PROGRAMS=${PRINT_PROGRAMS:-$(q 5 20)}
 STRINGS_PROGRAMS=${STRINGS_PROGRAMS:-$(q 6 30)}
 DEC_PRINT_VALUES=$(q 10000 100000)
 LEARN_INPUTS=$(q 300 10000)
+RANDOM_INPUTS=$(q 100 1000)     # jp10 learn's random functions: inputs for each
 REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
 OUT=tests/out
 pass=0
@@ -1284,7 +1285,8 @@ fi
 # ------------------------------------------------------------------
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for eight lessons and the C library calls, and 300 inputs of each against the C
+# for eight lessons and the C library calls, and 300 inputs of each against the C;
+# then the 500 random functions, 100 inputs each
 check_learn() {     # JP10
     case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
     ld="$OUT/learn-check"
@@ -1304,6 +1306,21 @@ check_learn() {     # JP10
         (cd "$ld" && "./drive_$lesson" "$lesson.in") > "$ld/$lesson.got" 2>&1
         cmp -s "$ld/$lesson.got" "$ld/$lesson.want" || { why="$lesson differs from its C"; return 1; }
     done
+    # the random functions (section 24): 100 inputs each, the normal build
+    mkdir -p "$ld/random"
+    tests/tools/cgen "$ld/random" 500
+    "$lj" learn "$ld/random/rnd.c" > "$ld/random/rnd.j10" 2> "$ld/random/rnd.err"
+    [ $? -le 1 ] && ! grep -q 'This is a bug in jp10 learn' "$ld/random/rnd.err" \
+        || { why="jp10 learn on the random functions failed"; return 1; }
+    gcc -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
+        -lm > /dev/null 2>&1 \
+        && "$ld/random/randagree" rnd "$ld/random" 100 > /dev/null 2>&1 \
+        || { why="learnagree on the random functions failed"; return 1; }
+    (cd "$ld/random" && "$lj" build drive_rnd.j10 > /dev/null 2>&1) \
+        || { why="the driver for the random functions does not build"; return 1; }
+    (cd "$ld/random" && ./drive_rnd rnd.in) > "$ld/random/rnd.got" 2>&1
+    cmp -s "$ld/random/rnd.got" "$ld/random/rnd.want" \
+        || { why="a random function differs from its C"; return 1; }
     return 0
 }
 
@@ -3508,6 +3525,62 @@ if [ $? = 1 ] && grep -q 'has no function nosuch' "$LE/one.out"; then
     ok "learn: a function the file does not have is an error"
 else
     bad "learn: a function the file does not have" "$(cat "$LE/one.out")"
+fi
+
+# 500 random C functions, from tests/tools/cgen with its fixed seed: each
+# one jp10 learn writes checks, and agrees with its C on RANDOM_INPUTS
+# inputs (those C has an answer for, as each function's twin says) in the
+# normal, junk and --check builds; each one it does not write is refused
+# with a reason.  The reasons, counted, are in tests/out/learn/random/reasons.
+LR="$LE/random"
+mkdir -p "$LR"
+rm -f "$LR"/rnd* "$LR"/drive_rnd*
+tests/tools/cgen "$LR" 500
+$JP10 learn "$LR/rnd.c" > "$LR/rnd.j10" 2> "$LR/rnd.err"
+status=$?
+written=$(grep -c '^function r[0-9]* {' "$LR/rnd.j10")
+refused=$(grep -c '^# r[0-9]*: not written in JP10$' "$LR/rnd.j10")
+whys=$(grep -c '^#   why:  ' "$LR/rnd.j10")
+grep '^#   why:  ' "$LR/rnd.j10" \
+    | sed 's/^#   why:  //; s/^gcc: .* reads the low .*decision 1)$/C cuts a value to a smaller type (decision 1)/;
+           s/jp10.s own check: .*/jp10 check refused what it wrote/; s/^gcc: [^ ]* [^ ]* //;
+           s/r[0-9][0-9][0-9]/rN/g; s/[0-9][0-9]*/N/g; s/  .*//; s/(decision N)/(decision 1)/' \
+    | sort | uniq -c | sort -rn > "$LR/reasons"
+if [ $status -le 1 ] && [ $((written + refused)) = 500 ] && [ "$whys" = "$refused" ] \
+   && [ "$written" -gt 0 ] && ! grep -q 'This is a bug in jp10 learn' "$LR/rnd.err"; then
+    ok "learn: 500 random C functions: $written written, $refused refused, each with a reason"
+else
+    bad "learn: 500 random C functions" "status $status, $written written, $refused refused, $whys reasons" \
+        "$(tail -3 "$LR/rnd.err" | cut -c1-200)"
+fi
+if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/check.out" ]; then
+    ok "learn: the random functions' JP10 checks with no error or warning"
+else
+    bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
+fi
+if ! gcc -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
+        > "$LR/randagree.build" 2>&1 \
+   || ! "$LR/randagree" rnd "$LR" $RANDOM_INPUTS > "$LR/rnd.counts" 2>&1; then
+    bad "learnagree on the random functions" "$(head -5 "$LR/randagree.build" "$LR/rnd.counts")"
+else
+    for kind in normal junk check; do
+        case $kind in
+            normal) (cd "$LR" && $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
+            junk) (cd "$LR" && JP10_TEST_BUILD=1 $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
+            check) (cd "$LR" && $JP10_ABS build --check drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
+        esac
+        if [ $? != 0 ] || { [ $kind != junk ] && [ -s "$LR/rnd.build" ]; }; then
+            bad "the driver for the random functions builds ($kind)" "$(head -5 "$LR/rnd.build")"
+            continue
+        fi
+        (cd "$LR" && ./drive_rnd rnd.in) > "$LR/rnd.got" 2>&1
+        if cmp -s "$LR/rnd.got" "$LR/rnd.want"; then
+            ok "learn: the $written random functions written agree with their C in the $kind build ($(grep -c ' inputs$' "$LR/rnd.counts") run, $(awk '/ inputs$/ { n += $2 } END { print n }' "$LR/rnd.counts") inputs)"
+        else
+            bad "learn: the random functions against their C ($kind build)" \
+                "these disagree: $(diff "$LR/rnd.want" "$LR/rnd.got" | awk '/^[<>]/ { print $2 }' | sort -u | tr '\n' ' ')"
+        fi
+    done
 fi
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of

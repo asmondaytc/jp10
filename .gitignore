@@ -13,6 +13,7 @@
 /tests/steps
 /tests/tools/formcheck
 /tests/tools/agree
+/tests/tools/cgen
 /tests/tools/pathcheck
 /tests/tools/contract
 /tests/tools/argorder
