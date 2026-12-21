@@ -754,7 +754,8 @@ static void usage(void)
           "       jp10 header --again FILE        that file again, for the version installed\n"
           "       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n"
           "       jp10 public LIBRARY                      a library's public declarations\n"
-          "       jp10 learn FILE.c [NAME]  each C function as gcc compiled it, in JP10\n"
+          "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
+          "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
           "       build, run and asm take --check before FILE: tests while it runs\n",
           stderr);

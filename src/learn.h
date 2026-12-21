@@ -133,5 +133,7 @@ const char *learn_tool_versions(void);
 
 /* the options jp10 learn gives gcc, for the output's header */
 extern const char *const learn_gcc_options;
+/* the options after -- on the command line, quoted for the shell, or NULL */
+extern const char *learn_user_options;
 
 #endif

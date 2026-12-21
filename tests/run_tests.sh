@@ -1507,7 +1507,8 @@ command_error "an unknown command" 2 \
        jp10 header --again FILE        that file again, for the version installed
        jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used
        jp10 public LIBRARY                      a library's public declarations
-       jp10 learn FILE.c [NAME]  each C function as gcc compiled it, in JP10
+       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
+                         it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
@@ -3515,6 +3516,24 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
 fi
+# options after -- go to gcc, before learn's own (so -O2 does not win), and
+# the header says them
+$JP10 learn learn/length.c length -- -O2 -DUNUSED=1 > "$LE/opts.out" 2>&1
+if [ $? = 0 ] && grep -q '^##  Made by: jp10 learn length.c length -- -O2 -DUNUSED=1, from gcc' "$LE/opts.out" \
+   && [ "$(sed 3d "$LE/opts.out")" = "$($JP10 learn learn/length.c length 2>&1 | sed 3d)" ]; then
+    ok "learn: options after -- go to gcc, and learn's own still decide the code"
+else
+    bad "learn: options after --" "$(head -5 "$LE/opts.out")"
+fi
+$JP10 learn tests/learn/broken.c -- -DNO_SUCH_THING > "$LE/opts.out" 2>&1
+st=$?
+$JP10 learn learn/length.c -- "-Dit's" > "$LE/opts2.out" 2>&1
+st2=$?
+if [ $st = 1 ] && [ $st2 = 1 ] && grep -q "a ' in the gcc option" "$LE/opts2.out"; then
+    ok "learn: a gcc option with a ' is refused, and gcc's failure still gives status 1"
+else
+    bad "learn: a gcc option with a '" "$(cat "$LE/opts2.out")"
+fi
 # one function by name
 $JP10 learn learn/length.c length > "$LE/one.out" 2>&1
 if [ $? = 0 ] && grep -q '^function length {' "$LE/one.out" && ! grep -q 'function copy' "$LE/one.out"; then
@@ -3625,25 +3644,19 @@ fi
 
 # jp10 learn on JP10's own source, src/ and tests/tools/: it never crashes or
 # hangs (60 s a file), and every function is written and checked, or refused
-# with a reason; jp10 check refuses none of what it writes.  Two files get a
-# line first, in a copy: learn.c the JP10_SYSCALLS the Makefile gives it, and
-# regcheck.c no C23 unreachable from stddef.h (gcc 16 is C23; JP10 is built
-# as C99).  The reasons, counted beside the random functions', are in
-# tests/out/learn/own/reasons.
+# with a reason; jp10 check refuses none of what it writes.  Each file is
+# compiled as the Makefile compiles it, through -- (-std=c99, and for
+# src/learn.c the JP10_SYSCALLS it gives).  The reasons, counted beside the
+# random functions', are in tests/out/learn/own/reasons.
 LO="$LE/own"
 rm -rf "$LO"
-mkdir -p "$LO/src"
-cp src/*.c src/*.h "$LO/src/"
-{ echo '#define JP10_SYSCALLS "syscalls.j10"  /* jp10 learn: what the Makefile gives */'
-  cat src/learn.c; } > "$LO/src/learn.c"
-{ echo '#include <stddef.h>'
-  echo '#undef unreachable  /* jp10 learn: C23 has one, and JP10 is built as C99 */'
-  cat src/regcheck.c; } > "$LO/src/regcheck.c"
+mkdir -p "$LO"
 own_files=0 own_written=0 own_refused=0 own_bad=
-for f in "$LO"/src/*.c tests/tools/*.c; do
+for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
     case $f in tests/*) b=tools_$b ;; esac
-    timeout 60 $JP10 learn "$f" > "$LO/$b.j10" 2> "$LO/$b.err"
+    timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
+        > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
     w=$(grep -c '^function ' "$LO/$b.j10")
     r=$(grep -c '^# [A-Za-z_0-9]*: not written in JP10$' "$LO/$b.j10")

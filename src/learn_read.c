@@ -23,6 +23,8 @@
 
 #include "learn.h"
 
+const char *learn_user_options = NULL;
+
 const char *const learn_gcc_options =
     "-Og -g -fno-jump-tables -fcf-protection=none -fno-stack-protector "
     "-fno-if-conversion -fno-if-conversion2 -fno-optimize-sibling-calls "
@@ -770,7 +772,12 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
         error_plain("a ' in the file name\nGive the file a name without one.");
     snprintf(obj, sizeof obj, "%s/learn.o", tmpdir);
     snprintf(path, sizeof path, "%s/gcc.txt", tmpdir);
-    snprintf(cmd, sizeof cmd, "gcc -c %s -o '%s' '%s'", learn_gcc_options, obj, cpath);
+    /* the user's options first: where one says otherwise (-O2), learn's own win */
+    if (snprintf(cmd, sizeof cmd, "gcc -c %s%s%s -o '%s' '%s'",
+                 learn_user_options != NULL ? learn_user_options : "",
+                 learn_user_options != NULL ? " " : "", learn_gcc_options, obj, cpath)
+        >= (int)sizeof cmd)
+        error_plain("jp10 learn: the gcc options are too long\nGive fewer, or shorter ones.");
     text = run_capture(cmd, path, &status);
     if (status != 0) {
         fputs(text != NULL ? text : "", stderr);

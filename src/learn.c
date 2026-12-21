@@ -4984,6 +4984,8 @@ static char *struct_text(CType *t, int first)
     return b.s;
 }
 
+static const char *user_options_shown;   /* " -DX -std=c99", for the header */
+
 static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only)
 {
     LBuf b = { 0 };
@@ -4997,8 +4999,9 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     LINE_OWN(-1);
     bput(&b, "##  %s.c, as gcc compiled it, in JP10: for reading\n", f->base);
     LINE_OWN(-1);
-    bput(&b, "##  Made by: jp10 learn %s.c%s%s, from gcc's -Og code\n", f->base, only ? " " : "",
-         only ? only : "");
+    bput(&b, "##  Made by: jp10 learn %s.c%s%s%s%s, from gcc's -Og code\n", f->base,
+         only ? " " : "", only ? only : "", user_options_shown != NULL ? " --" : "",
+         user_options_shown != NULL ? user_options_shown : "");
     LINE_OWN(-1);
     bput(&b, "######################################################################\n");
     LINE_OWN(-1);
@@ -5274,9 +5277,27 @@ int learn_main(int argc, char **argv)
     LineOwner *own;
     int nown, rounds;
 
-    if (argc < 3 || argc > 4)
-        error_plain("usage: jp10 learn FILE.c [NAME]\nIt shows each function of FILE.c as gcc "
-                    "compiled it, in JP10; with NAME, only that one.");
+    {
+        /* jp10 learn FILE.c [NAME] [-- OPTIONS]: everything after -- goes to gcc */
+        int dd, k2;
+        LBuf o = { 0 }, shown = { 0 };
+
+        for (dd = 2; dd < argc && strcmp(argv[dd], "--") != 0; dd++)
+            ;
+        if (dd < 3 || dd > 4)
+            error_plain("usage: jp10 learn FILE.c [NAME] [-- OPTIONS]\nIt shows each function of "
+                        "FILE.c as gcc compiled it, in JP10; with NAME, only that one.  OPTIONS, "
+                        "such as -DNAME=1 or -std=c99, go to gcc.");
+        for (k2 = dd + 1; k2 < argc; k2++) {
+            if (strchr(argv[k2], '\'') != NULL)
+                error_plain("a ' in the gcc option %s\nGive it without one.", argv[k2]);
+            bput(&o, "%s'%s'", o.s != NULL ? " " : "", argv[k2]);
+            bput(&shown, " %s", argv[k2]);
+        }
+        learn_user_options = o.s;
+        user_options_shown = shown.s;
+        argc = dd;
+    }
     cpath = argv[2];
     if (argc == 4)
         only = argv[3];
