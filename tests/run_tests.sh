@@ -3516,6 +3516,17 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
 fi
+# docs/learn.md: its worked lesson and its refused function are what jp10
+# learn prints for them
+awk '/^```text$/ { n++; on = 1; next } /^```$/ { on = 0 } on && n == 2' docs/learn.md > "$LE/doc_count.out"
+awk '/^```text$/ { n++; on = 1; next } /^```$/ { on = 0 } on && n == 3' docs/learn.md > "$LE/doc_parity.out"
+if cmp -s "$LE/doc_count.out" tests/learn/count.expected \
+   && sed -n '/^# parity: not written in JP10$/,/^#   why:/p' tests/learn/bits.expected \
+      | cmp -s - "$LE/doc_parity.out"; then
+    ok "learn: docs/learn.md shows what jp10 learn prints for count.c and the refused parity"
+else
+    bad "learn: docs/learn.md against jp10 learn" "$(diff tests/learn/count.expected "$LE/doc_count.out" | head -5)"
+fi
 # options after -- go to gcc, before learn's own (so -O2 does not win), and
 # the header says them
 $JP10 learn learn/length.c length -- -O2 -DUNUSED=1 > "$LE/opts.out" 2>&1

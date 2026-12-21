@@ -788,6 +788,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
+| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
 | `jp10 --version` | Prints the version, such as `JP10 1.0.1` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.

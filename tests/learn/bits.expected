@@ -35,7 +35,7 @@ function count_bits {
 # parity: not written in JP10
 #   bits.c:21:  return x & 1;
 #   gcc:  andl $1, %eax
-#   why:  gcc: andl $1, %eax reads the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused for now (PLAN.md, jp10 learn, decision 1)
+#   why:  gcc: andl $1, %eax reads the low 32 bits of rax, last written as 64 bits: C cuts a value to a smaller type without a word here.  JP10 reads a smaller part of a register only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
 
 function rotate_left {
     regs  rax v1 : u64                  # no name in the C

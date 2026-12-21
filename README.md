@@ -52,16 +52,18 @@ says 1.0.1 until then. What main has that 1.0.1 has not:
   address of a list of `reads` pointers as a pointer without the inner
   `reads`.
 
-**`jp10 learn` is unfinished.** `jp10 learn FILE.c [NAME]` shows each
+**`jp10 learn`.** `jp10 learn FILE.c [NAME] [-- OPTIONS]` shows each
 function of a C file as gcc compiled it (`-Og`), in JP10, with the C
-beside it: for reading, not a C compiler. Today it writes functions of
-whole numbers, pointers and text, with `if`, loops and calls between the
-functions of the file; the lessons in `learn/` show it. It refuses, each
-with its C line, gcc's instruction and the reason: decimals, structs and
-arrays of structs, `switch`, calls to the C library, global variables,
-variables on the stack, `main`, and C's silent cut of a `long` to an
-`int`. A refused function gets no JP10, and `jp10 learn` then exits with
-1. Those come in the next parts (PLAN.md, "jp10 learn").
+beside it: for reading, not a C compiler. It writes whole numbers,
+decimals, pointers, text, structs and arrays of them, `if`, loops,
+`switch`, calls between the functions of the file and calls to the C
+library through `use cstd` and `use cmath`; the lessons in `learn/` show
+it, and [docs/learn.md](docs/learn.md) works through one. It refuses,
+each with its C line, gcc's instruction and the reason, what it cannot
+write exactly: among them structs with no name or given as values,
+global variables, variables on the stack, `main`, and C's silent cut of
+a `long` to an `int`. A refused function gets no JP10, and `jp10 learn`
+then exits with 1.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 

@@ -2238,7 +2238,7 @@ static void assign_types(LFn *F)
             if (x->bits != 0 && o->bits < x->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of %s, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
-                       "part of a register only through fit, so this is refused for now (PLAN.md, "
+                       "part of a register only through fit, so this is refused (PLAN.md, "
                        "jp10 learn, decision 1)", in->text, o->bits, reg_names[o->reg], x->bits);
         }
         /* lea on numbers reads its registers at the width it writes */
@@ -2255,8 +2255,8 @@ static void assign_types(LFn *F)
                 if (x->bits > 32 && !x->is_ptr)
                     refuse(i, "gcc: %s reads the low 32 bits of %s, last written as %d bits: C "
                            "cuts a value to a smaller type without a word here.  JP10 reads a "
-                           "smaller part of a register only through fit, so this is refused for "
-                           "now (PLAN.md, jp10 learn, decision 1)", in->text, reg_names[rr[q]],
+                           "smaller part of a register only through fit, so this is refused "
+                           "(PLAN.md, jp10 learn, decision 1)", in->text, reg_names[rr[q]],
                            x->bits);
             }
         }
@@ -2269,7 +2269,7 @@ static void assign_types(LFn *F)
             if (x->bits != 0 && in->op[0].bits < x->bits && !x->is_ptr)
                 refuse(i, "gcc: %s reads the low %d bits of rax, last written as %d bits: C cuts "
                        "a value to a smaller type without a word here.  JP10 reads a smaller "
-                       "part of a register only through fit, so this is refused for now (PLAN.md, "
+                       "part of a register only through fit, so this is refused (PLAN.md, "
                        "jp10 learn, decision 1)", in->text, in->op[0].bits, x->bits);
         }
     }
