@@ -3,7 +3,7 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.1
+assembly, line for line, with nothing hidden. It is at version 1.1.1
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
 ```
@@ -37,8 +37,9 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
 
 ## New in 1.1
 
-The tags `v1.0`, `v1.0.1` and `v1.1` are the releases. 1.1 adds to the
-language, so it is 1.1 and not 1.0.2. What it has that 1.0.1 has not:
+The tags `v1.0`, `v1.0.1`, `v1.1` and `v1.1.1` are the releases. 1.1 adds
+to the language, so it is 1.1 and not 1.0.2. What it has that 1.0.1 has
+not:
 
 - `rol` and `ror`; `offsetof(STRUCT, field)`; `reads` pointers on the
   stack, in `data` and in struct fields, and the type `*reads *u8`.
@@ -63,6 +64,13 @@ write exactly: among them structs with no name or given as values,
 global variables, variables on the stack, `main`, and C's silent cut of
 a `long` to an `int`. A refused function gets no JP10, and `jp10 learn`
 then exits with 1.
+
+**1.1.1** fixes what running 1.1 on Ubuntu 24.04 with gcc 13 found:
+`jp10 learn` wrote a lea that writes the register it reads, under a new
+name, in a way `jp10 check` refused; and the lessons' expected text,
+which is gcc 16's, is compared only with gcc 16 (with another gcc that
+comparison is skipped, saying both versions, and the rest still runs).
+The notes are in PLAN.md under "Notes for version 1.1.1".
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 

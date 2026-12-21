@@ -75,6 +75,11 @@ DEC_PRINT_VALUES=$(q 10000 100000)
 LEARN_INPUTS=$(q 300 10000)
 RANDOM_INPUTS=$(q 100 1000)     # jp10 learn's random functions: inputs for each
 REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
+# tests/learn/*.expected are jp10 learn's text from this gcc's major version;
+# with another gcc the code differs, so that comparison is skipped (the
+# agreement with the C and jp10 check still run).  Change it with the files.
+LEARN_GCC=16
+GCC_MAJOR=$(gcc -dumpversion 2> /dev/null | cut -d. -f1)
 OUT=tests/out
 pass=0
 fail=0
@@ -130,7 +135,11 @@ wc_same() {
 
 ok() {
     pass=$((pass + 1))
-    echo "pass  $1"
+    case $1 in
+        *"
+"*) printf '%s\n' "pass  $1" | sed '2,$s/^/      /' ;;   # every line after the first indented
+        *) echo "pass  $1" ;;
+    esac
 }
 
 bad() {
@@ -1286,8 +1295,9 @@ fi
 # ------------------------------------------------------------------
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for eight lessons and the C library calls, and 300 inputs of each against the C;
-# then the 500 random functions, 100 inputs each
+# for eight lessons and the C library calls (only with gcc $LEARN_GCC, which
+# made the .expected files), and 300 inputs of each against the C; then the
+# 500 random functions, 100 inputs each
 check_learn() {     # JP10
     case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
     ld="$OUT/learn-check"
@@ -1298,7 +1308,7 @@ check_learn() {     # JP10
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
-        cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
+        [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
         tests/tools/learnagree $lesson "$ld" 300 > /dev/null 2>&1 \
             || { why="learnagree $lesson failed"; return 1; }
@@ -1376,6 +1386,11 @@ run_mutant() {   # MUT ROOT
     done
     if [ -n "$caught" ]; then
         ok "broken copy caught: ${what#\# } ($caught)"
+    elif [ "$(mutant_tests "$mut" | head -1)" = learn ] && [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
+        # one only the lessons' text shows (a comment, a changes list):
+        # that comparison is gcc $LEARN_GCC's only
+        skip "broken copy: ${what#\# } (not caught without the lessons' text, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?})" \
+             "gcc $LEARN_GCC"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -1442,6 +1457,11 @@ for mut in $mutants; do
     cat "$OUT/mutres/$k.out"
     pass=$((pass + $(grep -c '^pass  ' "$OUT/mutres/$k.out")))
     fail=$((fail + $(grep -c '^FAIL  ' "$OUT/mutres/$k.out")))
+    # a skip in the copy's own shell: counted and listed here
+    skipped=$((skipped + $(grep -c '^skip  ' "$OUT/mutres/$k.out")))
+    skip_list="$skip_list$(sed -n 's/^skip  \(.*\) (it needs \(.*\))$/\
+  - \1\
+      it needs \2/p' "$OUT/mutres/$k.out")"
 done
 rm -rf "$OUT/work"
 
@@ -1514,10 +1534,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.1" ]; then
-    ok "jp10 --version prints JP10 1.1"
+if [ "$($JP10 --version)" = "JP10 1.1.1" ]; then
+    ok "jp10 --version prints JP10 1.1.1"
 else
-    bad "jp10 --version prints JP10 1.1" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.1.1" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -3478,8 +3498,11 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
         bad "jp10 learn $src exits with ${3:-0}" "status $status" "$(cat "$LE/$1.err")"
         return
     fi
-    if cmp -s "$LE/$1.j10" "tests/learn/$1.expected"; then
-        ok "jp10 learn $src writes what tests/learn/$1.expected says"
+    if [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
+        skip "jp10 learn $src against tests/learn/$1.expected, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?}" \
+             "gcc $LEARN_GCC"
+    elif cmp -s "$LE/$1.j10" "tests/learn/$1.expected"; then
+        ok "jp10 learn $src writes what tests/learn/$1.expected says (gcc $LEARN_GCC)"
     else
         bad "jp10 learn $src" "$(diff "tests/learn/$1.expected" "$LE/$1.j10" | head -20)"
     fi
@@ -3510,6 +3533,17 @@ for lesson in count length largest reverse pairs months fib divide primes items 
 done
 learn_lesson bits learn 1               # parity is refused: decision 1
 learn_lesson widen tests/learn          # widenings gcc does each way
+learn_lesson inplace tests/learn 1      # a lea in place, its register renamed: plus9 needs a second place
+# a lea that writes the register it reads, under a new name (gcc's
+# leaq (%rax,%rax,4), %rax from five to t25): written by its new name, and
+# with a shift, refused by learn before jp10 check sees it
+if grep -q '^    mov v1, t25 .*gcc: leaq (%rax,%rax,4), %rax$' "$LE/inplace.j10" \
+   && grep -q '^    imul 5, t25$' "$LE/inplace.j10" \
+   && grep -q '^#   why:  gcc: leaq (%rdx,%rsi,4), %rdx needs a second place to work in$' "$LE/inplace.j10"; then
+    ok "learn: a lea in place that renames its register is written by the new name, or refused by learn"
+else
+    bad "learn: a lea in place that renames its register" "$(grep -n 'lea\|why' "$LE/inplace.j10")"
+fi
 learn_lesson clib tests/learn 1         # the C library: complain calls perror, which cstd lacks
 # C's own functions: use cstd and use cmath at the top, and one that neither
 # declares refused, naming it
@@ -3533,7 +3567,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen items list clib; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else

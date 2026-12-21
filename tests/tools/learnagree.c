@@ -41,6 +41,7 @@
 #include "../../learn/bits.c"
 #include "../../learn/primes.c"
 #include "../learn/widen.c"
+#include "../learn/inplace.c"
 #include "../learn/clib.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
@@ -100,6 +101,8 @@ static const Spec specs[] = {
     { "widen", "low_byte", R_I64, { A_I8 }, NULL },
     { "widen", "pick", R_I64, { A_ARR, A_I32 }, NULL },
     { "widen", "wide", R_U64, { A_I32 }, NULL },
+    { "inplace", "times25", R_U64, { A_U64 }, NULL },
+    { "inplace", "plus9", R_U64, { A_U64, A_U64 }, NULL },
     { "largest", "largest", R_I32, { A_ARR, A_I64 }, NULL },
     { "largest", "average", R_F64, { A_ARR, A_I64 }, NULL },
     { "months", "days_in_month", R_I32, { A_I32, A_I32 }, NULL },
@@ -339,6 +342,8 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "low_byte")) r = low_byte((signed char)N(0));
     else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
     else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
+    else if (!strcmp(s->name, "times25")) ur = times25((unsigned long)N(0));
+    else if (!strcmp(s->name, "plus9")) ur = plus9((unsigned long)N(0), (unsigned long)N(1));
     else if (!strcmp(s->name, "days_in_month")) r = days_in_month((int)N(0), (int)N(1));
     else if (!strcmp(s->name, "distance")) {
         double x, y, d;

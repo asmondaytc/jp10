@@ -3768,8 +3768,13 @@ static void emit_lea_number(LFn *F, int indent, int i)
                                               web_use(F, i, a->base)->type, out->type) : NULL;
     const char *idx = a->index >= 0 ? as_sign(xstrdup(web_use(F, i, a->index)->name),
                                               web_use(F, i, a->index)->type, out->type) : NULL;
-    int dbase = a->base == d->reg && web_use(F, i, d->reg) == out;
-    int didx = a->index == d->reg && web_use(F, i, d->reg) == out;
+    /* the register lea writes, read as the base or the index: written in
+     * place.  The name may change (rdx in as v4, out as x1), and then a mov
+     * gives the register its new name first, as reading the old one after
+     * it would read what the new one destroyed. */
+    int rbase = a->base == d->reg, ridx = a->index == d->reg;
+    int dbase = rbase && web_use(F, i, d->reg) == out;
+    int didx = ridx && web_use(F, i, d->reg) == out;
     LLine *first = NULL, *l;
     char *disp = a->disp != 0 ? num_text(a->disp < 0 ? -a->disp : a->disp, bits, 1) : NULL;
     const char *dop = a->disp < 0 ? "sub" : "add";
@@ -3787,7 +3792,9 @@ static void emit_lea_number(LFn *F, int indent, int i)
             S(fmt("%s %s, %s", dop, disp, dn));
     } else if (base != NULL && a->base == a->index) {
         /* x * (scale + 1) */
-        if (dbase) {
+        if (rbase) {
+            if (!dbase)
+                S(fmt("mov %s, %s", base, dn));
             S(fmt("imul %d, %s", sc + 1, dn));
         } else {
             S(fmt("mov %s, %s", base, dn));
@@ -3798,9 +3805,11 @@ static void emit_lea_number(LFn *F, int indent, int i)
         if (disp != NULL)
             S(fmt("%s %s, %s", dop, disp, dn));
     } else {
-        if (dbase) {
+        if (rbase) {
             if (shift != 0)
                 refuse(i, "gcc: %s needs a second place to work in", in->text);
+            if (!dbase)
+                S(fmt("mov %s, %s", base, dn));
             S(fmt("add %s, %s", idx, dn));
         } else {
             if (!didx)
