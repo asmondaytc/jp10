@@ -1,0 +1,2 @@
+tests/errors/check_shift_rcx_after.j10:22: error: i is in rcx, which the shift on line 21 destroys
+    A shift by a variable puts its count in cl.  Keep i in another register, or keep the count in rcx.

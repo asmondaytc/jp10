@@ -1,0 +1,32 @@
+# shiftindex: a shift by a variable count whose place has its index in rcx
+# (the other AI's third round).  The index goes into a scratch register
+# before the count goes in cl, so it is read in time: widened from an i32,
+# or multiplied for items of 12 bytes.  rcx is lost after the line.
+program shiftindex
+use print
+
+struct  Item { id: u32, flags: u32, size: u32 }
+
+data    b : u8[8] = { 0, 0x22, 0x81, 0, 0, 0, 0, 0 }
+
+buffers items : Item[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx i : i32
+          rcx j : i64
+          rdx n : u8
+
+    mov 1, n
+    mov 2, i
+    rol n, b[i] via r8                 # an i32 index, widened into r8 first
+    mov 0x81, items[1].id
+    mov 0x22, items[0].id
+    mov 1, j
+    rol n, items[j].id                 # 12-byte items: j times 12, into r11 first
+    call print(b[2], " ", b[1], " ", items[1].id, " ", items[0].id, "\n")
+    call exit(0)
+}

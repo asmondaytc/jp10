@@ -433,6 +433,23 @@ static void read_place(Walk *w, State *st, const Place *p, int line)
         read_name(w, st, (Reg)slot, p->name, line);
 }
 
+/* The registers an instruction names in a place's own address: its base,
+ * and its index when that is a 64-bit register of an item of 1, 2, 4 or 8
+ * bytes.  Every other index is copied into a scratch register before the
+ * line's own work (lower.c, prepare_place), so it is read then. */
+static void read_direct_address(Walk *w, State *st, const Place *p, int line)
+{
+    const Place *idx;
+
+    if (p->kind != P_MEM)
+        return;
+    if (p->addr.base == AB_REG)
+        read_name(w, st, p->addr.reg, p->addr.reg_name, line);
+    idx = p->addr.index;
+    if (idx != NULL && idx->kind == P_REG && idx->type->bits == 64 && !p->addr.odd)
+        read_name(w, st, idx->reg, idx->name, line);
+}
+
 /* Writing a place.  Its address was read before the line's own work. */
 static void write_place(Walk *w, State *st, const Place *p, int line)
 {
@@ -1494,10 +1511,16 @@ static void walk_op(Walk *w, State *st, Stmt *s)
         lose_scratch(w, st, s);
         write_place(w, st, b, line);
     } else if (is_shift(s)) {
+        /* The address is worked out before a variable count goes in cl,
+         * and rcx is lost after the line as for any instruction that
+         * destroys a register; only a register the shift itself names in
+         * its address is read after cl is written. */
         read_place(w, st, a, line);
-        if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX))
-            lose_reg(w, st, RCX, line, BY_SHIFT, NULL, 1);
         read_place(w, st, b, line);
+        if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX)) {
+            lose_reg(w, st, RCX, line, BY_SHIFT, NULL, 1);
+            read_direct_address(w, st, b, line);
+        }
         lose_scratch(w, st, s);
         write_place(w, st, b, line);
     } else if (is_op(s, "fit")) {

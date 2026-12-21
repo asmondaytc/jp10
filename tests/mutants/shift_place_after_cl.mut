@@ -1,0 +1,17 @@
+# The register check reads a shift's whole place after the count goes in cl, so an i32 index in rcx, which is widened into a scratch register first, is refused.
+file regcheck.c
+old
+        read_place(w, st, a, line);
+        read_place(w, st, b, line);
+        if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX)) {
+            lose_reg(w, st, RCX, line, BY_SHIFT, NULL, 1);
+            read_direct_address(w, st, b, line);
+        }
+new
+        read_place(w, st, a, line);
+        if (a->kind != P_CONST && !(a->kind == P_REG && a->reg == RCX)) {
+            lose_reg(w, st, RCX, line, BY_SHIFT, NULL, 1);
+            read_direct_address(w, st, b, line);
+        }
+        read_place(w, st, b, line);
+end

@@ -171,7 +171,7 @@ If the value does not fit, nothing is stored. A `je` or `jne` must come next. Wh
 
 ### Shifts
 
-A constant count must be smaller than the type. A variable count goes through `rcx`, which is destroyed unless the count is already there. So a line with a variable count cannot name `via rcx` for its address: `shl n, b[i] via rcx` is refused, as a division refuses `via rax` and `via rdx`. Name another register. A constant count does not use `rcx`, so `shl 1, b[i] via rcx` is allowed. The processor uses only the low 5 bits of the count, or 6 for 64-bit values.
+A constant count must be smaller than the type. A variable count goes through `rcx`, which is destroyed unless the count is already there. So a line with a variable count cannot name `via rcx` for its address: `shl n, b[i] via rcx` is refused, as a division refuses `via rax` and `via rdx`. Name another register. A constant count does not use `rcx`, so `shl 1, b[i] via rcx` is allowed. An index in `rcx` is read before the count goes in `cl` when it is first copied into a scratch register: an `i32` index widened (`rol n, b[i] via r8`), or an index into items whose size is not 1, 2, 4 or 8. `rcx` is lost after the line, as with any register a line destroys. A pointer in `rcx`, or an `i64` index into items of 1, 2, 4 or 8 bytes, is part of the address the shift itself uses, so it is refused. The processor uses only the low 5 bits of the count, or 6 for 64-bit values.
 
 ## 7. Jumps and blocks
 

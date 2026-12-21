@@ -1,0 +1,7 @@
+# The register check never reads the registers a shift names in its own address after the count goes in cl, so an i64 index in rcx shifts the wrong byte.
+file regcheck.c
+old
+    if (idx != NULL && idx->kind == P_REG && idx->type->bits == 64 && !p->addr.odd)
+        read_name(w, st, idx->reg, idx->name, line);
+new
+end

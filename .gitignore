@@ -47,6 +47,7 @@
 /tests/menu
 /tests/heapdrive
 /tests/arrays
+/tests/shiftindex
 /tests/printbytes
 /tests/readslists
 /tests/fitedge

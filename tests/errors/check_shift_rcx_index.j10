@@ -1,0 +1,25 @@
+# An i64 index in rcx is the address the shift itself uses, after cl is written.
+program rcxi64
+use print
+
+data    b : u8[8] = { 0, 0x22, 0x81, 0, 0, 0, 0, 0 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx i : i64
+          rdx n : u8
+          rbx v : u8
+
+    mov 1, n
+    mov 0x81, v
+    rol n, v
+    mov 2, i
+    rol n, b[i]
+    call print(b[2], " ", b[1], " ", v, "\n")
+    if b[2] != v { call exit(1) }
+    if b[1] != 0x22 { call exit(2) }
+    call exit(0)
+}

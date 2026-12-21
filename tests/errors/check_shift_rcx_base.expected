@@ -1,0 +1,2 @@
+tests/errors/check_shift_rcx_base.j10:20: error: p is in rcx, which the shift on line 20 destroys
+    A shift by a variable puts its count in cl.  Keep p in another register, or keep the count in rcx.

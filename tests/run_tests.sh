@@ -213,6 +213,7 @@ run_program libnames 0
 run_program greet 0
 run_program never 3
 run_program arrays 0
+run_program shiftindex 0     # a shift with its index in rcx, read before cl (third round)
 run_program printbytes 0
 
 # cat (chapter 12) copies files of every size byte for byte, and a long
