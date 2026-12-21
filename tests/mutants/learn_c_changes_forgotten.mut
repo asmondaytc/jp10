@@ -1,0 +1,9 @@
+# jp10 learn leaves what a C call destroys out of changes.
+file learn.c
+old
+        if (F->uses_c) {
+            F->changes |= c_destroys();
+new
+        if (F->uses_c && 0) {
+            F->changes |= c_destroys();
+end

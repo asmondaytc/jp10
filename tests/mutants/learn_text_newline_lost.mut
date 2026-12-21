@@ -1,0 +1,9 @@
+# jp10 learn writes a text's newline as a plain n.
+file learn.c
+old
+            if (c == '\n')
+                bput(&b, "\\n");
+new
+            if (c == '\n')
+                bput(&b, "n");
+end

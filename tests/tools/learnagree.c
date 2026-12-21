@@ -40,12 +40,13 @@
 #include "../../learn/bits.c"
 #include "../../learn/primes.c"
 #include "../learn/widen.c"
+#include "../learn/clib.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
 #include "../../learn/months.c"
 
-enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST };
+enum { A_NONE, A_I32, A_I64, A_U32, A_U64, A_U8, A_I8, A_TEXT, A_BUF, A_ARR, A_OUT, A_ITEMS, A_LIST, A_F64 };
 enum { R_NONE, R_I32, R_I64, R_U32, R_U64, R_PTR_BUF, R_F64, R_ITEM };
 
 typedef struct {
@@ -80,6 +81,10 @@ static const Spec specs[] = {
     { "largest", "largest", R_I32, { A_ARR, A_I64 } },
     { "largest", "average", R_F64, { A_ARR, A_I64 } },
     { "months", "days_in_month", R_I32, { A_I32, A_I32 } },
+    { "clib", "distance", R_F64, { A_F64, A_F64 } },
+    { "clib", "text_length", R_I64, { A_TEXT } },
+    { "clib", "same_text", R_I32, { A_TEXT, A_TEXT } },
+    { "clib", "show", R_NONE, { A_I64, A_F64 } },
     { "list", "list_length", R_I64, { A_LIST } },
     { "list", "list_sum", R_I64, { A_LIST } },
     { "list", "list_last", R_ITEM, { A_LIST } },
@@ -196,10 +201,19 @@ static int make_input(const Spec *s, Input *in, int k)
             for (j = 0; j + 1 < len; j++)
                 q[2 * order[j] + 1] = order[j + 1];
             in->num[a] = len == 0 ? -1 : order[0];
+        } else if (kind == A_F64) {
+            static const double odd[] = { 0.0, -0.0, 1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1e308,
+                                          -1e308, 5e-324, 1e154, 1.5 };
+            double d = k < 10 ? odd[k] : rnd() % 8 == 0 ? odd[rnd() % 10]
+                     : (double)between(-1000000, 1000000) / (double)between(1, 1000);
+
+            memcpy(&in->num[a], &d, 8);
         } else if (kind != A_OUT) {
             in->num[a] = number(kind, k);
         }
     }
+    if (!strcmp(s->name, "same_text") && rnd() % 3 == 0)
+        memcpy(in->text[1], in->text[0], 64);
     if (!strcmp(s->name, "days_in_month")) {
         /* months near 1 to 12 most of the time, and leap 0, 1 or any */
         if (k >= 5 && rnd() % 4 != 0)
@@ -295,6 +309,22 @@ static void run_c(const Spec *s, Input *in, FILE *out)
     else if (!strcmp(s->name, "pick")) r = pick(in->arr[0], (int)N(1));
     else if (!strcmp(s->name, "wide")) ur = wide((int)N(0));
     else if (!strcmp(s->name, "days_in_month")) r = days_in_month((int)N(0), (int)N(1));
+    else if (!strcmp(s->name, "distance")) {
+        double x, y, d;
+
+        memcpy(&x, &in->num[0], 8);
+        memcpy(&y, &in->num[1], 8);
+        d = distance(x, y);
+        memcpy(&ur, &d, 8);
+    } else if (!strcmp(s->name, "text_length")) r = text_length(T(0));
+    else if (!strcmp(s->name, "same_text")) r = same_text(T(0), T(1));
+    else if (!strcmp(s->name, "show")) {
+        double d;
+
+        /* what show prints, through C's printf, comes before its own line */
+        memcpy(&d, &in->num[1], 8);
+        fprintf(out, "n is %ld, d is %f\n", (long)N(0), d);
+    }
     else if (!strcmp(s->name, "largest")) r = largest(in->arr[0], N(1));
     else if (!strcmp(s->name, "average")) {
         double d = average(in->arr[0], N(1));
@@ -381,12 +411,13 @@ static const char *jtype(int kind)
     case A_U64: return "u64";
     case A_U8: return "u8";
     case A_I8: return "i8";
+    case A_F64: return "f64";
     }
     return "?";
 }
 
 /* The JP10 driver: the same records, the same lines */
-static void write_driver(FILE *f, const char *lesson, int *have)
+static void write_driver(FILE *f, const char *lesson, int *have, const char *jt)
 {
     int k, a, items = 0, lists = 0;
 
@@ -398,8 +429,9 @@ static void write_driver(FILE *f, const char *lesson, int *have)
 
     fprintf(f, "# drive_%s: the functions jp10 learn wrote for learn/%s.c, on the\n"
                "# inputs learnagree wrote; prints what learnagree's C printed\n"
-               "program drive_%s\nuse print\nuse heap\nuse files\nuse %s\n\n",
-            lesson, lesson, lesson, lesson);
+               "program drive_%s\nuse print\nuse heap\nuse files\n%s%suse %s\n\n",
+            lesson, lesson, lesson, strstr(jt, "\nuse cmath\n") != NULL ? "use cmath\n" : "",
+            strstr(jt, "\nuse cstd\n") != NULL ? "use cstd\n" : "", lesson);
     fprintf(f, "functions\n    start(r14 argc: i64, r15 argv: **u8)\n\ncode\n"
                "function start {\n"
                "    stack bytes : *u8\n          size  : i64\n");
@@ -441,6 +473,7 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                "          rcx wi8  : *i8\n"
                "          rcx wu32 : *u32\n"
                "          rcx wu64 : *u64\n"
+               "          rcx wf   : *f64\n"
                "          rdx bp   : **u8\n"
                "          rsi sp   : *i64\n"
                
@@ -532,6 +565,10 @@ static void write_driver(FILE *f, const char *lesson, int *have)
                 break;
             case A_I8:
                 fprintf(f, "            mov p as *i8, wi8\n            mov wi8[0], f%d_%d\n"
+                           "            add 8, p\n", k, a);
+                break;
+            case A_F64:
+                fprintf(f, "            mov p as *f64, wf\n            mov wf[0], f%d_%d\n"
                            "            add 8, p\n", k, a);
                 break;
             }
@@ -678,7 +715,7 @@ int main(int argc, char **argv)
         }
         printf("%s: %d inputs\n", specs[k].name, made);
     }
-    write_driver(fdrv, lesson, have);
+    write_driver(fdrv, lesson, have, jt);
     fclose(fin);
     fclose(fwant);
     fclose(fdrv);

@@ -1,0 +1,9 @@
+# jp10 learn reads every conversion of a printf format as a whole number, so %f's decimal goes in the wrong register.
+file learn.c
+old
+        else if (strchr("fFeEgGaA", *p))
+            bput(&b, "f");
+new
+        else if (strchr("fFeEgGaA", *p))
+            bput(&b, "i");
+end

@@ -1,0 +1,66 @@
+######################################################################
+##  clib.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn clib.c, from gcc's -Og code
+######################################################################
+library clib
+use cmath
+use cstd
+
+functions
+    public distance(xmm0 x: f64, xmm1 y: f64)
+        returns xmm0 f64
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public text_length(rdi s: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public same_text(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public show(rdi n: i64, xmm0 d: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+
+code
+function distance {
+    regs  xmm0 v1 : f64                 # no name in the C
+          xmm1 v2 : f64                 # no name in the C
+          xmm0 v3 : f64                 # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov x, v1                           # return sqrt(x * x + y * y);    gcc: none; v1 takes over x's register
+    mulsd v1, v1
+    mov y, v2                           # gcc: none; v2 takes over y's register
+    mulsd v2, v2
+    addsd v2, v1
+    mov sqrt(v1), v3
+    return v3
+}
+
+function text_length {
+    regs  rax v1 : u64                  # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov strlen(s), v1                   # return (long)strlen(s);
+    return v1 as i64                    # the same bits, read as C's cast to i64 reads them
+}
+
+function same_text {
+    regs  rax v1 : i32                  # no name in the C
+          rax v2 : u8                   # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov strcmp(a, b), v1                # return strcmp(a, b) == 0;
+    test v1, v1
+    mov 0, v2                           # gcc: sete %al
+    jne { mov 1, v2 }                   # only when v1 is 0: skip this if it is not
+    return v2                           # gcc: movzbl
+}
+
+function show {
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    call printf("n is %ld, d is %f\n", n, d)  # printf("n is %ld, d is %f\n", n, d);    gcc: movl $1, %eax, the count of decimal arguments, which JP10 puts in al itself
+}
+
+# complain: not written in JP10
+#   clib.c:29:  perror(what);
+#   gcc:  call perror
+#   why:  a call to perror, which is neither in this file nor declared by use cstd or use cmath

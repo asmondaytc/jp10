@@ -1264,15 +1264,16 @@ fi
 # ------------------------------------------------------------------
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for eight lessons, and 300 inputs of each against the C
+# for eight lessons and the C library calls, and 300 inputs of each against the C
 check_learn() {     # JP10
     case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
     ld="$OUT/learn-check"
     rm -rf "$ld"
     mkdir -p "$ld"
-    for lesson in count pairs bits widen items largest list months; do
+    for lesson in count pairs bits widen items largest list months clib; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
+        [ $lesson = clib ] && lsrc=tests/learn/clib.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
         cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
@@ -3335,6 +3336,17 @@ for lesson in count length largest reverse pairs months fib divide primes items 
 done
 learn_lesson bits learn 1               # parity is refused: decision 1
 learn_lesson widen tests/learn          # widenings gcc does each way
+learn_lesson clib tests/learn 1         # the C library: complain calls perror, which cstd lacks
+# C's own functions: use cstd and use cmath at the top, and one that neither
+# declares refused, naming it
+if grep -q '^use cmath$' "$LE/clib.j10" && grep -q '^use cstd$' "$LE/clib.j10" \
+   && grep -q 'call printf("n is %ld, d is %f\\n", n, d)' "$LE/clib.j10" \
+   && grep -q 'a call to perror, which is neither in this file nor declared by use cstd or use cmath' "$LE/clib.j10" \
+   && grep -q 'not written in JP10: complain$' "$LE/clib.err"; then
+    ok "learn: calls to the C library through use cstd and use cmath, and perror refused"
+else
+    bad "learn: the C library calls" "$(grep -n 'use c\|printf\|perror' "$LE/clib.j10")"
+fi
 # a refused function: no JP10 for it, its C line, gcc's instruction and the
 # reason where it would be, and its name at the end with status 1
 if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
@@ -3347,7 +3359,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen items list; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen items list clib; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else

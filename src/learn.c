@@ -235,6 +235,9 @@ struct LFn {
     char *param_note;
     int param_ok[6];
     int uses_r11;               /* a line JP10 writes with r11: an index into odd-sized items */
+    struct CallInfo *ci;        /* per instruction, for calls: worked out once */
+    char *ci_done;
+    int uses_c;                 /* 1 use cstd, 2 use cmath */
 };
 
 static LFn *fns;
@@ -260,6 +263,126 @@ static LFn *find_fn(const char *name)
         if (strcmp(fns[i].c->name, name) == 0)
             return &fns[i];
     return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* The C library: what use cstd and use cmath declare (decision 5)     */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    char *name;
+    const char *lib;            /* "cstd" or "cmath" */
+    int nparams;
+    char *ptype[8];             /* JP10 types */
+    char *pname[8];
+    int variadic;
+    char *result;               /* NULL: none */
+} CDecl;
+
+static CDecl *cdecls;
+static int ncdecls, cdecls_read;
+
+static char *trim(char *s)
+{
+    size_t n;
+
+    while (*s == ' ' || *s == '\t')
+        s++;
+    n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n'))
+        s[--n] = '\0';
+    return s;
+}
+
+/* The c lines of the description file lib/NAME.j10 */
+static void read_cdecls(const char *lib)
+{
+    const char *decl = getenv("JP10_SYSCALLS");
+    char path[1200], line[600];
+    const char *slash;
+    FILE *fp;
+
+    if (decl == NULL || decl[0] == '\0')
+        decl = JP10_SYSCALLS;
+    slash = strrchr(decl, '/');
+    snprintf(path, sizeof path, "%.*s%s.j10", slash != NULL ? (int)(slash - decl + 1) : 0, decl,
+             lib);
+    fp = fopen(path, "r");
+    if (fp == NULL)
+        return;
+    while (fgets(line, sizeof line, fp) != NULL) {
+        char *p = strstr(line, "public c "), *open, *close, *q;
+        CDecl d;
+
+        if (p == NULL || line[0] == '#')
+            continue;
+        memset(&d, 0, sizeof d);
+        p += 9;
+        open = strchr(p, '(');
+        close = open != NULL ? strchr(open, ')') : NULL;
+        if (open == NULL || close == NULL)
+            continue;
+        d.name = xstrndup(p, (size_t)(open - p));
+        d.lib = lib;
+        *close = '\0';
+        for (q = open + 1; q != NULL && *trim(q) != '\0' && d.nparams < 8;) {
+            char *comma = strchr(q, ','), *colon;
+
+            if (comma != NULL)
+                *comma = '\0';
+            if (strcmp(trim(q), "...") == 0) {
+                d.variadic = 1;
+                break;
+            }
+            colon = strchr(q, ':');
+            if (colon == NULL)
+                break;
+            *colon = '\0';
+            d.pname[d.nparams] = xstrdup(trim(q));
+            d.ptype[d.nparams++] = xstrdup(trim(colon + 1));
+            q = comma != NULL ? comma + 1 : NULL;
+        }
+        p = strstr(close + 1, "returns ");
+        if (p != NULL) {
+            char *hash = strchr(p, '#');
+
+            if (hash != NULL)
+                *hash = '\0';
+            d.result = xstrdup(trim(p + 8));
+            if (strcmp(d.result, "never") == 0)
+                d.result = NULL;
+        }
+        cdecls = grow_one(cdecls, (size_t)ncdecls, sizeof d);
+        cdecls[ncdecls++] = d;
+    }
+    fclose(fp);
+}
+
+static CDecl *find_cdecl(const char *name)
+{
+    int k;
+
+    if (!cdecls_read) {
+        read_cdecls("cstd");
+        read_cdecls("cmath");
+        cdecls_read = 1;
+    }
+    for (k = 0; k < ncdecls && name != NULL; k++)
+        if (strcmp(cdecls[k].name, name) == 0)
+            return &cdecls[k];
+    return NULL;
+}
+
+/* what C's call destroys: rax, rcx, rdx, rsi, rdi, r8-r11, every xmm */
+static unsigned c_destroys(void)
+{
+    unsigned m = (1u << RAX) | (1u << RCX) | (1u << RDX) | (1u << RSI) | (1u << RDI)
+                 | (1u << R8) | (1u << R9) | (1u << R10) | (1u << R11);
+    int r;
+
+    for (r = XMM0; r <= XMM15; r++)
+        m |= 1u << r;
+    return m;
 }
 
 /* ------------------------------------------------------------------ */
@@ -890,14 +1013,6 @@ static int is_two_addr(const char *bm)
     return 0;
 }
 
-static int callee_nargs(LFn *F, const CInsn *in)
-{
-    LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
-
-    (void)F;
-    return g != NULL ? g->c->nparams : 6;
-}
-
 static int fn_returns_value(CFunc *c)
 {
     CType *t = learn_strip(c->type);
@@ -959,6 +1074,220 @@ static int is_sse_arith(const char *m)
     return 0;
 }
 
+/* ---- a call: its arguments, in C's order ---- */
+
+typedef struct CallInfo {
+    LFn *g;                     /* a function of the file */
+    CDecl *cd;                  /* or one use cstd or use cmath declares */
+    int nargs;
+    int reg[16];
+    char type[16][96];          /* the JP10 type it goes in as; "" after ... */
+    int result_reg;             /* REG_NONE: none */
+    char result_type[96];
+    int al;                     /* variadic: gcc's mov $N, %eax, or -1 */
+    int nfixed;
+} CallInfo;
+
+/* A constant text gcc's code points to, as JP10 writes it: "n is %ld\n" */
+static char *text_const(LFn *F, int i, const char *sym, long long off, char **raw)
+{
+    CFile *f = F->file;
+    int k;
+
+    for (k = 0; k < f->nsecs && sym != NULL; k++) {
+        CSection *sc = &f->secs[k];
+        LBuf b = { 0 };
+        long at;
+
+        if (strcmp(sc->name, sym) != 0)
+            continue;
+        if (off < 0 || off >= sc->size)
+            break;
+        bput(&b, "\"");
+        for (at = off; at < sc->size && sc->bytes[at] != 0; at++) {
+            unsigned char c = sc->bytes[at];
+
+            if (c == '\n')
+                bput(&b, "\\n");
+            else if (c == '\t')
+                bput(&b, "\\t");
+            else if (c == '\\' || c == '"')
+                bput(&b, "\\%c", c);
+            else if (c < 0x20 || c == 0x7F)
+                refuse(i, "a text with the byte %d in it, which JP10 has no escape for", c);
+            else
+                bput(&b, "%c", c);
+        }
+        if (at >= sc->size)
+            break;
+        bput(&b, "\"");
+        if (raw != NULL)
+            *raw = xstrndup((const char *)sc->bytes + off, (size_t)(at - off));
+        return b.s;
+    }
+    refuse(i, "the address of %s, which is not a text in the file (globals come later)",
+           sym != NULL ? sym : "a constant");
+    return NULL;
+}
+
+/* The kinds of the arguments a printf format asks for: 'i' a whole number
+ * or a pointer, 'f' a decimal; NULL for one it cannot read */
+static char *format_args(const char *fm)
+{
+    LBuf b = { 0 };
+    const char *p;
+
+    bput(&b, "%s", "");
+    for (p = fm; *p; p++) {
+        if (*p != '%')
+            continue;
+        p++;
+        if (*p == '%')
+            continue;
+        while (*p && strchr("-+ #0'", *p))
+            p++;
+        if (*p == '*') {
+            bput(&b, "i");
+            p++;
+        }
+        while (isdigit((unsigned char)*p))
+            p++;
+        if (*p == '.') {
+            p++;
+            if (*p == '*') {
+                bput(&b, "i");
+                p++;
+            }
+            while (isdigit((unsigned char)*p))
+                p++;
+        }
+        while (*p && strchr("hlLqjzt", *p))
+            p++;
+        if (*p == '\0')
+            return NULL;
+        if (strchr("diouxXcspn", *p))
+            bput(&b, "i");
+        else if (strchr("fFeEgGaA", *p))
+            bput(&b, "f");
+        else
+            return NULL;
+    }
+    return b.s;
+}
+
+/* The instruction that last wrote register r before instruction i, in its block */
+static int writer_before(LFn *F, int i, int r)
+{
+    int j;
+
+    for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--) {
+        CInsn *m = &F->in[j];
+        COp *d = m->nops > 0 ? &m->op[m->nops - 1] : NULL;
+
+        if (is_mn(m, "call"))
+            return -1;
+        if (d != NULL && d->kind == O_REG && d->reg == r && !starts(m, "cmp") && !starts(m, "test"))
+            return j;
+    }
+    return -1;
+}
+
+static CallInfo *call_info(LFn *F, int i)
+{
+    CInsn *in = &F->in[i];
+    CallInfo *ci;
+    int k, ints = 0, decs = 0;
+
+    if (F->ci == NULL) {
+        F->ci = xmalloc(sizeof *F->ci * (size_t)F->ninsns);
+        F->ci_done = xmalloc((size_t)F->ninsns);
+        memset(F->ci_done, 0, (size_t)F->ninsns);
+    }
+    ci = &F->ci[i];
+    if (F->ci_done[i])
+        return ci->g != NULL || ci->cd != NULL ? ci : NULL;
+    F->ci_done[i] = 1;
+    memset(ci, 0, sizeof *ci);
+    ci->al = -1;
+    ci->result_reg = REG_NONE;
+    ci->g = in->callee != NULL ? find_fn(in->callee) : NULL;
+    if (ci->g != NULL) {
+        CFunc *c = ci->g->c;
+
+        for (k = 0; k < c->nparams && k < 16; k++) {
+            const char *why;
+            char *t = jp10_type(c->params[k].type, &why);
+
+            ci->reg[k] = param_reg(c, k);
+            snprintf(ci->type[k], sizeof ci->type[k], "%s", t != NULL ? t : "");
+        }
+        ci->nargs = ci->nfixed = c->nparams < 16 ? c->nparams : 16;
+        if (fn_returns_value(c)) {
+            const char *why;
+            char *t = jp10_type(c->type, &why);
+
+            ci->result_reg = result_reg_of(c);
+            snprintf(ci->result_type, sizeof ci->result_type, "%s", t != NULL ? t : "");
+        }
+        return ci;
+    }
+    ci->cd = find_cdecl(in->callee);
+    if (ci->cd == NULL)
+        return NULL;
+    for (k = 0; k < ci->cd->nparams; k++) {
+        const char *t = ci->cd->ptype[k];
+
+        if (strcmp(t, "callback") == 0)
+            refuse(i, "a call to %s, which takes a function C calls back; jp10 learn does not "
+                   "write that yet", ci->cd->name);
+        ci->reg[k] = t[0] == 'f' ? (decs < 8 ? XMM0 + decs++ : REG_NONE)
+                                 : (ints < 6 ? arg_regs[ints++] : REG_NONE);
+        if (ci->reg[k] == REG_NONE)
+            refuse(i, "a call to %s with arguments on the stack", ci->cd->name);
+        snprintf(ci->type[k], sizeof ci->type[k], "%s", t);
+    }
+    ci->nargs = ci->nfixed = ci->cd->nparams;
+    if (ci->cd->result != NULL) {
+        ci->result_reg = ci->cd->result[0] == 'f' ? XMM0 : RAX;
+        snprintf(ci->result_type, sizeof ci->result_type, "%s", ci->cd->result);
+    }
+    if (ci->cd->variadic) {
+        /* the rest, from the format: a text in the file */
+        int fk = -1, w, nf = 0;
+        char *raw = NULL, *kinds;
+
+        for (k = 0; k < ci->cd->nparams; k++)
+            if (strcmp(ci->cd->pname[k], "format") == 0)
+                fk = k;
+        w = fk >= 0 ? writer_before(F, i, ci->reg[fk]) : -1;
+        if (w < 0 || !starts(&F->in[w], "mov") || F->in[w].op[0].kind != O_IMM
+            || F->in[w].op[0].sym == NULL)
+            refuse(i, "a call to %s whose format is not a text written in the call, so what "
+                   "follows it is not known", ci->cd->name);
+        text_const(F, w, F->in[w].op[0].sym, F->in[w].op[0].symoff, &raw);
+        kinds = format_args(raw);
+        if (kinds == NULL)
+            refuse(i, "a call to %s with a format jp10 learn cannot read", ci->cd->name);
+        for (k = 0; kinds[k] != '\0'; k++) {
+            if (ci->nargs >= 16)
+                refuse(i, "a call to %s with too many arguments", ci->cd->name);
+            ci->reg[ci->nargs] = kinds[k] == 'f' ? (decs < 8 ? XMM0 + decs++ : REG_NONE)
+                                                 : (ints < 6 ? arg_regs[ints++] : REG_NONE);
+            if (ci->reg[ci->nargs] == REG_NONE)
+                refuse(i, "a call to %s with arguments on the stack", ci->cd->name);
+            ci->type[ci->nargs++][0] = '\0';
+            nf += kinds[k] == 'f';
+        }
+        /* al: how many decimals, which JP10 sets itself */
+        ci->al = writer_before(F, i, RAX);
+        if (ci->al < 0 || !starts(&F->in[ci->al], "mov") || F->in[ci->al].op[0].kind != O_IMM
+            || F->in[ci->al].op[0].imm != nf)
+            refuse(i, "gcc: %s without the count of decimal arguments in al that the format "
+                   "says", in->text);
+    }
+    return ci;
+}
+
 /* What an instruction reads and writes, among the general registers.
  * *two: the registers it reads and writes as one value. */
 static void effects(LFn *F, int i, unsigned *use, unsigned *def, unsigned *clob, unsigned *two)
@@ -973,18 +1302,20 @@ static void effects(LFn *F, int i, unsigned *use, unsigned *def, unsigned *clob,
     if (F->skip[i] == 2)                    /* the prologue and epilogue */
         return;
     if (is_mn(in, "call")) {
-        LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
+        CallInfo *ci = call_info(F, i);
 
-        if (g != NULL) {
-            for (k = 0; k < g->c->nparams; k++)
-                *use |= bit(param_reg(g->c, k));
+        if (ci != NULL) {
+            for (k = 0; k < ci->nargs; k++)
+                *use |= bit(ci->reg[k]);
+            if (ci->al >= 0)
+                *use |= bit(RAX);
         } else {
             for (k = 0; k < 6; k++)
                 *use |= bit(arg_regs[k]);
         }
         *clob = bit(RAX) | bit(RCX) | bit(RDX) | bit(RSI) | bit(RDI) | bit(R8) | bit(R9)
                 | bit(R10) | bit(R11) | xmm_all();
-        *def = g != NULL && fn_returns_value(g->c) ? bit(result_reg_of(g->c)) : bit(RAX);
+        *def = ci != NULL ? bit(ci->result_reg) : bit(RAX);
         return;
     }
     if (is_mn(in, "ret")) {
@@ -1236,6 +1567,25 @@ static int live_after(LFn *F, int i, int r)
     return 0;
 }
 
+/* A decimal instruction that reads and writes one register, where the C's
+ * variable it reads leaves that register with it (gcc's mulsd %xmm0, %xmm0
+ * for x * x: x is no longer there), and the value written has no name: a
+ * new value, not the variable's */
+static int name_ends_here(LFn *F, int i, int r, const char *a, const char *o)
+{
+    int k, n = F->c->nvars + F->c->nparams;
+
+    if (a != NULL || o == NULL || !IS_XMM(r))
+        return 0;
+    for (k = 0; k < n; k++) {
+        CVar *v = k < F->c->nparams ? &F->c->params[k] : &F->c->vars[k - F->c->nparams];
+
+        if (strcmp(v->name, o) == 0)
+            return at_place(v, r, F->in[i].addr) && !at_place(v, r, F->in[i].next);
+    }
+    return 0;
+}
+
 static void values(LFn *F)
 {
     int (*in)[NR];
@@ -1292,7 +1642,8 @@ static void values(LFn *F)
                     if ((t & bit(r)) && cur[r] >= 0) {
                         const char *a = F->defs[nd].cname, *o = F->defs[find(F, cur[r])].cname;
 
-                        if (a == NULL || o == NULL || strcmp(a, o) == 0) {
+                        if ((a == NULL || o == NULL || strcmp(a, o) == 0)
+                            && !name_ends_here(F, i, r, a, o)) {
                             if (find(F, nd) != find(F, cur[r])) {
                                 unite(F, nd, cur[r]);
                                 changed = 1;
@@ -1503,16 +1854,13 @@ static void make_webs(LFn *F)
         if (is_mn(in, "ret") && (u & bit(RAX)))
             note_use(web_use(F, i, RAX), type_bits(F->result_type));
         if (is_mn(in, "call")) {
-            LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
+            CallInfo *ci = call_info(F, i);
 
-            if (g != NULL) {
-                for (k = 0; k < g->c->nparams; k++) {
-                    const char *why;
-                    char *pt = jp10_type(g->c->params[k].type, &why);
+            for (k = 0; ci != NULL && k < ci->nargs; k++) {
+                const char *pt = ci->type[k];
 
-                    if (pt != NULL && param_reg(g->c, k) != REG_NONE && pt[0] != 'f')
-                        note_use(web_use(F, i, param_reg(g->c, k)), type_bits(pt));
-                }
+                if (pt[0] != '\0' && pt[0] != 'f' && ci->reg[k] < NG)
+                    note_use(web_use(F, i, ci->reg[k]), type_bits(pt));
             }
         }
         (void)bits;
@@ -1731,12 +2079,11 @@ static void assign_types(LFn *F)
             && in->op[0].reg < NG && !is_mn(in, "movsd") && !is_mn(in, "movss"))
             set_sign(F, web_use(F, i, in->op[0].reg), in->mn[3] == 's');
         if (is_mn(in, "call")) {
-            LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
+            CallInfo *ci = call_info(F, i);
 
-            if (g != NULL && fn_returns_value(g->c) && F->dfn[i][RAX] >= 0) {
-                const char *why;
-                char *t = jp10_type(g->c->type, &why);
-                LWeb *x = web_out(F, i, RAX);
+            if (ci != NULL && ci->result_reg != REG_NONE && F->dfn[i][ci->result_reg] >= 0) {
+                char *t = ci->result_type[0] != '\0' ? ci->result_type : NULL;
+                LWeb *x = web_out(F, i, ci->result_reg);
 
                 if (t != NULL && x->type[0] == '\0') {
                     snprintf(x->type, sizeof x->type, "%s", t);
@@ -2097,9 +2444,9 @@ static char *place(LFn *F, int i, const COp *o, int bits, char **ptype)
     CType *st;
 
     if (o->sym != NULL || o->base == -2)
-        refuse(i, "a global variable (globals come in part 3)");
+        refuse(i, "a global variable (jp10 learn does not write globals yet)");
     if (o->base == RSP || o->base == RBP)
-        refuse(i, "a variable on the stack (they come in part 3)");
+        refuse(i, "a variable on the stack (jp10 learn does not write them yet)");
     if (o->base < 0)
         refuse(i, "an address with no register in it");
     bw = web_use(F, i, o->base);
@@ -2167,6 +2514,8 @@ static char *operand(LFn *F, int i, const COp *o, const char *type, char **otype
 
     if (otype != NULL)
         *otype = NULL;
+    if (o->kind == O_IMM && o->sym != NULL)
+        return text_const(F, i, o->sym, o->symoff, NULL);
     if (o->kind == O_IMM)
         return num_text(o->imm, bits ? bits : 64, sg);
     if (o->kind == O_REG) {
@@ -2992,7 +3341,7 @@ static void prologue(LFn *F)
     if (i < F->ninsns && (is_mn(&F->in[i], "sub") || is_mn(&F->in[i], "subq"))
         && F->in[i].op[1].kind == O_REG && F->in[i].op[1].reg == RSP) {
         if (F->in[i].op[0].kind != O_IMM || F->in[i].op[0].imm != 8)
-            refuse(i, "room on the stack for variables (they come in part 3)");
+            refuse(i, "room on the stack for variables (jp10 learn does not write them yet)");
         F->align = 1;
         F->skip[i] = 2;
     }
@@ -3018,7 +3367,7 @@ static void prologue(LFn *F)
             for (k = 0; k < in->nops; k++)
                 if ((in->op[k].kind == O_REG && in->op[k].reg == RSP)
                     || (in->op[k].kind == O_MEM && (in->op[k].base == RSP || in->op[k].index == RSP)))
-                    refuse(i, "a variable on the stack (they come in part 3)");
+                    refuse(i, "a variable on the stack (jp10 learn does not write them yet)");
         }
     }
 }
@@ -3033,7 +3382,8 @@ static void folds(LFn *F)
         CInsn *in = &F->in[i];
 
         if (is_mn(in, "call")) {
-            int na = callee_nargs(F, in), j;
+            CallInfo *ci = call_info(F, i);
+            int j;
 
             /* the moves into the argument registers just before */
             for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--) {
@@ -3044,11 +3394,14 @@ static void folds(LFn *F)
                 if (F->skip[j])
                     continue;
                 base_mn(m, bm);
-                if (strcmp(bm, "mov") != 0 || m->nops != 2 || m->op[1].kind != O_REG)
+                if ((strcmp(bm, "mov") != 0 && !is_mn(m, "movapd") && !is_mn(m, "movsd"))
+                    || m->nops != 2 || m->op[1].kind != O_REG)
                     break;
-                for (k = 0; k < na && k < 6; k++)
-                    if (m->op[1].reg == arg_regs[k])
+                for (k = 0; ci != NULL && k < ci->nargs; k++)
+                    if (m->op[1].reg == ci->reg[k])
                         isarg = 1;
+                if (ci != NULL && j == ci->al)
+                    isarg = 1;
                 if (!isarg || F->dfn[j][m->op[1].reg] < 0)
                     break;
                 if (read_elsewhere(F, web_out(F, j, m->op[1].reg), i))
@@ -3097,17 +3450,19 @@ static void folds(LFn *F)
 static void emit_call(LFn *F, int indent, int i)
 {
     CInsn *in = &F->in[i];
-    LFn *g = in->callee != NULL ? find_fn(in->callee) : NULL;
+    CallInfo *ci = call_info(F, i);
     LBuf args = { 0 };
-    int k, j;
+    int k, j, rr;
     LLine *l;
     char *code;
+    const char *name;
 
-    if (g == NULL)
-        refuse(i, "a call to %s, which is not in this file (calls to the C library come in "
-               "part 3)", in->callee != NULL ? in->callee : "a pointer");
-    for (k = 0; k < g->c->nparams && k < 6; k++) {
-        int r = arg_regs[k], found = -1;
+    if (ci == NULL)
+        refuse(i, "a call to %s, which is neither in this file nor declared by use cstd or use "
+               "cmath", in->callee != NULL ? in->callee : "a pointer");
+    name = ci->g != NULL ? ci->g->c->name : ci->cd->name;
+    for (k = 0; k < ci->nargs; k++) {
+        int r = ci->reg[k], found = -1;
 
         /* a folded move gives the argument; else the value in the register */
         for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
@@ -3116,27 +3471,23 @@ static void emit_call(LFn *F, int indent, int i)
                 found = j;
                 break;
             }
-        if (found >= 0) {
-            const char *why;
-            char *pt = jp10_type(g->c->params[k].type, &why);
-
-            bput(&args, "%s%s", k ? ", " : "", operand(F, found, &F->in[found].op[0], pt, NULL));
-        } else {
+        if (found >= 0)
+            bput(&args, "%s%s", k ? ", " : "", operand(F, found, &F->in[found].op[0],
+                                                       ci->type[k][0] ? ci->type[k] : NULL, NULL));
+        else
             bput(&args, "%s%s", k ? ", " : "", web_use(F, i, r)->name);
-        }
     }
-    if (g->c->nparams > 6)
-        refuse(i, "a call with more than six arguments");
-    if (fn_returns_value(g->c) && F->dfn[i][RAX] >= 0 && web_out(F, i, RAX)->used) {
+    rr = ci->result_reg;
+    if (rr != REG_NONE && F->dfn[i][rr] >= 0 && web_out(F, i, rr)->used) {
         const char *to;
 
         if (i + 1 < F->ninsns && F->skip[i + 1] == 3)
             to = web_out(F, i + 1, F->in[i + 1].op[1].reg)->name;
         else
-            to = web_out(F, i, RAX)->name;
-        code = fmt("mov %s(%s), %s", g->c->name, args.s != NULL ? args.s : "", to);
+            to = web_out(F, i, rr)->name;
+        code = fmt("mov %s(%s), %s", name, args.s != NULL ? args.s : "", to);
     } else {
-        code = fmt("call %s(%s)", g->c->name, args.s != NULL ? args.s : "");
+        code = fmt("call %s(%s)", name, args.s != NULL ? args.s : "");
     }
     l = stmt(F, indent, i, code);
     for (j = i - 1; j >= 0 && F->block_of[j] == F->block_of[i]; j--)
@@ -3144,9 +3495,16 @@ static void emit_call(LFn *F, int indent, int i)
             line_insn(l, j);
     if (i + 1 < F->ninsns && F->skip[i + 1] == 3)
         line_insn(l, i + 1);
-    /* the callee's name for later: its changes join ours */
-    F->callees = grow_one(F->callees, (size_t)F->ncallees, sizeof(char *));
-    F->callees[F->ncallees++] = g->c->name;
+    if (ci->al >= 0)
+        add_note(l, "gcc: %s, the count of decimal arguments, which JP10 puts in al itself",
+                 F->in[ci->al].text);
+    if (ci->g != NULL) {
+        /* the callee's name for later: its changes join ours */
+        F->callees = grow_one(F->callees, (size_t)F->ncallees, sizeof(char *));
+        F->callees[F->ncallees++] = ci->g->c->name;
+    } else {
+        F->uses_c |= strcmp(ci->cd->lib, "cstd") == 0 ? 1 : 2;
+    }
     jp10_setter = gcc_setter = -1;
 }
 
@@ -3450,7 +3808,10 @@ static int emit_decimal(LFn *F, int indent, int i)
         out = web_out(F, i, d->reg);
         if (is_sse_arith(in->mn))
             takeover(F, indent, i, d->reg);
-        src = operand(F, i, s, NULL, NULL);
+        if (s->kind == O_REG && s->reg == d->reg)
+            src = xstrdup(out->name);       /* x * x: the copy JP10 just made */
+        else
+            src = operand(F, i, s, NULL, NULL);
         stmt(F, indent, i, fmt("%s %s, %s", in->mn, src, out->name));
         return 1;
     }
@@ -3559,7 +3920,16 @@ static void emit_insn(LFn *F, int indent, int i)
                     add_note(last, "gcc: %s", m->mn);
                 return;
             }
-            l = stmt(F, indent, i, fmt("return %s", rw->name));
+            if (rw->type[0] != '\0' && strcmp(rw->type, F->result_type) != 0
+                && (rw->type[0] == 'i' || rw->type[0] == 'u')
+                && (F->result_type[0] == 'i' || F->result_type[0] == 'u')
+                && type_bits(rw->type) == type_bits(F->result_type)) {
+                /* C's cast between signed and unsigned of one size: the same bits */
+                l = stmt(F, indent, i, fmt("return %s as %s", rw->name, F->result_type));
+                add_note(l, "the same bits, read as C's cast to %s reads them", F->result_type);
+            } else {
+                l = stmt(F, indent, i, fmt("return %s", rw->name));
+            }
             l->kind = L_RETURN;
             return;
         }
@@ -3671,7 +4041,7 @@ static void emit_insn(LFn *F, int indent, int i)
             refuse(i, "gcc: %s", in->text);
         out = web_out(F, i, d->reg);
         if (s->sym != NULL || s->base == -2)
-            refuse(i, "the address of a global (globals come in part 3)");
+            refuse(i, "the address of a global (jp10 learn does not write globals yet)");
         if (bw != NULL && bw->is_ptr) {
             int sz = pointee_size(bw->type);
             const char *iname = s->index >= 0 ? web_use(F, i, s->index)->name : NULL;
@@ -4166,6 +4536,9 @@ static void write_function(LFn *F)
                 put_line(&b, 1, c, note);
             }
         }
+        if (F->align && F->npushed == 0)
+            put_line(&b, 1, "", "gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack "
+                     "for a call, which JP10 does itself");
         /* a block of one short line is written on one line: J { line } */
         for (i = 0; i + 2 < F->nlines; i++) {
             LLine *o = &F->lines[i], *m = &F->lines[i + 1], *z = &F->lines[i + 2];
@@ -4361,8 +4734,24 @@ static char *assemble(CFile *f, LineOwner **owner, int *nowner, const char *only
     LINE_OWN(-1);
     bput(&b, "######################################################################\n");
     LINE_OWN(-1);
-    bput(&b, "library %s\n\n", f->base);
+    bput(&b, "library %s\n", f->base);
     LINE_OWN(-1);
+    {
+        int uses = 0;
+
+        for (k = 0; k < nfns; k++)
+            if (!fns[k].refused && (only == NULL || strcmp(only, fns[k].c->name) == 0))
+                uses |= fns[k].uses_c;
+        if (uses & 2) {
+            bput(&b, "use cmath\n");
+            LINE_OWN(-1);
+        }
+        if (uses & 1) {
+            bput(&b, "use cstd\n");
+            LINE_OWN(-1);
+        }
+    }
+    bput(&b, "\n");
     LINE_OWN(-1);
     for (k = 0; k < nlstructs; k++) {
         char *st = struct_text(lstructs[k]);
@@ -4571,6 +4960,11 @@ static void contracts(void)
             F->changes &= ~bit(F->result_reg);
         if (F->uses_r11)
             F->changes |= bit(R11);
+        if (F->uses_c) {
+            F->changes |= c_destroys();
+            if (F->has_result)
+                F->changes &= ~bit(F->result_reg);
+        }
         for (j = 0; j < F->npushed; j++)
             F->changes &= ~bit(F->pushed[j]);
         F->changes &= ~bit(RSP);
@@ -4671,7 +5065,7 @@ int learn_main(int argc, char **argv)
 
         if (strcmp(F->c->name, "main") == 0) {
             F->refused = 1;
-            F->why = xstrdup("main (it becomes start in part 3)");
+            F->why = xstrdup("main (jp10 learn does not write it as start yet: PLAN.md, decision 4)");
             continue;
         }
         try_translate(F);

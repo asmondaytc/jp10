@@ -44,7 +44,7 @@ tests/tools/%: tests/tools/%.c
 
 # learnagree holds the lessons' C
 tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
-	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
+	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $< -lm
 
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh

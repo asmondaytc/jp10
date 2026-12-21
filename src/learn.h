@@ -70,7 +70,8 @@ typedef struct {
     long long imm;          /* O_IMM, as objdump wrote it */
     int base, index, scale; /* O_MEM: Regs or REG_NONE */
     long long disp;
-    char *sym;              /* O_MEM: a name from a relocation */
+    char *sym;              /* O_MEM and O_IMM: a name from a relocation */
+    long long symoff;       /* and the number added to it */
 } COp;
 
 typedef struct {
@@ -82,6 +83,7 @@ typedef struct {
     int has_target;
     unsigned long target;   /* a jump's address */
     char *callee;           /* a call's function */
+    long long symoff;       /* a relocation's number added to its name */
     int line;               /* its C line, 0 if none */
 } CInsn;
 
@@ -100,6 +102,13 @@ typedef struct {
     int defined;            /* it has code in this file */
 } CFunc;
 
+/* a section of constants (.rodata ...), as objdump -s gives it */
+typedef struct {
+    char *name;
+    unsigned char *bytes;
+    long size;
+} CSection;
+
 typedef struct {
     const char *path;       /* the C file */
     char *base;             /* its name without folder and .c */
@@ -109,6 +118,8 @@ typedef struct {
     int nfuncs;
     CType **types;
     int ntypes;
+    CSection *secs;
+    int nsecs;
 } CFile;
 
 /* learn.c: jp10 learn FILE.c [NAME] */

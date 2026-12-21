@@ -677,8 +677,13 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
             if (r != NULL) {
                 char sym[100] = "";
 
-                sscanf(strchr(r, '\t') != NULL ? strchr(r, '\t') + 1 : r, "%99[A-Za-z0-9_.]", sym);
+                const char *nm = strchr(r, '\t') != NULL ? strchr(r, '\t') + 1 : r;
+
+                sscanf(nm, "%99[A-Za-z0-9_.]", sym);
                 in->callee = xstrdup(sym);
+                nm += strlen(sym);
+                if (*nm == '+' || *nm == '-')
+                    in->symoff = strtoll(nm, NULL, 16);
             }
         }
     }
@@ -718,8 +723,10 @@ static void parse_insn(CInsn *in, unsigned long addr, const char *body)
     /* a global's name, from a relocation on a memory operand */
     if (in->callee != NULL) {
         for (i = 0; i < n; i++)
-            if (in->op[i].kind == O_MEM && in->op[i].sym == NULL)
+            if ((in->op[i].kind == O_MEM || in->op[i].kind == O_IMM) && in->op[i].sym == NULL) {
                 in->op[i].sym = in->callee;
+                in->op[i].symoff = in->symoff;
+            }
         in->callee = NULL;
     }
     spell(in, mn, rest);
@@ -878,6 +885,54 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
 
             for (k = 0; k < fn->ninsns; k++)
                 fn->insns[k].next = k + 1 < fn->ninsns ? fn->insns[k + 1].addr : fn->hi;
+        }
+    }
+
+    /* the constants: text the code points to */
+    snprintf(cmd, sizeof cmd, "objdump -s '%s'", obj);
+    text = run_capture(cmd, path, &status);
+    lines = split_lines(text != NULL ? text : xstrdup(""), &n);
+    {
+        CSection *cur = NULL;
+
+        for (i = 0; i < n; i++) {
+            const char *l = lines[i];
+            char name[200];
+
+            if (sscanf(l, "Contents of section %199[^:]:", name) == 1) {
+                cur = NULL;
+                if (strncmp(name, ".rodata", 7) == 0) {
+                    f->secs = grow_one(f->secs, (size_t)f->nsecs, sizeof *f->secs);
+                    cur = &f->secs[f->nsecs++];
+                    memset(cur, 0, sizeof *cur);
+                    cur->name = xstrdup(name);
+                }
+                continue;
+            }
+            if (cur != NULL && l[0] == ' ') {
+                /* " 0000 6e206973 20256c64 ...  n is %ld" */
+                const char *p = l + 1;
+                long at = strtol(p, NULL, 16);
+                int g, k;
+
+                p = strchr(p, ' ');
+                for (g = 0; g < 4 && p != NULL; g++) {
+                    while (*p == ' ')
+                        p++;
+                    for (k = 0; k < 4 && isxdigit((unsigned char)p[0])
+                                && isxdigit((unsigned char)p[1]); k++, p += 2) {
+                        char hx[3] = { p[0], p[1], 0 };
+
+                        if (at + 1 > cur->size) {
+                            cur->bytes = xrealloc(cur->bytes, (size_t)at + 1);
+                            cur->size = at + 1;
+                        }
+                        cur->bytes[at++] = (unsigned char)strtol(hx, NULL, 16);
+                    }
+                    if (*p != ' ')
+                        break;
+                }
+            }
         }
     }
 
