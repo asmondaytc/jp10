@@ -3,7 +3,7 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.0.1
+assembly, line for line, with nothing hidden. It is at version 1.1
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
 ```
@@ -35,11 +35,10 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
-## main is ahead of 1.0.1
+## New in 1.1
 
-The tags `v1.0` and `v1.0.1` are the releases. `main` is ahead of 1.0.1
-and on its way to 1.1, which adds to the language; `jp10 --version` still
-says 1.0.1 until then. What main has that 1.0.1 has not:
+The tags `v1.0`, `v1.0.1` and `v1.1` are the releases. 1.1 adds to the
+language, so it is 1.1 and not 1.0.2. What it has that 1.0.1 has not:
 
 - `rol` and `ror`; `offsetof(STRUCT, field)`; `reads` pointers on the
   stack, in `data` and in struct fields, and the type `*reads *u8`.
