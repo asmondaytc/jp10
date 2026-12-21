@@ -207,7 +207,7 @@ int main(int argc, char **argv)
     chmod("d/locked", 0);
 
     /* what to name: usually d; sometimes parts, a file, a link, a name
-     * that is not there, or the same place twice */
+     * that is not there, or the same place twice, spelled the same or not */
     {
         int r = pick(10);
         const char *f = files[pick(nfiles)];
@@ -215,8 +215,15 @@ int main(int argc, char **argv)
                     && strchr(f, '\'') == NULL && strchr(f, '*') == NULL && strchr(f, '?') == NULL
                     && strchr(f, '[') == NULL && strchr(f, '\377') == NULL && f[0] != '-';
 
-        if (r < 4)
+        if (r < 3)
             printf("d\n");
+        else if (r == 3) {
+            /* one folder spelled two ways: each file is one entry, counted
+             * once, and its hard links are still other names */
+            static const char *const spelt[] = { "./d d", "d/ ./d/a", "d ./d d/" };
+
+            printf("%s\n", spelt[pick(3)]);
+        }
         else if (r == 4)
             printf("d/a d/b\n");
         else if (r == 5)

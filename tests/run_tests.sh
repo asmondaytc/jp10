@@ -3230,6 +3230,52 @@ else
     bad "dupes: a hard link whose file is named twice" "$(diff tests/dupes-scripts/twice.expected "$DU/twice.out")"
 fi
 
+TOP=$PWD
+# one folder spelled two or three ways (r, ./r, r/, in every order): each
+# file is one directory entry, named once, by the spelling that sorts
+# first; the hard link r/b is still "also named"; 3 files compared.  As
+# the answer script says (-p), and as nasmkit's dupes says, byte for byte
+mkdir -p "$DU/spell/r"
+printf 'same\n' > "$DU/spell/r/a"
+ln -f "$DU/spell/r/a" "$DU/spell/r/b"
+printf 'same\n' > "$DU/spell/r/c"
+du_spell_bad=
+du_spell_sets=0
+for set in "r" "./r" "r/" "r ./r" "./r r" "r r/" "r/ r" "./r r/" "r/ ./r" \
+           "r ./r r/" "r r/ ./r" "./r r r/" "./r r/ r" "r/ r ./r" "r/ ./r r"; do
+    du_spell_sets=$((du_spell_sets + 1))
+    cd "$DU/spell"
+    set -f
+    "$DU/dupes-normal" $set > got.out 2>&1
+    links=$(grep -c '^      also named .*r/b (a hard link: the same file)$' got.out)
+    "$DU/dupes-normal" -p $set > got.p 2> /dev/null
+    sh "$TOP/tests/dupes-scripts/answer.sh" $set > answer.p 2> /dev/null
+    set +f
+    cd "$TOP"
+    if [ "$links" != 1 ] || [ "$(grep -c 'also named' "$DU/spell/got.out")" != 1 ] \
+       || ! grep -q '(3 files compared)\.$' "$DU/spell/got.out" \
+       || ! cmp -s "$DU/spell/answer.p" "$DU/spell/got.p"; then
+        du_spell_bad="dupes $set: $(cat "$DU/spell/got.out" | tr '\n' '|') answer: $(cat "$DU/spell/answer.p" | tr '\n' '|')"
+        break
+    fi
+    if [ -n "$NASMKIT" ] && have setsid && have timeout; then
+        for opts in "" "-v" "-p" "-q" "-z"; do
+            cd "$DU/spell"
+            set -f
+            dupes_against "$DU/dupes-normal" spell $opts $set
+            du_status=$?
+            set +f
+            cd "$TOP"
+            [ $du_status = 0 ] || { du_spell_bad="$why"; break 2; }
+        done
+    fi
+done
+if [ -z "$du_spell_bad" ]; then
+    ok "dupes: one folder spelled r, ./r and r/, in $du_spell_sets orders: each file named once, the hard link still also named, as the answer script says$([ -n "$NASMKIT" ] && echo ", and as nasmkit's dupes says byte for byte with no options, -v, -p, -q and -z")"
+else
+    bad "dupes: one folder spelled two ways" "$du_spell_bad"
+fi
+
 if [ -z "$NASMKIT" ]; then
     skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT"
 elif ! have setsid || ! have timeout; then
@@ -3251,7 +3297,6 @@ fi
 # random folders, the same seeds every time
 TOP=$PWD
 du_folders=0
-du_skipped=0
 du_bad=
 for seed in $(seq 1 60); do
     R="$DU/r$seed"
@@ -3260,15 +3305,6 @@ for seed in $(seq 1 60); do
     mkdir -p "$R"
     ops=$(tests/tools/dupesfolder "$R" $seed) || { du_bad="dupesfolder $seed failed"; break; }
     du_folders=$((du_folders + 1))
-    # nasmkit's bug: a path found twice, and after it, in byte order,
-    # another name of the same file, which nasmkit then leaves out
-    risky=$(cd "$R" && set -f && find $ops -type f -size +0 -printf '%D %i %p\0' 2> /dev/null \
-        | LC_ALL=C awk 'BEGIN { RS = "\0" }
-            { k = $1 " " $2; p = substr($0, length($1) + length($2) + 3)
-              if (++seen[k, p] == 2) twice[k, p] = 1
-              if (!(k in last) || p > last[k]) last[k] = p }
-            END { for (kp in twice) { split(kp, a, SUBSEP); if (a[2] < last[a[1]]) n++ }
-                  print n + 0 }')
     (cd "$R" && set -f && sh "$TOP/tests/dupes-scripts/answer.sh" $ops > answer.p 2> /dev/null)
     for kind in normal junk check hash01; do
         [ $kind != normal ] && [ $((seed % 4)) != 0 ] && continue
@@ -3276,11 +3312,7 @@ for seed in $(seq 1 60); do
         cmp -s "$R/answer.p" "$R/got.p" \
             || { du_bad="seed $seed [$ops], $kind build, -p against the answer: $(diff "$R/answer.p" "$R/got.p" | head -4)"; break 2; }
         [ -n "$NASMKIT" ] && have setsid && have timeout || continue
-        if [ "$risky" != 0 ]; then
-            du_skipped=$((du_skipped + 1))
-            continue
-        fi
-        for opts in "" "-v" "-p"; do
+        for opts in "" "-v" "-p" "-q" "-z"; do
             [ $kind = hash01 ] && [ "$opts" = -v ] && continue
             cd "$R"
             set -f
@@ -3293,7 +3325,7 @@ for seed in $(seq 1 60); do
     done
 done
 if [ -z "$du_bad" ]; then
-    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and nasmkit's output byte for byte (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them; $du_skipped runs where nasmkit's hard-link bug can apply compared with the answer only)"
+    ok "dupes: $du_folders random folders give the answer find, cmp and awk work out, and nasmkit's output byte for byte with no options, -v, -p, -q and -z (normal build; junk, --check and every-hash-0-or-1 builds on a quarter of them)"
 else
     bad "dupes: random folders" "$du_bad"
 fi
@@ -3309,7 +3341,7 @@ if [ -z "$NASMKIT" ]; then
 elif ! have setsid || ! have timeout; then
     skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
 elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1; then
-    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes, but for the \"also named\" lines its hard-link bug leaves out"
+    ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
 else
     bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
 fi

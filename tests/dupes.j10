@@ -192,6 +192,9 @@ buffers options     : Options
         short_name  : u8[3]            # "-m", for a message
         bufa        : u8[CHUNK]
         bufb        : u8[CHUNK]
+        folder      : u8[4096]         # a path's folder part, for same_entry
+        folder_a    : FileInfo         # the two folders same_entry compares
+        folder_b    : FileInfo
 
 text    usage_line  = "usage: dupes [options] [DIR|FILE ...]   (dupes -h: help)\n"
 
@@ -303,10 +306,25 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes bufa, bufb, bad_path, last_group, bytes_read, errors
         uses    files, nfiles, by_key
+    # the folder part of a path, as nasmkit's path_dir gives it: up to the
+    # last /, without the slashes at its end unless it is only slashes, "."
+    # when there is no /, cut to 4095 bytes; its details, not following a
+    # link, go in to
+    folder_info(rdi path: reads *u8, rsi to: *FileInfo)
+        returns rax status: i64        # 0, or below 0 as file_info gives it
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes folder
+    # 1 when two names are one directory entry, as r/a and ./r/a are: the
+    # same last name, in folders that are the same folder (device and
+    # inode); 0 for a hard link, and when a folder cannot be looked at
+    same_entry(rdi pa: reads *u8, rsi pb: reads *u8)
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes folder, folder_a, folder_b
     match_files()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes bufa, bufb, bad_path, last_group, bytes_read, errors, links, repeats
-        changes groups, ngroups
+        changes groups, ngroups, folder, folder_a, folder_b
         uses    files, nfiles, by_inode, by_key, by_group, by_waste
 
     # ---- the report ----
@@ -1179,6 +1197,81 @@ function narrow {
 
 # From every file found to the groups of identical ones, most space
 # wasted first
+function folder_info {
+    regs  rcx i : i64
+          rdx k : i64                  # just after the last /
+          r8  c : u8
+          r9  r : i64                  # the folder part's length
+          r10 d : *u8
+
+    mov 0, k
+    mov 0, i
+    loop {
+        mov path[i], c
+        cmp 0, c
+        je break                       # the end of the path
+        inc i
+        if c = '/' { mov i, k }
+    }
+    mov k, r
+    loop {
+        cmp 0, r
+        je break
+        mov r, i
+        dec i
+        if path[i] != '/' { break }    # no more slashes at its end
+        dec r
+    }
+    if r = 0 { mov k, r }              # only slashes ("/"), or no / at all
+    if r > 4095 { mov 4095, r }        # nasmkit's PATH_MAX, with the zero byte
+    lea folder, d
+    if r = 0 {
+        mov '.', d[0]
+        mov 1, r
+    } else {
+        mov 0, i
+        loop {
+            cmp r, i
+            jge break
+            mov path[i], c
+            mov c, d[i]
+            inc i
+        }
+    }
+    mov 0, d[r]
+    mov file_info(d, to), status
+}
+
+function same_entry {
+    regs  rbx a  : reads *u8
+          r12 b  : reads *u8
+          r13 nb : reads *u8
+          rax na : reads *u8
+          rax s  : i64
+          rsi to : *FileInfo
+          rcx x  : u64
+
+    preserve rbx, r12, r13 {
+        mov pa, a
+        mov pb, b
+        mov path_base(b), nb
+        mov path_base(a), na
+        mov str_compare(na, nb), s
+        if s != 0 { return 0 }         # another last name
+        lea folder_a, to
+        mov folder_info(a, to), s
+        if s < 0 { return 0 }
+        lea folder_b, to
+        mov folder_info(b, to), s
+        if s < 0 { return 0 }
+        mov folder_a.dev, x
+        if folder_b.dev != x { return 0 }
+        mov folder_a.ino, x
+        if folder_b.ino != x { return 0 }
+        return 1
+    }
+}
+
 function match_files {
     regs  rbx f    : *File
           r12 p    : *File             # the one before
@@ -1189,6 +1282,8 @@ function match_files {
           rax raw  : *u8
           rcx n    : i64
           rdx id   : u64
+          r14 q    : *File             # an earlier name of the same file
+          rcx first : *File
 
     preserve rbx, r12-r15 {
         mov nfiles, n
@@ -1214,13 +1309,37 @@ function match_files {
             jae break                  # every file looked at
             mov f.path, f.prim         # its own first name, so far
             if f.dev = p.dev && f.ino = p.ino {
-                mov str_compare(f.path, p.path), s
                 mov p.prim, f.prim
-                if s = 0 {
-                    mov REPEAT, f.state    # the very same path again
+                mov LINK, f.state
+                # the same directory entry as an earlier name of this file:
+                # the very same path again, or another spelling of it, such
+                # as r/a and ./r/a, which nasmkit counts once too
+                mov f, q
+                loop {
+                    mov files, first
+                    cmp first, q
+                    jbe break          # no name before it
+                    sub sizeof(File), q
+                    mov q.dev, id
+                    cmp f.dev, id
+                    jne break          # another file: the names of this one are done
+                    mov q.ino, id
+                    cmp f.ino, id
+                    jne break
+                    mov str_compare(f.path, q.path), s
+                    if s = 0 {
+                        mov REPEAT, f.state
+                        break
+                    }
+                    mov same_entry(f.path, q.path), s
+                    if s = 1 {
+                        mov REPEAT, f.state
+                        break
+                    }
+                }
+                if f.state = REPEAT {
                     inc repeats
                 } else {
-                    mov LINK, f.state
                     inc links
                 }
             }
@@ -1235,9 +1354,10 @@ function match_files {
 
         # hard links join the group of their file: in inode order the first
         # name comes first, and its other names right after it.  A path
-        # named twice (REPEAT) is in no group, so p stays on the file
-        # before it: nasmkit moved onto it, and lost the link (dupes a a b,
-        # with b a hard link of a).
+        # named twice (REPEAT: the same path again, or another spelling of
+        # one entry) is in no group, so p stays on the file before it, as
+        # nasmkit's dupes does since it kept the link (dupes a a b, with b
+        # a hard link of a).
         call sort_by_inode()
         mov files, p
         mov files, f
