@@ -536,7 +536,7 @@ Every sort is stable: equal items keep their order. It is a merge sort, so a lis
 | `sort_text(p, n)`, `sort_text_reads(p, n)` | A list of `n` texts, a `**u8` or a `*reads *u8`, byte by byte, the bytes unsigned |
 | `sort_records(p, n, bytes, keys, nkeys)` | `n` records of `bytes` bytes from `p`, by `nkeys` keys |
 
-All give `i64`: 0, -12, or -22 for `n` below 0; and for `sort_records`, -22 also for `bytes` below 1, `nkeys` below 1, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
+All give `i64`: 0, -12, or -22 for `n` below 0; and for `sort_records`, -22 also for `bytes` below 1, `n` times `bytes` above the largest `i64`, `nkeys` below 1 or more than `bytes`, a kind that is not one, or a key that does not lie inside the record. All destroy `rcx` `rdx` `rsi` `rdi`, `r8`-`r11` and `xmm0`-`xmm2`.
 
 **Keys.** `keys` is a list of two numbers for each key: where the key is in a record, `offsetof(Person, age)`, and its kind: `SORT_I32`, `SORT_U32`, `SORT_I64`, `SORT_U64`, `SORT_F64` or `SORT_TEXT` (a pointer to text), with `+ SORT_DOWN` for largest first. The first key decides; the next only between records the first finds equal. A list in `data` can hold them, as `by_age` below.
 

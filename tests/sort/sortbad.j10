@@ -109,6 +109,13 @@ function start {
     call try("the largest i64 less 8", 9223372036854775799, SORT_I64, 3, sizeof(Pair), 1)
     call try("no keys", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), 0)
     call try("keys below 0", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), -1)
+    # more keys than the record has bytes, before anything is done with
+    # the count: 2^62 keys, doubled, wrapped below 0 and skipped the checks
+    call try("17 keys in 16 bytes", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), 17)
+    call try("2^62 keys", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), 4611686018427387904)
+    call try("the largest i64 of keys", offsetof(Pair, a), SORT_I64, 3, sizeof(Pair), 9223372036854775807)
+    # n times bytes past the largest i64: each record's place would wrap
+    call try("2^59 records of 16 bytes", offsetof(Pair, a), SORT_I64, 576460752303423488, sizeof(Pair), 1)
     call try("a, then c as SORT_I32", offsetof(Pair, c), SORT_I32, 3, sizeof(Pair), 2)
     call try("a, then kind 7", offsetof(Pair, c), 7, 3, sizeof(Pair), 2)
     call try("a, then c as SORT_I64: past the record", offsetof(Pair, c), SORT_I64, 3, sizeof(Pair), 2)

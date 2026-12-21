@@ -67,9 +67,10 @@ functions
     # kind (SORT_I32 ... SORT_TEXT, + SORT_DOWN).  The first key decides;
     # the next only between records the first finds equal.
     public sort_records(rdi p: *u8, rsi n: i64, rdx bytes: i64, rcx keys: reads *i64, r8 nkeys: i64)
-        returns rax status: i64        # 0; -12; -22: n or bytes below 0, nkeys
-                                       # below 1, a kind that is not one, or a key
-                                       # that does not lie inside the record
+        returns rax status: i64        # 0; -12; -22: n or bytes below 0, n * bytes
+                                       # above the largest i64, nkeys below 1 or
+                                       # above bytes, a kind that is not one, or a
+                                       # key that does not lie inside the record
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, keylist, keycount
 
@@ -155,7 +156,16 @@ function sort_records {
           rax at    : i64
 
     mov -22, status
-    if bytes <= 0 || n < 0 || nkeys < 1 { return }
+    # a key takes at least a byte of the record, so more keys than bytes
+    # is a mistake; and nkeys is doubled below, which would wrap past 2^62
+    if bytes <= 0 || n < 0 || nkeys < 1 || nkeys > bytes { return }
+    # a record is found at its number times bytes: all of them must fit
+    mov n, at
+    imul bytes, at
+    jno {                              # they fit: skip
+        mov -22, status
+        return
+    }
     mov p, base
     mov n, items
     mov bytes, size

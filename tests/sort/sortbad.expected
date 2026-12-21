@@ -18,6 +18,10 @@ the largest i64 less 3, as SORT_I32: -22
 the largest i64 less 8: -22
 no keys: -22
 keys below 0: -22
+17 keys in 16 bytes: -22
+2^62 keys: -22
+the largest i64 of keys: -22
+2^59 records of 16 bytes: -22
 a, then c as SORT_I32: 0
 a, then kind 7: -22
 a, then c as SORT_I64: past the record: -22
