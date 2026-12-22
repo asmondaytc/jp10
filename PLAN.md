@@ -1372,7 +1372,7 @@ functions
 - **One way out.** A full-screen program says it once: `start` calls `term_start`, then one function that runs the whole screen and returns a status, then `term_end`, and only then prints any message and exits. Every way out the program controls goes through that one line. The docs teach this, and `menu` is written this way.
 - **From deep inside,** `term_exit(status)` and `term_fail(message, status)` put the terminal back first, then exit; `term_fail` prints the message on standard error after the screen is normal again.
 - **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits; by custom with status 130, the shell's own value for Ctrl+C. In ncurses, calling `raw` does the same.
-- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals are on the "Later, if needed" list (chapter 11): `term` needs none. Threads come in stage 10, with SDL's sound callback. Until then no syntax reaches either.
+- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals are on the "Later, if needed" list (chapter 11): `term` needs none. Threads were to come in stage 10, with SDL's sound callback; stage 10 uses queued sound only, in one thread, so both are moved to later (Ted, Dec 21, 2026), and are on that list too. Until then no syntax reaches either.
 - **Not covered:** a crash or `kill`. Typing `reset` repairs the shell.
 
 ## 10. Testing
@@ -1445,6 +1445,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 - **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
+- **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
 - **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it.
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 
@@ -1636,6 +1637,171 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 4. **Structs by value**: given or taken as a value, which a JP10 function does as a pointer (54 results and 32 parameters on the source, 10 variables; 0 in the 500).
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
+
+**Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
+
+*What Ted asked for.* SDL, tested with a game called lightwall: each rider drives across a grid and leaves a wall behind; running into any wall or the edge ends its run; the last one still moving wins the round. One player against 1 to 3 drones, or two players on one keyboard; a steady speed set at the start; 90 degree turns only; rounds, a score for each rider, a pause key; a short sound for a turn, a crash and a round won; our own name, colours and art. Six parts, each committed and then stopped: 1. on paper; 2. the game with no window; 3. SDL itself; 4. the game in the window, with sound; 5. the test that the window game is the same game; 6. the docs. `make check` between steps, `make test` before each commit, nothing pushed until Ted says. One thread and no callback on SDL's audio thread; SDL's memory goes back through SDL's calls; the wait uses `SDL_Delay` or a timer; what the language lacks is reported with how often it came up, and no syntax is invented.
+
+*Part 1 (on paper): done; Ted's answers awaited.* Everything below marked "suggested" waits for them.
+
+*Measured for part 1* (SDL 2.32.74, which on this computer is a wrapper over SDL 3.4; small programs outside the project, one of them in JP10):
+
+- `jp10 header sdl2 SDL2/SDL.h sdl2` gives 818 functions in 2,787 lines, `jp10 check` takes 0.02 s over it, and none of its public names clashes with a library in `lib/`. A JP10 program opened a window, drew, queued sound, read real keys sent by `xdotool` under Xvfb, and closed everything, in the normal, junk and `--check` builds.
+- **A pointer to a union comes out as `**u8`:** `SDL_PollEvent(event: **u8)`, 8 functions in SDL (5 for events, 3 for haptics). It should not look like a list of texts.
+- **69 whole-number constants are left out and not listed at the end**, against chapter 9's promise that everything left out is: a `#define` whose value is another name or a sum, such as `SDL_WINDOWPOS_CENTERED`, `AUDIO_S16SYS`, `SDL_INIT_EVERYTHING`. Text ones (`SDL_HINT_...`) are not listed either.
+- `u8[SIZEOF_SDL_Event]` in `buffers` can start at any address (tried: an odd one), and C wants a multiple of 8.
+- **Drawing.** 960 x 720, four squares drawn 15 times a second under Xvfb, 60 frames a second: the window's surface with only the changed rectangles sent, 0.3% of a core, worst frame 0.2 ms, but only with the hint `SDL_FRAMEBUFFER_ACCELERATION` set to `0`; without it SDL goes through OpenGL, 13%. A renderer with a texture that keeps the picture: 10% (OpenGL) and 14% (software). Xvfb has no graphics card, so a real screen will differ.
+- `SDL_GetNumAllocations` gives -1 with this SDL. Counted through `SDL_SetMemoryFunctions`, SDL itself leaves 111 pieces after `SDL_Quit`, the same for the probe and for a C program that only opens a window.
+- A held key repeats (`repeat` is 1). Several keys can arrive in one frame: six did.
+- `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` writes what was played to a file.
+
+*The files.*
+
+| File | What it does |
+| --- | --- |
+| `lib/sdl2.j10` (new) | Written by `jp10 header`, never by hand |
+| `lib/sdl2_extra.j10` (new) | By hand: what the header tool cannot write and lightwall needs |
+| `src/header.c` | Unions, and the constants left out (suggested, questions 2 and 3) |
+| `src/main.c` | `sdl2` and `sdl2_extra` join the libraries that come with JP10 |
+| `src/check.c`, `src/header.c` | "comes in stage 10" for a struct passed whole (question 1) |
+| `games/lightwall/wallgrid.j10` (new) | The grid, the riders, one step of the rules |
+| `games/lightwall/walldrone.j10` (new) | The drones' brain and their random numbers |
+| `games/lightwall/wallgame.j10` (new) | Frames, the queue of turns, pause, rounds, scores |
+| `games/lightwall/wallopts.j10` (new) | The options, and the list of key presses read and written |
+| `games/lightwall/walltext.j10` (new) | Program: the game as text |
+| `games/lightwall/walldraw.j10`, `wallfont.j10` (new) | The window's picture; our own 5 x 7 letters |
+| `games/lightwall/wallsound.j10` (new) | The three sounds, made in code, and queued |
+| `games/lightwall/lightwall.j10` (new) | Program: the window, the keys, the frame wait |
+| `tests/lightwall/` (new) | Hand-made positions, key lists, the Xvfb script |
+| `tests/sdl/sdlshow.j10` (new) | Part 3's small program |
+| `tests/tools/wallcheck.c` (new) | A referee in C with its own rules |
+| `tests/tools/sdlcount.c` (new) | Loaded in front of SDL: counts what is opened and closed |
+| `tests/run_tests.sh`, `tests/mutants/`, `Makefile`, `.gitignore` | Section 25, broken copies, the new tools |
+| `docs/reference.md`, `docs/sdl.md` (new), `README.md` | Part 6 |
+
+*What goes where in SDL.* `sdl2.j10` holds everything the tool can write: the constants (scancodes, event kinds, flags), the structs (`SDL_Rect`, `SDL_AudioSpec`, `SDL_KeyboardEvent`), and the functions. `sdl2_extra.j10` holds, by hand, only what lightwall uses: until question 2 is answered an `SDL_Event` of 56 bytes that starts at a multiple of 8, until question 3 the constant `SDL_WINDOWPOS_CENTERED`, and the name of the hint above as a text. If both suggestions are taken, only the hint is left. `SDL_LoadWAV` (a macro) is not added: the sounds are made in code. What the tool cannot write, listed at the file's end: macros that look like functions, 10 functions with a struct passed whole (joystick ids and controller bindings), 4 that take a `va_list`, 6 structs kept closed. lightwall uses none of them.
+
+*The game's parts.* `ALL` below stands for `rax, rcx, rdx, rsi, rdi, r8-r11`, and `ALL + xmm` adds `xmm0-xmm15`, which every C call destroys. Bodies that need more registers use `preserve`.
+
+```
+library wallgrid
+const   COLS = 80   ROWS = 56   WIDE = COLS + 2   CELLS = WIDE * (ROWS + 2)   RIDERS = 4
+        OPEN = 0    (1 to 4: that rider's wall)    EDGE = 255
+        UP = 0  RIGHT = 1  DOWN = 2  LEFT = 3
+struct  Rider { at: i32, way: i32, playing: i32, moving: i32 }
+data    ahead   : i32[4] = { 0 - WIDE, 1, WIDE, -1 }     # what one square adds to a place
+buffers grid    : u8[CELLS]        riders : Rider[RIDERS]
+functions
+    grid_clear()                                         # every square open, the edge all round, nobody playing
+        changes ALL, grid, riders
+    rider_place(rdi n: i64, rsi at: i32, rdx way: i32)   # playing, moving, its first square a wall
+        returns rax status: i64                          # 0, or -22: not a rider, or the square is taken
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    riders_step()                                        # every moving rider one square, all at once
+        returns rax crashed: i64                         # one bit for each rider that crashed in this step
+        uses ahead
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    free_ahead(rdi at: i32, rsi way: i32, rdx most: i64) # open squares in a line, at most `most`
+        returns rax n: i64
+        uses grid, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+library walldrone
+functions
+    drones_start(rdi seed: u64, rsi round: i64)          # each drone's random numbers and its step, for a round
+        changes ALL
+    drone_turn(rdi n: i64)                               # what drone n does in this step
+        returns rax turn: i32                            # -1 left, 0 straight on, 1 right
+        uses grid, riders, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+    drone_step(rdi n: i64)  returns rax step: i32        # for the text program and the tests
+
+library wallgame
+struct  Setup { seed: u64, players: i64, drones: i64, frames: i64, points: i64 }   # frames in a step
+const   DID_STEP = 1  DID_TURN = 2  DID_CRASH = 4  DID_WIN = 8  DID_DRAW = 16  DID_START = 32  DID_END = 64
+data    round, frame, paused, winner : i64
+buffers scores : i64[RIDERS]
+functions
+    game_start(rdi setup: reads *Setup)
+        returns rax status: i64                          # 0, or -22 for settings that are not allowed
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders, scores, round, frame, paused, winner
+    game_press(rdi n: i64, rsi way: i32)                 # a player's key: queued, at most 3 waiting
+        changes rax, rcx, rdx, rsi, rdi
+    game_pause()                                         # on, or off again
+        changes paused
+    game_frame()                                         # one frame of 1/60 s
+        returns rax did: i64                             # the DID_ bits
+        uses ahead
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders, scores, round, frame, paused, winner
+
+library wallopts
+functions
+    options_read(rdi argc: i64, rsi argv: **u8, rdx setup: *Setup)
+        returns rax status: i64                          # 0, or 2 after a message on standard error
+        changes rcx, rdx, rsi, rdi, r8-r11
+    keys_play(rdi frame: i64)                            # every press the list has for this frame
+        returns rax status: i64                          # 0, or -22: a line that is not FRAME KEY
+        changes rcx, rdx, rsi, rdi, r8-r11, paused
+    keys_note(rdi frame: i64, rsi key: i64)              # a real press, added to the list (--record)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+library walldraw
+functions
+    draw_open()                                          # the window and its surface
+        returns rax status: i64                          # 0, or -1: SDL_GetError says why
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    draw_frame(rdi did: i64)                             # only the squares and texts this frame changed
+        returns rax status: i64
+        uses grid, riders, scores, round, paused, winner
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    draw_again()                                         # everything: a new round, or the window uncovered
+        (as draw_frame)
+    draw_close()                                         # safe to call twice
+        changes ALL + xmm
+
+library wallsound
+functions
+    sound_open()                                         # makes the three sounds, opens the device
+        returns rax status: i64                          # 0, or -1: the game goes on without sound
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    sound_play(rdi did: i64)                             # the one sound this frame calls for, if any
+        changes ALL + xmm
+    sound_close()                                        # safe to call twice
+        changes ALL + xmm
+```
+
+`lightwall.j10` has `start` and one function that runs the window and returns a status, as `menu` does with `term`: `start` opens, runs, closes everything, checks `heap_in_use`, and only then prints and exits. `run_window(rdi setup: reads *Setup)` returns `rax status: i64`; `read_keys()` empties SDL's events into `game_press` and `game_pause`, and returns 1 to stop; `wait_frame()` waits.
+
+*One step of the rules.* The place each moving rider goes to is worked out for all of them first; a rider crashes if that square is not open, or if another moving rider goes to the same one; only then are the squares of the others marked. So the order of the riders never matters. Two riders face to face, side by side, each run into the other's wall and both crash; with one square between them they reach it at once and both crash. The edge is a ring of squares that are never open, so nothing tests for it. A round ends when at most one rider moves; with none left nobody scores.
+
+*Frames.* The game counts frames and never looks at a clock: 60 a second, and a step of the grid every 3 to 8 frames, by the speed. `game_frame` takes one waiting turn for each player at a step. The window's loop: read every event, `game_frame`, draw what changed, play a sound, wait. Frame n is due at the start plus n/60 of a second, by `SDL_GetPerformanceCounter`, so rounding never adds up; the wait is one `SDL_Delay` of the whole milliseconds left. More than 100 ms late (the computer slept, the window was moved): the start is moved and the game goes on from there, slower and never in a jump. No vsync: on a 144 Hz screen it would change the speed. Pause keeps counting frames, so a list of keys means the same in both programs.
+
+*The drones.* Each has a step, as in a PLC: a number that says what it is doing now, one function for each, which acts and says which step is next. CRUISE: straight on, now and then a turn. AVOID: something is near ahead: turn to the side with more room. CUT: another rider is near: go for the square in front of it. FILL: no other rider can be reached: stay alive as long as possible, along the walls. In every step the last word is the same: never into a wall while an open square is beside it. It looks at the grid; the open squares ahead, left and right, up to 12; the open squares that can be reached from each of the three, counted by flooding; and where the other riders are and which way they go. It never sees the presses waiting in a queue, and all drones decide before anyone moves. Its random numbers come from the seed, the round and its own number, one drawn at every step whether it is used or not.
+
+*How each part is tested with no one watching.*
+
+- **Part 2.** Hand-made positions, each a small program with the grid afterwards as text: head-on with 0, 1 and 2 squares between, three reaching one square, a rider boxed in, the edge on each side, its own wall, all orders of the riders. The same seed twice gives the same bytes; 1,000 seeds in the normal, junk and `--check` builds. `walltext --moves` prints every step, and `wallcheck`, in C with rules of its own, plays the moves again and must agree on every crash, winner and score, and that no drone hit a wall with an open square beside it. A player's presses in the list never change which random numbers a drone gets.
+- **Part 3.** `hdrcheck` on `lib/sdl2.j10`; `jp10 header --again` gives the same file when the version is the same; `sdlshow` with the dummy drivers in the three builds, and in an Xvfb display of its own with real keys (`xdotool`), a picture (`xwd`) whose pixels are compared, and the sound read back from the disk driver's file.
+- **Part 4.** The picture against the grid the text program prints, square by square, after a round; two turns pressed in one frame both happen; no window, no sound device and no display each give one message or go on without sound; `sdlcount`: everything opened is closed, and SDL's own leftover is that of a program that only starts and stops SDL, after 1 round and after 20; `heap_in_use` is 0. CPU use and frame times measured, with a wide limit.
+- **Part 5.** The same seed and list of keys through both programs, the presses going into SDL's own event queue with `SDL_PushEvent`; and a game played in Xvfb with real keys and `--record`, whose list the text program then plays: the rounds must be the same.
+- **Broken copies:** riders moved one after another instead of at once, the same square not noticed, a queue of one, a random number drawn only when used, a surface never sent, a device not closed, a frame wait that spins.
+
+*Found while planning: a test program in `tests/` cannot `use` a library in `games/lightwall/`, as `use` looks only in the program's folder and `lib/`.* The tests copy the game's folder into `tests/out` and build there, as other tests do. No change is asked for.
+
+*Questions for Ted, each with a suggested answer.*
+
+1. LANGUAGE. **A struct passed whole to C** is promised for stage 10 (chapter 9, the reference, two messages). SDL needs it for 10 functions, lightwall for none. Suggested: not now; it moves to "Later, if needed", and the words change.
+2. LANGUAGE (what `jp10 header` writes; no new syntax). **Unions.** Suggested: each union comes out as a struct of C's size and alignment that holds only bytes, `SDL_Event { bytes: u64[7] }`; so `buffers event : SDL_Event`, `SDL_PollEvent(event: *SDL_Event)`, and `as *SDL_KeyboardEvent` to read a key. `SIZEOF_SDL_Event` stays. A description file already made keeps working; one made again asks for `*SDL_Event` where it took `**u8`.
+3. **The constants left out without a word.** Suggested: `jp10 header` asks the compiler for the value of every macro that is a whole number, and lists the others.
+4. **`lib/sdl2.j10` and the public list.** It has 2,136 public lines against 263 for all of `lib/` today, and changes whenever SDL does. Suggested: it lives in `lib/`, and files written by `jp10 header` stay out of `tests/public.list`; `hdrcheck` holds them instead. With another SDL version every build that uses it gives chapter 9's warning, as designed.
+5. **Drawing.** Suggested: the window's surface with the hint above, not a renderer. A renderer can come when a game needs turned or scaled pictures, as the tanks may.
+6. **Keys.** Suggested: a key for each direction, arrows for player 1 and W A S D for player 2; a press for the way you are going, or straight back, does nothing. The other reading is two keys each, turn left and turn right. P pauses, Escape ends.
+7. **"A player's presses never change what a drone does."** A drone looks at the player's wall, so what it does must change. Suggested meaning: presses never change the random numbers a drone gets.
+8. **Rounds.** Suggested: a crashed rider's wall stays; everyone crashed is a draw and nobody scores; the first to 5 points wins the match (`--points`); the next round starts by itself after a second and a half.
+9. **Settings.** Suggested: options (`--drones 3`, `--two`, `--speed 1..5`, `--seed N`), with no start screen; one can come later.
+10. **Sound.** Suggested: a turn sounds only for players, and a crash or a win cuts off what is playing, as one queue plays one sound after another.
+11. **Chapter 11's "finished when" for stage 10** says only that a small game runs with sound effects. Suggested: also that the window game's rounds are the text version's, and that everything SDL gave is handed back.
 
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1".
 
