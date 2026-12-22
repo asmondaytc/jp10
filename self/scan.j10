@@ -1,0 +1,1335 @@
+######################################################################
+##  scan.j10: the words of one .j10 file, kept for the parser
+######################################################################
+# The same words as src/read.c, in the same order, with the same line
+# numbers.  self/read.j10 prints them.  The parser reads them.
+#
+# What kind of byte this is lives in class, one load: bit 16 a hex digit
+# whose value is the low 4 bits, bit 32 a letter or _, bit 64 a digit,
+# bit 128 punctuation.  A word starts on bit 32 and continues on 32 or 64.
+#
+# A file that does not read prints the same error as read.c and nothing
+# on standard output.  The line copies read.c keeps for "jp10 asm", and
+# the hooks that feed it text from the editor, are later slices.
+library scan
+use print
+use heap
+use files
+
+const   public T_WORD    = 0
+        public T_NUMBER  = 1
+        public T_DECIMAL = 2
+        public T_STRING  = 3
+        public T_PUNCT   = 4
+        public T_NEWLINE = 5
+        public T_RAW     = 6
+        public T_EOF     = 7
+        C_HEXOK = 16                     # low 4 bits are the hex value
+        C_START = 32                     # a letter or _
+        C_DIGIT = 64
+        C_CONT  = 96                     # C_START or C_DIGIT: a word continues
+        C_PUNCT = 128
+        LIM10   = 1844674407370955161    # the largest u64 divided by 10
+        HEX_LIM = 0x0FFFFFFFFFFFFFFF     # a hex digit still fits above this
+
+struct  public Tok {
+            kind:  i64
+            line:  i64
+            spelling: reads *u8          # the word as written, with a zero byte
+            value: u64                   # T_NUMBER
+            bytes: *u8                   # T_STRING: the bytes, after escapes
+            len:   i64                   # T_STRING: how many
+        }
+
+data    public toks : *Tok = 0
+        public ntoks : i64 = 0
+        tok_room : i64 = 0               # toks has room for this many
+        path : *u8 = 0                   # the path as it was given
+        src : *u8 = 0                    # the file, and a zero byte after it
+        src_n : i64 = 0                  # bytes in the file, not that zero
+        line_no : i64 = 1
+        scratch : *u8 = 0                # room for one string or one raw line
+        brace : i64 = 0                  # the previous word was {
+        asm_on : i64 = 0                 # this line began with asm
+        got : i64 = 0                    # bytes in scratch
+        num_kind : i64 = 0               # 0 a whole number, 1 a decimal
+        num_value : u64 = 0
+        # '0' is 80, 'a' and 'A' are 58, '_' is 32, '(' is 128, 'g' is 32.
+        class : u8[256] = {
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 128, 0, 0, 0, 0, 128, 0, 128, 128, 128, 128, 128, 128, 128, 128,
+            80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 128, 0, 128, 128, 128, 0,
+            0, 58, 59, 60, 61, 62, 63, 32, 32, 32, 32, 32, 32, 32, 32, 32,
+            32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 128, 0, 128, 0, 32,
+            0, 58, 59, 60, 61, 62, 63, 32, 32, 32, 32, 32, 32, 32, 32, 32,
+            32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 128, 128, 128, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+
+buffers info : FileInfo                  # file_info_follow, to refuse a folder
+
+text    hexu = "0123456789ABCDEF"
+        t_string = "a string"
+
+        t_hex = " must be followed by hex digits\n    Write a hex number such as 0xFF.\n"
+        t_nodec = " is not a decimal\n    Write a decimal as digits, a point and digits, with an exponent if you want one: 1.5, 2.0e-9.\n"
+        t_bin = ": JP10 has no binary numbers\n    Write the number in decimal, or in hex such as 0xFF.\n"
+        t_num = " is not a number or a name\n    A name must start with a letter or _.  A number holds only digits, or 0x and hex digits.\n"
+        t_big = " is too large for any type\n    The largest number JP10 holds is 18446744073709551615 (0xFFFFFFFFFFFFFFFF), in a u64.\n"
+        t_multi = " holds more than one character\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        t_esc_str = " is not an escape JP10 knows\n    Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  To write a backslash itself, use \\\\.\n"
+        t_esc_ch = " is not an escape JP10 knows\n    Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  To write a backslash itself, use '\\\\'.\n"
+        m_unclosed_str = "this string has no closing \"\n    Add a \" at the end of the string, on the same line.\n    To put a line break inside a string, write \\n.\n"
+        m_empty_ch = "'' is an empty character constant\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        m_unclosed_ch = "this character constant has no closing '\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        m_ascii_ch = "a character constant holds only plain ASCII\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+
+functions
+    word_start(rdi c: u8)
+        returns rax yes: i64
+        changes r8
+        uses    class
+    word_char(rdi c: u8)
+        returns rax yes: i64
+        changes r8
+        uses    class
+    hex_val(rdi c: u8)
+        returns rax v: i64             # -1 when c is not a hex digit
+        changes r8
+        uses    class
+    is_punct(rdi c: u8)
+        returns rax yes: i64
+        changes r8
+        uses    class
+    is_digit(rdi c: u8)
+        returns rax yes: i64
+        changes r8
+        uses    class
+
+    oom()
+        returns never
+    err_msg(rdi msg: reads *u8)
+        returns never
+    copy_span(rdi from: i64, rsi len: i64)
+        changes rax, rcx, r8-r11
+        uses    src, scratch
+    err_span(rdi from: i64, rsi len: i64, rdx tail: reads *u8)
+        returns never
+    err_need_digit(rdi from: i64, rsi len: i64)
+        returns never
+    err_exponent(rdi from: i64, rsi len: i64)
+        returns never
+    err_escape(rdi c: u8, rsi tail: reads *u8)
+        returns never
+    err_char(rdi c: u8)
+        returns never
+    err_byte(rdi c: u8)
+        returns never
+    err_folder()
+        returns never
+
+    # The spelling, with a zero byte after it.  from is an index into src.
+    copy_src(rdi from: i64, rsi len: i64)
+        returns rax out: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    src
+    # n bytes of scratch, zeros included, and a zero byte after them.
+    copy_buf(rdi len: i64)
+        returns rax out: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    scratch
+    grow_toks()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, tok_room
+        uses    ntoks
+    put_tok(rdi kind: i64, rsi spelling: reads *u8, rdx value: u64, rcx bytes: *u8, r8 len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room
+        uses    line_no
+
+    add_word(rdi from: i64, rsi len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    src, line_no
+    add_punct(rdi from: i64, rsi len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    src, line_no
+    add_number(rdi from: i64, rsi len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    src, line_no, num_value
+    add_decimal(rdi from: i64, rsi len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    src, line_no
+    add_newline()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    line_no
+    add_eof()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    line_no
+    add_string()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    line_no, scratch, got
+    add_raw()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes toks, ntoks, tok_room, brace
+        uses    line_no, scratch, got
+
+    looks_asm(rdi i: i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    src, src_n, class
+    read_number(rdi i: i64)
+        returns rax end: i64
+        changes rsi, rdi, r8-r11
+        changes num_kind, num_value
+        uses    src, src_n, class
+    read_string(rdi i: i64)
+        returns rax end: i64
+        changes r11
+        changes got
+        uses    src, scratch
+    read_char(rdi i: i64)
+        returns rax end: i64
+        changes r11
+        changes num_value
+        uses    src
+    copy_raw(rdi from: i64, rsi end: i64)
+        returns rax n: i64
+        changes r8, r11
+        changes got
+        uses    src, scratch
+    raw_lines(rdi i: i64)
+        returns rax end: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes line_no, got, brace
+        changes toks, ntoks, tok_room
+        uses    src, src_n, scratch
+    scan_tokens()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes line_no, brace, asm_on, got, num_kind, num_value
+        changes toks, ntoks, tok_room
+        uses    src, src_n, scratch, class
+
+    public scan_file(rdi given: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes path, src, src_n, line_no, scratch, brace, asm_on, got
+        changes num_kind, num_value, toks, ntoks, tok_room, info
+        uses    class
+
+code
+
+# ------------------------------------------------------------------
+# Letters, digits, punctuation
+# ------------------------------------------------------------------
+
+function word_start {
+    regs  r8 i : i64
+
+    mov c, i
+    mov class[i], i
+    and C_START, i
+    mov 0, yes
+    if i != 0 { mov 1, yes }
+    return
+}
+
+function word_char {
+    regs  r8 i : i64
+
+    mov c, i
+    mov class[i], i
+    and C_CONT, i
+    mov 0, yes
+    if i != 0 { mov 1, yes }
+    return
+}
+
+function hex_val {
+    regs  r8 i : i64
+
+    mov c, i
+    mov class[i], i
+    mov i, v
+    and C_HEXOK, i
+    if i = 0 {
+        mov -1, v
+    } else {
+        and 15, v
+    }
+    return
+}
+
+function is_punct {
+    regs  r8 i : i64
+
+    mov c, i
+    mov class[i], i
+    and C_PUNCT, i
+    mov 0, yes
+    if i != 0 { mov 1, yes }
+    return
+}
+
+function is_digit {
+    regs  r8 i : i64
+
+    mov c, i
+    mov class[i], i
+    and C_DIGIT, i
+    mov 0, yes
+    if i != 0 { mov 1, yes }
+    return
+}
+
+# ------------------------------------------------------------------
+# Errors.  exit does not flush, so the message is one eprint.
+# ------------------------------------------------------------------
+
+function oom {
+    call eprint("jp10: error: out of memory\n    Close other programs and try again.\n")
+    call exit(1)
+}
+
+function err_msg {
+    regs  rbx m : reads *u8
+
+    mov msg, m
+    call eprint(path, ":", line_no, ": error: ", m)
+    call exit(1)
+}
+
+# The span, then a zero byte, in scratch.  The span is in the file, so it
+# is not inside the buffer the words are collected in.
+function copy_span {
+    regs  r8 f : i64
+          r9 n : i64
+          r10 k : i64
+          rax c : u8
+          rcx j : i64
+
+    mov from, f
+    mov len, n
+    mov 0, k
+    loop {
+        cmp n, k
+        jge break
+        mov f, j
+        add k, j
+        mov src[j], c
+        mov c, scratch[k]
+        inc k
+    }
+    mov 0, scratch[n]
+}
+
+function err_span {
+    regs  rbx f : i64
+          r12 n : i64
+          r13 t : reads *u8
+
+    mov from, f
+    mov len, n
+    mov tail, t
+    call copy_span(f, n)
+    call eprint(path, ":", line_no, ": error: ", scratch, t)
+    call exit(1)
+}
+
+function err_need_digit {
+    regs  rbx f : i64
+          r12 n : i64
+
+    mov from, f
+    mov len, n
+    call copy_span(f, n)
+    call eprint(path, ":", line_no, ": error: ", scratch, ". needs a digit after the point\n    Write it as ", scratch, ".0\n")
+    call exit(1)
+}
+
+function err_exponent {
+    regs  rbx f : i64
+          r12 n : i64
+
+    mov from, f
+    mov len, n
+    call copy_span(f, n)
+    call eprint(path, ":", line_no, ": error: a decimal needs a point before its exponent\n    Write it as ", scratch, ".0e...\n")
+    call exit(1)
+}
+
+function err_escape {
+    regs  rbx ch : u64
+          r12 t : reads *u8
+
+    mov c, ch
+    mov tail, t
+    call eprint(path, ":", line_no, ": error: \\", char(ch), t)
+    call exit(1)
+}
+
+function err_char {
+    regs  rbx ch : u64
+
+    mov c, ch
+    call eprint(path, ":", line_no, ": error: the character ", char(ch), " has no meaning here\n    Remove it.  Comments start with #.\n")
+    call exit(1)
+}
+
+function err_byte {
+    regs  rbx bits : u64
+          r12 hi : u64
+          r13 tab : reads *u8
+          r14 byte : u8
+
+    mov c, bits
+    mov bits, hi
+    shr 4, hi
+    and 15, bits
+    mov '0', scratch[0]
+    mov 'x', scratch[1]
+    lea hexu, tab
+    mov tab[hi], byte
+    mov byte, scratch[2]
+    mov tab[bits], byte
+    mov byte, scratch[3]
+    mov 0, scratch[4]
+    call eprint(path, ":", line_no, ": error: a byte ", scratch, " that is not plain text was found outside a string\n    Remove it.  Letters outside plain ASCII may only appear inside \"...\" or a # comment.\n")
+    call exit(1)
+}
+
+# A folder was opened.  A path that already ends in / gets no second one.
+function err_folder {
+    regs  r12 p : *u8
+          rbx c : u8
+          rbp last : u8
+
+    mov path, p
+    mov 0, last
+    loop {
+        mov p[0], c
+        if c = 0 { break }
+        mov c, last
+        add 1, p
+    }
+    if last = '/' {
+        call eprint("jp10: error: ", path, " is a folder, not a file\n    Name the .j10 file to use, such as ", path, "NAME.j10.\n")
+    } else {
+        call eprint("jp10: error: ", path, " is a folder, not a file\n    Name the .j10 file to use, such as ", path, "/NAME.j10.\n")
+    }
+    call exit(1)
+}
+
+# ------------------------------------------------------------------
+# The words, kept in toks.  Nothing is printed here: a bad file leaves
+# standard output empty, as read.c does.
+# ------------------------------------------------------------------
+
+function copy_src {
+    regs  rbx p : *u8
+          r12 f : i64
+          r13 n : i64
+          r14 k : i64
+          rbp c : u8
+          r8 j : i64
+
+    preserve rbx, rbp, r12-r14 {
+        mov from, f
+        mov len, n
+        mov n, k
+        inc k
+        mov heap_alloc(k), p
+        if p = 0 { call oom() }
+        mov 0, k
+        loop {
+            cmp n, k
+            jge break
+            mov f, j
+            add k, j
+            mov src[j], c
+            mov c, p[k]
+            inc k
+        }
+        mov 0, p[n]
+        mov p, out
+    }
+}
+
+function copy_buf {
+    regs  rbx p : *u8
+          r13 n : i64
+          r14 k : i64
+          rbp c : u8
+
+    preserve rbx, rbp, r13, r14 {
+        mov len, n
+        mov n, k
+        inc k
+        mov heap_alloc(k), p
+        if p = 0 { call oom() }
+        mov 0, k
+        loop {
+            cmp n, k
+            jge break
+            mov scratch[k], c
+            mov c, p[k]
+            inc k
+        }
+        mov 0, p[n]
+        mov p, out
+    }
+}
+
+function grow_toks {
+    regs  rbx n : i64
+          r12 bytes : i64
+          r13 p : *u8
+          r14 q : *u8
+
+    preserve rbx, r12-r14 {
+        if ntoks < tok_room { return }
+        mov tok_room, n
+        if n = 0 {
+            mov 8, n
+        } else {
+            add n, n
+        }
+        mov n, tok_room
+        mov sizeof(Tok), bytes
+        imul n, bytes
+        mov 0, q
+        if toks = 0 {
+            mov heap_alloc(bytes), q
+        } else {
+            mov toks as *u8, p
+            mov heap_resize(p, bytes), q
+        }
+        if q = 0 { call oom() }
+        mov q as *Tok, toks
+    }
+}
+
+function put_tok {
+    regs  rbx k : i64
+          r12 tx : reads *u8
+          r13 val : u64
+          r14 by : *u8
+          r15 n : i64
+          rbp i : i64
+          rax tmp : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov kind, k
+        mov spelling, tx
+        mov value, val
+        mov bytes, by
+        mov len, n
+        call grow_toks()
+        mov ntoks, i
+        mov k, toks[i].kind via rax
+        mov line_no, tmp
+        mov tmp, toks[i].line via rcx
+        mov tx, toks[i].spelling via rax
+        mov val, toks[i].value via rax
+        mov by, toks[i].bytes via rax
+        mov n, toks[i].len via rax
+        inc ntoks
+    }
+}
+
+function add_word {
+    regs  r12 f : i64
+          r13 n : i64
+          r14 tx : *u8
+
+    preserve r12-r14 {
+        mov from, f
+        mov len, n
+        mov copy_src(f, n), tx
+        call put_tok(T_WORD, tx, 0, 0, 0)
+        mov 0, brace
+    }
+}
+
+function add_punct {
+    regs  r12 f : i64
+          r13 n : i64
+          r14 tx : *u8
+          rbx b : u8
+
+    preserve rbx, r12-r14 {
+        mov from, f
+        mov len, n
+        mov copy_src(f, n), tx
+        call put_tok(T_PUNCT, tx, 0, 0, 0)
+        mov 0, brace
+        if n = 1 {
+            mov src[f], b
+            if b = '{' { mov 1, brace }
+        }
+    }
+}
+
+function add_number {
+    regs  r12 f : i64
+          r13 n : i64
+          r14 tx : *u8
+          r15 val : u64
+
+    preserve r12-r15 {
+        mov from, f
+        mov len, n
+        mov num_value, val
+        mov copy_src(f, n), tx
+        call put_tok(T_NUMBER, tx, val, 0, 0)
+        mov 0, brace
+    }
+}
+
+function add_decimal {
+    regs  r12 f : i64
+          r13 n : i64
+          r14 tx : *u8
+
+    preserve r12-r14 {
+        mov from, f
+        mov len, n
+        mov copy_src(f, n), tx
+        call put_tok(T_DECIMAL, tx, 0, 0, 0)
+        mov 0, brace
+    }
+}
+
+function add_newline {
+    call put_tok(T_NEWLINE, 0, 0, 0, 0)
+    mov 0, brace
+}
+
+function add_eof {
+    call put_tok(T_EOF, 0, 0, 0, 0)
+    mov 0, brace
+}
+
+function add_string {
+    regs  r12 n : i64
+          r13 by : *u8
+          r14 tx : reads *u8
+
+    preserve r12-r14 {
+        mov got, n
+        mov 0, by
+        if n > 0 {
+            mov copy_buf(n), by
+        }
+        lea t_string, tx
+        call put_tok(T_STRING, tx, 0, by, n)
+        mov 0, brace
+    }
+}
+
+function add_raw {
+    regs  r12 n : i64
+          r13 tx : *u8
+
+    preserve r12, r13 {
+        mov got, n
+        mov copy_buf(n), tx
+        call put_tok(T_RAW, tx, 0, 0, 0)
+        mov 0, brace
+    }
+}
+
+
+# ------------------------------------------------------------------
+# Numbers, strings, character constants
+# ------------------------------------------------------------------
+
+# The line begins with asm, and the next byte is not part of the name.
+function looks_asm {
+    regs  r8 j : i64
+          r9 w : i64
+          rsi a : u8
+          rcx s : u8
+          rdx m : u8
+          r10 n4 : u8
+
+    mov 0, yes
+    mov i, j
+    add 3, j
+    if j > src_n { return }
+    mov src[i], a
+    mov i, j
+    inc j
+    mov src[j], s
+    inc j
+    mov src[j], m
+    inc j
+    mov src[j], n4
+    if a = 'a' && s = 's' && m = 'm' {
+        mov word_char(n4), w
+        mov 0, yes
+        if w = 0 { mov 1, yes }
+    }
+    return
+}
+
+function read_number {
+    regs  r12 beg : i64
+          r13 p : i64
+          r14 value : u64
+          r15 too_big : i64
+          rbx look : u8
+          rbp cur : u8
+          r8 j : i64
+          r9 w : i64
+          r10 dig : u64
+          r11 len : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov i, beg
+        mov i, p
+        mov 0, value
+        mov 0, too_big
+        mov src[p], cur
+        mov p, j
+        inc j
+        mov src[j], look
+        if cur = '0' && (look = 'x' || look = 'X') {
+            add 2, p
+            mov src[p], look
+            mov hex_val(look), w
+            mov word_char(look), j
+            if w < 0 && j = 0 {
+                mov p, len
+                sub beg, len
+                call err_span(beg, len, t_hex)
+            }
+            loop {
+                mov src[p], look
+                mov hex_val(look), w
+                if w < 0 { break }
+                if value > HEX_LIM { mov 1, too_big }
+                mov w as u64, dig
+                imul 16, value
+                add dig, value
+                inc p
+            }
+        } else {
+            loop {
+                mov src[p], cur
+                mov cur, j
+                mov class[j], w
+                and C_DIGIT, w
+                if w = 0 { break }
+                mov cur, dig
+                sub '0', dig
+                if value > LIM10 { mov 1, too_big }
+                if value = LIM10 && dig > 5 { mov 1, too_big }
+                imul 10, value
+                add dig, value
+                inc p
+            }
+            mov src[p], cur
+            mov 0, look
+            if p < src_n {
+                mov p, j
+                inc j
+                mov src[j], look
+            }
+            # 1.5 and 2.0e-9.  1.e2 is not one of these: e is a letter.
+            mov look, j
+            mov class[j], w
+            and C_DIGIT, w
+            if cur = '.' && w != 0 {
+                inc p
+                loop {
+                    mov src[p], cur
+                    mov cur, j
+                    mov class[j], w
+                    and C_DIGIT, w
+                    if w = 0 { break }
+                    inc p
+                }
+                mov src[p], cur
+                if cur = 'e' || cur = 'E' {
+                    mov 0, look
+                    mov p, j
+                    inc j
+                    if j <= src_n { mov src[j], look }
+                    mov look, dig
+                    mov class[dig], w
+                    and C_DIGIT, w
+                    if w != 0 { mov 1, w }
+                    if look = '-' || look = '+' {
+                        mov j, len
+                        inc len
+                        mov 0, cur
+                        if len <= src_n { mov src[len], cur via rsi }
+                        mov cur, j
+                        mov class[j], dig
+                        and C_DIGIT, dig
+                        if dig != 0 { mov 1, w }
+                    }
+                    if w = 1 {
+                        add 2, p
+                        loop {
+                            mov src[p], cur
+                            mov cur, j
+                            mov class[j], w
+                            and C_DIGIT, w
+                            if w = 0 { break }
+                            inc p
+                        }
+                    }
+                }
+                mov src[p], cur
+                mov word_char(cur), w
+                if w = 1 || cur = '.' {
+                    loop {
+                        mov src[p], cur
+                        mov word_char(cur), w
+                        if w = 0 && cur != '.' { break }
+                        inc p
+                    }
+                    mov p, len
+                    sub beg, len
+                    call err_span(beg, len, t_nodec)
+                }
+                mov 1, num_kind
+                mov p, end
+                return
+            }
+            mov word_char(look), w
+            if cur = '.' && w = 0 {
+                mov p, len
+                sub beg, len
+                call err_need_digit(beg, len)
+            }
+            mov look, j
+            mov class[j], w
+            and C_DIGIT, w
+            if (cur = 'e' || cur = 'E') && (look = '-' || w != 0) {
+                mov p, len
+                sub beg, len
+                call err_exponent(beg, len)
+            }
+        }
+        mov src[p], cur
+        mov word_char(cur), w
+        if w = 1 {
+            loop {
+                inc p
+                mov src[p], cur
+                mov word_char(cur), w
+                if w = 0 { break }
+            }
+            mov src[beg], cur
+            mov beg, j
+            inc j
+            mov src[j], look
+            mov p, len
+            sub beg, len
+            if cur = '0' && (look = 'b' || look = 'B') {
+                call err_span(beg, len, t_bin)
+            }
+            call err_span(beg, len, t_num)
+        }
+        if too_big = 1 {
+            mov p, len
+            sub beg, len
+            call err_span(beg, len, t_big)
+        }
+        mov 0, num_kind
+        mov value, num_value
+        mov p, end
+        return
+    }
+}
+
+function read_string {
+    regs  r12 p : i64
+          r13 k : i64
+          rbx c : u8
+          rbp e : u8
+
+    preserve rbx, rbp, r12, r13 {
+        mov i, p
+        inc p
+        mov 0, k
+        loop {
+            mov src[p], c
+            if c = '"' { break }
+            if c = '\n' || c = 0 { call err_msg(m_unclosed_str) }
+            if c = '\\' {
+                inc p
+                mov src[p], e
+                if e = '\n' || e = 0 { call err_msg(m_unclosed_str) }
+                mov 0, c
+                if e = 'n' {
+                    mov '\n', scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = 't' {
+                    mov '\t', scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = 'r' {
+                    mov 13, scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = '0' {
+                    mov 0, scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = '\\' {
+                    mov '\\', scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = '"' {
+                    mov '"', scratch[k]
+                    mov 1, c
+                }
+                if c = 0 && e = '\'' {
+                    mov '\'', scratch[k]
+                    mov 1, c
+                }
+                if c = 0 { call err_escape(e, t_esc_str) }
+                inc k
+                inc p
+                continue
+            }
+            mov c, scratch[k]
+            inc k
+            inc p
+        }
+        inc p
+        mov k, got
+        mov p, end
+        return
+    }
+}
+
+function read_char {
+    regs  r12 beg : i64
+          r13 p : i64
+          rbx c : u8
+          rbp e : u8
+          r8 len : i64
+          r11 endat : i64
+
+    preserve rbx, rbp, r12, r13 {
+        mov i, beg
+        mov i, p
+        inc p
+        mov src[p], c
+        if c = '\'' { call err_msg(m_empty_ch) }
+        if c = '\n' || c = 0 { call err_msg(m_unclosed_ch) }
+        if c = '\\' {
+            inc p
+            mov src[p], e
+            if e = '\n' || e = 0 { call err_msg(m_unclosed_ch) }
+            mov 0, c
+            if e = 'n' {
+                mov '\n', num_value
+                mov 1, c
+            }
+            if c = 0 && e = 't' {
+                mov '\t', num_value
+                mov 1, c
+            }
+            if c = 0 && e = 'r' {
+                mov 13, num_value
+                mov 1, c
+            }
+            if c = 0 && e = '0' {
+                mov 0, num_value
+                mov 1, c
+            }
+            if c = 0 && e = '\\' {
+                mov '\\', num_value
+                mov 1, c
+            }
+            if c = 0 && e = '"' {
+                mov '"', num_value
+                mov 1, c
+            }
+            if c = 0 && e = '\'' {
+                mov '\'', num_value
+                mov 1, c
+            }
+            if c = 0 { call err_escape(e, t_esc_ch) }
+            inc p
+        } else {
+            if c >= 128 { call err_msg(m_ascii_ch) }
+            mov c, num_value
+            inc p
+        }
+        mov src[p], c
+        if c != '\'' {
+            mov p, endat
+            loop {
+                mov src[endat], c via rsi
+                if c = '\'' || c = '\n' || c = 0 { break }
+                inc endat
+            }
+            mov src[endat], c via rsi
+            if c != '\'' { call err_msg(m_unclosed_ch) }
+            mov endat, len
+            inc len
+            sub beg, len
+            call err_span(beg, len, t_multi)
+        }
+        inc p
+        mov p, end
+        return
+    }
+}
+
+# ------------------------------------------------------------------
+# A raw line of an asm block: comments go, except # inside "..." and
+# the character straight after ', as in $'#.  Trailing spaces go too.
+# ------------------------------------------------------------------
+
+function copy_raw {
+    regs  r12 p : i64
+          r13 stop : i64
+          r14 k : i64
+          r15 in_str : i64
+          rbx c : u8
+          rbp c2 : u8
+          r8 q : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov from, p
+        mov end, stop
+        mov 0, k
+        mov 0, in_str
+        loop {
+            cmp stop, p
+            jge break
+            mov src[p], c
+            if in_str = 1 {
+                mov c, scratch[k]
+                inc k
+                inc p
+                if c = '\\' && p < stop {
+                    mov src[p], c2
+                    mov c2, scratch[k]
+                    inc k
+                    inc p
+                } else {
+                    if c = '"' { mov 0, in_str }
+                }
+                continue
+            }
+            if c = '"' {
+                mov c, scratch[k]
+                inc k
+                inc p
+                mov 1, in_str
+                continue
+            }
+            if c = '\'' {
+                mov c, scratch[k]
+                inc k
+                inc p
+                if p < stop {
+                    mov src[p], c2
+                    mov p, q
+                    inc q
+                    if c2 = '\\' && q < stop {
+                        mov c2, scratch[k]
+                        inc k
+                        inc p
+                        mov src[p], c2
+                        mov c2, scratch[k]
+                        inc k
+                        inc p
+                    } else {
+                        mov c2, scratch[k]
+                        inc k
+                        inc p
+                    }
+                }
+                continue
+            }
+            if c = '#' { break }
+            mov c, scratch[k]
+            inc k
+            inc p
+        }
+        loop {
+            cmp 0, k
+            jle break
+            mov k, q
+            dec q
+            mov scratch[q], c
+            if c != ' ' && c != '\t' && c != 13 { break }
+            dec k
+        }
+        mov k, got
+        mov k, n
+        return
+    }
+}
+
+# From the first line after asm ... {, up to the line that holds only }.
+function raw_lines {
+    regs  r12 p : i64
+          r13 stop : i64
+          r14 q : i64
+          r15 after : i64
+          rbx c : u8
+          rbp nraw : i64
+          r8 closing : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov i, p
+        loop {
+            mov p, stop
+            loop {
+                cmp src_n, stop
+                jge break                  # stop has reached the zero byte
+                mov src[stop], c
+                if c = '\n' || c = 0 { break }
+                inc stop
+            }
+            mov p, q
+            loop {
+                cmp stop, q
+                jge break
+                mov src[q], c
+                if c != ' ' && c != '\t' && c != 13 { break }
+                inc q
+            }
+            mov 0, closing
+            if q < stop {
+                mov src[q], c
+                if c = '}' {
+                    mov q, after
+                    inc after
+                    loop {
+                        cmp stop, after
+                        jge break
+                        mov src[after], c
+                        if c != ' ' && c != '\t' && c != 13 { break }
+                        inc after
+                    }
+                    if after >= stop {
+                        mov 1, closing
+                    } else {
+                        mov src[after], c
+                        if c = '#' { mov 1, closing }
+                    }
+                }
+            }
+            if closing = 1 { break }
+            if stop = p {
+                if stop >= src_n { break }
+                mov src[stop], c
+                if c = 0 { break }
+            }
+            mov copy_raw(p, stop), nraw
+            if nraw > 0 {
+                call add_raw()
+                call add_newline()
+            }
+            if stop >= src_n {
+                mov stop, p
+                break
+            }
+            mov src[stop], c
+            if c = 0 {
+                mov stop, p
+                break
+            }
+            mov stop, p
+            inc p
+            inc line_no
+        }
+        mov p, end
+        return
+    }
+}
+
+# ------------------------------------------------------------------
+# The file
+# ------------------------------------------------------------------
+
+function scan_tokens {
+    regs  r12 i : i64
+          r13 n : i64
+          r14 beg : i64
+          r15 len : i64
+          rbx line_start : i64
+          rbp c : u8
+          r8 c2 : u8
+          r9 yes : i64
+          r10 two : i64
+          r11 j : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, i
+        mov src_n, n
+        mov 1, line_start
+        mov 0, asm_on
+        mov 1, line_no
+        mov 0, brace
+        loop {
+            mov src[i], c
+
+            # A line that began with asm and ended on { : the following
+            # lines are GAS, until a line that is only }.
+            if c = '\n' && asm_on = 1 && brace = 1 {
+                call add_newline()
+                inc line_no
+                inc i
+                mov raw_lines(i), i
+                mov 0, asm_on
+                mov 1, line_start
+                continue
+            }
+            if c = '\n' {
+                mov 1, line_start
+                mov 0, asm_on
+            } else {
+                if line_start = 1 && c != ' ' && c != '\t' && c != 13 && c != '#' {
+                    mov 0, line_start
+                    mov looks_asm(i), asm_on
+                    mov src[i], c
+                }
+            }
+
+            # The zero byte after the file.  A zero byte inside the file
+            # is an error, further down.  Every file ends with a fresh
+            # newline, and then eof, on the line the file ended on.
+            if c = 0 && i = n {
+                call add_newline()
+                call add_eof()
+                break
+            }
+            if c = '\n' {
+                call add_newline()
+                inc line_no
+                inc i
+                continue
+            }
+            if c = ' ' || c = '\t' || c = 13 {
+                inc i
+                continue
+            }
+            if c = '#' {
+                loop {
+                    inc i
+                    mov src[i], c
+                    if c = '\n' || c = 0 { break }
+                }
+                continue
+            }
+            mov word_start(c), yes
+            if yes = 1 {
+                mov i, beg
+                loop {
+                    inc i
+                    mov src[i], c
+                    mov word_char(c), yes
+                    if yes = 0 { break }
+                }
+                mov i, len
+                sub beg, len
+                call add_word(beg, len)
+                continue
+            }
+            mov is_digit(c), yes
+            if yes = 1 {
+                mov i, beg
+                mov read_number(i), i
+                mov i, len
+                sub beg, len
+                if num_kind = 0 {
+                    call add_number(beg, len)
+                } else {
+                    call add_decimal(beg, len)
+                }
+                continue
+            }
+            if c = '"' {
+                mov read_string(i), i
+                call add_string()
+                continue
+            }
+            if c = '\'' {
+                mov i, beg
+                mov read_char(i), i
+                mov i, len
+                sub beg, len
+                call add_number(beg, len)
+                continue
+            }
+            mov i, j
+            inc j
+            mov 0, c2
+            if j <= n { mov src[j], c2 via rsi }
+            mov 0, two
+            if c = '&' && c2 = '&' { mov 1, two }
+            if c = '|' && c2 = '|' { mov 1, two }
+            if c2 = '=' && (c = '!' || c = '<' || c = '>') { mov 1, two }
+            if c = '-' && c2 = '>' { mov 1, two }
+            if two = 1 {
+                call add_punct(i, 2)
+                add 2, i
+                continue
+            }
+            mov is_punct(c), yes
+            if yes = 1 {
+                call add_punct(i, 1)
+                inc i
+                continue
+            }
+            if c > 32 && c < 127 { call err_char(c) }
+            call err_byte(c)
+        }
+    }
+}
+
+function scan_file {
+    regs  rax st : i64
+          rcx op : **u8
+          rdx np : *i64
+          r8 m : i64
+          r9 ip : *FileInfo
+
+    mov given, path
+    mov 0, toks
+    mov 0, ntoks
+    mov 0, tok_room
+    lea info, ip
+    mov file_info_follow(path, ip), st
+    if st = 0 {
+        if info.kind = KIND_FOLDER { call err_folder() }
+    }
+    lea src, op
+    lea src_n, np
+    mov file_read_all(path, op, np), st
+    if st < 0 {
+        call eprint("jp10: error: cannot open ", path, "\n    Check the file name and that you can read it.\n")
+        call exit(1)
+    }
+    mov src_n, m
+    inc m
+    mov heap_alloc(m), scratch
+    if scratch = 0 { call oom() }
+    call scan_tokens()
+}
