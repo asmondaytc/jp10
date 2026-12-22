@@ -641,6 +641,40 @@ local T = { check = check, wait = wait, pause = pause, key = key, type_text = ty
 dofile(ROOT .. "/tests/editor/term.lua")(T)
 dofile(ROOT .. "/tests/editor/debug.lua")(T)
 
+-- ---- the project's own settings, .lite_project.lua ----------------------------------------------------
+-- (Lite XL's own list of the files of a folder, with and without them)
+do
+  local dirwatch = require "core.dirwatch"
+  local before = config.ignore_files
+  local function listed()
+    local n, seen = 0, {}
+    local all = dirwatch.get_directory_files({}, ROOT, "", 0, function() return true end)
+    for _, info in ipairs(all) do
+      if info.type == "file" then n = n + 1 end
+      seen[info.filename] = true
+    end
+    return n, seen
+  end
+  config.ignore_files = { table.unpack(before) }
+  local size = #before
+  dofile(ROOT .. "/.lite_project.lua")
+  dofile(ROOT .. "/.lite_project.lua")
+  local n, seen = listed()
+  local patterns = #config.ignore_files
+  config.ignore_files = before
+  local missing = {}
+  for _, name in ipairs { "tests/run_tests.sh", "tests/checks.count", "src/main.c", "tests/tools/layout.c", "PLAN.md",
+                          "tests/libs7/texts/texts.j10" } do
+    if not seen[name] then table.insert(missing, name) end
+  end
+  check("the project's settings leave tests/out and tests/errors out of its files, and nothing else",
+    system.get_file_info(ROOT .. "/tests/out") and system.get_file_info(ROOT .. "/tests/errors")
+    and not seen["tests/out"] and not seen["tests/errors"] and #missing == 0 and n < 1500
+    and patterns == size + 2,
+    n .. " files, " .. patterns - size .. " patterns more; not there: " .. table.concat(missing, " "))
+  say("files " .. n)
+end
+
 check("no Lua error was logged", #lua_errors() == 0, table.concat(lua_errors(), "\n"))
 
 -- ---- nothing is left running -------------------------------------------------------------------------

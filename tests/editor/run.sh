@@ -85,7 +85,7 @@ while kill -0 "$lite" 2> /dev/null; do
     fi
 done
 
-cat "$OUT/results.txt" 2> /dev/null | grep -v '^pid '
+cat "$OUT/results.txt" 2> /dev/null | grep -v '^pid \|^files '
 if ! grep -q '^done$' "$OUT/results.txt" 2> /dev/null; then
     echo "FAIL the tests ran to their end"
     echo "      $(tail -5 "$OUT/lite-xl.log")"

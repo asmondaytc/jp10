@@ -24,7 +24,7 @@
 17   6     6
 18   114   114
 19   20    20
-20   406   406
+20   408   408
 21   84    84
 22   51    51
 23   61    61
@@ -38,8 +38,8 @@
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of
 # them that need an X display; and gtkshow and mdedit in the same way.
-editor-alone      178  178
-editor-kits       184  184
+editor-alone      179  179
+editor-kits       185  185
 editor-x11        43   43
 lightwall-window  58   58
 lightwall-x11     33   33
