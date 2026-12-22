@@ -783,6 +783,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **SDL.** `use sdl2` brings in `lib/sdl2.j10`: windows, keys and sound. [sdl.md](sdl.md) works through a small program and shows what a game needs.
 
+**GTK.** `use gtk3` brings in `lib/gtk3.j10`: windows, buttons, text boxes and dialogs, with GLib, Pango and Cairo. [gtk.md](gtk.md) works through a small program, and shows how signals, casts and GTK's memory look in JP10.
+
 ## 23. Commands
 
 | Command | Does |
@@ -812,6 +814,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 - A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.
 - The translator trusts description files, as it trusts system calls: `reads` and the types are your word.
-- A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them.
+- A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them ([gtk.md](gtk.md), section 3).
+- Nothing checks that a callback has the arguments its GTK signal gives.
 - Nothing checks that an event's kind and the struct it is read as belong together ([sdl.md](sdl.md), section 3).
 - A library's unused `data` and `buffers` still go into the program; its unused functions and texts do not.

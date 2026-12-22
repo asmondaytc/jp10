@@ -1688,6 +1688,10 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 **Notes for the next version** (after 1.2).
 
+- New (stage 11): `use gtk3`, GTK 3 from `lib/gtk3.j10`, and [docs/gtk.md](docs/gtk.md). A program with a library of its own called `gtk3` is refused: use JP10's, or rename yours.
+
+- Changed: `jp10 build` refuses to write over a file that it did not make, or a program whose symbols `strip` removed, and never deletes one.
+
 - New (stage 11): `file_replace` in `files`, which saves a file without ever losing the old one, and the system calls `openat`, `rename`, `fsync`, `fchmod`, `fchown` and `readlink`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed.
 
 - Fixed (tests, found by 1.2 on Ubuntu with gcc 13 and no SDL headers): `jp10 learn` on JP10's own source failed on `tests/tools/sdltimes.c`, and lost gcc's message. A file whose C header gcc cannot find is now skipped, naming the header (one of the project's own headers missing still fails); a failure shows the first lines of stderr; and one bad file no longer fails the check after it too.
@@ -1992,6 +1996,13 @@ functions
 - **`gtksee` could end the program it looks at:** it took its signal only once the main loop ran, and a file of 0.9 MB is still being read when the window is there. It takes it from the start now.
 - **`xdotool type` loses a new line** at the start or the end of what it types: `mdacts` presses Return instead.
 - **What GTK made awkward** (nothing was added): an answer that is not what its name says, once (`gdk_selection_owner_get` also gives the windows of other programs). `else if`: none, so still 16.
+
+*Part 6, the docs: done (Dec 22, 2026), and stage 11 with it.* `docs/gtk.md` is new, the GTK chapter: a whole small program (`words`), signals and callbacks, casts, GTK's memory, styles, shortcuts, dialogs, drawing, testing, what is awkward, and mdedit with the markdown it knows. The README has "Since 1.2, not released yet"; the reference and the cheat sheet point to the chapter.
+
+- Section 18 also looks for pieces in `apps/mdedit` and `gtkshow`, and runs a docs program that uses gtk3 with a script of its own: `tests/gtk/words.sh` types in `words`, clicks its button and reads its label, on an X display of its own, after trying it with no display. Two broken copies by hand, one that counts letters and one that misspells "clicked", were both noticed.
+- `doccheck` read at most 64 examples and left out the rest without a word. It takes 128 now, and stops when there are more.
+- **A new widget needs one line, not two:** `mov gtk_label_new("x"), w` with `w` in a register the call keeps. `gtkshow` writes it as two; mdedit and `words` as one.
+- **Processor, at the end:** idle, 1 tick of 10 ms in 10 s; 20 letters a second in a small file, 1 ms for each.
 
 *A page for AI agents (Ted, Dec 22, 2026).* `docs/ai-start.md`: what goes wrong when JP10 is written from habit, a wrong and a right example for each. `AGENTS.md` and `CLAUDE.md` point at it, and hold Ted's standing rules. The docs test (section 18) builds every right example, and sees each wrong one, a program in `docs/examples/wrong/`, go wrong as its first line says. Whoever trips on something new adds it there in the same session.
 

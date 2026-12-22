@@ -36,7 +36,7 @@
 #include <string.h>
 
 #define MAX_LINES 4000
-#define MAX_FILES 64
+#define MAX_FILES 128
 
 typedef struct {
     char *path;
@@ -225,10 +225,12 @@ int main(int argc, char **argv)
         if (*t == '\0')
             continue;
         if (in_examples) {
-            if (nexamples < MAX_FILES) {
-                load(&examples[nexamples], t);
-                drop_blank_lines(&examples[nexamples++]);
+            if (nexamples == MAX_FILES) {
+                fprintf(stderr, "doccheck: more than %d examples\n", MAX_FILES);
+                return 2;
             }
+            load(&examples[nexamples], t);
+            drop_blank_lines(&examples[nexamples++]);
         } else if (ndocs < MAX_FILES) {
             docs[ndocs++] = dup(t);
         }

@@ -187,6 +187,7 @@ call print(x, " ", places(n, 3), "\n")
 use cstd                                 # printf, qsort, strcmp, malloc ...
 use cmath                                # sqrt, sin, pow ...
 use sdl2                                 # a window, keys, sound: docs/sdl.md
+use gtk3                                 # windows, buttons, text: docs/gtk.md
 ```
 
 ```
