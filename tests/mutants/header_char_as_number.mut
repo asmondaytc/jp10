@@ -1,0 +1,7 @@
+# A name for char is a number of 8 bits, so a pointer to one is not a text.
+file header.c
+old
+                    probes[id].cls = K_CHAR;
+new
+                    ;
+end

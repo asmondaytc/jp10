@@ -1,0 +1,17 @@
+# A pointer that may be 0 is not a callback either.
+program prog
+use cstd
+
+data    nums : i32[4] = { 4, 2, 3, 1 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *i32
+
+    lea nums, p
+    call qsort(p as *u8, 4, 4, p)
+    call exit(0)
+}

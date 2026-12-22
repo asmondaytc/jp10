@@ -1,0 +1,19 @@
+# Only a plain 0 means no callback, not a constant that is 0.
+program prog
+use cstd
+
+const   NONE = 0
+
+data    nums : i32[4] = { 4, 2, 3, 1 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *i32
+
+    lea nums, p
+    call qsort(p as *u8, 4, 4, NONE)
+    call exit(0)
+}

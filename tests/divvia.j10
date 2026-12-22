@@ -1,0 +1,61 @@
+# Division with via: a second scratch register beside r11, or in its
+# place.  Constants, 32-bit indexes and pointers in memory make a line
+# need one or two; the answers go to registers and to memory.
+program divvia
+use print
+
+data    k    : i32 = 1
+        j    : i32 = 2
+        five : i32 = 5
+        at   : *i64 = 0
+buffers vals : i64[4]
+        outs : i64[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 q : i64
+          r13 r : i64
+          r14 u : u32
+          r15 p : *i64
+
+    # two: the constant in r11, the index in rcx
+    mov 47, vals[k]
+    idiv 5, vals[k] -> q, r via rcx
+    call print(q, " ", r, "\n")
+
+    # the quotient alone, and the remainder alone
+    mov -47, vals[k]
+    idiv 10, vals[k] -> q via r8
+    idiv 10, vals[k] -> _, r via r9
+    call print(q, " ", r, "\n")
+
+    # one: only the constant, in rcx and not in r11
+    mov 100, n
+    idiv 7, n -> q, r via rcx
+    call print(q, " ", r, "\n")
+
+    # both answers in memory, through an index and a pointer in memory
+    mov 1234567890123, n
+    mov n, vals[k]
+    lea outs, p
+    mov p, at
+    idiv 1000, vals[k] -> outs[j], at[0] via rsi
+    mov outs[j], q
+    mov outs[0], r
+    call print(q, " ", r, "\n")
+
+    # a divisor in memory, narrower than the number divided
+    mov 1003, n
+    idiv five, n -> q, r via rdi
+    call print(q, " ", r, "\n")
+
+    # unsigned, in 32 bits
+    mov 4000000000, u
+    div 7, u -> u, _ via r10
+    call print(u, "\n")
+    call exit(0)
+}

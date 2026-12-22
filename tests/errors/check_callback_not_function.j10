@@ -1,4 +1,4 @@
-# qsort's compare takes a callback, not a number.
+# qsort's compare takes a callback, or 0 for none, and no other number.
 program prog
 use cstd
 
@@ -12,6 +12,6 @@ function start {
     regs  rbx p : *i32
 
     lea nums, p
-    call qsort(p as *u8, 4, 4, 0)
+    call qsort(p as *u8, 4, 4, 1)
     call exit(0)
 }

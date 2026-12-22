@@ -3426,15 +3426,21 @@ static void check_value(Ctx *ctx, Stmt *s, Arg *a, int argno, int i)
 
     memset(v, 0, sizeof *v);
 
-    /* A callback, for a c parameter that takes one (stage 8). */
+    /* A callback, for a c parameter that takes one (stage 8), or a plain 0
+     * for none (stage 11): only that, not a constant's name or a sum. */
     if (pa->type->letter == 'c') {
         Decl *f = a->kind == A_NAME && a->npath == 0 && !a->negative && a->as_type == NULL
                   ? find_func(prog, a->name) : NULL;
 
+        if (a->kind == A_NUMBER && !a->negative && a->as_type == NULL
+            && strcmp(a->text, "0") == 0) {
+            v->kind = V_NUMBER;
+            return;
+        }
         if (f == NULL)
             error_at(path, s->line, "argument %d of %s, %s, takes a callback, but %s is not "
                      "a function\n"
-                     "Pass the name of a function declared with callback in front.",
+                     "Pass the name of a function declared with callback in front, or 0 for none.",
                      argno, callee, pa->name,
                      a->kind == A_NAME ? a->name : "the argument");
         if (!f->is_callback)

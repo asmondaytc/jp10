@@ -1,0 +1,28 @@
+# Names that C has too (cnames.j10).
+library cnamed
+
+data    public main : i64 = 0
+        puts : i64 = 2
+
+functions
+    strlen(rdi s: reads *u8)        # not C's: it adds puts + 5 to main
+        uses    puts
+        changes main, rax
+
+    public count_twice(rdi s: reads *u8)
+        uses    puts
+        changes main, rax
+
+code
+function strlen {
+    regs  rax n : i64
+
+    mov puts, n
+    add 5, n
+    add n, main
+}
+
+function count_twice {
+    call strlen(s)
+    call strlen(s)
+}

@@ -143,5 +143,7 @@ int main(int argc, char **argv)
         printf("%s: no lines marked with #=\n", argv[1]);
         return 1;
     }
+    if (!bad)
+        printf("%d marked lines agree\n", checked);
     return bad;
 }

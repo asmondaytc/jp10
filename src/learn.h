@@ -129,7 +129,6 @@ int learn_main(int argc, char **argv);
 CFile *learn_read(const char *cpath, const char *tmpdir);
 CType *learn_type(CFile *f, long die);
 CType *learn_strip(CType *t);           /* without typedefs */
-const char *learn_tool_versions(void);
 
 /* the options jp10 learn gives gcc, for the output's header */
 extern const char *const learn_gcc_options;

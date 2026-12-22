@@ -654,7 +654,7 @@ Its name is handed over where C takes a callback:
     call qsort(entries as *u8, count as u64, sizeof(Entry), compare)
 ```
 
-A function that hands a callback to C lists what the callback uses and changes, as if it called it.
+A function that hands a callback to C lists what the callback uses and changes, as if it called it. Where C lets you leave a callback out (`NULL` in its documentation), write `0`.
 
 Here is a whole program that calls C twice, and prints with both `printf` and `print`:
 

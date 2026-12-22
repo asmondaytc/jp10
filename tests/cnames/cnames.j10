@@ -1,0 +1,23 @@
+# Names of our own that C has too.  A program that uses C starts in C's
+# main and has C's functions beside its own, so ours must become symbols of
+# their own, or the linker joins the two.  The library cnamed has a public
+# data name main, and private names puts (data) and strlen (a function).
+program cnames
+use cstd
+use print
+use cnamed
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    call count_twice("hello")       # through the library's own strlen
+    mov main, n
+    call print(n, "\n")             # 2 x (its puts, 2, and 5)
+    mov strlen("hello") as i64, n   # C's
+    call print(n, "\n")
+    call exit(0)
+}

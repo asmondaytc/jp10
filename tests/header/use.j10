@@ -6,6 +6,7 @@ use mylib
 use mylib_extra
 
 data    nums : i32[5] = { 5, -3, 9, 0, 2 }
+        skip : i8      = 4
 buffers nest : my_nested
         pad  : my_padded
         odd  : u8[3]                    # so that val does not start lined up by luck
@@ -45,6 +46,9 @@ function start {
           rcx  g : *my_tagged
           rcx  d1 : *f64
           rdx  gp : **my_tagged
+          rdi  w  : **u8
+          rsi  s8 : *i8
+          rax  w1 : *u8
     stack tagged : my_tagged
           same   : *my_tagged
 
@@ -94,5 +98,10 @@ function start {
     mov my_text(MY_JOINED), n           # a #define that is a text
     call print("texts ", n, " ", MY_TITLE, "|", MY_NOTHING, "|", MY_HASH, "|", MY_ACCENT, " ")
     call print(MY_ESCAPES.len, " ", MY_TEXT, "\n")
+    call my_say("a text to a name for char", '\n')
+    lea nest.name, w                    # my_fill put "nested" there
+    lea skip, s8
+    mov my_word(w, s8), w1
+    call print("from ", skip, ": ", w1, "\n")
     call exit(0)
 }

@@ -67,4 +67,6 @@ int my_event(my_value *v) { v->d = 2.5; return ((unsigned long)v & 7) == 0; }
 int my_tag(const my_tagged *t, my_tagged **out) { *out = (my_tagged *)t; return t->s[0]; }
 void my_hold(struct my_holder *h) { h->kind = 4; h->v.l = 1234567890123L; }
 const char *my_name = "mylib";
+int my_say(const my_char *text, my_letter end) { return printf("%s%c", text, end); }
+my_letter *my_word(my_char **words, const my_int8 *lengths) { return words[0] + lengths[0]; }
 int my_more(void) { return MORE_VALUE; }

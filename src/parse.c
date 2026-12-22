@@ -230,12 +230,6 @@ static const char *const foreign_jumps[] = {
     "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz", "jcxz", NULL
 };
 
-/* Statements that come in later stages, and the stage of each (chapter 11). */
-static const char *const later_statements[] = {
-    NULL                /* none left: decimals arrived in stage 8 */
-};
-static const int later_stage[] = { 0 };
-
 static const char *instead_text(const char *word)
 {
     int i;
@@ -244,16 +238,6 @@ static const char *instead_text(const char *word)
         if (strcmp(instead_of[i][0], word) == 0)
             return instead_of[i][1];
     return NULL;
-}
-
-static int stage_of(const char *word)
-{
-    int i;
-
-    for (i = 0; later_statements[i] != NULL; i++)
-        if (strcmp(later_statements[i], word) == 0)
-            return later_stage[i];
-    return 0;
 }
 
 /* Other words JP10 keeps for itself. */
@@ -270,7 +254,7 @@ int is_reserved_word(const char *word)
 {
     return in_list(keywords, word) || in_list(one_operand_ops, word)
         || in_list(two_operand_ops, word) || in_list(jump_words, word)
-        || in_list(foreign_jumps, word) || in_list(later_statements, word)
+        || in_list(foreign_jumps, word)
         || reg_lookup(word) != REG_NONE;
 }
 
@@ -446,6 +430,10 @@ static void arg_from_expr(Arg *a, Expr *e)
         a->negative = e->a->value != 0;
         a->value = e->a->value;
         a->text = e->a->text;
+        if (!a->negative) {             /* -0 is 0, but not a plain 0 */
+            a->text = xmalloc(strlen(e->a->text) + 2);
+            sprintf(a->text, "-%s", e->a->text);
+        }
     } else if (e->kind == E_NAME) {
         a->kind = A_NAME;
         a->name = e->name;
@@ -2101,9 +2089,6 @@ static void parse_statement(Parser *p, Block *b)
     } else if (t->kind == T_WORD && instead_text(t->text) != NULL) {
         error_at(p->path, t->line, "%s is not part of JP10\n"
                  "Use %s", t->text, instead_text(t->text));
-    } else if (t->kind == T_WORD && in_list(later_statements, t->text)) {
-        error_at(p->path, t->line, "%s is not supported yet\n"
-                 "It comes in stage %d.", t->text, stage_of(t->text));
     } else if (t->kind == T_WORD && is_punct(peek_at(p, 1), '(')) {
         error_at(p->path, t->line, "a call needs call or mov in front of it\n"
                  "Write call %s(...), or mov %s(...), x to keep the result.",

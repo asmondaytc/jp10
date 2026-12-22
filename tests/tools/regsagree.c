@@ -33,6 +33,12 @@
  * With --every N first, only every Nth line that holds a statement (the
  * first always), and every 50th line (the quick run, make check).
  *
+ * With --part K N (after --every, if both), only the lines of part K of
+ * N, 1 to N: the parts together are every line, each in one part.  A large
+ * file is compared in parts at once that way.
+ *
+ * For each file it also prints "file FILE COUNT", what it compared there.
+ *
  *   regsagree --paths JP10 DIR COUNT
  *
  * compares "JP10 regs" with what tests/tools/pathcheck --regs worked out
@@ -53,6 +59,15 @@ static int nlines;
 static const char *jp10, *out_dir;
 static long compared, refusals, wrong;
 static int every = 1;           /* --every N: only every Nth line (the quick run) */
+
+static int part = 1, parts = 1;  /* --part K N */
+
+/* Is LINE in this part?  Every 50th line costs more (see below), so those
+ * are shared out as the others are, whatever N is. */
+static int in_part(int line)
+{
+    return ((unsigned)line * 2654435761u >> 16) % (unsigned)parts == (unsigned)part - 1;
+}
 
 static char *dup(const char *s)
 {
@@ -322,7 +337,7 @@ static void one_file(const char *file)
         char func[256];
 
         blk = block_of(whole, line);
-        if (line % 50 == 0) {
+        if (line % 50 == 0 && in_part(line)) {
             /* asked on its own, as the editor does: the same answer */
             char cmd[2048], one[16384], *b1;
 
@@ -357,6 +372,8 @@ static void one_file(const char *file)
             continue;       /* straight after fit */
         if (nstmt++ % every != 0 && line % 50 != 0)
             continue;       /* --every: the first statement, then every Nth */
+        if (!in_part(line))
+            continue;
 
         for (p = strtok_r(out, "\n", &save); p != NULL; p = strtok_r(NULL, "\n", &save)) {
             char kind[16], f1[256], f2[512], f3[256], f4[256], f5[64];
@@ -412,7 +429,8 @@ static void one_file(const char *file)
     /* a file with statements but nothing compared means the test went
      * blind, as it once did when jp10 regs added lines before "at" */
     remove(copy_path);
-    if (compared == before) {
+    printf("file %s %ld\n", file, compared - before);
+    if (compared == before && parts == 1) {     /* (parts: whoever adds them up) */
         wrong++;
         printf("%s: nothing was compared\n", file);
     }
@@ -547,8 +565,18 @@ int main(int argc, char **argv)
         argc -= 2;
         argv += 2;
     }
+    if (argc >= 4 && strcmp(argv[1], "--part") == 0) {
+        part = atoi(argv[2]);
+        parts = atoi(argv[3]);
+        if (parts < 1 || part < 1 || part > parts) {
+            fprintf(stderr, "regsagree: no part %s of %s\n", argv[2], argv[3]);
+            return 2;
+        }
+        argc -= 3;
+        argv += 3;
+    }
     if (argc < 4) {
-        fprintf(stderr, "usage: regsagree [--every N] JP10 OUT FILE...\n");
+        fprintf(stderr, "usage: regsagree [--every N] [--part K N] JP10 OUT FILE...\n");
         return 2;
     }
     jp10 = argv[1];

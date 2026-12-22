@@ -60,6 +60,11 @@ typedef union my_tagged { int i; short s[3]; } my_tagged;
 struct my_holder { int kind; my_value v; };
 typedef int (*my_compare)(const void *, const void *);
 typedef my_thing *my_handle;
+/* names for char, as GTK's gchar: a pointer to one is a text; and a number of
+ * 8 bits that is not char, a pointer to which is none */
+typedef char my_char;
+typedef my_char my_letter;
+typedef signed char my_int8;
 
 extern const char *my_name;
 my_thing *my_open(const char *name, int flags);
@@ -78,6 +83,8 @@ FILE *my_file(void);
 int my_event(my_value *v);
 int my_tag(const my_tagged *t, my_tagged **out);
 void my_hold(struct my_holder *h);
+int my_say(const my_char *text, my_letter end);
+my_letter *my_word(my_char **words, const my_int8 *lengths);
 static inline int my_inline(int x) { return x; }
 
 #endif

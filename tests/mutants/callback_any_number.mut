@@ -1,0 +1,9 @@
+# Any number goes where C takes a callback, not only 0.
+file check.c
+old
+            && strcmp(a->text, "0") == 0) {
+            v->kind = V_NUMBER;
+new
+            ) {
+            v->kind = V_NUMBER;
+end

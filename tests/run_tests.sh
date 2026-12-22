@@ -54,6 +54,7 @@
 #      then lightwall in its window, with sound, the same ways
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
+case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
 # How many things run at once where they can (the broken copies, the
 # jp10 regs comparison): every core, or JP10_JOBS.  1 runs them one after
@@ -87,6 +88,7 @@ REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
 LEARN_GCC=16
 GCC_MAJOR=$(gcc -dumpversion 2> /dev/null | cut -d. -f1)
 OUT=tests/out
+ROOT=$(pwd -P)
 pass=0
 fail=0
 
@@ -106,6 +108,120 @@ fi
 # The tests never write into lib/: its files now, checked at the end.
 ls -la --time-style=+%s lib > "$OUT/lib.before"
 
+# --- What keeps a test from passing without having tested anything -----
+#
+# A section that ran fewer checks than tests/checks.count says fails: its
+# list was empty, or a tool wrote nothing.  A tool of the tests that fails,
+# or says nothing where it should, is written down here, from any subshell,
+# and fails its section.  And a program is removed before it is built, so
+# that an old one never runs in its place.
+HELPERS="$PWD/$OUT/helpers"
+: > "$HELPERS"
+
+# No program in a test runs for ever: one that has gone on for TIME_LIMIT
+# seconds, itself and not what it started, is stopped (tests/tools/
+# timelimit), and the test it was in fails, with the program's command.  The
+# longest take under a minute here.  JP10_TIME_LIMIT changes it, for a slower
+# computer.  A broken copy (JP10_BROKEN) may hang: that is a way to be caught.
+TIME_LIMIT=${JP10_TIME_LIMIT:-$(q 180 300)}
+HUNG="$PWD/$OUT/hung"
+HUNG_ENOUGH=3
+# (started so that it is no child of this shell: wait must not wait for it)
+(tests/tools/timelimit $$ "$TIME_LIMIT" "$HUNG" > /dev/null 2> "$HUNG.err" &)
+
+stands=0                    # checks that skips stood for, beyond one each
+section_now=""
+section_new=""
+
+# writes TOOL ARGS...: a tool in tests/tools that writes files
+writes() {
+    "tests/tools/$@" || { echo "tests/tools/$* exited with $?" >> "$HELPERS"; return 1; }
+}
+
+# numbers TOOL ARGS...: one that writes files, and prints how many programs,
+# cases or values are in them
+numbers() {
+    numbers_out=$("tests/tools/$@") || echo "tests/tools/$* exited with $?" >> "$HELPERS"
+    case $numbers_out in
+        ''|0|*[!0-9]*)
+            echo "tests/tools/$* said '$numbers_out', not how many it wrote" >> "$HELPERS"
+            numbers_out=0 ;;
+    esac
+    echo "$numbers_out"
+}
+
+# count_of NAME: the least that tests/checks.count allows, in this kind of run
+count_of() {
+    awk -v name="$1" -v quick=$QUICK '$1 == name { print quick ? $2 : $3 }' tests/checks.count
+}
+
+# enough NAME COUNT WHAT: a list of files a check goes through is no shorter
+# than it should be
+enough() {
+    enough_want=$(count_of "$1")
+    if [ -z "$enough_want" ] || [ "$2" -lt "$enough_want" ]; then
+        echo "$3: $2, and tests/checks.count has ${enough_want:-no line} for $1" >> "$HELPERS"
+    fi
+}
+
+# section NUMBER: a section starts (and the one before it ends).  Is it one
+# of those to run?  JP10_SECTIONS="11 18" runs only those, and what they need.
+SECTIONS=""
+for n in $JP10_SECTIONS; do
+    case $n in
+        3) SECTIONS="$SECTIONS 1 3" ;;
+        8|22) SECTIONS="$SECTIONS 5 $n" ;;
+        12) SECTIONS="$SECTIONS 5 9 10 11 12" ;;
+        *) SECTIONS="$SECTIONS $n" ;;
+    esac
+done
+SECTIONS=$(echo $(printf '%s\n' $SECTIONS | sort -nu))
+section() {
+    section_end
+    if [ -n "$SECTIONS" ]; then
+        case " $SECTIONS " in *" $1 "*) ;; *) return 1 ;; esac
+    fi
+    section_now=$1
+    section_from=$((pass + fail + skipped + stands))
+    section_want=$(count_of "$1")
+    return 0
+}
+section_end() {
+    [ -n "$section_now" ] || return 0
+    section_ran=$((pass + fail + skipped + stands - section_from))
+    [ -f "$HUNG.watched" ] || echo "tests/tools/timelimit did not start $(cat "$HUNG.err")" >> "$HELPERS"
+    if [ -s "$HELPERS" ]; then
+        bad "section $section_now: every tool of the tests did its work" "$(sort -u "$HELPERS" | head -8 | cut -c1-300)"
+        : > "$HELPERS"
+    fi
+    if [ -s "$HUNG" ]; then
+        bad "section $section_now: every program in it ended"
+    fi
+    if [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ]; then
+        gave_up             # it came from a subshell
+    fi
+    if [ -z "$section_want" ] || [ "$section_ran" -lt "$section_want" ]; then
+        bad "section $section_now ran all of its checks" \
+            "it ran $section_ran, and tests/checks.count says ${section_want:-nothing about it}"
+    elif [ "$section_ran" -gt "$section_want" ]; then
+        section_new="$section_new $section_now:$section_ran"
+    fi
+    section_now=""
+}
+
+# jbuild KIND FILE: jp10 build, plain (normal), with junk in the registers
+# (junk, or test) or with --check (check).  A failed build leaves the
+# program of the build before it, which must not run in its place.
+jbuild() {
+    rm -f "${2%.j10}" 2> /dev/null
+    case $1 in
+        normal|plain) $JP10 build "$2" ;;
+        junk|test)    JP10_TEST_BUILD=1 $JP10 build "$2" ;;
+        check)        $JP10 build --check "$2" ;;
+        *) echo "jbuild: no kind $1" >> "$HELPERS"; return 1 ;;
+    esac
+}
+
 # The files wc is compared on (section 15), and the comparison: the
 # system's numbers and ours, for a file.
 wc_files=""
@@ -113,6 +229,7 @@ for f in *.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 tests/*.expect
          tests/*/*.expected tests/tools/*.c; do
     [ -f "$f" ] && wc_files="$wc_files $f"
 done
+enough wc-files $(echo $wc_files | wc -w) "the files wc is compared on"
 : > "$OUT/empty"
 printf 'two words\nand no newline' > "$OUT/no_newline"
 # words with no printable ASCII byte in them: UTF-8 text, control bytes
@@ -125,9 +242,9 @@ done
 # The print and strings programs (section 16); the broken copies run
 # them too.
 mkdir -p "$OUT/print" "$OUT/str"
-print_values=$(tests/tools/printagree "$OUT/print" $PRINT_PROGRAMS)
-dec_print_values=$(tests/tools/printagree --decimals "$OUT/print" 10 $DEC_PRINT_VALUES)
-str_cases=$(tests/tools/stragree "$OUT/str" $STRINGS_PROGRAMS)
+print_values=$(numbers printagree "$OUT/print" $PRINT_PROGRAMS)
+dec_print_values=$(numbers printagree --decimals "$OUT/print" 10 $DEC_PRINT_VALUES)
+str_cases=$(numbers stragree "$OUT/str" $STRINGS_PROGRAMS)
 
 # wc_same FILE: the right numbers and ours, for a file.  Lines and bytes
 # from the system's wc; words from tests/tools/words, as older versions of
@@ -140,6 +257,10 @@ wc_same() {
 
 
 ok() {
+    if [ -s "$HUNG" ]; then
+        bad "$1"            # something in it was stopped: the reason is added there
+        return 0
+    fi
     pass=$((pass + 1))
     case $1 in
         *"
@@ -155,13 +276,38 @@ bad() {
     for line in "$@"; do
         printf '%s\n' "$line" | sed 's/^/      /'     # every line of it indented
     done
+    if [ -s "$HUNG" ]; then
+        mv "$HUNG" "$HUNG.now"
+        sed 's/^/      /' "$HUNG.now"
+        cat "$HUNG.now" >> "$HUNG.all"
+    fi
+    [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ] && gave_up
+    return 0
+}
+
+# After a few, whatever hangs is likely to hang every test after it: the run
+# ends there.  (In a subshell only that ends, and then the run at the end of
+# the section.)
+gave_up() {
+    echo
+    echo "$HUNG_ENOUGH programs hung, so the tests stop here:"
+    cat "$HUNG.all"
+    echo "$pass passed, $fail failed, $skipped skipped, and the rest did not run"
+    exit 1
 }
 
 # skip WHAT NEEDS: a part that cannot run here, and what it needs.  It is
 # counted, and listed at the end; with JP10_NO_SKIP=1 it is a failure.
 skipped=0
 skip_list=""
-skip() {
+
+# As root every file and folder can be read, whatever its permissions, so a
+# test of one that cannot be is skipped, with this need.
+ROOT_USER=no
+[ "$(id -u)" = 0 ] && ROOT_USER=yes
+NEED_USER="a user other than root, who can read everything"
+skip() {    # WHAT NEEDS [CHECKS]: how many checks it stands for, 1 if not said
+    stands=$((stands + ${3:-1} - 1))
     if [ "$JP10_NO_SKIP" = 1 ]; then
         bad "$1: it would be skipped, and JP10_NO_SKIP is set" "it needs $2"
         return
@@ -173,6 +319,43 @@ skip() {
       it needs $2"
 }
 
+# gdb_shows TEXT DESCRIPTION: the gdb session printed this line.
+gdb_shows() {
+    if grep -qF -- "$1" "$OUT/gdb.out"; then
+        ok "gdb: $2"
+    else
+        bad "gdb: $2" "expected to see: $1" "gdb printed:" "$(cat "$OUT/gdb.out")"
+    fi
+}
+
+# command_error DESCRIPTION STATUS EXPECTED -- COMMAND...
+command_error() {
+    what=$1
+    want_status=$2
+    want=$3
+    shift 4
+    "$@" > "$OUT/stdout" 2> "$OUT/stderr"
+    status=$?
+    if [ "$status" -ne "$want_status" ]; then
+        bad "$what" "exited with $status, not $want_status"
+    elif [ "$(cat "$OUT/stderr")" != "$want" ]; then
+        bad "$what" "expected:" "$want" "got:" "$(cat "$OUT/stderr")"
+    else
+        ok "$what"
+    fi
+}
+
+regs_has() {    # NAME COMMAND... : the output holds the line in $want
+    name=$1
+    shift
+    "$@" > "$OUT/regs1.out" 2>&1
+    if grep -qxF "$want" "$OUT/regs1.out"; then
+        ok "jp10 regs: $name"
+    else
+        bad "jp10 regs: $name" "wanted the line: $want
+got: $(head -5 "$OUT/regs1.out")"
+    fi
+}
 # have COMMAND: is it installed?
 have() { command -v "$1" > /dev/null 2>&1; }
 
@@ -190,6 +373,7 @@ NASMKIT=${NASMKIT_DUPES:-$(command -v dupes 2> /dev/null)}
 # ------------------------------------------------------------------
 # 1. Programs that run
 # ------------------------------------------------------------------
+if section 1; then
 
 # run_program NAME STATUS: build tests/NAME.j10, run it, and compare its
 # output with tests/NAME.expected, byte for byte.
@@ -197,7 +381,7 @@ run_program() {
     name=$1
     want=$2
 
-    if ! $JP10 build "tests/$name.j10" 2> "$OUT/$name.err"; then
+    if ! jbuild normal "tests/$name.j10" 2> "$OUT/$name.err"; then
         bad "$name builds" "$(cat "$OUT/$name.err")"
         return
     fi
@@ -247,6 +431,7 @@ run_program libnames 0
 run_program greet 0
 run_program never 3
 run_program arrays 0
+run_program divvia 0         # division with via: a second scratch register
 run_program shiftindex 0     # a shift with its index in rcx, read before cl (third round)
 run_program printbytes 0
 
@@ -254,11 +439,7 @@ run_program printbytes 0
 # pipe, in the normal build, the test build and the --check build.
 # tests/tools/bytes writes the files.
 cat_build() {
-    case "$1" in
-        normal) $JP10 build tests/cat.j10 ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cat.j10 ;;
-        check)  $JP10 build --check tests/cat.j10 ;;
-    esac
+    jbuild $1 tests/cat.j10
 }
 for kind in normal junk check; do
     if ! cat_build $kind 2> "$OUT/cat.err"; then
@@ -267,7 +448,8 @@ for kind in normal junk check; do
     fi
     failed=""
     for size in 0 1 65535 65536 65537 3000017; do
-        tests/tools/bytes "$OUT/cat.in" $size $size
+        rm -f "$OUT/cat.in"
+        writes bytes "$OUT/cat.in" $size $size
         if ! ./tests/cat "$OUT/cat.in" > "$OUT/cat.out" || ! cmp -s "$OUT/cat.in" "$OUT/cat.out"; then
             failed="$failed $size"
         fi
@@ -278,8 +460,8 @@ for kind in normal junk check; do
         bad "cat copies files exactly ($kind build)" "wrong for sizes:$failed"
     fi
 
-    tests/tools/bytes "$OUT/pipe.want" 20000000 7
-    tests/tools/bytes - 20000000 7 | ./tests/cat > "$OUT/pipe.out"
+    writes bytes "$OUT/pipe.want" 20000000 7
+    writes bytes - 20000000 7 | ./tests/cat > "$OUT/pipe.out"
     if cmp -s "$OUT/pipe.want" "$OUT/pipe.out"; then
         ok "cat copies a 20 MB pipe from standard input exactly ($kind build)"
     else
@@ -307,11 +489,7 @@ fi
 # items (chapter 4's sample of an odd-sized struct): exits 0 when it
 # counts 5 done items, in every build.
 for kind in normal junk check; do
-    case "$kind" in
-        normal) $JP10 build tests/items.j10 2> "$OUT/items.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/items.j10 2> "$OUT/items.err" ;;
-        check)  $JP10 build --check tests/items.j10 2> "$OUT/items.err" ;;
-    esac
+    jbuild $kind tests/items.j10 2> "$OUT/items.err"
     ./tests/items
     status=$?
     if [ "$status" -eq 0 ]; then
@@ -321,10 +499,12 @@ for kind in normal junk check; do
             "$(cat "$OUT/items.err")"
     fi
 done
+fi      # section 1
 
 # ------------------------------------------------------------------
 # 2. jp10 run and jp10 asm
 # ------------------------------------------------------------------
+if section 2; then
 
 $JP10 run tests/hello.j10 > "$OUT/run.out"
 status=$?
@@ -369,22 +549,15 @@ if cmp -s "$OUT/hello.asm" tests/hello.asm.expected; then
 else
     bad "jp10 asm shows hello as expected" "$(diff tests/hello.asm.expected "$OUT/hello.asm")"
 fi
+fi      # section 2
 
 # ------------------------------------------------------------------
 # 3. gdb
 # ------------------------------------------------------------------
-
-# gdb_shows TEXT DESCRIPTION: the gdb session printed this line.
-gdb_shows() {
-    if grep -qF -- "$1" "$OUT/gdb.out"; then
-        ok "gdb: $2"
-    else
-        bad "gdb: $2" "expected to see: $1" "gdb printed:" "$(cat "$OUT/gdb.out")"
-    fi
-}
+if section 3; then
 
 if [ $HAVE_GDB = no ]; then
-    skip "gdb: source lines, stepping and the call stack (section 3)" "$NEED_GDB"
+    skip "gdb: source lines, stepping and the call stack (section 3)" "$NEED_GDB" 29
 else
 # -nx: ignore any personal .gdbinit, so the test sees plain gdb.
 gdb -q -nx -batch -x tests/hello.gdb tests/hello > "$OUT/gdb.out" 2>&1
@@ -417,7 +590,7 @@ gdb_shows '$1 = 2' "n is 2 after one time round"
 
 # steps: if, else, a nested loop and fit, where several labels share a
 # line.  next must stop on exactly the lines in tests/steps.lines.
-if $JP10 build tests/steps.j10 2> "$OUT/steps.err"; then
+if jbuild normal tests/steps.j10 2> "$OUT/steps.err"; then
     gdb -q -nx -batch -x tests/steps.gdb tests/steps > "$OUT/gdb.out" 2>&1
     : > "$OUT/steps.got"
     while IFS= read -r line; do
@@ -448,7 +621,7 @@ fi
 gdb_shows "in start () at tests/calls.j10:44" "the call stack ends in start, at its call on line 44"
 
 # cat: step from start into copy and back out, on the source lines.
-if $JP10 build tests/cat.j10 2> "$OUT/cat.err"; then
+if jbuild normal tests/cat.j10 2> "$OUT/cat.err"; then
     gdb -q -nx -batch -x tests/cat.gdb tests/cat > "$OUT/gdb.out" 2>&1
     gdb_shows "Breakpoint 1, start () at tests/cat.j10:38" "cat stops at the start of start"
     gdb_shows "45${tab}        mov open(argv[1], O_RDONLY), fd" "next goes to the open of the file named"
@@ -464,7 +637,7 @@ fi
 
 # greet: step from start into print_text, in the print library, and see
 # the library's own source line, then come back to the print line.
-if $JP10 build tests/greet.j10 2> "$OUT/greet.err"; then
+if jbuild normal tests/greet.j10 2> "$OUT/greet.err"; then
     gdb -q -nx -batch -x tests/greet.gdb tests/greet > "$OUT/gdb.out" 2>&1
     gdb_shows "13${tab}    call print(\"n is \", n, \"\\n\")" "next goes to the print line"
     gdb_shows "lib/print.j10:" "step goes into the print library's own file"
@@ -474,10 +647,12 @@ else
     bad "greet builds" "$(cat "$OUT/greet.err")"
 fi
 fi      # gdb
+fi      # section 3
 
 # ------------------------------------------------------------------
 # 4. Each kind of line becomes the assembly chapter 4 says
 # ------------------------------------------------------------------
+if section 4; then
 
 # The lines of tests/forms/*.j10 carry the expected assembly in #=
 # comments, written by hand from the tables of chapter 4.
@@ -485,31 +660,30 @@ for src in tests/forms/*.j10; do
     short=${src#tests/}
     if ! $JP10 asm "$src" > "$OUT/forms.lst" 2> "$OUT/forms.err"; then
         bad "$short" "$(cat "$OUT/forms.err")"
-    elif tests/tools/formcheck "$src" "$OUT/forms.lst" > "$OUT/forms.out"; then
-        ok "$short: every marked line as chapter 4 says"
+    elif tests/tools/formcheck "$src" "$OUT/forms.lst" > "$OUT/forms.out" && grep -q '^[1-9][0-9]* marked' "$OUT/forms.out"; then
+        ok "$short: every marked line as chapter 4 says ($(cut -d' ' -f1 "$OUT/forms.out"))"
     else
         bad "$short" "$(cat "$OUT/forms.out")"
     fi
 done
+fi      # section 4
 
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
+if section 5; then
 
 # tests/tools/agree writes the programs and works out every answer in C;
 # each program exits with the number of the first case that disagrees.
 mkdir -p "$OUT/agree"
-if ! programs=$(tests/tools/agree "$OUT/agree" 2> "$OUT/agree.err"); then
-    bad "the agreement programs are written" "$(cat "$OUT/agree.err")"
-    programs=0
-fi
+agree_programs=$(numbers agree "$OUT/agree")
 agree_fail=0
 cases=0
 i=1
-while [ "$i" -le "$programs" ]; do
+while [ "$i" -le "$agree_programs" ]; do
     src="$OUT/agree/agree$i.j10"
     while read -r line; do cases=$((cases + 1)); done < "$OUT/agree/agree$i.cases"
-    if ! $JP10 build "$src" 2> "$OUT/agree.err"; then
+    if ! jbuild normal "$src" 2> "$OUT/agree.err"; then
         bad "agreement program $i builds" "$(cat "$OUT/agree.err")"
         agree_fail=1
     else
@@ -529,18 +703,15 @@ while [ "$i" -le "$programs" ]; do
     fi
     i=$((i + 1))
 done
-if [ "$agree_fail" -eq 0 ] && [ "$programs" -gt 0 ]; then
-    ok "agreement with C: $cases cases in $programs programs"
+if [ "$agree_fail" -eq 0 ] && [ "$agree_programs" -gt 0 ]; then
+    ok "agreement with C: $cases cases in $agree_programs programs"
 fi
 
 # Decimals (stage 8): tests/tools/decagree writes the programs and works
 # out every answer in C, bit for bit.  Each is built three ways: plain, as
 # a test build with junk in registers, and with --check.
 mkdir -p "$OUT/dec"
-if ! programs=$(tests/tools/decagree "$OUT/dec" 2> "$OUT/dec.err"); then
-    bad "the decimal programs are written" "$(cat "$OUT/dec.err")"
-    programs=0
-fi
+programs=$(numbers decagree "$OUT/dec")
 dec_fail=0
 cases=0
 i=1
@@ -548,11 +719,7 @@ while [ "$i" -le "$programs" ]; do
     src="$OUT/dec/dec$i.j10"
     while read -r line; do cases=$((cases + 1)); done < "$OUT/dec/dec$i.cases"
     for how in plain test check; do
-        case $how in
-            plain) built=$($JP10 build "$src" 2>&1) ;;
-            test)  built=$(JP10_TEST_BUILD=1 $JP10 build "$src" 2>&1) ;;
-            check) built=$($JP10 build --check "$src" 2>&1) ;;
-        esac
+        built=$(jbuild $how "$src" 2>&1)
         if [ ! -x "$OUT/dec/dec$i" ] || echo "$built" | grep -q "error:"; then
             bad "decimal program $i builds ($how)" "$built"
             dec_fail=1
@@ -578,10 +745,7 @@ fi
 # libcN.so.  C functions and callbacks with up to 12 arguments of every
 # type, and calls with ..., in the three builds.
 mkdir -p "$OUT/cagree"
-if ! cprograms=$(tests/tools/cagree "$OUT/cagree" 2> "$OUT/cagree.err"); then
-    bad "the C call programs are written" "$(cat "$OUT/cagree.err")"
-    cprograms=0
-fi
+cprograms=$(numbers cagree "$OUT/cagree")
 c_fail=0
 cases=0
 i=1
@@ -676,6 +840,10 @@ gcc -shared -fPIC -Itests/header/inc -o "$OUT/header/libmylib.so" tests/header/m
 mkdir -p "$OUT/widen"
 gcc -shared -o "$OUT/widen/libwhole.so" tests/widen/whole.s
 cp tests/widen/widen.j10 tests/widen/whole.j10 "$OUT/widen/"
+# libgiven.so: C functions whose callbacks may be NULL (tests/nocallback)
+mkdir -p "$OUT/nocallback"
+gcc -shared -fPIC -o "$OUT/nocallback/libgiven.so" tests/nocallback/given.c
+cp tests/nocallback/nocallback.j10 tests/nocallback/given.j10 "$OUT/nocallback/"
 if [ $HAVE_PKG = yes ]; then
     PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
         2> "$OUT/header/mylib.err"
@@ -686,12 +854,12 @@ cp tests/header/use.j10 tests/header/mylib_extra.j10 "$OUT/header/"
 # and in C, padded so jp10 gives no warning.  Both programs write the
 # same bytes, or a field is at the wrong offset.
 mkdir -p "$OUT/layout"
-tests/tools/layout "$OUT/layout" $LAYOUT_PROGRAMS > /dev/null
+numbers layout "$OUT/layout" $LAYOUT_PROGRAMS > /dev/null
 layout_fail=0
 i=1
 while [ "$i" -le "$LAYOUT_PROGRAMS" ]; do
     src="$OUT/layout/layout$i"
-    if ! $JP10 build "$src.j10" 2> "$OUT/layout.err" || [ -s "$OUT/layout.err" ]; then
+    if ! jbuild normal "$src.j10" 2> "$OUT/layout.err" || [ -s "$OUT/layout.err" ]; then
         bad "layout program $i builds with no warning" "$(cat "$OUT/layout.err")"
         layout_fail=1
     elif ! gcc -std=c99 -w -o "$src.c.out" "$src.c"; then
@@ -716,17 +884,13 @@ fi
 # the number of the first case that disagrees with the C model.  Each
 # runs in the normal build, the test build and the --check build.
 mkdir -p "$OUT/mem"
-mem_cases=$(tests/tools/memagree "$OUT/mem" $MEMORY_PROGRAMS)
+mem_cases=$(numbers memagree "$OUT/mem" $MEMORY_PROGRAMS)
 for kind in normal junk check; do
     mem_fail=0
     i=1
     while [ "$i" -le "$MEMORY_PROGRAMS" ]; do
         src="$OUT/mem/mem$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/mem.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/mem.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/mem.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/mem.err"
         if [ $? -ne 0 ]; then
             bad "memory program $i builds ($kind)" "$(cat "$OUT/mem.err")"
             mem_fail=1
@@ -755,17 +919,13 @@ done
 # type and scale, and pointer compares with every unsigned jump and every
 # relation of if, each checked against the answer C works out.
 mkdir -p "$OUT/ptr"
-ptr_cases=$(tests/tools/ptragree "$OUT/ptr" $POINTER_PROGRAMS)
+ptr_cases=$(numbers ptragree "$OUT/ptr" $POINTER_PROGRAMS)
 for kind in normal junk check; do
     ptr_fail=0
     i=1
     while [ "$i" -le "$POINTER_PROGRAMS" ]; do
         src="$OUT/ptr/ptr$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/ptr.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/ptr.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/ptr.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/ptr.err"
         if [ $? -ne 0 ]; then
             bad "pointer program $i builds ($kind)" "$(cat "$OUT/ptr.err")"
             ptr_fail=1
@@ -794,8 +954,8 @@ done
 # memory, all three forms of ->, and edge values, each against C.  The
 # set for --check leaves out the i8 and i16 lowest / -1, which it stops on.
 mkdir -p "$OUT/div" "$OUT/divc"
-div_cases=$(tests/tools/divagree "$OUT/div" $DIVISION_PROGRAMS)
-divc_cases=$(tests/tools/divagree "$OUT/divc" $((DIVISION_PROGRAMS / 2)) nowrap)
+div_cases=$(numbers divagree "$OUT/div" $DIVISION_PROGRAMS)
+divc_cases=$(numbers divagree "$OUT/divc" $((DIVISION_PROGRAMS / 2)) nowrap)
 for kind in normal junk check; do
     div_fail=0
     dir=div
@@ -809,11 +969,7 @@ for kind in normal junk check; do
     i=1
     while [ "$i" -le "$count" ]; do
         src="$OUT/$dir/div$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/div.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/div.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/div.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/div.err"
         if [ $? -ne 0 ]; then
             bad "division program $i builds ($kind)" "$(cat "$OUT/div.err")"
             div_fail=1
@@ -836,10 +992,12 @@ for kind in normal junk check; do
         ok "division agrees with C: $cases cases in $count programs ($kind build)"
     fi
 done
+fi      # section 5
 
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
+if section 6; then
 
 # Each tests/errors/NAME.j10 has its exact message in NAME.expected.
 # If NAME.syscalls exists, it is used as the declarations file.
@@ -870,17 +1028,19 @@ for src in tests/errors/*.j10; do
 done
 
 # A failed build leaves nothing behind.
-$JP10 build tests/errors/check_no_exit.j10 2> /dev/null
+jbuild normal tests/errors/check_no_exit.j10 2> /dev/null
 if [ -e tests/errors/check_no_exit ] || [ -e tests/errors/check_no_exit.s ] \
    || [ -e tests/errors/check_no_exit.o ]; then
     bad "a failed build writes no files"
 else
     ok "a failed build writes no files"
 fi
+fi      # section 6
 
 # ------------------------------------------------------------------
 # 7. Warnings: printed, and the program still builds
 # ------------------------------------------------------------------
+if section 7; then
 
 for src in tests/warnings/*.j10; do
     name=${src%.j10}
@@ -891,7 +1051,7 @@ for src in tests/warnings/*.j10; do
         bad "warning $short" "jp10 check exited with $status, not 0"
     elif ! cmp -s "$OUT/stderr" "$name.expected"; then
         bad "warning $short" "$(diff "$name.expected" "$OUT/stderr")"
-    elif ! $JP10 build "$src" 2> "$OUT/stderr" || [ ! -x "$name" ]; then
+    elif ! jbuild normal "$src" 2> "$OUT/stderr" || [ ! -x "$name" ]; then
         bad "warning $short" "the program was not built"
     elif ! cmp -s "$OUT/stderr" "$name.expected"; then
         bad "warning $short" "jp10 build did not print the warning"
@@ -902,13 +1062,15 @@ for src in tests/warnings/*.j10; do
     rm -f "$name"
 done
 
+fi      # section 7
+
 # ------------------------------------------------------------------
 # Checks used both here and on the broken copies of section 12.  Each
 # runs with the jp10 in $1, returns 0 if everything is right, and
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0 divvia:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -920,7 +1082,7 @@ TEST_ENV="env JP10_TEST_BUILD=1"
 # and jnp, and jumped the wrong way.
 check_jumps() {   # JP10
     mkdir -p "$OUT/jumps"
-    [ -f "$OUT/jumps/jumps.want" ] || tests/tools/jumpagree "$OUT/jumps"
+    [ -f "$OUT/jumps/jumps.want" ] || writes jumpagree "$OUT/jumps"
     $1 build "$OUT/jumps/jumps.j10" 2> "$OUT/jumps/build.err" \
         || { why="the jump program does not build: $(head -2 "$OUT/jumps/build.err")"; return 1; }
     "$OUT/jumps/jumps" > "$OUT/jumps/got" 2>&1
@@ -933,7 +1095,7 @@ check_jumps() {   # JP10
 # put back after menu.  The broken copies run these too.
 check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
     $1 build tests/heapdrive.j10 2> /dev/null || { why="heapdrive does not build"; return 1; }
-    (cd "$OUT" && ../tools/heapagree ../heapdrive 11 "${2:-5000}") > "$OUT/heap.out" 2>&1 \
+    (cd "$OUT" && ../tools/heapagree ../heapdrive 11 "${2:-5000}") > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out" \
         || { why="$(cat "$OUT/heap.out")"; return 1; }
     return 0
 }
@@ -994,7 +1156,7 @@ check_libs() {   # JP10
                    "rec 300 random" "rec 100 few"; do
             set -- $set
             mkdir -p "$L9/$1-$2-$3"
-            tests/tools/sortagree "$L9/$1-$2-$3" "$1" "$2" "$3" 5
+            writes sortagree "$L9/$1-$2-$3" "$1" "$2" "$3" 5
         done
     fi
     check_texts "$j10" || return 1
@@ -1003,11 +1165,11 @@ check_libs() {   # JP10
     grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
     cmp -s "$L9/find.list" "$L9/walk.list" || { why="the walk differs from find"; return 1; }
     $j10 build tests/hash/hashcheck.j10 2> /dev/null || { why="hashcheck does not build"; return 1; }
-    [ -f "$L9/hash.want" ] || tests/tools/hashagree "$L9"
+    [ -f "$L9/hash.want" ] || writes hashagree "$L9"
     tests/hash/hashcheck "$L9/hash.data" 2> /dev/null | cmp -s - "$L9/hash.want" \
         || { why="the hash differs from C"; return 1; }
     $j10 build tests/strbuf/strbufdrive.j10 2> /dev/null || { why="strbufdrive does not build"; return 1; }
-    [ -f "$L9/steps" ] || tests/tools/strbufagree "$L9" 20000 3
+    [ -f "$L9/steps" ] || writes strbufagree "$L9" 20000 3
     tests/strbuf/strbufdrive "$L9/steps" > "$L9/strbuf.got" 2> "$L9/strbuf.err"
     cmp -s "$L9/strbuf.got" "$L9/want" && grep -qx 'pieces left 0' "$L9/strbuf.err" \
         || { why="strbuf differs from the C model: $(cat "$L9/strbuf.err")"; return 1; }
@@ -1052,6 +1214,10 @@ check_c() {   # JP10
     LD_LIBRARY_PATH="$OUT/widen" "$OUT/widen/widen" > "$OUT/widen.got" 2> /dev/null
     cmp -s "$OUT/widen.got" tests/widen/widen.expected \
         || { why="widen: $(diff tests/widen/widen.expected "$OUT/widen.got" | head -3 | tr '\n' ' ')"; return 1; }
+    LIBRARY_PATH="$OUT/nocallback" JP10_TEST_BUILD=1 $1 build "$OUT/nocallback/nocallback.j10" 2> /dev/null \
+        || { why="nocallback does not build"; return 1; }
+    LD_LIBRARY_PATH="$OUT/nocallback" "$OUT/nocallback/nocallback" > "$OUT/nocallback.got" 2> /dev/null
+    cmp -s "$OUT/nocallback.got" tests/nocallback/nocallback.expected || { why="nocallback: a callback of 0 is not 0"; return 1; }
     $1 build tests/cprint.j10 2> /dev/null || { why="cprint does not build"; return 1; }
     tests/cprint > "$OUT/cprint.out" 2> /dev/null
     cmp -s "$OUT/cprint.out" tests/cprint.expected \
@@ -1097,7 +1263,8 @@ check_data() {
     $1 build tests/items.j10 2> /dev/null || { why="items does not build"; return 1; }
     ./tests/items || { why="items exited with $?"; return 1; }
     $1 build tests/cat.j10 2> /dev/null || { why="cat does not build"; return 1; }
-    tests/tools/bytes "$OUT/cat.in" 70001 3
+    rm -f "$OUT/cat.in"
+    writes bytes "$OUT/cat.in" 70001 3
     ./tests/cat "$OUT/cat.in" > "$OUT/cat.out" && cmp -s "$OUT/cat.in" "$OUT/cat.out" \
         || { why="cat copied 70001 bytes wrongly"; return 1; }
     i=1
@@ -1272,6 +1439,7 @@ check_arguments() {
 # ------------------------------------------------------------------
 # 8. The test-only build: the same results with junk in registers
 # ------------------------------------------------------------------
+if section 8; then
 
 if check_runs "$JP10"; then
     ok "the programs that run give the same results in the test build"
@@ -1283,24 +1451,26 @@ fi
 # line that uses it.
 i=1
 agree_fail=0
-while [ "$i" -le "$programs" ]; do
+while [ "$i" -le "$agree_programs" ]; do
     src="$OUT/agree/agree$i.j10"
-    if ! $TEST_ENV $JP10 build "$src" 2> /dev/null || ! "$OUT/agree/agree$i"; then
+    if ! jbuild junk "$src" 2> /dev/null || ! "$OUT/agree/agree$i"; then
         bad "agreement program $i in the test build"
         agree_fail=1
     fi
     i=$((i + 1))
 done
 if [ "$agree_fail" -eq 0 ]; then
-    ok "agreement with C in the test build too"
+    ok "agreement with C in the test build too, $agree_programs programs"
 fi
+fi      # section 8
 
 # ------------------------------------------------------------------
 # 9. The register check in both directions
 # ------------------------------------------------------------------
+if section 9; then
 
 mkdir -p "$OUT/paths"
-if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS); then
+if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS) && [ -n "$counts" ]; then
     if check_paths "$JP10"; then
         ok "the register check agrees with every path: $PATH_PROGRAMS programs (accept, refuse: $counts)"
     else
@@ -1309,26 +1479,30 @@ if counts=$(tests/tools/pathcheck "$OUT/paths" $PATH_PROGRAMS); then
 else
     bad "the path check programs are written"
 fi
+fi      # section 9
 
 # ------------------------------------------------------------------
 # 10. Contracts kept
 # ------------------------------------------------------------------
+if section 10; then
 
 mkdir -p "$OUT/contracts"
-tests/tools/contract "$OUT/contracts" $CONTRACT_PROGRAMS
+writes contract "$OUT/contracts" $CONTRACT_PROGRAMS
 if check_contracts "$JP10"; then
     ok "$CONTRACT_PROGRAMS generated functions keep their contracts, and give the same results with different junk in the registers they keep, in both builds"
 else
     bad "contracts kept" "$why"
 fi
+fi      # section 10
 
 # ------------------------------------------------------------------
 # 11. Arguments loaded in a safe order
 # ------------------------------------------------------------------
+if section 11; then
 
 mkdir -p "$OUT/args"
-ARG_PROGRAMS=$(tests/tools/argorder "$OUT/args")
-tests/tools/argmix "$OUT/args" 1500 1
+ARG_PROGRAMS=$(numbers argorder "$OUT/args")
+writes argmix "$OUT/args" 1500 1
 if check_arguments "$JP10"; then
     ok "every order of up to 4 arguments, mixed calls, and 1,500 calls whose whole-number and decimal arguments read each other's registers arrive as C works them out"
 else
@@ -1340,10 +1514,12 @@ if check_jumps $JP10; then
 else
     bad "jumps leaving a loop" "$why"
 fi
+fi      # section 11
 
 # ------------------------------------------------------------------
 # 12. Broken copies of jp10 are caught
 # ------------------------------------------------------------------
+if section 12; then
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
 # for eight lessons and the C library calls (only with gcc $LEARN_GCC, which
@@ -1370,7 +1546,7 @@ check_learn() {     # JP10
     done
     # the random functions (section 24): 100 inputs each, the normal build
     mkdir -p "$ld/random"
-    tests/tools/cgen "$ld/random" 500
+    writes cgen "$ld/random" 500
     "$lj" learn "$ld/random/rnd.c" > "$ld/random/rnd.j10" 2> "$ld/random/rnd.err"
     [ $? -le 1 ] && ! grep -q 'This is a bug in jp10 learn' "$ld/random/rnd.err" \
         || { why="jp10 learn on the random functions failed"; return 1; }
@@ -1396,7 +1572,7 @@ check_learn() {     # JP10
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
     all="errors runs data checks arguments contracts paths heap term decimals c libs jumps learn"
-    case $(sed -n 's/^file //p' "$1" | head -1) in
+    case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
@@ -1414,13 +1590,14 @@ run_mutant() {   # MUT ROOT
     mut=$1
     short=${mut#tests/mutants/}
     short=${short%.mut}
-    read -r what < "$mut"
+    if [ $mut = unbroken ]; then what="an unbroken copy"; else read -r what < "$mut"; fi
     dir="$2/$OUT/mutants/$short"
     mkdir -p "$dir"
     cp src/*.c src/*.h "$dir/"
     mkdir -p "$dir/lib"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
-    if ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
+    if [ $mut = unbroken ]; then unset JP10_BROKEN; else export JP10_BROKEN=1; fi
+    if [ $mut != unbroken ] && ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
     fi
@@ -1435,13 +1612,21 @@ run_mutant() {   # MUT ROOT
             break
         fi
     done
-    if [ -n "$caught" ]; then
+    if [ $mut = unbroken ]; then
+        if [ -z "$caught" ]; then
+            ok "a copy of jp10 with no mistake passes every check the broken copies are caught by"
+        else
+            bad "a copy of jp10 with no mistake passes every check the broken copies are caught by" "$caught"
+        fi
+    elif [ -n "$caught" ]; then
         ok "broken copy caught: ${what#\# } ($caught)"
     elif [ "$(mutant_tests "$mut" | head -1)" = learn ] && [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
         # one only the lessons' text shows (a comment, a changes list):
         # that comparison is gcc $LEARN_GCC's only
         skip "broken copy: ${what#\# } (not caught without the lessons' text, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?})" \
              "gcc $LEARN_GCC"
+    elif [ "$short" = walk_stops_at_unreadable ] && [ $ROOT_USER = yes ]; then
+        skip "broken copy: ${what#\# } (section 12)" "$NEED_USER"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -1449,7 +1634,6 @@ run_mutant() {   # MUT ROOT
 
 # Which broken copies run: every one, or in the quick run those of what
 # changed since the last commit (the file a copy breaks, or the copy itself)
-ROOT=$(pwd -P)
 mutants=""
 if [ $QUICK = 1 ] && git rev-parse --git-dir > /dev/null 2>&1; then
     changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) 2> /dev/null)
@@ -1463,7 +1647,12 @@ if [ $QUICK = 1 ] && git rev-parse --git-dir > /dev/null 2>&1; then
     [ -n "$mutants" ] || echo "note  broken copies: none belongs to what changed since the last commit; make test runs all $(echo tests/mutants/*.mut | wc -w)"
 else
     mutants=$(echo tests/mutants/*.mut)     # in the shell's order, as always
+    enough broken-copies $(echo $mutants | wc -w) "the broken copies"
 fi
+# and first one with no mistake: a check that fails for another reason, such
+# as a file missing from a job's folder, would "catch" every broken copy
+[ -z "$mutants" ] || mutants="unbroken $mutants"
+section_want=$(echo $mutants | wc -w)       # one line for each
 
 # Each copy's line goes to a file of its own, and the files are shown in
 # order.  With more than one job, each job works in a copy of the project
@@ -1515,27 +1704,12 @@ for mut in $mutants; do
       it needs \2/p' "$OUT/mutres/$k.out")"
 done
 rm -rf "$OUT/work"
+fi      # section 12
 
 # ------------------------------------------------------------------
 # 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
-
-# command_error DESCRIPTION STATUS EXPECTED -- COMMAND...
-command_error() {
-    what=$1
-    want_status=$2
-    want=$3
-    shift 4
-    "$@" > "$OUT/stdout" 2> "$OUT/stderr"
-    status=$?
-    if [ "$status" -ne "$want_status" ]; then
-        bad "$what" "exited with $status, not $want_status"
-    elif [ "$(cat "$OUT/stderr")" != "$want" ]; then
-        bad "$what" "expected:" "$want" "got:" "$(cat "$OUT/stderr")"
-    else
-        ok "$what"
-    fi
-}
+if section 13; then
 
 command_error "a file that does not end in .j10" 1 \
 "jp10: error: tests/hello.expected does not end in .j10
@@ -1624,10 +1798,12 @@ command_error "--check with the check command" 1 \
 "jp10: error: --check works with build, run and asm, not check
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
+fi      # section 13
 
 # ------------------------------------------------------------------
 # 14. --check
 # ------------------------------------------------------------------
+if section 14; then
 
 # Each tests/checks/NAME.j10 is built with --check.  If NAME.expected
 # holds a message, the program must stop with it on stderr and status
@@ -1635,7 +1811,7 @@ command_error "--check with the check command" 1 \
 for src in tests/checks/*.j10; do
     name=${src%.j10}
     short=${name#tests/checks/}
-    if ! $JP10 build --check "$src" 2> "$OUT/check.err"; then
+    if ! jbuild check "$src" 2> "$OUT/check.err"; then
         bad "check $short builds" "$(cat "$OUT/check.err")"
         continue
     fi
@@ -1659,9 +1835,9 @@ done
 
 # Good programs give the same output and status with --check.
 for name in hello text escapes sum flow names calls system preserve restores asm_block pointers libnames; do
-    $JP10 build tests/$name.j10 2> /dev/null && "./tests/$name" > "$OUT/plain.out" 2>&1
+    jbuild normal tests/$name.j10 2> /dev/null && "./tests/$name" > "$OUT/plain.out" 2>&1
     plain=$?
-    if ! $JP10 build --check tests/$name.j10 2> "$OUT/check.err"; then
+    if ! jbuild check tests/$name.j10 2> "$OUT/check.err"; then
         bad "$name builds with --check" "$(cat "$OUT/check.err")"
         continue
     fi
@@ -1685,10 +1861,12 @@ if [ "$pushes" -gt 0 ] && [ "$pushes" -eq "$pops" ]; then
 else
     bad "--check keeps the flags around each test" "$pushes pushfq, $pops popfq"
 fi
+fi      # section 14
 
 # ------------------------------------------------------------------
 # 16. The print and strings libraries
 # ------------------------------------------------------------------
+if section 16; then
 
 # print: tests/tools/printagree writes prints and eprints of random and
 # edge values of every type, with width, hex and char, from every
@@ -1701,11 +1879,7 @@ for kind in normal junk check; do
     i=1
     while [ "$i" -le "$PRINT_PROGRAMS" ]; do
         src="$OUT/print/print$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/lib.err"
         if [ $? -ne 0 ]; then
             bad "print program $i builds ($kind)" "$(cat "$OUT/lib.err")"
             lib_fail=1
@@ -1728,11 +1902,7 @@ for kind in normal junk check; do
     lib_fail=0
     for i in 1 2 3 4 5 6 7 8 9 10; do
         src="$OUT/print/dec$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/lib.err"
         if [ $? -ne 0 ]; then
             bad "decimal print program $i builds ($kind)" "$(cat "$OUT/lib.err")"
             lib_fail=1
@@ -1754,11 +1924,7 @@ for kind in normal junk check; do
     i=1
     while [ "$i" -le "$STRINGS_PROGRAMS" ]; do
         src="$OUT/str/str$i"
-        case "$kind" in
-            normal) $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            junk)   JP10_TEST_BUILD=1 $JP10 build "$src.j10" 2> "$OUT/lib.err" ;;
-            check)  $JP10 build --check "$src.j10" 2> "$OUT/lib.err" ;;
-        esac
+        jbuild $kind "$src.j10" 2> "$OUT/lib.err"
         if [ $? -ne 0 ]; then
             bad "strings program $i builds ($kind)" "$(cat "$OUT/lib.err")"
             lib_fail=1
@@ -1820,10 +1986,12 @@ if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$PWD/$OUT/libs/syscalls.j10\"" -o "$OUT/l
 else
     bad "a copy of jp10 for the faulty libraries builds"
 fi
+fi      # section 16
 
 # ------------------------------------------------------------------
 # 17. bits, from docs/getting-started.md
 # ------------------------------------------------------------------
+if section 17; then
 
 # bits_case ARGUMENT STATUS OUTPUT: what bits prints, on its standard
 # output and standard error together, and its status.
@@ -1836,7 +2004,7 @@ bits_case() {
         bad "bits $1" "status $status, wanted $2" "got:    $(cat "$OUT/bits.out")" "wanted: $3"
     fi
 }
-if $JP10 build tests/bits.j10 2> "$OUT/bits.err"; then
+if jbuild normal tests/bits.j10 2> "$OUT/bits.err"; then
     bits_case 0 0 ".... .... .... .... .... .... .... .... .... .... .... .... .... .... .... ...."
     bits_case 1 0 ".... .... .... .... .... .... .... .... .... .... .... .... .... .... .... ...*"
     bits_case 4096 0 ".... .... .... .... .... .... .... .... .... .... .... .... ...* .... .... ...."
@@ -1846,10 +2014,12 @@ if $JP10 build tests/bits.j10 2> "$OUT/bits.err"; then
 else
     bad "bits builds" "$(cat "$OUT/bits.err")"
 fi
+fi      # section 17
 
 # ------------------------------------------------------------------
 # 18. The code in docs/
 # ------------------------------------------------------------------
+if section 18; then
 
 # tests/tools/doccheck sorts every code block of docs/*.md.  A whole
 # program is built and run as docs/examples/run.txt says, and its output
@@ -1861,7 +2031,7 @@ fi
 # no placeholder.
 mkdir -p "$OUT/docs"
 (ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
-    games/lightwall/*.j10 lib/*.j10) | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+    games/lightwall/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
         skip)
@@ -1906,7 +2076,7 @@ while read -r kind where what; do
                 fi
                 run="env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout --preserve-status -s TERM 1"
             fi
-            if ! $JP10 build "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
+            if ! jbuild normal "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
                 bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
                 continue
             fi
@@ -1924,49 +2094,69 @@ while read -r kind where what; do
     esac
 done < "$OUT/docs.list"
 for src in docs/examples/*.j10; do
-    if $JP10 build "$src" 2> "$OUT/docs.err"; then
+    if jbuild normal "$src" 2> "$OUT/docs.err"; then
         ok "docs: the example ${src#docs/examples/} builds"
     else
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
 done
+fi      # section 18
 
 # ------------------------------------------------------------------
 # 19. jp10 regs and jp10 names, for the editor (stage 6)
 # ------------------------------------------------------------------
+if section 19; then
 
 # Every program here that checks, line by line: a line that reads a name
 # must be refused exactly where jp10 regs says the name has no value, and
 # a jump exactly where it says the flags are not set for it.
 for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10 tests/libs7/*/*.j10; do
-    case "$src" in tests/errors/*) continue ;; esac
+    case "$src" in tests/errors/*|tests/out/*) continue ;; esac
     # (a file of declarations only has no lines to compare)
     [ -f "$src" ] && grep -q '^function ' "$src" && $JP10 check "$src" > /dev/null 2>&1 \
         && echo "$src"
 done > "$OUT/regs.list"
-mkdir -p "$OUT/regs"
 ls lib/print.j10 lib/strings.j10 lib/arena.j10 lib/arena_check.j10 lib/heap.j10 \
    lib/heap_check.j10 lib/term.j10 >> "$OUT/regs.list"     # the libraries too
-# The files in $JOBS groups of about as many lines each (the longest
-# first, each to the group with the fewest lines so far), one regsagree
-# for each group at once; then their counts added up.
+enough regs-files $(wc -l < "$OUT/regs.list") "the programs jp10 regs is compared on"
+# One regsagree for each file, and for a large one several, each with a share
+# of its lines: a line takes longer the longer its file is.  $JOBS run at
+# once, the largest first, each taking the next piece not yet taken (mkdir is
+# the lock).  Every piece must end, and every file have something compared.
+REGS_PIECE=60               # a file has one piece for every so many lines
+rm -rf "$OUT/regs"
+mkdir -p "$OUT/regs"
 xargs wc -l < "$OUT/regs.list" | grep -v ' total$' | sort -rn \
-    | awk -v jobs="$JOBS" -v dir="$OUT/regs" '
-        { g = 1; for (k = 2; k <= jobs; k++) if (n[k] < n[g]) g = k
-          n[g] += $1; print $2 > (dir "/group" g ".list") }'
-for list in "$OUT"/regs/group*.list; do
-    g=${list%.list}
-    tests/tools/regsagree --every $REGS_EVERY "$JP10" "$g" $(cat "$list") > "$g.out" &
+    | awk -v lines=$REGS_PIECE '{ n = int(($1 + lines - 1) / lines); if (n < 1) n = 1
+          for (k = 1; k <= n; k++) print k, n, $2 }' > "$OUT/regs/pieces"
+j=1
+while [ $j -le "$JOBS" ]; do
+    (
+        i=0
+        while read -r k n f; do
+            i=$((i + 1))
+            mkdir "$OUT/regs/$i" 2> /dev/null || continue
+            tests/tools/regsagree --every $REGS_EVERY --part "$k" "$n" "$JP10" "$OUT/regs/$i" "$f" \
+                > "$OUT/regs/$i.out" 2>&1 < /dev/null
+            echo "ended $?" >> "$OUT/regs/$i.out"
+            rm -rf "$OUT/regs/$i/copies"
+        done < "$OUT/regs/pieces"
+    ) &
+    j=$((j + 1))
 done
 wait
-cat "$OUT"/regs/group*.out > "$OUT/regs.out"
+cat "$OUT"/regs/*.out > "$OUT/regs.out"
 regs_counts=$(awk '/^compared / { c += $2; r += substr($3, 2); d += $NF }
                    END { printf "compared %d (%d where it has no value or the flags are not set), disagreed %d", c, r, d }' "$OUT/regs.out")
-if ! grep -v '^compared ' "$OUT/regs.out" | grep -q . && [ "${regs_counts##* }" = 0 ] \
-   && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$(ls "$OUT"/regs/group*.list | wc -l)" ]; then
-    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $(ls "$OUT"/regs/group*.list | wc -l) jobs: $regs_counts"
+regs_blind=$(awk '$1 == "file" { n[$2] += $3 } END { for (f in n) if (n[f] == 0) print f ": nothing was compared" }' "$OUT/regs.out")
+regs_pieces=$(wc -l < "$OUT/regs/pieces")
+regs_said=$(grep -v '^compared \|^file \|^ended 0$' "$OUT/regs.out")
+if [ -z "$regs_said" ] && [ -z "$regs_blind" ] && [ "${regs_counts##* }" = 0 ] && [ "$regs_pieces" -gt 0 ] \
+   && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$regs_pieces" ] \
+   && [ "$(awk '$1 == "file" { print $2 }' "$OUT/regs.out" | sort -u | wc -l)" = "$(wc -l < "$OUT/regs.list")" ]; then
+    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $regs_pieces pieces: $regs_counts"
 else
-    bad "jp10 regs agrees with the register check on every line" "$(grep -v '^compared ' "$OUT/regs.out" | head -20)" "$regs_counts"
+    bad "jp10 regs agrees with the register check on every line" "$(printf '%s\n' "$regs_said" | head -20)" "$regs_blind" "$regs_counts"
 fi
 
 # 1,000 random functions: what every path brings to each line, worked
@@ -1974,8 +2164,9 @@ fi
 REGS_PROGRAMS=${REGS_PROGRAMS:-$(q 100 1000)}
 rm -rf "$OUT/regpaths"
 mkdir -p "$OUT/regpaths"
-tests/tools/pathcheck --regs "$OUT/regpaths" "$REGS_PROGRAMS" > /dev/null
-if tests/tools/regsagree --paths "$JP10" "$OUT/regpaths" "$REGS_PROGRAMS" > "$OUT/regpaths.out"; then
+writes pathcheck --regs "$OUT/regpaths" "$REGS_PROGRAMS" > /dev/null
+if tests/tools/regsagree --paths "$JP10" "$OUT/regpaths" "$REGS_PROGRAMS" > "$OUT/regpaths.out" \
+   && grep -q '^compared [1-9]' "$OUT/regpaths.out"; then
     ok "jp10 regs agrees with the path checker on $REGS_PROGRAMS random functions: $(tail -1 "$OUT/regpaths.out")"
 else
     bad "jp10 regs agrees with the path checker" "$(head -20 "$OUT/regpaths.out")"
@@ -1991,17 +2182,6 @@ else
 fi
 
 # One line, every line, unsaved text, and lines outside or never run.
-regs_has() {    # NAME COMMAND... : the output holds the line in $want
-    name=$1
-    shift
-    "$@" > "$OUT/regs1.out" 2>&1
-    if grep -qxF "$want" "$OUT/regs1.out"; then
-        ok "jp10 regs: $name"
-    else
-        bad "jp10 regs: $name" "wanted the line: $want
-got: $(head -5 "$OUT/regs1.out")"
-    fi
-}
 want="$(printf 'at\t27\tcount\t27\t22')"
 regs_has "one line names its function and where the function starts" $JP10 regs tests/wc.j10 27
 want="$(printf 'reg\trax\tc\tc\ti32\tgood\t26\t')"
@@ -2048,16 +2228,18 @@ if grep -q 'mov 7, c' "$OUT/asm-text.out"; then
 else
     bad "jp10 asm --text lists the unsaved text" "$(head -5 "$OUT/asm-text.out")"
 fi
+fi      # section 19
 
 # ------------------------------------------------------------------
 # 20. The editor (stage 6)
 # ------------------------------------------------------------------
+if section 20; then
 
 # notty, the editor's helper for F9 on a full-screen program, builds
 # (into tests/out: nothing is written beside the plugin).
 mkdir -p "$OUT/notty"
 cp editor/lite-xl/jp10/notty.j10 "$OUT/notty/"
-if $JP10 build "$OUT/notty/notty.j10" 2> "$OUT/notty.err" && [ ! -s "$OUT/notty.err" ]; then
+if jbuild normal "$OUT/notty/notty.j10" 2> "$OUT/notty.err" && [ ! -s "$OUT/notty.err" ]; then
     ok "the editor's helper notty builds, with no warning"
 else
     bad "the editor's helper notty builds" "$(cat "$OUT/notty.err")"
@@ -2075,9 +2257,9 @@ beside=$!
 # and full-screen programs in a real xfce4-terminal (tests/editor/x11.sh).
 sh tests/editor/x11.sh "$JP10" "$OUT/x11" > "$OUT/x11.txt" 2>&1 &
 window=$!
-wait $alone
-wait $beside
-wait $window
+wait $alone || echo "tests/editor/run.sh exited with $?" >> "$HELPERS"
+wait $beside || echo "tests/editor/run.sh, beside the kits, exited with $?" >> "$HELPERS"
+wait $window || echo "tests/editor/x11.sh exited with $?" >> "$HELPERS"
 for kind in alone kits x11; do
     case $kind in
         alone) file="$OUT/editor.txt"; label="editor" ;;
@@ -2090,7 +2272,7 @@ for kind in alone kits x11; do
         case "$line" in
             "version "*) echo "note  $label: Lite XL ${line#version }" ;;
             "pass "*) ok "$label: ${line#pass }" ;;
-            "skip "*) what_skip=${line#skip }; skip "$label: ${what_skip% -- *}" "${what_skip##* -- }" ;;
+            "skip "*) what_skip=${line#skip }; skip "$label: ${what_skip% -- *}" "${what_skip##* -- }" $(count_of "editor-$kind") ;;
             "pictures "*) echo "note  $label: pictures in ${line#pictures }" ;;
             "FAIL "*)
                 [ -n "$what" ] && bad "$label: $what" "$detail"
@@ -2107,22 +2289,21 @@ for kind in alone kits x11; do
         esac
     done < "$file"
     [ -n "$what" ] && bad "$label: $what" "$detail"
+    grep -q '^pass \|^FAIL \|^skip ' "$file" || echo "the $label's tests gave no result" >> "$HELPERS"
 done
+fi      # section 20
 
 # ------------------------------------------------------------------
 # 15. wc against the system's wc
 # ------------------------------------------------------------------
+if section 15; then
 
 # The three numbers of tests/wc.j10 (chapter 13) must match the system's
 # wc, run with LC_ALL=C and no file name, on every .c, .h, .j10, .md and
 # .expected file of the project, an empty file, a file with no newline at
 # the end, and a long pipe, in every build.  The spacing may differ.
 for kind in normal junk check; do
-    case "$kind" in
-        normal) $JP10 build tests/wc.j10 2> "$OUT/wc.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/wc.j10 2> "$OUT/wc.err" ;;
-        check)  $JP10 build --check tests/wc.j10 2> "$OUT/wc.err" ;;
-    esac
+    jbuild $kind tests/wc.j10 2> "$OUT/wc.err"
     if [ $? -ne 0 ]; then
         bad "wc builds ($kind)" "$(cat "$OUT/wc.err")"
         continue
@@ -2162,10 +2343,12 @@ if [ "$status" -eq 1 ]; then
 else
     bad "wc writing to /dev/full exits with 1" "it exited with $status"
 fi
+fi      # section 15
 
 # ------------------------------------------------------------------
 # 21. Stage 7: several files, the libraries, tac, the heap, term
 # ------------------------------------------------------------------
+if section 21; then
 
 # --- Programs of several files: the library rules (chapter 5) ---------
 
@@ -2184,11 +2367,7 @@ for src in tests/libs7/*/*.j10; do
         fi
     elif [ -f "$name.out" ]; then
         for build in normal test check; do
-            case $build in
-                normal) $JP10 build "$src" 2> "$OUT/libs7.err" ;;
-                test)   $TEST_ENV $JP10 build "$src" 2> "$OUT/libs7.err" ;;
-                check)  $JP10 build --check "$src" 2> "$OUT/libs7.err" ;;
-            esac
+            jbuild $build "$src" 2> "$OUT/libs7.err"
             if "./$name" > "$OUT/libs7.out" && cmp -s "$OUT/libs7.out" "$name.out"; then
                 ok "a program of several files runs: $src ($build build)"
             else
@@ -2214,7 +2393,7 @@ else
 fi
 
 # A library a library uses, named by the program: mid reaches low.
-$JP10 build tests/libs7/missing/named.j10 2> "$OUT/libs7.err"
+jbuild normal tests/libs7/missing/named.j10 2> "$OUT/libs7.err"
 tests/libs7/missing/named
 status=$?
 if [ "$status" -eq 7 ]; then
@@ -2259,13 +2438,13 @@ fi
 # gdb stops in a library of the program's folder, on its own lines, and
 # the call stack goes back through the program's file.
 if [ $HAVE_GDB = yes ]; then
-    $JP10 build tests/libs7/three/main.j10 2> /dev/null
+    jbuild normal tests/libs7/three/main.j10 2> /dev/null
     gdb -q -nx -batch -x tests/libs7/three/main.gdb tests/libs7/three/main > "$OUT/gdb.out" 2>&1
     gdb_shows "Breakpoint 1, stock_add () at tests/libs7/three/stock.j10:" "it stops in the program's own library"
     gdb_shows "in sell () at tests/libs7/three/main.j10:" "the call stack goes back to the program's file"
     gdb_shows "Current source file is tests/libs7/three/stock.j10" "the source file is the library's"
 else
-    skip "gdb in a library of the program's folder (section 21)" "$NEED_GDB"
+    skip "gdb in a library of the program's folder (section 21)" "$NEED_GDB" 3
 fi
 
 # jp10 regs: the libraries a program ends up with, and a library's own
@@ -2300,6 +2479,7 @@ for f in *.md docs/*.md src/*.c src/*.h lib/*.j10 tests/*.j10 tests/*/*.j10 test
     case "$f" in tests/out/*) continue ;; esac     # made by the tests, not the project
     [ -f "$f" ] && tac_files="$tac_files $f"
 done
+enough tac-files $(echo $tac_files | wc -w) "the files tac is compared on"
 : > "$OUT/tac-empty"
 printf 'one\ntwo\nno newline' > "$OUT/tac-no-newline"
 i=0
@@ -2324,11 +2504,7 @@ for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-thousand" >> "$OUT/tac-tenk"; don
 for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-tenk" >> "$OUT/tac-hundredk"; done
 for i in 0 1 2 3 4 5 6 7 8 9; do cat "$OUT/tac-hundredk" >> "$OUT/tac-million"; done
 for build in normal test check; do
-    case $build in
-        normal) $JP10 build tests/tac.j10 2> "$OUT/tac.err" ;;
-        test)   $TEST_ENV $JP10 build tests/tac.j10 2> "$OUT/tac.err" ;;
-        check)  $JP10 build --check tests/tac.j10 2> "$OUT/tac.err" ;;
-    esac
+    jbuild $build tests/tac.j10 2> "$OUT/tac.err"
     count=0
     differ=""
     for f in $tac_files "$OUT/tac-empty" "$OUT/tac-no-newline"; do
@@ -2370,7 +2546,7 @@ fi
 if [ $HAVE_GDB = no ]; then
     skip "tac's count of write calls, which gdb counts (section 21)" "$NEED_GDB"
 else
-$JP10 build tests/tac.j10 2> /dev/null
+jbuild normal tests/tac.j10 2> /dev/null
 printf 'set pagination off\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nset $n = 0\nrun %s > /dev/null\nprint $n\n' \
     "$OUT/tac-million" > "$OUT/tac.gdb"
 gdb -q -nx -batch -x "$OUT/tac.gdb" tests/tac > "$OUT/gdb.out" 2>&1
@@ -2388,11 +2564,11 @@ fi      # gdb
 HEAP_REQUESTS=${HEAP_REQUESTS:-$(q 10000 100000)}
 for build in normal test check; do
     case $build in
-        normal) $JP10 build tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
-        test)   $TEST_ENV $JP10 build tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
-        check)  $JP10 build --check tests/heapdrive.j10 2> "$OUT/heap.err"; n=30000; mode=check ;;
+        normal) jbuild normal tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
+        test)   jbuild junk tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
+        check)  jbuild check tests/heapdrive.j10 2> "$OUT/heap.err"; n=30000; mode=check ;;
     esac
-    if (cd "$OUT" && ../tools/heapagree ../heapdrive 7 "$n" $mode) > "$OUT/heap.out" 2>&1; then
+    if (cd "$OUT" && ../tools/heapagree ../heapdrive 7 "$n" $mode) > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out"; then
         ok "the heap and the arena agree with a model in C: $(cat "$OUT/heap.out") ($build build)"
     else
         bad "the heap and the arena agree with a model in C ($build build)" "$(cat "$OUT/heap.out")"
@@ -2401,7 +2577,7 @@ done
 
 # heap_stops NAME TEXT: the program stops with that message and int3.
 heap_stops() {
-    $JP10 build "tests/heap/$1.j10" 2> "$OUT/heap.err"
+    jbuild normal "tests/heap/$1.j10" 2> "$OUT/heap.err"
     "./tests/heap/$1" > /dev/null 2> "$OUT/heap.err"
     status=$?
     if [ "$status" -eq 133 ] && grep -qE "^$2\$" "$OUT/heap.err"; then
@@ -2418,7 +2594,7 @@ heap_stops past_end "heap: heap_free: 0x[0-9a-f]{16} has been written past its e
 heap_stops resize_freed "heap: heap_resize: 0x[0-9a-f]{16} is not a piece in use"
 heap_stops arena_past_end "arena: arena_reset: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged"
 
-$JP10 build tests/heap/sizes.j10 2> /dev/null
+jbuild normal tests/heap/sizes.j10 2> /dev/null
 tests/heap/sizes
 status=$?
 if [ "$status" -eq 0 ]; then
@@ -2426,10 +2602,10 @@ if [ "$status" -eq 0 ]; then
 else
     bad "sizes that are 0, negative or too big" "case $status failed"
 fi
-$JP10 build tests/heap/junk.j10 2> /dev/null
+jbuild normal tests/heap/junk.j10 2> /dev/null
 tests/heap/junk
 normal=$?
-$JP10 build --check tests/heap/junk.j10 2> /dev/null
+jbuild check tests/heap/junk.j10 2> /dev/null
 tests/heap/junk
 checked=$?
 if [ "$normal" -eq 0 ] && [ "$checked" -eq 1 ]; then
@@ -2444,15 +2620,15 @@ for prog in overrun:17 after_free:14; do
     name=${prog%:*}
     line=${prog#*:}
     if [ $HAVE_GDB = no ]; then
-        skip "gdb shows where guard mode stops $name (section 21)" "$NEED_GDB"
+        skip "gdb shows where guard mode stops $name (section 21)" "$NEED_GDB" 2
         continue
     fi
-    $JP10 build --check "tests/heap/$name.j10" 2> /dev/null
+    jbuild check "tests/heap/$name.j10" 2> /dev/null
     gdb -q -nx -batch -ex run -ex "bt 1" "tests/heap/$name" > "$OUT/gdb.out" 2>&1
     gdb_shows "SIGSEGV" "guard mode stops $name"
     gdb_shows "#0  start () at tests/heap/$name.j10:$line" "guard mode stops $name on line $line"
 done
-$JP10 build --check tests/heap/many.j10 2> /dev/null
+jbuild check tests/heap/many.j10 2> /dev/null
 tests/heap/many > /dev/null 2> "$OUT/heap.err"
 status=$?
 if [ "$status" -eq 133 ] \
@@ -2477,11 +2653,7 @@ term_run() {
     fi
 }
 for build in normal test check; do
-    case $build in
-        normal) $JP10 build tests/menu.j10 2> /dev/null ;;
-        test)   $TEST_ENV $JP10 build tests/menu.j10 2> /dev/null ;;
-        check)  $JP10 build --check tests/menu.j10 2> /dev/null ;;
-    esac
+    jbuild $build tests/menu.j10 2> /dev/null
     term_run tests/menu tests/term/menu_down.script 0 "You chose Cherry." \
         "menu: down, down and Enter choose Cherry ($build build)"
     term_run tests/menu tests/term/menu_q.script 0 "Nothing chosen." \
@@ -2510,13 +2682,13 @@ if grep -qF "$(printf '\033[5;5H\033[30;47mCherry')" "$OUT/term.out"; then
 else
     bad "menu: the chosen line is drawn black on white" "$(tail -c 300 "$OUT/term.out")"
 fi
-$JP10 build tests/term/values.j10 2> /dev/null
+jbuild normal tests/term/values.j10 2> /dev/null
 if tests/term/values < /dev/null > "$OUT/term.out" && cmp -s "$OUT/term.out" tests/term/values.expected; then
     ok "term without a terminal: -25 and -22 where they belong, and the codes of a move and colours"
 else
     bad "term's results without a terminal" "$(od -c "$OUT/term.out" | head -5)"
 fi
-$JP10 build tests/term/fail.j10 2> /dev/null
+jbuild normal tests/term/fail.j10 2> /dev/null
 term_run tests/term/fail tests/term/fail.script 3 "[?1049lfail: something went wrong" \
     "an error part way through: term_fail puts the terminal back, then gives the message"
 tests/menu < /dev/null > "$OUT/term.out" 2> "$OUT/term.err"
@@ -2526,7 +2698,7 @@ if [ "$status" -eq 1 ] && [ "$(cat "$OUT/term.err")" = "menu: this needs a termi
 else
     bad "menu outside a terminal" "status $status: $(cat "$OUT/term.err")"
 fi
-$JP10 build tests/term/keys.j10 2> /dev/null
+jbuild normal tests/term/keys.j10 2> /dev/null
 term_run tests/term/keys tests/term/keys.script 0 \
     "97 13 127 9 3 26 256 257 258 259 256 260 261 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 256 266 301 301 27 27 120 257 256 300 " \
     "term_key: every key, Escape alone, a slow arrow, an unknown sequence and a resize"
@@ -2537,7 +2709,7 @@ if [ $HAVE_GDB = no ]; then
     skip "menu's count of write calls, which gdb counts (section 21)" "$NEED_GDB"
 else
 printf 'set pagination off\nset $n = 0\ncatch syscall write\ncommands\nsilent\nset $n = $n + 1\ncontinue\nend\nrun\nprint $n\n' > "$OUT/menu.gdb"
-$JP10 build tests/menu.j10 2> /dev/null
+jbuild normal tests/menu.j10 2> /dev/null
 tests/tools/ptyrun "$OUT/term.out" tests/term/menu_q.script "$(command -v gdb)" -q -nx -batch \
     -x "$OUT/menu.gdb" tests/menu > "$OUT/term.res" 2>&1
 writes=$(grep -a '^\$1 = ' "$OUT/term.out" | tr -d '\r')
@@ -2550,10 +2722,12 @@ else
     bad "term output goes out together" "writes: $writes" "$(tail -c 300 "$OUT/term.out")"
 fi
 fi      # gdb
+fi      # section 21
 
 # ------------------------------------------------------------------
 # 22. Stage 8: stats against the same program in C
 # ------------------------------------------------------------------
+if section 22; then
 
 # The files: random numbers written every way str_to_f64 takes them, big
 # enough that lines cross read's 65536-byte chunks; and the edges: no
@@ -2593,12 +2767,9 @@ printf -- '-0.0\n0.0\n-inf\n' > "$OUT/stats/signs"
 } > "$OUT/stats/long_lines"
 stats_fail=0
 stats_files=0
+enough stats-files $(ls "$OUT/stats" | wc -l) "the files stats is compared on"
 for kind in normal junk check; do
-    case "$kind" in
-        normal) $JP10 build tests/stats.j10 2> "$OUT/stats.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/stats.j10 2> "$OUT/stats.err" ;;
-        check)  $JP10 build --check tests/stats.j10 2> "$OUT/stats.err" ;;
-    esac || { bad "stats builds ($kind)" "$(cat "$OUT/stats.err")"; stats_fail=1; continue; }
+    jbuild $kind tests/stats.j10 2> "$OUT/stats.err" || { bad "stats builds ($kind)" "$(cat "$OUT/stats.err")"; stats_fail=1; continue; }
     for f in "$OUT"/stats/*; do
         case "$f" in *.out|*.err|*.want|*.wanterr) continue ;; esac
         [ "$kind" = normal ] && stats_files=$((stats_files + 1))
@@ -2643,11 +2814,7 @@ for f in empty one no_newline ties big; do
 done
 csort_fail=0
 for kind in normal junk check; do
-    case "$kind" in
-        normal) $JP10 build tests/csort.j10 2> "$OUT/csort.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/csort.j10 2> "$OUT/csort.err" ;;
-        check)  $JP10 build --check tests/csort.j10 2> "$OUT/csort.err" ;;
-    esac || { bad "csort builds ($kind)" "$(cat "$OUT/csort.err")"; csort_fail=1; continue; }
+    jbuild $kind tests/csort.j10 2> "$OUT/csort.err" || { bad "csort builds ($kind)" "$(cat "$OUT/csort.err")"; csort_fail=1; continue; }
     for f in random empty one no_newline ties big; do
         for how in file stdin; do
             if [ "$how" = file ]; then
@@ -2694,11 +2861,7 @@ fi
 
 # --- Calling C: exit, print beside printf, the frame ---------------------
 for kind in normal junk check; do
-    case "$kind" in
-        normal) $JP10 build tests/cexit.j10 2> "$OUT/cexit.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cexit.j10 2> "$OUT/cexit.err" ;;
-        check)  $JP10 build --check tests/cexit.j10 2> "$OUT/cexit.err" ;;
-    esac
+    jbuild $kind tests/cexit.j10 2> "$OUT/cexit.err"
     tests/cexit > "$OUT/cexit.out"
     status=$?
     if [ "$status" -eq 3 ] && [ "$(cat "$OUT/cexit.out")" = "bye 3" ]; then
@@ -2706,16 +2869,24 @@ for kind in normal junk check; do
     else
         bad "exit in a program that uses C ($kind build)" "status $status" "$(cat "$OUT/cexit.out")"
     fi
-    case "$kind" in
-        normal) $JP10 build tests/cprint.j10 2> "$OUT/cprint.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/cprint.j10 2> "$OUT/cprint.err" ;;
-        check)  $JP10 build --check tests/cprint.j10 2> "$OUT/cprint.err" ;;
-    esac
+    jbuild $kind tests/cprint.j10 2> "$OUT/cprint.err"
     tests/cprint > "$OUT/cprint.out" 2>&1
     if cmp -s "$OUT/cprint.out" tests/cprint.expected; then
         ok "printf and print take turns, in order, into a file ($kind build)"
     else
         bad "printf and print take turns, in order ($kind build)" "$(cat "$OUT/cprint.out")"
+    fi
+done
+# names of our own that C has too, in a program that uses C: a library's
+# public data name main, and its private names strlen and puts (tests/cnames)
+for kind in normal junk check; do
+    jbuild $kind tests/cnames/cnames.j10 2> "$OUT/cnames.err"
+    tests/cnames/cnames > "$OUT/cnames.out" 2>> "$OUT/cnames.err"
+    if cmp -s "$OUT/cnames.out" tests/cnames/cnames.expected; then
+        ok "a library's own main, strlen and puts stay apart from C's ($kind build)"
+    else
+        bad "a library's own main, strlen and puts stay apart from C's ($kind build)" "$(cat "$OUT/cnames.err")" \
+            "$(diff tests/cnames/cnames.expected "$OUT/cnames.out")"
     fi
 done
 diff lib/print.j10 lib/print_c.j10 > "$OUT/print_c.diff"
@@ -2737,7 +2908,7 @@ fi
 # into a line or lists; then a program that uses the file it wrote, and
 # mylib_extra, written by hand, in the three builds.
 if [ $HAVE_PKG = no ]; then
-    skip "jp10 header on mylib, the tests' own C library, and a program that uses it (section 22)" "$NEED_PKG"
+    skip "jp10 header on mylib, the tests' own C library, and a program that uses it (section 22)" "$NEED_PKG" 5
 elif cmp -s "$OUT/header/mylib.j10" tests/header/mylib.expected; then
     ok "jp10 header writes mylib's description file as expected"
 else
@@ -2746,6 +2917,7 @@ else
 fi
 for kind in normal junk check; do
     [ $HAVE_PKG = yes ] || break
+    rm -f "$OUT/header/use"
     case "$kind" in
         normal) PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
         junk)   PKG_CONFIG_PATH=tests/header JP10_TEST_BUILD=1 $JP10 build "$OUT/header/use.j10" 2> "$OUT/header/use.err" ;;
@@ -2762,6 +2934,7 @@ done
 # 8- and 16-bit arguments reach C widened to 32 bits: tests/widen/whole.s
 # gives back each argument's whole register or stack slot.
 for kind in plain test check; do
+    rm -f "$OUT/widen/widen"
     case $kind in
         plain) LIBRARY_PATH="$OUT/widen" $JP10 build "$OUT/widen/widen.j10" 2> "$OUT/widen.err" ;;
         test)  LIBRARY_PATH="$OUT/widen" JP10_TEST_BUILD=1 $JP10 build "$OUT/widen/widen.j10" 2> "$OUT/widen.err" ;;
@@ -2775,6 +2948,18 @@ for kind in plain test check; do
             "$(grep -v '^jp10: note' "$OUT/widen.err")" "$(diff tests/widen/widen.expected "$OUT/widen.got" | head -6)"
     fi
 done
+# 0 where C takes a callback is no callback: tests/nocallback/given.c says
+# which it was given, in registers and on the stack.
+for kind in normal junk check; do
+    LIBRARY_PATH="$OUT/nocallback" jbuild $kind "$OUT/nocallback/nocallback.j10" 2> "$OUT/nocallback.err"
+    LD_LIBRARY_PATH="$OUT/nocallback" "$OUT/nocallback/nocallback" > "$OUT/nocallback.got" 2>&1
+    if cmp -s "$OUT/nocallback.got" tests/nocallback/nocallback.expected; then
+        ok "0 where C takes a callback is no callback, in registers and on the stack ($kind build)"
+    else
+        bad "0 where C takes a callback is no callback ($kind build)" \
+            "$(cat "$OUT/nocallback.err")" "$(diff tests/nocallback/nocallback.expected "$OUT/nocallback.got")"
+    fi
+done
 
 # gdb, stopped in csort's compare, which C's qsort calls: the call stack
 # goes from compare through the C library's qsort back to the line of
@@ -2783,7 +2968,7 @@ done
 if [ $HAVE_GDB = no ]; then
     skip "gdb: stopped in csort's compare, bt goes through C's qsort (section 22)" "$NEED_GDB"
 else
-$JP10 build tests/csort.j10 2> "$OUT/csort-gdb.err"
+jbuild normal tests/csort.j10 2> "$OUT/csort-gdb.err"
 printf '3\n1\n2\n' > "$OUT/csort-gdb.txt"
 gdb -nx -batch -ex 'break compare' -ex "run $OUT/csort-gdb.txt" -ex 'bt' tests/csort \
     > "$OUT/csort-gdb.out" 2>&1
@@ -2820,7 +3005,8 @@ for spec in "cmath_h:math.h::" "string_h:string.h::" \
     dev=${rest#*:}
     if [ -n "$pkg" ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists "$pkg" 2> /dev/null; }; then
         skip "jp10 header on $h, the check of its file against the header, and the programs that use it (section 22)" \
-            "$NEED_PKG, and $lib's development package (Debian and Ubuntu: $dev)"
+            "$NEED_PKG, and $lib's development package (Debian and Ubuntu: $dev)" \
+            $(case $lib in gtk3) echo 0 ;; ncurses) echo 2 ;; *) echo 3 ;; esac)
         continue
     fi
     mkdir -p "$OUT/header/$lib"
@@ -2850,7 +3036,7 @@ for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2_h:SD
     [ -n "$pkg" ] && flags=$(pkg-config --cflags "$pkg")
     mkdir -p "$OUT/header/$lib/check"
     if tests/tools/hdrcheck "$OUT/header/$lib/$lib.j10" "$h" "$OUT/header/$lib/check" "$flags" \
-           > "$OUT/header/$lib/check.txt" 2>&1; then
+           > "$OUT/header/$lib/check.txt" 2>&1 && [ -s "$OUT/header/$lib/check.txt" ]; then
         ok "jp10 header's file for $h agrees with the header: $(tail -1 "$OUT/header/$lib/check.txt")"
     else
         bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
@@ -2893,7 +3079,7 @@ for spec in "cstd:cstd.h" "cmath:math.h"; do
     lib=${spec%%:*}; h=${spec#*:}
     mkdir -p "$OUT/header/$lib-check"
     if tests/tools/hdrcheck "lib/$lib.j10" "$h" "$OUT/header/$lib-check" "-Itests/c" \
-           > "$OUT/header/$lib-check.txt" 2>&1; then
+           > "$OUT/header/$lib-check.txt" 2>&1 && [ -s "$OUT/header/$lib-check.txt" ]; then
         ok "lib/$lib.j10 agrees with the C headers installed: $(tail -1 "$OUT/header/$lib-check.txt")"
     else
         bad "lib/$lib.j10 agrees with the C headers installed" "$(head -12 "$OUT/header/$lib-check.txt")"
@@ -2904,7 +3090,7 @@ mkdir -p "$OUT/header/mylib-check"
 if [ $HAVE_PKG = no ]; then
     :       # skipped above, with mylib's other tests
 elif tests/tools/hdrcheck "$OUT/header/mylib.j10" mylib/mylib.h "$OUT/header/mylib-check" \
-       "$(PKG_CONFIG_PATH=tests/header pkg-config --cflags mylib)" > "$OUT/header/mylib-check.txt" 2>&1; then
+       "$(PKG_CONFIG_PATH=tests/header pkg-config --cflags mylib)" > "$OUT/header/mylib-check.txt" 2>&1 && [ -s "$OUT/header/mylib-check.txt" ]; then
     ok "jp10 header's file for mylib.h agrees with the header: $(tail -1 "$OUT/header/mylib-check.txt")"
 else
     bad "jp10 header's file for mylib.h agrees with the header" "$(head -12 "$OUT/header/mylib-check.txt")"
@@ -2928,7 +3114,7 @@ function start {
     call exit(0)
 }
 EOF2
-    $JP10 build "$OUT/header/sdl2_h/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
+    jbuild normal "$OUT/header/sdl2_h/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
     if [ "$("$OUT/header/sdl2_h/sdlsize")" = "768 56" ]; then
         ok "jp10 header writes enum values and the size of a union as constants a program uses"
     else
@@ -2953,7 +3139,7 @@ function start {
     call exit(0)
 }
 EOF2
-    $JP10 build "$OUT/header/zlib/zcrc.j10" 2> "$OUT/header/zcrc.err"
+    jbuild normal "$OUT/header/zlib/zcrc.j10" 2> "$OUT/header/zcrc.err"
     if [ "$("$OUT/header/zlib/zcrc")" = "3610a686" ]; then
         ok "a program calls zlib's crc32 through the file jp10 header wrote"
     else
@@ -3014,39 +3200,46 @@ if [ $HAVE_PKG = yes ]; then
     else
         bad "a description file made from another version gives a warning" "$(cat "$OUT/again/warn.txt")"
     fi
-    root=$(pwd)
-    (cd "$OUT/again" && PKG_CONFIG_PATH="$root/tests/header" "$root/$JP10" header --again mylib.j10) \
-        2> "$OUT/again/again.err"
-    PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
-    if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
-        ok "jp10 header --again makes the file again for the version installed, and the warning goes"
-    else
-        bad "jp10 header --again makes the file again" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
-            "$(diff tests/header/mylib.expected "$OUT/again/mylib.j10" | head -5)"
-    fi
+    # jp10 by its full path, then by one from the folder it is run in
+    cp "$OUT/again/mylib.j10" "$OUT/again/old"
+    for how in full relative; do
+        cp "$OUT/again/old" "$OUT/again/mylib.j10"
+        jp10_there=$JP10_ABS
+        [ $how = full ] || jp10_there=./jp10-here
+        ln -sf "$JP10_ABS" "$OUT/again/jp10-here"
+        (cd "$OUT/again" && PKG_CONFIG_PATH="$ROOT/tests/header" "$jp10_there" header --again mylib.j10) \
+            2> "$OUT/again/again.err"
+        PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
+        if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
+            ok "jp10 header --again makes the file again for the version installed, and the warning goes (jp10 by a $how path)"
+        else
+            bad "jp10 header --again makes the file again (jp10 by a $how path)" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
+                "$(diff tests/header/mylib.expected "$OUT/again/mylib.j10" | head -5)"
+        fi
+    done
 else
-    skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG"
+    skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG" 3
 fi
 command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
     Give it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one." \
     -- $JP10 header nope no/such_header.h
+fi      # section 22
 
 # ------------------------------------------------------------------
 # 23. Stage 9: the everyday libraries, written in JP10
 # ------------------------------------------------------------------
+if section 23; then
 
 # The difficult folder (tests/dupes-scripts/make-folder.sh) holds what a
 # walk must get right: links that are not followed, a loop of links, a
 # folder that cannot be read, odd names, a path longer than Linux takes.
-# As root everything can be read, so the folder that cannot be read is not
-# missed.
+# As root everything can be read, so what cannot be read is skipped, here
+# and in the dupes tests that use the same folder.
 S9="$OUT/s9"
 mkdir -p "$S9"
 sh tests/dupes-scripts/make-folder.sh "$S9/difficult" difficult 2> "$S9/make.err" \
     || bad "make-folder.sh makes the difficult folder" "$(cat "$S9/make.err")"
-ROOT_USER=no
-[ "$(id -u)" = 0 ] && ROOT_USER=yes
 
 # files: the walk against find.  find lists what is past 4095 bytes too;
 # the walk gives "File name too long" for the folder holding each, as
@@ -3057,21 +3250,22 @@ find "$S9/difficult" -printf '%y %d %p\0' 2> /dev/null | sed -z 's/^[pscb] /o /'
 toolong=$(find "$S9/difficult" -printf '%p\0' 2> /dev/null | LC_ALL=C awk 'BEGIN { RS = "\0" }
     length($0) >= 4096 { d = $0; sub(/\/[^\/]*$/, "", d); if (length(d) < 4096) n++ }
     END { print n + 0 }')       # (each in a folder Linux can still open)
+want_locked=1
+locked_text=" the folder it cannot read and"
+if [ $ROOT_USER = yes ]; then
+    want_locked=0
+    locked_text=
+    skip "files: the walk reports a folder it cannot read, and goes on (section 23)" "$NEED_USER" 0
+fi
 for kind in normal junk check; do
-    case $kind in
-        normal) $JP10 build tests/files/walkprint.j10 2> "$S9/build.err" ;;
-        junk)   JP10_TEST_BUILD=1 $JP10 build tests/files/walkprint.j10 2> "$S9/build.err" ;;
-        check)  $JP10 build --check tests/files/walkprint.j10 2> "$S9/build.err" ;;
-    esac
+    jbuild $kind tests/files/walkprint.j10 2> "$S9/build.err"
     tests/files/walkprint "$S9/difficult" > "$S9/walk.bin" 2> "$S9/walk.err"
     grep -zav '^e ' "$S9/walk.bin" | sort -z > "$S9/walk.list"
     long=$(grep -zac ': File name too long$' "$S9/walk.bin")
     locked=$(grep -zac 'locked: Permission denied$' "$S9/walk.bin")
-    want_locked=1
-    [ $ROOT_USER = yes ] && want_locked=0
     if cmp -s "$S9/find.list" "$S9/walk.list" && [ "$long" = "$toolong" ] \
        && [ "$locked" = $want_locked ] && grep -qx 'pieces left: 0' "$S9/walk.err"; then
-        ok "files: the walk finds what find finds, never follows a link, reports the folder it cannot read and each path too long, and gives back its memory ($kind build)"
+        ok "files: the walk finds what find finds, never follows a link, reports$locked_text each path too long, and gives back its memory ($kind build)"
     else
         bad "files: the walk agrees with find ($kind build)" "$(grep -v '^jp10: note' "$S9/build.err")" \
             "too long: $long of $toolong; unreadable folder: $locked" "$(cat "$S9/walk.err")" \
@@ -3081,7 +3275,7 @@ done
 
 # files: file_info against stat, on every path the walk can reach; the
 # list is read with file_read_all
-$JP10 build tests/files/infoprint.j10 2> "$S9/build.err"
+jbuild normal tests/files/infoprint.j10 2> "$S9/build.err"
 find "$S9/difficult" -printf '%p\0' 2> /dev/null \
     | LC_ALL=C awk 'BEGIN { RS = "\0"; ORS = "\0" } length($0) < 4096' > "$S9/info.list"
 tests/files/infoprint "$S9/info.list" > "$S9/info.got" 2> "$S9/info.err"
@@ -3098,7 +3292,7 @@ fi
 
 # files: whole files read and written: empty, small, large, and every way
 # it can fail
-$JP10 build tests/files/fileops.j10 2> "$S9/build.err" \
+jbuild normal tests/files/fileops.j10 2> "$S9/build.err" \
     || bad "fileops builds" "$(cat "$S9/build.err")"
 FO="$S9/fileops"
 mkdir -p "$FO"
@@ -3135,7 +3329,7 @@ if [ $ROOT_USER = no ]; then
     chmod 000 "$FO/locked"
     fo_case "reading a file with no permission" "error Permission denied" read "$FO/locked"
 else
-    skip "files: a file with no permission (as root, every file can be read)" "a user other than root"
+    skip "files: reading a file with no permission (section 23)" "$NEED_USER"
 fi
 mkdir -p "$FO/vanish"
 echo gone > "$FO/vanish/file"
@@ -3158,8 +3352,8 @@ else
 fi
 
 # files: path_match against fnmatch, on 100,000 random patterns and names
-$JP10 build tests/files/globcheck.j10 2> "$S9/build.err"
-tests/tools/globagree "$S9" $(q 10000 100000)
+jbuild normal tests/files/globcheck.j10 2> "$S9/build.err"
+writes globagree "$S9" $(q 10000 100000)
 tests/files/globcheck "$S9/glob.in" > "$S9/glob.got" 2>&1
 if cmp -s "$S9/glob.want" "$S9/glob.got"; then
     ok "files: path_match agrees with fnmatch on 100,000 random patterns and names"
@@ -3169,7 +3363,7 @@ else
 fi
 
 # files: path names and error words
-$JP10 build tests/files/paths.j10 2> "$S9/build.err"
+jbuild normal tests/files/paths.j10 2> "$S9/build.err"
 if tests/files/paths | cmp -s - tests/files/paths.expected; then
     ok "files: path_join, path_base, path_dir_length and error_text"
 else
@@ -3179,7 +3373,7 @@ fi
 # sort: every kind against C, on random input and on the inputs that make
 # simple sorts slow or unstable, from 0 items to a million.  A million
 # must take under 3 seconds: a sort that is slow on bad input takes hours.
-$JP10 build tests/sort/sortcheck.j10 2> "$S9/build.err" \
+jbuild normal tests/sort/sortcheck.j10 2> "$S9/build.err" \
     || bad "sortcheck builds" "$(cat "$S9/build.err")"
 SO="$S9/sort"
 mkdir -p "$SO"
@@ -3190,7 +3384,8 @@ for kind in i64 u64 f64 text reads rec; do
     [ $kind = reads ] && gen=text
     for pattern in random sorted reversed equal few pipe saw; do
         for n in 0 1 2 15 16 17 33 100 1000; do
-            tests/tools/sortagree "$SO" $gen $n $pattern $n
+            rm -f "$SO/sort.in" "$SO/sort.want"        # never the last one again
+            writes sortagree "$SO" $gen $n $pattern $n
             tests/sort/sortcheck $kind "$SO/sort.in" > "$SO/got" 2> "$SO/err"
             sort_runs=$((sort_runs + 1))
             cmp -s "$SO/got" "$SO/sort.want" && grep -qx 'pieces left 0' "$SO/err" \
@@ -3208,7 +3403,8 @@ for kind in i64 u64 f64 text reads rec; do
     n=$(q 100000 1000000)
     [ $kind = rec ] && n=$(q 20000 200000)        # 12 sorts each
     for pattern in random sorted reversed equal few pipe saw; do
-        tests/tools/sortagree "$SO" $gen $n $pattern 11
+        rm -f "$SO/sort.in" "$SO/sort.want"
+        writes sortagree "$SO" $gen $n $pattern 11
         start=$(date +%s%N)
         tests/sort/sortcheck $kind "$SO/sort.in" > "$SO/got" 2> "$SO/err"
         took=$((($(date +%s%N) - start) / 1000000))
@@ -3220,7 +3416,7 @@ for kind in i64 u64 f64 text reads rec; do
 done
 [ "$sort_ok" = yes ] && ok "sort: $(q "100,000" "a million") items of each kind (records: $(q "20,000" "200,000"), 12 ways) agree with C, each under 3 s (slowest $slowest ms)" \
     || bad "sort: a million items" "$sort_ok"
-$JP10 build tests/sort/sortbad.j10 2> "$S9/build.err"
+jbuild normal tests/sort/sortbad.j10 2> "$S9/build.err"
 if tests/sort/sortbad | cmp -s - tests/sort/sortbad.expected; then
     ok "sort: sort_records refuses a key that does not lie inside the record, a kind that is not one, and n or bytes below 0, with -22"
 else
@@ -3232,7 +3428,7 @@ fi
 # heap used up, sort, strbuf, the walk, path_join and file_read_all say
 # so and change nothing; given the memory back, each works; nothing is
 # left on the heap.  tests/nomem/nomem.j10 says what it does.
-$JP10 build tests/nomem/nomem.j10 2> "$S9/build.err" || bad "nomem builds" "$(cat "$S9/build.err")"
+jbuild normal tests/nomem/nomem.j10 2> "$S9/build.err" || bad "nomem builds" "$(cat "$S9/build.err")"
 (ulimit -v 65536 && tests/nomem/nomem tests/nomem/nomem.j10) > "$S9/nomem.out" 2>&1
 if cmp -s "$S9/nomem.out" tests/nomem/nomem.expected; then
     ok "no memory: sort gives -12, strbuf -12, the walk -12, path_join 0, file_read_all -12, each changing nothing, under a 64 MiB limit; then each works"
@@ -3244,13 +3440,12 @@ fi
 # a --check build, whose heap checks its guard bytes; after every step the
 # text must end in a zero byte inside a piece as large as room says
 for kind in normal check; do
-    flag=
-    [ $kind = check ] && flag=--check
-    $JP10 build $flag tests/strbuf/strbufdrive.j10 2> "$S9/build.err" \
+    jbuild $kind tests/strbuf/strbufdrive.j10 2> "$S9/build.err" \
         || bad "strbufdrive builds ($kind)" "$(cat "$S9/build.err")"
     sb_ok=yes
     for seed in 1 2 3; do
-        tests/tools/strbufagree "$S9" $(q 10000 100000) $seed
+        rm -f "$S9/steps" "$S9/want"
+        writes strbufagree "$S9" $(q 10000 100000) $seed
         tests/strbuf/strbufdrive "$S9/steps" > "$S9/strbuf.got" 2> "$S9/strbuf.err"
         cmp -s "$S9/strbuf.got" "$S9/want" && grep -qx 'pieces left 0' "$S9/strbuf.err" \
             || { sb_ok="seed $seed: $(cat "$S9/strbuf.err") $(diff "$S9/want" "$S9/strbuf.got" | head -3)"; break; }
@@ -3261,7 +3456,7 @@ done
 
 # hash: every length from 0 to 1000, whole and in pieces, and a large file,
 # whole and by its first bytes, against XXH64 in C
-$JP10 build tests/hash/hashcheck.j10 2> "$S9/build.err" \
+jbuild normal tests/hash/hashcheck.j10 2> "$S9/build.err" \
     || bad "hashcheck builds" "$(cat "$S9/build.err")"
 if ! tests/tools/hashagree "$S9"; then
     bad "hash: the C XXH64 gives the published values"
@@ -3274,9 +3469,9 @@ head -c 100000000 /dev/urandom > "$S9/big" 2> /dev/null
 printf 'tail' >> "$S9/big"
 hash_ok=yes
 for args in "--file" "--first 0" "--first 4096" "--first 4097" "--first 100000004" "--first 999999999"; do
-    want=$(tests/tools/hashagree "$S9/big" $args)
+    want=$(writes hashagree "$S9/big" $args)
     got=$(tests/hash/hashcheck $args "$S9/big")
-    [ "$want" = "$got" ] || { hash_ok="$args: C $want, JP10 $got"; break; }
+    [ -n "$want" ] && [ "$want" = "$got" ] || { hash_ok="$args: C $want, JP10 $got"; break; }
 done
 [ "$hash_ok" = yes ] && ok "hash: hash_file of a 100 MB file agrees with C, whole and by its first 0, 4096, 4097 and more bytes" \
     || bad "hash: a large file" "$hash_ok"
@@ -3325,16 +3520,16 @@ dupes_against() {   # DUPES OUTNAME OPTIONS... -- OPERANDS...: one run of each, 
     why="dupes $* (status $du_js, nasmkit $du_ns): $(diff "$DU/$du_name.nk" "$DU/$du_name.jp" | head -4) $(diff "$DU/$du_name.nke" "$DU/$du_name.jpe" | head -4)"
     return 1
 }
-$JP10 build tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
+jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
 cp tests/dupes "$DU/dupes-normal"
-JP10_TEST_BUILD=1 $JP10 build tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-junk"
-$JP10 build --check tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-check"
-$JP10 build tests/dupes.j10 2> /dev/null
+jbuild junk tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-junk"
+jbuild check tests/dupes.j10 2> /dev/null && cp tests/dupes "$DU/dupes-check"
+jbuild normal tests/dupes.j10 2> /dev/null
 # every hash 0 or 1: a copy of jp10 whose hash library keeps one bit
 mkdir -p "$DU/h01/lib"
 cp src/*.c src/*.h "$DU/h01/"
 cp lib/*.j10 "$DU/h01/lib/"
-if tests/tools/mutate tests/dupes-scripts/hash01.mut "$DU/h01" \
+if tests/tools/mutate tests/dupes-scripts/hash01.mut "$DU/h01" && ! cmp -s lib/hash.j10 "$DU/h01/lib/hash.j10" \
    && gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$DU/h01/lib/syscalls.j10\"" -o "$DU/h01/jp10" "$DU"/h01/*.c \
    && cp tests/dupes.j10 "$DU/h01/dupes.j10" && "$DU/h01/jp10" build "$DU/h01/dupes.j10" 2> /dev/null; then
     cp "$DU/h01/dupes" "$DU/dupes-hash01"
@@ -3343,6 +3538,7 @@ else
 fi
 
 # the answer script on the difficult folder
+[ $ROOT_USER = no ] || skip "dupes: files and folders it cannot read, in the difficult folder and the random ones (section 23)" "$NEED_USER" 0
 sh tests/dupes-scripts/answer.sh "$S9/difficult" > "$DU/difficult.ans" 2> /dev/null
 for kind in normal junk check hash01; do
     "$DU/dupes-$kind" -p "$S9/difficult" > "$DU/difficult.p" 2> /dev/null
@@ -3412,9 +3608,9 @@ else
 fi
 
 if [ -z "$NASMKIT" ]; then
-    skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT"
+    skip "dupes: byte for byte against nasmkit's dupes" "$NEED_NASMKIT" 4
 elif ! have setsid || ! have timeout; then
-    skip "dupes: byte for byte against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
+    skip "dupes: byte for byte against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal" 4
 else
     for kind in normal junk check hash01; do
         du_ok=yes
@@ -3438,7 +3634,7 @@ for seed in $(seq 1 60); do
     [ -d "$R" ] && chmod -R u+rwx "$R"
     rm -rf "$R"
     mkdir -p "$R"
-    ops=$(tests/tools/dupesfolder "$R" $seed) || { du_bad="dupesfolder $seed failed"; break; }
+    ops=$(tests/tools/dupesfolder "$R" $seed) && [ -n "$ops" ] || { du_bad="dupesfolder $seed failed, or said nothing"; break; }
     du_folders=$((du_folders + 1))
     (cd "$R" && set -f && sh "$TOP/tests/dupes-scripts/answer.sh" $ops > answer.p 2> /dev/null)
     for kind in normal junk check hash01; do
@@ -3464,18 +3660,19 @@ if [ -z "$du_bad" ]; then
 else
     bad "dupes: random folders" "$du_bad"
 fi
-[ -n "$NASMKIT" ] || skip "dupes: random folders against nasmkit's dupes" "$NEED_NASMKIT"
+[ -n "$NASMKIT" ] || skip "dupes: random folders against nasmkit's dupes" "$NEED_NASMKIT" 0
 
 # dupes: 6,000 random sets of options and operands, against nasmkit's
 # dupes: the same status, standard output and standard error, but for what
 # this version leaves out (-D, -i, -L and --hash sha256, refused once
 # nasmkit's own checks pass)
-$JP10 build tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
+jbuild normal tests/dupes.j10 2> "$S9/build.err" || bad "dupes builds" "$(cat "$S9/build.err")"
 if [ -z "$NASMKIT" ]; then
     skip "dupes: options against nasmkit's dupes" "$NEED_NASMKIT"
 elif ! have setsid || ! have timeout; then
     skip "dupes: options against nasmkit's dupes" "setsid and timeout (util-linux and coreutils), to run it without a terminal"
-elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1; then
+elif sh tests/dupes-scripts/options.sh "$PWD/tests/dupes" "$NASMKIT" "$S9/options" 6000 1 > "$S9/options.out" 2>&1 \
+     && grep -qx '6000 sets, 0 different' "$S9/options.out"; then
     ok "dupes: 6,000 random sets of options give the same status, output and errors as nasmkit's dupes"
 else
     bad "dupes: options against nasmkit's dupes" "$(head -20 "$S9/options.out")"
@@ -3486,7 +3683,6 @@ fi
 # field, a program's own name); two libraries of one name each with their
 # own; --check with the library's Changes note where the error names a
 # line that uses the name; and files and folders it cannot read, reported
-case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac
 for name in area sides; do
     want=tests/users/$name.expected
     [ $name = sides ] && name=SIDES
@@ -3521,7 +3717,7 @@ if [ $ROOT_USER = no ]; then
         bad "jp10 users with a file and a folder it cannot read" "status $status" "$(cat "$S9/users.out")"
     fi
 else
-    skip "jp10 users with a file it cannot read (as root, every file can be read)" "a user other than root"
+    skip "jp10 users with a file and a folder it cannot read (section 23)" "$NEED_USER"
 fi
 
 # The public list: every public declaration in lib/ is as tests/public.list
@@ -3592,11 +3788,12 @@ fi
 
 chmod -R u+rwx "$S9" 2> /dev/null
 
-# ------------------------------------------------------------------
+fi      # section 23
 
 # ------------------------------------------------------------------
 # 24. jp10 learn: C as gcc compiled it, in JP10 (after stage 9)
 # ------------------------------------------------------------------
+if section 24; then
 
 # Each lesson in learn/: jp10 learn's output is what tests/learn/LESSON.expected
 # says, and builds; then tests/tools/learnagree runs each function on 10,000
@@ -3710,6 +3907,25 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
 fi
+# an objdump that writes something learn does not expect (here a relocation on
+# a line of its own, which -w puts beside the instruction): it stops with the
+# line, and guesses nothing
+mkdir -p "$LE/bin"
+cat > "$LE/bin/objdump" <<'EOF2'
+#!/bin/sh
+PATH=${PATH#*:}         # the real one, after this folder
+objdump "$@" | sed 's/^\( *[0-9a-f]*:\)\(.*\)$/\1\2\n\1\tR_X86_64_PLT32\tnowhere/'
+EOF2
+chmod +x "$LE/bin/objdump"
+PATH="$ROOT/$LE/bin:$PATH" $JP10 learn learn/count.c > "$LE/objdump.out" 2> "$LE/objdump.err"
+status=$?
+if [ $status = 1 ] && [ ! -s "$LE/objdump.out" ] \
+   && grep -q 'objdump wrote something it does not expect, in the instructions:$' "$LE/objdump.err" \
+   && grep -q 'R_X86_64_PLT32	nowhere$' "$LE/objdump.err"; then
+    ok "learn: an objdump it does not know stops it, with the line, and nothing is guessed"
+else
+    bad "learn: an objdump it does not know" "status $status" "$(head -5 "$LE/objdump.err")"
+fi
 # docs/learn.md: its worked lesson and its refused function are what jp10
 # learn prints for them
 awk '/^```text$/ { n++; on = 1; next } /^```$/ { on = 0 } on && n == 2' docs/learn.md > "$LE/doc_count.out"
@@ -3794,7 +4010,7 @@ learn_reasons() {
 LR="$LE/random"
 mkdir -p "$LR"
 rm -f "$LR"/rnd* "$LR"/drive_rnd*
-tests/tools/cgen "$LR" 500
+writes cgen "$LR" 500
 $JP10 learn "$LR/rnd.c" > "$LR/rnd.j10" 2> "$LR/rnd.err"
 status=$?
 written=$(grep -c '^function r[0-9]* {' "$LR/rnd.j10")
@@ -3858,7 +4074,7 @@ fi
 LO="$LE/own"
 rm -rf "$LO"
 mkdir -p "$LO"
-own_files=0 own_written=0 own_refused=0 own_bad=
+own_files=0 own_skips=0 own_written=0 own_refused=0 own_bad=
 : > "$LO/bad.txt"
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
@@ -3868,7 +4084,8 @@ for f in src/*.c tests/tools/*.c; do
     st=$?
     header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
     if [ $st = 1 ] && [ -n "$header" ] && ! grep -qF "\"$header\"" src/*.[ch] tests/tools/*.c; then
-        skip "learn: $f, one of JP10's own files (section 24)" "the C header $header, which gcc cannot find"
+        skip "learn: $f, one of JP10's own files (section 24)" "the C header $header, which gcc cannot find" 0
+        own_skips=$((own_skips + 1))
         rm -f "$LO/$b.j10"          # empty: nothing for the check below
         continue
     fi
@@ -3891,6 +4108,7 @@ for f in src/*.c tests/tools/*.c; do
     own_refused=$((own_refused + r))
 done
 cat "$LO"/*.j10 | grep '^#   why:  ' | learn_reasons > "$LO/reasons.own"
+enough learn-own $((own_files + own_skips)) "JP10's own files given to jp10 learn"
 own_stack=$(awk '/variables on the stack/ { print $1 }' "$LO/reasons.own")
 own_bycheck=$(awk '/jp10 check refused what learn wrote/ { print $1 }' "$LO/reasons.own")
 if [ -z "$own_bad" ] && [ -z "$own_bycheck" ]; then
@@ -3915,10 +4133,12 @@ if [ -z "$own_bad" ]; then
 else
     bad "learn: what it writes for JP10's own source checks" "$own_bad" "$(head -3 "$LO/check.out")"
 fi
+fi      # section 24
 
 # ------------------------------------------------------------------
 # 25. Stage 10: SDL, and lightwall, a game with it
 # ------------------------------------------------------------------
+if section 25; then
 
 # The game with no window: games/lightwall/walltext.  A test program is not
 # in the game's folder, where its libraries are found, so both are copied
@@ -3943,12 +4163,12 @@ lightwall_build() {     # JP10 KIND: $LW/KIND with the game built that way
 lightwall_seeds() {     # FOLDER FIRST LAST STEP [SECONDS]
     s=$2
     while [ "$s" -le "$3" ]; do
-        tests/tools/wallcheck --keys "$s" 2 > "$1/$2.keys"
+        writes wallcheck --keys "$s" 2 > "$1/$2.keys"
         timeout "${5:-60}" "$1/walltext" --moves --points 1 --seed "$s" --players $((s % 3)) \
             --drones $((4 - s % 3 - s % 2)) --speed $((s % 5 + 1)) --keys "$1/$2.keys" \
             > "$1/$2.moves" 2>&1
         status=$?
-        if [ $status != 0 ] || ! tests/tools/wallcheck "$1/$2.keys" < "$1/$2.moves" > "$1/$2.said"; then
+        if [ $status != 0 ] || ! tests/tools/wallcheck "$1/$2.keys" < "$1/$2.moves" > "$1/$2.said" || [ ! -s "$1/$2.said" ]; then
             echo "seed $s: status $status, $(head -2 "$1/$2.said" 2> /dev/null | tr '\n' ' ')" > "$1/$2.wrong"
             return
         fi
@@ -3994,7 +4214,7 @@ if [ -x "$LW/normal/walltext" ]; then
     $lw --seed 7 --drones 4 --moves > "$LW/b.out" 2>&1
     $lw --seed 8 --drones 4 --moves > "$LW/c.out" 2>&1
     if grep -q 'wins the game' "$LW/a.out" && cmp -s "$LW/a.out" "$LW/b.out" && ! cmp -s "$LW/a.out" "$LW/c.out" \
-        && tests/tools/wallcheck < "$LW/a.out" > "$LW/said"; then
+        && tests/tools/wallcheck < "$LW/a.out" > "$LW/said" && [ -s "$LW/said" ]; then
         ok "lightwall: four drones play to 5 points, the same game for the same seed, another for another ($(cat "$LW/said"))"
     else
         bad "lightwall: the same game for the same seed" "$(cat "$LW/said")" "$(diff "$LW/a.out" "$LW/b.out" | head -4)"
@@ -4078,13 +4298,14 @@ fi
 # Broken copies of the game: each tests/lightwall/broken/NAME.mut is one
 # mistake, which the positions or the referee must notice in a few games.
 lightwall_broken() {    # MUT
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     d="$LW/broken-$short"
     mkdir -p "$d"
     cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$d/"
     read -r what < "$1"
     if ! tests/tools/mutate "$1" "$d" 2> "$d/err" \
-        || ! $JP10 build "$d/walltext.j10" 2> "$d/err" || ! $JP10 build "$d/wallpos.j10" 2> "$d/err"; then
+        || ! jbuild normal "$d/walltext.j10" 2> "$d/err" || ! jbuild normal "$d/wallpos.j10" 2> "$d/err"; then
         bad "lightwall's broken copy $short builds" "$(head -4 "$d/err")"
         return
     fi
@@ -4126,11 +4347,7 @@ done
 NEED_SDL_X11="${sdl_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
 
 sdl_build() {   # DIR KIND: DIR/sdlshow, with the counters beside it
-    case $2 in
-        junk)  JP10_TEST_BUILD=1 $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
-        check) $JP10 build --check "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
-        *)     $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
-    esac && cp "$SD/sdlcount.so" "$SD/sdlwindow" "$1/"
+    jbuild $2 "$1/sdlshow.j10" > "$1/build.out" 2>&1 && cp "$SD/sdlcount.so" "$SD/sdlwindow" "$1/"
 }
 # sdl_run DIR VIDEO AUDIO COMMAND...: with those drivers and no display;
 # leaves out, err, count and sound.raw in DIR, and gives COMMAND's status
@@ -4144,7 +4361,7 @@ sdl_run() {
 }
 
 if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
-    skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL"
+    skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL" 40
 elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$SD/gcc.err" 2>&1 \
      || ! gcc -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
@@ -4155,17 +4372,16 @@ else
     sdl_here=$(pkg-config --modversion sdl2)
     if [ "$sdl_made" != "$sdl_here" ]; then
         skip "lib/sdl2.j10 against the header it was made from (section 25)" \
-            "SDL $sdl_made, and SDL $sdl_here is installed; jp10 header --again lib/sdl2.j10 makes the file for that"
+            "SDL $sdl_made, and SDL $sdl_here is installed; jp10 header --again lib/sdl2.j10 makes the file for that" 2
     else
         if tests/tools/hdrcheck lib/sdl2.j10 SDL2/SDL.h "$SD/lib" "$(pkg-config --cflags sdl2)" \
-               > "$SD/hdrcheck.txt" 2>&1; then
+               > "$SD/hdrcheck.txt" 2>&1 && [ -s "$SD/hdrcheck.txt" ]; then
             ok "lib/sdl2.j10 agrees with SDL's header: $(tail -1 "$SD/hdrcheck.txt")"
         else
             bad "lib/sdl2.j10 agrees with SDL's header" "$(head -12 "$SD/hdrcheck.txt")"
         fi
         cp lib/sdl2.j10 "$SD/lib/sdl2.j10"
-        case $JP10 in /*) sdl_jp10=$JP10 ;; *) sdl_jp10=$ROOT/$JP10 ;; esac
-        if (cd "$SD/lib" && "$sdl_jp10" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
+        if (cd "$SD/lib" && "$JP10_ABS" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
            && cmp -s "$SD/lib/sdl2.j10" lib/sdl2.j10; then
             ok "lib/sdl2.j10 is what jp10 header writes, every byte: --again gives the same file"
         else
@@ -4191,7 +4407,7 @@ else
             printf 'window open\nsquare at 144 96, 0 keys, 0 repeats\n' > "$D/want"
             if [ $status = 0 ] && cmp -s "$D/out" "$D/want" \
                && tones=$(sh tests/sdl/tones.sh "$D/sound.raw" 1) \
-               && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+               && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count") && [ -n "$tones" ] && [ -n "$counts" ]; then
                 ok "sdlshow with SDL's $video driver: $tones; $counts ($kind build)"
             else
                 bad "sdlshow with SDL's $video driver ($kind build)" "status $status" "$(cat "$D/out")" \
@@ -4225,7 +4441,7 @@ else
     done
 
     if [ -n "$sdl_x11_missing" ]; then
-        skip "sdlshow in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+        skip "sdlshow in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11" 23
     else
         for kind in $sdl_kinds; do
             D="$SD/$kind"
@@ -4253,7 +4469,7 @@ else
                 bad "sdlshow's broken copy $short builds" "$(head -4 "$D/build.out")"
                 continue
             fi
-            sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
+            JP10_BROKEN=1 sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
             if grep -q '^FAIL ' "$D/x11.out"; then
                 ok "broken copy of sdlshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
             else
@@ -4273,11 +4489,7 @@ rm -rf "$WIN"
 mkdir -p "$WIN"
 wall_build() {  # DIR KIND: DIR/lightwall and DIR/walltext, with what is loaded in front
     for p in lightwall walltext; do
-        case $2 in
-            junk)  JP10_TEST_BUILD=1 $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
-            check) $JP10 build --check "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
-            *)     $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
-        esac
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return 1
     done
     cp "$SD/sdlcount.so" "$SD/sdlwindow" "$WIN/sdltimes.so" "$1/"
 }
@@ -4307,7 +4519,7 @@ wall_kind() {   # KIND: without a screen
         status=$?
         if [ $status = 0 ] && cmp -s "$D/out" "$D/want" && [ ! -s "$D/err" ] \
            && { [ $points = 1 ] || [ "$rounds" -ge 20 ]; } \
-           && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+           && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count") && [ -n "$counts" ]; then
             ok "lightwall's window after a game of $rounds round(s), line for line the text game's: $counts ($kind build)"
         else
             bad "lightwall's window: a game to $points ($kind build)" "status $status, $rounds rounds" \
@@ -4362,7 +4574,7 @@ wall_same() {
     dir=$1 s=$2 last=$3 step=$4
     k="$dir/$s"
     while [ "$s" -le "$last" ]; do
-        tests/tools/wallcheck --keys "$s" 2 > "$k.keys"
+        writes wallcheck --keys "$s" 2 > "$k.keys"
         if [ $((s % 4)) = 0 ]; then     # and in some of them Escape, soon
             awk -v at=$((s * 37 % 600 + 20)) '$1 >= at { exit } { print } END { print at, "end" }' "$k.keys" > "$k.short"
             mv "$k.short" "$k.keys"
@@ -4393,6 +4605,7 @@ wall_same() {
     done
 }
 wall_same_broken() {    # MUT: one more mistake, for the random games and real keys
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/same-$short"
     mkdir -p "$D"
@@ -4415,6 +4628,7 @@ wall_same_broken() {    # MUT: one more mistake, for the random games and real k
     fi
 }
 wall_broken() { # MUT
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/broken-$short"
     mkdir -p "$D"
@@ -4432,7 +4646,7 @@ wall_broken() { # MUT
     fi
 }
 if [ ! -x "$SD/sdlwindow" ] || [ ! -f "$SD/sdlcount.so" ]; then
-    skip "lightwall in its window (section 25)" "$NEED_SDL"
+    skip "lightwall in its window (section 25)" "$NEED_SDL" $(count_of lightwall-window)
 elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$WIN/gcc.err" 2>&1; then
     bad "tests/tools/sdltimes.c builds" "$(head -5 "$WIN/gcc.err")"
@@ -4475,7 +4689,7 @@ else
     done
     wait
     if [ -n "$sdl_x11_missing" ]; then
-        skip "lightwall in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+        skip "lightwall in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11" $(count_of lightwall-x11)
     else
         for kind in $wall_kinds; do
             { sh tests/lightwall/x11.sh "$WIN/$kind" $kind 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
@@ -4535,6 +4749,9 @@ else
     bad "make in a copy of the project" "first: $(cat "$MC/make1.out" | cut -c1-80)" \
         "second: $(cat "$MC/make2.out" | cut -c1-80)"
 fi
+fi      # section 25
+
+section_end
 
 ls -la --time-style=+%s lib > "$OUT/lib.after"
 if cmp -s "$OUT/lib.before" "$OUT/lib.after"; then
@@ -4545,6 +4762,15 @@ fi
 
 echo
 echo "$pass passed, $fail failed, $skipped skipped"
+if [ -n "$section_new" ]; then
+    echo
+    echo "tests/checks.count has fewer checks than were run: raise these lines"
+    echo "(the $(q first second) number):$section_new"
+fi
+if [ -n "$SECTIONS" ]; then
+    echo
+    echo "Only these sections ran (JP10_SECTIONS): $SECTIONS"
+fi
 if [ $QUICK = 1 ]; then
     echo
     echo "This was the quick run (make check): small counts, and only the broken"

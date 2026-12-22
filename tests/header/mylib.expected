@@ -89,6 +89,8 @@ functions
     public c my_event(v: *my_value) returns i32
     public c my_tag(t: reads *my_tagged, out: **my_tagged) returns i32
     public c my_hold(h: *my_holder)
+    public c my_say(text_: reads *u8, end: i8) returns i32
+    public c my_word(words: **u8, lengths: reads *i8) returns *u8
 
 # Left out, for a person to write by hand:
 #   MYLIB_H: a macro with no value
