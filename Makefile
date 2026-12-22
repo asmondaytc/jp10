@@ -70,7 +70,7 @@ clean:
 	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
-	      tests/hash/hashcheck tests/dupes games/lightwall/walltext
+	      tests/hash/hashcheck tests/dupes games/lightwall/walltext tests/sdl/sdlshow
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

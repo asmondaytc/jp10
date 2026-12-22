@@ -176,6 +176,7 @@ lib/print_c.j10	function eprint_f64(xmm0: f64) changes rax, rcx, rdx, rsi, rdi, 
 lib/print_c.j10	function eprint_f64_places(xmm0: f64, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_f32(xmm0: f32) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/print_c.j10	function eprint_f32_places(xmm0: f32, rdi: i64) changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/sdl2_extra.j10	text SDL_HINT_FRAMEBUFFER_ACCELERATION = "SDL_FRAMEBUFFER_ACCELERATION"
 lib/sort.j10	const SORT_I32 = 1
 lib/sort.j10	const SORT_U32 = 2
 lib/sort.j10	const SORT_I64 = 3

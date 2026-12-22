@@ -148,7 +148,7 @@ A C library comes into JP10 as a description file, which
 `jp10 header` writes from the library's header:
 
 ```
-jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10
+jp10 header zlib zlib.h zlib > zlib.j10
 ```
 
 The file says which version of the library it was made from, and how. If
@@ -156,8 +156,13 @@ the version installed is a different one, a program that uses the file
 gets a warning with the command that makes it again for that version:
 
 ```
-jp10 header --again sdl2.j10
+jp10 header --again zlib.j10
 ```
+
+SDL2 comes with JP10 that way: `lib/sdl2.j10`, for `use sdl2`, is what
+`jp10 header` wrote for SDL 2.32.74. With another version installed, the
+same warning says how to make it again. `lib/sdl2_extra.j10` has what
+`jp10 header` cannot write, by hand.
 
 A program that uses a C library that is not installed gets one message,
 at the library's link line, naming the library and saying that its

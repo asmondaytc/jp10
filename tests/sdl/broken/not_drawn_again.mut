@@ -1,0 +1,7 @@
+# A window shown again is not drawn again.
+file sdlshow.j10
+old
+                    mov draw(), status
+new
+                    mov 0, status
+end

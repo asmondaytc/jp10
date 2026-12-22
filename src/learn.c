@@ -409,7 +409,7 @@ static char *jp10_type(CType *t, const char **why);
 /* A struct a function uses: its fields must all have JP10 types */
 static char *use_struct(CType *t, const char **why)
 {
-    int k;
+    int k, mine;
 
     if (t->name == NULL || t->name[0] == '\0') {
         *why = "a struct with no name";
@@ -425,7 +425,10 @@ static char *use_struct(CType *t, const char **why)
         *why = "a struct whose fields the debugging information does not give";
         return NULL;
     }
-    /* listed before its fields are looked at: a struct may point to itself */
+    /* Listed before its fields are looked at: a struct may point to itself.
+     * If a field is refused, it goes again, and so does every struct its
+     * fields brought in after it: one of them may point back to it. */
+    mine = nlstructs;
     lstructs = grow_one(lstructs, (size_t)nlstructs, sizeof *lstructs);
     lstructs[nlstructs++] = t;
     for (k = 0; k < t->nmembers; k++) {
@@ -433,7 +436,7 @@ static char *use_struct(CType *t, const char **why)
         char *ft;
 
         if (t->members[k].name == NULL || is_reserved_word(t->members[k].name)) {
-            nlstructs--;
+            nlstructs = mine;
             *why = "a struct with a field whose name is a JP10 word, or that has none";
             return NULL;
         }
@@ -450,7 +453,7 @@ static char *use_struct(CType *t, const char **why)
             ft = jp10_type(m, why);
         }
         if (ft == NULL) {
-            nlstructs--;
+            nlstructs = mine;
             return NULL;
         }
     }

@@ -46,6 +46,11 @@
 #      on random and edge files, in every build; csort against sort -n,
 #      C's exit, print_c, and jp10 header on a library of its own and on
 #      the C libraries installed
+#  23. Stage 9: the everyday libraries and dupes, jp10 users, the public list
+#  24. jp10 learn
+#  25. Stage 10: lightwall with no window, and SDL: lib/sdl2.j10 against the
+#      real header, and tests/sdl/sdlshow.j10 with SDL's dummy drivers and
+#      in a window on an X display of its own (Xvfb, xdotool and xwd)
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 
@@ -2736,9 +2741,11 @@ fi      # gdb
 # with its development package.
 header_libs=""
 # math.h and string.h are the C library's own, with no pkg-config name.
+# (sdl2_h, not sdl2: lib/ has an sdl2 of its own, perhaps from another
+# version, and two libraries of one name are refused.)
 for spec in "cmath_h:math.h::" "string_h:string.h::" \
             "zlib:zlib.h:zlib:zlib1g-dev; Fedora: zlib-devel" \
-            "sdl2:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
+            "sdl2_h:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
             "ncurses:ncurses.h:ncurses:libncurses-dev; Fedora: ncurses-devel" \
             "gtk3:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}
@@ -2767,7 +2774,7 @@ done
 # What jp10 header wrote, against the real headers: tests/tools/hdrcheck
 # compiles C files that make gcc give every function's argument and result
 # types, and every struct's size and field places, and every constant.
-for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" \
+for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2_h:SDL2/SDL.h:sdl2" \
             "ncurses:ncurses.h:ncurses"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
     [ -s "$OUT/header/$lib/$lib.j10" ] || continue
@@ -2785,7 +2792,7 @@ done
 # files, as gcc's preprocessor lists them, is a name in the file jp10
 # header wrote, as a constant or in the list at its end (names C keeps for
 # itself are only counted there).
-for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
+for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2_h:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}; own=${rest#*:}
     [ -s "$OUT/header/$lib/$lib.j10" ] || continue
     echo "#include <$h>" | gcc -w $(pkg-config --cflags "$pkg") -E -dD -x c - 2> /dev/null | awk -v own="$own" '
@@ -2836,11 +2843,11 @@ else
 fi
 # The enum values and sizes are there: SDL_KEYDOWN, an enum value, and the
 # size of SDL_Event, a union, used by a program.
-if [ -d "$OUT/header/sdl2" ]; then
-    cat > "$OUT/header/sdl2/sdlsize.j10" <<'EOF2'
+if [ -d "$OUT/header/sdl2_h" ]; then
+    cat > "$OUT/header/sdl2_h/sdlsize.j10" <<'EOF2'
 program sdlsize
 use print
-use sdl2
+use sdl2_h
 
 buffers  event : u8[SIZEOF_SDL_Event]
 
@@ -2853,8 +2860,8 @@ function start {
     call exit(0)
 }
 EOF2
-    $JP10 build "$OUT/header/sdl2/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
-    if [ "$("$OUT/header/sdl2/sdlsize")" = "768 56" ]; then
+    $JP10 build "$OUT/header/sdl2_h/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
+    if [ "$("$OUT/header/sdl2_h/sdlsize")" = "768 56" ]; then
         ok "jp10 header writes enum values and the size of a union as constants a program uses"
     else
         bad "jp10 header writes enum values and union sizes" "$(cat "$OUT/header/sdlsize.err")"
@@ -3595,6 +3602,18 @@ if grep -q '^use cmath$' "$LE/clib.j10" && grep -q '^use cstd$' "$LE/clib.j10" \
 else
     bad "learn: the C library calls" "$(grep -n 'use c\|printf\|perror' "$LE/clib.j10")"
 fi
+# a struct refused for one of its fields goes from the top of the output,
+# and one its other fields brought in stays only where a function uses it
+$JP10 learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
+if (cd "$LE" && $JP10_ABS check closed.j10) > "$LE/closed.out" 2>&1 && [ ! -s "$LE/closed.out" ] \
+   && grep -q '^# picture_count: not written in JP10$' "$LE/closed.j10" \
+   && grep -q '^function size_wide {$' "$LE/closed.j10" \
+   && grep -q '^struct  public size {$' "$LE/closed.j10" && ! grep -q 'public picture {\|(null)' "$LE/closed.j10"; then
+    ok "learn: a struct with a pointer to one only declared is refused whole, and leaves nothing at the top"
+else
+    bad "learn: a struct with a pointer to one only declared" "$(cat "$LE/closed.err" "$LE/closed.out")" \
+        "$(grep -n 'public\|not written' "$LE/closed.j10")"
+fi
 # a refused function: no JP10 for it, its C line, gcc's instruction and the
 # reason where it would be, and its name at the end with status 1
 if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
@@ -3772,6 +3791,9 @@ mkdir -p "$LO"
 own_files=0 own_written=0 own_refused=0 own_bad=
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
+    if [ "$b" = sdlcount ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; }; then
+        continue        # it includes SDL's header: section 25 skips it too
+    fi
     case $f in tests/*) b=tools_$b ;; esac
     timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
         > "$LO/$b.j10" 2> "$LO/$b.err"
@@ -3814,7 +3836,7 @@ else
 fi
 
 # ------------------------------------------------------------------
-# 25. Stage 10: lightwall, a game with SDL
+# 25. Stage 10: SDL, and lightwall, a game with it
 # ------------------------------------------------------------------
 
 # The game with no window: games/lightwall/walltext.  A test program is not
@@ -4006,6 +4028,167 @@ for mut in tests/lightwall/broken/*.mut; do
     pass=$((pass + $(grep -c '^pass  ' "$line")))
     fail=$((fail + $(grep -c '^FAIL  ' "$line")))
 done
+
+# --- SDL itself (part 3) -----------------------------------------------
+# lib/sdl2.j10 is what jp10 header writes, and nothing else; then
+# tests/sdl/sdlshow.j10, a small program with a window, keys and a tone.
+# Never on the screen in use, and never a sound: SDL's dummy, offscreen and
+# disk drivers, and an X display of its own (tests/sdl/x11.sh).
+SD="$OUT/sdl"
+mkdir -p "$SD/lib"
+NEED_SDL="$NEED_PKG, and SDL2's development package (Debian and Ubuntu: apt install libsdl2-dev; Fedora: dnf install SDL2-devel)"
+sdl_kinds="normal junk check"
+sdl_x11_missing=""
+for tool in Xvfb xdotool xwd; do
+    have $tool || sdl_x11_missing="$sdl_x11_missing $tool"
+done
+NEED_SDL_X11="${sdl_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
+
+sdl_build() {   # DIR KIND: DIR/sdlshow, with the counters beside it
+    case $2 in
+        junk)  JP10_TEST_BUILD=1 $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+        check) $JP10 build --check "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+        *)     $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+    esac && cp "$SD/sdlcount.so" "$SD/sdlwindow" "$1/"
+}
+# sdl_run DIR VIDEO AUDIO COMMAND...: with those drivers and no display;
+# leaves out, err, count and sound.raw in DIR, and gives COMMAND's status
+sdl_run() {
+    d=$1 v=$2 a=$3
+    shift 3
+    rm -f "${d:?}/count" "${d:?}/sound.raw"
+    timeout 30 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER="$v" SDL_AUDIODRIVER="$a" \
+        SDL_DISKAUDIOFILE="$d/sound.raw" SDLCOUNT="$d/count" LD_PRELOAD="$ROOT/$d/sdlcount.so" \
+        "$@" > "$d/out" 2> "$d/err"
+}
+
+if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
+    skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL"
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
+         $(pkg-config --cflags --libs sdl2) -ldl > "$SD/gcc.err" 2>&1 \
+     || ! gcc -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
+         $(pkg-config --cflags --libs sdl2) >> "$SD/gcc.err" 2>&1; then
+    bad "tests/tools/sdlcount.c builds" "$(head -5 "$SD/gcc.err")"
+else
+    sdl_made=$(sed -n 's/^# Made from: sdl2 //p' lib/sdl2.j10)
+    sdl_here=$(pkg-config --modversion sdl2)
+    if [ "$sdl_made" != "$sdl_here" ]; then
+        skip "lib/sdl2.j10 against the header it was made from (section 25)" \
+            "SDL $sdl_made, and SDL $sdl_here is installed; jp10 header --again lib/sdl2.j10 makes the file for that"
+    else
+        if tests/tools/hdrcheck lib/sdl2.j10 SDL2/SDL.h "$SD/lib" "$(pkg-config --cflags sdl2)" \
+               > "$SD/hdrcheck.txt" 2>&1; then
+            ok "lib/sdl2.j10 agrees with SDL's header: $(tail -1 "$SD/hdrcheck.txt")"
+        else
+            bad "lib/sdl2.j10 agrees with SDL's header" "$(head -12 "$SD/hdrcheck.txt")"
+        fi
+        cp lib/sdl2.j10 "$SD/lib/sdl2.j10"
+        case $JP10 in /*) sdl_jp10=$JP10 ;; *) sdl_jp10=$ROOT/$JP10 ;; esac
+        if (cd "$SD/lib" && "$sdl_jp10" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
+           && cmp -s "$SD/lib/sdl2.j10" lib/sdl2.j10; then
+            ok "lib/sdl2.j10 is what jp10 header writes, every byte: --again gives the same file"
+        else
+            bad "lib/sdl2.j10 is what jp10 header writes" "$(head -3 "$SD/again.txt")" \
+                "$(diff lib/sdl2.j10 "$SD/lib/sdl2.j10" | head -6)" "Never change it by hand: that goes in lib/sdl2_extra.j10."
+        fi
+    fi
+    # the hint sdl2_extra.j10 names is the header's own text
+    hint=$(printf '#include <SDL2/SDL.h>\nSDL_HINT_FRAMEBUFFER_ACCELERATION\n' \
+        | gcc -E -P $(pkg-config --cflags sdl2) -x c - 2> /dev/null | tail -1)
+    if [ -n "$hint" ] && grep -qF "public SDL_HINT_FRAMEBUFFER_ACCELERATION = $hint" lib/sdl2_extra.j10; then
+        ok "lib/sdl2_extra.j10 has SDL's own text for the hint: $hint"
+    else
+        bad "lib/sdl2_extra.j10 has SDL's own text for the hint" "the header has $hint"
+    fi
+
+    for kind in $sdl_kinds; do
+        D="$SD/$kind"
+        mkdir -p "$D"
+        cp tests/sdl/sdlshow.j10 "$D/"
+        if ! sdl_build "$D" $kind; then
+            bad "sdlshow builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        for video in dummy offscreen; do
+            tones="" counts=""
+            sdl_run "$D" $video disk "./$D/sdlwindow"
+            cp "$D/count" "$D/c.count" 2> /dev/null
+            sdl_run "$D" $video disk "./$D/sdlshow" 10
+            status=$?
+            printf 'window open\nsquare at 144 96, 0 keys, 0 repeats\n' > "$D/want"
+            if [ $status = 0 ] && cmp -s "$D/out" "$D/want" \
+               && tones=$(sh tests/sdl/tones.sh "$D/sound.raw" 1) \
+               && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+                ok "sdlshow with SDL's $video driver: $tones; $counts ($kind build)"
+            else
+                bad "sdlshow with SDL's $video driver ($kind build)" "status $status" "$(cat "$D/out")" \
+                    "$(tail -3 "$D/err")" "$tones" "$counts"
+            fi
+        done
+        # no sound device: one line that says so, and it goes on
+        sdl_run "$D" dummy no_such_driver "./$D/sdlshow" 3
+        status=$?
+        if [ $status = 0 ] && cmp -s "$D/out" "$D/want" && [ "$(wc -l < "$D/err")" = 1 ] \
+           && grep -q '^sdlshow: no sound: ' "$D/err" && grep -qx 'audio 0 0' "$D/count"; then
+            ok "sdlshow with no sound device says so in one line, and goes on ($kind build)"
+        else
+            bad "sdlshow with no sound device ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+        # no display: one line, status 1, and nothing left open
+        sdl_run "$D" no_such_driver dummy "./$D/sdlshow" 3
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+           && grep -q '^sdlshow: ' "$D/err" && grep -qx 'window 0 0' "$D/count" && grep -qx 'quit 1' "$D/count"; then
+            ok "sdlshow with no display says why in one line, and ends with status 1 ($kind build)"
+        else
+            bad "sdlshow with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+
+    if [ -n "$sdl_x11_missing" ]; then
+        skip "sdlshow in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+    else
+        for kind in $sdl_kinds; do
+            D="$SD/$kind"
+            [ -x "$D/sdlshow" ] || continue
+            sh tests/sdl/x11.sh "$D" $kind > "$D/x11.out" 2>&1
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$D/x11.out"
+            [ $nlines -gt 0 ] || bad "sdlshow in a real window ran its tests ($kind build)" "$(tail -3 "$D/x11.out")"
+        done
+        # Broken copies: each tests/sdl/broken/NAME.mut is one mistake, which
+        # the tests in the window must notice.
+        for mut in tests/sdl/broken/*.mut; do
+            short=$(basename "$mut" .mut)
+            D="$SD/broken-$short"
+            mkdir -p "$D"
+            cp tests/sdl/sdlshow.j10 "$D/"
+            read -r what < "$mut"
+            if ! tests/tools/mutate "$mut" "$D" 2> "$D/build.out" || ! sdl_build "$D" normal; then
+                bad "sdlshow's broken copy $short builds" "$(head -4 "$D/build.out")"
+                continue
+            fi
+            sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
+            if grep -q '^FAIL ' "$D/x11.out"; then
+                ok "broken copy of sdlshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of sdlshow not caught: ${what#\# }"
+            fi
+        done
+    fi
+fi
+# (its lines are SDL's, and change with its version: hdrcheck holds them)
+if grep -q '^lib/sdl2_extra[.]j10' tests/public.list && ! grep -q '^lib/sdl2[.]j10' tests/public.list; then
+    ok "the public list has sdl2_extra, written by hand, and not sdl2, which jp10 header writes"
+else
+    bad "the public list has sdl2_extra and not sdl2"
+fi
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of
 # the first folder, which reads that folder's lib/: make must build it

@@ -1,0 +1,375 @@
+######################################################################
+##  sdlshow.j10: a window, the keys and a sound, with SDL (stage 10)
+######################################################################
+#     sdlshow                      until Escape, or the window is closed
+#     sdlshow 30                   at most 30 frames
+#
+# The arrows move the square, a step for each press: a key held down
+# repeats, and the repeats are only counted.  Space plays the tone, which
+# also plays at the start.  With no sound device it goes on in silence.
+program sdlshow
+use print
+use strings
+use sdl2
+use sdl2_extra
+
+const   WIDTH = 320
+        HEIGHT = 240
+        SIDE = 32                          # the square, and one step of it
+        RATE = 44100                       # samples in a second
+        HALF = 50                          # samples in half a wave: 441 Hz
+        SAMPLES = 4400                     # 0.1 s, 44 whole waves
+        LOUD = 6000
+
+data    window  : *SDL_Window = 0
+        device  : u32 = 0                  # 0: no sound
+        left    : i32 = 144                # the square's top left corner
+        top     : i32 = 96
+        keys    : i64 = 0
+        repeats : i64 = 0
+
+buffers event   : SDL_Event
+        want    : SDL_AudioSpec
+        changed : SDL_Rect[2]              # where the square was, and is
+        tone    : i16[SAMPLES]
+
+functions
+    fill(rdi at: *SDL_Rect, rsi red: u8, rdx green: u8, rcx blue: u8)
+        returns rax status: i32             # one rectangle of the window's picture
+        uses    window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    square()                               # changed[1]: where the square is
+        uses    left, top
+        changes rax, changed
+    draw()                                 # the whole picture
+        returns rax status: i32             # as for all of these: 0, or negative
+        uses    window, left, top
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, changed
+    move(rdi right: i32, rsi down: i32)    # the square, unless it would leave
+        returns rax status: i32
+        uses    window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, left, top, changed
+    make_tone()
+        changes rax, rcx, rdx, tone
+    sound_open()                           # device stays 0 if there is none
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, device, want, tone
+    play()
+        uses    device, tone
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    key(rdi k: reads *SDL_KeyboardEvent)
+        returns rax status: i32             # 0, 1 to stop, or negative
+        uses    window, device, tone
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, left, top, changed, keys, repeats
+    read_events()                          # every event that waits
+        returns rax status: i32             # as key
+        uses    window, device, tone
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, left, top, changed, keys, repeats, event
+    run(rdi frames: i64)                   # until a key or an event stops it
+        returns rax status: i32
+        uses    device, tone
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes window, left, top, changed, keys, repeats, event
+    finish_sound()                         # wait until the queue is empty
+        uses    device
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function fill {
+    regs  rbx to    : *SDL_Surface
+          r12 rect  : *SDL_Rect
+          r13 r     : u8
+          r14 g     : u8
+          r15 b     : u8
+          rdi shape : *SDL_PixelFormat
+          rax color : u32
+
+    preserve rbx, r12-r15 {
+        mov at, rect
+        mov red, r
+        mov green, g
+        mov blue, b
+        mov SDL_GetWindowSurface(window), to
+        if to = 0 {
+            mov -1, status
+            return
+        }
+        mov to.format, shape
+        mov SDL_MapRGB(shape, r, g, b), color
+        mov SDL_FillRect(to, rect, color), status
+    }
+}
+
+function draw {
+    regs  rdi r : *SDL_Rect
+
+    lea changed, r
+    mov 0, changed[0].x
+    mov 0, changed[0].y
+    mov WIDTH, changed[0].w
+    mov HEIGHT, changed[0].h
+    mov fill(r, 16, 20, 32), status        # the background
+    if status < 0 { return }
+
+    lea changed, r                         # red, green and blue along the bottom
+    mov HEIGHT - 16, changed[0].y
+    mov 16, changed[0].w
+    mov 16, changed[0].h
+    mov fill(r, 220, 40, 40), status
+    if status < 0 { return }
+    lea changed, r
+    mov 16, changed[0].x
+    mov fill(r, 40, 200, 80), status
+    if status < 0 { return }
+    lea changed, r
+    mov 32, changed[0].x
+    mov fill(r, 60, 90, 230), status
+    if status < 0 { return }
+
+    call square()
+    lea changed[1], r
+    mov fill(r, 240, 180, 40), status
+    if status < 0 { return }
+    mov SDL_UpdateWindowSurface(window), status
+}
+
+function square {
+    regs  rax v : i32
+
+    mov left, v
+    mov v, changed[1].x
+    mov top, v
+    mov v, changed[1].y
+    mov SIDE, changed[1].w
+    mov SIDE, changed[1].h
+}
+
+function move {
+    regs  rdi r : *SDL_Rect
+
+    add left, right
+    add top, down
+    if right < 0 || right > WIDTH - SIDE || down < 0 || down > HEIGHT - 16 - SIDE {
+        mov 0, status
+        return
+    }
+    mov left, changed[0].x                 # where it was
+    mov top, changed[0].y
+    mov SIDE, changed[0].w
+    mov SIDE, changed[0].h
+    mov right, left
+    mov down, top
+    call square()
+    lea changed, r
+    mov fill(r, 16, 20, 32), status
+    if status < 0 { return }
+    lea changed[1], r
+    mov fill(r, 240, 180, 40), status
+    if status < 0 { return }
+    lea changed, r
+    mov SDL_UpdateWindowSurfaceRects(window, r, 2), status     # only what changed
+}
+
+function make_tone {
+    regs  rax v : i16
+          rcx i : i64
+          rdx n : i64                      # samples left in this half wave
+
+    mov LOUD, v
+    mov HALF, n
+    mov 0, i
+    loop {
+        mov v, tone[i]
+        dec n
+        jne {                              # the half goes on: skip
+            neg v
+            mov HALF, n
+        }
+        inc i
+        cmp SAMPLES, i
+    } jl
+}
+
+function sound_open {
+    regs  rax v : i32
+          rax d : u32
+          rdi w : *SDL_AudioSpec
+
+    mov SDL_InitSubSystem(SDL_INIT_AUDIO), v
+    if v < 0 { return }
+    mov RATE, want.freq
+    mov AUDIO_S16LSB, want.format
+    mov 1, want.channels
+    mov 512, want.samples
+    mov 0, want.callback_                  # none: the samples are queued
+    lea want, w
+    mov SDL_OpenAudioDevice(0, 0, w, 0, 0), d
+    mov d, device
+    if d = 0 { return }
+    call make_tone()
+    call SDL_PauseAudioDevice(device, 0)   # it starts paused
+}
+
+function play {
+    regs  rsi p : reads *i16
+
+    if device = 0 { return }
+    lea tone, p
+    call SDL_QueueAudio(device, p as reads *u8, sizeof(i16[SAMPLES]))
+}
+
+function key {
+    regs  rbx sym   : i32
+          rdi right : i32
+          rsi down  : i32
+
+    preserve rbx {
+        if k.repeat != 0 {                 # still held down
+            inc repeats
+            mov 0, status
+            return
+        }
+        inc keys
+        mov k.keysym.sym, sym
+        call print("key ", sym, "\n")
+        if sym = SDLK_ESCAPE {
+            mov 1, status
+            return
+        }
+        if sym = SDLK_SPACE { call play() }
+        mov 0, right
+        mov 0, down
+        if sym = SDLK_LEFT { mov -SIDE, right }
+        if sym = SDLK_RIGHT { mov SIDE, right }
+        if sym = SDLK_UP { mov -SIDE, down }
+        if sym = SDLK_DOWN { mov SIDE, down }
+        mov 0, status
+        if right != 0 || down != 0 { mov move(right, down), status }
+    }
+}
+
+function read_events {
+    regs  rdi e   : *SDL_Event
+          rsi k   : reads *SDL_KeyboardEvent
+          rsi w   : reads *SDL_WindowEvent
+          rcx t   : u32
+
+    loop {
+        lea event, e
+        mov SDL_PollEvent(e), status
+        if status = 0 { return }           # no more
+        lea event, e
+        mov e as *SDL_KeyboardEvent, k
+        mov k.type, t                      # every event starts with its type
+        if t = SDL_QUIT {
+            mov 1, status
+            return
+        }
+        if t = SDL_KEYDOWN {
+            mov key(k), status
+            if status != 0 { return }
+        } else {
+            if t = SDL_WINDOWEVENT {
+                mov e as *SDL_WindowEvent, w
+                if w.event = SDL_WINDOWEVENT_EXPOSED {     # it was covered
+                    mov draw(), status
+                    if status < 0 { return }
+                }
+            }
+        }
+    }
+}
+
+function run {
+    regs  rbx left_over : i64              # frames still to come; below 0: no limit
+          rax w         : *SDL_Window
+
+    preserve rbx {
+        mov frames, left_over
+        call SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0")
+        mov SDL_CreateWindow("sdlshow", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, HEIGHT, 0), w
+        mov w, window
+        if w = 0 {
+            mov -1, status
+            return
+        }
+        mov draw(), status
+        if status < 0 { return }
+        call print("window open\n")
+        call play()
+        loop {
+            mov read_events(), status
+            if status < 0 { return }
+            if status = 1 {
+                mov 0, status
+                return
+            }
+            call SDL_Delay(16)
+            dec left_over
+        } jne
+        mov 0, status
+    }
+}
+
+function finish_sound {
+    regs  rbx tries : i32
+          rax n     : u32
+
+    preserve rbx {
+        if device = 0 { return }
+        mov 200, tries                     # a second, and no more
+        loop {
+            mov SDL_GetQueuedAudioSize(device), n
+            if n = 0 { break }
+            call SDL_Delay(5)
+            dec tries
+        } jne
+        call SDL_Delay(100)                # what the device took is still to be heard
+    }
+}
+
+function start {
+    regs  rbx status : i32
+          r12 frames : i64
+          rax got    : i32
+          rsi out    : *i64
+          rax why    : reads *u8
+
+    stack limit : i64
+
+    mov 0, limit
+    if argc > 1 {
+        lea limit, out
+        mov str_to_i64(argv[1], out), got
+        if got != 0 || limit < 1 {
+            call eprint("usage: sdlshow [FRAMES]\n")
+            call exit(2)
+        }
+    }
+    mov limit, frames
+    mov 0, status
+    mov SDL_Init(SDL_INIT_VIDEO), got
+    if got = 0 {
+        call sound_open()
+        if device = 0 {
+            mov SDL_GetError(), why
+            call eprint("sdlshow: no sound: ", why, "\n")
+        }
+        mov run(frames), got
+    }
+    if got < 0 {
+        mov SDL_GetError(), why
+        call eprint("sdlshow: ", why, "\n")
+        mov 1, status
+    } else {
+        call print("square at ", left, " ", top, ", ", keys, " keys, ", repeats, " repeats\n")
+    }
+
+    if device != 0 {                       # everything goes back, whatever happened
+        call finish_sound()
+        call SDL_CloseAudioDevice(device)
+    }
+    if window != 0 { call SDL_DestroyWindow(window) }
+    call SDL_Quit()
+    call exit(status)
+}

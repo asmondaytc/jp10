@@ -57,9 +57,9 @@
  * stage 0 is the "Later, if needed" list. */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
                                          "strbuf", "hash", "cstd",
-                                         "cmath", NULL };
+                                         "cmath", "sdl2", "sdl2_extra", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
-    { "ncurses", 0 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
+    { "ncurses", 0 }, { "gtk3", 11 }, { NULL, 0 }
 };
 
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the

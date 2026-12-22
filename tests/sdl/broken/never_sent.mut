@@ -1,0 +1,7 @@
+# What changed is drawn, but never sent to the window.
+file sdlshow.j10
+old
+    mov SDL_UpdateWindowSurfaceRects(window, r, 2), status     # only what changed
+new
+    mov 0, status
+end

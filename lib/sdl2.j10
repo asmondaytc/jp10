@@ -1,0 +1,3162 @@
+#############################################################
+##  sdl2.j10: written by jp10 header from SDL2/SDL.h
+#############################################################
+# Made from: sdl2 2.32.74
+# Made by: jp10 header sdl2 SDL2/SDL.h sdl2
+# Do not change this file: jp10 header --again FILE makes it again,
+# for the version installed.  Lines written by hand go in a second
+# library that uses this one (chapter 9).  The list at the end says
+# what was left out, and why.
+library sdl2
+link pkg-config sdl2
+
+const   public SIZEOF_VOIDP = 8
+        public HAVE_GCC_ATOMICS = 1
+        public HAVE_LIBC = 1
+        public STDC_HEADERS = 1
+        public HAVE_CTYPE_H = 1
+        public HAVE_FLOAT_H = 1
+        public HAVE_INTTYPES_H = 1
+        public HAVE_LIMITS_H = 1
+        public HAVE_MATH_H = 1
+        public HAVE_SIGNAL_H = 1
+        public HAVE_STDARG_H = 1
+        public HAVE_STDINT_H = 1
+        public HAVE_STDIO_H = 1
+        public HAVE_STDLIB_H = 1
+        public HAVE_STRING_H = 1
+        public HAVE_WCHAR_H = 1
+        public HAVE_ABS = 1
+        public HAVE_ACOS = 1
+        public HAVE_ACOSF = 1
+        public HAVE_ASIN = 1
+        public HAVE_ASINF = 1
+        public HAVE_ATAN = 1
+        public HAVE_ATAN2 = 1
+        public HAVE_ATAN2F = 1
+        public HAVE_ATANF = 1
+        public HAVE_ATOF = 1
+        public HAVE_ATOI = 1
+        public HAVE_BSEARCH = 1
+        public HAVE_CALLOC = 1
+        public HAVE_CEIL = 1
+        public HAVE_CEILF = 1
+        public HAVE_COPYSIGN = 1
+        public HAVE_COPYSIGNF = 1
+        public HAVE_COS = 1
+        public HAVE_COSF = 1
+        public HAVE_EXP = 1
+        public HAVE_EXPF = 1
+        public HAVE_FABS = 1
+        public HAVE_FABSF = 1
+        public HAVE_FLOOR = 1
+        public HAVE_FLOORF = 1
+        public HAVE_FMOD = 1
+        public HAVE_FMODF = 1
+        public HAVE_FREE = 1
+        public HAVE_GETENV = 1
+        public HAVE_LOG = 1
+        public HAVE_LOG10 = 1
+        public HAVE_LOG10F = 1
+        public HAVE_LOGF = 1
+        public HAVE_LROUND = 1
+        public HAVE_LROUNDF = 1
+        public HAVE_MALLOC = 1
+        public HAVE_MEMCMP = 1
+        public HAVE_MEMCPY = 1
+        public HAVE_MEMMOVE = 1
+        public HAVE_MEMSET = 1
+        public HAVE_POW = 1
+        public HAVE_POWF = 1
+        public HAVE_QSORT = 1
+        public HAVE_REALLOC = 1
+        public HAVE_ROUND = 1
+        public HAVE_ROUNDF = 1
+        public HAVE_SCALBN = 1
+        public HAVE_SCALBNF = 1
+        public HAVE_SETJMP = 1
+        public HAVE_SIN = 1
+        public HAVE_SINF = 1
+        public HAVE_SQRT = 1
+        public HAVE_SQRTF = 1
+        public HAVE_STRCHR = 1
+        public HAVE_STRCMP = 1
+        public HAVE_STRLEN = 1
+        public HAVE_STRNCMP = 1
+        public HAVE_STRRCHR = 1
+        public HAVE_STRSTR = 1
+        public HAVE_STRTOD = 1
+        public HAVE_STRTOL = 1
+        public HAVE_STRTOLL = 1
+        public HAVE_STRTOUL = 1
+        public HAVE_STRTOULL = 1
+        public HAVE_TAN = 1
+        public HAVE_TANF = 1
+        public HAVE_TRUNC = 1
+        public HAVE_TRUNCF = 1
+        public HAVE_VSNPRINTF = 1
+        public HAVE_VSSCANF = 1
+        public HAVE_WCSCMP = 1
+        public HAVE_WCSLEN = 1
+        public HAVE_WCSNCMP = 1
+        public HAVE_WCSSTR = 1
+        public HAVE_ICONV_H = 1
+        public HAVE_STRINGS_H = 1
+        public HAVE_SYS_TYPES_H = 1
+        public HAVE_CLOCK_GETTIME = 1
+        public HAVE_DLOPEN = 1
+        public HAVE_FSEEKO = 1
+        public HAVE_ICONV = 1
+        public HAVE_MPROTECT = 1
+        public HAVE_NANOSLEEP = 1
+        public HAVE_POLL = 1
+        public HAVE_POSIX_FALLOCATE = 1
+        public HAVE_PUTENV = 1
+        public HAVE_SEM_TIMEDWAIT = 1
+        public HAVE_SETENV = 1
+        public HAVE_SIGACTION = 1
+        public HAVE_STRCASECMP = 1
+        public HAVE_STRNCASECMP = 1
+        public HAVE_STRTOK_R = 1
+        public HAVE_SYSCONF = 1
+        public HAVE_UNSETENV = 1
+        public HAVE_WCSCASECMP = 1
+        public HAVE_WCSDUP = 1
+        public HAVE__EXIT = 1
+        public HAVE_O_CLOEXEC = 1
+        public HAVE_ALLOCA_H = 1
+        public HAVE_MALLOC_H = 1
+        public HAVE_MEMORY_H = 1
+        public HAVE_ALLOCA = 1
+        public HAVE_BCOPY = 1
+        public HAVE_INDEX = 1
+        public HAVE_RINDEX = 1
+        public HAVE_GETAUXVAL = 1
+        public HAVE_STRCASESTR = 1
+        public HAVE_PTHREAD_SETNAME_NP = 1
+        public HAVE_MEMFD_CREATE = 1
+        public HAVE_LINUX_INPUT_H = 1
+        public HAVE_SYS_INOTIFY_H = 1
+        public HAVE_INOTIFY_INIT = 1
+        public HAVE_INOTIFY_INIT1 = 1
+        public HAVE_DBUS_DBUS_H = 1
+        public HAVE_LIBUDEV_H = 1
+        public HAVE_FOPEN64 = 1
+        public HAVE_FSEEKO64 = 1
+        public HAVE_IMMINTRIN_H = 1
+        public DYNAPI_NEEDS_DLOPEN = 1
+        public SDL_FILESYSTEM_UNIX = 1
+        public SDL_LOADSO_DLOPEN = 1
+        public SDL_THREAD_PTHREAD = 1
+        public SDL_TIMER_UNIX = 1
+        public SDL_VIDEO_DRIVER_X11 = 1
+        public SDL_VIDEO_DRIVER_X11_XINPUT2 = 1
+        public HAVE_LIBDECOR_H = 1
+        public SDL_VIDEO_DRIVER_KMSDRM = 1
+        public SDL_VIDEO_DRIVER_WAYLAND = 1
+        public SDL_AUDIO_DRIVER_ALSA = 1
+        public SDL_AUDIO_DRIVER_OSS = 1
+        public SDL_AUDIO_DRIVER_PULSEAUDIO = 1
+        public SDL_INPUT_LINUXEV = 1
+        public SDL_INPUT_LINUXKD = 1
+        public SDL_JOYSTICK_LINUX = 1
+        public SDL_HAPTIC_LINUX = 1
+        public SDL_POWER_LINUX = 1
+        public SDL_THREAD_PTHREAD_RECURSIVE_MUTEX = 1
+        public SDL_USE_IME = 1
+        public SDL_VIDEO_OPENGL = 1
+        public SDL_VIDEO_OPENGL_ES = 1
+        public SDL_VIDEO_OPENGL_ES2 = 1
+        public SDL_VIDEO_OPENGL_GLX = 1
+        public SDL_VIDEO_OPENGL_EGL = 1
+        public SDL_VIDEO_VULKAN = 1
+        public SDL_SIZE_MAX = 18446744073709551615
+        public SDL_MAX_SINT8 = 127
+        public SDL_MIN_SINT8 = -128
+        public SDL_MAX_UINT8 = 255
+        public SDL_MIN_UINT8 = 0
+        public SDL_MAX_SINT16 = 32767
+        public SDL_MIN_SINT16 = -32768
+        public SDL_MAX_UINT16 = 65535
+        public SDL_MIN_UINT16 = 0
+        public SDL_MAX_SINT32 = 2147483647
+        public SDL_MIN_SINT32 = -2147483648
+        public SDL_MAX_UINT32 = 4294967295
+        public SDL_MIN_UINT32 = 0
+        public SDL_MAX_SINT64 = 9223372036854775807
+        public SDL_MIN_SINT64 = -9223372036854775808
+        public SDL_MAX_UINT64 = 18446744073709551615
+        public SDL_MIN_UINT64 = 0
+        public SDL_ICONV_ERROR = 18446744073709551615
+        public SDL_ICONV_E2BIG = 18446744073709551614
+        public SDL_ICONV_EILSEQ = 18446744073709551613
+        public SDL_ICONV_EINVAL = 18446744073709551612
+        public SDL_ASSERT_LEVEL = 2
+        public SDL_NULL_WHILE_LOOP_CONDITION = 0
+        public SDL_LIL_ENDIAN = 1234
+        public SDL_BIG_ENDIAN = 4321
+        public SDL_BYTEORDER = 1234
+        public SDL_FLOATWORDORDER = 1234
+        public SDL_MUTEX_TIMEDOUT = 1
+        public SDL_MUTEX_MAXWAIT = 4294967295
+        public SDL_RWOPS_UNKNOWN = 0
+        public SDL_RWOPS_WINFILE = 1
+        public SDL_RWOPS_STDFILE = 2
+        public SDL_RWOPS_JNIFILE = 3
+        public SDL_RWOPS_MEMORY = 4
+        public SDL_RWOPS_MEMORY_RO = 5
+        public RW_SEEK_SET = 0
+        public RW_SEEK_CUR = 1
+        public RW_SEEK_END = 2
+        public SDL_AUDIO_MASK_BITSIZE = 0xFF
+        public SDL_AUDIO_MASK_DATATYPE = 256
+        public SDL_AUDIO_MASK_ENDIAN = 4096
+        public SDL_AUDIO_MASK_SIGNED = 32768
+        public AUDIO_U8 = 0x8
+        public AUDIO_S8 = 0x8008
+        public AUDIO_U16LSB = 0x10
+        public AUDIO_S16LSB = 0x8010
+        public AUDIO_U16MSB = 0x1010
+        public AUDIO_S16MSB = 0x9010
+        public AUDIO_U16 = 16
+        public AUDIO_S16 = 32784
+        public AUDIO_S32LSB = 0x8020
+        public AUDIO_S32MSB = 0x9020
+        public AUDIO_S32 = 32800
+        public AUDIO_F32LSB = 0x8120
+        public AUDIO_F32MSB = 0x9120
+        public AUDIO_F32 = 33056
+        public AUDIO_U16SYS = 16
+        public AUDIO_S16SYS = 32784
+        public AUDIO_S32SYS = 32800
+        public AUDIO_F32SYS = 33056
+        public SDL_AUDIO_ALLOW_FREQUENCY_CHANGE = 0x1
+        public SDL_AUDIO_ALLOW_FORMAT_CHANGE = 0x2
+        public SDL_AUDIO_ALLOW_CHANNELS_CHANGE = 0x4
+        public SDL_AUDIO_ALLOW_SAMPLES_CHANGE = 0x8
+        public SDL_AUDIO_ALLOW_ANY_CHANGE = 15
+        public SDL_AUDIOCVT_MAX_FILTERS = 9
+        public SDL_MIX_MAXVOLUME = 128
+        public SDL_CACHELINE_SIZE = 128
+        public SDL_ALPHA_OPAQUE = 255
+        public SDL_ALPHA_TRANSPARENT = 0
+        public SDL_SWSURFACE = 0
+        public SDL_PREALLOC = 0x1
+        public SDL_RLEACCEL = 0x2
+        public SDL_DONTFREE = 0x4
+        public SDL_SIMD_ALIGNED = 0x8
+        public SDL_WINDOWPOS_UNDEFINED_MASK = 0x1FFF0000
+        public SDL_WINDOWPOS_UNDEFINED = 536805376
+        public SDL_WINDOWPOS_CENTERED_MASK = 0x2FFF0000
+        public SDL_WINDOWPOS_CENTERED = 805240832
+        public SDLK_SCANCODE_MASK = 1073741824
+        public SDL_BUTTON_LEFT = 1
+        public SDL_BUTTON_MIDDLE = 2
+        public SDL_BUTTON_RIGHT = 3
+        public SDL_BUTTON_X1 = 4
+        public SDL_BUTTON_X2 = 5
+        public SDL_BUTTON_LMASK = 1
+        public SDL_BUTTON_MMASK = 2
+        public SDL_BUTTON_RMASK = 4
+        public SDL_BUTTON_X1MASK = 8
+        public SDL_BUTTON_X2MASK = 16
+        public SDL_VIRTUAL_JOYSTICK_DESC_VERSION = 1
+        public SDL_JOYSTICK_AXIS_MAX = 32767
+        public SDL_JOYSTICK_AXIS_MIN = -32768
+        public SDL_HAT_CENTERED = 0x0
+        public SDL_HAT_UP = 0x1
+        public SDL_HAT_RIGHT = 0x2
+        public SDL_HAT_DOWN = 0x4
+        public SDL_HAT_LEFT = 0x8
+        public SDL_HAT_RIGHTUP = 3
+        public SDL_HAT_RIGHTDOWN = 6
+        public SDL_HAT_LEFTUP = 9
+        public SDL_HAT_LEFTDOWN = 12
+        public SDL_TOUCH_MOUSEID = 4294967295
+        public SDL_MOUSE_TOUCHID = -1
+        public SDL_RELEASED = 0
+        public SDL_PRESSED = 1
+        public SDL_TEXTEDITINGEVENT_TEXT_SIZE = 32
+        public SDL_TEXTINPUTEVENT_TEXT_SIZE = 32
+        public SDL_QUERY = -1
+        public SDL_IGNORE = 0
+        public SDL_DISABLE = 0
+        public SDL_ENABLE = 1
+        public SDL_HAPTIC_CONSTANT = 1
+        public SDL_HAPTIC_SINE = 2
+        public SDL_HAPTIC_LEFTRIGHT = 4
+        public SDL_HAPTIC_TRIANGLE = 8
+        public SDL_HAPTIC_SAWTOOTHUP = 16
+        public SDL_HAPTIC_SAWTOOTHDOWN = 32
+        public SDL_HAPTIC_RAMP = 64
+        public SDL_HAPTIC_SPRING = 128
+        public SDL_HAPTIC_DAMPER = 256
+        public SDL_HAPTIC_INERTIA = 512
+        public SDL_HAPTIC_FRICTION = 1024
+        public SDL_HAPTIC_CUSTOM = 2048
+        public SDL_HAPTIC_GAIN = 4096
+        public SDL_HAPTIC_AUTOCENTER = 8192
+        public SDL_HAPTIC_STATUS = 16384
+        public SDL_HAPTIC_PAUSE = 32768
+        public SDL_HAPTIC_POLAR = 0
+        public SDL_HAPTIC_CARTESIAN = 1
+        public SDL_HAPTIC_SPHERICAL = 2
+        public SDL_HAPTIC_STEERING_AXIS = 3
+        public SDL_HAPTIC_INFINITY = 4294967295
+        public SDL_MAX_LOG_MESSAGE = 4096
+        public SDL_NONSHAPEABLE_WINDOW = -1
+        public SDL_INVALID_SHAPE_ARGUMENT = -2
+        public SDL_WINDOW_LACKS_SHAPE = -3
+        public SDL_MAJOR_VERSION = 2
+        public SDL_MINOR_VERSION = 32
+        public SDL_PATCHLEVEL = 74
+        public SDL_COMPILEDVERSION = 5274
+        public SDL_INIT_TIMER = 0x1
+        public SDL_INIT_AUDIO = 0x10
+        public SDL_INIT_VIDEO = 0x20
+        public SDL_INIT_JOYSTICK = 0x200
+        public SDL_INIT_HAPTIC = 0x1000
+        public SDL_INIT_GAMECONTROLLER = 0x2000
+        public SDL_INIT_EVENTS = 0x4000
+        public SDL_INIT_SENSOR = 0x8000
+        public SDL_INIT_NOPARACHUTE = 0x100000
+        public SDL_INIT_EVERYTHING = 62001
+        public SDL_FALSE = 0
+        public SDL_TRUE = 1
+        public DUMMY_ENUM_VALUE = 0
+        public SDL_ASSERTION_RETRY = 0
+        public SDL_ASSERTION_BREAK = 1
+        public SDL_ASSERTION_ABORT = 2
+        public SDL_ASSERTION_IGNORE = 3
+        public SDL_ASSERTION_ALWAYS_IGNORE = 4
+        public SDL_ENOMEM = 0
+        public SDL_EFREAD = 1
+        public SDL_EFWRITE = 2
+        public SDL_EFSEEK = 3
+        public SDL_UNSUPPORTED = 4
+        public SDL_LASTERROR = 5
+        public SDL_THREAD_PRIORITY_LOW = 0
+        public SDL_THREAD_PRIORITY_NORMAL = 1
+        public SDL_THREAD_PRIORITY_HIGH = 2
+        public SDL_THREAD_PRIORITY_TIME_CRITICAL = 3
+        public SDL_AUDIO_STOPPED = 0
+        public SDL_AUDIO_PLAYING = 1
+        public SDL_AUDIO_PAUSED = 2
+        public SDL_PIXELTYPE_UNKNOWN = 0
+        public SDL_PIXELTYPE_INDEX1 = 1
+        public SDL_PIXELTYPE_INDEX4 = 2
+        public SDL_PIXELTYPE_INDEX8 = 3
+        public SDL_PIXELTYPE_PACKED8 = 4
+        public SDL_PIXELTYPE_PACKED16 = 5
+        public SDL_PIXELTYPE_PACKED32 = 6
+        public SDL_PIXELTYPE_ARRAYU8 = 7
+        public SDL_PIXELTYPE_ARRAYU16 = 8
+        public SDL_PIXELTYPE_ARRAYU32 = 9
+        public SDL_PIXELTYPE_ARRAYF16 = 10
+        public SDL_PIXELTYPE_ARRAYF32 = 11
+        public SDL_PIXELTYPE_INDEX2 = 12
+        public SDL_BITMAPORDER_NONE = 0
+        public SDL_BITMAPORDER_4321 = 1
+        public SDL_BITMAPORDER_1234 = 2
+        public SDL_PACKEDORDER_NONE = 0
+        public SDL_PACKEDORDER_XRGB = 1
+        public SDL_PACKEDORDER_RGBX = 2
+        public SDL_PACKEDORDER_ARGB = 3
+        public SDL_PACKEDORDER_RGBA = 4
+        public SDL_PACKEDORDER_XBGR = 5
+        public SDL_PACKEDORDER_BGRX = 6
+        public SDL_PACKEDORDER_ABGR = 7
+        public SDL_PACKEDORDER_BGRA = 8
+        public SDL_ARRAYORDER_NONE = 0
+        public SDL_ARRAYORDER_RGB = 1
+        public SDL_ARRAYORDER_RGBA = 2
+        public SDL_ARRAYORDER_ARGB = 3
+        public SDL_ARRAYORDER_BGR = 4
+        public SDL_ARRAYORDER_BGRA = 5
+        public SDL_ARRAYORDER_ABGR = 6
+        public SDL_PACKEDLAYOUT_NONE = 0
+        public SDL_PACKEDLAYOUT_332 = 1
+        public SDL_PACKEDLAYOUT_4444 = 2
+        public SDL_PACKEDLAYOUT_1555 = 3
+        public SDL_PACKEDLAYOUT_5551 = 4
+        public SDL_PACKEDLAYOUT_565 = 5
+        public SDL_PACKEDLAYOUT_8888 = 6
+        public SDL_PACKEDLAYOUT_2101010 = 7
+        public SDL_PACKEDLAYOUT_1010102 = 8
+        public SDL_PIXELFORMAT_UNKNOWN = 0
+        public SDL_PIXELFORMAT_INDEX1LSB = 286261504
+        public SDL_PIXELFORMAT_INDEX1MSB = 287310080
+        public SDL_PIXELFORMAT_INDEX2LSB = 470811136
+        public SDL_PIXELFORMAT_INDEX2MSB = 471859712
+        public SDL_PIXELFORMAT_INDEX4LSB = 303039488
+        public SDL_PIXELFORMAT_INDEX4MSB = 304088064
+        public SDL_PIXELFORMAT_INDEX8 = 318769153
+        public SDL_PIXELFORMAT_RGB332 = 336660481
+        public SDL_PIXELFORMAT_XRGB4444 = 353504258
+        public SDL_PIXELFORMAT_RGB444 = 353504258
+        public SDL_PIXELFORMAT_XBGR4444 = 357698562
+        public SDL_PIXELFORMAT_BGR444 = 357698562
+        public SDL_PIXELFORMAT_XRGB1555 = 353570562
+        public SDL_PIXELFORMAT_RGB555 = 353570562
+        public SDL_PIXELFORMAT_XBGR1555 = 357764866
+        public SDL_PIXELFORMAT_BGR555 = 357764866
+        public SDL_PIXELFORMAT_ARGB4444 = 355602434
+        public SDL_PIXELFORMAT_RGBA4444 = 356651010
+        public SDL_PIXELFORMAT_ABGR4444 = 359796738
+        public SDL_PIXELFORMAT_BGRA4444 = 360845314
+        public SDL_PIXELFORMAT_ARGB1555 = 355667970
+        public SDL_PIXELFORMAT_RGBA5551 = 356782082
+        public SDL_PIXELFORMAT_ABGR1555 = 359862274
+        public SDL_PIXELFORMAT_BGRA5551 = 360976386
+        public SDL_PIXELFORMAT_RGB565 = 353701890
+        public SDL_PIXELFORMAT_BGR565 = 357896194
+        public SDL_PIXELFORMAT_RGB24 = 386930691
+        public SDL_PIXELFORMAT_BGR24 = 390076419
+        public SDL_PIXELFORMAT_XRGB8888 = 370546692
+        public SDL_PIXELFORMAT_RGB888 = 370546692
+        public SDL_PIXELFORMAT_RGBX8888 = 371595268
+        public SDL_PIXELFORMAT_XBGR8888 = 374740996
+        public SDL_PIXELFORMAT_BGR888 = 374740996
+        public SDL_PIXELFORMAT_BGRX8888 = 375789572
+        public SDL_PIXELFORMAT_ARGB8888 = 372645892
+        public SDL_PIXELFORMAT_RGBA8888 = 373694468
+        public SDL_PIXELFORMAT_ABGR8888 = 376840196
+        public SDL_PIXELFORMAT_BGRA8888 = 377888772
+        public SDL_PIXELFORMAT_ARGB2101010 = 372711428
+        public SDL_PIXELFORMAT_RGBA32 = 376840196
+        public SDL_PIXELFORMAT_ARGB32 = 377888772
+        public SDL_PIXELFORMAT_BGRA32 = 372645892
+        public SDL_PIXELFORMAT_ABGR32 = 373694468
+        public SDL_PIXELFORMAT_RGBX32 = 374740996
+        public SDL_PIXELFORMAT_XRGB32 = 375789572
+        public SDL_PIXELFORMAT_BGRX32 = 370546692
+        public SDL_PIXELFORMAT_XBGR32 = 371595268
+        public SDL_PIXELFORMAT_YV12 = 842094169
+        public SDL_PIXELFORMAT_IYUV = 1448433993
+        public SDL_PIXELFORMAT_YUY2 = 844715353
+        public SDL_PIXELFORMAT_UYVY = 1498831189
+        public SDL_PIXELFORMAT_YVYU = 1431918169
+        public SDL_PIXELFORMAT_NV12 = 842094158
+        public SDL_PIXELFORMAT_NV21 = 825382478
+        public SDL_PIXELFORMAT_EXTERNAL_OES = 542328143
+        public SDL_BLENDMODE_NONE = 0
+        public SDL_BLENDMODE_BLEND = 1
+        public SDL_BLENDMODE_ADD = 2
+        public SDL_BLENDMODE_MOD = 4
+        public SDL_BLENDMODE_MUL = 8
+        public SDL_BLENDMODE_INVALID = 2147483647
+        public SDL_BLENDOPERATION_ADD = 1
+        public SDL_BLENDOPERATION_SUBTRACT = 2
+        public SDL_BLENDOPERATION_REV_SUBTRACT = 3
+        public SDL_BLENDOPERATION_MINIMUM = 4
+        public SDL_BLENDOPERATION_MAXIMUM = 5
+        public SDL_BLENDFACTOR_ZERO = 1
+        public SDL_BLENDFACTOR_ONE = 2
+        public SDL_BLENDFACTOR_SRC_COLOR = 3
+        public SDL_BLENDFACTOR_ONE_MINUS_SRC_COLOR = 4
+        public SDL_BLENDFACTOR_SRC_ALPHA = 5
+        public SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA = 6
+        public SDL_BLENDFACTOR_DST_COLOR = 7
+        public SDL_BLENDFACTOR_ONE_MINUS_DST_COLOR = 8
+        public SDL_BLENDFACTOR_DST_ALPHA = 9
+        public SDL_BLENDFACTOR_ONE_MINUS_DST_ALPHA = 10
+        public SDL_YUV_CONVERSION_JPEG = 0
+        public SDL_YUV_CONVERSION_BT601 = 1
+        public SDL_YUV_CONVERSION_BT709 = 2
+        public SDL_YUV_CONVERSION_AUTOMATIC = 3
+        public SDL_WINDOW_FULLSCREEN = 1
+        public SDL_WINDOW_OPENGL = 2
+        public SDL_WINDOW_SHOWN = 4
+        public SDL_WINDOW_HIDDEN = 8
+        public SDL_WINDOW_BORDERLESS = 16
+        public SDL_WINDOW_RESIZABLE = 32
+        public SDL_WINDOW_MINIMIZED = 64
+        public SDL_WINDOW_MAXIMIZED = 128
+        public SDL_WINDOW_MOUSE_GRABBED = 256
+        public SDL_WINDOW_INPUT_FOCUS = 512
+        public SDL_WINDOW_MOUSE_FOCUS = 1024
+        public SDL_WINDOW_FULLSCREEN_DESKTOP = 4097
+        public SDL_WINDOW_FOREIGN = 2048
+        public SDL_WINDOW_ALLOW_HIGHDPI = 8192
+        public SDL_WINDOW_MOUSE_CAPTURE = 16384
+        public SDL_WINDOW_ALWAYS_ON_TOP = 32768
+        public SDL_WINDOW_SKIP_TASKBAR = 65536
+        public SDL_WINDOW_UTILITY = 131072
+        public SDL_WINDOW_TOOLTIP = 262144
+        public SDL_WINDOW_POPUP_MENU = 524288
+        public SDL_WINDOW_KEYBOARD_GRABBED = 1048576
+        public SDL_WINDOW_VULKAN = 268435456
+        public SDL_WINDOW_METAL = 536870912
+        public SDL_WINDOW_INPUT_GRABBED = 256
+        public SDL_WINDOWEVENT_NONE = 0
+        public SDL_WINDOWEVENT_SHOWN = 1
+        public SDL_WINDOWEVENT_HIDDEN = 2
+        public SDL_WINDOWEVENT_EXPOSED = 3
+        public SDL_WINDOWEVENT_MOVED = 4
+        public SDL_WINDOWEVENT_RESIZED = 5
+        public SDL_WINDOWEVENT_SIZE_CHANGED = 6
+        public SDL_WINDOWEVENT_MINIMIZED = 7
+        public SDL_WINDOWEVENT_MAXIMIZED = 8
+        public SDL_WINDOWEVENT_RESTORED = 9
+        public SDL_WINDOWEVENT_ENTER = 10
+        public SDL_WINDOWEVENT_LEAVE = 11
+        public SDL_WINDOWEVENT_FOCUS_GAINED = 12
+        public SDL_WINDOWEVENT_FOCUS_LOST = 13
+        public SDL_WINDOWEVENT_CLOSE = 14
+        public SDL_WINDOWEVENT_TAKE_FOCUS = 15
+        public SDL_WINDOWEVENT_HIT_TEST = 16
+        public SDL_WINDOWEVENT_ICCPROF_CHANGED = 17
+        public SDL_WINDOWEVENT_DISPLAY_CHANGED = 18
+        public SDL_DISPLAYEVENT_NONE = 0
+        public SDL_DISPLAYEVENT_ORIENTATION = 1
+        public SDL_DISPLAYEVENT_CONNECTED = 2
+        public SDL_DISPLAYEVENT_DISCONNECTED = 3
+        public SDL_DISPLAYEVENT_MOVED = 4
+        public SDL_ORIENTATION_UNKNOWN = 0
+        public SDL_ORIENTATION_LANDSCAPE = 1
+        public SDL_ORIENTATION_LANDSCAPE_FLIPPED = 2
+        public SDL_ORIENTATION_PORTRAIT = 3
+        public SDL_ORIENTATION_PORTRAIT_FLIPPED = 4
+        public SDL_FLASH_CANCEL = 0
+        public SDL_FLASH_BRIEFLY = 1
+        public SDL_FLASH_UNTIL_FOCUSED = 2
+        public SDL_GL_RED_SIZE = 0
+        public SDL_GL_GREEN_SIZE = 1
+        public SDL_GL_BLUE_SIZE = 2
+        public SDL_GL_ALPHA_SIZE = 3
+        public SDL_GL_BUFFER_SIZE = 4
+        public SDL_GL_DOUBLEBUFFER = 5
+        public SDL_GL_DEPTH_SIZE = 6
+        public SDL_GL_STENCIL_SIZE = 7
+        public SDL_GL_ACCUM_RED_SIZE = 8
+        public SDL_GL_ACCUM_GREEN_SIZE = 9
+        public SDL_GL_ACCUM_BLUE_SIZE = 10
+        public SDL_GL_ACCUM_ALPHA_SIZE = 11
+        public SDL_GL_STEREO = 12
+        public SDL_GL_MULTISAMPLEBUFFERS = 13
+        public SDL_GL_MULTISAMPLESAMPLES = 14
+        public SDL_GL_ACCELERATED_VISUAL = 15
+        public SDL_GL_RETAINED_BACKING = 16
+        public SDL_GL_CONTEXT_MAJOR_VERSION = 17
+        public SDL_GL_CONTEXT_MINOR_VERSION = 18
+        public SDL_GL_CONTEXT_EGL = 19
+        public SDL_GL_CONTEXT_FLAGS = 20
+        public SDL_GL_CONTEXT_PROFILE_MASK = 21
+        public SDL_GL_SHARE_WITH_CURRENT_CONTEXT = 22
+        public SDL_GL_FRAMEBUFFER_SRGB_CAPABLE = 23
+        public SDL_GL_CONTEXT_RELEASE_BEHAVIOR = 24
+        public SDL_GL_CONTEXT_RESET_NOTIFICATION = 25
+        public SDL_GL_CONTEXT_NO_ERROR = 26
+        public SDL_GL_FLOATBUFFERS = 27
+        public SDL_GL_CONTEXT_PROFILE_CORE = 1
+        public SDL_GL_CONTEXT_PROFILE_COMPATIBILITY = 2
+        public SDL_GL_CONTEXT_PROFILE_ES = 4
+        public SDL_GL_CONTEXT_DEBUG_FLAG = 1
+        public SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG = 2
+        public SDL_GL_CONTEXT_ROBUST_ACCESS_FLAG = 4
+        public SDL_GL_CONTEXT_RESET_ISOLATION_FLAG = 8
+        public SDL_GL_CONTEXT_RELEASE_BEHAVIOR_NONE = 0
+        public SDL_GL_CONTEXT_RELEASE_BEHAVIOR_FLUSH = 1
+        public SDL_GL_CONTEXT_RESET_NO_NOTIFICATION = 0
+        public SDL_GL_CONTEXT_RESET_LOSE_CONTEXT = 1
+        public SDL_HITTEST_NORMAL = 0
+        public SDL_HITTEST_DRAGGABLE = 1
+        public SDL_HITTEST_RESIZE_TOPLEFT = 2
+        public SDL_HITTEST_RESIZE_TOP = 3
+        public SDL_HITTEST_RESIZE_TOPRIGHT = 4
+        public SDL_HITTEST_RESIZE_RIGHT = 5
+        public SDL_HITTEST_RESIZE_BOTTOMRIGHT = 6
+        public SDL_HITTEST_RESIZE_BOTTOM = 7
+        public SDL_HITTEST_RESIZE_BOTTOMLEFT = 8
+        public SDL_HITTEST_RESIZE_LEFT = 9
+        public SDL_SCANCODE_UNKNOWN = 0
+        public SDL_SCANCODE_A = 4
+        public SDL_SCANCODE_B = 5
+        public SDL_SCANCODE_C = 6
+        public SDL_SCANCODE_D = 7
+        public SDL_SCANCODE_E = 8
+        public SDL_SCANCODE_F = 9
+        public SDL_SCANCODE_G = 10
+        public SDL_SCANCODE_H = 11
+        public SDL_SCANCODE_I = 12
+        public SDL_SCANCODE_J = 13
+        public SDL_SCANCODE_K = 14
+        public SDL_SCANCODE_L = 15
+        public SDL_SCANCODE_M = 16
+        public SDL_SCANCODE_N = 17
+        public SDL_SCANCODE_O = 18
+        public SDL_SCANCODE_P = 19
+        public SDL_SCANCODE_Q = 20
+        public SDL_SCANCODE_R = 21
+        public SDL_SCANCODE_S = 22
+        public SDL_SCANCODE_T = 23
+        public SDL_SCANCODE_U = 24
+        public SDL_SCANCODE_V = 25
+        public SDL_SCANCODE_W = 26
+        public SDL_SCANCODE_X = 27
+        public SDL_SCANCODE_Y = 28
+        public SDL_SCANCODE_Z = 29
+        public SDL_SCANCODE_1 = 30
+        public SDL_SCANCODE_2 = 31
+        public SDL_SCANCODE_3 = 32
+        public SDL_SCANCODE_4 = 33
+        public SDL_SCANCODE_5 = 34
+        public SDL_SCANCODE_6 = 35
+        public SDL_SCANCODE_7 = 36
+        public SDL_SCANCODE_8 = 37
+        public SDL_SCANCODE_9 = 38
+        public SDL_SCANCODE_0 = 39
+        public SDL_SCANCODE_RETURN = 40
+        public SDL_SCANCODE_ESCAPE = 41
+        public SDL_SCANCODE_BACKSPACE = 42
+        public SDL_SCANCODE_TAB = 43
+        public SDL_SCANCODE_SPACE = 44
+        public SDL_SCANCODE_MINUS = 45
+        public SDL_SCANCODE_EQUALS = 46
+        public SDL_SCANCODE_LEFTBRACKET = 47
+        public SDL_SCANCODE_RIGHTBRACKET = 48
+        public SDL_SCANCODE_BACKSLASH = 49
+        public SDL_SCANCODE_NONUSHASH = 50
+        public SDL_SCANCODE_SEMICOLON = 51
+        public SDL_SCANCODE_APOSTROPHE = 52
+        public SDL_SCANCODE_GRAVE = 53
+        public SDL_SCANCODE_COMMA = 54
+        public SDL_SCANCODE_PERIOD = 55
+        public SDL_SCANCODE_SLASH = 56
+        public SDL_SCANCODE_CAPSLOCK = 57
+        public SDL_SCANCODE_F1 = 58
+        public SDL_SCANCODE_F2 = 59
+        public SDL_SCANCODE_F3 = 60
+        public SDL_SCANCODE_F4 = 61
+        public SDL_SCANCODE_F5 = 62
+        public SDL_SCANCODE_F6 = 63
+        public SDL_SCANCODE_F7 = 64
+        public SDL_SCANCODE_F8 = 65
+        public SDL_SCANCODE_F9 = 66
+        public SDL_SCANCODE_F10 = 67
+        public SDL_SCANCODE_F11 = 68
+        public SDL_SCANCODE_F12 = 69
+        public SDL_SCANCODE_PRINTSCREEN = 70
+        public SDL_SCANCODE_SCROLLLOCK = 71
+        public SDL_SCANCODE_PAUSE = 72
+        public SDL_SCANCODE_INSERT = 73
+        public SDL_SCANCODE_HOME = 74
+        public SDL_SCANCODE_PAGEUP = 75
+        public SDL_SCANCODE_DELETE = 76
+        public SDL_SCANCODE_END = 77
+        public SDL_SCANCODE_PAGEDOWN = 78
+        public SDL_SCANCODE_RIGHT = 79
+        public SDL_SCANCODE_LEFT = 80
+        public SDL_SCANCODE_DOWN = 81
+        public SDL_SCANCODE_UP = 82
+        public SDL_SCANCODE_NUMLOCKCLEAR = 83
+        public SDL_SCANCODE_KP_DIVIDE = 84
+        public SDL_SCANCODE_KP_MULTIPLY = 85
+        public SDL_SCANCODE_KP_MINUS = 86
+        public SDL_SCANCODE_KP_PLUS = 87
+        public SDL_SCANCODE_KP_ENTER = 88
+        public SDL_SCANCODE_KP_1 = 89
+        public SDL_SCANCODE_KP_2 = 90
+        public SDL_SCANCODE_KP_3 = 91
+        public SDL_SCANCODE_KP_4 = 92
+        public SDL_SCANCODE_KP_5 = 93
+        public SDL_SCANCODE_KP_6 = 94
+        public SDL_SCANCODE_KP_7 = 95
+        public SDL_SCANCODE_KP_8 = 96
+        public SDL_SCANCODE_KP_9 = 97
+        public SDL_SCANCODE_KP_0 = 98
+        public SDL_SCANCODE_KP_PERIOD = 99
+        public SDL_SCANCODE_NONUSBACKSLASH = 100
+        public SDL_SCANCODE_APPLICATION = 101
+        public SDL_SCANCODE_POWER = 102
+        public SDL_SCANCODE_KP_EQUALS = 103
+        public SDL_SCANCODE_F13 = 104
+        public SDL_SCANCODE_F14 = 105
+        public SDL_SCANCODE_F15 = 106
+        public SDL_SCANCODE_F16 = 107
+        public SDL_SCANCODE_F17 = 108
+        public SDL_SCANCODE_F18 = 109
+        public SDL_SCANCODE_F19 = 110
+        public SDL_SCANCODE_F20 = 111
+        public SDL_SCANCODE_F21 = 112
+        public SDL_SCANCODE_F22 = 113
+        public SDL_SCANCODE_F23 = 114
+        public SDL_SCANCODE_F24 = 115
+        public SDL_SCANCODE_EXECUTE = 116
+        public SDL_SCANCODE_HELP = 117
+        public SDL_SCANCODE_MENU = 118
+        public SDL_SCANCODE_SELECT = 119
+        public SDL_SCANCODE_STOP = 120
+        public SDL_SCANCODE_AGAIN = 121
+        public SDL_SCANCODE_UNDO = 122
+        public SDL_SCANCODE_CUT = 123
+        public SDL_SCANCODE_COPY = 124
+        public SDL_SCANCODE_PASTE = 125
+        public SDL_SCANCODE_FIND = 126
+        public SDL_SCANCODE_MUTE = 127
+        public SDL_SCANCODE_VOLUMEUP = 128
+        public SDL_SCANCODE_VOLUMEDOWN = 129
+        public SDL_SCANCODE_KP_COMMA = 133
+        public SDL_SCANCODE_KP_EQUALSAS400 = 134
+        public SDL_SCANCODE_INTERNATIONAL1 = 135
+        public SDL_SCANCODE_INTERNATIONAL2 = 136
+        public SDL_SCANCODE_INTERNATIONAL3 = 137
+        public SDL_SCANCODE_INTERNATIONAL4 = 138
+        public SDL_SCANCODE_INTERNATIONAL5 = 139
+        public SDL_SCANCODE_INTERNATIONAL6 = 140
+        public SDL_SCANCODE_INTERNATIONAL7 = 141
+        public SDL_SCANCODE_INTERNATIONAL8 = 142
+        public SDL_SCANCODE_INTERNATIONAL9 = 143
+        public SDL_SCANCODE_LANG1 = 144
+        public SDL_SCANCODE_LANG2 = 145
+        public SDL_SCANCODE_LANG3 = 146
+        public SDL_SCANCODE_LANG4 = 147
+        public SDL_SCANCODE_LANG5 = 148
+        public SDL_SCANCODE_LANG6 = 149
+        public SDL_SCANCODE_LANG7 = 150
+        public SDL_SCANCODE_LANG8 = 151
+        public SDL_SCANCODE_LANG9 = 152
+        public SDL_SCANCODE_ALTERASE = 153
+        public SDL_SCANCODE_SYSREQ = 154
+        public SDL_SCANCODE_CANCEL = 155
+        public SDL_SCANCODE_CLEAR = 156
+        public SDL_SCANCODE_PRIOR = 157
+        public SDL_SCANCODE_RETURN2 = 158
+        public SDL_SCANCODE_SEPARATOR = 159
+        public SDL_SCANCODE_OUT = 160
+        public SDL_SCANCODE_OPER = 161
+        public SDL_SCANCODE_CLEARAGAIN = 162
+        public SDL_SCANCODE_CRSEL = 163
+        public SDL_SCANCODE_EXSEL = 164
+        public SDL_SCANCODE_KP_00 = 176
+        public SDL_SCANCODE_KP_000 = 177
+        public SDL_SCANCODE_THOUSANDSSEPARATOR = 178
+        public SDL_SCANCODE_DECIMALSEPARATOR = 179
+        public SDL_SCANCODE_CURRENCYUNIT = 180
+        public SDL_SCANCODE_CURRENCYSUBUNIT = 181
+        public SDL_SCANCODE_KP_LEFTPAREN = 182
+        public SDL_SCANCODE_KP_RIGHTPAREN = 183
+        public SDL_SCANCODE_KP_LEFTBRACE = 184
+        public SDL_SCANCODE_KP_RIGHTBRACE = 185
+        public SDL_SCANCODE_KP_TAB = 186
+        public SDL_SCANCODE_KP_BACKSPACE = 187
+        public SDL_SCANCODE_KP_A = 188
+        public SDL_SCANCODE_KP_B = 189
+        public SDL_SCANCODE_KP_C = 190
+        public SDL_SCANCODE_KP_D = 191
+        public SDL_SCANCODE_KP_E = 192
+        public SDL_SCANCODE_KP_F = 193
+        public SDL_SCANCODE_KP_XOR = 194
+        public SDL_SCANCODE_KP_POWER = 195
+        public SDL_SCANCODE_KP_PERCENT = 196
+        public SDL_SCANCODE_KP_LESS = 197
+        public SDL_SCANCODE_KP_GREATER = 198
+        public SDL_SCANCODE_KP_AMPERSAND = 199
+        public SDL_SCANCODE_KP_DBLAMPERSAND = 200
+        public SDL_SCANCODE_KP_VERTICALBAR = 201
+        public SDL_SCANCODE_KP_DBLVERTICALBAR = 202
+        public SDL_SCANCODE_KP_COLON = 203
+        public SDL_SCANCODE_KP_HASH = 204
+        public SDL_SCANCODE_KP_SPACE = 205
+        public SDL_SCANCODE_KP_AT = 206
+        public SDL_SCANCODE_KP_EXCLAM = 207
+        public SDL_SCANCODE_KP_MEMSTORE = 208
+        public SDL_SCANCODE_KP_MEMRECALL = 209
+        public SDL_SCANCODE_KP_MEMCLEAR = 210
+        public SDL_SCANCODE_KP_MEMADD = 211
+        public SDL_SCANCODE_KP_MEMSUBTRACT = 212
+        public SDL_SCANCODE_KP_MEMMULTIPLY = 213
+        public SDL_SCANCODE_KP_MEMDIVIDE = 214
+        public SDL_SCANCODE_KP_PLUSMINUS = 215
+        public SDL_SCANCODE_KP_CLEAR = 216
+        public SDL_SCANCODE_KP_CLEARENTRY = 217
+        public SDL_SCANCODE_KP_BINARY = 218
+        public SDL_SCANCODE_KP_OCTAL = 219
+        public SDL_SCANCODE_KP_DECIMAL = 220
+        public SDL_SCANCODE_KP_HEXADECIMAL = 221
+        public SDL_SCANCODE_LCTRL = 224
+        public SDL_SCANCODE_LSHIFT = 225
+        public SDL_SCANCODE_LALT = 226
+        public SDL_SCANCODE_LGUI = 227
+        public SDL_SCANCODE_RCTRL = 228
+        public SDL_SCANCODE_RSHIFT = 229
+        public SDL_SCANCODE_RALT = 230
+        public SDL_SCANCODE_RGUI = 231
+        public SDL_SCANCODE_MODE = 257
+        public SDL_SCANCODE_AUDIONEXT = 258
+        public SDL_SCANCODE_AUDIOPREV = 259
+        public SDL_SCANCODE_AUDIOSTOP = 260
+        public SDL_SCANCODE_AUDIOPLAY = 261
+        public SDL_SCANCODE_AUDIOMUTE = 262
+        public SDL_SCANCODE_MEDIASELECT = 263
+        public SDL_SCANCODE_WWW = 264
+        public SDL_SCANCODE_MAIL = 265
+        public SDL_SCANCODE_CALCULATOR = 266
+        public SDL_SCANCODE_COMPUTER = 267
+        public SDL_SCANCODE_AC_SEARCH = 268
+        public SDL_SCANCODE_AC_HOME = 269
+        public SDL_SCANCODE_AC_BACK = 270
+        public SDL_SCANCODE_AC_FORWARD = 271
+        public SDL_SCANCODE_AC_STOP = 272
+        public SDL_SCANCODE_AC_REFRESH = 273
+        public SDL_SCANCODE_AC_BOOKMARKS = 274
+        public SDL_SCANCODE_BRIGHTNESSDOWN = 275
+        public SDL_SCANCODE_BRIGHTNESSUP = 276
+        public SDL_SCANCODE_DISPLAYSWITCH = 277
+        public SDL_SCANCODE_KBDILLUMTOGGLE = 278
+        public SDL_SCANCODE_KBDILLUMDOWN = 279
+        public SDL_SCANCODE_KBDILLUMUP = 280
+        public SDL_SCANCODE_EJECT = 281
+        public SDL_SCANCODE_SLEEP = 282
+        public SDL_SCANCODE_APP1 = 283
+        public SDL_SCANCODE_APP2 = 284
+        public SDL_SCANCODE_AUDIOREWIND = 285
+        public SDL_SCANCODE_AUDIOFASTFORWARD = 286
+        public SDL_SCANCODE_SOFTLEFT = 287
+        public SDL_SCANCODE_SOFTRIGHT = 288
+        public SDL_SCANCODE_CALL = 289
+        public SDL_SCANCODE_ENDCALL = 290
+        public SDL_NUM_SCANCODES = 512
+        public SDLK_UNKNOWN = 0
+        public SDLK_RETURN = 13
+        public SDLK_ESCAPE = 27
+        public SDLK_BACKSPACE = 8
+        public SDLK_TAB = 9
+        public SDLK_SPACE = 32
+        public SDLK_EXCLAIM = 33
+        public SDLK_QUOTEDBL = 34
+        public SDLK_HASH = 35
+        public SDLK_PERCENT = 37
+        public SDLK_DOLLAR = 36
+        public SDLK_AMPERSAND = 38
+        public SDLK_QUOTE = 39
+        public SDLK_LEFTPAREN = 40
+        public SDLK_RIGHTPAREN = 41
+        public SDLK_ASTERISK = 42
+        public SDLK_PLUS = 43
+        public SDLK_COMMA = 44
+        public SDLK_MINUS = 45
+        public SDLK_PERIOD = 46
+        public SDLK_SLASH = 47
+        public SDLK_0 = 48
+        public SDLK_1 = 49
+        public SDLK_2 = 50
+        public SDLK_3 = 51
+        public SDLK_4 = 52
+        public SDLK_5 = 53
+        public SDLK_6 = 54
+        public SDLK_7 = 55
+        public SDLK_8 = 56
+        public SDLK_9 = 57
+        public SDLK_COLON = 58
+        public SDLK_SEMICOLON = 59
+        public SDLK_LESS = 60
+        public SDLK_EQUALS = 61
+        public SDLK_GREATER = 62
+        public SDLK_QUESTION = 63
+        public SDLK_AT = 64
+        public SDLK_LEFTBRACKET = 91
+        public SDLK_BACKSLASH = 92
+        public SDLK_RIGHTBRACKET = 93
+        public SDLK_CARET = 94
+        public SDLK_UNDERSCORE = 95
+        public SDLK_BACKQUOTE = 96
+        public SDLK_a = 97
+        public SDLK_b = 98
+        public SDLK_c = 99
+        public SDLK_d = 100
+        public SDLK_e = 101
+        public SDLK_f = 102
+        public SDLK_g = 103
+        public SDLK_h = 104
+        public SDLK_i = 105
+        public SDLK_j = 106
+        public SDLK_k = 107
+        public SDLK_l = 108
+        public SDLK_m = 109
+        public SDLK_n = 110
+        public SDLK_o = 111
+        public SDLK_p = 112
+        public SDLK_q = 113
+        public SDLK_r = 114
+        public SDLK_s = 115
+        public SDLK_t = 116
+        public SDLK_u = 117
+        public SDLK_v = 118
+        public SDLK_w = 119
+        public SDLK_x = 120
+        public SDLK_y = 121
+        public SDLK_z = 122
+        public SDLK_CAPSLOCK = 1073741881
+        public SDLK_F1 = 1073741882
+        public SDLK_F2 = 1073741883
+        public SDLK_F3 = 1073741884
+        public SDLK_F4 = 1073741885
+        public SDLK_F5 = 1073741886
+        public SDLK_F6 = 1073741887
+        public SDLK_F7 = 1073741888
+        public SDLK_F8 = 1073741889
+        public SDLK_F9 = 1073741890
+        public SDLK_F10 = 1073741891
+        public SDLK_F11 = 1073741892
+        public SDLK_F12 = 1073741893
+        public SDLK_PRINTSCREEN = 1073741894
+        public SDLK_SCROLLLOCK = 1073741895
+        public SDLK_PAUSE = 1073741896
+        public SDLK_INSERT = 1073741897
+        public SDLK_HOME = 1073741898
+        public SDLK_PAGEUP = 1073741899
+        public SDLK_DELETE = 127
+        public SDLK_END = 1073741901
+        public SDLK_PAGEDOWN = 1073741902
+        public SDLK_RIGHT = 1073741903
+        public SDLK_LEFT = 1073741904
+        public SDLK_DOWN = 1073741905
+        public SDLK_UP = 1073741906
+        public SDLK_NUMLOCKCLEAR = 1073741907
+        public SDLK_KP_DIVIDE = 1073741908
+        public SDLK_KP_MULTIPLY = 1073741909
+        public SDLK_KP_MINUS = 1073741910
+        public SDLK_KP_PLUS = 1073741911
+        public SDLK_KP_ENTER = 1073741912
+        public SDLK_KP_1 = 1073741913
+        public SDLK_KP_2 = 1073741914
+        public SDLK_KP_3 = 1073741915
+        public SDLK_KP_4 = 1073741916
+        public SDLK_KP_5 = 1073741917
+        public SDLK_KP_6 = 1073741918
+        public SDLK_KP_7 = 1073741919
+        public SDLK_KP_8 = 1073741920
+        public SDLK_KP_9 = 1073741921
+        public SDLK_KP_0 = 1073741922
+        public SDLK_KP_PERIOD = 1073741923
+        public SDLK_APPLICATION = 1073741925
+        public SDLK_POWER = 1073741926
+        public SDLK_KP_EQUALS = 1073741927
+        public SDLK_F13 = 1073741928
+        public SDLK_F14 = 1073741929
+        public SDLK_F15 = 1073741930
+        public SDLK_F16 = 1073741931
+        public SDLK_F17 = 1073741932
+        public SDLK_F18 = 1073741933
+        public SDLK_F19 = 1073741934
+        public SDLK_F20 = 1073741935
+        public SDLK_F21 = 1073741936
+        public SDLK_F22 = 1073741937
+        public SDLK_F23 = 1073741938
+        public SDLK_F24 = 1073741939
+        public SDLK_EXECUTE = 1073741940
+        public SDLK_HELP = 1073741941
+        public SDLK_MENU = 1073741942
+        public SDLK_SELECT = 1073741943
+        public SDLK_STOP = 1073741944
+        public SDLK_AGAIN = 1073741945
+        public SDLK_UNDO = 1073741946
+        public SDLK_CUT = 1073741947
+        public SDLK_COPY = 1073741948
+        public SDLK_PASTE = 1073741949
+        public SDLK_FIND = 1073741950
+        public SDLK_MUTE = 1073741951
+        public SDLK_VOLUMEUP = 1073741952
+        public SDLK_VOLUMEDOWN = 1073741953
+        public SDLK_KP_COMMA = 1073741957
+        public SDLK_KP_EQUALSAS400 = 1073741958
+        public SDLK_ALTERASE = 1073741977
+        public SDLK_SYSREQ = 1073741978
+        public SDLK_CANCEL = 1073741979
+        public SDLK_CLEAR = 1073741980
+        public SDLK_PRIOR = 1073741981
+        public SDLK_RETURN2 = 1073741982
+        public SDLK_SEPARATOR = 1073741983
+        public SDLK_OUT = 1073741984
+        public SDLK_OPER = 1073741985
+        public SDLK_CLEARAGAIN = 1073741986
+        public SDLK_CRSEL = 1073741987
+        public SDLK_EXSEL = 1073741988
+        public SDLK_KP_00 = 1073742000
+        public SDLK_KP_000 = 1073742001
+        public SDLK_THOUSANDSSEPARATOR = 1073742002
+        public SDLK_DECIMALSEPARATOR = 1073742003
+        public SDLK_CURRENCYUNIT = 1073742004
+        public SDLK_CURRENCYSUBUNIT = 1073742005
+        public SDLK_KP_LEFTPAREN = 1073742006
+        public SDLK_KP_RIGHTPAREN = 1073742007
+        public SDLK_KP_LEFTBRACE = 1073742008
+        public SDLK_KP_RIGHTBRACE = 1073742009
+        public SDLK_KP_TAB = 1073742010
+        public SDLK_KP_BACKSPACE = 1073742011
+        public SDLK_KP_A = 1073742012
+        public SDLK_KP_B = 1073742013
+        public SDLK_KP_C = 1073742014
+        public SDLK_KP_D = 1073742015
+        public SDLK_KP_E = 1073742016
+        public SDLK_KP_F = 1073742017
+        public SDLK_KP_XOR = 1073742018
+        public SDLK_KP_POWER = 1073742019
+        public SDLK_KP_PERCENT = 1073742020
+        public SDLK_KP_LESS = 1073742021
+        public SDLK_KP_GREATER = 1073742022
+        public SDLK_KP_AMPERSAND = 1073742023
+        public SDLK_KP_DBLAMPERSAND = 1073742024
+        public SDLK_KP_VERTICALBAR = 1073742025
+        public SDLK_KP_DBLVERTICALBAR = 1073742026
+        public SDLK_KP_COLON = 1073742027
+        public SDLK_KP_HASH = 1073742028
+        public SDLK_KP_SPACE = 1073742029
+        public SDLK_KP_AT = 1073742030
+        public SDLK_KP_EXCLAM = 1073742031
+        public SDLK_KP_MEMSTORE = 1073742032
+        public SDLK_KP_MEMRECALL = 1073742033
+        public SDLK_KP_MEMCLEAR = 1073742034
+        public SDLK_KP_MEMADD = 1073742035
+        public SDLK_KP_MEMSUBTRACT = 1073742036
+        public SDLK_KP_MEMMULTIPLY = 1073742037
+        public SDLK_KP_MEMDIVIDE = 1073742038
+        public SDLK_KP_PLUSMINUS = 1073742039
+        public SDLK_KP_CLEAR = 1073742040
+        public SDLK_KP_CLEARENTRY = 1073742041
+        public SDLK_KP_BINARY = 1073742042
+        public SDLK_KP_OCTAL = 1073742043
+        public SDLK_KP_DECIMAL = 1073742044
+        public SDLK_KP_HEXADECIMAL = 1073742045
+        public SDLK_LCTRL = 1073742048
+        public SDLK_LSHIFT = 1073742049
+        public SDLK_LALT = 1073742050
+        public SDLK_LGUI = 1073742051
+        public SDLK_RCTRL = 1073742052
+        public SDLK_RSHIFT = 1073742053
+        public SDLK_RALT = 1073742054
+        public SDLK_RGUI = 1073742055
+        public SDLK_MODE = 1073742081
+        public SDLK_AUDIONEXT = 1073742082
+        public SDLK_AUDIOPREV = 1073742083
+        public SDLK_AUDIOSTOP = 1073742084
+        public SDLK_AUDIOPLAY = 1073742085
+        public SDLK_AUDIOMUTE = 1073742086
+        public SDLK_MEDIASELECT = 1073742087
+        public SDLK_WWW = 1073742088
+        public SDLK_MAIL = 1073742089
+        public SDLK_CALCULATOR = 1073742090
+        public SDLK_COMPUTER = 1073742091
+        public SDLK_AC_SEARCH = 1073742092
+        public SDLK_AC_HOME = 1073742093
+        public SDLK_AC_BACK = 1073742094
+        public SDLK_AC_FORWARD = 1073742095
+        public SDLK_AC_STOP = 1073742096
+        public SDLK_AC_REFRESH = 1073742097
+        public SDLK_AC_BOOKMARKS = 1073742098
+        public SDLK_BRIGHTNESSDOWN = 1073742099
+        public SDLK_BRIGHTNESSUP = 1073742100
+        public SDLK_DISPLAYSWITCH = 1073742101
+        public SDLK_KBDILLUMTOGGLE = 1073742102
+        public SDLK_KBDILLUMDOWN = 1073742103
+        public SDLK_KBDILLUMUP = 1073742104
+        public SDLK_EJECT = 1073742105
+        public SDLK_SLEEP = 1073742106
+        public SDLK_APP1 = 1073742107
+        public SDLK_APP2 = 1073742108
+        public SDLK_AUDIOREWIND = 1073742109
+        public SDLK_AUDIOFASTFORWARD = 1073742110
+        public SDLK_SOFTLEFT = 1073742111
+        public SDLK_SOFTRIGHT = 1073742112
+        public SDLK_CALL = 1073742113
+        public SDLK_ENDCALL = 1073742114
+        public KMOD_NONE = 0
+        public KMOD_LSHIFT = 1
+        public KMOD_RSHIFT = 2
+        public KMOD_LCTRL = 64
+        public KMOD_RCTRL = 128
+        public KMOD_LALT = 256
+        public KMOD_RALT = 512
+        public KMOD_LGUI = 1024
+        public KMOD_RGUI = 2048
+        public KMOD_NUM = 4096
+        public KMOD_CAPS = 8192
+        public KMOD_MODE = 16384
+        public KMOD_SCROLL = 32768
+        public KMOD_CTRL = 192
+        public KMOD_SHIFT = 3
+        public KMOD_ALT = 768
+        public KMOD_GUI = 3072
+        public KMOD_RESERVED = 32768
+        public SDL_SYSTEM_CURSOR_ARROW = 0
+        public SDL_SYSTEM_CURSOR_IBEAM = 1
+        public SDL_SYSTEM_CURSOR_WAIT = 2
+        public SDL_SYSTEM_CURSOR_CROSSHAIR = 3
+        public SDL_SYSTEM_CURSOR_WAITARROW = 4
+        public SDL_SYSTEM_CURSOR_SIZENWSE = 5
+        public SDL_SYSTEM_CURSOR_SIZENESW = 6
+        public SDL_SYSTEM_CURSOR_SIZEWE = 7
+        public SDL_SYSTEM_CURSOR_SIZENS = 8
+        public SDL_SYSTEM_CURSOR_SIZEALL = 9
+        public SDL_SYSTEM_CURSOR_NO = 10
+        public SDL_SYSTEM_CURSOR_HAND = 11
+        public SDL_NUM_SYSTEM_CURSORS = 12
+        public SDL_MOUSEWHEEL_NORMAL = 0
+        public SDL_MOUSEWHEEL_FLIPPED = 1
+        public SDL_JOYSTICK_TYPE_UNKNOWN = 0
+        public SDL_JOYSTICK_TYPE_GAMECONTROLLER = 1
+        public SDL_JOYSTICK_TYPE_WHEEL = 2
+        public SDL_JOYSTICK_TYPE_ARCADE_STICK = 3
+        public SDL_JOYSTICK_TYPE_FLIGHT_STICK = 4
+        public SDL_JOYSTICK_TYPE_DANCE_PAD = 5
+        public SDL_JOYSTICK_TYPE_GUITAR = 6
+        public SDL_JOYSTICK_TYPE_DRUM_KIT = 7
+        public SDL_JOYSTICK_TYPE_ARCADE_PAD = 8
+        public SDL_JOYSTICK_TYPE_THROTTLE = 9
+        public SDL_JOYSTICK_POWER_UNKNOWN = -1
+        public SDL_JOYSTICK_POWER_EMPTY = 0
+        public SDL_JOYSTICK_POWER_LOW = 1
+        public SDL_JOYSTICK_POWER_MEDIUM = 2
+        public SDL_JOYSTICK_POWER_FULL = 3
+        public SDL_JOYSTICK_POWER_WIRED = 4
+        public SDL_JOYSTICK_POWER_MAX = 5
+        public SDL_SENSOR_INVALID = -1
+        public SDL_SENSOR_UNKNOWN = 0
+        public SDL_SENSOR_ACCEL = 1
+        public SDL_SENSOR_GYRO = 2
+        public SDL_SENSOR_ACCEL_L = 3
+        public SDL_SENSOR_GYRO_L = 4
+        public SDL_SENSOR_ACCEL_R = 5
+        public SDL_SENSOR_GYRO_R = 6
+        public SDL_CONTROLLER_TYPE_UNKNOWN = 0
+        public SDL_CONTROLLER_TYPE_XBOX360 = 1
+        public SDL_CONTROLLER_TYPE_XBOXONE = 2
+        public SDL_CONTROLLER_TYPE_PS3 = 3
+        public SDL_CONTROLLER_TYPE_PS4 = 4
+        public SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO = 5
+        public SDL_CONTROLLER_TYPE_VIRTUAL = 6
+        public SDL_CONTROLLER_TYPE_PS5 = 7
+        public SDL_CONTROLLER_TYPE_AMAZON_LUNA = 8
+        public SDL_CONTROLLER_TYPE_GOOGLE_STADIA = 9
+        public SDL_CONTROLLER_TYPE_NVIDIA_SHIELD = 10
+        public SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT = 11
+        public SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT = 12
+        public SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR = 13
+        public SDL_CONTROLLER_TYPE_MAX = 14
+        public SDL_CONTROLLER_BINDTYPE_NONE = 0
+        public SDL_CONTROLLER_BINDTYPE_BUTTON = 1
+        public SDL_CONTROLLER_BINDTYPE_AXIS = 2
+        public SDL_CONTROLLER_BINDTYPE_HAT = 3
+        public SDL_CONTROLLER_AXIS_INVALID = -1
+        public SDL_CONTROLLER_AXIS_LEFTX = 0
+        public SDL_CONTROLLER_AXIS_LEFTY = 1
+        public SDL_CONTROLLER_AXIS_RIGHTX = 2
+        public SDL_CONTROLLER_AXIS_RIGHTY = 3
+        public SDL_CONTROLLER_AXIS_TRIGGERLEFT = 4
+        public SDL_CONTROLLER_AXIS_TRIGGERRIGHT = 5
+        public SDL_CONTROLLER_AXIS_MAX = 6
+        public SDL_CONTROLLER_BUTTON_INVALID = -1
+        public SDL_CONTROLLER_BUTTON_A = 0
+        public SDL_CONTROLLER_BUTTON_B = 1
+        public SDL_CONTROLLER_BUTTON_X = 2
+        public SDL_CONTROLLER_BUTTON_Y = 3
+        public SDL_CONTROLLER_BUTTON_BACK = 4
+        public SDL_CONTROLLER_BUTTON_GUIDE = 5
+        public SDL_CONTROLLER_BUTTON_START = 6
+        public SDL_CONTROLLER_BUTTON_LEFTSTICK = 7
+        public SDL_CONTROLLER_BUTTON_RIGHTSTICK = 8
+        public SDL_CONTROLLER_BUTTON_LEFTSHOULDER = 9
+        public SDL_CONTROLLER_BUTTON_RIGHTSHOULDER = 10
+        public SDL_CONTROLLER_BUTTON_DPAD_UP = 11
+        public SDL_CONTROLLER_BUTTON_DPAD_DOWN = 12
+        public SDL_CONTROLLER_BUTTON_DPAD_LEFT = 13
+        public SDL_CONTROLLER_BUTTON_DPAD_RIGHT = 14
+        public SDL_CONTROLLER_BUTTON_MISC1 = 15
+        public SDL_CONTROLLER_BUTTON_PADDLE1 = 16
+        public SDL_CONTROLLER_BUTTON_PADDLE2 = 17
+        public SDL_CONTROLLER_BUTTON_PADDLE3 = 18
+        public SDL_CONTROLLER_BUTTON_PADDLE4 = 19
+        public SDL_CONTROLLER_BUTTON_TOUCHPAD = 20
+        public SDL_CONTROLLER_BUTTON_MAX = 21
+        public SDL_TOUCH_DEVICE_INVALID = -1
+        public SDL_TOUCH_DEVICE_DIRECT = 0
+        public SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE = 1
+        public SDL_TOUCH_DEVICE_INDIRECT_RELATIVE = 2
+        public SDL_FIRSTEVENT = 0
+        public SDL_QUIT = 256
+        public SDL_APP_TERMINATING = 257
+        public SDL_APP_LOWMEMORY = 258
+        public SDL_APP_WILLENTERBACKGROUND = 259
+        public SDL_APP_DIDENTERBACKGROUND = 260
+        public SDL_APP_WILLENTERFOREGROUND = 261
+        public SDL_APP_DIDENTERFOREGROUND = 262
+        public SDL_LOCALECHANGED = 263
+        public SDL_DISPLAYEVENT = 336
+        public SDL_WINDOWEVENT = 512
+        public SDL_SYSWMEVENT = 513
+        public SDL_KEYDOWN = 768
+        public SDL_KEYUP = 769
+        public SDL_TEXTEDITING = 770
+        public SDL_TEXTINPUT = 771
+        public SDL_KEYMAPCHANGED = 772
+        public SDL_TEXTEDITING_EXT = 773
+        public SDL_MOUSEMOTION = 1024
+        public SDL_MOUSEBUTTONDOWN = 1025
+        public SDL_MOUSEBUTTONUP = 1026
+        public SDL_MOUSEWHEEL = 1027
+        public SDL_JOYAXISMOTION = 1536
+        public SDL_JOYBALLMOTION = 1537
+        public SDL_JOYHATMOTION = 1538
+        public SDL_JOYBUTTONDOWN = 1539
+        public SDL_JOYBUTTONUP = 1540
+        public SDL_JOYDEVICEADDED = 1541
+        public SDL_JOYDEVICEREMOVED = 1542
+        public SDL_JOYBATTERYUPDATED = 1543
+        public SDL_CONTROLLERAXISMOTION = 1616
+        public SDL_CONTROLLERBUTTONDOWN = 1617
+        public SDL_CONTROLLERBUTTONUP = 1618
+        public SDL_CONTROLLERDEVICEADDED = 1619
+        public SDL_CONTROLLERDEVICEREMOVED = 1620
+        public SDL_CONTROLLERDEVICEREMAPPED = 1621
+        public SDL_CONTROLLERTOUCHPADDOWN = 1622
+        public SDL_CONTROLLERTOUCHPADMOTION = 1623
+        public SDL_CONTROLLERTOUCHPADUP = 1624
+        public SDL_CONTROLLERSENSORUPDATE = 1625
+        public SDL_CONTROLLERUPDATECOMPLETE_RESERVED_FOR_SDL3 = 1626
+        public SDL_CONTROLLERSTEAMHANDLEUPDATED = 1627
+        public SDL_FINGERDOWN = 1792
+        public SDL_FINGERUP = 1793
+        public SDL_FINGERMOTION = 1794
+        public SDL_DOLLARGESTURE = 2048
+        public SDL_DOLLARRECORD = 2049
+        public SDL_MULTIGESTURE = 2050
+        public SDL_CLIPBOARDUPDATE = 2304
+        public SDL_DROPFILE = 4096
+        public SDL_DROPTEXT = 4097
+        public SDL_DROPBEGIN = 4098
+        public SDL_DROPCOMPLETE = 4099
+        public SDL_AUDIODEVICEADDED = 4352
+        public SDL_AUDIODEVICEREMOVED = 4353
+        public SDL_SENSORUPDATE = 4608
+        public SDL_RENDER_TARGETS_RESET = 8192
+        public SDL_RENDER_DEVICE_RESET = 8193
+        public SDL_POLLSENTINEL = 32512
+        public SDL_USEREVENT = 32768
+        public SDL_LASTEVENT = 65535
+        public SDL_ADDEVENT = 0
+        public SDL_PEEKEVENT = 1
+        public SDL_GETEVENT = 2
+        public SDL_HINT_DEFAULT = 0
+        public SDL_HINT_NORMAL = 1
+        public SDL_HINT_OVERRIDE = 2
+        public SDL_LOG_CATEGORY_APPLICATION = 0
+        public SDL_LOG_CATEGORY_ERROR = 1
+        public SDL_LOG_CATEGORY_ASSERT = 2
+        public SDL_LOG_CATEGORY_SYSTEM = 3
+        public SDL_LOG_CATEGORY_AUDIO = 4
+        public SDL_LOG_CATEGORY_VIDEO = 5
+        public SDL_LOG_CATEGORY_RENDER = 6
+        public SDL_LOG_CATEGORY_INPUT = 7
+        public SDL_LOG_CATEGORY_TEST = 8
+        public SDL_LOG_CATEGORY_RESERVED1 = 9
+        public SDL_LOG_CATEGORY_RESERVED2 = 10
+        public SDL_LOG_CATEGORY_RESERVED3 = 11
+        public SDL_LOG_CATEGORY_RESERVED4 = 12
+        public SDL_LOG_CATEGORY_RESERVED5 = 13
+        public SDL_LOG_CATEGORY_RESERVED6 = 14
+        public SDL_LOG_CATEGORY_RESERVED7 = 15
+        public SDL_LOG_CATEGORY_RESERVED8 = 16
+        public SDL_LOG_CATEGORY_RESERVED9 = 17
+        public SDL_LOG_CATEGORY_RESERVED10 = 18
+        public SDL_LOG_CATEGORY_CUSTOM = 19
+        public SDL_LOG_PRIORITY_VERBOSE = 1
+        public SDL_LOG_PRIORITY_DEBUG = 2
+        public SDL_LOG_PRIORITY_INFO = 3
+        public SDL_LOG_PRIORITY_WARN = 4
+        public SDL_LOG_PRIORITY_ERROR = 5
+        public SDL_LOG_PRIORITY_CRITICAL = 6
+        public SDL_NUM_LOG_PRIORITIES = 7
+        public SDL_MESSAGEBOX_ERROR = 16
+        public SDL_MESSAGEBOX_WARNING = 32
+        public SDL_MESSAGEBOX_INFORMATION = 64
+        public SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT = 128
+        public SDL_MESSAGEBOX_BUTTONS_RIGHT_TO_LEFT = 256
+        public SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT = 1
+        public SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT = 2
+        public SDL_MESSAGEBOX_COLOR_BACKGROUND = 0
+        public SDL_MESSAGEBOX_COLOR_TEXT = 1
+        public SDL_MESSAGEBOX_COLOR_BUTTON_BORDER = 2
+        public SDL_MESSAGEBOX_COLOR_BUTTON_BACKGROUND = 3
+        public SDL_MESSAGEBOX_COLOR_BUTTON_SELECTED = 4
+        public SDL_MESSAGEBOX_COLOR_MAX = 5
+        public SDL_POWERSTATE_UNKNOWN = 0
+        public SDL_POWERSTATE_ON_BATTERY = 1
+        public SDL_POWERSTATE_NO_BATTERY = 2
+        public SDL_POWERSTATE_CHARGING = 3
+        public SDL_POWERSTATE_CHARGED = 4
+        public SDL_RENDERER_SOFTWARE = 1
+        public SDL_RENDERER_ACCELERATED = 2
+        public SDL_RENDERER_PRESENTVSYNC = 4
+        public SDL_RENDERER_TARGETTEXTURE = 8
+        public SDL_ScaleModeNearest = 0
+        public SDL_ScaleModeLinear = 1
+        public SDL_ScaleModeBest = 2
+        public SDL_TEXTUREACCESS_STATIC = 0
+        public SDL_TEXTUREACCESS_STREAMING = 1
+        public SDL_TEXTUREACCESS_TARGET = 2
+        public SDL_TEXTUREMODULATE_NONE = 0
+        public SDL_TEXTUREMODULATE_COLOR = 1
+        public SDL_TEXTUREMODULATE_ALPHA = 2
+        public SDL_FLIP_NONE = 0
+        public SDL_FLIP_HORIZONTAL = 1
+        public SDL_FLIP_VERTICAL = 2
+        public ShapeModeDefault = 0
+        public ShapeModeBinarizeAlpha = 1
+        public ShapeModeReverseBinarizeAlpha = 2
+        public ShapeModeColorKey = 3
+        public SIZEOF_SDL_Event = 56
+        public SIZEOF_SDL_HapticEffect = 72
+        public SIZEOF_SDL_WindowShapeParams = 4
+        public SIZEOF_SDL_RWops = 72
+        public SIZEOF_SDL_AudioCVT = 128
+        public SIZEOF_SDL_GameControllerButtonBind = 12
+        public SIZEOF_SDL_TextEditingEvent = 52
+        public SIZEOF_SDL_TextInputEvent = 44
+        public SIZEOF_SDL_WindowShapeMode = 8
+
+struct  public SDL_AssertData {
+               always_ignore: i32,
+               trigger_count: u32,
+               condition: *u8,
+               filename: *u8,
+               linenum: i32,
+               _pad0: u8[4],
+               function_: *u8,
+               next: *SDL_AssertData
+           }
+        public SDL_atomic_t {
+               value: i32
+           }
+        public SDL_RWops                      # contents unknown: only pointers to it; SIZEOF_SDL_RWops bytes
+        public SDL_AudioSpec {
+               freq: i32,
+               format: u16,
+               channels: u8,
+               silence: u8,
+               samples: u16,
+               padding: u16,
+               size: u32,
+               callback_: *u8,
+               userdata: *u8
+           }
+        public SDL_AudioCVT                   # contents unknown: only pointers to it; SIZEOF_SDL_AudioCVT bytes
+        public SDL_Color {
+               r: u8,
+               g: u8,
+               b: u8,
+               a: u8
+           }
+        public SDL_Palette {
+               ncolors: i32,
+               _pad0: u8[4],
+               colors: *SDL_Color,
+               version: u32,
+               refcount: i32
+           }
+        public SDL_PixelFormat {
+               format: u32,
+               _pad0: u8[4],
+               palette: *SDL_Palette,
+               BitsPerPixel: u8,
+               BytesPerPixel: u8,
+               padding: u8[2],
+               Rmask: u32,
+               Gmask: u32,
+               Bmask: u32,
+               Amask: u32,
+               Rloss: u8,
+               Gloss: u8,
+               Bloss: u8,
+               Aloss: u8,
+               Rshift: u8,
+               Gshift: u8,
+               Bshift: u8,
+               Ashift: u8,
+               refcount: i32,
+               next: *SDL_PixelFormat
+           }
+        public SDL_Point {
+               x: i32,
+               y: i32
+           }
+        public SDL_FPoint {
+               x: f32,
+               y: f32
+           }
+        public SDL_Rect {
+               x: i32,
+               y: i32,
+               w: i32,
+               h: i32
+           }
+        public SDL_FRect {
+               x: f32,
+               y: f32,
+               w: f32,
+               h: f32
+           }
+        public SDL_Surface {
+               flags: u32,
+               _pad0: u8[4],
+               format: *SDL_PixelFormat,
+               w: i32,
+               h: i32,
+               pitch: i32,
+               _pad1: u8[4],
+               pixels: *u8,
+               userdata: *u8,
+               locked: i32,
+               _pad2: u8[4],
+               list_blitmap: *u8,
+               clip_rect: SDL_Rect,
+               map: *SDL_BlitMap,
+               refcount: i32,
+               _pad3: u8[4]
+           }
+        public SDL_DisplayMode {
+               format: u32,
+               w: i32,
+               h: i32,
+               refresh_rate: i32,
+               driverdata: *u8
+           }
+        public SDL_Keysym {
+               scancode: u32,
+               sym: i32,
+               mod: u16,
+               _pad0: u8[2],
+               unused: u32
+           }
+        public SDL_GUID {
+               data_: u8[16]
+           }
+        public SDL_VirtualJoystickDesc {
+               version: u16,
+               type: u16,
+               naxes: u16,
+               nbuttons: u16,
+               nhats: u16,
+               vendor_id: u16,
+               product_id: u16,
+               padding: u16,
+               button_mask: u32,
+               axis_mask: u32,
+               name: *u8,
+               userdata: *u8,
+               Update: *u8,
+               SetPlayerIndex: *u8,
+               Rumble: *u8,
+               RumbleTriggers: *u8,
+               SetLED: *u8,
+               SendEffect: *u8
+           }
+        public SDL_GameControllerButtonBind   # contents unknown: only pointers to it; SIZEOF_SDL_GameControllerButtonBind bytes
+        public SDL_Finger {
+               id: i64,
+               x: f32,
+               y: f32,
+               pressure: f32,
+               _pad0: u8[4]
+           }
+        public SDL_CommonEvent {
+               type: u32,
+               timestamp: u32
+           }
+        public SDL_DisplayEvent {
+               type: u32,
+               timestamp: u32,
+               display: u32,
+               event: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8,
+               data1: i32
+           }
+        public SDL_WindowEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               event: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8,
+               data1: i32,
+               data2: i32
+           }
+        public SDL_KeyboardEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               state: u8,
+               repeat: u8,
+               padding2: u8,
+               padding3: u8,
+               keysym: SDL_Keysym
+           }
+        public SDL_TextEditingEvent           # contents unknown: only pointers to it; SIZEOF_SDL_TextEditingEvent bytes
+        public SDL_TextEditingExtEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               _pad0: u8[4],
+               text_: *u8,
+               start: i32,
+               length: i32
+           }
+        public SDL_TextInputEvent             # contents unknown: only pointers to it; SIZEOF_SDL_TextInputEvent bytes
+        public SDL_MouseMotionEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               which: u32,
+               state: u32,
+               x: i32,
+               y: i32,
+               xrel: i32,
+               yrel: i32
+           }
+        public SDL_MouseButtonEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               which: u32,
+               button: u8,
+               state: u8,
+               clicks: u8,
+               padding1: u8,
+               x: i32,
+               y: i32
+           }
+        public SDL_MouseWheelEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               which: u32,
+               x: i32,
+               y: i32,
+               direction: u32,
+               preciseX: f32,
+               preciseY: f32,
+               mouseX: i32,
+               mouseY: i32
+           }
+        public SDL_JoyAxisEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               axis: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8,
+               value: i16,
+               padding4: u16
+           }
+        public SDL_JoyBallEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               ball: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8,
+               xrel: i16,
+               yrel: i16
+           }
+        public SDL_JoyHatEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               hat: u8,
+               value: u8,
+               padding1: u8,
+               padding2: u8
+           }
+        public SDL_JoyButtonEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               button: u8,
+               state: u8,
+               padding1: u8,
+               padding2: u8
+           }
+        public SDL_JoyDeviceEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32
+           }
+        public SDL_JoyBatteryEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               level: i32
+           }
+        public SDL_ControllerAxisEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               axis: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8,
+               value: i16,
+               padding4: u16
+           }
+        public SDL_ControllerButtonEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               button: u8,
+               state: u8,
+               padding1: u8,
+               padding2: u8
+           }
+        public SDL_ControllerDeviceEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32
+           }
+        public SDL_ControllerTouchpadEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               touchpad: i32,
+               finger: i32,
+               x: f32,
+               y: f32,
+               pressure: f32
+           }
+        public SDL_ControllerSensorEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               sensor: i32,
+               data_: f32[3],
+               _pad0: u8[4],
+               timestamp_us: u64
+           }
+        public SDL_AudioDeviceEvent {
+               type: u32,
+               timestamp: u32,
+               which: u32,
+               iscapture: u8,
+               padding1: u8,
+               padding2: u8,
+               padding3: u8
+           }
+        public SDL_TouchFingerEvent {
+               type: u32,
+               timestamp: u32,
+               touchId: i64,
+               fingerId: i64,
+               x: f32,
+               y: f32,
+               dx: f32,
+               dy: f32,
+               pressure: f32,
+               windowID: u32
+           }
+        public SDL_MultiGestureEvent {
+               type: u32,
+               timestamp: u32,
+               touchId: i64,
+               dTheta: f32,
+               dDist: f32,
+               x: f32,
+               y: f32,
+               numFingers: u16,
+               padding: u16,
+               _pad0: u8[4]
+           }
+        public SDL_DollarGestureEvent {
+               type: u32,
+               timestamp: u32,
+               touchId: i64,
+               gestureId: i64,
+               numFingers: u32,
+               error: f32,
+               x: f32,
+               y: f32
+           }
+        public SDL_DropEvent {
+               type: u32,
+               timestamp: u32,
+               file: *u8,
+               windowID: u32,
+               _pad0: u8[4]
+           }
+        public SDL_SensorEvent {
+               type: u32,
+               timestamp: u32,
+               which: i32,
+               data_: f32[6],
+               _pad0: u8[4],
+               timestamp_us: u64
+           }
+        public SDL_QuitEvent {
+               type: u32,
+               timestamp: u32
+           }
+        public SDL_UserEvent {
+               type: u32,
+               timestamp: u32,
+               windowID: u32,
+               code_: i32,
+               data1: *u8,
+               data2: *u8
+           }
+        public SDL_SysWMEvent {
+               type: u32,
+               timestamp: u32,
+               msg: *SDL_SysWMmsg
+           }
+        public SDL_Event {  # a C union: read what it holds with as
+               bytes: u64[7]
+           }
+        public SDL_HapticDirection {
+               type: u8,
+               _pad0: u8[3],
+               dir: i32[3]
+           }
+        public SDL_HapticConstant {
+               type: u16,
+               _pad0: u8[2],
+               direction: SDL_HapticDirection,
+               length: u32,
+               delay: u16,
+               button: u16,
+               interval: u16,
+               level: i16,
+               attack_length: u16,
+               attack_level: u16,
+               fade_length: u16,
+               fade_level: u16
+           }
+        public SDL_HapticPeriodic {
+               type: u16,
+               _pad0: u8[2],
+               direction: SDL_HapticDirection,
+               length: u32,
+               delay: u16,
+               button: u16,
+               interval: u16,
+               period: u16,
+               magnitude: i16,
+               offset: i16,
+               phase: u16,
+               attack_length: u16,
+               attack_level: u16,
+               fade_length: u16,
+               fade_level: u16,
+               _pad1: u8[2]
+           }
+        public SDL_HapticCondition {
+               type: u16,
+               _pad0: u8[2],
+               direction: SDL_HapticDirection,
+               length: u32,
+               delay: u16,
+               button: u16,
+               interval: u16,
+               right_sat: u16[3],
+               left_sat: u16[3],
+               right_coeff: i16[3],
+               left_coeff: i16[3],
+               deadband: u16[3],
+               center: i16[3],
+               _pad1: u8[2]
+           }
+        public SDL_HapticRamp {
+               type: u16,
+               _pad0: u8[2],
+               direction: SDL_HapticDirection,
+               length: u32,
+               delay: u16,
+               button: u16,
+               interval: u16,
+               start: i16,
+               end: i16,
+               attack_length: u16,
+               attack_level: u16,
+               fade_length: u16,
+               fade_level: u16,
+               _pad1: u8[2]
+           }
+        public SDL_HapticLeftRight {
+               type: u16,
+               _pad0: u8[2],
+               length: u32,
+               large_magnitude: u16,
+               small_magnitude: u16
+           }
+        public SDL_HapticCustom {
+               type: u16,
+               _pad0: u8[2],
+               direction: SDL_HapticDirection,
+               length: u32,
+               delay: u16,
+               button: u16,
+               interval: u16,
+               channels: u8,
+               _pad1: u8[1],
+               period: u16,
+               samples: u16,
+               _pad2: u8[4],
+               data_: *u16,
+               attack_length: u16,
+               attack_level: u16,
+               fade_length: u16,
+               fade_level: u16
+           }
+        public SDL_HapticEffect {  # a C union: read what it holds with as
+               bytes: u64[9]
+           }
+        public SDL_hid_device_info {
+               path: *u8,
+               vendor_id: u16,
+               product_id: u16,
+               _pad0: u8[4],
+               serial_number: *i32,
+               release_number: u16,
+               _pad1: u8[6],
+               manufacturer_string: *i32,
+               product_string: *i32,
+               usage_page: u16,
+               usage: u16,
+               interface_number: i32,
+               interface_class: i32,
+               interface_subclass: i32,
+               interface_protocol: i32,
+               _pad2: u8[4],
+               next: *SDL_hid_device_info
+           }
+        public SDL_MessageBoxButtonData {
+               flags: u32,
+               buttonid: i32,
+               text_: *u8
+           }
+        public SDL_MessageBoxColor {
+               r: u8,
+               g: u8,
+               b: u8
+           }
+        public SDL_MessageBoxColorScheme {
+               colors: SDL_MessageBoxColor[5]
+           }
+        public SDL_MessageBoxData {
+               flags: u32,
+               _pad0: u8[4],
+               window: *SDL_Window,
+               title: *u8,
+               message: *u8,
+               numbuttons: i32,
+               _pad1: u8[4],
+               buttons: *SDL_MessageBoxButtonData,
+               colorScheme: *SDL_MessageBoxColorScheme
+           }
+        public SDL_RendererInfo {
+               name: *u8,
+               flags: u32,
+               num_texture_formats: u32,
+               texture_formats: u32[16],
+               max_texture_width: i32,
+               max_texture_height: i32
+           }
+        public SDL_Vertex {
+               position: SDL_FPoint,
+               color: SDL_Color,
+               tex_coord: SDL_FPoint
+           }
+        public SDL_WindowShapeParams {  # a C union: read what it holds with as
+               bytes: u8[4]
+           }
+        public SDL_WindowShapeMode {
+               mode: u32,
+               parameters: SDL_WindowShapeParams
+           }
+        public SDL_version {
+               major: u8,
+               minor: u8,
+               patch: u8
+           }
+        public SDL_Locale {
+               language: *u8,
+               country: *u8
+           }
+        public _SDL_iconv_t                   # contents unknown: only pointers to it
+        public SDL_mutex                      # contents unknown: only pointers to it
+        public SDL_sem                        # contents unknown: only pointers to it
+        public SDL_cond                       # contents unknown: only pointers to it
+        public SDL_Thread                     # contents unknown: only pointers to it
+        public SDL_AudioStream                # contents unknown: only pointers to it
+        public SDL_Window                     # contents unknown: only pointers to it
+        public SDL_Cursor                     # contents unknown: only pointers to it
+        public SDL_Joystick                   # contents unknown: only pointers to it
+        public SDL_Sensor                     # contents unknown: only pointers to it
+        public SDL_GameController             # contents unknown: only pointers to it
+        public SDL_Haptic                     # contents unknown: only pointers to it
+        public SDL_hid_device                 # contents unknown: only pointers to it
+        public SDL_Renderer                   # contents unknown: only pointers to it
+        public SDL_Texture                    # contents unknown: only pointers to it
+        public SDL_BlitMap                    # contents unknown: only pointers to it
+        public SDL_SysWMmsg                   # contents unknown: only pointers to it
+
+functions
+    public c SDL_GetPlatform() returns *u8
+    public c SDL_malloc(size: u64) returns *u8
+    public c SDL_calloc(nmemb: u64, size: u64) returns *u8
+    public c SDL_realloc(mem: *u8, size: u64) returns *u8
+    public c SDL_free(mem: *u8)
+    public c SDL_GetOriginalMemoryFunctions(malloc_func: **u8, calloc_func: **u8, realloc_func: **u8, free_func: **u8)
+    public c SDL_GetMemoryFunctions(malloc_func: **u8, calloc_func: **u8, realloc_func: **u8, free_func: **u8)
+    public c SDL_SetMemoryFunctions(malloc_func: callback, calloc_func: callback, realloc_func: callback, free_func: callback) returns i32
+    public c SDL_GetNumAllocations() returns i32
+    public c SDL_getenv(name: reads *u8) returns *u8
+    public c SDL_setenv(name: reads *u8, value: reads *u8, overwrite: i32) returns i32
+    public c SDL_qsort(base: *u8, nmemb: u64, size: u64, compare: callback)
+    public c SDL_bsearch(key: reads *u8, base: reads *u8, nmemb: u64, size: u64, compare: callback) returns *u8
+    public c SDL_abs(x: i32) returns i32
+    public c SDL_isalpha(x: i32) returns i32
+    public c SDL_isalnum(x: i32) returns i32
+    public c SDL_isblank(x: i32) returns i32
+    public c SDL_iscntrl(x: i32) returns i32
+    public c SDL_isdigit(x: i32) returns i32
+    public c SDL_isxdigit(x: i32) returns i32
+    public c SDL_ispunct(x: i32) returns i32
+    public c SDL_isspace(x: i32) returns i32
+    public c SDL_isupper(x: i32) returns i32
+    public c SDL_islower(x: i32) returns i32
+    public c SDL_isprint(x: i32) returns i32
+    public c SDL_isgraph(x: i32) returns i32
+    public c SDL_toupper(x: i32) returns i32
+    public c SDL_tolower(x: i32) returns i32
+    public c SDL_crc16(crc: u16, data_: reads *u8, len: u64) returns u16
+    public c SDL_crc32(crc: u32, data_: reads *u8, len: u64) returns u32
+    public c SDL_memset(dst: *u8, c: i32, len: u64) returns *u8
+    public c SDL_memcpy(dst: *u8, src: reads *u8, len: u64) returns *u8
+    public c SDL_memmove(dst: *u8, src: reads *u8, len: u64) returns *u8
+    public c SDL_memcmp(s1: reads *u8, s2: reads *u8, len: u64) returns i32
+    public c SDL_wcslen(wstr: reads *i32) returns u64
+    public c SDL_wcslcpy(dst: *i32, src: reads *i32, maxlen: u64) returns u64
+    public c SDL_wcslcat(dst: *i32, src: reads *i32, maxlen: u64) returns u64
+    public c SDL_wcsdup(wstr: reads *i32) returns *i32
+    public c SDL_wcsstr(haystack: reads *i32, needle: reads *i32) returns *i32
+    public c SDL_wcscmp(str1: reads *i32, str2: reads *i32) returns i32
+    public c SDL_wcsncmp(str1: reads *i32, str2: reads *i32, maxlen: u64) returns i32
+    public c SDL_wcscasecmp(str1: reads *i32, str2: reads *i32) returns i32
+    public c SDL_wcsncasecmp(str1: reads *i32, str2: reads *i32, len: u64) returns i32
+    public c SDL_strlen(str: reads *u8) returns u64
+    public c SDL_strlcpy(dst: *u8, src: reads *u8, maxlen: u64) returns u64
+    public c SDL_utf8strlcpy(dst: *u8, src: reads *u8, dst_bytes: u64) returns u64
+    public c SDL_strlcat(dst: *u8, src: reads *u8, maxlen: u64) returns u64
+    public c SDL_strdup(str: reads *u8) returns *u8
+    public c SDL_strrev(str: *u8) returns *u8
+    public c SDL_strupr(str: *u8) returns *u8
+    public c SDL_strlwr(str: *u8) returns *u8
+    public c SDL_strchr(str: reads *u8, c: i32) returns *u8
+    public c SDL_strrchr(str: reads *u8, c: i32) returns *u8
+    public c SDL_strstr(haystack: reads *u8, needle: reads *u8) returns *u8
+    public c SDL_strcasestr(haystack: reads *u8, needle: reads *u8) returns *u8
+    public c SDL_strtokr(s1: *u8, s2: reads *u8, saveptr: **u8) returns *u8
+    public c SDL_utf8strlen(str: reads *u8) returns u64
+    public c SDL_utf8strnlen(str: reads *u8, bytes: u64) returns u64
+    public c SDL_itoa(value: i32, str: *u8, radix: i32) returns *u8
+    public c SDL_uitoa(value: u32, str: *u8, radix: i32) returns *u8
+    public c SDL_ltoa(value: i64, str: *u8, radix: i32) returns *u8
+    public c SDL_ultoa(value: u64, str: *u8, radix: i32) returns *u8
+    public c SDL_lltoa(value: i64, str: *u8, radix: i32) returns *u8
+    public c SDL_ulltoa(value: u64, str: *u8, radix: i32) returns *u8
+    public c SDL_atoi(str: reads *u8) returns i32
+    public c SDL_atof(str: reads *u8) returns f64
+    public c SDL_strtol(str: reads *u8, endp: **u8, base: i32) returns i64
+    public c SDL_strtoul(str: reads *u8, endp: **u8, base: i32) returns u64
+    public c SDL_strtoll(str: reads *u8, endp: **u8, base: i32) returns i64
+    public c SDL_strtoull(str: reads *u8, endp: **u8, base: i32) returns u64
+    public c SDL_strtod(str: reads *u8, endp: **u8) returns f64
+    public c SDL_strcmp(str1: reads *u8, str2: reads *u8) returns i32
+    public c SDL_strncmp(str1: reads *u8, str2: reads *u8, maxlen: u64) returns i32
+    public c SDL_strcasecmp(str1: reads *u8, str2: reads *u8) returns i32
+    public c SDL_strncasecmp(str1: reads *u8, str2: reads *u8, len: u64) returns i32
+    public c SDL_sscanf(text_: reads *u8, fmt: reads *u8, ...) returns i32
+    public c SDL_snprintf(text_: *u8, maxlen: u64, fmt: reads *u8, ...) returns i32
+    public c SDL_asprintf(strp: **u8, fmt: reads *u8, ...) returns i32
+    public c SDL_acos(x: f64) returns f64
+    public c SDL_acosf(x: f32) returns f32
+    public c SDL_asin(x: f64) returns f64
+    public c SDL_asinf(x: f32) returns f32
+    public c SDL_atan(x: f64) returns f64
+    public c SDL_atanf(x: f32) returns f32
+    public c SDL_atan2(y: f64, x: f64) returns f64
+    public c SDL_atan2f(y: f32, x: f32) returns f32
+    public c SDL_ceil(x: f64) returns f64
+    public c SDL_ceilf(x: f32) returns f32
+    public c SDL_copysign(x: f64, y: f64) returns f64
+    public c SDL_copysignf(x: f32, y: f32) returns f32
+    public c SDL_cos(x: f64) returns f64
+    public c SDL_cosf(x: f32) returns f32
+    public c SDL_exp(x: f64) returns f64
+    public c SDL_expf(x: f32) returns f32
+    public c SDL_fabs(x: f64) returns f64
+    public c SDL_fabsf(x: f32) returns f32
+    public c SDL_floor(x: f64) returns f64
+    public c SDL_floorf(x: f32) returns f32
+    public c SDL_trunc(x: f64) returns f64
+    public c SDL_truncf(x: f32) returns f32
+    public c SDL_fmod(x: f64, y: f64) returns f64
+    public c SDL_fmodf(x: f32, y: f32) returns f32
+    public c SDL_log(x: f64) returns f64
+    public c SDL_logf(x: f32) returns f32
+    public c SDL_log10(x: f64) returns f64
+    public c SDL_log10f(x: f32) returns f32
+    public c SDL_pow(x: f64, y: f64) returns f64
+    public c SDL_powf(x: f32, y: f32) returns f32
+    public c SDL_round(x: f64) returns f64
+    public c SDL_roundf(x: f32) returns f32
+    public c SDL_lround(x: f64) returns i64
+    public c SDL_lroundf(x: f32) returns i64
+    public c SDL_scalbn(x: f64, n: i32) returns f64
+    public c SDL_scalbnf(x: f32, n: i32) returns f32
+    public c SDL_sin(x: f64) returns f64
+    public c SDL_sinf(x: f32) returns f32
+    public c SDL_sqrt(x: f64) returns f64
+    public c SDL_sqrtf(x: f32) returns f32
+    public c SDL_tan(x: f64) returns f64
+    public c SDL_tanf(x: f32) returns f32
+    public c SDL_iconv_open(tocode: reads *u8, fromcode: reads *u8) returns *_SDL_iconv_t
+    public c SDL_iconv_close(cd: *_SDL_iconv_t) returns i32
+    public c SDL_iconv(cd: *_SDL_iconv_t, inbuf: **u8, inbytesleft: *u64, outbuf: **u8, outbytesleft: *u64) returns u64
+    public c SDL_iconv_string(tocode: reads *u8, fromcode: reads *u8, inbuf: reads *u8, inbytesleft: u64) returns *u8
+    public c SDL_main(argc: i32, argv: **u8) returns i32
+    public c SDL_SetMainReady()
+    public c SDL_ReportAssertion(a1: *SDL_AssertData, a2: reads *u8, a3: reads *u8, a4: i32) returns u32
+    public c SDL_SetAssertionHandler(handler: callback, userdata: *u8)
+    public c SDL_GetDefaultAssertionHandler() returns *u8
+    public c SDL_GetAssertionHandler(puserdata: **u8) returns *u8
+    public c SDL_GetAssertionReport() returns *SDL_AssertData
+    public c SDL_ResetAssertionReport()
+    public c SDL_AtomicTryLock(lock: *i32) returns u32
+    public c SDL_AtomicLock(lock: *i32)
+    public c SDL_AtomicUnlock(lock: *i32)
+    public c SDL_MemoryBarrierReleaseFunction()
+    public c SDL_MemoryBarrierAcquireFunction()
+    public c SDL_AtomicCAS(a: *SDL_atomic_t, oldval: i32, newval: i32) returns u32
+    public c SDL_AtomicSet(a: *SDL_atomic_t, v: i32) returns i32
+    public c SDL_AtomicGet(a: *SDL_atomic_t) returns i32
+    public c SDL_AtomicAdd(a: *SDL_atomic_t, v: i32) returns i32
+    public c SDL_AtomicCASPtr(a: **u8, oldval: *u8, newval: *u8) returns u32
+    public c SDL_AtomicSetPtr(a: **u8, v: *u8) returns *u8
+    public c SDL_AtomicGetPtr(a: **u8) returns *u8
+    public c SDL_SetError(fmt: reads *u8, ...) returns i32
+    public c SDL_GetError() returns *u8
+    public c SDL_GetErrorMsg(errstr: *u8, maxlen: i32) returns *u8
+    public c SDL_ClearError()
+    public c SDL_Error(code_: u32) returns i32
+    public c SDL_CreateMutex() returns *SDL_mutex
+    public c SDL_LockMutex(mutex: *SDL_mutex) returns i32
+    public c SDL_TryLockMutex(mutex: *SDL_mutex) returns i32
+    public c SDL_UnlockMutex(mutex: *SDL_mutex) returns i32
+    public c SDL_DestroyMutex(mutex: *SDL_mutex)
+    public c SDL_CreateSemaphore(initial_value: u32) returns *SDL_sem
+    public c SDL_DestroySemaphore(sem: *SDL_sem)
+    public c SDL_SemWait(sem: *SDL_sem) returns i32
+    public c SDL_SemTryWait(sem: *SDL_sem) returns i32
+    public c SDL_SemWaitTimeout(sem: *SDL_sem, timeout: u32) returns i32
+    public c SDL_SemPost(sem: *SDL_sem) returns i32
+    public c SDL_SemValue(sem: *SDL_sem) returns u32
+    public c SDL_CreateCond() returns *SDL_cond
+    public c SDL_DestroyCond(cond: *SDL_cond)
+    public c SDL_CondSignal(cond: *SDL_cond) returns i32
+    public c SDL_CondBroadcast(cond: *SDL_cond) returns i32
+    public c SDL_CondWait(cond: *SDL_cond, mutex: *SDL_mutex) returns i32
+    public c SDL_CondWaitTimeout(cond: *SDL_cond, mutex: *SDL_mutex, ms: u32) returns i32
+    public c SDL_CreateThread(fn: callback, name: reads *u8, data_: *u8) returns *SDL_Thread
+    public c SDL_CreateThreadWithStackSize(fn: callback, name: reads *u8, stacksize: u64, data_: *u8) returns *SDL_Thread
+    public c SDL_GetThreadName(thread: *SDL_Thread) returns *u8
+    public c SDL_ThreadID() returns u64
+    public c SDL_GetThreadID(thread: *SDL_Thread) returns u64
+    public c SDL_SetThreadPriority(priority: u32) returns i32
+    public c SDL_WaitThread(thread: *SDL_Thread, status: *i32)
+    public c SDL_DetachThread(thread: *SDL_Thread)
+    public c SDL_TLSCreate() returns u32
+    public c SDL_TLSGet(id: u32) returns *u8
+    public c SDL_TLSSet(id: u32, value: reads *u8, destructor: callback) returns i32
+    public c SDL_TLSCleanup()
+    public c SDL_RWFromFile(file: reads *u8, mode: reads *u8) returns *SDL_RWops
+    public c SDL_RWFromFP(fp: *u8, autoclose: u32) returns *SDL_RWops
+    public c SDL_RWFromMem(mem: *u8, size: i32) returns *SDL_RWops
+    public c SDL_RWFromConstMem(mem: reads *u8, size: i32) returns *SDL_RWops
+    public c SDL_AllocRW() returns *SDL_RWops
+    public c SDL_FreeRW(area: *SDL_RWops)
+    public c SDL_RWsize(context: *SDL_RWops) returns i64
+    public c SDL_RWseek(context: *SDL_RWops, offset: i64, whence: i32) returns i64
+    public c SDL_RWtell(context: *SDL_RWops) returns i64
+    public c SDL_RWread(context: *SDL_RWops, ptr: *u8, size: u64, maxnum: u64) returns u64
+    public c SDL_RWwrite(context: *SDL_RWops, ptr: reads *u8, size: u64, num: u64) returns u64
+    public c SDL_RWclose(context: *SDL_RWops) returns i32
+    public c SDL_LoadFile_RW(src: *SDL_RWops, datasize: *u64, freesrc: i32) returns *u8
+    public c SDL_LoadFile(file: reads *u8, datasize: *u64) returns *u8
+    public c SDL_ReadU8(src: *SDL_RWops) returns u8
+    public c SDL_ReadLE16(src: *SDL_RWops) returns u16
+    public c SDL_ReadBE16(src: *SDL_RWops) returns u16
+    public c SDL_ReadLE32(src: *SDL_RWops) returns u32
+    public c SDL_ReadBE32(src: *SDL_RWops) returns u32
+    public c SDL_ReadLE64(src: *SDL_RWops) returns u64
+    public c SDL_ReadBE64(src: *SDL_RWops) returns u64
+    public c SDL_WriteU8(dst: *SDL_RWops, value: u8) returns u64
+    public c SDL_WriteLE16(dst: *SDL_RWops, value: u16) returns u64
+    public c SDL_WriteBE16(dst: *SDL_RWops, value: u16) returns u64
+    public c SDL_WriteLE32(dst: *SDL_RWops, value: u32) returns u64
+    public c SDL_WriteBE32(dst: *SDL_RWops, value: u32) returns u64
+    public c SDL_WriteLE64(dst: *SDL_RWops, value: u64) returns u64
+    public c SDL_WriteBE64(dst: *SDL_RWops, value: u64) returns u64
+    public c SDL_GetNumAudioDrivers() returns i32
+    public c SDL_GetAudioDriver(index: i32) returns *u8
+    public c SDL_AudioInit(driver_name: reads *u8) returns i32
+    public c SDL_AudioQuit()
+    public c SDL_GetCurrentAudioDriver() returns *u8
+    public c SDL_OpenAudio(desired: *SDL_AudioSpec, obtained: *SDL_AudioSpec) returns i32
+    public c SDL_GetNumAudioDevices(iscapture: i32) returns i32
+    public c SDL_GetAudioDeviceName(index: i32, iscapture: i32) returns *u8
+    public c SDL_GetAudioDeviceSpec(index: i32, iscapture: i32, spec: *SDL_AudioSpec) returns i32
+    public c SDL_GetDefaultAudioInfo(name: **u8, spec: *SDL_AudioSpec, iscapture: i32) returns i32
+    public c SDL_OpenAudioDevice(device: reads *u8, iscapture: i32, desired: reads *SDL_AudioSpec, obtained: *SDL_AudioSpec, allowed_changes: i32) returns u32
+    public c SDL_GetAudioStatus() returns u32
+    public c SDL_GetAudioDeviceStatus(dev: u32) returns u32
+    public c SDL_PauseAudio(pause_on: i32)
+    public c SDL_PauseAudioDevice(dev: u32, pause_on: i32)
+    public c SDL_LoadWAV_RW(src: *SDL_RWops, freesrc: i32, spec: *SDL_AudioSpec, audio_buf: **u8, audio_len: *u32) returns *SDL_AudioSpec
+    public c SDL_FreeWAV(audio_buf: *u8)
+    public c SDL_BuildAudioCVT(cvt: *SDL_AudioCVT, src_format: u16, src_channels: u8, src_rate: i32, dst_format: u16, dst_channels: u8, dst_rate: i32) returns i32
+    public c SDL_ConvertAudio(cvt: *SDL_AudioCVT) returns i32
+    public c SDL_NewAudioStream(src_format: u16, src_channels: u8, src_rate: i32, dst_format: u16, dst_channels: u8, dst_rate: i32) returns *SDL_AudioStream
+    public c SDL_AudioStreamPut(stream: *SDL_AudioStream, buf: reads *u8, len: i32) returns i32
+    public c SDL_AudioStreamGet(stream: *SDL_AudioStream, buf: *u8, len: i32) returns i32
+    public c SDL_AudioStreamAvailable(stream: *SDL_AudioStream) returns i32
+    public c SDL_AudioStreamFlush(stream: *SDL_AudioStream) returns i32
+    public c SDL_AudioStreamClear(stream: *SDL_AudioStream)
+    public c SDL_FreeAudioStream(stream: *SDL_AudioStream)
+    public c SDL_MixAudio(dst: *u8, src: reads *u8, len: u32, volume: i32)
+    public c SDL_MixAudioFormat(dst: *u8, src: reads *u8, format: u16, len: u32, volume: i32)
+    public c SDL_QueueAudio(dev: u32, data_: reads *u8, len: u32) returns i32
+    public c SDL_DequeueAudio(dev: u32, data_: *u8, len: u32) returns u32
+    public c SDL_GetQueuedAudioSize(dev: u32) returns u32
+    public c SDL_ClearQueuedAudio(dev: u32)
+    public c SDL_LockAudio()
+    public c SDL_LockAudioDevice(dev: u32)
+    public c SDL_UnlockAudio()
+    public c SDL_UnlockAudioDevice(dev: u32)
+    public c SDL_CloseAudio()
+    public c SDL_CloseAudioDevice(dev: u32)
+    public c SDL_SetClipboardText(text_: reads *u8) returns i32
+    public c SDL_GetClipboardText() returns *u8
+    public c SDL_HasClipboardText() returns u32
+    public c SDL_SetPrimarySelectionText(text_: reads *u8) returns i32
+    public c SDL_GetPrimarySelectionText() returns *u8
+    public c SDL_HasPrimarySelectionText() returns u32
+    public c SDL_GetCPUCount() returns i32
+    public c SDL_GetCPUCacheLineSize() returns i32
+    public c SDL_HasRDTSC() returns u32
+    public c SDL_HasAltiVec() returns u32
+    public c SDL_HasMMX() returns u32
+    public c SDL_Has3DNow() returns u32
+    public c SDL_HasSSE() returns u32
+    public c SDL_HasSSE2() returns u32
+    public c SDL_HasSSE3() returns u32
+    public c SDL_HasSSE41() returns u32
+    public c SDL_HasSSE42() returns u32
+    public c SDL_HasAVX() returns u32
+    public c SDL_HasAVX2() returns u32
+    public c SDL_HasAVX512F() returns u32
+    public c SDL_HasARMSIMD() returns u32
+    public c SDL_HasNEON() returns u32
+    public c SDL_HasLSX() returns u32
+    public c SDL_HasLASX() returns u32
+    public c SDL_GetSystemRAM() returns i32
+    public c SDL_SIMDGetAlignment() returns u64
+    public c SDL_SIMDAlloc(len: u64) returns *u8
+    public c SDL_SIMDRealloc(mem: *u8, len: u64) returns *u8
+    public c SDL_SIMDFree(ptr: *u8)
+    public c SDL_GetPixelFormatName(format: u32) returns *u8
+    public c SDL_PixelFormatEnumToMasks(format: u32, bpp: *i32, Rmask: *u32, Gmask: *u32, Bmask: *u32, Amask: *u32) returns u32
+    public c SDL_MasksToPixelFormatEnum(bpp: i32, Rmask: u32, Gmask: u32, Bmask: u32, Amask: u32) returns u32
+    public c SDL_AllocFormat(pixel_format: u32) returns *SDL_PixelFormat
+    public c SDL_FreeFormat(format: *SDL_PixelFormat)
+    public c SDL_AllocPalette(ncolors: i32) returns *SDL_Palette
+    public c SDL_SetPixelFormatPalette(format: *SDL_PixelFormat, palette: *SDL_Palette) returns i32
+    public c SDL_SetPaletteColors(palette: *SDL_Palette, colors: reads *SDL_Color, firstcolor: i32, ncolors: i32) returns i32
+    public c SDL_FreePalette(palette: *SDL_Palette)
+    public c SDL_MapRGB(format: reads *SDL_PixelFormat, r: u8, g: u8, b: u8) returns u32
+    public c SDL_MapRGBA(format: reads *SDL_PixelFormat, r: u8, g: u8, b: u8, a: u8) returns u32
+    public c SDL_GetRGB(pixel: u32, format: reads *SDL_PixelFormat, r: *u8, g: *u8, b: *u8)
+    public c SDL_GetRGBA(pixel: u32, format: reads *SDL_PixelFormat, r: *u8, g: *u8, b: *u8, a: *u8)
+    public c SDL_CalculateGammaRamp(gamma: f32, ramp: *u16)
+    public c SDL_HasIntersection(A: reads *SDL_Rect, B: reads *SDL_Rect) returns u32
+    public c SDL_IntersectRect(A: reads *SDL_Rect, B: reads *SDL_Rect, result: *SDL_Rect) returns u32
+    public c SDL_UnionRect(A: reads *SDL_Rect, B: reads *SDL_Rect, result: *SDL_Rect)
+    public c SDL_EnclosePoints(points: reads *SDL_Point, count: i32, clip: reads *SDL_Rect, result: *SDL_Rect) returns u32
+    public c SDL_IntersectRectAndLine(rect: reads *SDL_Rect, X1: *i32, Y1: *i32, X2: *i32, Y2: *i32) returns u32
+    public c SDL_HasIntersectionF(A: reads *SDL_FRect, B: reads *SDL_FRect) returns u32
+    public c SDL_IntersectFRect(A: reads *SDL_FRect, B: reads *SDL_FRect, result: *SDL_FRect) returns u32
+    public c SDL_UnionFRect(A: reads *SDL_FRect, B: reads *SDL_FRect, result: *SDL_FRect)
+    public c SDL_EncloseFPoints(points: reads *SDL_FPoint, count: i32, clip: reads *SDL_FRect, result: *SDL_FRect) returns u32
+    public c SDL_IntersectFRectAndLine(rect: reads *SDL_FRect, X1: *f32, Y1: *f32, X2: *f32, Y2: *f32) returns u32
+    public c SDL_ComposeCustomBlendMode(srcColorFactor: u32, dstColorFactor: u32, colorOperation: u32, srcAlphaFactor: u32, dstAlphaFactor: u32, alphaOperation: u32) returns u32
+    public c SDL_CreateRGBSurface(flags: u32, width: i32, height: i32, depth: i32, Rmask: u32, Gmask: u32, Bmask: u32, Amask: u32) returns *SDL_Surface
+    public c SDL_CreateRGBSurfaceWithFormat(flags: u32, width: i32, height: i32, depth: i32, format: u32) returns *SDL_Surface
+    public c SDL_CreateRGBSurfaceFrom(pixels: *u8, width: i32, height: i32, depth: i32, pitch: i32, Rmask: u32, Gmask: u32, Bmask: u32, Amask: u32) returns *SDL_Surface
+    public c SDL_CreateRGBSurfaceWithFormatFrom(pixels: *u8, width: i32, height: i32, depth: i32, pitch: i32, format: u32) returns *SDL_Surface
+    public c SDL_FreeSurface(surface: *SDL_Surface)
+    public c SDL_SetSurfacePalette(surface: *SDL_Surface, palette: *SDL_Palette) returns i32
+    public c SDL_LockSurface(surface: *SDL_Surface) returns i32
+    public c SDL_UnlockSurface(surface: *SDL_Surface)
+    public c SDL_LoadBMP_RW(src: *SDL_RWops, freesrc: i32) returns *SDL_Surface
+    public c SDL_SaveBMP_RW(surface: *SDL_Surface, dst: *SDL_RWops, freedst: i32) returns i32
+    public c SDL_SetSurfaceRLE(surface: *SDL_Surface, flag: i32) returns i32
+    public c SDL_HasSurfaceRLE(surface: *SDL_Surface) returns u32
+    public c SDL_SetColorKey(surface: *SDL_Surface, flag: i32, key: u32) returns i32
+    public c SDL_HasColorKey(surface: *SDL_Surface) returns u32
+    public c SDL_GetColorKey(surface: *SDL_Surface, key: *u32) returns i32
+    public c SDL_SetSurfaceColorMod(surface: *SDL_Surface, r: u8, g: u8, b: u8) returns i32
+    public c SDL_GetSurfaceColorMod(surface: *SDL_Surface, r: *u8, g: *u8, b: *u8) returns i32
+    public c SDL_SetSurfaceAlphaMod(surface: *SDL_Surface, alpha: u8) returns i32
+    public c SDL_GetSurfaceAlphaMod(surface: *SDL_Surface, alpha: *u8) returns i32
+    public c SDL_SetSurfaceBlendMode(surface: *SDL_Surface, blendMode: u32) returns i32
+    public c SDL_GetSurfaceBlendMode(surface: *SDL_Surface, blendMode: *u32) returns i32
+    public c SDL_SetClipRect(surface: *SDL_Surface, rect: reads *SDL_Rect) returns u32
+    public c SDL_GetClipRect(surface: *SDL_Surface, rect: *SDL_Rect)
+    public c SDL_DuplicateSurface(surface: *SDL_Surface) returns *SDL_Surface
+    public c SDL_ConvertSurface(src: *SDL_Surface, fmt: reads *SDL_PixelFormat, flags: u32) returns *SDL_Surface
+    public c SDL_ConvertSurfaceFormat(src: *SDL_Surface, pixel_format: u32, flags: u32) returns *SDL_Surface
+    public c SDL_ConvertPixels(width: i32, height: i32, src_format: u32, src: reads *u8, src_pitch: i32, dst_format: u32, dst: *u8, dst_pitch: i32) returns i32
+    public c SDL_PremultiplyAlpha(width: i32, height: i32, src_format: u32, src: reads *u8, src_pitch: i32, dst_format: u32, dst: *u8, dst_pitch: i32) returns i32
+    public c SDL_FillRect(dst: *SDL_Surface, rect: reads *SDL_Rect, color: u32) returns i32
+    public c SDL_FillRects(dst: *SDL_Surface, rects: reads *SDL_Rect, count: i32, color: u32) returns i32
+    public c SDL_UpperBlit(src: *SDL_Surface, srcrect: reads *SDL_Rect, dst: *SDL_Surface, dstrect: *SDL_Rect) returns i32
+    public c SDL_LowerBlit(src: *SDL_Surface, srcrect: *SDL_Rect, dst: *SDL_Surface, dstrect: *SDL_Rect) returns i32
+    public c SDL_SoftStretch(src: *SDL_Surface, srcrect: reads *SDL_Rect, dst: *SDL_Surface, dstrect: reads *SDL_Rect) returns i32
+    public c SDL_SoftStretchLinear(src: *SDL_Surface, srcrect: reads *SDL_Rect, dst: *SDL_Surface, dstrect: reads *SDL_Rect) returns i32
+    public c SDL_UpperBlitScaled(src: *SDL_Surface, srcrect: reads *SDL_Rect, dst: *SDL_Surface, dstrect: *SDL_Rect) returns i32
+    public c SDL_LowerBlitScaled(src: *SDL_Surface, srcrect: *SDL_Rect, dst: *SDL_Surface, dstrect: *SDL_Rect) returns i32
+    public c SDL_SetYUVConversionMode(mode: u32)
+    public c SDL_GetYUVConversionMode() returns u32
+    public c SDL_GetYUVConversionModeForResolution(width: i32, height: i32) returns u32
+    public c SDL_GetNumVideoDrivers() returns i32
+    public c SDL_GetVideoDriver(index: i32) returns *u8
+    public c SDL_VideoInit(driver_name: reads *u8) returns i32
+    public c SDL_VideoQuit()
+    public c SDL_GetCurrentVideoDriver() returns *u8
+    public c SDL_GetNumVideoDisplays() returns i32
+    public c SDL_GetDisplayName(displayIndex: i32) returns *u8
+    public c SDL_GetDisplayBounds(displayIndex: i32, rect: *SDL_Rect) returns i32
+    public c SDL_GetDisplayUsableBounds(displayIndex: i32, rect: *SDL_Rect) returns i32
+    public c SDL_GetDisplayDPI(displayIndex: i32, ddpi: *f32, hdpi: *f32, vdpi: *f32) returns i32
+    public c SDL_GetDisplayOrientation(displayIndex: i32) returns u32
+    public c SDL_GetNumDisplayModes(displayIndex: i32) returns i32
+    public c SDL_GetDisplayMode(displayIndex: i32, modeIndex: i32, mode: *SDL_DisplayMode) returns i32
+    public c SDL_GetDesktopDisplayMode(displayIndex: i32, mode: *SDL_DisplayMode) returns i32
+    public c SDL_GetCurrentDisplayMode(displayIndex: i32, mode: *SDL_DisplayMode) returns i32
+    public c SDL_GetClosestDisplayMode(displayIndex: i32, mode: reads *SDL_DisplayMode, closest: *SDL_DisplayMode) returns *SDL_DisplayMode
+    public c SDL_GetPointDisplayIndex(point: reads *SDL_Point) returns i32
+    public c SDL_GetRectDisplayIndex(rect: reads *SDL_Rect) returns i32
+    public c SDL_GetWindowDisplayIndex(window: *SDL_Window) returns i32
+    public c SDL_SetWindowDisplayMode(window: *SDL_Window, mode: reads *SDL_DisplayMode) returns i32
+    public c SDL_GetWindowDisplayMode(window: *SDL_Window, mode: *SDL_DisplayMode) returns i32
+    public c SDL_GetWindowICCProfile(window: *SDL_Window, size: *u64) returns *u8
+    public c SDL_GetWindowPixelFormat(window: *SDL_Window) returns u32
+    public c SDL_CreateWindow(title: reads *u8, x: i32, y: i32, w: i32, h: i32, flags: u32) returns *SDL_Window
+    public c SDL_CreateWindowFrom(data_: reads *u8) returns *SDL_Window
+    public c SDL_GetWindowID(window: *SDL_Window) returns u32
+    public c SDL_GetWindowFromID(id: u32) returns *SDL_Window
+    public c SDL_GetWindowFlags(window: *SDL_Window) returns u32
+    public c SDL_SetWindowTitle(window: *SDL_Window, title: reads *u8)
+    public c SDL_GetWindowTitle(window: *SDL_Window) returns *u8
+    public c SDL_SetWindowIcon(window: *SDL_Window, icon: *SDL_Surface)
+    public c SDL_SetWindowData(window: *SDL_Window, name: reads *u8, userdata: *u8) returns *u8
+    public c SDL_GetWindowData(window: *SDL_Window, name: reads *u8) returns *u8
+    public c SDL_SetWindowPosition(window: *SDL_Window, x: i32, y: i32)
+    public c SDL_GetWindowPosition(window: *SDL_Window, x: *i32, y: *i32)
+    public c SDL_SetWindowSize(window: *SDL_Window, w: i32, h: i32)
+    public c SDL_GetWindowSize(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_GetWindowBordersSize(window: *SDL_Window, top: *i32, left: *i32, bottom: *i32, right: *i32) returns i32
+    public c SDL_GetWindowSizeInPixels(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_SetWindowMinimumSize(window: *SDL_Window, min_w: i32, min_h: i32)
+    public c SDL_GetWindowMinimumSize(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_SetWindowMaximumSize(window: *SDL_Window, max_w: i32, max_h: i32)
+    public c SDL_GetWindowMaximumSize(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_SetWindowBordered(window: *SDL_Window, bordered: u32)
+    public c SDL_SetWindowResizable(window: *SDL_Window, resizable: u32)
+    public c SDL_SetWindowAlwaysOnTop(window: *SDL_Window, on_top: u32)
+    public c SDL_ShowWindow(window: *SDL_Window)
+    public c SDL_HideWindow(window: *SDL_Window)
+    public c SDL_RaiseWindow(window: *SDL_Window)
+    public c SDL_MaximizeWindow(window: *SDL_Window)
+    public c SDL_MinimizeWindow(window: *SDL_Window)
+    public c SDL_RestoreWindow(window: *SDL_Window)
+    public c SDL_SetWindowFullscreen(window: *SDL_Window, flags: u32) returns i32
+    public c SDL_HasWindowSurface(window: *SDL_Window) returns u32
+    public c SDL_GetWindowSurface(window: *SDL_Window) returns *SDL_Surface
+    public c SDL_UpdateWindowSurface(window: *SDL_Window) returns i32
+    public c SDL_UpdateWindowSurfaceRects(window: *SDL_Window, rects: reads *SDL_Rect, numrects: i32) returns i32
+    public c SDL_DestroyWindowSurface(window: *SDL_Window) returns i32
+    public c SDL_SetWindowGrab(window: *SDL_Window, grabbed: u32)
+    public c SDL_SetWindowKeyboardGrab(window: *SDL_Window, grabbed: u32)
+    public c SDL_SetWindowMouseGrab(window: *SDL_Window, grabbed: u32)
+    public c SDL_GetWindowGrab(window: *SDL_Window) returns u32
+    public c SDL_GetWindowKeyboardGrab(window: *SDL_Window) returns u32
+    public c SDL_GetWindowMouseGrab(window: *SDL_Window) returns u32
+    public c SDL_GetGrabbedWindow() returns *SDL_Window
+    public c SDL_SetWindowMouseRect(window: *SDL_Window, rect: reads *SDL_Rect) returns i32
+    public c SDL_GetWindowMouseRect(window: *SDL_Window) returns *SDL_Rect
+    public c SDL_SetWindowBrightness(window: *SDL_Window, brightness: f32) returns i32
+    public c SDL_GetWindowBrightness(window: *SDL_Window) returns f32
+    public c SDL_SetWindowOpacity(window: *SDL_Window, opacity: f32) returns i32
+    public c SDL_GetWindowOpacity(window: *SDL_Window, out_opacity: *f32) returns i32
+    public c SDL_SetWindowModalFor(modal_window: *SDL_Window, parent_window: *SDL_Window) returns i32
+    public c SDL_SetWindowInputFocus(window: *SDL_Window) returns i32
+    public c SDL_SetWindowGammaRamp(window: *SDL_Window, red: reads *u16, green: reads *u16, blue: reads *u16) returns i32
+    public c SDL_GetWindowGammaRamp(window: *SDL_Window, red: *u16, green: *u16, blue: *u16) returns i32
+    public c SDL_SetWindowHitTest(window: *SDL_Window, callback_: callback, callback_data: *u8) returns i32
+    public c SDL_FlashWindow(window: *SDL_Window, operation: u32) returns i32
+    public c SDL_DestroyWindow(window: *SDL_Window)
+    public c SDL_IsScreenSaverEnabled() returns u32
+    public c SDL_EnableScreenSaver()
+    public c SDL_DisableScreenSaver()
+    public c SDL_GL_LoadLibrary(path: reads *u8) returns i32
+    public c SDL_GL_GetProcAddress(proc: reads *u8) returns *u8
+    public c SDL_GL_UnloadLibrary()
+    public c SDL_GL_ExtensionSupported(extension: reads *u8) returns u32
+    public c SDL_GL_ResetAttributes()
+    public c SDL_GL_SetAttribute(attr: u32, value: i32) returns i32
+    public c SDL_GL_GetAttribute(attr: u32, value: *i32) returns i32
+    public c SDL_GL_CreateContext(window: *SDL_Window) returns *u8
+    public c SDL_GL_MakeCurrent(window: *SDL_Window, context: *u8) returns i32
+    public c SDL_GL_GetCurrentWindow() returns *SDL_Window
+    public c SDL_GL_GetCurrentContext() returns *u8
+    public c SDL_GL_GetDrawableSize(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_GL_SetSwapInterval(interval: i32) returns i32
+    public c SDL_GL_GetSwapInterval() returns i32
+    public c SDL_GL_SwapWindow(window: *SDL_Window)
+    public c SDL_GL_DeleteContext(context: *u8)
+    public c SDL_GetKeyboardFocus() returns *SDL_Window
+    public c SDL_GetKeyboardState(numkeys: *i32) returns *u8
+    public c SDL_ResetKeyboard()
+    public c SDL_GetModState() returns u32
+    public c SDL_SetModState(modstate: u32)
+    public c SDL_GetKeyFromScancode(scancode: u32) returns i32
+    public c SDL_GetScancodeFromKey(key: i32) returns u32
+    public c SDL_GetScancodeName(scancode: u32) returns *u8
+    public c SDL_GetScancodeFromName(name: reads *u8) returns u32
+    public c SDL_GetKeyName(key: i32) returns *u8
+    public c SDL_GetKeyFromName(name: reads *u8) returns i32
+    public c SDL_StartTextInput()
+    public c SDL_IsTextInputActive() returns u32
+    public c SDL_StopTextInput()
+    public c SDL_ClearComposition()
+    public c SDL_IsTextInputShown() returns u32
+    public c SDL_SetTextInputRect(rect: reads *SDL_Rect)
+    public c SDL_HasScreenKeyboardSupport() returns u32
+    public c SDL_IsScreenKeyboardShown(window: *SDL_Window) returns u32
+    public c SDL_GetMouseFocus() returns *SDL_Window
+    public c SDL_GetMouseState(x: *i32, y: *i32) returns u32
+    public c SDL_GetGlobalMouseState(x: *i32, y: *i32) returns u32
+    public c SDL_GetRelativeMouseState(x: *i32, y: *i32) returns u32
+    public c SDL_WarpMouseInWindow(window: *SDL_Window, x: i32, y: i32)
+    public c SDL_WarpMouseGlobal(x: i32, y: i32) returns i32
+    public c SDL_SetRelativeMouseMode(enabled: u32) returns i32
+    public c SDL_CaptureMouse(enabled: u32) returns i32
+    public c SDL_GetRelativeMouseMode() returns u32
+    public c SDL_CreateCursor(data_: reads *u8, mask: reads *u8, w: i32, h: i32, hot_x: i32, hot_y: i32) returns *SDL_Cursor
+    public c SDL_CreateColorCursor(surface: *SDL_Surface, hot_x: i32, hot_y: i32) returns *SDL_Cursor
+    public c SDL_CreateSystemCursor(id: u32) returns *SDL_Cursor
+    public c SDL_SetCursor(cursor: *SDL_Cursor)
+    public c SDL_GetCursor() returns *SDL_Cursor
+    public c SDL_GetDefaultCursor() returns *SDL_Cursor
+    public c SDL_FreeCursor(cursor: *SDL_Cursor)
+    public c SDL_ShowCursor(toggle: i32) returns i32
+    public c SDL_LockJoysticks()
+    public c SDL_UnlockJoysticks()
+    public c SDL_NumJoysticks() returns i32
+    public c SDL_JoystickNameForIndex(device_index: i32) returns *u8
+    public c SDL_JoystickPathForIndex(device_index: i32) returns *u8
+    public c SDL_JoystickGetDevicePlayerIndex(device_index: i32) returns i32
+    public c SDL_JoystickGetDeviceVendor(device_index: i32) returns u16
+    public c SDL_JoystickGetDeviceProduct(device_index: i32) returns u16
+    public c SDL_JoystickGetDeviceProductVersion(device_index: i32) returns u16
+    public c SDL_JoystickGetDeviceType(device_index: i32) returns u32
+    public c SDL_JoystickGetDeviceInstanceID(device_index: i32) returns i32
+    public c SDL_JoystickOpen(device_index: i32) returns *SDL_Joystick
+    public c SDL_JoystickFromInstanceID(instance_id: i32) returns *SDL_Joystick
+    public c SDL_JoystickFromPlayerIndex(player_index: i32) returns *SDL_Joystick
+    public c SDL_JoystickAttachVirtual(type: u32, naxes: i32, nbuttons: i32, nhats: i32) returns i32
+    public c SDL_JoystickAttachVirtualEx(desc: reads *SDL_VirtualJoystickDesc) returns i32
+    public c SDL_JoystickDetachVirtual(device_index: i32) returns i32
+    public c SDL_JoystickIsVirtual(device_index: i32) returns u32
+    public c SDL_JoystickSetVirtualAxis(joystick: *SDL_Joystick, axis: i32, value: i16) returns i32
+    public c SDL_JoystickSetVirtualButton(joystick: *SDL_Joystick, button: i32, value: u8) returns i32
+    public c SDL_JoystickSetVirtualHat(joystick: *SDL_Joystick, hat: i32, value: u8) returns i32
+    public c SDL_JoystickName(joystick: *SDL_Joystick) returns *u8
+    public c SDL_JoystickPath(joystick: *SDL_Joystick) returns *u8
+    public c SDL_JoystickGetPlayerIndex(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickSetPlayerIndex(joystick: *SDL_Joystick, player_index: i32)
+    public c SDL_JoystickGetVendor(joystick: *SDL_Joystick) returns u16
+    public c SDL_JoystickGetProduct(joystick: *SDL_Joystick) returns u16
+    public c SDL_JoystickGetProductVersion(joystick: *SDL_Joystick) returns u16
+    public c SDL_JoystickGetFirmwareVersion(joystick: *SDL_Joystick) returns u16
+    public c SDL_JoystickGetSerial(joystick: *SDL_Joystick) returns *u8
+    public c SDL_JoystickGetType(joystick: *SDL_Joystick) returns u32
+    public c SDL_JoystickGetAttached(joystick: *SDL_Joystick) returns u32
+    public c SDL_JoystickInstanceID(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickNumAxes(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickNumBalls(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickNumHats(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickNumButtons(joystick: *SDL_Joystick) returns i32
+    public c SDL_JoystickUpdate()
+    public c SDL_JoystickEventState(state: i32) returns i32
+    public c SDL_JoystickGetAxis(joystick: *SDL_Joystick, axis: i32) returns i16
+    public c SDL_JoystickGetAxisInitialState(joystick: *SDL_Joystick, axis: i32, state: *i16) returns u32
+    public c SDL_JoystickGetHat(joystick: *SDL_Joystick, hat: i32) returns u8
+    public c SDL_JoystickGetBall(joystick: *SDL_Joystick, ball: i32, dx: *i32, dy: *i32) returns i32
+    public c SDL_JoystickGetButton(joystick: *SDL_Joystick, button: i32) returns u8
+    public c SDL_JoystickRumble(joystick: *SDL_Joystick, low_frequency_rumble: u16, high_frequency_rumble: u16, duration_ms: u32) returns i32
+    public c SDL_JoystickRumbleTriggers(joystick: *SDL_Joystick, left_rumble: u16, right_rumble: u16, duration_ms: u32) returns i32
+    public c SDL_JoystickHasLED(joystick: *SDL_Joystick) returns u32
+    public c SDL_JoystickHasRumble(joystick: *SDL_Joystick) returns u32
+    public c SDL_JoystickHasRumbleTriggers(joystick: *SDL_Joystick) returns u32
+    public c SDL_JoystickSetLED(joystick: *SDL_Joystick, red: u8, green: u8, blue: u8) returns i32
+    public c SDL_JoystickSendEffect(joystick: *SDL_Joystick, data_: reads *u8, size: i32) returns i32
+    public c SDL_JoystickClose(joystick: *SDL_Joystick)
+    public c SDL_JoystickCurrentPowerLevel(joystick: *SDL_Joystick) returns i32
+    public c SDL_LockSensors()
+    public c SDL_UnlockSensors()
+    public c SDL_NumSensors() returns i32
+    public c SDL_SensorGetDeviceName(device_index: i32) returns *u8
+    public c SDL_SensorGetDeviceType(device_index: i32) returns i32
+    public c SDL_SensorGetDeviceNonPortableType(device_index: i32) returns i32
+    public c SDL_SensorGetDeviceInstanceID(device_index: i32) returns i32
+    public c SDL_SensorOpen(device_index: i32) returns *SDL_Sensor
+    public c SDL_SensorFromInstanceID(instance_id: i32) returns *SDL_Sensor
+    public c SDL_SensorGetName(sensor: *SDL_Sensor) returns *u8
+    public c SDL_SensorGetType(sensor: *SDL_Sensor) returns i32
+    public c SDL_SensorGetNonPortableType(sensor: *SDL_Sensor) returns i32
+    public c SDL_SensorGetInstanceID(sensor: *SDL_Sensor) returns i32
+    public c SDL_SensorGetData(sensor: *SDL_Sensor, data_: *f32, num_values: i32) returns i32
+    public c SDL_SensorGetDataWithTimestamp(sensor: *SDL_Sensor, timestamp: *u64, data_: *f32, num_values: i32) returns i32
+    public c SDL_SensorClose(sensor: *SDL_Sensor)
+    public c SDL_SensorUpdate()
+    public c SDL_GameControllerAddMappingsFromRW(rw: *SDL_RWops, freerw: i32) returns i32
+    public c SDL_GameControllerAddMapping(mappingString: reads *u8) returns i32
+    public c SDL_GameControllerNumMappings() returns i32
+    public c SDL_GameControllerMappingForIndex(mapping_index: i32) returns *u8
+    public c SDL_GameControllerMapping(gamecontroller: *SDL_GameController) returns *u8
+    public c SDL_IsGameController(joystick_index: i32) returns u32
+    public c SDL_GameControllerNameForIndex(joystick_index: i32) returns *u8
+    public c SDL_GameControllerPathForIndex(joystick_index: i32) returns *u8
+    public c SDL_GameControllerTypeForIndex(joystick_index: i32) returns u32
+    public c SDL_GameControllerMappingForDeviceIndex(joystick_index: i32) returns *u8
+    public c SDL_GameControllerOpen(joystick_index: i32) returns *SDL_GameController
+    public c SDL_GameControllerFromInstanceID(joyid: i32) returns *SDL_GameController
+    public c SDL_GameControllerFromPlayerIndex(player_index: i32) returns *SDL_GameController
+    public c SDL_GameControllerName(gamecontroller: *SDL_GameController) returns *u8
+    public c SDL_GameControllerPath(gamecontroller: *SDL_GameController) returns *u8
+    public c SDL_GameControllerGetType(gamecontroller: *SDL_GameController) returns u32
+    public c SDL_GameControllerGetPlayerIndex(gamecontroller: *SDL_GameController) returns i32
+    public c SDL_GameControllerSetPlayerIndex(gamecontroller: *SDL_GameController, player_index: i32)
+    public c SDL_GameControllerGetVendor(gamecontroller: *SDL_GameController) returns u16
+    public c SDL_GameControllerGetProduct(gamecontroller: *SDL_GameController) returns u16
+    public c SDL_GameControllerGetProductVersion(gamecontroller: *SDL_GameController) returns u16
+    public c SDL_GameControllerGetFirmwareVersion(gamecontroller: *SDL_GameController) returns u16
+    public c SDL_GameControllerGetSerial(gamecontroller: *SDL_GameController) returns *u8
+    public c SDL_GameControllerGetSteamHandle(gamecontroller: *SDL_GameController) returns u64
+    public c SDL_GameControllerGetAttached(gamecontroller: *SDL_GameController) returns u32
+    public c SDL_GameControllerGetJoystick(gamecontroller: *SDL_GameController) returns *SDL_Joystick
+    public c SDL_GameControllerEventState(state: i32) returns i32
+    public c SDL_GameControllerUpdate()
+    public c SDL_GameControllerGetAxisFromString(str: reads *u8) returns i32
+    public c SDL_GameControllerGetStringForAxis(axis: i32) returns *u8
+    public c SDL_GameControllerHasAxis(gamecontroller: *SDL_GameController, axis: i32) returns u32
+    public c SDL_GameControllerGetAxis(gamecontroller: *SDL_GameController, axis: i32) returns i16
+    public c SDL_GameControllerGetButtonFromString(str: reads *u8) returns i32
+    public c SDL_GameControllerGetStringForButton(button: i32) returns *u8
+    public c SDL_GameControllerHasButton(gamecontroller: *SDL_GameController, button: i32) returns u32
+    public c SDL_GameControllerGetButton(gamecontroller: *SDL_GameController, button: i32) returns u8
+    public c SDL_GameControllerGetNumTouchpads(gamecontroller: *SDL_GameController) returns i32
+    public c SDL_GameControllerGetNumTouchpadFingers(gamecontroller: *SDL_GameController, touchpad: i32) returns i32
+    public c SDL_GameControllerGetTouchpadFinger(gamecontroller: *SDL_GameController, touchpad: i32, finger: i32, state: *u8, x: *f32, y: *f32, pressure: *f32) returns i32
+    public c SDL_GameControllerHasSensor(gamecontroller: *SDL_GameController, type: i32) returns u32
+    public c SDL_GameControllerSetSensorEnabled(gamecontroller: *SDL_GameController, type: i32, enabled: u32) returns i32
+    public c SDL_GameControllerIsSensorEnabled(gamecontroller: *SDL_GameController, type: i32) returns u32
+    public c SDL_GameControllerGetSensorDataRate(gamecontroller: *SDL_GameController, type: i32) returns f32
+    public c SDL_GameControllerGetSensorData(gamecontroller: *SDL_GameController, type: i32, data_: *f32, num_values: i32) returns i32
+    public c SDL_GameControllerGetSensorDataWithTimestamp(gamecontroller: *SDL_GameController, type: i32, timestamp: *u64, data_: *f32, num_values: i32) returns i32
+    public c SDL_GameControllerRumble(gamecontroller: *SDL_GameController, low_frequency_rumble: u16, high_frequency_rumble: u16, duration_ms: u32) returns i32
+    public c SDL_GameControllerRumbleTriggers(gamecontroller: *SDL_GameController, left_rumble: u16, right_rumble: u16, duration_ms: u32) returns i32
+    public c SDL_GameControllerHasLED(gamecontroller: *SDL_GameController) returns u32
+    public c SDL_GameControllerHasRumble(gamecontroller: *SDL_GameController) returns u32
+    public c SDL_GameControllerHasRumbleTriggers(gamecontroller: *SDL_GameController) returns u32
+    public c SDL_GameControllerSetLED(gamecontroller: *SDL_GameController, red: u8, green: u8, blue: u8) returns i32
+    public c SDL_GameControllerSendEffect(gamecontroller: *SDL_GameController, data_: reads *u8, size: i32) returns i32
+    public c SDL_GameControllerClose(gamecontroller: *SDL_GameController)
+    public c SDL_GameControllerGetAppleSFSymbolsNameForButton(gamecontroller: *SDL_GameController, button: i32) returns *u8
+    public c SDL_GameControllerGetAppleSFSymbolsNameForAxis(gamecontroller: *SDL_GameController, axis: i32) returns *u8
+    public c SDL_GetNumTouchDevices() returns i32
+    public c SDL_GetTouchDevice(index: i32) returns i64
+    public c SDL_GetTouchName(index: i32) returns *u8
+    public c SDL_GetTouchDeviceType(touchID: i64) returns i32
+    public c SDL_GetNumTouchFingers(touchID: i64) returns i32
+    public c SDL_GetTouchFinger(touchID: i64, index: i32) returns *SDL_Finger
+    public c SDL_RecordGesture(touchId: i64) returns i32
+    public c SDL_SaveAllDollarTemplates(dst: *SDL_RWops) returns i32
+    public c SDL_SaveDollarTemplate(gestureId: i64, dst: *SDL_RWops) returns i32
+    public c SDL_LoadDollarTemplates(touchId: i64, src: *SDL_RWops) returns i32
+    public c SDL_PumpEvents()
+    public c SDL_PeepEvents(events: *SDL_Event, numevents: i32, action: u32, minType: u32, maxType: u32) returns i32
+    public c SDL_HasEvent(type: u32) returns u32
+    public c SDL_HasEvents(minType: u32, maxType: u32) returns u32
+    public c SDL_FlushEvent(type: u32)
+    public c SDL_FlushEvents(minType: u32, maxType: u32)
+    public c SDL_PollEvent(event: *SDL_Event) returns i32
+    public c SDL_WaitEvent(event: *SDL_Event) returns i32
+    public c SDL_WaitEventTimeout(event: *SDL_Event, timeout: i32) returns i32
+    public c SDL_PushEvent(event: *SDL_Event) returns i32
+    public c SDL_SetEventFilter(filter: callback, userdata: *u8)
+    public c SDL_GetEventFilter(filter: **u8, userdata: **u8) returns u32
+    public c SDL_AddEventWatch(filter: callback, userdata: *u8)
+    public c SDL_DelEventWatch(filter: callback, userdata: *u8)
+    public c SDL_FilterEvents(filter: callback, userdata: *u8)
+    public c SDL_EventState(type: u32, state: i32) returns u8
+    public c SDL_RegisterEvents(numevents: i32) returns u32
+    public c SDL_GetBasePath() returns *u8
+    public c SDL_GetPrefPath(org: reads *u8, app: reads *u8) returns *u8
+    public c SDL_NumHaptics() returns i32
+    public c SDL_HapticName(device_index: i32) returns *u8
+    public c SDL_HapticOpen(device_index: i32) returns *SDL_Haptic
+    public c SDL_HapticOpened(device_index: i32) returns i32
+    public c SDL_HapticIndex(haptic: *SDL_Haptic) returns i32
+    public c SDL_MouseIsHaptic() returns i32
+    public c SDL_HapticOpenFromMouse() returns *SDL_Haptic
+    public c SDL_JoystickIsHaptic(joystick: *SDL_Joystick) returns i32
+    public c SDL_HapticOpenFromJoystick(joystick: *SDL_Joystick) returns *SDL_Haptic
+    public c SDL_HapticClose(haptic: *SDL_Haptic)
+    public c SDL_HapticNumEffects(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticNumEffectsPlaying(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticQuery(haptic: *SDL_Haptic) returns u32
+    public c SDL_HapticNumAxes(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticEffectSupported(haptic: *SDL_Haptic, effect: *SDL_HapticEffect) returns i32
+    public c SDL_HapticNewEffect(haptic: *SDL_Haptic, effect: *SDL_HapticEffect) returns i32
+    public c SDL_HapticUpdateEffect(haptic: *SDL_Haptic, effect: i32, data_: *SDL_HapticEffect) returns i32
+    public c SDL_HapticRunEffect(haptic: *SDL_Haptic, effect: i32, iterations: u32) returns i32
+    public c SDL_HapticStopEffect(haptic: *SDL_Haptic, effect: i32) returns i32
+    public c SDL_HapticDestroyEffect(haptic: *SDL_Haptic, effect: i32)
+    public c SDL_HapticGetEffectStatus(haptic: *SDL_Haptic, effect: i32) returns i32
+    public c SDL_HapticSetGain(haptic: *SDL_Haptic, gain: i32) returns i32
+    public c SDL_HapticSetAutocenter(haptic: *SDL_Haptic, autocenter: i32) returns i32
+    public c SDL_HapticPause(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticUnpause(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticStopAll(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticRumbleSupported(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticRumbleInit(haptic: *SDL_Haptic) returns i32
+    public c SDL_HapticRumblePlay(haptic: *SDL_Haptic, strength: f32, length: u32) returns i32
+    public c SDL_HapticRumbleStop(haptic: *SDL_Haptic) returns i32
+    public c SDL_hid_init() returns i32
+    public c SDL_hid_exit() returns i32
+    public c SDL_hid_device_change_count() returns u32
+    public c SDL_hid_enumerate(vendor_id: u16, product_id: u16) returns *SDL_hid_device_info
+    public c SDL_hid_free_enumeration(devs: *SDL_hid_device_info)
+    public c SDL_hid_open(vendor_id: u16, product_id: u16, serial_number: reads *i32) returns *SDL_hid_device
+    public c SDL_hid_open_path(path: reads *u8, bExclusive: i32) returns *SDL_hid_device
+    public c SDL_hid_write(dev: *SDL_hid_device, data_: reads *u8, length: u64) returns i32
+    public c SDL_hid_read_timeout(dev: *SDL_hid_device, data_: *u8, length: u64, milliseconds: i32) returns i32
+    public c SDL_hid_read(dev: *SDL_hid_device, data_: *u8, length: u64) returns i32
+    public c SDL_hid_set_nonblocking(dev: *SDL_hid_device, nonblock: i32) returns i32
+    public c SDL_hid_send_feature_report(dev: *SDL_hid_device, data_: reads *u8, length: u64) returns i32
+    public c SDL_hid_get_feature_report(dev: *SDL_hid_device, data_: *u8, length: u64) returns i32
+    public c SDL_hid_close(dev: *SDL_hid_device)
+    public c SDL_hid_get_manufacturer_string(dev: *SDL_hid_device, string: *i32, maxlen: u64) returns i32
+    public c SDL_hid_get_product_string(dev: *SDL_hid_device, string: *i32, maxlen: u64) returns i32
+    public c SDL_hid_get_serial_number_string(dev: *SDL_hid_device, string: *i32, maxlen: u64) returns i32
+    public c SDL_hid_get_indexed_string(dev: *SDL_hid_device, string_index: i32, string: *i32, maxlen: u64) returns i32
+    public c SDL_hid_ble_scan(active: u32)
+    public c SDL_SetHintWithPriority(name: reads *u8, value: reads *u8, priority: u32) returns u32
+    public c SDL_SetHint(name: reads *u8, value: reads *u8) returns u32
+    public c SDL_ResetHint(name: reads *u8) returns u32
+    public c SDL_ResetHints()
+    public c SDL_GetHint(name: reads *u8) returns *u8
+    public c SDL_GetHintBoolean(name: reads *u8, default_value: u32) returns u32
+    public c SDL_AddHintCallback(name: reads *u8, callback_: callback, userdata: *u8)
+    public c SDL_DelHintCallback(name: reads *u8, callback_: callback, userdata: *u8)
+    public c SDL_ClearHints()
+    public c SDL_LoadObject(sofile: reads *u8) returns *u8
+    public c SDL_LoadFunction(handle: *u8, name: reads *u8) returns *u8
+    public c SDL_UnloadObject(handle: *u8)
+    public c SDL_LogSetAllPriority(priority: u32)
+    public c SDL_LogSetPriority(category: i32, priority: u32)
+    public c SDL_LogGetPriority(category: i32) returns u32
+    public c SDL_LogResetPriorities()
+    public c SDL_Log(fmt: reads *u8, ...)
+    public c SDL_LogVerbose(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogDebug(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogInfo(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogWarn(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogError(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogCritical(category: i32, fmt: reads *u8, ...)
+    public c SDL_LogMessage(category: i32, priority: u32, fmt: reads *u8, ...)
+    public c SDL_LogGetOutputFunction(callback_: **u8, userdata: **u8)
+    public c SDL_LogSetOutputFunction(callback_: callback, userdata: *u8)
+    public c SDL_ShowMessageBox(messageboxdata: reads *SDL_MessageBoxData, buttonid: *i32) returns i32
+    public c SDL_ShowSimpleMessageBox(flags: u32, title: reads *u8, message: reads *u8, window: *SDL_Window) returns i32
+    public c SDL_Metal_CreateView(window: *SDL_Window) returns *u8
+    public c SDL_Metal_DestroyView(view: *u8)
+    public c SDL_Metal_GetLayer(view: *u8) returns *u8
+    public c SDL_Metal_GetDrawableSize(window: *SDL_Window, w: *i32, h: *i32)
+    public c SDL_GetPowerInfo(seconds: *i32, percent: *i32) returns u32
+    public c SDL_GetNumRenderDrivers() returns i32
+    public c SDL_GetRenderDriverInfo(index: i32, info: *SDL_RendererInfo) returns i32
+    public c SDL_CreateWindowAndRenderer(width: i32, height: i32, window_flags: u32, window: **SDL_Window, renderer: **SDL_Renderer) returns i32
+    public c SDL_CreateRenderer(window: *SDL_Window, index: i32, flags: u32) returns *SDL_Renderer
+    public c SDL_CreateSoftwareRenderer(surface: *SDL_Surface) returns *SDL_Renderer
+    public c SDL_GetRenderer(window: *SDL_Window) returns *SDL_Renderer
+    public c SDL_RenderGetWindow(renderer: *SDL_Renderer) returns *SDL_Window
+    public c SDL_GetRendererInfo(renderer: *SDL_Renderer, info: *SDL_RendererInfo) returns i32
+    public c SDL_GetRendererOutputSize(renderer: *SDL_Renderer, w: *i32, h: *i32) returns i32
+    public c SDL_CreateTexture(renderer: *SDL_Renderer, format: u32, access: i32, w: i32, h: i32) returns *SDL_Texture
+    public c SDL_CreateTextureFromSurface(renderer: *SDL_Renderer, surface: *SDL_Surface) returns *SDL_Texture
+    public c SDL_QueryTexture(texture: *SDL_Texture, format: *u32, access: *i32, w: *i32, h: *i32) returns i32
+    public c SDL_SetTextureColorMod(texture: *SDL_Texture, r: u8, g: u8, b: u8) returns i32
+    public c SDL_GetTextureColorMod(texture: *SDL_Texture, r: *u8, g: *u8, b: *u8) returns i32
+    public c SDL_SetTextureAlphaMod(texture: *SDL_Texture, alpha: u8) returns i32
+    public c SDL_GetTextureAlphaMod(texture: *SDL_Texture, alpha: *u8) returns i32
+    public c SDL_SetTextureBlendMode(texture: *SDL_Texture, blendMode: u32) returns i32
+    public c SDL_GetTextureBlendMode(texture: *SDL_Texture, blendMode: *u32) returns i32
+    public c SDL_SetTextureScaleMode(texture: *SDL_Texture, scaleMode: u32) returns i32
+    public c SDL_GetTextureScaleMode(texture: *SDL_Texture, scaleMode: *u32) returns i32
+    public c SDL_SetTextureUserData(texture: *SDL_Texture, userdata: *u8) returns i32
+    public c SDL_GetTextureUserData(texture: *SDL_Texture) returns *u8
+    public c SDL_UpdateTexture(texture: *SDL_Texture, rect: reads *SDL_Rect, pixels: reads *u8, pitch: i32) returns i32
+    public c SDL_UpdateYUVTexture(texture: *SDL_Texture, rect: reads *SDL_Rect, Yplane: reads *u8, Ypitch: i32, Uplane: reads *u8, Upitch: i32, Vplane: reads *u8, Vpitch: i32) returns i32
+    public c SDL_UpdateNVTexture(texture: *SDL_Texture, rect: reads *SDL_Rect, Yplane: reads *u8, Ypitch: i32, UVplane: reads *u8, UVpitch: i32) returns i32
+    public c SDL_LockTexture(texture: *SDL_Texture, rect: reads *SDL_Rect, pixels: **u8, pitch: *i32) returns i32
+    public c SDL_LockTextureToSurface(texture: *SDL_Texture, rect: reads *SDL_Rect, surface: **SDL_Surface) returns i32
+    public c SDL_UnlockTexture(texture: *SDL_Texture)
+    public c SDL_RenderTargetSupported(renderer: *SDL_Renderer) returns u32
+    public c SDL_SetRenderTarget(renderer: *SDL_Renderer, texture: *SDL_Texture) returns i32
+    public c SDL_GetRenderTarget(renderer: *SDL_Renderer) returns *SDL_Texture
+    public c SDL_RenderSetLogicalSize(renderer: *SDL_Renderer, w: i32, h: i32) returns i32
+    public c SDL_RenderGetLogicalSize(renderer: *SDL_Renderer, w: *i32, h: *i32)
+    public c SDL_RenderSetIntegerScale(renderer: *SDL_Renderer, enable: u32) returns i32
+    public c SDL_RenderGetIntegerScale(renderer: *SDL_Renderer) returns u32
+    public c SDL_RenderSetViewport(renderer: *SDL_Renderer, rect: reads *SDL_Rect) returns i32
+    public c SDL_RenderGetViewport(renderer: *SDL_Renderer, rect: *SDL_Rect)
+    public c SDL_RenderSetClipRect(renderer: *SDL_Renderer, rect: reads *SDL_Rect) returns i32
+    public c SDL_RenderGetClipRect(renderer: *SDL_Renderer, rect: *SDL_Rect)
+    public c SDL_RenderIsClipEnabled(renderer: *SDL_Renderer) returns u32
+    public c SDL_RenderSetScale(renderer: *SDL_Renderer, scaleX: f32, scaleY: f32) returns i32
+    public c SDL_RenderGetScale(renderer: *SDL_Renderer, scaleX: *f32, scaleY: *f32)
+    public c SDL_RenderWindowToLogical(renderer: *SDL_Renderer, windowX: i32, windowY: i32, logicalX: *f32, logicalY: *f32)
+    public c SDL_RenderLogicalToWindow(renderer: *SDL_Renderer, logicalX: f32, logicalY: f32, windowX: *i32, windowY: *i32)
+    public c SDL_SetRenderDrawColor(renderer: *SDL_Renderer, r: u8, g: u8, b: u8, a: u8) returns i32
+    public c SDL_GetRenderDrawColor(renderer: *SDL_Renderer, r: *u8, g: *u8, b: *u8, a: *u8) returns i32
+    public c SDL_SetRenderDrawBlendMode(renderer: *SDL_Renderer, blendMode: u32) returns i32
+    public c SDL_GetRenderDrawBlendMode(renderer: *SDL_Renderer, blendMode: *u32) returns i32
+    public c SDL_RenderClear(renderer: *SDL_Renderer) returns i32
+    public c SDL_RenderDrawPoint(renderer: *SDL_Renderer, x: i32, y: i32) returns i32
+    public c SDL_RenderDrawPoints(renderer: *SDL_Renderer, points: reads *SDL_Point, count: i32) returns i32
+    public c SDL_RenderDrawLine(renderer: *SDL_Renderer, x1: i32, y1: i32, x2: i32, y2: i32) returns i32
+    public c SDL_RenderDrawLines(renderer: *SDL_Renderer, points: reads *SDL_Point, count: i32) returns i32
+    public c SDL_RenderDrawRect(renderer: *SDL_Renderer, rect: reads *SDL_Rect) returns i32
+    public c SDL_RenderDrawRects(renderer: *SDL_Renderer, rects: reads *SDL_Rect, count: i32) returns i32
+    public c SDL_RenderFillRect(renderer: *SDL_Renderer, rect: reads *SDL_Rect) returns i32
+    public c SDL_RenderFillRects(renderer: *SDL_Renderer, rects: reads *SDL_Rect, count: i32) returns i32
+    public c SDL_RenderCopy(renderer: *SDL_Renderer, texture: *SDL_Texture, srcrect: reads *SDL_Rect, dstrect: reads *SDL_Rect) returns i32
+    public c SDL_RenderCopyEx(renderer: *SDL_Renderer, texture: *SDL_Texture, srcrect: reads *SDL_Rect, dstrect: reads *SDL_Rect, angle: f64, center: reads *SDL_Point, flip: u32) returns i32
+    public c SDL_RenderDrawPointF(renderer: *SDL_Renderer, x: f32, y: f32) returns i32
+    public c SDL_RenderDrawPointsF(renderer: *SDL_Renderer, points: reads *SDL_FPoint, count: i32) returns i32
+    public c SDL_RenderDrawLineF(renderer: *SDL_Renderer, x1: f32, y1: f32, x2: f32, y2: f32) returns i32
+    public c SDL_RenderDrawLinesF(renderer: *SDL_Renderer, points: reads *SDL_FPoint, count: i32) returns i32
+    public c SDL_RenderDrawRectF(renderer: *SDL_Renderer, rect: reads *SDL_FRect) returns i32
+    public c SDL_RenderDrawRectsF(renderer: *SDL_Renderer, rects: reads *SDL_FRect, count: i32) returns i32
+    public c SDL_RenderFillRectF(renderer: *SDL_Renderer, rect: reads *SDL_FRect) returns i32
+    public c SDL_RenderFillRectsF(renderer: *SDL_Renderer, rects: reads *SDL_FRect, count: i32) returns i32
+    public c SDL_RenderCopyF(renderer: *SDL_Renderer, texture: *SDL_Texture, srcrect: reads *SDL_Rect, dstrect: reads *SDL_FRect) returns i32
+    public c SDL_RenderCopyExF(renderer: *SDL_Renderer, texture: *SDL_Texture, srcrect: reads *SDL_Rect, dstrect: reads *SDL_FRect, angle: f64, center: reads *SDL_FPoint, flip: u32) returns i32
+    public c SDL_RenderGeometry(renderer: *SDL_Renderer, texture: *SDL_Texture, vertices: reads *SDL_Vertex, num_vertices: i32, indices: reads *i32, num_indices: i32) returns i32
+    public c SDL_RenderGeometryRaw(renderer: *SDL_Renderer, texture: *SDL_Texture, xy: reads *f32, xy_stride: i32, color: reads *SDL_Color, color_stride: i32, uv: reads *f32, uv_stride: i32, num_vertices: i32, indices: reads *u8, num_indices: i32, size_indices: i32) returns i32
+    public c SDL_RenderReadPixels(renderer: *SDL_Renderer, rect: reads *SDL_Rect, format: u32, pixels: *u8, pitch: i32) returns i32
+    public c SDL_RenderPresent(renderer: *SDL_Renderer)
+    public c SDL_DestroyTexture(texture: *SDL_Texture)
+    public c SDL_DestroyRenderer(renderer: *SDL_Renderer)
+    public c SDL_RenderFlush(renderer: *SDL_Renderer) returns i32
+    public c SDL_GL_BindTexture(texture: *SDL_Texture, texw: *f32, texh: *f32) returns i32
+    public c SDL_GL_UnbindTexture(texture: *SDL_Texture) returns i32
+    public c SDL_RenderGetMetalLayer(renderer: *SDL_Renderer) returns *u8
+    public c SDL_RenderGetMetalCommandEncoder(renderer: *SDL_Renderer) returns *u8
+    public c SDL_RenderSetVSync(renderer: *SDL_Renderer, vsync: i32) returns i32
+    public c SDL_CreateShapedWindow(title: reads *u8, x: u32, y: u32, w: u32, h: u32, flags: u32) returns *SDL_Window
+    public c SDL_IsShapedWindow(window: reads *SDL_Window) returns u32
+    public c SDL_SetWindowShape(window: *SDL_Window, shape: *SDL_Surface, shape_mode: *SDL_WindowShapeMode) returns i32
+    public c SDL_GetShapedWindowMode(window: *SDL_Window, shape_mode: *SDL_WindowShapeMode) returns i32
+    public c SDL_LinuxSetThreadPriority(threadID: i64, priority: i32) returns i32
+    public c SDL_LinuxSetThreadPriorityAndPolicy(threadID: i64, sdlPriority: i32, schedPolicy: i32) returns i32
+    public c SDL_IsTablet() returns u32
+    public c SDL_OnApplicationWillTerminate()
+    public c SDL_OnApplicationDidReceiveMemoryWarning()
+    public c SDL_OnApplicationWillResignActive()
+    public c SDL_OnApplicationDidEnterBackground()
+    public c SDL_OnApplicationWillEnterForeground()
+    public c SDL_OnApplicationDidBecomeActive()
+    public c SDL_GetTicks() returns u32
+    public c SDL_GetTicks64() returns u64
+    public c SDL_GetPerformanceCounter() returns u64
+    public c SDL_GetPerformanceFrequency() returns u64
+    public c SDL_Delay(ms: u32)
+    public c SDL_AddTimer(interval: u32, callback_: callback, param: *u8) returns i32
+    public c SDL_RemoveTimer(id: i32) returns u32
+    public c SDL_GetVersion(ver: *SDL_version)
+    public c SDL_GetRevision() returns *u8
+    public c SDL_GetRevisionNumber() returns i32
+    public c SDL_GetPreferredLocales() returns *SDL_Locale
+    public c SDL_OpenURL(url: reads *u8) returns i32
+    public c SDL_Init(flags: u32) returns i32
+    public c SDL_InitSubSystem(flags: u32) returns i32
+    public c SDL_QuitSubSystem(flags: u32)
+    public c SDL_WasInit(flags: u32) returns u32
+    public c SDL_Quit()
+
+# Left out, for a person to write by hand:
+#   SDL_h_: a macro with no value
+#   SDL_main_h_: a macro with no value
+#   SDL_stdinc_h_: a macro with no value
+#   SDL_config_h_: a macro with no value
+#   SDL_platform_h_: a macro with no value
+#   SDL_DEPRECATED: a macro that is not a number: __attribute__((deprecated))
+#   SDL_UNUSED: a macro that is not a number: __attribute__((unused))
+#   DECLSPEC: a macro that is not a number: __attribute__ ((visibility("default")))
+#   SDLCALL: a macro with no value
+#   SDL_INLINE: a macro that is not a number: __inline__
+#   SDL_FORCE_INLINE: a macro that is not a number: __attribute__((always_inline)) static __inline__
+#   SDL_NORETURN: a macro that is not a number: __attribute__((noreturn))
+#   SDL_FALLTHROUGH: a macro that is not a number: [[fallthrough]]
+#   SDL_config_unix_h_: a macro with no value
+#   HAVE_M_PI: a macro with no value
+#   SDL_UDEV_DYNAMIC: a text: "libudev.so.1"
+#   SDL_FLT_EPSILON: a decimal: FLT_EPSILON
+#   SDL_PRIs64: a text: PRId64
+#   SDL_PRIu64: a text: PRIu64
+#   SDL_PRIx64: a text: PRIx64
+#   SDL_PRIX64: a text: PRIX64
+#   SDL_PRIs32: a text: PRId32
+#   SDL_PRIu32: a text: PRIu32
+#   SDL_PRIx32: a text: PRIx32
+#   SDL_PRIX32: a text: PRIX32
+#   SDL_PRINTF_FORMAT_STRING: a macro with no value
+#   SDL_SCANF_FORMAT_STRING: a macro with no value
+#   SDLMAIN_DECLSPEC: a macro with no value
+#   SDL_assert_h_: a macro with no value
+#   SDL_FUNCTION: a text: __func__
+#   SDL_FILE: a text: __FILE__
+#   SDL_LINE: a number that depends on the line it is on: __LINE__
+#   SDL_assert_state: a macro that is not a number: SDL_AssertState
+#   SDL_assert_data: a macro that is not a number: SDL_AssertData
+#   SDL_atomic_h_: a macro with no value
+#   SDL_audio_h_: a macro with no value
+#   SDL_error_h_: a macro with no value
+#   SDL_endian_h_: a macro with no value
+#   SDL_mutex_h_: a macro with no value
+#   SDL_SCOPED_CAPABILITY: a macro that is not a number: SDL_THREAD_ANNOTATION_ATTRIBUTE__(scoped_lockable)
+#   SDL_NO_THREAD_SAFETY_ANALYSIS: a macro that is not a number: SDL_THREAD_ANNOTATION_ATTRIBUTE__(no_thread_safety_analysis)
+#   SDL_thread_h_: a macro with no value
+#   SDL_rwops_h_: a macro with no value
+#   SDL_AUDIOCVT_PACKED: a macro that is not a number: __attribute__((packed))
+#   SDL_clipboard_h_: a macro with no value
+#   SDL_cpuinfo_h_: a macro with no value
+#   SDL_events_h_: a macro with no value
+#   SDL_video_h_: a macro with no value
+#   SDL_pixels_h_: a macro with no value
+#   SDL_Colour: a macro that is not a number: SDL_Color
+#   SDL_rect_h_: a macro with no value
+#   SDL_surface_h_: a macro with no value
+#   SDL_blendmode_h_: a macro with no value
+#   SDL_BlitSurface: a macro that is not a number: SDL_UpperBlit
+#   SDL_BlitScaled: a macro that is not a number: SDL_UpperBlitScaled
+#   SDL_keyboard_h_: a macro with no value
+#   SDL_keycode_h_: a macro with no value
+#   SDL_scancode_h_: a macro with no value
+#   SDL_mouse_h_: a macro with no value
+#   SDL_joystick_h_: a macro with no value
+#   SDL_guid_h_: a macro with no value
+#   SDL_IPHONE_MAX_GFORCE: a decimal: 5.0
+#   SDL_gamecontroller_h_: a macro with no value
+#   SDL_sensor_h_: a macro with no value
+#   SDL_STANDARD_GRAVITY: a decimal: 9.80665f
+#   SDL_quit_h_: a macro with no value
+#   SDL_gesture_h_: a macro with no value
+#   SDL_touch_h_: a macro with no value
+#   SDL_filesystem_h_: a macro with no value
+#   SDL_haptic_h_: a macro with no value
+#   SDL_hidapi_h_: a macro with no value
+#   SDL_hints_h_: a macro with no value
+#   SDL_HINT_ACCELEROMETER_AS_JOYSTICK: a text: "SDL_ACCELEROMETER_AS_JOYSTICK"
+#   SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED: a text: "SDL_ALLOW_ALT_TAB_WHILE_GRABBED"
+#   SDL_HINT_ALLOW_TOPMOST: a text: "SDL_ALLOW_TOPMOST"
+#   SDL_HINT_ANDROID_APK_EXPANSION_MAIN_FILE_VERSION: a text: "SDL_ANDROID_APK_EXPANSION_MAIN_FILE_VERSION"
+#   SDL_HINT_ANDROID_APK_EXPANSION_PATCH_FILE_VERSION: a text: "SDL_ANDROID_APK_EXPANSION_PATCH_FILE_VERSION"
+#   SDL_HINT_ANDROID_BLOCK_ON_PAUSE: a text: "SDL_ANDROID_BLOCK_ON_PAUSE"
+#   SDL_HINT_ANDROID_BLOCK_ON_PAUSE_PAUSEAUDIO: a text: "SDL_ANDROID_BLOCK_ON_PAUSE_PAUSEAUDIO"
+#   SDL_HINT_ANDROID_TRAP_BACK_BUTTON: a text: "SDL_ANDROID_TRAP_BACK_BUTTON"
+#   SDL_HINT_APP_NAME: a text: "SDL_APP_NAME"
+#   SDL_HINT_APPLE_TV_CONTROLLER_UI_EVENTS: a text: "SDL_APPLE_TV_CONTROLLER_UI_EVENTS"
+#   SDL_HINT_APPLE_TV_REMOTE_ALLOW_ROTATION: a text: "SDL_APPLE_TV_REMOTE_ALLOW_ROTATION"
+#   SDL_HINT_AUDIO_CATEGORY: a text: "SDL_AUDIO_CATEGORY"
+#   SDL_HINT_AUDIO_DEVICE_APP_NAME: a text: "SDL_AUDIO_DEVICE_APP_NAME"
+#   SDL_HINT_AUDIO_DEVICE_STREAM_NAME: a text: "SDL_AUDIO_DEVICE_STREAM_NAME"
+#   SDL_HINT_AUDIO_DEVICE_STREAM_ROLE: a text: "SDL_AUDIO_DEVICE_STREAM_ROLE"
+#   SDL_HINT_AUDIO_RESAMPLING_MODE: a text: "SDL_AUDIO_RESAMPLING_MODE"
+#   SDL_HINT_AUTO_UPDATE_JOYSTICKS: a text: "SDL_AUTO_UPDATE_JOYSTICKS"
+#   SDL_HINT_AUTO_UPDATE_SENSORS: a text: "SDL_AUTO_UPDATE_SENSORS"
+#   SDL_HINT_BMP_SAVE_LEGACY_FORMAT: a text: "SDL_BMP_SAVE_LEGACY_FORMAT"
+#   SDL_HINT_DISPLAY_USABLE_BOUNDS: a text: "SDL_DISPLAY_USABLE_BOUNDS"
+#   SDL_HINT_EMSCRIPTEN_ASYNCIFY: a text: "SDL_EMSCRIPTEN_ASYNCIFY"
+#   SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT: a text: "SDL_EMSCRIPTEN_KEYBOARD_ELEMENT"
+#   SDL_HINT_ENABLE_SCREEN_KEYBOARD: a text: "SDL_ENABLE_SCREEN_KEYBOARD"
+#   SDL_HINT_EVENT_LOGGING: a text: "SDL_EVENT_LOGGING"
+#   SDL_HINT_FORCE_RAISEWINDOW: a text: "SDL_HINT_FORCE_RAISEWINDOW"
+#   SDL_HINT_FRAMEBUFFER_ACCELERATION: a text: "SDL_FRAMEBUFFER_ACCELERATION"
+#   SDL_HINT_GAMECONTROLLERCONFIG: a text: "SDL_GAMECONTROLLERCONFIG"
+#   SDL_HINT_GAMECONTROLLERCONFIG_FILE: a text: "SDL_GAMECONTROLLERCONFIG_FILE"
+#   SDL_HINT_GAMECONTROLLERTYPE: a text: "SDL_GAMECONTROLLERTYPE"
+#   SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES: a text: "SDL_GAMECONTROLLER_IGNORE_DEVICES"
+#   SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT: a text: "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"
+#   SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS: a text: "SDL_GAMECONTROLLER_USE_BUTTON_LABELS"
+#   SDL_HINT_GRAB_KEYBOARD: a text: "SDL_GRAB_KEYBOARD"
+#   SDL_HINT_HIDAPI_IGNORE_DEVICES: a text: "SDL_HIDAPI_IGNORE_DEVICES"
+#   SDL_HINT_IDLE_TIMER_DISABLED: a text: "SDL_IOS_IDLE_TIMER_DISABLED"
+#   SDL_HINT_IME_INTERNAL_EDITING: a text: "SDL_IME_INTERNAL_EDITING"
+#   SDL_HINT_IME_SHOW_UI: a text: "SDL_IME_SHOW_UI"
+#   SDL_HINT_IME_SUPPORT_EXTENDED_TEXT: a text: "SDL_IME_SUPPORT_EXTENDED_TEXT"
+#   SDL_HINT_IOS_HIDE_HOME_INDICATOR: a text: "SDL_IOS_HIDE_HOME_INDICATOR"
+#   SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS: a text: "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
+#   SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES: a text: "SDL_JOYSTICK_ARCADESTICK_DEVICES"
+#   SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_BLACKLIST_DEVICES: a text: "SDL_JOYSTICK_BLACKLIST_DEVICES"
+#   SDL_HINT_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES: a text: "SDL_JOYSTICK_FLIGHTSTICK_DEVICES"
+#   SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_GAMECUBE_DEVICES: a text: "SDL_JOYSTICK_GAMECUBE_DEVICES"
+#   SDL_HINT_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_HIDAPI: a text: "SDL_JOYSTICK_HIDAPI"
+#   SDL_HINT_JOYSTICK_HIDAPI_8BITDO: a text: "SDL_JOYSTICK_HIDAPI_8BITDO"
+#   SDL_HINT_JOYSTICK_HIDAPI_GAMECUBE: a text: "SDL_JOYSTICK_HIDAPI_GAMECUBE"
+#   SDL_HINT_JOYSTICK_GAMECUBE_RUMBLE_BRAKE: a text: "SDL_JOYSTICK_GAMECUBE_RUMBLE_BRAKE"
+#   SDL_HINT_JOYSTICK_HIDAPI_JOY_CONS: a text: "SDL_JOYSTICK_HIDAPI_JOY_CONS"
+#   SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS: a text: "SDL_JOYSTICK_HIDAPI_COMBINE_JOY_CONS"
+#   SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS: a text: "SDL_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS"
+#   SDL_HINT_JOYSTICK_HIDAPI_LUNA: a text: "SDL_JOYSTICK_HIDAPI_LUNA"
+#   SDL_HINT_JOYSTICK_HIDAPI_NINTENDO_CLASSIC: a text: "SDL_JOYSTICK_HIDAPI_NINTENDO_CLASSIC"
+#   SDL_HINT_JOYSTICK_HIDAPI_SHIELD: a text: "SDL_JOYSTICK_HIDAPI_SHIELD"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS3: a text: "SDL_JOYSTICK_HIDAPI_PS3"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS4: a text: "SDL_JOYSTICK_HIDAPI_PS4"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE: a text: "SDL_JOYSTICK_HIDAPI_PS4_RUMBLE"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS5: a text: "SDL_JOYSTICK_HIDAPI_PS5"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS5_PLAYER_LED: a text: "SDL_JOYSTICK_HIDAPI_PS5_PLAYER_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE: a text: "SDL_JOYSTICK_HIDAPI_PS5_RUMBLE"
+#   SDL_HINT_JOYSTICK_HIDAPI_STADIA: a text: "SDL_JOYSTICK_HIDAPI_STADIA"
+#   SDL_HINT_JOYSTICK_HIDAPI_STEAM: a text: "SDL_JOYSTICK_HIDAPI_STEAM"
+#   SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK: a text: "SDL_JOYSTICK_HIDAPI_STEAMDECK"
+#   SDL_HINT_JOYSTICK_HIDAPI_SWITCH: a text: "SDL_JOYSTICK_HIDAPI_SWITCH"
+#   SDL_HINT_JOYSTICK_HIDAPI_SWITCH_HOME_LED: a text: "SDL_JOYSTICK_HIDAPI_SWITCH_HOME_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_JOYCON_HOME_LED: a text: "SDL_JOYSTICK_HIDAPI_JOYCON_HOME_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_SWITCH_PLAYER_LED: a text: "SDL_JOYSTICK_HIDAPI_SWITCH_PLAYER_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_WII: a text: "SDL_JOYSTICK_HIDAPI_WII"
+#   SDL_HINT_JOYSTICK_HIDAPI_WII_PLAYER_LED: a text: "SDL_JOYSTICK_HIDAPI_WII_PLAYER_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX: a text: "SDL_JOYSTICK_HIDAPI_XBOX"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX_360: a text: "SDL_JOYSTICK_HIDAPI_XBOX_360"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX_360_PLAYER_LED: a text: "SDL_JOYSTICK_HIDAPI_XBOX_360_PLAYER_LED"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX_360_WIRELESS: a text: "SDL_JOYSTICK_HIDAPI_XBOX_360_WIRELESS"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX_ONE: a text: "SDL_JOYSTICK_HIDAPI_XBOX_ONE"
+#   SDL_HINT_JOYSTICK_HIDAPI_XBOX_ONE_HOME_LED: a text: "SDL_JOYSTICK_HIDAPI_XBOX_ONE_HOME_LED"
+#   SDL_HINT_JOYSTICK_IOKIT: a text: "SDL_JOYSTICK_IOKIT"
+#   SDL_HINT_JOYSTICK_MFI: a text: "SDL_JOYSTICK_MFI"
+#   SDL_HINT_JOYSTICK_RAWINPUT: a text: "SDL_JOYSTICK_RAWINPUT"
+#   SDL_HINT_JOYSTICK_RAWINPUT_CORRELATE_XINPUT: a text: "SDL_JOYSTICK_RAWINPUT_CORRELATE_XINPUT"
+#   SDL_HINT_JOYSTICK_ROG_CHAKRAM: a text: "SDL_JOYSTICK_ROG_CHAKRAM"
+#   SDL_HINT_JOYSTICK_THREAD: a text: "SDL_JOYSTICK_THREAD"
+#   SDL_HINT_JOYSTICK_THROTTLE_DEVICES: a text: "SDL_JOYSTICK_THROTTLE_DEVICES"
+#   SDL_HINT_JOYSTICK_THROTTLE_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_THROTTLE_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_WGI: a text: "SDL_JOYSTICK_WGI"
+#   SDL_HINT_JOYSTICK_WHEEL_DEVICES: a text: "SDL_JOYSTICK_WHEEL_DEVICES"
+#   SDL_HINT_JOYSTICK_WHEEL_DEVICES_EXCLUDED: a text: "SDL_JOYSTICK_WHEEL_DEVICES_EXCLUDED"
+#   SDL_HINT_JOYSTICK_ZERO_CENTERED_DEVICES: a text: "SDL_JOYSTICK_ZERO_CENTERED_DEVICES"
+#   SDL_HINT_KMSDRM_REQUIRE_DRM_MASTER: a text: "SDL_KMSDRM_REQUIRE_DRM_MASTER"
+#   SDL_HINT_JOYSTICK_DEVICE: a text: "SDL_JOYSTICK_DEVICE"
+#   SDL_HINT_JOYSTICK_HAPTIC_AXES: a text: "SDL_JOYSTICK_HAPTIC_AXES"
+#   SDL_HINT_LINUX_DIGITAL_HATS: a text: "SDL_LINUX_DIGITAL_HATS"
+#   SDL_HINT_LINUX_HAT_DEADZONES: a text: "SDL_LINUX_HAT_DEADZONES"
+#   SDL_HINT_LINUX_JOYSTICK_CLASSIC: a text: "SDL_LINUX_JOYSTICK_CLASSIC"
+#   SDL_HINT_LINUX_JOYSTICK_DEADZONES: a text: "SDL_LINUX_JOYSTICK_DEADZONES"
+#   SDL_HINT_LOGGING: a text: "SDL_LOGGING"
+#   SDL_HINT_MAC_BACKGROUND_APP: a text: "SDL_MAC_BACKGROUND_APP"
+#   SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK: a text: "SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK"
+#   SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH: a text: "SDL_MAC_OPENGL_ASYNC_DISPATCH"
+#   SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS: a text: "SDL_MOUSE_DOUBLE_CLICK_RADIUS"
+#   SDL_HINT_MOUSE_DOUBLE_CLICK_TIME: a text: "SDL_MOUSE_DOUBLE_CLICK_TIME"
+#   SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH: a text: "SDL_MOUSE_FOCUS_CLICKTHROUGH"
+#   SDL_HINT_MOUSE_NORMAL_SPEED_SCALE: a text: "SDL_MOUSE_NORMAL_SPEED_SCALE"
+#   SDL_HINT_MOUSE_RELATIVE_MODE_CENTER: a text: "SDL_MOUSE_RELATIVE_MODE_CENTER"
+#   SDL_HINT_MOUSE_RELATIVE_MODE_WARP: a text: "SDL_MOUSE_RELATIVE_MODE_WARP"
+#   SDL_HINT_MOUSE_RELATIVE_SCALING: a text: "SDL_MOUSE_RELATIVE_SCALING"
+#   SDL_HINT_MOUSE_RELATIVE_SPEED_SCALE: a text: "SDL_MOUSE_RELATIVE_SPEED_SCALE"
+#   SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE: a text: "SDL_MOUSE_RELATIVE_SYSTEM_SCALE"
+#   SDL_HINT_MOUSE_RELATIVE_WARP_MOTION: a text: "SDL_MOUSE_RELATIVE_WARP_MOTION"
+#   SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE: a text: "SDL_MOUSE_RELATIVE_CURSOR_VISIBLE"
+#   SDL_HINT_MOUSE_TOUCH_EVENTS: a text: "SDL_MOUSE_TOUCH_EVENTS"
+#   SDL_HINT_MOUSE_AUTO_CAPTURE: a text: "SDL_MOUSE_AUTO_CAPTURE"
+#   SDL_HINT_NO_SIGNAL_HANDLERS: a text: "SDL_NO_SIGNAL_HANDLERS"
+#   SDL_HINT_OPENGL_ES_DRIVER: a text: "SDL_OPENGL_ES_DRIVER"
+#   SDL_HINT_ORIENTATIONS: a text: "SDL_IOS_ORIENTATIONS"
+#   SDL_HINT_POLL_SENTINEL: a text: "SDL_POLL_SENTINEL"
+#   SDL_HINT_PREFERRED_LOCALES: a text: "SDL_PREFERRED_LOCALES"
+#   SDL_HINT_QTWAYLAND_CONTENT_ORIENTATION: a text: "SDL_QTWAYLAND_CONTENT_ORIENTATION"
+#   SDL_HINT_QTWAYLAND_WINDOW_FLAGS: a text: "SDL_QTWAYLAND_WINDOW_FLAGS"
+#   SDL_HINT_RENDER_BATCHING: a text: "SDL_RENDER_BATCHING"
+#   SDL_HINT_RENDER_LINE_METHOD: a text: "SDL_RENDER_LINE_METHOD"
+#   SDL_HINT_RENDER_DIRECT3D11_DEBUG: a text: "SDL_RENDER_DIRECT3D11_DEBUG"
+#   SDL_HINT_RENDER_DIRECT3D_THREADSAFE: a text: "SDL_RENDER_DIRECT3D_THREADSAFE"
+#   SDL_HINT_RENDER_DRIVER: a text: "SDL_RENDER_DRIVER"
+#   SDL_HINT_RENDER_LOGICAL_SIZE_MODE: a text: "SDL_RENDER_LOGICAL_SIZE_MODE"
+#   SDL_HINT_RENDER_OPENGL_SHADERS: a text: "SDL_RENDER_OPENGL_SHADERS"
+#   SDL_HINT_RENDER_SCALE_QUALITY: a text: "SDL_RENDER_SCALE_QUALITY"
+#   SDL_HINT_RENDER_VSYNC: a text: "SDL_RENDER_VSYNC"
+#   SDL_HINT_RENDER_METAL_PREFER_LOW_POWER_DEVICE: a text: "SDL_RENDER_METAL_PREFER_LOW_POWER_DEVICE"
+#   SDL_HINT_ROG_GAMEPAD_MICE: a text: "SDL_ROG_GAMEPAD_MICE"
+#   SDL_HINT_ROG_GAMEPAD_MICE_EXCLUDED: a text: "SDL_ROG_GAMEPAD_MICE_EXCLUDED"
+#   SDL_HINT_PS2_GS_WIDTH: a text: "SDL_PS2_GS_WIDTH"
+#   SDL_HINT_PS2_GS_HEIGHT: a text: "SDL_PS2_GS_HEIGHT"
+#   SDL_HINT_PS2_GS_PROGRESSIVE: a text: "SDL_PS2_GS_PROGRESSIVE"
+#   SDL_HINT_PS2_GS_MODE: a text: "SDL_PS2_GS_MODE"
+#   SDL_HINT_PS2_DYNAMIC_VSYNC: a text: "SDL_PS2_DYNAMIC_VSYNC"
+#   SDL_HINT_RETURN_KEY_HIDES_IME: a text: "SDL_RETURN_KEY_HIDES_IME"
+#   SDL_HINT_RPI_VIDEO_LAYER: a text: "SDL_RPI_VIDEO_LAYER"
+#   SDL_HINT_SCREENSAVER_INHIBIT_ACTIVITY_NAME: a text: "SDL_SCREENSAVER_INHIBIT_ACTIVITY_NAME"
+#   SDL_HINT_THREAD_FORCE_REALTIME_TIME_CRITICAL: a text: "SDL_THREAD_FORCE_REALTIME_TIME_CRITICAL"
+#   SDL_HINT_THREAD_PRIORITY_POLICY: a text: "SDL_THREAD_PRIORITY_POLICY"
+#   SDL_HINT_THREAD_STACK_SIZE: a text: "SDL_THREAD_STACK_SIZE"
+#   SDL_HINT_TIMER_RESOLUTION: a text: "SDL_TIMER_RESOLUTION"
+#   SDL_HINT_TOUCH_MOUSE_EVENTS: a text: "SDL_TOUCH_MOUSE_EVENTS"
+#   SDL_HINT_VITA_TOUCH_MOUSE_DEVICE: a text: "SDL_HINT_VITA_TOUCH_MOUSE_DEVICE"
+#   SDL_HINT_TV_REMOTE_AS_JOYSTICK: a text: "SDL_TV_REMOTE_AS_JOYSTICK"
+#   SDL_HINT_VIDEO_ALLOW_SCREENSAVER: a text: "SDL_VIDEO_ALLOW_SCREENSAVER"
+#   SDL_HINT_VIDEO_DOUBLE_BUFFER: a text: "SDL_VIDEO_DOUBLE_BUFFER"
+#   SDL_HINT_VIDEO_EGL_ALLOW_TRANSPARENCY: a text: "SDL_VIDEO_EGL_ALLOW_TRANSPARENCY"
+#   SDL_HINT_VIDEO_EXTERNAL_CONTEXT: a text: "SDL_VIDEO_EXTERNAL_CONTEXT"
+#   SDL_HINT_VIDEO_HIGHDPI_DISABLED: a text: "SDL_VIDEO_HIGHDPI_DISABLED"
+#   SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES: a text: "SDL_VIDEO_MAC_FULLSCREEN_SPACES"
+#   SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS: a text: "SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"
+#   SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR: a text: "SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR"
+#   SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR: a text: "SDL_VIDEO_WAYLAND_PREFER_LIBDECOR"
+#   SDL_HINT_VIDEO_WAYLAND_MODE_EMULATION: a text: "SDL_VIDEO_WAYLAND_MODE_EMULATION"
+#   SDL_HINT_VIDEO_WAYLAND_EMULATE_MOUSE_WARP: a text: "SDL_VIDEO_WAYLAND_EMULATE_MOUSE_WARP"
+#   SDL_HINT_VIDEO_WINDOW_SHARE_PIXEL_FORMAT: a text: "SDL_VIDEO_WINDOW_SHARE_PIXEL_FORMAT"
+#   SDL_HINT_VIDEO_FOREIGN_WINDOW_OPENGL: a text: "SDL_VIDEO_FOREIGN_WINDOW_OPENGL"
+#   SDL_HINT_VIDEO_FOREIGN_WINDOW_VULKAN: a text: "SDL_VIDEO_FOREIGN_WINDOW_VULKAN"
+#   SDL_HINT_VIDEO_WIN_D3DCOMPILER: a text: "SDL_VIDEO_WIN_D3DCOMPILER"
+#   SDL_HINT_VIDEO_X11_FORCE_EGL: a text: "SDL_VIDEO_X11_FORCE_EGL"
+#   SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR: a text: "SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR"
+#   SDL_HINT_VIDEO_X11_NET_WM_PING: a text: "SDL_VIDEO_X11_NET_WM_PING"
+#   SDL_HINT_VIDEO_X11_WINDOW_VISUALID: a text: "SDL_VIDEO_X11_WINDOW_VISUALID"
+#   SDL_HINT_VIDEO_X11_XINERAMA: a text: "SDL_VIDEO_X11_XINERAMA"
+#   SDL_HINT_VIDEO_X11_XRANDR: a text: "SDL_VIDEO_X11_XRANDR"
+#   SDL_HINT_VIDEO_X11_XVIDMODE: a text: "SDL_VIDEO_X11_XVIDMODE"
+#   SDL_HINT_WAVE_FACT_CHUNK: a text: "SDL_WAVE_FACT_CHUNK"
+#   SDL_HINT_WAVE_RIFF_CHUNK_SIZE: a text: "SDL_WAVE_RIFF_CHUNK_SIZE"
+#   SDL_HINT_WAVE_TRUNCATION: a text: "SDL_WAVE_TRUNCATION"
+#   SDL_HINT_WINDOWS_DISABLE_THREAD_NAMING: a text: "SDL_WINDOWS_DISABLE_THREAD_NAMING"
+#   SDL_HINT_WINDOWS_ENABLE_MENU_MNEMONICS: a text: "SDL_WINDOWS_ENABLE_MENU_MNEMONICS"
+#   SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP: a text: "SDL_WINDOWS_ENABLE_MESSAGELOOP"
+#   SDL_HINT_WINDOWS_FORCE_MUTEX_CRITICAL_SECTIONS: a text: "SDL_WINDOWS_FORCE_MUTEX_CRITICAL_SECTIONS"
+#   SDL_HINT_WINDOWS_FORCE_SEMAPHORE_KERNEL: a text: "SDL_WINDOWS_FORCE_SEMAPHORE_KERNEL"
+#   SDL_HINT_WINDOWS_INTRESOURCE_ICON: a text: "SDL_WINDOWS_INTRESOURCE_ICON"
+#   SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL: a text: "SDL_WINDOWS_INTRESOURCE_ICON_SMALL"
+#   SDL_HINT_WINDOWS_NO_CLOSE_ON_ALT_F4: a text: "SDL_WINDOWS_NO_CLOSE_ON_ALT_F4"
+#   SDL_HINT_WINDOWS_USE_D3D9EX: a text: "SDL_WINDOWS_USE_D3D9EX"
+#   SDL_HINT_WINDOWS_DPI_AWARENESS: a text: "SDL_WINDOWS_DPI_AWARENESS"
+#   SDL_HINT_WINDOWS_DPI_SCALING: a text: "SDL_WINDOWS_DPI_SCALING"
+#   SDL_HINT_WINDOW_FRAME_USABLE_WHILE_CURSOR_HIDDEN: a text: "SDL_WINDOW_FRAME_USABLE_WHILE_CURSOR_HIDDEN"
+#   SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN: a text: "SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN"
+#   SDL_HINT_WINRT_HANDLE_BACK_BUTTON: a text: "SDL_WINRT_HANDLE_BACK_BUTTON"
+#   SDL_HINT_WINRT_PRIVACY_POLICY_LABEL: a text: "SDL_WINRT_PRIVACY_POLICY_LABEL"
+#   SDL_HINT_WINRT_PRIVACY_POLICY_URL: a text: "SDL_WINRT_PRIVACY_POLICY_URL"
+#   SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT: a text: "SDL_X11_FORCE_OVERRIDE_REDIRECT"
+#   SDL_HINT_XINPUT_ENABLED: a text: "SDL_XINPUT_ENABLED"
+#   SDL_HINT_DIRECTINPUT_ENABLED: a text: "SDL_DIRECTINPUT_ENABLED"
+#   SDL_HINT_XINPUT_USE_OLD_JOYSTICK_MAPPING: a text: "SDL_XINPUT_USE_OLD_JOYSTICK_MAPPING"
+#   SDL_HINT_AUDIO_INCLUDE_MONITORS: a text: "SDL_AUDIO_INCLUDE_MONITORS"
+#   SDL_HINT_X11_WINDOW_TYPE: a text: "SDL_X11_WINDOW_TYPE"
+#   SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE: a text: "SDL_QUIT_ON_LAST_WINDOW_CLOSE"
+#   SDL_HINT_VIDEODRIVER: a text: "SDL_VIDEODRIVER"
+#   SDL_HINT_AUDIODRIVER: a text: "SDL_AUDIODRIVER"
+#   SDL_HINT_KMSDRM_DEVICE_INDEX: a text: "SDL_KMSDRM_DEVICE_INDEX"
+#   SDL_HINT_TRACKPAD_IS_TOUCH_ONLY: a text: "SDL_TRACKPAD_IS_TOUCH_ONLY"
+#   SDL_HINT_SHUTDOWN_DBUS_ON_QUIT: a text: "SDL_SHUTDOWN_DBUS_ON_QUIT"
+#   SDL_HINT_APPLE_RWFROMFILE_USE_RESOURCES: a text: "SDL_APPLE_RWFROMFILE_USE_RESOURCES"
+#   SDL_loadso_h_: a macro with no value
+#   SDL_log_h_: a macro with no value
+#   SDL_messagebox_h_: a macro with no value
+#   SDL_metal_h_: a macro with no value
+#   SDL_power_h_: a macro with no value
+#   SDL_render_h_: a macro with no value
+#   SDL_shape_h_: a macro with no value
+#   SDL_system_h_: a macro with no value
+#   SDL_timer_h_: a macro with no value
+#   SDL_version_h_: a macro with no value
+#   SDL_misc_h_: a macro with no value
+#   struct SDL_RWops: opaque, because it holds a struct or union written inside it
+#   struct SDL_AudioCVT: opaque, because it is packed: a field is not lined up to its size
+#   struct SDL_GameControllerButtonBind: opaque, because it holds a struct or union written inside it
+#   struct SDL_TextEditingEvent: opaque, because a field could not be read
+#   struct SDL_TextInputEvent: opaque, because a field could not be read
+#   SDL_vsscanf: it takes a va_list
+#   SDL_vsnprintf: it takes a va_list
+#   SDL_vasprintf: it takes a va_list
+#   SDL_GUIDToString: a struct passed whole
+#   SDL_GUIDFromString: a struct passed whole
+#   SDL_JoystickGetDeviceGUID: a struct passed whole
+#   SDL_JoystickGetGUID: a struct passed whole
+#   SDL_JoystickGetGUIDString: a struct passed whole
+#   SDL_JoystickGetGUIDFromString: a struct passed whole
+#   SDL_GetJoystickGUIDInfo: a struct passed whole
+#   SDL_GameControllerMappingForGUID: a struct passed whole
+#   SDL_GameControllerGetBindForAxis: a struct passed whole
+#   SDL_GameControllerGetBindForButton: a struct passed whole
+#   SDL_LogMessageV: it takes a va_list
+#   SDL_memset4: an inline function, which the library has no code to call for
+#   SDL_memcpy4: an inline function, which the library has no code to call for
+#   SDL_size_mul_overflow: an inline function, which the library has no code to call for
+#   SDL_size_add_overflow: an inline function, which the library has no code to call for
+#   SDL_SwapFloat: an inline function, which the library has no code to call for
+#   SDL_PointInRect: an inline function, which the library has no code to call for
+#   SDL_RectEmpty: an inline function, which the library has no code to call for
+#   SDL_RectEquals: an inline function, which the library has no code to call for
+#   SDL_PointInFRect: an inline function, which the library has no code to call for
+#   SDL_FRectEmpty: an inline function, which the library has no code to call for
+#   SDL_FRectEqualsEpsilon: an inline function, which the library has no code to call for
+#   SDL_FRectEquals: an inline function, which the library has no code to call for
+#   SDL_arraysize: a macro that looks like a function
+#   SDL_TABLESIZE: a macro that looks like a function
+#   SDL_STRINGIFY_ARG: a macro that looks like a function
+#   SDL_reinterpret_cast: a macro that looks like a function
+#   SDL_static_cast: a macro that looks like a function
+#   SDL_const_cast: a macro that looks like a function
+#   SDL_FOURCC: a macro that looks like a function
+#   SDL_IN_BYTECAP: a macro that looks like a function
+#   SDL_INOUT_Z_CAP: a macro that looks like a function
+#   SDL_OUT_Z_CAP: a macro that looks like a function
+#   SDL_OUT_CAP: a macro that looks like a function
+#   SDL_OUT_BYTECAP: a macro that looks like a function
+#   SDL_OUT_Z_BYTECAP: a macro that looks like a function
+#   SDL_PRINTF_VARARG_FUNC: a macro that looks like a function
+#   SDL_PRINTF_VARARG_FUNCV: a macro that looks like a function
+#   SDL_SCANF_VARARG_FUNC: a macro that looks like a function
+#   SDL_SCANF_VARARG_FUNCV: a macro that looks like a function
+#   SDL_COMPILE_TIME_ASSERT: a macro that looks like a function
+#   SDL_stack_alloc: a macro that looks like a function
+#   SDL_stack_free: a macro that looks like a function
+#   SDL_min: a macro that looks like a function
+#   SDL_max: a macro that looks like a function
+#   SDL_clamp: a macro that looks like a function
+#   SDL_zero: a macro that looks like a function
+#   SDL_zerop: a macro that looks like a function
+#   SDL_zeroa: a macro that looks like a function
+#   SDL_copyp: a macro that looks like a function
+#   SDL_iconv_utf8_locale: a macro that looks like a function
+#   SDL_iconv_utf8_ucs2: a macro that looks like a function
+#   SDL_iconv_utf8_ucs4: a macro that looks like a function
+#   SDL_iconv_wchar_utf8: a macro that looks like a function
+#   SDL_size_mul_overflow: a macro that looks like a function
+#   SDL_size_add_overflow: a macro that looks like a function
+#   SDL_TriggerBreakpoint: a macro that looks like a function
+#   SDL_disabled_assert: a macro that looks like a function
+#   SDL_enabled_assert: a macro that looks like a function
+#   SDL_assert: a macro that looks like a function
+#   SDL_assert_release: a macro that looks like a function
+#   SDL_assert_paranoid: a macro that looks like a function
+#   SDL_assert_always: a macro that looks like a function
+#   SDL_CompilerBarrier: a macro that looks like a function
+#   SDL_MemoryBarrierRelease: a macro that looks like a function
+#   SDL_MemoryBarrierAcquire: a macro that looks like a function
+#   SDL_CPUPauseInstruction: a macro that looks like a function
+#   SDL_AtomicIncRef: a macro that looks like a function
+#   SDL_AtomicDecRef: a macro that looks like a function
+#   SDL_OutOfMemory: a macro that looks like a function
+#   SDL_Unsupported: a macro that looks like a function
+#   SDL_InvalidParamError: a macro that looks like a function
+#   SDL_Swap16: a macro that looks like a function
+#   SDL_Swap32: a macro that looks like a function
+#   SDL_Swap64: a macro that looks like a function
+#   SDL_SwapLE16: a macro that looks like a function
+#   SDL_SwapLE32: a macro that looks like a function
+#   SDL_SwapLE64: a macro that looks like a function
+#   SDL_SwapFloatLE: a macro that looks like a function
+#   SDL_SwapBE16: a macro that looks like a function
+#   SDL_SwapBE32: a macro that looks like a function
+#   SDL_SwapBE64: a macro that looks like a function
+#   SDL_SwapFloatBE: a macro that looks like a function
+#   SDL_THREAD_ANNOTATION_ATTRIBUTE__: a macro that looks like a function
+#   SDL_CAPABILITY: a macro that looks like a function
+#   SDL_GUARDED_BY: a macro that looks like a function
+#   SDL_PT_GUARDED_BY: a macro that looks like a function
+#   SDL_ACQUIRED_BEFORE: a macro that looks like a function
+#   SDL_ACQUIRED_AFTER: a macro that looks like a function
+#   SDL_REQUIRES: a macro that looks like a function
+#   SDL_REQUIRES_SHARED: a macro that looks like a function
+#   SDL_ACQUIRE: a macro that looks like a function
+#   SDL_ACQUIRE_SHARED: a macro that looks like a function
+#   SDL_RELEASE: a macro that looks like a function
+#   SDL_RELEASE_SHARED: a macro that looks like a function
+#   SDL_RELEASE_GENERIC: a macro that looks like a function
+#   SDL_TRY_ACQUIRE: a macro that looks like a function
+#   SDL_TRY_ACQUIRE_SHARED: a macro that looks like a function
+#   SDL_EXCLUDES: a macro that looks like a function
+#   SDL_ASSERT_CAPABILITY: a macro that looks like a function
+#   SDL_ASSERT_SHARED_CAPABILITY: a macro that looks like a function
+#   SDL_RETURN_CAPABILITY: a macro that looks like a function
+#   SDL_mutexP: a macro that looks like a function
+#   SDL_mutexV: a macro that looks like a function
+#   SDL_AUDIO_BITSIZE: a macro that looks like a function
+#   SDL_AUDIO_ISFLOAT: a macro that looks like a function
+#   SDL_AUDIO_ISBIGENDIAN: a macro that looks like a function
+#   SDL_AUDIO_ISSIGNED: a macro that looks like a function
+#   SDL_AUDIO_ISINT: a macro that looks like a function
+#   SDL_AUDIO_ISLITTLEENDIAN: a macro that looks like a function
+#   SDL_AUDIO_ISUNSIGNED: a macro that looks like a function
+#   SDL_LoadWAV: a macro that looks like a function
+#   SDL_DEFINE_PIXELFOURCC: a macro that looks like a function
+#   SDL_DEFINE_PIXELFORMAT: a macro that looks like a function
+#   SDL_PIXELFLAG: a macro that looks like a function
+#   SDL_PIXELTYPE: a macro that looks like a function
+#   SDL_PIXELORDER: a macro that looks like a function
+#   SDL_PIXELLAYOUT: a macro that looks like a function
+#   SDL_BITSPERPIXEL: a macro that looks like a function
+#   SDL_BYTESPERPIXEL: a macro that looks like a function
+#   SDL_ISPIXELFORMAT_INDEXED: a macro that looks like a function
+#   SDL_ISPIXELFORMAT_PACKED: a macro that looks like a function
+#   SDL_ISPIXELFORMAT_ARRAY: a macro that looks like a function
+#   SDL_ISPIXELFORMAT_ALPHA: a macro that looks like a function
+#   SDL_ISPIXELFORMAT_FOURCC: a macro that looks like a function
+#   SDL_MUSTLOCK: a macro that looks like a function
+#   SDL_LoadBMP: a macro that looks like a function
+#   SDL_SaveBMP: a macro that looks like a function
+#   SDL_WINDOWPOS_UNDEFINED_DISPLAY: a macro that looks like a function
+#   SDL_WINDOWPOS_ISUNDEFINED: a macro that looks like a function
+#   SDL_WINDOWPOS_CENTERED_DISPLAY: a macro that looks like a function
+#   SDL_WINDOWPOS_ISCENTERED: a macro that looks like a function
+#   SDL_SCANCODE_TO_KEYCODE: a macro that looks like a function
+#   SDL_BUTTON: a macro that looks like a function
+#   SDL_GameControllerAddMappingsFromFile: a macro that looks like a function
+#   SDL_QuitRequested: a macro that looks like a function
+#   SDL_GetEventState: a macro that looks like a function
+#   SDL_SHAPEMODEALPHA: a macro that looks like a function
+#   SDL_TICKS_PASSED: a macro that looks like a function
+#   SDL_VERSION: a macro that looks like a function
+#   SDL_VERSIONNUM: a macro that looks like a function
+#   SDL_VERSION_ATLEAST: a macro that looks like a function
+#   5 names the C implementation keeps for itself (__x and _X)
