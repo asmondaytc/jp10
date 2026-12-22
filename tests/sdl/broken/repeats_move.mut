@@ -1,0 +1,7 @@
+# A held key counts as pressed again and again.
+file sdlshow.j10
+old
+        if k.repeat != 0 {                 # still held down
+new
+        if k.repeat = 9 {
+end

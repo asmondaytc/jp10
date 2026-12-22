@@ -24,7 +24,19 @@
 #define MY_LAST    (~0ULL - 1)
 #define MY_LOW     (-MY_ONE - 1)
 #define SIZEOF_MY_WORD ((int)sizeof(long))
+/* texts: with every escape JP10 has, joined, another name, empty, with a
+ * comment sign and bytes above 127 */
+#define MY_ESCAPES "tab\t line\n return\r back\\ quote\" zero\0 'end'"
+#define MY_JOINED  "one " MY_TEXT " \x74wo"
+#define MY_TITLE   (MY_JOINED)
+#define MY_NOTHING ""
+#define MY_HASH    "a  # b = c"
+#define MY_ACCENT  "caf\303\251"
 /* and those that give no constant: each is listed, with the reason */
+#define MY_BELL    "ring\a"
+#define MY_FILE    __FILE__
+#define MY_WHERE   __func__
+#define MY_NAME    my_name
 #define MY_EMPTY
 #define MY_PI      3.25
 #define MY_NOW     my_more()
@@ -49,6 +61,7 @@ struct my_holder { int kind; my_value v; };
 typedef int (*my_compare)(const void *, const void *);
 typedef my_thing *my_handle;
 
+extern const char *my_name;
 my_thing *my_open(const char *name, int flags);
 int my_close(my_handle h);
 double my_scale(double x, float f, long n, unsigned char c, _Bool b);

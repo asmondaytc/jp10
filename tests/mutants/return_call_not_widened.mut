@@ -1,0 +1,15 @@
+# return f(x) takes the result as if it had the function's own type: an i32 is not widened.
+file check.c
+old
+    if (s->dest.kind == A_RESULT && d->never_returns)
+new
+    if (s->dest.kind == A_RESULT && d->has_result) {
+        static Decl copy[64];
+        static int n;
+
+        copy[n] = *d;
+        copy[n].result_type = ctx->decl->result_type;
+        s->decl = d = &copy[n++];
+    }
+    if (s->dest.kind == A_RESULT && d->never_returns)
+end

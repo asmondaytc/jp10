@@ -1,0 +1,33 @@
+######################################################################
+##  textmacro.j10: a text whose name an asm block puts together
+######################################################################
+# No line here has the name message2, so jp10 cannot see that it is used:
+# where an asm block may make names of its own, every text goes in.
+program textmacro
+use print
+
+text    message1 = "one"
+        message2 = "two"
+
+functions
+    second()
+        returns rax p: *u8
+    start()
+
+code
+function second {
+    asm returns rax {
+        .macro take n
+        leaq message\n(%rip), %rax
+        .endm
+        take 2
+    }
+}
+
+function start {
+    regs  rax p : *u8
+
+    mov second(), p
+    call print(p, "\n")
+    call exit(0)
+}

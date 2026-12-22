@@ -91,5 +91,8 @@ function start {
     call print("tagged ", n, " ", g.bytes[0], "\n")
     call print("values ", MY_AGAIN, " ", MY_SUM, " ", MY_CENTER, " ", MY_LAST, " ", MY_LOW, " ")
     call print(SIZEOF_MY_WORD, " ", SIZEOF_my_value, " ", SIZEOF_my_holder, "\n")
+    mov my_text(MY_JOINED), n           # a #define that is a text
+    call print("texts ", n, " ", MY_TITLE, "|", MY_NOTHING, "|", MY_HASH, "|", MY_ACCENT, " ")
+    call print(MY_ESCAPES.len, " ", MY_TEXT, "\n")
     call exit(0)
 }

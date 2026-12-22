@@ -1,0 +1,7 @@
+# The tone loses its last sample.
+file sdlshow.j10
+old
+p as reads *u8, sizeof(i16[SAMPLES]))
+new
+p as reads *u8, sizeof(i16[SAMPLES - 1]))
+end

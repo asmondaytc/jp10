@@ -1,0 +1,7 @@
+# Every frame waits 17 ms, and what that is off by adds up.
+file lightwall.j10
+old
+    if wait > 0 { call SDL_Delay(wait) }        # the rest is under a millisecond
+new
+    call SDL_Delay(17)
+end

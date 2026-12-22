@@ -1,2 +1,0 @@
-tests/errors/parse_use_sdl2.j10:2: error: the sdl2 library is not supported yet
-    It comes in stage 10.

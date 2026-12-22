@@ -13,6 +13,10 @@
 # on the same day needs a second note.  Something new needs no note
 # (chapter 5); check names it, and make public-list adds it.  write runs
 # check first, and writes nothing if it fails: it is not a way round it.
+#
+# A file jp10 header wrote, such as lib/sdl2.j10, stays out of the list: it
+# changes with the C library's version, and tests/tools/hdrcheck holds it
+# against the real header instead (stage 10).
 LIST=tests/public.list
 JP10=${2:-./jp10}
 TAB=$(printf '\t')
@@ -20,6 +24,7 @@ TAB=$(printf '\t')
 current() {
     for f in lib/*.j10; do
         grep -q '^library ' "$f" || continue        # syscalls.j10 is not a library
+        grep -q '^# Made by: jp10 header ' "$f" && continue
         "$JP10" public "$f" > "$LIST.one" || { rm -f "$LIST.one"; exit 2; }
         sed "s|^|$f$TAB|" "$LIST.one"
     done

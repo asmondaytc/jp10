@@ -1,0 +1,7 @@
+# return f(x) is taken in a function whose result has a name.
+file check.c
+old
+    if (d->has_result && d->result_name != NULL && is_call)
+new
+    if (0 && d->has_result && d->result_name != NULL && is_call)
+end

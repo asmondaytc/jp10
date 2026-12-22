@@ -44,23 +44,23 @@ data    base     : *u8 = 0             # the records
 
 functions
     public sort_i64(rdi p: *i64, rsi n: i64)
-        returns rax status: i64        # 0; -12: no memory for the scratch space;
+        returns rax i64                # 0; -12: no memory for the scratch space;
                                        # -22: n below 0.  The same for each sort.
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, keylist, keycount, one
     public sort_u64(rdi p: *u64, rsi n: i64)
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, keylist, keycount, one
     public sort_f64(rdi p: *f64, rsi n: i64)    # -0.0 = 0.0; not a number last
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm2
         changes base, items, size, keylist, keycount, one
     public sort_text(rdi p: **u8, rsi n: i64)
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
     public sort_text_reads(rdi p: *reads *u8, rsi n: i64)
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
     # n records of `bytes` bytes from p, by nkeys keys.  keys holds two
     # numbers for each: where the key is in a record (offsetof), and its
@@ -121,7 +121,7 @@ function sort_i64 {
     mov SORT_I64, one[1]
     lea one, keylist
     mov 1, keycount
-    mov run_sort(), status
+    return run_sort()
 }
 
 function sort_u64 {
@@ -132,7 +132,7 @@ function sort_u64 {
     mov SORT_U64, one[1]
     lea one, keylist
     mov 1, keycount
-    mov run_sort(), status
+    return run_sort()
 }
 
 function sort_f64 {
@@ -143,7 +143,7 @@ function sort_f64 {
     mov SORT_F64, one[1]
     lea one, keylist
     mov 1, keycount
-    mov run_sort(), status
+    return run_sort()
 }
 
 # ---- records -----------------------------------------------------------------------------
@@ -216,11 +216,11 @@ function sort_text {
     regs  rdi list : *reads *u8
 
     mov p as *reads *u8, list
-    mov texts(list, n), status
+    return texts(list, n)
 }
 
 function sort_text_reads {
-    mov texts(p, n), status
+    return texts(p, n)
 }
 
 function texts {

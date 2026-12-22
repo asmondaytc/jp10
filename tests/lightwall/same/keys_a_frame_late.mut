@@ -1,0 +1,8 @@
+# A list of keys is played one frame late in the window.
+file lightwall.j10
+old
+            inc at
+            mov keys_next(at), key
+new
+            mov keys_next(at), key
+end

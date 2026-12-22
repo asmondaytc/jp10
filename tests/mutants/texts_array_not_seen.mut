@@ -1,0 +1,7 @@
+# A text an array in data holds is left out.
+file lower.c
+old
+            use_text(low, low->vars[i].item_label[j]);
+new
+            use_text(low, NULL);
+end

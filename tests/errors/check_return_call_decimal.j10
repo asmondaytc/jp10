@@ -1,0 +1,24 @@
+program bad
+
+functions
+    g(rdi n: i64)
+        returns rax i64
+
+    f(rdi n: i64)
+        returns xmm0 f64
+        changes rax
+
+    start()
+
+code
+function g {
+    return n
+}
+
+function f {
+    return g(n)
+}
+
+function start {
+    call exit(0)
+}

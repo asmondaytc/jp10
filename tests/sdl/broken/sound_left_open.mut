@@ -1,0 +1,7 @@
+# The sound device is never closed.
+file sdlshow.j10
+old
+        call SDL_CloseAudioDevice(device)
+new
+        call SDL_Delay(1)
+end

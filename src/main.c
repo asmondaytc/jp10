@@ -57,9 +57,9 @@
  * stage 0 is the "Later, if needed" list. */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
                                          "strbuf", "hash", "cstd",
-                                         "cmath", NULL };
+                                         "cmath", "sdl2", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
-    { "ncurses", 0 }, { "sdl2", 10 }, { "gtk3", 11 }, { NULL, 0 }
+    { "ncurses", 0 }, { "gtk3", 11 }, { NULL, 0 }
 };
 
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the
@@ -771,7 +771,7 @@ int main(int argc, char **argv)
 
     /* From 1.0 on, nothing already written may break (chapter 11). */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("JP10 1.1.1");
+        puts("JP10 1.2");
         return 0;
     }
 

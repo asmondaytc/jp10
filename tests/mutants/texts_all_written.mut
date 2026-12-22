@@ -1,0 +1,7 @@
+# Every text of a library goes into the program, used or not.
+file lower.c
+old
+        low->data[i].unused = low->data[i].name != NULL && !(is_library && low->data[i].file == 1);
+new
+        low->data[i].unused = 0;
+end

@@ -12,3 +12,4 @@ findcheck 0
 ages 0
 line 0
 hashes 0
+box 0

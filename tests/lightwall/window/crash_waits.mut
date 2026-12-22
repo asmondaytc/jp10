@@ -1,0 +1,6 @@
+# A crash that wins the round is not heard, only the win.
+file wallsound.j10
+old
+            call SDL_QueueAudio(device, p as reads *u8, sizeof(i16[CRASH]))
+new
+end

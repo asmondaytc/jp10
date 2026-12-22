@@ -1,0 +1,6 @@
+# The square a rider leaves keeps its light.
+file walldraw.j10
+old
+                        call square(at)                # only its wall is there now
+new
+end

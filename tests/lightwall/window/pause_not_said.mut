@@ -1,0 +1,7 @@
+# The bar does not say that the game is paused.
+file walldraw.j10
+old
+        if n != shown_pause { call bar() }
+new
+        if n < 0 { call bar() }
+end

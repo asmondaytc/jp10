@@ -1,0 +1,2 @@
+tests/errors/check_return_call_from_none.j10:18: error: f has no result, so return takes no value
+    Write: call g(...), and then return, or add a returns line to f.

@@ -1,0 +1,7 @@
+# jp10 header writes a text's quote with no backslash in front.
+file header.c
+old
+        } else if (c == '\n' || c == '\t' || c == '\r' || c == '\\' || c == '"') {
+new
+        } else if (c == '\n' || c == '\t' || c == '\r' || c == '\\') {
+end

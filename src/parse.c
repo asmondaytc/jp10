@@ -1776,11 +1776,34 @@ static Cond *parse_cond(Parser *p)
     return group;
 }
 
-/* return  or  return VALUE */
-static void parse_return(Parser *p, Stmt *s)
+/* return  or  return VALUE  or  return f(...).  The last is two statements,
+ * as if written mov f(...), RESULT and then return RESULT: the call goes
+ * into B here, and S returns what it left. */
+static void parse_return(Parser *p, Block *b, Stmt *s)
 {
+    Token *t;
+
     next(p);    /* return */
+    t = peek(p);
     s->kind = S_RETURN;
+    if (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")
+        && is_punct(peek_at(p, 1), '(')) {
+        Stmt call = new_stmt(S_CALL, s->line);
+
+        parse_call(p, &call);
+        if (is_word(peek(p), "as")) {
+            next(p);
+            call.result_as = parse_type(p, 1);
+        }
+        call.has_dest = 1;
+        call.dest.kind = A_RESULT;
+        call.dest.line = s->line;
+        s->has_value = 1;
+        s->value = call.dest;
+        expect_stmt_end(p, "the call");
+        add_stmt(b, call);
+        return;
+    }
     if (!at_line_end(p) && !is_punct(peek(p), '}')) {
         s->has_value = 1;
         parse_operand(p, &s->value, "the value to return");
@@ -2058,7 +2081,7 @@ static void parse_statement(Parser *p, Block *b)
     } else if (is_word(t, "if")) {
         parse_if(p, &s);
     } else if (is_word(t, "return")) {
-        parse_return(p, &s);
+        parse_return(p, b, &s);
     } else if (is_word(t, "asm")) {
         parse_asm(p, &s);
     } else if (is_word(t, "preserve")) {

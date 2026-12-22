@@ -1,0 +1,7 @@
+# A text whose name an assembler macro puts together is left out.
+file lower.c
+old
+    for (i = 0; i < low->nfuncs && !all; i++)
+new
+    for (i = 0; i < 0 && !all; i++)
+end

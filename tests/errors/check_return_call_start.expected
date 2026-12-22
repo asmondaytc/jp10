@@ -1,0 +1,2 @@
+tests/errors/check_return_call_start.j10:8: error: start cannot return
+    start never returns: end the program with call exit(...).

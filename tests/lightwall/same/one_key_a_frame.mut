@@ -1,0 +1,7 @@
+# Only one key is read in a frame.
+file lightwall.j10
+old
+                if stop != 0 { return stop }
+new
+                return stop
+end

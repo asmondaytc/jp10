@@ -81,16 +81,18 @@ static int is_open(int x, int y)
 
 static void read_keys(const char *name)
 {
-    char word[32];
+    char word[32], l[256];
     FILE *f = fopen(name, "r");
 
     if (f == NULL) {
         perror(name);
         exit(2);
     }
-    while (npress < 100000 && fscanf(f, "%ld %31s", &press[npress].frame, word) == 2) {
+    while (npress < 100000 && fgets(l, sizeof l, f)) {
         int k = 0;
 
+        if (sscanf(l, "%ld %31s", &press[npress].frame, word) != 2)
+            continue;           /* a comment, such as --record's first line */
         while (k < 10 && strcmp(word, keys[k]) != 0)
             k++;
         press[npress++].key = k;

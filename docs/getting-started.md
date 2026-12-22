@@ -417,7 +417,7 @@ It notes where each line starts in a second piece, then prints the lines from th
 **Drawing goes out together.** `term_move`, `term_color` and `print_text` only add to print's line. `term_flush` writes the whole screen at once:
 
 ```
-    mov term_flush(), status                   # the whole screen in one go
+    return term_flush()                        # the whole screen in one go
 ```
 
 **In the editor,** F5 and F9 notice that the program uses `term` and run it in a terminal window of its own. While debugging, gdb, the register panel and the lights stay in Lite XL.
@@ -628,10 +628,10 @@ Its whole source is `tests/csort.j10`. Here are the new parts.
 
 **Using C changes a few things.** A program that ends up with a description file uses C: `start` becomes C's `main`, `exit` becomes C's `exit` (so `printf`'s buffer is written), `use print` empties C's buffer before it writes, and the program is linked by `gcc`. A program that does not use C is built exactly as before.
 
-**A C function is called like any other.** Its result is moved, as always:
+**A C function is called like any other.** Its result is kept with `mov`, or returned straight away, as here:
 
 ```
-    mov strcmp(x.line, y.line), order   # the same number: by the text
+    return strcmp(x.line, y.line)       # the same number: by the text
 ```
 
 ```
@@ -644,7 +644,7 @@ Its whole source is `tests/csort.j10`. Here are the new parts.
 
 ```
     callback compare(rdi a: reads *u8, rsi b: reads *u8)
-        returns rax order: i32
+        returns rax i32
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 ```
 
@@ -681,6 +681,8 @@ function start {
 ```
 
 It prints `the long side is 5.0`, then `abs gives 7`, in that order: `print` writes what `printf` still holds first.
+
+For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same way.
 
 ## When something is wrong
 

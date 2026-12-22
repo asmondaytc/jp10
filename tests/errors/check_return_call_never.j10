@@ -1,0 +1,16 @@
+program bad
+
+functions
+    f()
+        returns rax i64
+
+    start()
+
+code
+function f {
+    return exit(1)
+}
+
+function start {
+    call exit(0)
+}

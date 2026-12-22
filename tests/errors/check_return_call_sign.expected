@@ -1,0 +1,2 @@
+tests/errors/check_return_call_sign.j10:18: error: the result of g (i64) does not fit in the result of f (u64)
+    To read the same bits as another type, use as.  Use fit to check the value.

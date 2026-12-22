@@ -1,0 +1,325 @@
+######################################################################
+##  returncall: return f(x), a call's result returned straight away
+######################################################################
+# Each function here has a second one, its name ending in 2, that keeps
+# the result first and then returns it.  The tests hold the two to the
+# same instructions, and start to the same answers.
+program returncall
+use print
+
+data    calls : i64 = 0
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+
+    small(rdi n: i32)                      # a result narrower than i64
+        returns rax i32
+
+    aside(rdi n: i64)                      # a result in another register
+        returns rdx i64
+        changes calls
+
+    halve(xmm0 x: f64)
+        returns xmm0 f64
+        changes xmm1
+
+    first(rdi p: reads *i64)
+        returns rax reads *i64
+
+    # the same register
+    same(rdi n: i64)
+        returns rax i64
+        changes rdi
+    same2(rdi n: i64)
+        returns rax i64
+        changes rdi
+
+    # widened, as mov widens it
+    wider(rdi n: i32)
+        returns rax i64
+    wider2(rdi n: i32)
+        returns rax i64
+
+    # from one register to another; what aside uses and changes counts
+    moved(rdi n: i64)
+        returns rax i64
+        changes rdx, calls
+    moved2(rdi n: i64)
+        returns rax i64
+        changes rdx, calls
+
+    # a decimal
+    quarter(xmm0 x: f64)
+        returns xmm0 f64
+        changes xmm1
+    quarter2(xmm0 x: f64)
+        returns xmm0 f64
+        changes xmm1
+
+    # read as another type of the same size
+    bits(rdi n: i64)
+        returns rax u64
+    bits2(rdi n: i64)
+        returns rax u64
+
+    # a pointer
+    start_of(rdi p: reads *i64)
+        returns rax reads *i64
+    start_of2(rdi p: reads *i64)
+        returns rax reads *i64
+
+    # inside a jump, an if, a loop and a preserve block; itself
+    fact(rdi n: i64, rsi so_far: i64)
+        returns rax i64
+        changes rdi, rsi
+    fact2(rdi n: i64, rsi so_far: i64)
+        returns rax i64
+        changes rdi, rsi
+
+    pick(rdi n: i64)
+        returns rax i64
+        changes rdi, rdx, calls
+    pick2(rdi n: i64)
+        returns rax i64
+        changes rdi, rdx, calls
+
+    kept(rdi n: i64)
+        returns rax i64
+    kept2(rdi n: i64)
+        returns rax i64
+
+    # a system call
+    process()
+        returns rax i64
+        changes rcx, r11
+    process2()
+        returns rax i64
+        changes rcx, r11
+
+    start()
+
+code
+function twice {
+    regs  rax r : i64
+
+    mov n, r
+    add n, r
+    return r
+}
+
+function small {
+    regs  rax r : i32
+
+    mov n, r
+    sub 100, r
+    return r
+}
+
+function aside {
+    regs  rdx r : i64
+
+    mov n, r
+    add 1000, r
+    inc calls
+    return r
+}
+
+function halve {
+    regs  xmm1 two : f64
+
+    mov 2.0, two
+    divsd two, x
+    return x
+}
+
+function first {
+    return p
+}
+
+function same {
+    add 1, n
+    return twice(n)
+}
+
+function same2 {
+    regs  rax r : i64
+
+    add 1, n
+    mov twice(n), r
+    return r
+}
+
+function wider {
+    return small(n)
+}
+
+function wider2 {
+    regs  rax r : i64
+
+    mov small(n), r
+    return r
+}
+
+function moved {
+    return aside(n)
+}
+
+function moved2 {
+    regs  rax r : i64
+
+    mov aside(n), r
+    return r
+}
+
+function quarter {
+    mov halve(x), x
+    return halve(x)
+}
+
+function quarter2 {
+    mov halve(x), x
+    mov halve(x), x
+    return x
+}
+
+function bits {
+    return twice(n) as u64
+}
+
+function bits2 {
+    regs  rax r : u64
+
+    mov twice(n) as u64, r
+    return r
+}
+
+function start_of {
+    return first(p)
+}
+
+function start_of2 {
+    regs  rax r : reads *i64
+
+    mov first(p), r
+    return r
+}
+
+function fact {
+    cmp 1, n
+    jg { return so_far }           # more than 1: skip the return
+    imul n, so_far
+    dec n
+    return fact(n, so_far)
+}
+
+function fact2 {
+    regs  rax r : i64
+
+    cmp 1, n
+    jg { return so_far }           # more than 1: skip the return
+    imul n, so_far
+    dec n
+    mov fact2(n, so_far), r
+    return r
+}
+
+function pick {
+    cmp 0, n
+    jne { return twice(50) }       # not 0: skip the return
+    if n = 1 { return aside(n) } else {
+        loop {
+            dec n
+            cmp 5, n
+            jg { return twice(n) }     # still more than 5: skip the return
+        }
+    }
+}
+
+function pick2 {
+    regs  rax r : i64
+
+    cmp 0, n
+    jne {                          # not 0: skip the return
+        mov twice(50), r
+        return r
+    }
+    if n = 1 {
+        mov aside(n), r
+        return r
+    } else {
+        loop {
+            dec n
+            cmp 5, n
+            jg {                   # still more than 5: skip the return
+                mov twice(n), r
+                return r
+            }
+        }
+    }
+}
+
+function kept {
+    preserve rdi {
+        add 7, n
+        return twice(n)
+    }
+}
+
+function kept2 {
+    regs  rax r : i64
+
+    preserve rdi {
+        add 7, n
+        mov twice(n), r
+        return r
+    }
+}
+
+function process {
+    return getpid()
+}
+
+function process2 {
+    regs  rax r : i64
+
+    mov getpid(), r
+    return r
+}
+
+function start {
+    regs  r12 n : i64
+          r13 m : i64
+          r14 p : reads *i64
+          r15 u : u64
+          xmm0 x : f64
+
+    mov same(20), n
+    call print("same ", n, "\n")
+    mov wider(-5), n
+    call print("wider ", n, "\n")
+    mov moved(3), n
+    call print("moved ", n, "\n")
+    mov 10.0, x
+    mov quarter(x), x
+    call print("quarter ", x, "\n")
+    mov bits(-1), u
+    call print("bits ", u, "\n")
+    lea calls, p
+    mov start_of(p), p
+    call print("start_of ", p[0], "\n")
+    mov fact(10, 1), n
+    call print("fact ", n, "\n")
+    mov pick(0), n
+    call print("pick ", n)
+    mov pick(1), n
+    call print(" ", n)
+    mov pick(9), n
+    call print(" ", n, "\n")
+    mov kept(1), n
+    call print("kept ", n, "\n")
+    mov process(), n
+    mov getpid(), m
+    if n != m { call exit(1) }
+    call exit(0)
+}

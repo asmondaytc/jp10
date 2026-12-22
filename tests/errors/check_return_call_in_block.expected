@@ -1,0 +1,2 @@
+tests/errors/check_return_call_in_block.j10:20: error: this return is inside the preserve block on line 19, which saves rbx, the result register of f
+    Leaving the block would put rbx back over the value being returned.  Move the return out of the block.

@@ -2219,11 +2219,32 @@ static void sum_has_no_variables(Ctx *ctx, const Expr *e, int line)
  * Find where an operand lives: a constant, a register in regs, or a place
  * in memory with its address.
  */
+/* The register D's own result goes in, as the place return f(...) keeps
+ * its call's result. */
+static Place result_of(const Decl *d)
+{
+    Place p;
+    char *name = xmalloc(strlen(d->name) + sizeof "the result of ");
+
+    sprintf(name, "the result of %s", d->name);
+    memset(&p, 0, sizeof p);
+    p.kind = P_REG;
+    p.reg = d->result_reg;
+    p.type = d->result_type;
+    p.name = name;
+    p.decl_line = d->result_line;
+    p.addr.length = -1;
+    p.addr.reg = REG_NONE;
+    return p;
+}
+
 static Place resolve(Ctx *ctx, const Arg *a, int line)
 {
     Place p;
     int i;
 
+    if (a->kind == A_RESULT)
+        return result_of(ctx->decl);
     if (a->kind == A_BYTES)
         return resolve_bytes(ctx, a, line);
     if (a->kind == A_EXPR)
@@ -3591,6 +3612,12 @@ static void check_dest(Ctx *ctx, Stmt *s)
     Place *dst = &s->dest_place;
     Place *res = &s->result_place;
 
+    if (s->dest.kind == A_RESULT && d->never_returns)
+        error_at(ctx->path, s->line, "%s never returns, so it has no result to return\n"
+                 "Write: call %s(...)", shown, shown);
+    if (s->dest.kind == A_RESULT && !d->has_result)
+        error_at(ctx->path, s->line, "%s has no result to return\n"
+                 "Write: call %s(...), and then return VALUE.", shown, shown);
     if (d->never_returns)
         error_at(ctx->path, s->line, "%s never returns, so it has no result to keep\n"
                  "Write: call %s(...)", shown, shown);
@@ -4283,12 +4310,12 @@ static void check_call(Ctx *ctx, Stmt *s)
         s->nscratch = 0;
 }
 
-/* return, or return VALUE (chapter 5, "Naming a result"). */
-static void check_return(Ctx *ctx, Stmt *s)
+/* May this return stand here, with a value or without one?  Asked for
+ * return f(...) before its call is looked at. */
+static void check_return_form(Ctx *ctx, const Stmt *s, int has_value)
 {
     Decl *d = ctx->decl;
-    Place *v = &s->dest_place;
-    Place *res = &s->result_place;
+    int is_call = s->kind == S_CALL;
 
     if (strcmp(d->name, "start") == 0)
         error_at(ctx->path, s->line, "start cannot return\n"
@@ -4297,16 +4324,34 @@ static void check_return(Ctx *ctx, Stmt *s)
         error_at(ctx->path, s->line, "%s cannot return\n"
                  "It is declared returns never: end it with a call that never returns, such "
                  "as call exit(1).", d->name);
-    if (!d->has_result && s->has_value)
+    if (!d->has_result && is_call)
+        error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
+                 "Write: call %s(...), and then return, or add a returns line to %s.",
+                 d->name, s->callee, d->name);
+    if (d->has_result && d->result_name != NULL && is_call)
+        error_at(ctx->path, s->line, "%s has a named result, %s, so return takes no value\n"
+                 "Write: mov %s(...), %s, and then return.", d->name, d->result_name,
+                 s->callee, d->result_name);
+    if (!d->has_result && has_value)
         error_at(ctx->path, s->line, "%s has no result, so return takes no value\n"
                  "Write return on its own, or add a returns line to %s.", d->name, d->name);
-    if (d->has_result && d->result_name == NULL && !s->has_value)
+    if (d->has_result && d->result_name == NULL && !has_value)
         error_at(ctx->path, s->line, "%s has an unnamed result, so return needs a value\n"
                  "Write it as: return VALUE", d->name);
-    if (d->has_result && d->result_name != NULL && s->has_value)
+    if (d->has_result && d->result_name != NULL && has_value)
         error_at(ctx->path, s->line, "%s has a named result, %s, so return takes no value\n"
                  "Write: mov VALUE, %s, and then return.", d->name, d->result_name,
                  d->result_name);
+}
+
+/* return, or return VALUE (chapter 5, "Naming a result"). */
+static void check_return(Ctx *ctx, Stmt *s)
+{
+    Decl *d = ctx->decl;
+    Place *v = &s->dest_place;
+    Place *res = &s->result_place;
+
+    check_return_form(ctx, s, s->has_value);
     if (!s->has_value)
         return;
 
@@ -4525,6 +4570,8 @@ static void check_stmt(Ctx *ctx, Stmt *s)
         check_asm(ctx, s);
         break;
     case S_CALL:
+        if (s->has_dest && s->dest.kind == A_RESULT)
+            check_return_form(ctx, s, 1);
         check_call(ctx, s);
         break;
     case S_OP:

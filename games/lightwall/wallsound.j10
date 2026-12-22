@@ -1,0 +1,184 @@
+######################################################################
+##  wallsound.j10: lightwall's three sounds, made in code
+######################################################################
+# A turn is a short high note, a crash is noise that dies away, and a win
+# is three notes going up.  They are made once, as samples, and queued;
+# SDL plays the queue, so nothing here runs on another thread.
+#
+# One queue plays one sound after another.  So a turn is heard only when
+# nothing else waits to be played, and a crash or a win throws away what
+# waits.  The crash that wins a round is heard first, then the win.
+library wallsound
+use wallgrid
+use walldrone
+use wallgame
+use sdl2
+
+const   RATE  = 44100                  # samples in a second, on one channel
+        TURN  = 1764                   # 0.04 s
+        CRASH = 13230                  # 0.3 s
+        NOTE  = 5292                   # 0.12 s, and a win has three
+        WIN   = 3 * NOTE
+        SOFT  = 2500                   # how loud, of 32767
+        LOUD  = 7000
+
+data    device : u32 = 0               # 0: no sound
+
+buffers wanted : SDL_AudioSpec
+        turn   : i16[TURN]
+        crash  : i16[CRASH]
+        win    : i16[WIN]
+
+functions
+    public sound_open()                # makes the sounds, opens the device
+        returns rax status: i64        # 0, or -1: SDL_GetError says why, and
+                                       # the other two do nothing
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, device, wanted, turn, crash, win
+    public sound_play(rdi did: i64)    # what a frame calls for: game_frame's answer
+        uses    device, turn, crash, win
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public sound_close()               # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, device
+
+    # ---- the library's own ----
+    # n samples of a note that dies away; half: samples in half a wave
+    note(rdi to: *i16, rsi n: i64, rdx half: i64, rcx loud: i64)
+        changes rax, rcx, rdx, rdi, r8-r11
+    noise(rdi to: *i16, rsi n: i64, rdx loud: i64)
+        changes rax, rcx, rdx, rdi, r8-r11
+
+code
+function note {
+    regs  r8  left  : i64              # samples still to make
+          r9  swing : i64              # and of this half wave
+          r10 long  : i64
+          rax v     : i64
+          rax out   : i16
+
+    mov n, left
+    mov half, long
+    mov half, swing
+    loop {
+        mov loud, v
+        imul left, v
+        idiv n, v -> v, _
+        fit v, out
+        je { mov 0, out }              # it always fits
+        mov out, to[0]
+        add 2, to
+        dec swing
+        jne {                          # the half goes on: skip
+            neg loud
+            mov long, swing
+        }
+        dec left
+    } jne
+}
+
+function noise {
+    regs  r8  left   : i64             # samples still to make
+          r9  random : i64
+          r10 level  : i64             # -128 to 127, new every 8 samples
+          rcx top    : i64
+          rax v      : i64
+          rax out    : i16
+
+    mov loud, top
+    mov n, left
+    mov 1, random
+    mov 0, level
+    loop {
+        test 7, left
+        jnz {                          # the same level: skip
+            imul 1103515245, random    # C's old rand
+            add 12345, random
+            and 0x7FFFFFFF, random
+            mov random, level
+            sar 16, level
+            and 255, level
+            sub 128, level
+        }
+        mov top, v
+        imul level, v
+        imul left, v
+        idiv n, v -> v, _
+        sar 7, v                       # level was up to 128
+        fit v, out
+        je { mov 0, out }              # it always fits
+        mov out, to[0]
+        add 2, to
+        dec left
+    } jne
+}
+
+function sound_open {
+    regs  rax v  : i32
+          rax d  : u32
+          rdi to : *i16
+          rdi w  : *SDL_AudioSpec
+
+    lea turn, to
+    call note(to, TURN, 33, SOFT)      # 668 Hz
+    lea crash, to
+    call noise(to, CRASH, LOUD)
+    lea win, to
+    call note(to, NOTE, 42, LOUD)      # 525, 668 and 1050 Hz
+    lea win[NOTE], to
+    call note(to, NOTE, 33, LOUD)
+    lea win[2 * NOTE], to
+    call note(to, NOTE, 21, LOUD)
+
+    mov SDL_InitSubSystem(SDL_INIT_AUDIO), v
+    if v < 0 {
+        mov -1, status
+        return
+    }
+    mov RATE, wanted.freq
+    mov AUDIO_S16LSB, wanted.format
+    mov 1, wanted.channels
+    mov 512, wanted.samples
+    mov 0, wanted.callback_            # none: the samples are queued
+    lea wanted, w
+    mov SDL_OpenAudioDevice(0, 0, w, 0, 0), d
+    mov d, device
+    mov -1, status
+    if device = 0 { return }
+    call SDL_PauseAudioDevice(device, 0)   # it starts paused
+    mov 0, status
+}
+
+function sound_play {
+    regs  rbx d : i64
+          rax n : u32
+          rsi p : reads *i16
+
+    if device = 0 { return }
+    preserve rbx {
+        mov did, d
+        test DID_CRASH, d
+        jz {
+            call SDL_ClearQueuedAudio(device)
+            lea crash, p
+            call SDL_QueueAudio(device, p as reads *u8, sizeof(i16[CRASH]))
+            test DID_WIN, d
+            jz {
+                lea win, p
+                call SDL_QueueAudio(device, p as reads *u8, sizeof(i16[WIN]))
+            }
+            return
+        }
+        test DID_TURN, d
+        jz {
+            mov SDL_GetQueuedAudioSize(device), n
+            if n = 0 {
+                lea turn, p
+                call SDL_QueueAudio(device, p as reads *u8, sizeof(i16[TURN]))
+            }
+        }
+    }
+}
+
+function sound_close {
+    if device != 0 { call SDL_CloseAudioDevice(device) }
+    mov 0, device
+}

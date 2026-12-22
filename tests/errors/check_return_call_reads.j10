@@ -1,0 +1,23 @@
+program bad
+
+functions
+    g(rdi q: reads *u8)
+        returns rax reads *u8
+
+    f(rdi q: reads *u8)
+        returns rax *u8
+
+    start()
+
+code
+function g {
+    return q
+}
+
+function f {
+    return g(q)
+}
+
+function start {
+    call exit(0)
+}

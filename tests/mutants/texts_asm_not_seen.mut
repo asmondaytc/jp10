@@ -1,0 +1,7 @@
+# A text only an asm block names is left out.
+file lower.c
+old
+                    if (low->data[k].unused && line_names(s->text, low->data[k].name))
+new
+                    if (k < 0)
+end

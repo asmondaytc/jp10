@@ -1,0 +1,7 @@
+# return f(x) as T forgets the as.
+file parse.c
+old
+            call.result_as = parse_type(p, 1);
+new
+            parse_type(p, 1);
+end

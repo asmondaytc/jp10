@@ -321,6 +321,7 @@ typedef enum {
     A_LEN,      /* usage.len */
     A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
     A_BYTES,    /* lea's byte form: p + n*8 + 4 */
+    A_RESULT,   /* return f(x): the result of the function it is in */
     A_DECIMAL   /* a decimal constant (stage 8): text as written, and negative */
 } ArgKind;
 
@@ -838,6 +839,7 @@ typedef struct {
     int len;
     int file;           /* which source file: 1 the program, then libraries */
     int elsewhere;      /* another library's public text: only its name */
+    int unused;         /* a text entry nothing in the program names: left out */
     int is_bits;        /* a decimal constant (stage 8): 'size' bytes of
                            'bits', under the label .LfN, N in number */
     int size;

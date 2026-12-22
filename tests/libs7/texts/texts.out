@@ -1,0 +1,11 @@
+in: the program's own
+in: an argument of a call
+in: an argument of a call
+in: its address taken
+in: used by the program and here
+in: private, in a function that is called
+in: used by the program and here
+in: named in an asm block
+in: held by an array in data
+in: a string in an array
+28

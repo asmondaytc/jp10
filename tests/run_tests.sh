@@ -46,6 +46,12 @@
 #      on random and edge files, in every build; csort against sort -n,
 #      C's exit, print_c, and jp10 header on a library of its own and on
 #      the C libraries installed
+#  23. Stage 9: the everyday libraries and dupes, jp10 users, the public list
+#  24. jp10 learn
+#  25. Stage 10: lightwall with no window, and SDL: lib/sdl2.j10 against the
+#      real header, and tests/sdl/sdlshow.j10 with SDL's dummy drivers and
+#      in a window on an X display of its own (Xvfb, xdotool and xwd);
+#      then lightwall in its window, with sound, the same ways
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 
@@ -213,6 +219,25 @@ run_program sum 0
 run_program flow 0
 run_program names 0
 run_program calls 0
+run_program returncall 0     # return f(x)
+
+# return f(x) is mov f(x), r and then return r: in tests/returncall.j10 each
+# function f has an f2 written the long way, and the two must be the same
+# instructions.
+$JP10 asm tests/returncall.j10 > "$OUT/returncall.lst"
+awk '/^ *[0-9]+  function /{ f = $3; has[f] = 1; order[++n] = f; next }
+     /^ *[0-9]+  / || f == "" || NF == 0 { next }
+     { b = f; sub(/2$/, "", b); gsub(f, b); text[f] = text[f] $0 "\n" }
+     END { for (i = 1; i <= n; i++) { f = order[i]
+             if (!((f "2") in has)) continue
+             pairs++
+             if (text[f] != text[f "2"]) print f " is not as " f "2:\n" text[f] "but\n" text[f "2"] }
+           print pairs + 0 " pairs" }' "$OUT/returncall.lst" > "$OUT/returncall.pairs"
+if [ "$(cat "$OUT/returncall.pairs")" = "10 pairs" ]; then
+    ok "return f(x) gives the same instructions as mov f(x), r and return r (10 pairs of functions)"
+else
+    bad "return f(x) gives the same instructions as mov f(x), r and return r" "$(cat "$OUT/returncall.pairs")"
+fi
 run_program system 0
 run_program preserve 0
 run_program restores 0
@@ -883,7 +908,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -934,6 +959,28 @@ check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
 # Stage 9: the libraries written in JP10, quickly: the walk against find
 # on the difficult folder, and the sorts against C.  The full tests are in
 # section 23; this is what broken copies must fail.
+# Only the texts a program uses go into it, each once: the strings of
+# tests/libs7/texts say which those are.
+check_texts() {     # JP10 [KIND]
+    set -- "$1" "${2:-normal}" tests/libs7/texts/texts
+    case $2 in
+        junk)  $TEST_ENV $1 build $3.j10 2> "$OUT/texts.err" ;;
+        check) $1 build --check $3.j10 2> "$OUT/texts.err" ;;
+        *)     $1 build $3.j10 2> "$OUT/texts.err" ;;
+    esac || { why="tests/libs7/texts does not build: $(tail -1 "$OUT/texts.err")"; return 1; }
+    $3 > "$OUT/texts.got" 2>&1
+    cmp -s "$OUT/texts.got" $3.out || { why="tests/libs7/texts prints something else"; return 1; }
+    cat $3.j10 tests/libs7/texts/words.j10 | grep -v '^#' | grep -o '"in: [^"]*"' | tr -d '"' | sort > "$OUT/texts.want"
+    tr '\0' '\n' < $3 | grep -a '^in: \|^out: ' | sort > "$OUT/texts.has"
+    cmp -s "$OUT/texts.has" "$OUT/texts.want" \
+        || { why="tests/libs7/texts has other texts in it: $(diff "$OUT/texts.want" "$OUT/texts.has" | sed -n 2,3p | tr '\n' ' ')"; return 1; }
+    # a name that only an assembler macro makes
+    $1 build tests/libs7/textmacro/textmacro.j10 2> "$OUT/texts.err" \
+        && [ "$(tests/libs7/textmacro/textmacro)" = two ] \
+        || { why="tests/libs7/textmacro: a text named by a macro is missing: $(head -1 "$OUT/texts.err")"; return 1; }
+    return 0
+}
+
 check_libs() {   # JP10
     j10=$1
     L9="$OUT/libs"
@@ -950,6 +997,7 @@ check_libs() {   # JP10
             tests/tools/sortagree "$L9/$1-$2-$3" "$1" "$2" "$3" 5
         done
     fi
+    check_texts "$j10" || return 1
     $j10 build tests/files/walkprint.j10 2> /dev/null || { why="walkprint does not build"; return 1; }
     tests/files/walkprint "$L9/difficult" > "$L9/walk.bin" 2> /dev/null
     grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
@@ -1552,10 +1600,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.1.1" ]; then
-    ok "jp10 --version prints JP10 1.1.1"
+if [ "$($JP10 --version)" = "JP10 1.2" ]; then
+    ok "jp10 --version prints JP10 1.2"
 else
-    bad "jp10 --version prints JP10 1.1.1" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.2" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -1812,8 +1860,8 @@ fi
 # libraries are read too, so a name they declare, such as KIND_FILE, is
 # no placeholder.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 lib/*.j10) \
-    | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
+    games/lightwall/*.j10 lib/*.j10) | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
         skip)
@@ -1847,11 +1895,22 @@ while read -r kind where what; do
             set -- $entry
             want=$1
             shift
+            # One with a window runs with SDL's dummy drivers, and is told
+            # to end after a second, as when its window is closed.
+            run=
+            if grep -q '^use sdl2' "$OUT/docs/$what.j10"; then
+                if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
+                    skip "docs: the program $what ($where) (section 18)" \
+                        "$NEED_PKG, and SDL2's development package (Debian and Ubuntu: apt install libsdl2-dev; Fedora: dnf install SDL2-devel)"
+                    continue
+                fi
+                run="env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout --preserve-status -s TERM 1"
+            fi
             if ! $JP10 build "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
                 bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
                 continue
             fi
-            "$OUT/docs/$what" "$@" > "$OUT/docs.out"
+            $run "$OUT/docs/$what" "$@" > "$OUT/docs.out"
             status=$?
             if [ "$status" -ne "$want" ]; then
                 bad "docs: the program $what ($where) exits with $want" "it exited with $status"
@@ -2139,6 +2198,20 @@ for src in tests/libs7/*/*.j10; do
         done
     fi
 done
+
+# Of the texts of a program and its libraries, only those it uses go in.
+for kind in normal junk check; do
+    if check_texts "$JP10" $kind; then
+        ok "only the texts a program uses go into it, once each, $(wc -l < "$OUT/texts.has") of $(cat tests/libs7/texts/*.j10 | grep -v '^#' | grep -c '"in: \|"out: ') ($kind build)"
+    else
+        bad "only the texts a program uses go into it ($kind build)" "$why"
+    fi
+done
+if [ "$($JP10 asm tests/libs7/texts/words.j10 | grep -c '\.asciz')" = "$(grep -v '^#' tests/libs7/texts/words.j10 | grep -c '"in: \|"out: ')" ]; then
+    ok "jp10 asm on a library on its own lists all of its texts"
+else
+    bad "jp10 asm on a library on its own lists all of its texts"
+fi
 
 # A library a library uses, named by the program: mid reaches low.
 $JP10 build tests/libs7/missing/named.j10 2> "$OUT/libs7.err"
@@ -2736,9 +2809,11 @@ fi      # gdb
 # with its development package.
 header_libs=""
 # math.h and string.h are the C library's own, with no pkg-config name.
+# (sdl2_h, not sdl2: lib/ has an sdl2 of its own, perhaps from another
+# version, and two libraries of one name are refused.)
 for spec in "cmath_h:math.h::" "string_h:string.h::" \
             "zlib:zlib.h:zlib:zlib1g-dev; Fedora: zlib-devel" \
-            "sdl2:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
+            "sdl2_h:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
             "ncurses:ncurses.h:ncurses:libncurses-dev; Fedora: ncurses-devel" \
             "gtk3:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}
@@ -2767,7 +2842,7 @@ done
 # What jp10 header wrote, against the real headers: tests/tools/hdrcheck
 # compiles C files that make gcc give every function's argument and result
 # types, and every struct's size and field places, and every constant.
-for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2/SDL.h:sdl2" \
+for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2_h:SDL2/SDL.h:sdl2" \
             "ncurses:ncurses.h:ncurses"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; pkg=${rest#*:}
     [ -s "$OUT/header/$lib/$lib.j10" ] || continue
@@ -2785,7 +2860,7 @@ done
 # files, as gcc's preprocessor lists them, is a name in the file jp10
 # header wrote, as a constant or in the list at its end (names C keeps for
 # itself are only counted there).
-for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
+for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2_h:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}; own=${rest#*:}
     [ -s "$OUT/header/$lib/$lib.j10" ] || continue
     echo "#include <$h>" | gcc -w $(pkg-config --cflags "$pkg") -E -dD -x c - 2> /dev/null | awk -v own="$own" '
@@ -2836,11 +2911,11 @@ else
 fi
 # The enum values and sizes are there: SDL_KEYDOWN, an enum value, and the
 # size of SDL_Event, a union, used by a program.
-if [ -d "$OUT/header/sdl2" ]; then
-    cat > "$OUT/header/sdl2/sdlsize.j10" <<'EOF2'
+if [ -d "$OUT/header/sdl2_h" ]; then
+    cat > "$OUT/header/sdl2_h/sdlsize.j10" <<'EOF2'
 program sdlsize
 use print
-use sdl2
+use sdl2_h
 
 buffers  event : u8[SIZEOF_SDL_Event]
 
@@ -2853,8 +2928,8 @@ function start {
     call exit(0)
 }
 EOF2
-    $JP10 build "$OUT/header/sdl2/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
-    if [ "$("$OUT/header/sdl2/sdlsize")" = "768 56" ]; then
+    $JP10 build "$OUT/header/sdl2_h/sdlsize.j10" 2> "$OUT/header/sdlsize.err"
+    if [ "$("$OUT/header/sdl2_h/sdlsize")" = "768 56" ]; then
         ok "jp10 header writes enum values and the size of a union as constants a program uses"
     else
         bad "jp10 header writes enum values and union sizes" "$(cat "$OUT/header/sdlsize.err")"
@@ -3595,6 +3670,18 @@ if grep -q '^use cmath$' "$LE/clib.j10" && grep -q '^use cstd$' "$LE/clib.j10" \
 else
     bad "learn: the C library calls" "$(grep -n 'use c\|printf\|perror' "$LE/clib.j10")"
 fi
+# a struct refused for one of its fields goes from the top of the output,
+# and one its other fields brought in stays only where a function uses it
+$JP10 learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
+if (cd "$LE" && $JP10_ABS check closed.j10) > "$LE/closed.out" 2>&1 && [ ! -s "$LE/closed.out" ] \
+   && grep -q '^# picture_count: not written in JP10$' "$LE/closed.j10" \
+   && grep -q '^function size_wide {$' "$LE/closed.j10" \
+   && grep -q '^struct  public size {$' "$LE/closed.j10" && ! grep -q 'public picture {\|(null)' "$LE/closed.j10"; then
+    ok "learn: a struct with a pointer to one only declared is refused whole, and leaves nothing at the top"
+else
+    bad "learn: a struct with a pointer to one only declared" "$(cat "$LE/closed.err" "$LE/closed.out")" \
+        "$(grep -n 'public\|not written' "$LE/closed.j10")"
+fi
 # a refused function: no JP10 for it, its C line, gcc's instruction and the
 # reason where it would be, and its name at the end with status 1
 if grep -q '^# parity: not written in JP10$' "$LE/bits.j10" \
@@ -3764,18 +3851,28 @@ fi
 # hangs (60 s a file), and every function is written and checked, or refused
 # with a reason; jp10 check refuses none of what it writes.  Each file is
 # compiled as the Makefile compiles it, through -- (-std=c99, and for
-# src/learn.c the JP10_SYSCALLS it gives).  The reasons, counted beside the
-# random functions', are in tests/out/learn/own/reasons.
+# src/learn.c the JP10_SYSCALLS it gives).  A file whose header is not
+# installed, such as SDL's, is skipped, naming the header; one of the
+# project's own headers missing is a failure.  The reasons, counted beside
+# the random functions', are in tests/out/learn/own/reasons.
 LO="$LE/own"
 rm -rf "$LO"
 mkdir -p "$LO"
 own_files=0 own_written=0 own_refused=0 own_bad=
+: > "$LO/bad.txt"
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
     case $f in tests/*) b=tools_$b ;; esac
-    timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
+    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
         > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
+    header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
+    if [ $st = 1 ] && [ -n "$header" ] && ! grep -qF "\"$header\"" src/*.[ch] tests/tools/*.c; then
+        skip "learn: $f, one of JP10's own files (section 24)" "the C header $header, which gcc cannot find"
+        rm -f "$LO/$b.j10"          # empty: nothing for the check below
+        continue
+    fi
+    own_was=$own_bad
     w=$(grep -c '^function ' "$LO/$b.j10")
     r=$(grep -c '^# [A-Za-z_0-9]*: not written in JP10$' "$LO/$b.j10")
     y=$(grep -c '^#   why:  ' "$LO/$b.j10")
@@ -3785,7 +3882,10 @@ for f in src/*.c tests/tools/*.c; do
         own_bad="$own_bad $f (status $st$( [ $st = 124 ] && echo ', 60 s'))"
     elif grep -q 'This is a bug in jp10 learn' "$LO/$b.err" || [ "$y" != "$r" ] \
          || { [ $st = 1 ] && [ "$m" != "$r $((w + r))" ]; } || { [ $st = 0 ] && [ $r != 0 ]; }; then
-        own_bad="$own_bad $f ($w written, $r refused, $y reasons, stderr: $m)"
+        own_bad="$own_bad $f (status $st, $w written, $r refused, $y reasons)"
+    fi
+    if [ "$own_bad" != "$own_was" ]; then
+        { echo "stderr for $f:"; head -8 "$LO/$b.err" | cut -c1-200; } >> "$LO/bad.txt"
     fi
     own_written=$((own_written + w))
     own_refused=$((own_refused + r))
@@ -3796,14 +3896,17 @@ own_bycheck=$(awk '/jp10 check refused what learn wrote/ { print $1 }' "$LO/reas
 if [ -z "$own_bad" ] && [ -z "$own_bycheck" ]; then
     ok "learn: JP10's own source, $own_files files: $own_written functions written and checked, $own_refused refused with a reason (${own_stack:-0} for variables on the stack); no crash or hang"
 else
-    bad "learn on JP10's own source" "${own_bad:-jp10 check refused $own_bycheck functions learn wrote}"
+    bad "learn on JP10's own source" "${own_bad:-jp10 check refused $own_bycheck functions learn wrote}" \
+        "$(cat "$LO/bad.txt")"
 fi
 # the table: each reason, its count on JP10's source and in the 500
 { printf '%6s %6s  %s\n' source random reason
   awk 'FNR == 1 { f++ } { n = $1; $1 = ""; sub(/^ /, ""); c[f, $0] = n; all[$0] = 1 }
        END { for (r in all) printf "%6d %6d  %s\n", c[1, r], c[2, r], r }' \
       "$LO/reasons.own" "$LR/reasons" | sort -k1,1nr -k2,2nr; } > "$LO/reasons"
+own_bad=                    # only what this check finds
 for f in "$LO"/*.j10; do
+    [ -s "$f" ] || continue     # learn wrote nothing: reported above
     (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && [ ! -s "$LO/check.out" ] \
         || { own_bad="$own_bad $f"; break; }
 done
@@ -3814,7 +3917,7 @@ else
 fi
 
 # ------------------------------------------------------------------
-# 25. Stage 10: lightwall, a game with SDL
+# 25. Stage 10: SDL, and lightwall, a game with it
 # ------------------------------------------------------------------
 
 # The game with no window: games/lightwall/walltext.  A test program is not
@@ -4006,6 +4109,413 @@ for mut in tests/lightwall/broken/*.mut; do
     pass=$((pass + $(grep -c '^pass  ' "$line")))
     fail=$((fail + $(grep -c '^FAIL  ' "$line")))
 done
+
+# --- SDL itself (part 3) -----------------------------------------------
+# lib/sdl2.j10 is what jp10 header writes, and nothing else; then
+# tests/sdl/sdlshow.j10, a small program with a window, keys and a tone.
+# Never on the screen in use, and never a sound: SDL's dummy, offscreen and
+# disk drivers, and an X display of its own (tests/sdl/x11.sh).
+SD="$OUT/sdl"
+mkdir -p "$SD/lib"
+NEED_SDL="$NEED_PKG, and SDL2's development package (Debian and Ubuntu: apt install libsdl2-dev; Fedora: dnf install SDL2-devel)"
+sdl_kinds="normal junk check"
+sdl_x11_missing=""
+for tool in Xvfb xdotool xwd; do
+    have $tool || sdl_x11_missing="$sdl_x11_missing $tool"
+done
+NEED_SDL_X11="${sdl_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
+
+sdl_build() {   # DIR KIND: DIR/sdlshow, with the counters beside it
+    case $2 in
+        junk)  JP10_TEST_BUILD=1 $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+        check) $JP10 build --check "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+        *)     $JP10 build "$1/sdlshow.j10" > "$1/build.out" 2>&1 ;;
+    esac && cp "$SD/sdlcount.so" "$SD/sdlwindow" "$1/"
+}
+# sdl_run DIR VIDEO AUDIO COMMAND...: with those drivers and no display;
+# leaves out, err, count and sound.raw in DIR, and gives COMMAND's status
+sdl_run() {
+    d=$1 v=$2 a=$3
+    shift 3
+    rm -f "${d:?}/count" "${d:?}/sound.raw"
+    timeout 30 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER="$v" SDL_AUDIODRIVER="$a" \
+        SDL_DISKAUDIOFILE="$d/sound.raw" SDLCOUNT="$d/count" LD_PRELOAD="$ROOT/$d/sdlcount.so" \
+        "$@" > "$d/out" 2> "$d/err"
+}
+
+if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
+    skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL"
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
+         $(pkg-config --cflags --libs sdl2) -ldl > "$SD/gcc.err" 2>&1 \
+     || ! gcc -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
+         $(pkg-config --cflags --libs sdl2) >> "$SD/gcc.err" 2>&1; then
+    bad "tests/tools/sdlcount.c builds" "$(head -5 "$SD/gcc.err")"
+else
+    sdl_made=$(sed -n 's/^# Made from: sdl2 //p' lib/sdl2.j10)
+    sdl_here=$(pkg-config --modversion sdl2)
+    if [ "$sdl_made" != "$sdl_here" ]; then
+        skip "lib/sdl2.j10 against the header it was made from (section 25)" \
+            "SDL $sdl_made, and SDL $sdl_here is installed; jp10 header --again lib/sdl2.j10 makes the file for that"
+    else
+        if tests/tools/hdrcheck lib/sdl2.j10 SDL2/SDL.h "$SD/lib" "$(pkg-config --cflags sdl2)" \
+               > "$SD/hdrcheck.txt" 2>&1; then
+            ok "lib/sdl2.j10 agrees with SDL's header: $(tail -1 "$SD/hdrcheck.txt")"
+        else
+            bad "lib/sdl2.j10 agrees with SDL's header" "$(head -12 "$SD/hdrcheck.txt")"
+        fi
+        cp lib/sdl2.j10 "$SD/lib/sdl2.j10"
+        case $JP10 in /*) sdl_jp10=$JP10 ;; *) sdl_jp10=$ROOT/$JP10 ;; esac
+        if (cd "$SD/lib" && "$sdl_jp10" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
+           && cmp -s "$SD/lib/sdl2.j10" lib/sdl2.j10; then
+            ok "lib/sdl2.j10 is what jp10 header writes, every byte: --again gives the same file"
+        else
+            bad "lib/sdl2.j10 is what jp10 header writes" "$(head -3 "$SD/again.txt")" \
+                "$(diff lib/sdl2.j10 "$SD/lib/sdl2.j10" | head -6)" "Never change it by hand: that goes in a second library."
+        fi
+    fi
+
+    for kind in $sdl_kinds; do
+        D="$SD/$kind"
+        mkdir -p "$D"
+        cp tests/sdl/sdlshow.j10 "$D/"
+        if ! sdl_build "$D" $kind; then
+            bad "sdlshow builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        for video in dummy offscreen; do
+            tones="" counts=""
+            sdl_run "$D" $video disk "./$D/sdlwindow"
+            cp "$D/count" "$D/c.count" 2> /dev/null
+            sdl_run "$D" $video disk "./$D/sdlshow" 10
+            status=$?
+            printf 'window open\nsquare at 144 96, 0 keys, 0 repeats\n' > "$D/want"
+            if [ $status = 0 ] && cmp -s "$D/out" "$D/want" \
+               && tones=$(sh tests/sdl/tones.sh "$D/sound.raw" 1) \
+               && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+                ok "sdlshow with SDL's $video driver: $tones; $counts ($kind build)"
+            else
+                bad "sdlshow with SDL's $video driver ($kind build)" "status $status" "$(cat "$D/out")" \
+                    "$(tail -3 "$D/err")" "$tones" "$counts"
+            fi
+        done
+        # of SDL's 212 texts it uses one
+        if [ "$(nm "$D/sdlshow" | sed -n 's/.* r SDL_/SDL_/p')" = SDL_HINT_FRAMEBUFFER_ACCELERATION ]; then
+            ok "sdlshow has one of SDL's texts in it, the one it uses, $(wc -c < "$D/sdlshow") bytes in all ($kind build)"
+        else
+            bad "sdlshow has only the SDL text it uses in it ($kind build)" "$(nm "$D/sdlshow" | grep -c ' r SDL_') texts"
+        fi
+        # no sound device: one line that says so, and it goes on
+        sdl_run "$D" dummy no_such_driver "./$D/sdlshow" 3
+        status=$?
+        if [ $status = 0 ] && cmp -s "$D/out" "$D/want" && [ "$(wc -l < "$D/err")" = 1 ] \
+           && grep -q '^sdlshow: no sound: ' "$D/err" && grep -qx 'audio 0 0' "$D/count"; then
+            ok "sdlshow with no sound device says so in one line, and goes on ($kind build)"
+        else
+            bad "sdlshow with no sound device ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+        # no display: one line, status 1, and nothing left open
+        sdl_run "$D" no_such_driver dummy "./$D/sdlshow" 3
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+           && grep -q '^sdlshow: ' "$D/err" && grep -qx 'window 0 0' "$D/count" && grep -qx 'quit 1' "$D/count"; then
+            ok "sdlshow with no display says why in one line, and ends with status 1 ($kind build)"
+        else
+            bad "sdlshow with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+
+    if [ -n "$sdl_x11_missing" ]; then
+        skip "sdlshow in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+    else
+        for kind in $sdl_kinds; do
+            D="$SD/$kind"
+            [ -x "$D/sdlshow" ] || continue
+            sh tests/sdl/x11.sh "$D" $kind > "$D/x11.out" 2>&1
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$D/x11.out"
+            [ $nlines -gt 0 ] || bad "sdlshow in a real window ran its tests ($kind build)" "$(tail -3 "$D/x11.out")"
+        done
+        # Broken copies: each tests/sdl/broken/NAME.mut is one mistake, which
+        # the tests in the window must notice.
+        for mut in tests/sdl/broken/*.mut; do
+            short=$(basename "$mut" .mut)
+            D="$SD/broken-$short"
+            mkdir -p "$D"
+            cp tests/sdl/sdlshow.j10 "$D/"
+            read -r what < "$mut"
+            if ! tests/tools/mutate "$mut" "$D" 2> "$D/build.out" || ! sdl_build "$D" normal; then
+                bad "sdlshow's broken copy $short builds" "$(head -4 "$D/build.out")"
+                continue
+            fi
+            sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
+            if grep -q '^FAIL ' "$D/x11.out"; then
+                ok "broken copy of sdlshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of sdlshow not caught: ${what#\# }"
+            fi
+        done
+    fi
+fi
+
+# --- lightwall in its window (part 4) ----------------------------------
+# SDL's dummy drivers and a clock that goes on by itself (sdltimes.c) for
+# whole games in a moment; then a real window, real time and real keys
+# (tests/lightwall/x11.sh), every kind of build and every broken copy in an
+# X display of its own, a few at once.
+WIN="$OUT/lightwin"
+rm -rf "$WIN"
+mkdir -p "$WIN"
+wall_build() {  # DIR KIND: DIR/lightwall and DIR/walltext, with what is loaded in front
+    for p in lightwall walltext; do
+        case $2 in
+            junk)  JP10_TEST_BUILD=1 $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+            check) $JP10 build --check "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+            *)     $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+        esac
+    done
+    cp "$SD/sdlcount.so" "$SD/sdlwindow" "$WIN/sdltimes.so" "$1/"
+}
+# wall_run DIR VIDEO AUDIO OPTIONS...: a game with the fast clock
+wall_run() {
+    d=$1 v=$2 a=$3
+    shift 3
+    rm -f "${d:?}/count"
+    timeout 60 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER="$v" SDL_AUDIODRIVER="$a" SDLFAST=1 \
+        SDLCOUNT="$d/count" LD_PRELOAD="$ROOT/$d/sdlcount.so $ROOT/$d/sdltimes.so" "$@" > "$d/out" 2> "$d/err"
+}
+wall_kind() {   # KIND: without a screen
+    kind=$1
+    D="$WIN/$kind"
+    wall_run "$D" dummy dummy "./$D/sdlwindow"
+    cp "$D/count" "$D/c.count" 2> /dev/null
+    : > "$D/no.keys"
+    # 1 round of four drones, and 20 rounds or more (one drone, as the
+    # --check build is slow at what drones do): the same lines as the text game, everything
+    # closed, no more of SDL's memory kept, and JP10's heap empty (status 3 if not)
+    for points in 1 20; do
+        set -- --players 0 --drones 4 --speed 5 --points $points --seed 3
+        [ $points = 1 ] || set -- --players 1 --drones 1 --speed 5 --points $points --seed 3
+        "./$D/walltext" "$@" --moves --grid > "$D/want"
+        rounds=$(sed -n 's/.* wins the game in \([0-9]*\) rounds.*/\1/p' "$D/want")
+        wall_run "$D" dummy dummy "./$D/lightwall" "$@" --moves --grid --keys "$D/no.keys"
+        status=$?
+        if [ $status = 0 ] && cmp -s "$D/out" "$D/want" && [ ! -s "$D/err" ] \
+           && { [ $points = 1 ] || [ "$rounds" -ge 20 ]; } \
+           && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+            ok "lightwall's window after a game of $rounds round(s), line for line the text game's: $counts ($kind build)"
+        else
+            bad "lightwall's window: a game to $points ($kind build)" "status $status, $rounds rounds" \
+                "$(diff "$D/want" "$D/out" | head -4)" "$(head -3 "$D/err")" "$counts"
+        fi
+    done
+    echo '30 end' > "$D/end.keys"
+    wall_run "$D" dummy no_such_driver "./$D/lightwall" --keys "$D/end.keys"
+    status=$?
+    if [ $status = 0 ] && [ "$(cat "$D/out")" = "stopped at frame 29" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+       && grep -q '^lightwall: no sound: ' "$D/err" && grep -qx 'audio 0 0' "$D/count"; then
+        ok "lightwall with no sound device says so in one line, and goes on ($kind build)"
+    else
+        bad "lightwall with no sound device ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+    fi
+    wall_run "$D" no_such_driver dummy "./$D/lightwall" --keys "$D/end.keys" --record "$D/kept"
+    status=$?
+    if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+       && grep -q '^lightwall: ' "$D/err" && grep -qx 'window 0 0' "$D/count" && grep -qx 'quit 1' "$D/count"; then
+        ok "lightwall with no display says why in one line, and ends with status 1 ($kind build)"
+    else
+        bad "lightwall with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+    fi
+    # its window closed (SDL makes the same event of a signal): as Escape
+    echo '5 pause' > "$D/pause.keys"
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s TERM 1 "./$D/lightwall" --keys "$D/pause.keys" \
+        --record "$D/kept" --seed 9 > "$D/out" 2> "$D/err"
+    if grep -q '^stopped at frame ' "$D/out" && [ ! -s "$D/err" ] \
+       && [ "$(sed 's/^[0-9]* //' "$D/kept" | tr '\n' ' ')" = "# --players 1 --drones 2 --speed 3 --points 5 --seed 9 pause end " ]; then
+        ok "lightwall told to close ends as with Escape, and the list of keys has it ($kind build)"
+    else
+        bad "lightwall told to close ends as with Escape ($kind build)" "$(cat "$D/out" "$D/err" "$D/kept")"
+    fi
+    # a list that cannot be made, and one on a full disk
+    said=""
+    for list in "$D/none/list" /dev/full; do
+        wall_run "$D" dummy dummy "./$D/lightwall" --keys "$D/end.keys" --record $list
+        said="$said$? $(cat "$D/err");"
+    done
+    if [ "$said" = "2 lightwall: $D/none/list: No such file or directory;2 lightwall: /dev/full: No space left on device;" ]; then
+        ok "lightwall --record with a list that cannot be written gives one line that says why, and status 2 ($kind build)"
+    else
+        bad "lightwall --record with a list that cannot be written ($kind build)" "$said"
+    fi
+}
+# wall_same DIR FIRST LAST STEP: random games, one round to three, with a
+# list of random keys that goes through SDL's own queue; the text game must
+# print the same bytes for that list, and for the one --record kept.  A line
+# for each game: its seed, frames and presses kept; DIR/FIRST.differs if one
+# is not the same.
+wall_same() {
+    dir=$1 s=$2 last=$3 step=$4
+    k="$dir/$s"
+    while [ "$s" -le "$last" ]; do
+        tests/tools/wallcheck --keys "$s" 2 > "$k.keys"
+        if [ $((s % 4)) = 0 ]; then     # and in some of them Escape, soon
+            awk -v at=$((s * 37 % 600 + 20)) '$1 >= at { exit } { print } END { print at, "end" }' "$k.keys" > "$k.short"
+            mv "$k.short" "$k.keys"
+        fi
+        players=$((s % 7 % 3))
+        set -- --moves --grid --seed "$s" --points $((s % 6 / 5 + 1)) --players $players \
+            --drones $((4 - players - s % 2)) --speed $((s % 5 + 1))
+        timeout 60 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SDLFAST=1 \
+            LD_PRELOAD="$ROOT/$dir/sdltimes.so" "$dir/lightwall" "$@" --keys "$k.keys" --record "$k.kept" \
+            > "$k.window" 2>&1
+        status=$?
+        "$dir/walltext" "$@" --keys "$k.keys" > "$k.text" 2>&1
+        "$dir/walltext" "$@" --keys "$k.kept" > "$k.again" 2>&1
+        why=
+        if [ $status != 0 ]; then
+            why="status $status, $(tail -1 "$k.window")"
+        elif ! cmp -s "$k.window" "$k.text"; then
+            why="the window and the text differ: $(diff "$k.window" "$k.text" | sed -n 2p)"
+        elif ! cmp -s "$k.window" "$k.again"; then
+            why="the list it kept is another game: $(diff "$k.window" "$k.again" | sed -n 2p)"
+        fi
+        if [ -n "$why" ]; then
+            echo "seed $s: $why" > "$k.differs"
+            return
+        fi
+        echo "$s $(sed -n '$s/[^0-9]*\([0-9]*\)[^0-9]*$/ \1/p' "$k.text" | sed 's/.* //') $(grep -vc '^#' "$k.kept") $(cksum < "$k.text")"
+        s=$((s + step))
+    done
+}
+wall_same_broken() {    # MUT: one more mistake, for the random games and real keys
+    short=$(basename "$1" .mut)
+    D="$WIN/same-$short"
+    mkdir -p "$D"
+    cp games/lightwall/*.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
+        return
+    fi
+    wall_same "$D" 1 12 1 > "$D/games"
+    if [ -s "$D/1.differs" ]; then
+        ok "broken copy of lightwall caught: ${what#\# } (random games: $(cut -c1-110 "$D/1.differs"))"
+    elif [ -z "$sdl_x11_missing" ] && sh tests/lightwall/play.sh "$D" normal 7 12 > "$D/play.out" 2>&1 \
+         && grep -q '^FAIL ' "$D/play.out"; then
+        ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/play.out" | cut -c6-))"
+    elif [ -n "$sdl_x11_missing" ]; then
+        skip "broken copy of lightwall: ${what#\# } (only real keys may show it)" "$NEED_SDL_X11"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
+wall_broken() { # MUT
+    short=$(basename "$1" .mut)
+    D="$WIN/broken-$short"
+    mkdir -p "$D"
+    cp games/lightwall/*.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
+        return
+    fi
+    X11_TRIES=80 sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
+    if grep -q '^FAIL ' "$D/x11.out"; then
+        ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
+if [ ! -x "$SD/sdlwindow" ] || [ ! -f "$SD/sdlcount.so" ]; then
+    skip "lightwall in its window (section 25)" "$NEED_SDL"
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
+         $(pkg-config --cflags --libs sdl2) -ldl > "$WIN/gcc.err" 2>&1; then
+    bad "tests/tools/sdltimes.c builds" "$(head -5 "$WIN/gcc.err")"
+else
+    wall_kinds=""
+    for kind in $sdl_kinds; do
+        mkdir -p "$WIN/$kind"
+        cp games/lightwall/*.j10 "$WIN/$kind/"
+        if wall_build "$WIN/$kind" $kind; then
+            wall_kinds="$wall_kinds $kind"
+            wall_kind $kind > "$WIN/$kind.line" 2>&1 &
+        else
+            bad "lightwall builds ($kind build)" "$(head -4 "$WIN/$kind/build.out")"
+        fi
+    done
+    wait
+    # The window game is the same game (part 5): many random games, the
+    # same in every build
+    for kind in $wall_kinds; do
+        games=$(q 48 240)
+        [ $kind != check ] || games=$(q 12 36)      # 15 times slower
+        j=1
+        while [ $j -le "$JOBS" ]; do
+            wall_same "$WIN/$kind" $j "$games" "$JOBS" > "$WIN/$kind/$j.games" 2>&1 &
+            j=$((j + 1))
+        done
+        wait
+        sort -n "$WIN/$kind"/*.games > "$WIN/$kind.games"
+        head -"$games" "$WIN/normal.games" > "$WIN/want.games"
+        if cat "$WIN/$kind"/*.differs > "$WIN/differs" 2> /dev/null; then
+            bad "lightwall's window game is the text game ($kind build)" "$(head -5 "$WIN/differs")"
+        elif [ "$(wc -l < "$WIN/$kind.games")" = "$games" ] && cmp -s "$WIN/$kind.games" "$WIN/want.games"; then
+            ok "lightwall's window game is the text game: $games random games, $(awk '{ f += $2; k += $3 } END { print f " frames and " k " presses" }' "$WIN/$kind.games") through SDL's queue, line for line, and again from the list it kept ($kind build)"
+        else
+            bad "lightwall's window game is the text game ($kind build)" "$(diff "$WIN/want.games" "$WIN/$kind.games" | head -4)"
+        fi
+    done
+    for mut in tests/lightwall/same/*.mut; do
+        wall_same_broken "$mut" > "$WIN/same-$(basename "$mut" .mut).line" 2>&1 &
+    done
+    wait
+    if [ -n "$sdl_x11_missing" ]; then
+        skip "lightwall in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+    else
+        for kind in $wall_kinds; do
+            { sh tests/lightwall/x11.sh "$WIN/$kind" $kind 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
+                > "$WIN/$kind.x11.line" &
+        done
+        wait
+        # longer games with real keys, each build with keys of its own
+        n=40
+        for kind in $wall_kinds; do
+            n=$((n + 1))
+            { sh tests/lightwall/play.sh "$WIN/$kind" $kind $n $(q 60 200) 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
+                > "$WIN/$kind.play.line" &
+        done
+        wait
+        n=0
+        for mut in tests/lightwall/window/*.mut; do
+            wall_broken "$mut" > "$WIN/broken-$(basename "$mut" .mut).line" 2>&1 &
+            n=$((n + 1))
+            [ $((n % JOBS)) != 0 ] || wait
+        done
+        wait
+        for kind in $wall_kinds; do
+            [ "$(grep -c '^pass  \|^FAIL  ' "$WIN/$kind.x11.line")" -ge 7 ] || grep -q '^FAIL  ' "$WIN/$kind.x11.line" \
+                || bad "lightwall in a real window ran its tests ($kind build)" "$(tail -3 "$WIN/$kind.x11.line")"
+        done
+    fi
+    for line in "$WIN"/*.line; do
+        cat "$line"
+        pass=$((pass + $(grep -c '^pass  ' "$line")))
+        fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+    done
+fi
+
+# lib/sdl2.j10 is not in the public list: its lines are SDL's, and change
+# with its version (hdrcheck holds them).
+if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/sdl2[.]j10' tests/public.list; then
+    ok "the public list leaves out lib/sdl2.j10, which jp10 header writes"
+else
+    bad "the public list leaves out lib/sdl2.j10"
+fi
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of
 # the first folder, which reads that folder's lib/: make must build it

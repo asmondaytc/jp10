@@ -1,0 +1,224 @@
+######################################################################
+##  wallsay.j10: a game of lightwall told as text
+######################################################################
+# Both programs tell a game with the same lines: every round, how long it
+# was, who won and the scores; with --moves every step, and with --grid the
+# grid after each round.  So the game played in the window can be compared
+# with the game played as text, byte for byte.
+library wallsay
+use print
+use strings
+use heap
+use files
+use strbuf
+use wallgrid
+use walldrone
+use wallgame
+use wallopts
+
+data    way_names  : reads *u8[4] = { "up", "right", "down", "left" }
+        step_names : reads *u8[4] = { "cruise", "avoid", "cut", "fill" }
+        letters    : u8[8] = { '.', '1', '2', '3', '4', 0, 0, 0 }
+        players    : i64 = 0           # riders below this are players
+
+functions
+    # the settings and the first round's start, with --moves
+    public say_start(rdi setup: reads *Setup)
+        uses    way_names, riders, round_no, want_moves
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, players
+    # what one frame brought: game_frame's answer
+    public say_frame(rdi did: i64)
+        uses    way_names, step_names, letters, players, want_moves, want_grid
+        uses    grid, riders, scores, crashes, round_no, winner, steps, frame
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # how the game ended
+    public say_end()
+        uses    doing, winner, round_no, frame
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the library's own ----
+    print_start()                      # where everyone is at a round's start
+        uses    way_names, riders, round_no
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    print_step()                       # who went which way, and who crashed
+        uses    way_names, step_names, riders, crashes, players, steps, frame
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    print_round(rdi did: i64)          # how the round ended
+        uses    riders, scores, winner, round_no, steps
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    print_grid()
+        uses    grid, letters
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+code
+function say_start {
+    regs  rbx s : reads *Setup
+
+    mov setup.players, players
+    if want_moves = 0 { return }
+    preserve rbx {
+        mov setup, s
+        call print("game seed ", s.seed, " players ", s.players)
+        call print(" drones ", s.drones, " frames ", s.frames)
+        call print(" points ", s.points, "\n")
+        call print_start()
+    }
+}
+
+function say_frame {
+    regs  rbx d : i64
+
+    preserve rbx {
+        mov did, d
+        if want_moves != 0 {
+            test DID_START, d
+            jz { call print_start() }
+            test DID_STEP, d
+            jz { call print_step() }
+        }
+        test DID_WIN + DID_DRAW, d
+        jz {                           # the round goes on: skip
+            call print_round(d)
+            if want_grid != 0 { call print_grid() }
+        }
+    }
+}
+
+function say_end {
+    regs  rax v : i64
+
+    if doing = OVER {
+        mov winner, v
+        inc v
+        call print("rider ", v, " wins the game in ", round_no, " rounds, ", frame, " frames\n")
+    } else {
+        call print("stopped at frame ", frame, "\n")
+    }
+}
+
+function print_start {
+    regs  rbx n : i64
+          r12 k : i64
+          rax v : i32
+          rcx w : i32
+          rdx x : i32
+          rsi y : i32
+          rdi s : reads *u8
+
+    preserve rbx, r12 {
+        call print("start ", round_no, "\n")
+        mov 0, n
+        loop {
+            mov n, k
+            inc k
+            if riders[n].playing = 1 {
+                mov riders[n].at, v
+                idiv WIDE, v -> y, x
+                dec x
+                dec y
+                mov riders[n].way, w
+                mov way_names[w], s
+                call print("rider ", k, " at ", x, " ", y, " ", s, "\n")
+            }
+            mov k, n
+            cmp RIDERS, n
+        } jl
+    }
+}
+
+function print_step {
+    regs  rbx n    : i64
+          r12 k    : i64
+          rax v    : i64
+          rax u    : u64
+          rcx w    : i32
+          rdx did  : i64
+          rsi s    : reads *u8
+
+    preserve rbx, r12 {
+        call print("step ", steps, " frame ", frame, "\n")
+        mov 0, n
+        loop {
+            mov n, k
+            inc k
+            mov crashes, did
+            sar n, did
+            and 1, did                 # 1: rider n crashed in this step
+            if riders[n].moving = 1 || did = 1 {
+                mov riders[n].way, w
+                mov way_names[w], s
+                call print("  ", k, " ", s)
+                if n >= players {
+                    mov drone_step(n), v
+                    mov step_names[v], s
+                    call print(" ", s)
+                    mov drone_drawn(n), u
+                    call print(" ", u)
+                }
+                mov crashes, did
+                sar n, did
+                and 1, did
+                if did = 1 { call print(" crash") }
+                call print("\n")
+            }
+            mov k, n
+            cmp RIDERS, n
+        } jl
+    }
+}
+
+function print_round {
+    regs  rbx n : i64
+          r12 d : i64
+          rax k : i64
+
+    preserve rbx, r12 {
+        mov did, d
+        call print("round ", round_no, ": ", steps, " steps, ")
+        test DID_WIN, d
+        jz {                           # a draw: skip
+            mov winner, k
+            inc k
+            call print("rider ", k, " wins; scores")
+        } else {
+            call print("a draw; scores")
+        }
+        mov 0, n
+        loop {
+            if riders[n].playing = 1 { call print(" ", scores[n]) }
+            inc n
+            cmp RIDERS, n
+        } jl
+        call print("\n")
+    }
+}
+
+function print_grid {
+    stack row : u8[COLS + 2]
+    regs  rbx at  : i64
+          r12 x   : i64
+          rcx c   : u8
+          rdx i   : i64
+          rdi out : *u8
+
+    preserve rbx, r12 {
+        mov WIDE + 1, at
+        loop {
+            mov 0, x
+            loop {
+                mov grid[at], i
+                mov letters[i], c
+                mov c, row[x]
+                inc at
+                inc x
+                cmp COLS, x
+            } jl
+            mov '\n', row[x]
+            mov 0, row[x + 1]
+            lea row, out
+            call print_text(out)
+            add 2, at                  # over both edges
+            cmp WIDE * (ROWS + 1), at
+        } jl
+    }
+}

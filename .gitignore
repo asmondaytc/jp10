@@ -115,4 +115,8 @@
 /tests/xmmbits/xmmbits
 /.jp10-folder
 /tests/tools/wallcheck
+/tests/tools/wallsee
 /games/lightwall/walltext
+/games/lightwall/lightwall
+/tests/sdl/sdlshow
+/tests/returncall

@@ -16,14 +16,15 @@ use print
 use strings
 use heap
 use files
+use strbuf
 use wallgrid
 use wallgame
 
-const   KEYS    = 10
-        PAUSE   = 8                    # 0 to 3 player 1's ways, 4 to 7 player 2's
-        END     = 9
+const   public KEYS  = 10              # a key's number, as in key_names
+        public PAUSE = 8               # 0 to 3 player 1's ways, 4 to 7 player 2's
+        public END   = 9
         SPEEDS  = 5
-        TOPICS  = 10                   # lines of help
+        TOPICS  = 11                   # lines of help
         # the options that take a number, as in number_names
         N_SEED    = 0
         N_DRONES  = 1
@@ -38,6 +39,7 @@ struct  Press {
         }
 
 data    public keys_path  : *u8 = 0    # --keys: the list to play, or 0
+        public record_path : *u8 = 0   # --record: the list to write, or 0
         public want_moves : i64 = 0    # --moves
         public want_grid  : i64 = 0    # --grid
         key_names : reads *u8[KEYS] = { "up", "right", "down", "left",
@@ -55,12 +57,17 @@ data    public keys_path  : *u8 = 0    # --keys: the list to play, or 0
             "  --points N    rounds to win; default 5",
             "  --seed N      the drones' random numbers: the same seed is the same game",
             "  --keys FILE   play the key presses in FILE: a frame and a key on each line",
+            "  --record FILE write the keys pressed in the window to such a list",
             "  --moves       print every step (the text program)",
             "  --grid        print the grid after every round (the text program)",
             "  --help" }
         presses   : *Press = 0         # from the heap
         npresses  : i64 = 0
         next      : i64 = 0            # the first one not played yet
+        record    : i32 = -1           # the file of --record, or -1
+        entry_error : i64 = 0          # a part of entry found no memory: -12
+
+buffers entry     : StrBuf             # the line being written to it
 
 functions
     # what the options say, over what is in setup already
@@ -69,13 +76,23 @@ functions
                                        # and standard error says which
         uses    number_names, most, least, help, frames_of
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes keys_path, want_moves, want_grid
+        changes keys_path, record_path, want_moves, want_grid
     # read the list; a mistake in it is told on standard error
     public keys_open(rdi path: reads *u8)
         returns rax status: i64        # 0, or -1
         uses    key_names
         changes rcx, rdx, rsi, rdi, r8-r11
         changes presses, npresses, next
+    # the list's next press for this frame
+    public keys_next(rdi at: i64)
+        returns rax key: i64           # its number; -1: no more for this frame
+        uses    presses, npresses
+        changes rcx, next
+    # a key, given to the game
+    public key_press(rdi key: i64)
+        returns rax done: i64          # 1: the key is END
+        uses    riders, doing
+        changes rcx, rdx, rsi, rdi, r11, paused
     # every press the list has for this frame, given to the game
     public keys_play(rdi at: i64)
         returns rax done: i64          # 1: the list says end
@@ -89,6 +106,18 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes presses, npresses, next
 
+    # --record: a list of the keys pressed, which --keys plays again
+    public record_open(rdi path: reads *u8, rsi setup: reads *Setup)
+        returns rax status: i64        # 0, or -1 after a message
+        uses    frames_of
+        changes rcx, rdx, rsi, rdi, r8-r11, record, entry, entry_error
+    public record_key(rdi at: i64, rsi key: i64)     # nothing without --record
+        returns rax i64                # 0, or -errno: it could not be written
+        uses    record, key_names
+        changes rcx, rdx, rsi, rdi, r8-r11, entry, entry_error
+    public record_close()              # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, record, entry
+
     # ---- the library's own ----
     number(rdi which: i64, rsi word: reads *u8, rdx setup: *Setup)
         returns rax status: i64        # 0, or 2 after a message
@@ -98,6 +127,12 @@ functions
         returns rax status: i64        # 1: a press; 0: nothing on it; -1: a mistake
         uses    key_names
         changes rcx, rdx, rsi, rdi, r8-r11
+    entry_add(rdi words: reads *u8, rsi n: u64)     # both added to entry
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, entry, entry_error
+    entry_write()                      # entry goes to the file, and is empty
+        returns rax i64                # 0, or -errno
+        uses    record, entry_error
+        changes rcx, rdx, rsi, rdi, r8-r11, entry
     line_end(rdi p: *u8)               # the end of the line becomes a zero byte
         returns rax after: *u8         # the next line, or 0 after the last
         changes rcx, rdi
@@ -206,6 +241,18 @@ function options_read {
                 }
                 mov args[i], word
                 mov word, keys_path
+                inc i
+                continue
+            }
+            mov str_compare(word, "--record"), same
+            if same = 0 {
+                if i >= n {
+                    call eprint("lightwall: --record needs a file\n")
+                    mov 2, status
+                    return
+                }
+                mov args[i], word
+                mov word, record_path
                 inc i
                 continue
             }
@@ -395,38 +442,51 @@ function keys_open {
     }
 }
 
-function keys_play {
-    regs  rbx when : i64
-          r12 key  : i64
-          rcx p    : *Press
-          rdi n    : i64
-          rsi way  : i32
+function keys_next {
+    regs  rcx p : *Press
 
-    preserve rbx, r12 {
-        mov at, when
-        loop {
-            mov next, n
-            cmp npresses, n
-            jge break                  # the list is at its end
-            imul sizeof(Press), n
-            mov presses, p
-            add n, p
-            cmp when, p.frame
-            jg break                   # for a later frame
+    mov next, key
+    if key < npresses {
+        imul sizeof(Press), key
+        mov presses, p
+        add key, p
+        if p.frame <= at {             # not for a later frame
             mov p.key, key
             inc next
-            if key = END {
-                mov 1, done
-                return
-            }
-            if key = PAUSE { call game_pause() } else {
-                mov key, n
-                sar 2, n               # 0 to 3: player 1; 4 to 7: player 2
-                and 3, key
-                fit key, way
-                je { mov UP, way }     # it always fits
-                call game_press(n, way)
-            }
+            return
+        }
+    }
+    mov -1, key
+}
+
+function key_press {
+    regs  rcx n   : i64
+          rsi way : i32
+
+    mov 1, done
+    if key = END { return }
+    if key = PAUSE { call game_pause() } else {
+        mov key, n
+        sar 2, n                       # 0 to 3: player 1; 4 to 7: player 2
+        and 3, key
+        fit key, way
+        je { mov UP, way }             # it always fits
+        call game_press(n, way)
+    }
+    mov 0, done
+}
+
+function keys_play {
+    regs  rbx when : i64
+          rax k    : i64
+
+    preserve rbx {
+        mov at, when
+        loop {
+            mov keys_next(when), k
+            if k < 0 { break }
+            mov key_press(k), done
+            if done = 1 { return }
         }
         mov 0, done
     }
@@ -444,4 +504,116 @@ function keys_close {
     }
     mov 0, npresses
     mov 0, next
+}
+
+function record_open {
+    regs  rbx s     : reads *Setup
+          r12 name  : reads *u8
+          r13 speed : i64
+          rax file  : i32
+          rax v     : i64
+          rcx why   : reads *u8
+          rdi n     : i64
+          rdi b     : *StrBuf
+
+    preserve rbx, r12, r13 {
+        mov setup, s
+        mov path, name
+        mov creat(name, 0x1B6), file   # rw-rw-rw-, less the umask
+        mov file, record
+        mov file, n
+        if file >= 0 {
+            mov 0, speed               # as typed, from the frames in a step
+            loop {
+                mov frames_of[speed], v
+                inc speed
+                cmp v, s.frames
+            } jne
+            # the settings, for whoever plays it again
+            lea entry, b
+            mov strbuf_init(b), status
+            call entry_add("# --players ", s.players as u64)
+            call entry_add(" --drones ", s.drones as u64)
+            call entry_add(" --speed ", speed as u64)
+            call entry_add(" --points ", s.points as u64)
+            call entry_add(" --seed ", s.seed)
+            mov entry_write(), status
+            if status = 0 { return }
+            mov status, n
+        }
+        mov error_text(n), why
+        call eprint("lightwall: ", name, ": ", why, "\n")
+        call record_close()
+        mov -1, status
+    }
+}
+
+function record_key {
+    regs  rbx k   : i64
+          rdi b   : *StrBuf
+          rax got : i64
+
+    if record < 0 { return 0 }
+    preserve rbx {
+        mov key, k
+        call entry_add("", at as u64)
+        lea entry, b
+        mov strbuf_add(b, " "), got
+        lea entry, b
+        mov strbuf_add(b, key_names[k]), got
+        if got != 0 { return got }
+        return entry_write()
+    }
+}
+
+function record_close {
+    regs  rdi b : *StrBuf
+
+    if record >= 0 {
+        call close(record)
+        mov -1, record
+    }
+    lea entry, b
+    call strbuf_free(b)
+}
+
+# No memory shows in entry_write: the line would be too short to be right,
+# so it is written only when every part of it fitted.
+function entry_add {
+    regs  rbx v   : u64
+          rdi b   : *StrBuf
+          rsi w   : reads *u8
+          rax got : i64
+
+    preserve rbx {
+        mov n, v
+        mov words, w
+        lea entry, b
+        mov strbuf_add(b, w), got
+        if got != 0 { mov got, entry_error }
+        lea entry, b
+        mov strbuf_add_u64(b, v), got
+        if got != 0 { mov got, entry_error }
+    }
+}
+
+function entry_write {
+    regs  rbx n   : i64
+          rdi b   : *StrBuf
+          rsi p   : reads *u8
+          rax got : i64
+
+    preserve rbx {
+        lea entry, b
+        mov strbuf_add(b, "\n"), got
+        if got = 0 { mov entry_error, got }
+        if got != 0 { return got }
+        mov entry.length, n
+        mov entry.p, p
+        mov write(record, p, n), got
+        if got < 0 { return got }
+        if got != n { return -28 }     # the disk is full
+        lea entry, b
+        return strbuf_remove(b, 0, n)
+    }
 }

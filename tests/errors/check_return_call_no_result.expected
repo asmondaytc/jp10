@@ -1,0 +1,2 @@
+tests/errors/check_return_call_no_result.j10:17: error: g has no result to return
+    Write: call g(...), and then return VALUE.

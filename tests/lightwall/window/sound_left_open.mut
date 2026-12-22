@@ -1,0 +1,6 @@
+# The sound device is never closed.
+file wallsound.j10
+old
+    if device != 0 { call SDL_CloseAudioDevice(device) }
+new
+end
