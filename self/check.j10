@@ -1,0 +1,3850 @@
+######################################################################
+##  check.j10: names, types and declarations
+######################################################################
+# Piece 1 of the checks.  The same errors, warnings and exit code as
+# ./jp10 check for this part: global names, functions, c lines,
+# callbacks, and the register and stack names of each body.  Constants,
+# layout and instructions come later.  The first error wins, as in
+# src/check.c.  A warning is printed and the check goes on.
+#
+# Run:  self/check FILE
+#       self/check FILE SYSCALLS
+program check
+use ptree
+use scan
+use print
+use heap
+use files
+use strbuf
+use strings
+
+const   REG_NONE = -1
+        RAX = 0
+        RBX = 1
+        RCX = 2
+        RDX = 3
+        RSI = 4
+        RDI = 5
+        RBP = 6
+        RSP = 7
+        R8 = 8
+        R9 = 9
+        R10 = 10
+        R11 = 11
+        R12 = 12
+        R13 = 13
+        R14 = 14
+        R15 = 15
+        XMM0 = 16
+        XMM15 = 31
+        A_NUMBER = 0
+        A_EXPR = 4
+        E_NUM = 0
+        E_NAME = 1
+        E_NEG = 5
+        E_ADD = 6
+        E_SUB = 7
+        S_JUMP = 2
+        S_LOOP = 3
+        S_IF = 4
+        S_PRESERVE = 8
+        S_ASM = 10
+        LEN_MAX = 0x7FFFFFFFFFFF
+        MAX_NOTES = 64
+        MAX_OBJECT = 1073741824
+        # Where C puts whole numbers and pointers, in order.
+        C_INT0 = 5
+        C_INT1 = 4
+        C_INT2 = 3
+        C_INT3 = 2
+        C_INT4 = 8
+        C_INT5 = 9
+
+struct  Prog {
+            path: *u8
+            is_lib: i64
+            unit: reads *u8
+            unit_line: i64
+            fn_line: i64
+            body_line: i64
+            with_c: i64
+            any_c: i64
+            use_names: **u8
+            use_at: *i64
+            n_use: i64
+            constant: *ConstEntry
+            n_constant: i64
+            own_constant: i64
+            shape: *StructDef
+            n_shape: i64
+            variable: *DataEntry
+            n_variable: i64
+            memo: *BufEntry
+            n_memo: i64
+            literal: *TextEntry
+            n_literal: i64
+            declaration: *Decl
+            n_declaration: i64
+            sysdecl: *Decl
+            n_syscall: i64
+            body: **FuncDef
+            n_body: i64
+            child: **Prog
+            n_child: i64
+            imp_c: **u8
+            n_imp_c: i64
+            room_c: i64
+            imp_s: **u8
+            n_imp_s: i64
+            room_s: i64
+            imp_d: **u8
+            n_imp_d: i64
+            room_d: i64
+            imp_b: **u8
+            n_imp_b: i64
+            room_b: i64
+            imp_t: **u8
+            n_imp_t: i64
+            room_t: i64
+            imp_f: **u8
+            n_imp_f: i64
+            room_f: i64
+            imp_lib: **u8
+            n_imp_lib: i64
+            room_lib: i64
+            done: i64
+        }
+        Local {
+            nm: reads *u8
+            ln: i64
+            reg: i64
+        }
+
+data    syscall_file : *u8 = 0
+        len_unknown : i64 = 0
+        len_neg : i64 = 0
+        nload : i64 = 0
+        load_room : i64 = 0
+        load_names : **u8 = 0
+        hit_lib : *u8 = 0
+
+text    t_dotj = ".j10"
+        t_lib = "lib/"
+        t_sys = "lib/syscalls.j10"
+        t_empty = ""
+        t_dash = "-"
+        t_reads = "reads "
+        t_star = "*"
+        t_lb = "["
+        t_rb = "]"
+        t_colon = ": "
+        t_kept = " is a word JP10 keeps for itself\n    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.\n"
+        t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
+        t_usage = "jp10: error: check needs one file\n    Write it as: check FILE\n"
+        t_result = "the result"
+
+functions
+    stop()
+        returns never
+    eq(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    reg_name(rdi r: i64)
+        returns rax nm: reads *u8
+        uses    word_names, word_kinds
+    is_reserved(rdi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    is_xmm(rdi r: i64)
+        returns rax yes: i64
+    is_pointer(rdi ty: *Type)
+        returns rax yes: i64
+    is_aggregate(rdi ty: *Type)
+        returns rax yes: i64
+    is_decimal(rdi ty: *Type)
+        returns rax yes: i64
+    zero_bytes(rdi p: *u8, rsi n: i64)
+        changes rax, r11
+    push_ptr(rdi arr: **u8, rsi np: *i64, rdx rp: *i64, rcx item: *u8)
+        returns rax neu: **u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    snapshot()
+        returns rax p: *Prog
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        uses    uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
+        uses    datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
+        uses    sys, nsys, funcs, nfuncs
+    dir_prefix(rdi path: reads *u8)
+        returns rax dir: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    join_lib(rdi dir: reads *u8, rsi nm: reads *u8)
+        returns rax path: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    exists_file(rdi path: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    loading(rdi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    nload, load_names
+    push_load(rdi nm: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes nload, load_room, load_names
+    pop_load()
+        changes nload
+    find_lib(rdi from: reads *u8, rsi nm: reads *u8)
+        returns rax path: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    import_consts(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_shapes(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_vars(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_memos(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_lits(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_decls(rdi p: *Prog, rsi kid: *Prog, rdx libn: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    import_one(rdi p: *Prog, rsi kid: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    read_one(rdi path: *u8)
+        returns rax p: *Prog
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        changes uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
+        changes datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
+        changes sys, nsys, funcs, nfuncs, toks, ntoks
+        changes nload, load_room, load_names
+        uses    word_names, word_kinds, syscall_file
+    add_char(rdi b: *StrBuf, rsi ch: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    type_add(rdi b: *StrBuf, rsi ty: *Type)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    type_text(rdi ty: *Type)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    pointer_to(rdi ty: *Type)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    array_note(rdi ty: *Type)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_const(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *ConstEntry
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_shape(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *StructDef
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_var(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *DataEntry
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_memo(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *BufEntry
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_lit(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *TextEntry
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find_decl(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *Decl
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    find_syscall(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ent: *Decl
+        changes rcx, rdx, rsi, rdi, r8-r11
+    global_line(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax ln: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    length_of(rdi p: *Prog, rsi ex: *Expr)
+        returns rax v: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+    resolve_type(rdi p: *Prog, rsi ty: *Type, rdx need: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+    keep_reserved(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_data_names(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names
+    check_text_names(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names
+    check_shape_names(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    check_memo_names(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names
+    check_const_funcs(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    check_data_funcs(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    check_text_funcs(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    check_globals(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, syscall_file
+    check_local_name(rdi p: *Prog, rsi nm: reads *u8, rdx ln: i64, rcx what: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_listed(rdi p: *Prog, rsi d: *Decl, rdx v: *Listed, rcx list: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    reg_fits(rdi path: *u8, rsi ln: i64, rdx r: i64, rcx ty: *Type, r8 nm: reads *u8)
+        changes rax, rdi
+        uses    word_names, word_kinds
+    decl_changes(rdi d: *Decl, rsi r: i64)
+        returns rax yes: i64
+        changes r11
+    c_int(rdi i: i64)
+        returns rax r: i64
+    c_type(rdi p: *Prog, rsi d: *Decl, rdx ty: *Type, rcx ln: i64, r8 what: reads *u8, r9 is_param: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+    check_c_decl(rdi p: *Prog, rsi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+        uses    word_names
+    check_callback(rdi p: *Prog, rsi d: *Decl)
+        changes rax, rdi, r11
+        uses    word_names, word_kinds
+    check_use_list(rdi p: *Prog, rsi d: *Decl, rdx list: *Listed, rcx count: i64, r8 what: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    warn_overlap(rdi p: *Prog, rsi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    check_decl(rdi p: *Prog, rsi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+        uses    word_names, word_kinds
+    find_body(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax f: *FuncDef
+        changes rcx, rdx, rsi, rdi, r8-r11
+    check_bodies(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    check_functions(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, len_unknown, len_neg
+        uses    word_names, word_kinds
+    note_local(rdi locs: *Local, rsi at: i64, rdx nm: reads *u8, rcx ln: i64, r8 reg: i64)
+        changes r11
+    local_taken(rdi locs: *Local, rsi n: i64, rdx nm: reads *u8)
+        returns rax ln: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    note_params(rdi d: *Decl, rsi locs: *Local)
+        returns rax nout: i64
+        changes rcx, rdx, rsi, rdi, r8, r11
+    note_regs(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
+        returns rax nout: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+        uses    word_names, word_kinds
+    note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+        uses    word_names
+    collect_locals(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+        uses    word_names, word_kinds
+    check_buf_types(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+    check_data_types(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes len_unknown, len_neg
+    check_asm_decl(rdi p: *Prog, rsi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    check_asm_stmts(rdi p: *Prog, rsi stmts: **Stmt, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    check_asm_fn(rdi p: *Prog, rsi f: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    check_piece(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, len_unknown, len_neg
+        uses    word_names, word_kinds, syscall_file
+    check_tree(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, len_unknown, len_neg
+        uses    word_names, word_kinds, syscall_file
+    shown_sys()
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    syscall_file
+    buf_add(rdi b: *StrBuf, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    buf_add_i64(rdi b: *StrBuf, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    buf_add_u64(rdi b: *StrBuf, rsi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    known_size(rdi ty: *Type)
+        returns rax n: i64
+        changes rdx, r11
+    copy_name(rdi s: reads *u8)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    arg_text(rdi n: i64)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    already_line(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8, rcx first: i64)
+        returns never
+    already_func(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8, rcx what: reads *u8)
+        returns never
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+
+function stop {
+    call eprint(t_oom)
+    call exit(1)
+}
+
+function eq {
+    regs rbx ord : i32
+          r12 ans : i64
+
+    preserve rbx, r12 {
+        mov 0, ans
+        if a = 0 {
+            mov ans, yes
+            return
+        }
+        if b = 0 {
+            mov ans, yes
+            return
+        }
+        mov str_compare(a, b), ord
+        if ord = 0 { mov 1, ans }
+        mov ans, yes
+    }
+}
+
+function reg_name {
+    regs rbx i : i64
+          r12 k : i64
+          r13 want : i64
+          r14 nm0 : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov r, want
+        mov 0, i
+        lea t_empty, nm0
+        loop {
+            cmp NWORDS, i
+            jge break
+            mov word_kinds[i], k
+            sub 100, k
+            if k = want {
+                mov word_names[i], nm0
+                break
+            }
+            inc i
+        }
+        mov nm0, nm
+    }
+}
+
+function is_reserved {
+    regs rbx i : i64
+          r12 w : reads *u8
+          r13 y : i64
+          r14 ans : i64
+          r15 name : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov nm, name
+        mov 0, ans
+        mov 0, i
+        loop {
+            cmp NWORDS, i
+            jge break
+            mov word_names[i], w
+            mov eq(w, name), y
+            if y = 1 {
+                mov 1, ans
+                break
+            }
+            inc i
+        }
+        mov ans, yes
+    }
+}
+
+function is_xmm {
+    mov 0, yes
+    if r >= XMM0 {
+        if r <= XMM15 { mov 1, yes }
+    }
+}
+
+function is_pointer {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov 0, yes
+        mov ty.letter, k
+        if k = '*' { mov 1, yes }
+    }
+}
+
+function is_aggregate {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov 0, yes
+        mov ty.letter, k
+        if k = 'a' { mov 1, yes }
+        if k = 's' { mov 1, yes }
+    }
+}
+
+function is_decimal {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov 0, yes
+        if ty = 0 { return }
+        mov ty.letter, k
+        if k = 'f' { mov 1, yes }
+    }
+}
+
+function zero_bytes {
+    regs rax i : i64
+    stack z : u8
+
+    mov 0, i
+    mov 0, z
+    loop {
+        cmp n, i
+        jge break
+        mov z, p[i]
+        inc i
+    }
+}
+
+function push_ptr {
+    regs rbx ap : **u8
+          r12 i : i64
+          r13 cur : *u8
+          r14 n : i64
+          r15 old : **u8
+          rbp room : i64
+    stack bytes : i64
+          neu_b : *u8
+          one : *u8
+          cp : *i64
+          roomp : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov arr, ap
+        mov np, cp
+        mov rp, roomp
+        mov item, one
+        mov cp[0], n
+        mov roomp[0], room
+        if n < room {
+            mov one, ap[n]
+            inc n
+            mov n, cp[0]
+            mov ap, neu
+            return
+        }
+        if room = 0 {
+            mov 8, room
+        } else {
+            add room, room
+        }
+        mov room, bytes
+        imul 8, bytes
+        mov heap_alloc(bytes), neu_b
+        if neu_b = 0 { call stop() }
+        mov neu_b as **u8, old
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov ap[i], cur
+            mov cur, old[i]
+            inc i
+        }
+        mov one, old[n]
+        inc n
+        mov n, cp[0]
+        mov room, roomp[0]
+        mov old, neu
+    }
+}
+
+function snapshot {
+    regs rbx built : *Prog
+          r12 raw : *u8
+          r13 n : i64
+
+    preserve rbx, r12, r13 {
+        mov sizeof(Prog), n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, n)
+        mov raw as *Prog, built
+        mov file, built.path
+        mov is_library, built.is_lib
+        mov prog_name, built.unit
+        mov prog_line, built.unit_line
+        mov functions_line, built.fn_line
+        mov code_line, built.body_line
+        mov uses_c, built.with_c
+        mov uses_c, built.any_c
+        mov uses_names, built.use_names
+        mov use_lines, built.use_at
+        mov nuses, built.n_use
+        mov consts, built.constant
+        mov nconsts, built.n_constant
+        mov structs, built.shape
+        mov nstructs, built.n_shape
+        mov datas, built.variable
+        mov ndatas, built.n_variable
+        mov bufs, built.memo
+        mov nbufs, built.n_memo
+        mov texts, built.literal
+        mov ntexts, built.n_literal
+        mov decls, built.declaration
+        mov ndecls, built.n_declaration
+        mov sys, built.sysdecl
+        mov nsys, built.n_syscall
+        mov funcs, built.body
+        mov nfuncs, built.n_body
+        mov built, p
+    }
+}
+
+function dir_prefix {
+    regs rbx s : reads *u8
+          r12 n : i64
+          r13 i : i64
+          r14 last : i64
+          r15 ch : u8
+          rbp raw : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, s
+        mov str_length(s), n
+        mov -1, last
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov s[i], ch
+            if ch = '/' { mov i, last }
+            inc i
+        }
+        mov 0, n
+        if last >= 0 {
+            mov last, n
+            inc n
+        }
+        mov n, i
+        inc i
+        mov heap_alloc(i), raw
+        if raw = 0 { call stop() }
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov s[i], ch
+            mov ch, raw[i]
+            inc i
+        }
+        mov 0, ch
+        mov ch, raw[n]
+        mov raw, dir
+    }
+}
+
+function join_lib {
+    regs rbx a : reads *u8
+          r12 b : reads *u8
+          r13 i : i64
+          r14 j : i64
+          r15 ch : u8
+          rbp raw : *u8
+    stack na : i64
+          nb : i64
+          nc : i64
+          n : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov dir, a
+        mov nm, b
+        mov str_length(a), na
+        mov str_length(b), nb
+        mov str_length(t_dotj), nc
+        mov na, i
+        add nb, i
+        add nc, i
+        mov i, n
+        inc i
+        mov heap_alloc(i), raw
+        if raw = 0 { call stop() }
+        mov 0, i
+        mov 0, j
+        loop {
+            cmp na, j
+            jge break
+            mov a[j], ch
+            mov ch, raw[i]
+            inc i
+            inc j
+        }
+        mov 0, j
+        loop {
+            cmp nb, j
+            jge break
+            mov b[j], ch
+            mov ch, raw[i]
+            inc i
+            inc j
+        }
+        mov 0, j
+        lea t_dotj, b
+        loop {
+            cmp nc, j
+            jge break
+            mov b[j], ch
+            mov ch, raw[i]
+            inc i
+            inc j
+        }
+        mov n, i
+        mov 0, ch
+        mov ch, raw[i]
+        mov raw, path
+    }
+}
+
+function exists_file {
+    regs rbx st : i64
+    stack info : FileInfo
+          ip : *FileInfo
+
+    preserve rbx {
+        lea info, ip
+        mov file_info(path, ip), st
+        mov 0, yes
+        if st = 0 { mov 1, yes }
+    }
+}
+
+function loading {
+    regs rbx i : i64
+          r12 w : *u8
+          r13 y : i64
+          r14 name : reads *u8
+          r15 ro : reads *u8
+    stack ans : i64
+
+    preserve rbx, r12-r15 {
+        mov nm, name
+        mov 0, ans
+        mov 0, i
+        loop {
+            cmp nload, i
+            jge break
+            mov load_names[i], w
+            mov w as reads *u8, ro
+            mov eq(ro, name), y
+            if y = 1 {
+                mov 1, ans
+                break
+            }
+            inc i
+        }
+        mov ans, yes
+    }
+}
+
+function push_load {
+    stack np : *i64
+          rp : *i64
+          arr : **u8
+
+    lea nload, np
+    lea load_room, rp
+    mov load_names, arr
+    mov push_ptr(arr, np, rp, nm), arr
+    mov arr, load_names
+}
+
+function pop_load {
+    sub 1, nload
+}
+
+function find_lib {
+    regs rbx fromp : reads *u8
+          r12 name : reads *u8
+          r13 dir : *u8
+          r14 path0 : *u8
+          r15 y : i64
+          rbp rd : reads *u8
+    stack found : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov from, fromp
+        mov nm, name
+        mov 0, found
+        mov dir_prefix(fromp), dir
+        mov dir as reads *u8, rd
+        mov join_lib(rd, name), path0
+        mov path0 as reads *u8, rd
+        mov exists_file(rd), y
+        if y = 1 {
+            mov path0, found
+            mov found, path
+            return
+        }
+        mov join_lib(t_lib, name), path0
+        mov path0 as reads *u8, rd
+        mov exists_file(rd), y
+        if y = 1 { mov path0, found }
+        mov found, path
+    }
+}
+
+function import_consts {
+    regs rbx parent : *Prog
+          r12 base : *ConstEntry
+          r13 i : i64
+          r14 n : i64
+          r15 one : *ConstEntry
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov 0, i
+        mov kidp.n_constant, n
+        mov kidp.constant, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_c, np
+                lea parent.room_c, rp
+                mov parent.imp_c, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_c
+            }
+            inc i
+        }
+    }
+}
+
+function import_shapes {
+    regs rbx parent : *Prog
+          r12 base : *StructDef
+          r13 i : i64
+          r14 n : i64
+          r15 one : *StructDef
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov 0, i
+        mov kidp.n_shape, n
+        mov kidp.shape, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_s, np
+                lea parent.room_s, rp
+                mov parent.imp_s, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_s
+            }
+            inc i
+        }
+    }
+}
+
+function import_vars {
+    regs rbx parent : *Prog
+          r12 base : *DataEntry
+          r13 i : i64
+          r14 n : i64
+          r15 one : *DataEntry
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov 0, i
+        mov kidp.n_variable, n
+        mov kidp.variable, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_d, np
+                lea parent.room_d, rp
+                mov parent.imp_d, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_d
+            }
+            inc i
+        }
+    }
+}
+
+function import_memos {
+    regs rbx parent : *Prog
+          r12 base : *BufEntry
+          r13 i : i64
+          r14 n : i64
+          r15 one : *BufEntry
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov 0, i
+        mov kidp.n_memo, n
+        mov kidp.memo, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_b, np
+                lea parent.room_b, rp
+                mov parent.imp_b, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_b
+            }
+            inc i
+        }
+    }
+}
+
+function import_lits {
+    regs rbx parent : *Prog
+          r12 base : *TextEntry
+          r13 i : i64
+          r14 n : i64
+          r15 one : *TextEntry
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov 0, i
+        mov kidp.n_literal, n
+        mov kidp.literal, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_t, np
+                lea parent.room_t, rp
+                mov parent.imp_t, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_t
+            }
+            inc i
+        }
+    }
+}
+
+function import_decls {
+    regs rbx parent : *Prog
+          r12 base : *Decl
+          r13 i : i64
+          r14 n : i64
+          r15 one : *Decl
+          rbp arr : **u8
+    stack kidp : *Prog
+          np : *i64
+          rp : *i64
+          flag : i64
+          ent : *u8
+          name : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, parent
+        mov kid, kidp
+        mov libn, name
+        mov 0, i
+        mov kidp.n_declaration, n
+        mov kidp.declaration, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            mov one.is_public, flag
+            if flag = 1 {
+                mov one as *u8, ent
+                lea parent.n_imp_f, np
+                lea parent.room_f, rp
+                mov parent.imp_f, arr
+                mov push_ptr(arr, np, rp, ent), arr
+                mov arr, parent.imp_f
+                lea parent.n_imp_lib, np
+                lea parent.room_lib, rp
+                mov parent.imp_lib, arr
+                mov push_ptr(arr, np, rp, name), arr
+                mov arr, parent.imp_lib
+            }
+            inc i
+        }
+    }
+}
+
+function import_one {
+    regs rbx parent : *Prog
+          r12 kidp : *Prog
+          r13 libn : *u8
+          r15 unit : reads *u8
+
+    preserve rbx, r12, r13, r15 {
+        mov p, parent
+        mov kid, kidp
+        mov kidp.unit, unit
+        mov copy_name(unit), libn
+        call import_consts(parent, kidp)
+        call import_shapes(parent, kidp)
+        call import_vars(parent, kidp)
+        call import_memos(parent, kidp)
+        call import_lits(parent, kidp)
+        call import_decls(parent, kidp, libn)
+    }
+}
+
+function read_one {
+    regs rbx saved : *u8
+          r12 prog : *Prog
+          r13 i : i64
+          r14 nm : *u8
+          r15 child : *Prog
+          rbp kids : **Prog
+    stack own : i64
+          y : i64
+          n : i64
+          any : i64
+          childpath : *u8
+          raw : *u8
+          up : **u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, saved
+        call reset_tree()
+        mov saved, file
+        call scan_file(saved)
+        call parse_program()
+        mov nconsts, own
+        mov syscall_file, file
+        call scan_file(file)
+        call parse_syscalls()
+        mov snapshot(), prog
+        mov own, prog.own_constant
+        mov saved, prog.path
+        mov prog.with_c, any
+        mov prog.n_use, n
+        mov 0, prog.n_child
+        if n > 0 {
+            mov n, i
+            imul 8, i
+            mov heap_alloc(i), raw
+            if raw = 0 { call stop() }
+            call zero_bytes(raw, i)
+            mov raw as **Prog, kids
+            mov kids, prog.child
+            mov n, prog.n_child
+        }
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov prog.use_names, up
+            mov up[i], nm
+            mov loading(nm), y
+            if y = 0 {
+                call push_load(nm)
+                mov find_lib(prog.path, nm), childpath
+                if childpath = 0 {
+                    call pop_load()
+                } else {
+                    mov read_one(childpath), child
+                    call pop_load()
+                    mov prog.child, kids
+                    mov child, kids[i]
+                    call import_one(prog, child)
+                    mov child.any_c, y
+                    if y = 1 { mov 1, any }
+                }
+            }
+            inc i
+        }
+        mov any, prog.any_c
+        mov prog.is_lib, y
+        if y = 0 { mov any, prog.with_c }
+        mov prog, p
+    }
+}
+
+function buf_add {
+    regs rax st : i64
+
+    mov strbuf_add(b, s), st
+    if st != 0 { call stop() }
+}
+
+function buf_add_i64 {
+    regs rax st : i64
+
+    mov strbuf_add_i64(b, n), st
+    if st != 0 { call stop() }
+}
+
+function buf_add_u64 {
+    regs rax st : i64
+
+    mov strbuf_add_u64(b, n), st
+    if st != 0 { call stop() }
+}
+
+function add_char {
+    stack byte : u8
+          cp : *u8
+          st : i64
+
+    and 0xFF, ch
+    fit ch, byte
+    je { call stop() }
+    lea byte, cp
+    mov strbuf_add_bytes(b, cp, 1), st
+    if st != 0 { call stop() }
+}
+
+function type_add {
+    regs rbx buf : *StrBuf
+          r12 ty0 : *Type
+          r13 k : i64
+          r14 inner : *Type
+    stack bits : i64
+          wide : i64
+
+    preserve rbx, r12-r14 {
+        mov b, buf
+        mov ty, ty0
+        mov ty0.letter, k
+        if k = '*' {
+            mov ty0.ro, wide
+            if wide != 0 { call buf_add(buf, t_reads) }
+            call buf_add(buf, t_star)
+            mov ty0.to, inner
+            call type_add(buf, inner)
+            return
+        }
+        if k = 'a' {
+            mov ty0.to, inner
+            call type_add(buf, inner)
+            call buf_add(buf, t_lb)
+            mov ty0.count, bits
+            call buf_add_i64(buf, bits)
+            call buf_add(buf, t_rb)
+            return
+        }
+        if k = 's' {
+            call buf_add(buf, ty0.sname)
+            return
+        }
+        mov ty0.letter, wide
+        call add_char(buf, wide)
+        mov ty0.bits, bits
+        call buf_add_i64(buf, bits)
+    }
+}
+
+function type_text {
+    regs rbx raw : *u8
+          r12 ty0 : *Type
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+
+    preserve rbx, r12 {
+        mov ty, ty0
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        call type_add(bp, ty0)
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+function pointer_to {
+    regs rbx inner : *Type
+          r12 spell : reads *u8
+          r13 raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+          k : i64
+
+    preserve rbx, r12, r13 {
+        mov ty, inner
+        mov inner.letter, k
+        if k = 'a' { mov inner.to, inner }
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        call buf_add(bp, t_star)
+        mov type_text(inner), spell
+        call buf_add(bp, spell)
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+function array_note {
+    regs rbx ty0 : *Type
+          r12 inner : *Type
+          r13 k : i64
+          r14 spell : reads *u8
+          r15 raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+          cnt : i64
+
+    preserve rbx, r12-r15 {
+        mov ty, ty0
+        mov ty0.letter, k
+        if k != 'a' {
+            lea t_empty, s
+            return
+        }
+        mov ty0.to, inner
+        mov inner.letter, k
+        if k != '*' {
+            lea t_empty, s
+            return
+        }
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        call buf_add(bp, "  ")
+        mov type_text(ty0), spell
+        call buf_add(bp, spell)
+        call buf_add(bp, " is an array of ")
+        mov ty0.count, cnt
+        call buf_add_i64(bp, cnt)
+        call buf_add(bp, " pointers.  A pointer to a whole array is not supported: point to its item type, or to a struct that holds the array.")
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+function known_size {
+    regs rbx ty0 : *Type
+          r12 k : i64
+          r13 elem : i64
+          r14 c : i64
+          r15 q : i64
+    stack rem : i64
+          kind : i64
+
+    preserve rbx, r12-r15, rdi {
+        mov 0, q
+        if ty = 0 {
+            mov -1, n
+            return
+        }
+        mov ty, ty0
+        mov ty0.letter, kind
+        if kind = '*' {
+            mov 8, n
+            return
+        }
+        mov 0, k
+        if kind = 'i' { mov 1, k }
+        if kind = 'u' { mov 1, k }
+        if kind = 'f' { mov 1, k }
+        if k = 1 {
+            mov ty0.bits, elem
+            idiv 8, elem -> n, rem
+            return
+        }
+        if kind = 'a' {
+            mov known_size(ty0.to), elem
+            if elem < 0 {
+                mov -1, n
+                return
+            }
+            mov ty0.count, c
+            if c <= 0 {
+                mov -1, n
+                return
+            }
+            idiv c, MAX_OBJECT -> q, rem
+            if elem > q {
+                mov -1, n
+                return
+            }
+            mov elem, n
+            imul c, n
+            return
+        }
+        mov -1, n
+    }
+}
+
+function copy_name {
+    regs rbx src : reads *u8
+          r12 n : i64
+          r13 raw : *u8
+    stack copied : i64
+
+    preserve rbx, r12, r13 {
+        mov s, src
+        mov str_length(src), n
+        inc n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        mov str_copy(src, raw, n), copied
+        mov raw, p
+    }
+}
+
+function arg_text {
+    regs rbx num : i64
+          r12 raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+
+    preserve rbx, r12 {
+        mov n, num
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        call buf_add(bp, "argument ")
+        call buf_add_i64(bp, num)
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+function find_const {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *ConstEntry
+    stack base : *ConstEntry
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_constant, n
+        mov prog.constant, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_c, n
+        mov prog.imp_c, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *ConstEntry, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_shape {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *StructDef
+    stack base : *StructDef
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_shape, n
+        mov prog.shape, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_s, n
+        mov prog.imp_s, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *StructDef, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_var {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *DataEntry
+    stack base : *DataEntry
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_variable, n
+        mov prog.variable, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_d, n
+        mov prog.imp_d, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *DataEntry, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_memo {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *BufEntry
+    stack base : *BufEntry
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_memo, n
+        mov prog.memo, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_b, n
+        mov prog.imp_b, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *BufEntry, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_lit {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *TextEntry
+    stack base : *TextEntry
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_literal, n
+        mov prog.literal, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_t, n
+        mov prog.imp_t, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *TextEntry, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_decl {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *Decl
+    stack base : *Decl
+          arr : **u8
+          one : *u8
+          libs : **u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, hit_lib
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_f, n
+        mov prog.imp_f, arr
+        mov prog.imp_lib, libs
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *Decl, cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov libs[i], hit_lib via rax
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function find_syscall {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *Decl
+    stack base : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov 0, i
+        mov prog.n_syscall, n
+        mov prog.sysdecl, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur via rax
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, ent
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+    }
+}
+
+function global_line {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp dc : *Decl
+    stack c : *ConstEntry
+          sh : *StructDef
+          dv : *DataEntry
+          mb : *BufEntry
+          tx : *TextEntry
+          base : *Decl
+          arr : **u8
+          one : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov find_const(prog, name), c
+        if c != 0 {
+            mov c.line, ln
+            return
+        }
+        mov find_shape(prog, name), sh
+        if sh != 0 {
+            mov sh.line, ln
+            return
+        }
+        mov find_var(prog, name), dv
+        if dv != 0 {
+            mov dv.line, ln
+            return
+        }
+        mov find_memo(prog, name), mb
+        if mb != 0 {
+            mov mb.line, ln
+            return
+        }
+        mov find_lit(prog, name), tx
+        if tx != 0 {
+            mov tx.line, ln
+            return
+        }
+        mov 0, i
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], dc via rax
+            mov eq(dc.name, name), y
+            if y = 1 {
+                mov dc.line, ln
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_f, n
+        mov prog.imp_f, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *Decl, dc
+            mov eq(dc.name, name), y
+            if y = 1 {
+                mov dc.line, ln
+                return
+            }
+            inc i
+        }
+        mov 0, ln
+    }
+}
+
+function length_of {
+    regs rbx prog : *Prog
+          r12 ee : *Expr
+          r13 k : i64
+          r14 child : *Expr
+          r15 cent : *ConstEntry
+          rbp hold : u64
+    stack name : reads *u8
+          leftneg : i64
+          leftunk : i64
+          rightv : u64
+          rightneg : i64
+          op : i64
+          ans : u64
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, len_unknown
+        mov 0, len_neg
+        mov p, prog
+        mov ex, ee
+        if ee = 0 {
+            mov 1, len_unknown
+            mov 0, v
+            return
+        }
+        mov ee.kind, k
+        if k = E_NUM {
+            mov ee.value, v
+            return
+        }
+        if k = E_NEG {
+            mov ee.a, child
+            if child = 0 {
+                mov 1, len_unknown
+                mov 0, v
+                return
+            }
+            mov child.kind, k
+            if k = E_NUM {
+                mov 1, len_neg
+                mov child.value, v
+                return
+            }
+            mov 1, len_unknown
+            mov 0, v
+            return
+        }
+        if k = E_NAME {
+            mov ee.name, name via rax
+            mov find_const(prog, name), cent
+            if cent = 0 {
+                mov 1, len_unknown
+                mov 0, v
+                return
+            }
+            mov cent.value.kind, k
+            if k = A_NUMBER {
+                mov cent.value.negative, k
+                if k != 0 { mov 1, len_neg }
+                mov cent.value.value, v
+                return
+            }
+            if k = A_EXPR {
+                mov cent.value.expr, child
+                mov length_of(prog, child), v
+                return
+            }
+            mov 1, len_unknown
+            mov 0, v
+            return
+        }
+        mov 0, op
+        if k = E_ADD { mov 1, op }
+        if k = E_SUB { mov 2, op }
+        if op != 0 {
+            mov ee.a, child
+            mov length_of(prog, child), hold
+            mov len_neg, leftneg
+            mov len_unknown, leftunk
+            mov ee.b, child
+            mov length_of(prog, child), rightv
+            mov len_neg, rightneg
+            mov len_unknown, k
+            if leftunk = 1 {
+                mov hold, rightv
+                mov 1, len_unknown
+                mov 0, v
+                return
+            }
+            if k = 1 {
+                mov hold, rightv
+                mov 0, v
+                return
+            }
+            if op = 2 {
+                if rightv != 0 {
+                    mov 0, leftunk
+                    if rightneg = 0 { mov 1, leftunk }
+                    mov leftunk, rightneg
+                }
+            }
+            mov 0, ans
+            if leftneg = rightneg {
+                mov hold, ans
+                add rightv, ans
+                mov leftneg, len_neg
+                mov ans, v
+                if v = 0 { mov 0, len_neg }
+                return
+            }
+            mov 0, k
+            if hold >= rightv { mov 1, k }
+            if k = 1 {
+                mov hold, ans
+                sub rightv, ans
+                mov leftneg, len_neg
+            }
+            if k = 0 {
+                mov rightv, ans
+                sub hold, ans
+                mov rightneg, len_neg
+            }
+            mov ans, v
+            if v = 0 { mov 0, len_neg }
+            return
+        }
+        mov 1, len_unknown
+        mov 0, v
+    }
+}
+
+function resolve_type {
+    regs rbx prog : *Prog
+          r12 ty0 : *Type
+          r13 path0 : *u8
+          r14 need0 : i64
+          r15 k : i64
+          rbp shape : *StructDef
+    stack inner : *Type
+          line : i64
+          v : u64
+          minus : i64
+          unk : i64
+          bad : i64
+          elem : i64
+          q : i64
+          rem : i64
+          cnt : i64
+          nm : reads *u8
+          lim : u64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov ty, ty0
+        mov need, need0
+        mov prog.path, path0
+        mov ty0.letter, k
+        if k = '*' {
+            mov ty0.to, inner
+            call resolve_type(prog, inner, 0)
+            return
+        }
+        if k = 'c' {
+            mov ty0.line, line
+            call eprint(path0, ":", line, ": error: callback is a type only for an argument of a c line\n    It is where C takes a function to call, such as qsort's compare.\n")
+            call exit(1)
+        }
+        if k = 's' {
+            mov ty0.sname, nm
+            mov find_shape(prog, nm), shape
+            if shape = 0 {
+                mov ty0.line, line
+                call eprint(path0, ":", line, ": error: ", nm, " is not a type\n    Types are i8 ... i64, u8 ... u64, pointers, arrays, and the structs in the struct section.\n")
+                call exit(1)
+            }
+            if need0 != 0 {
+                mov shape.opaque, k
+                if k != 0 {
+                    mov ty0.line, line
+                    call eprint(path0, ":", line, ": error: ", nm, " is C's own struct, and JP10 does not know what it holds\n    Only a pointer to it can be used, such as *", nm, ".\n")
+                    call exit(1)
+                }
+            }
+            return
+        }
+        if k != 'a' { return }
+        mov length_of(prog, ty0.count_expr), v
+        mov len_neg, minus
+        mov len_unknown, unk
+        if unk = 1 {
+            mov 0, ty0.count
+            mov ty0.to, inner
+            call resolve_type(prog, inner, 1)
+            return
+        }
+        mov 0, bad
+        if minus != 0 { mov 1, bad }
+        if v = 0 { mov 1, bad }
+        mov LEN_MAX, lim
+        if v > lim { mov 1, bad }
+        if bad = 1 {
+            mov ty0.line, line
+            if minus != 0 {
+                call eprint(path0, ":", line, ": error: an array needs a length above 0, not ", t_dash, v, "\n    Write it as: u8[64]\n")
+            }
+            if minus = 0 {
+                call eprint(path0, ":", line, ": error: an array needs a length above 0, not ", v, "\n    Write it as: u8[64]\n")
+            }
+            call exit(1)
+        }
+        mov v as i64, cnt
+        mov cnt, ty0.count
+        mov ty0.to, inner
+        call resolve_type(prog, inner, 1)
+        mov known_size(inner), elem
+        if elem >= 0 {
+            mov ty0.count, cnt
+            if cnt > 0 {
+                idiv cnt, MAX_OBJECT -> q, rem
+                if elem > q {
+                    mov ty0.line, line
+                    call eprint(path0, ":", line, ": error: this array is more than 1 GiB\n    An array or struct may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
+                    call exit(1)
+                }
+            }
+        }
+    }
+}
+
+function keep_reserved {
+    regs rbx y : i64
+          r12 nm0 : reads *u8
+          r13 path0 : *u8
+          r14 line : i64
+
+    preserve rbx, r12-r14 {
+        mov nm, nm0
+        mov path, path0
+        mov ln, line
+        mov is_reserved(nm0), y
+        if y = 1 {
+            call eprint(path0, ":", line, ": error: ", nm0, t_kept)
+            call exit(1)
+        }
+    }
+}
+
+function already_line {
+    call eprint(path, ":", ln, ": error: ", nm, " is already declared, on line ", first, "\n    Give one of them another name.\n")
+    call exit(1)
+}
+
+function already_func {
+    call eprint(path, ":", ln, ": error: ", nm, " is already the name of a function\n    Give ", what, " another name.\n")
+    call exit(1)
+}
+
+function check_data_names {
+    regs rbx prog : *Prog
+          r12 base : *DataEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *DataEntry
+    stack path0 : *u8
+          n : i64
+          first : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_variable, n
+        mov prog.variable, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            call keep_reserved(path0, line, nm)
+            mov find_decl(prog, nm), dc
+            if dc != 0 {
+                inc i
+                continue
+            }
+            mov global_line(prog, nm), first
+            if first != line { call already_line(path0, line, nm, first) }
+            inc i
+        }
+    }
+}
+
+function check_text_names {
+    regs rbx prog : *Prog
+          r12 base : *TextEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *TextEntry
+    stack path0 : *u8
+          n : i64
+          first : i64
+          y : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_literal, n
+        mov prog.literal, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            call keep_reserved(path0, line, nm)
+            mov eq(nm, "start"), y
+            if y = 1 {
+                call eprint(path0, ":", line, ": error: start is already the name of a function\n    Give the text entry another name.\n")
+                call exit(1)
+            }
+            mov find_decl(prog, nm), dc
+            if dc != 0 {
+                inc i
+                continue
+            }
+            mov global_line(prog, nm), first
+            if first != line { call already_line(path0, line, nm, first) }
+            inc i
+        }
+    }
+}
+
+function check_shape_names {
+    regs rbx prog : *Prog
+          r12 base : *StructDef
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *StructDef
+    stack path0 : *u8
+          n : i64
+          first : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_shape, n
+        mov prog.shape, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            mov global_line(prog, nm), first
+            if first != line { call already_line(path0, line, nm, first) }
+            mov find_decl(prog, nm), dc
+            if dc != 0 { call already_func(path0, line, nm, "the struct") }
+            inc i
+        }
+    }
+}
+
+function check_memo_names {
+    regs rbx prog : *Prog
+          r12 base : *BufEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *BufEntry
+    stack path0 : *u8
+          n : i64
+          first : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_memo, n
+        mov prog.memo, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            call keep_reserved(path0, line, nm)
+            mov global_line(prog, nm), first
+            if first != line { call already_line(path0, line, nm, first) }
+            mov find_decl(prog, nm), dc
+            if dc != 0 { call already_func(path0, line, nm, "the buffer") }
+            inc i
+        }
+    }
+}
+
+function check_const_funcs {
+    regs rbx prog : *Prog
+          r12 base : *ConstEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *ConstEntry
+    stack path0 : *u8
+          n : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_constant, n
+        mov prog.constant, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            mov find_decl(prog, nm), dc
+            if dc != 0 { call already_func(path0, line, nm, "the constant") }
+            inc i
+        }
+    }
+}
+
+function check_data_funcs {
+    regs rbx prog : *Prog
+          r12 base : *DataEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *DataEntry
+    stack path0 : *u8
+          n : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_variable, n
+        mov prog.variable, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            mov find_decl(prog, nm), dc
+            if dc != 0 { call already_func(path0, line, nm, "the variable") }
+            inc i
+        }
+    }
+}
+
+function check_text_funcs {
+    regs rbx prog : *Prog
+          r12 base : *TextEntry
+          r13 i : i64
+          r14 line : i64
+          r15 nm : reads *u8
+          rbp cur : *TextEntry
+    stack path0 : *u8
+          n : i64
+          y : i64
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov 0, i
+        mov prog.n_literal, n
+        mov prog.literal, base
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            mov eq(nm, "start"), y
+            if y = 0 {
+                mov find_decl(prog, nm), dc
+                if dc != 0 { call already_func(path0, line, nm, "the text entry") }
+            }
+            inc i
+        }
+    }
+}
+
+function check_globals {
+    regs rbx prog : *Prog
+          r12 base : *ConstEntry
+          r13 i : i64
+          r14 j : i64
+          r15 nm : reads *u8
+          rbp cur : *ConstEntry
+    stack path0 : *u8
+          n : i64
+          line : i64
+          y : i64
+          first : i64
+          own : i64
+          found : i64
+          cross : i64
+          dc : *Decl
+          shown : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov prog.n_constant, n
+        mov prog.own_constant, own
+        mov prog.constant, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], cur
+            mov cur.name, nm
+            mov cur.line, line
+            call keep_reserved(path0, line, nm)
+            mov find_decl(prog, nm), dc
+            if dc != 0 {
+                inc i
+                continue
+            }
+            mov 0, j
+            mov 0, found
+            mov 0, first
+            loop {
+                cmp i, j
+                jge break
+                lea base[j], cur
+                mov eq(cur.name, nm), y
+                if y = 1 {
+                    mov 1, found
+                    mov cur.line, first
+                    break
+                }
+                inc j
+            }
+            if found = 1 {
+                mov 0, cross
+                if j < own {
+                    if i >= own { mov 1, cross }
+                }
+                if cross = 1 {
+                    mov shown_sys(), shown
+                    call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", shown, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
+                    call exit(1)
+                }
+                call already_line(path0, line, nm, first)
+            }
+            inc i
+        }
+        call check_data_names(prog)
+        call check_text_names(prog)
+        call check_shape_names(prog)
+        call check_memo_names(prog)
+        call check_const_funcs(prog)
+        call check_data_funcs(prog)
+        call check_text_funcs(prog)
+    }
+}
+
+function check_local_name {
+    regs rbx prog : *Prog
+          r12 nm0 : reads *u8
+          r13 line : i64
+          r14 what0 : reads *u8
+          r15 path0 : *u8
+          rbp first : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, nm0
+        mov ln, line
+        mov what, what0
+        mov prog.path, path0
+        mov global_line(prog, nm0), first
+        call keep_reserved(path0, line, nm0)
+        if first != 0 {
+            call eprint(path0, ":", line, ": error: ", nm0, " is already declared, on line ", first, "\n    A name in ", what0, " cannot hide a const, data or text name, or a function.  Choose another name.\n")
+            call exit(1)
+        }
+    }
+}
+
+function check_listed {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 v0 : *Listed
+          r14 list0 : reads *u8
+          r15 path0 : *u8
+          rbp nm : reads *u8
+    stack line : i64
+          dv : *DataEntry
+          mb : *BufEntry
+          c : *ConstEntry
+          tx : *TextEntry
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov v, v0
+        mov list, list0
+        mov prog.path, path0
+        mov v0.name, nm
+        mov v0.line, line
+        mov find_var(prog, nm), dv
+        if dv != 0 { return }
+        mov find_memo(prog, nm), mb
+        if mb != 0 { return }
+        mov find_const(prog, nm), c
+        if c != 0 {
+            call eprint(path0, ":", line, ": error: ", nm, " is a constant, so it cannot be in ", list0, "\n    ", list0, " lists data variables.  Remove ", nm, ".\n")
+            call exit(1)
+        }
+        mov find_lit(prog, nm), tx
+        if tx != 0 {
+            call eprint(path0, ":", line, ": error: ", nm, " is a text string, so it cannot be in ", list0, "\n    Text strings never change, and reading them needs no listing.  Remove ", nm, ".\n")
+            call exit(1)
+        }
+        call eprint(path0, ":", line, ": error: ", nm, " in the ", list0, " of ", d0.name, " is not declared\n    ", list0, " lists variables from the data and buffers sections.  Check the spelling.\n")
+        call exit(1)
+    }
+}
+
+function reg_fits {
+    regs rbx path0 : *u8
+          r12 line : i64
+          r13 reg : i64
+          r14 ty0 : *Type
+          r15 nm0 : reads *u8
+          rbp y : i64
+    stack frac : i64
+          rnm : reads *u8
+          tnm : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, path0
+        mov ln, line
+        mov r, reg
+        mov ty, ty0
+        mov nm, nm0
+        mov is_xmm(reg), y
+        mov is_decimal(ty0), frac
+        if y = 1 {
+            if frac = 0 {
+                mov reg_name(reg), rnm
+                mov type_text(ty0), tnm
+                call eprint(path0, ":", line, ": error: ", nm0, " is in ", rnm, ", which holds decimals, but ", nm0, " is ", tnm, "\n    Use a whole-number register such as rbx, or make ", nm0, " an f64.\n")
+                call exit(1)
+            }
+        }
+        if y = 0 {
+            if frac = 1 {
+                mov type_text(ty0), tnm
+                mov reg_name(reg), rnm
+                call eprint(path0, ":", line, ": error: ", nm0, " is ", tnm, ", which lives in an xmm register, not ", rnm, "\n    Declare it in one of xmm0 to xmm14 (xmm15 is the scratch register for decimals).\n")
+                call exit(1)
+            }
+        }
+    }
+}
+
+function decl_changes {
+    regs rbx i : i64
+    stack cur : i64
+
+    preserve rbx {
+        mov 0, yes
+        mov 0, i
+        loop {
+            cmp d.nchanges, i
+            jge break
+            mov d.ch_regs[i], cur
+            if cur = r {
+                mov 1, yes
+                break
+            }
+            inc i
+        }
+    }
+}
+
+function c_int {
+    mov REG_NONE, r
+    if i = 0 { mov C_INT0, r }
+    if i = 1 { mov C_INT1, r }
+    if i = 2 { mov C_INT2, r }
+    if i = 3 { mov C_INT3, r }
+    if i = 4 { mov C_INT4, r }
+    if i = 5 { mov C_INT5, r }
+}
+
+function c_type {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 ty0 : *Type
+          r14 line : i64
+          r15 what0 : reads *u8
+          rbp path0 : *u8
+    stack k : i64
+          nm : reads *u8
+          param : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov ty, ty0
+        mov ln, line
+        mov what, what0
+        mov is_param, param
+        mov prog.path, path0
+        mov ty0.letter, k
+        if k = 'c' {
+            if param = 0 {
+                call eprint(path0, ":", line, ": error: the result of ", d0.name, " cannot be a callback\n    Give it back as a pointer: returns *u8.\n")
+                call exit(1)
+            }
+            return
+        }
+        call resolve_type(prog, ty0, 0)
+        mov ty0.letter, k
+        if k = 's' {
+            mov ty0.sname, nm
+            call eprint(path0, ":", line, ": error: ", what0, " of ", d0.name, " is the struct ", nm, ", passed whole, which JP10 does not do\n    Only pointers to structs can be passed to C, such as *", nm, ".\n")
+            call exit(1)
+        }
+        if k = 'a' {
+            call eprint(path0, ":", line, ": error: ", what0, " of ", d0.name, " is an array, which C never passes whole\n    Write a pointer to its items, such as *u8.\n")
+            call exit(1)
+        }
+    }
+}
+
+function check_c_decl {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 base : *Param
+          r14 i : i64
+          r15 j : i64
+          rbp pa : *Param
+    stack path0 : *u8
+          n : i64
+          y : i64
+          line : i64
+          nm : reads *u8
+          what : *u8
+          num : i64
+          sc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov prog.path, path0
+        mov d0.line, line
+        mov d0.name, nm
+        call keep_reserved(path0, line, nm)
+        mov find_syscall(prog, nm), sc
+        if sc != 0 {
+            call eprint(path0, ":", line, ": error: ", nm, " is the name of a system call\n    The system call is there already: leave this line out.  (In a program that uses C, exit is C's exit.)\n")
+            call exit(1)
+        }
+        mov d0.nparams, n
+        mov d0.params, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], pa
+            mov pa.name, nm
+            mov pa.line, line
+            call keep_reserved(path0, line, nm)
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                lea base[j], pa
+                mov eq(pa.name, nm), y
+                if y = 1 {
+                    mov j, num
+                    inc num
+                    call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", d0.name, "\n    Give each argument its own name.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            lea base[i], pa
+            mov i, num
+            inc num
+            mov arg_text(num), what
+            call c_type(prog, d0, pa.type, line, what, 1)
+            inc i
+        }
+        mov d0.has_result, y
+        if y != 0 {
+            call c_type(prog, d0, d0.result_type, d0.result_line, "the result", 0)
+        }
+    }
+}
+
+function check_callback {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 base : *Param
+          r14 i : i64
+          r15 ints : i64
+          rbp pa : *Param
+    stack path0 : *u8
+          n : i64
+          frac : i64
+          fracs : i64
+          want : i64
+          k : i64
+          line : i64
+          num : i64
+          nm : reads *u8
+          dname : reads *u8
+          rnm : reads *u8
+          tnm : reads *u8
+          ty : *Type
+          kept : i64
+          reg : i64
+          y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov prog.path, path0
+        mov d0.name, dname
+        mov 0, ints
+        mov 0, fracs
+        mov d0.nparams, n
+        mov d0.params, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], pa
+            mov pa.name, nm
+            mov pa.line, line
+            mov pa.type, ty
+            mov ty.letter, k via rax
+            mov 0, frac
+            if k = 'f' { mov 1, frac }
+            mov i, num
+            inc num
+            if frac = 1 {
+                if fracs = 8 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is argument ", num, " of the callback ", dname, ", which C would pass on the stack\n    A callback takes at most six whole numbers and pointers and eight decimals, all in registers.\n")
+                    call exit(1)
+                }
+            }
+            if frac = 0 {
+                if ints = 6 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is argument ", num, " of the callback ", dname, ", which C would pass on the stack\n    A callback takes at most six whole numbers and pointers and eight decimals, all in registers.\n")
+                    call exit(1)
+                }
+            }
+            mov 0, want
+            if frac = 1 {
+                mov XMM0, want
+                add fracs, want
+                inc fracs
+            }
+            if frac = 0 {
+                mov c_int(ints), want
+                inc ints
+            }
+            mov pa.reg, reg
+            if reg != want {
+                mov reg_name(want), rnm
+                call eprint(path0, ":", line, ": error: ", nm, ", argument ", num, " of the callback ", dname, ", must be in ", rnm, ", where C puts it\n    C passes whole numbers and pointers in rdi, rsi, rdx, rcx, r8 and r9, and decimals in xmm0 to xmm7, each in that order.\n")
+                call exit(1)
+            }
+            inc i
+        }
+        mov d0.has_result, y
+        if y != 0 {
+            mov d0.result_type, ty
+            mov ty.letter, k via rax
+            mov 0, frac
+            if k = 'f' { mov 1, frac }
+            mov RAX, want
+            if frac = 1 { mov XMM0, want }
+            mov d0.result_reg, reg
+            if reg != want {
+                mov reg_name(want), rnm
+                mov type_text(ty), tnm
+                mov d0.result_line, line
+                if d0.result_name = 0 {
+                    call eprint(path0, ":", line, ": error: the callback ", dname, " must return its result in ", rnm, ", where C looks for it\n    Write it as: returns ", rnm, " ", tnm, "\n")
+                }
+                if d0.result_name != 0 {
+                    call eprint(path0, ":", line, ": error: the callback ", dname, " must return its result in ", rnm, ", where C looks for it\n    Write it as: returns ", rnm, " ", d0.result_name, ": ", tnm, "\n")
+                }
+                call exit(1)
+            }
+        }
+        mov d0.nchanges, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov d0.ch_regs[i], reg
+            mov 0, kept
+            if reg = RBX { mov 1, kept }
+            if reg = RBP { mov 1, kept }
+            if reg = R12 { mov 1, kept }
+            if reg = R13 { mov 1, kept }
+            if reg = R14 { mov 1, kept }
+            if reg = R15 { mov 1, kept }
+            if kept = 1 {
+                mov d0.ch_lines[i], line
+                mov reg_name(reg), rnm
+                call eprint(path0, ":", line, ": error: the callback ", dname, " cannot change ", rnm, "\n    C expects rbx, rbp and r12 to r15 kept.  Put it back with preserve and restore, and take it off the list.\n")
+                call exit(1)
+            }
+            inc i
+        }
+    }
+}
+
+function check_use_list {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 base : *Listed
+          r14 i : i64
+          r15 n : i64
+          rbp one : *Listed
+    stack what0 : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov list, base
+        mov count, n
+        mov what, what0
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], one
+            call check_listed(prog, d0, one, what0)
+            inc i
+        }
+    }
+}
+
+function warn_overlap {
+    regs rbx prog : *Prog
+          r12 ubase : *Listed
+          r13 cbase : *Listed
+          r14 i : i64
+          r15 j : i64
+          rbp one : *Listed
+    stack d0 : *Decl
+          n : i64
+          num : i64
+          nm : reads *u8
+          line : i64
+          y : i64
+          path0 : *u8
+          dname : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov prog.path, path0
+        mov d0.name, dname via rax
+        mov d0.nused, n via rax
+        mov d0.used, ubase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea ubase[i], one
+            mov one.name, nm
+            mov one.line, line
+            mov d0.nch_vars, num via rax
+            mov d0.ch_vars, cbase
+            mov 0, j
+            loop {
+                cmp num, j
+                jge break
+                lea cbase[j], one
+                mov eq(one.name, nm), y
+                if y = 1 {
+                    call eprint(path0, ":", line, ": warning: ", nm, " is in both the uses and the changes of ", dname, "\n    changes is enough: remove it from uses.\n")
+                }
+                inc j
+            }
+            inc i
+        }
+    }
+}
+
+function check_decl {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 base : *Param
+          r14 i : i64
+          r15 j : i64
+          rbp pa : *Param
+    stack path0 : *u8
+          n : i64
+          y : i64
+          line : i64
+          nm : reads *u8
+          dname : reads *u8
+          ty : *Type
+          tnm : reads *u8
+          ptr : reads *u8
+          note : reads *u8
+          rnm : reads *u8
+          reg : i64
+          ok : i64
+          k : i64
+          bits : i64
+          num : i64
+          agg : i64
+          sc : *Decl
+          ulist : *Listed
+          one : *Listed
+          other : *Listed
+          un : reads *u8
+          rlabel : reads *u8
+          clist : *Listed
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov prog.path, path0
+        mov d0.name, dname
+        mov d0.is_c, y
+        if y != 0 {
+            call check_c_decl(prog, d0)
+            return
+        }
+        mov d0.line, line
+        call keep_reserved(path0, line, dname)
+        mov find_syscall(prog, dname), sc
+        if sc != 0 {
+            call eprint(path0, ":", line, ": error: ", dname, " is the name of a system call\n    Give the function another name.\n")
+            call exit(1)
+        }
+        mov d0.nparams, n
+        mov d0.params, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], pa
+            mov pa.type, ty
+            call resolve_type(prog, ty, 0)
+            mov is_aggregate(ty), agg
+            if agg = 1 {
+                mov pa.name, nm
+                mov pa.line, line
+                mov pa.reg, reg
+                mov type_text(ty), tnm
+                mov reg_name(reg), rnm
+                mov pointer_to(ty), ptr
+                mov array_note(ty), note
+                call eprint(path0, ":", line, ": error: ", nm, " is ", tnm, ", which does not fit in a register\n    Pass a pointer to it instead, such as: ", rnm, " ", nm, ": ", ptr, note, "\n")
+                call exit(1)
+            }
+            inc i
+        }
+        mov d0.has_result, y
+        if y != 0 {
+            mov d0.result_type, ty
+            call resolve_type(prog, ty, 0)
+            mov is_aggregate(ty), agg
+            if agg = 1 {
+                mov type_text(ty), tnm
+                mov pointer_to(ty), ptr
+                mov array_note(ty), note
+                mov d0.result_line, line
+                call eprint(path0, ":", line, ": error: a result cannot be ", tnm, ", which does not fit in a register\n    Return a pointer to it instead, such as ", ptr, ".", note, "\n")
+                call exit(1)
+            }
+        }
+        mov d0.never_returns, y
+        if y != 0 {
+            mov d0.is_syscall, k
+            if k = 0 {
+                mov 0, ok
+                if d0.nchanges != 0 { mov 1, ok }
+                if d0.nch_vars != 0 { mov 1, ok }
+                if d0.nused != 0 { mov 1, ok }
+                if ok = 1 {
+                    mov d0.line, line
+                    call eprint(path0, ":", line, ": error: ", dname, " never returns, so it has no uses or changes\n    Like start, it may read and write any register and variable.  Remove the lines.\n")
+                    call exit(1)
+                }
+            }
+        }
+        mov eq(dname, "start"), y
+        if y = 1 {
+            mov d0.nparams, n
+            mov d0.params, base
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                lea base[i], pa
+                mov pa.type, ty
+                mov 0, ok
+                if i = 0 {
+                    mov ty.letter, k via rax
+                    if k = 'i' {
+                        mov ty.bits, bits via rax
+                        if bits = 64 { mov 1, ok }
+                    }
+                }
+                if i != 0 {
+                    mov is_pointer(ty), k
+                    if k = 1 {
+                        mov ty.to, ty via rax
+                        mov is_pointer(ty), k
+                        if k = 1 {
+                            mov ty.to, ty via rax
+                            mov ty.letter, k via rax
+                            if k = 'u' {
+                                mov ty.bits, bits via rax
+                                if bits = 8 { mov 1, ok }
+                            }
+                        }
+                    }
+                }
+                if ok = 0 {
+                    lea base[i], pa
+                    mov pa.type, ty
+                    mov pa.line, line
+                    mov type_text(ty), tnm
+                    if i = 0 {
+                        call eprint(path0, ":", line, ": error: the count of start must be i64, not ", tnm, "\n    Write them as: start(r14 argc: i64, r15 argv: **u8)\n")
+                    }
+                    if i != 0 {
+                        call eprint(path0, ":", line, ": error: the list of start must be **u8, not ", tnm, "\n    Write them as: start(r14 argc: i64, r15 argv: **u8)\n")
+                    }
+                    call exit(1)
+                }
+                inc i
+            }
+        }
+        mov d0.nparams, n
+        mov d0.params, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], pa
+            mov pa.name, nm
+            mov pa.line, line
+            mov pa.reg, reg
+            mov pa.type, ty
+            call reg_fits(path0, line, reg, ty, nm)
+            if reg = RSP {
+                call eprint(path0, ":", line, ": error: rsp cannot hold an argument\n    It holds the stack pointer.  Choose another register.\n")
+                call exit(1)
+            }
+            call check_local_name(prog, nm, line, "an argument list")
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                lea base[j], pa
+                mov pa.reg, k
+                if k = reg {
+                    mov reg_name(reg), rnm
+                    mov pa.name, un
+                    call eprint(path0, ":", line, ": error: ", un, " and ", nm, " are both in ", rnm, "\n    Each argument needs a register of its own.\n")
+                    call exit(1)
+                }
+                mov eq(pa.name, nm), y
+                if y = 1 {
+                    mov j, num
+                    inc num
+                    call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", dname, "\n    Give each argument its own name.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            inc i
+        }
+        mov d0.has_result, y
+        if y != 0 {
+            mov d0.result_line, line
+            mov d0.result_reg, reg
+            mov d0.result_type, ty
+            lea t_result, rlabel
+            if d0.result_name != 0 { mov d0.result_name, rlabel }
+            call reg_fits(path0, line, reg, ty, rlabel)
+            if reg = RSP {
+                call eprint(path0, ":", line, ": error: rsp cannot hold a result\n    It holds the stack pointer.  Choose another register, such as rax.\n")
+                call exit(1)
+            }
+            if d0.result_name != 0 {
+                mov d0.result_name, nm
+                call check_local_name(prog, nm, line, "returns")
+                mov d0.nparams, n
+                mov d0.params, base
+                mov 0, j
+                loop {
+                    cmp n, j
+                    jge break
+                    lea base[j], pa
+                    mov eq(pa.name, nm), y
+                    if y = 1 {
+                        mov j, num
+                        inc num
+                        call eprint(path0, ":", line, ": error: ", nm, " is already the name of argument ", num, " of ", dname, "\n    Give the result its own name.\n")
+                        call exit(1)
+                    }
+                    inc j
+                }
+            }
+            mov decl_changes(d0, reg), y
+            if y = 1 {
+                mov d0.nchanges, n
+                mov 0, j
+                loop {
+                    cmp n, j
+                    jge break
+                    mov d0.ch_regs[j], k
+                    if k = reg {
+                        mov d0.ch_lines[j], line
+                        mov reg_name(reg), rnm
+                        call eprint(path0, ":", line, ": error: ", rnm, " is the result register of ", dname, ", so it is not listed in changes\n    returns already names it.  Remove it from changes.\n")
+                        call exit(1)
+                    }
+                    inc j
+                }
+            }
+        }
+        mov d0.nchanges, n
+        mov 0, j
+        loop {
+            cmp n, j
+            jge break
+            mov d0.ch_regs[j], reg
+            if reg = RSP {
+                mov d0.ch_lines[j], line
+                call eprint(path0, ":", line, ": error: rsp cannot be in changes\n    Every function gives the stack pointer back as it found it.\n")
+                call exit(1)
+            }
+            inc j
+        }
+        mov d0.nused, n
+        mov d0.used, ulist
+        call check_use_list(prog, d0, ulist, n, "uses")
+        mov d0.nch_vars, n
+        mov d0.ch_vars, ulist
+        call check_use_list(prog, d0, ulist, n, "changes")
+        call warn_overlap(prog, d0)
+        mov d0.is_callback, y
+        if y != 0 { call check_callback(prog, d0) }
+    }
+}
+
+function find_body {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp cur : *FuncDef
+    stack arr : **FuncDef
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov prog.n_body, n
+        mov prog.body, arr
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], cur
+            mov eq(cur.name, name), y
+            if y = 1 {
+                mov cur, f
+                return
+            }
+            inc i
+        }
+        mov 0, f
+    }
+}
+
+function check_bodies {
+    regs rbx prog : *Prog
+          r12 path0 : *u8
+          r13 bodies : **FuncDef
+          r14 i : i64
+          r15 j : i64
+          rbp fn : *FuncDef
+    stack n : i64
+          nm : reads *u8
+          line : i64
+          y : i64
+          dc : *Decl
+          libn : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov prog.n_body, n
+        mov prog.body, bodies
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov bodies[i], fn
+            mov fn.name, nm
+            mov fn.line, line
+            mov find_decl(prog, nm), dc
+            mov hit_lib, libn via rax
+            if dc != 0 {
+                if libn != 0 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is a public function of the ", libn, " library\n    Give your function another name.\n")
+                    call exit(1)
+                }
+            }
+            if dc != 0 {
+                mov dc.is_c, y via rax
+                if y != 0 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is a C function, so it has no body here\n    Its code is in the C library.  Remove this body.\n")
+                    call exit(1)
+                }
+            }
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                mov bodies[j], fn
+                mov eq(fn.name, nm), y
+                if y = 1 {
+                    call eprint(path0, ":", line, ": error: function ", nm, " already has a body, on line ", fn.line, "\n    Remove one of them.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            if dc = 0 {
+                call eprint(path0, ":", line, ": error: ", nm, " is not declared\n    Declare it in the functions section first, such as: ", nm, "()\n")
+                call exit(1)
+            }
+            inc i
+        }
+    }
+}
+
+function check_functions {
+    regs rbx prog : *Prog
+          r12 path0 : *u8
+          r13 base : *Decl
+          r14 i : i64
+          r15 j : i64
+          rbp dc : *Decl
+    stack n : i64
+          line : i64
+          y : i64
+          nm : reads *u8
+          fn : *FuncDef
+          libn : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov prog.is_lib, y
+        if y != 0 {
+            mov prog.n_declaration, n
+            mov prog.declaration, base
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                lea base[i], dc
+                mov eq(dc.name, "start"), y
+                if y = 1 {
+                    call eprint(path0, ":", dc.line, ": error: a library has no start\n    start belongs to the program.  Remove it.\n")
+                    call exit(1)
+                }
+                inc i
+            }
+        }
+        mov prog.is_lib, y
+        if y = 0 {
+            mov prog.fn_line, line
+            if line = 0 {
+                mov prog.unit_line, line
+                call eprint(path0, ":", line, ": error: the program has no functions section\n    Add one after the program line:\n    functions\n        start()\n")
+                call exit(1)
+            }
+        }
+        mov prog.body_line, line
+        if line = 0 {
+            mov prog.is_lib, y
+            if y = 0 {
+                mov prog.unit_line, line
+                call eprint(path0, ":", line, ": error: the program has no code section\n    Add one at the end:\n    code\n    function start {\n        call exit(0)\n    }\n")
+                call exit(1)
+            }
+        }
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], dc
+            mov dc.name, nm
+            mov dc.line, line
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                lea base[j], dc
+                mov eq(dc.name, nm), y
+                if y = 1 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", dc.line, "\n    Remove this line.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            inc i
+        }
+        call check_bodies(prog)
+        mov prog.is_lib, y
+        if y = 0 {
+            mov prog.any_c, y
+            if y != 0 {
+                mov prog.n_declaration, n
+                mov prog.declaration, base
+                mov 0, i
+                loop {
+                    cmp n, i
+                    jge break
+                    lea base[i], dc
+                    mov eq(dc.name, "main"), y
+                    if y = 1 {
+                        call eprint(path0, ":", dc.line, ": error: main is the name C gives the program's start\n    In a program that uses C, start becomes C's main.  Give the function another name.\n")
+                        call exit(1)
+                    }
+                    inc i
+                }
+            }
+        }
+        mov prog.is_lib, y
+        if y = 0 {
+            mov find_decl(prog, "start"), dc
+            mov hit_lib, libn
+            mov 0, y
+            if dc = 0 { mov 1, y }
+            if libn != 0 { mov 1, y }
+            if y = 1 {
+                mov prog.fn_line, line
+                call eprint(path0, ":", line, ": error: start is not declared\n    Every program needs start.  Add this line below functions:\n        start()\n")
+                call exit(1)
+            }
+        }
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], dc
+            mov dc.is_c, y
+            if y != 0 {
+                inc i
+                continue
+            }
+            mov dc.name, nm
+            mov find_body(prog, nm), fn
+            if fn != 0 {
+                inc i
+                continue
+            }
+            mov dc.line, line
+            mov eq(nm, "start"), y
+            if y = 1 {
+                call eprint(path0, ":", line, ": error: start has no body\n    Add it to the code section:\n    function start {\n        call exit(0)\n    }\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: ", nm, " has no body\n    Add it to the code section:\n    function ", nm, " {\n        ...\n    }\n")
+            call exit(1)
+        }
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], dc
+            call check_decl(prog, dc)
+            inc i
+        }
+    }
+}
+
+function note_local {
+    regs rbx base : *Local
+          r12 at0 : i64
+          r13 name : reads *u8
+          r14 ln0 : i64
+          r15 rg : i64
+          rbp cur : *Local
+
+    preserve rbx, rbp, r12-r15 {
+        mov locs, base
+        mov at, at0
+        mov nm, name
+        mov ln, ln0
+        mov reg, rg
+        lea base[at0], cur
+        mov name, cur.nm
+        mov ln0, cur.ln
+        mov rg, cur.reg
+    }
+}
+
+function local_taken {
+    regs rbx base : *Local
+          r12 n0 : i64
+          r13 i : i64
+          r14 name : reads *u8
+          r15 y : i64
+          rbp cur : *Local
+
+    preserve rbx, rbp, r12-r15 {
+        mov locs, base
+        mov n, n0
+        mov nm, name
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            lea base[i], cur
+            mov eq(cur.nm, name), y
+            if y = 1 {
+                mov cur.ln, ln
+                return
+            }
+            inc i
+        }
+        mov 0, ln
+    }
+}
+
+function note_params {
+    regs rbx d0 : *Decl
+          r12 locs0 : *Local
+          r13 pbase : *Param
+          r14 i : i64
+          r15 n : i64
+          rbp pa : *Param
+    stack nloc : i64
+          y : i64
+          nm : reads *u8
+          line : i64
+          reg : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        mov locs, locs0
+        mov 0, nloc
+        mov d0.nparams, n
+        mov d0.params, pbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea pbase[i], pa
+            mov pa.name, nm via rax
+            mov pa.line, line via rax
+            mov pa.reg, reg via rax
+            call note_local(locs0, nloc, nm, line, reg)
+            inc nloc
+            inc i
+        }
+        mov d0.has_result, y via rax
+        if y != 0 {
+            if d0.result_name != 0 {
+                mov d0.result_name, nm via rax
+                mov d0.result_line, line via rax
+                mov d0.result_reg, reg via rax
+                call note_local(locs0, nloc, nm, line, reg)
+                inc nloc
+            }
+        }
+        mov nloc, nout
+    }
+}
+
+function note_regs {
+    regs rbx prog : *Prog
+          r12 f0 : *FuncDef
+          r13 path0 : *u8
+          r14 i : i64
+          r15 rbase : *RegEntry
+          rbp rg : *RegEntry
+    stack locs0 : *Local
+          n : i64
+          at : i64
+          nm : reads *u8
+          line : i64
+          reg : i64
+          ty : *Type
+          agg : i64
+          taken : i64
+          tnm : reads *u8
+          ptr : reads *u8
+          note : reads *u8
+          rnm : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov f, f0
+        mov locs, locs0
+        mov nloc, at
+        mov prog.path, path0
+        mov f0.nregs, n via rax
+        mov f0.named, rbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea rbase[i], rg
+            mov rg.name, nm via rax
+            mov rg.line, line via rax
+            mov rg.reg, reg via rax
+            mov rg.type, ty via rax
+            call resolve_type(prog, ty, 0)
+            mov is_aggregate(ty), agg
+            if agg = 1 {
+                mov type_text(ty), tnm
+                mov reg_name(reg), rnm
+                mov pointer_to(ty), ptr
+                mov array_note(ty), note
+                call eprint(path0, ":", line, ": error: ", nm, " is ", tnm, ", which does not fit in a register\n    Put it on the stack instead, or keep a pointer to it in ", rnm, ", such as ", ptr, ".", note, "\n")
+                call exit(1)
+            }
+            call check_local_name(prog, nm, line, "regs")
+            call reg_fits(path0, line, reg, ty, nm)
+            if reg = RSP {
+                call eprint(path0, ":", line, ": error: rsp cannot be named in regs\n    It holds the stack pointer.  Choose another register.\n")
+                call exit(1)
+            }
+            mov local_taken(locs0, at, nm), taken
+            if taken != 0 {
+                call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
+                call exit(1)
+            }
+            call note_local(locs0, at, nm, line, reg)
+            inc at
+            inc i
+        }
+        mov at, nout
+    }
+}
+
+function note_slots {
+    regs rbx prog : *Prog
+          r12 f0 : *FuncDef
+          r13 sbase : *BufEntry
+          r14 i : i64
+          r15 j : i64
+          rbp sl : *BufEntry
+    stack path0 : *u8
+          locs0 : *Local
+          n : i64
+          at : i64
+          nm : reads *u8
+          line : i64
+          ty : *Type
+          agg : i64
+          notes : i64
+          taken : i64
+          y : i64
+          fname : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov f, f0
+        mov locs, locs0
+        mov nloc, at
+        mov prog.path, path0 via rax
+        mov 0, notes
+        mov f0.nslots, n via rax
+        mov f0.slots, sbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea sbase[i], sl
+            mov sl.name, nm via rax
+            mov sl.line, line via rax
+            mov sl.type, ty via rax
+            call resolve_type(prog, ty, 1)
+            call check_local_name(prog, nm, line, "stack")
+            mov local_taken(locs0, at, nm), taken
+            if taken != 0 {
+                call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", taken, "\n    Give one of them another name.\n")
+                call exit(1)
+            }
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                lea sbase[j], sl
+                mov eq(sl.name, nm), y
+                if y = 1 {
+                    call eprint(path0, ":", line, ": error: ", nm, " is already declared, on line ", sl.line, "\n    Give one of them another name.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            mov is_aggregate(ty), agg
+            if agg = 0 {
+                inc notes
+                if notes > MAX_NOTES {
+                    mov f0.name, fname via rax
+                    call eprint(path0, ":", line, ": error: ", fname, " has more than ", MAX_NOTES, " numbers and pointers on its stack\n    The check follows each one.  Put some of them in a struct or an array on the stack.\n")
+                    call exit(1)
+                }
+            }
+            inc i
+        }
+    }
+}
+
+function collect_locals {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 f0 : *FuncDef
+          rbp n : i64
+    stack y : i64
+          bytes : i64
+          raw : *u8
+          locs : *Local
+          nloc : i64
+
+    preserve rbx, rbp, r12, r13 {
+        mov p, prog
+        mov d, d0
+        mov f, f0
+        mov d0.nparams, n
+        mov d0.has_result, y via rax
+        if y != 0 {
+            if d0.result_name != 0 { inc n }
+        }
+        add f0.nregs, n
+        mov 0, locs
+        if n > 0 {
+            mov n, bytes
+            imul sizeof(Local), bytes
+            mov heap_alloc(bytes), raw
+            if raw = 0 { call stop() }
+            call zero_bytes(raw, bytes)
+            mov raw as *Local, locs
+        }
+        mov note_params(d0, locs), nloc
+        mov note_regs(prog, f0, locs, nloc), nloc
+        call note_slots(prog, f0, locs, nloc)
+    }
+}
+
+function check_buf_types {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 ent : *BufEntry
+          r15 ty : *Type
+          rbp base : *BufEntry
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.n_memo, n
+        mov prog.memo, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent
+            mov ent.type, ty
+            call resolve_type(prog, ty, 1)
+            inc i
+        }
+    }
+}
+
+function check_data_types {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 ent : *DataEntry
+          r15 ty : *Type
+          rbp base : *DataEntry
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.n_variable, n
+        mov prog.variable, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent
+            mov ent.type, ty
+            call resolve_type(prog, ty, 1)
+            inc i
+        }
+    }
+}
+
+function check_asm_decl {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 i : i64
+          r14 n : i64
+          r15 reg : i64
+          rbp line : i64
+    stack ulist : *Listed
+          path0 : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov prog.path, path0 via rax
+        mov d0.nchanges, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov d0.ch_regs[i], reg
+            if reg = RSP {
+                mov d0.ch_lines[i], line
+                call eprint(path0, ":", line, ": error: rsp cannot be in changes\n    The block must leave rsp as it found it.\n")
+                call exit(1)
+            }
+            inc i
+        }
+        mov d0.nused, n
+        mov d0.used, ulist via rax
+        call check_use_list(prog, d0, ulist, n, "uses")
+        mov d0.nch_vars, n
+        mov d0.ch_vars, ulist via rax
+        call check_use_list(prog, d0, ulist, n, "changes")
+    }
+}
+
+function check_asm_stmts {
+    regs rbx prog : *Prog
+          r12 stmts0 : **Stmt
+          r13 n0 : i64
+          r14 i : i64
+          r15 s : *Stmt
+          rbp k : i64
+    stack d0 : *Decl
+          subn : i64
+          subst : **Stmt
+          flag : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov stmts, stmts0
+        mov n, n0
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov stmts0[i], s
+            mov s.kind, k
+            if k = S_ASM {
+                mov s.asm_decl, d0 via rax
+                call check_asm_decl(prog, d0)
+            }
+            mov 0, flag
+            if k = S_JUMP { mov 1, flag }
+            if k = S_LOOP { mov 1, flag }
+            if k = S_IF { mov 1, flag }
+            if k = S_PRESERVE { mov s.has_block, flag }
+            if flag != 0 {
+                mov s.body.n, subn via rax
+                mov s.body.stmts, subst via rax
+                call check_asm_stmts(prog, subst, subn)
+            }
+            mov 0, flag
+            if k = S_JUMP { mov s.has_else, flag }
+            if k = S_IF { mov s.has_else, flag }
+            if flag != 0 {
+                mov s.other.n, subn via rax
+                mov s.other.stmts, subst via rax
+                call check_asm_stmts(prog, subst, subn)
+            }
+            inc i
+        }
+    }
+}
+
+function check_asm_fn {
+    regs rbx prog : *Prog
+          r12 f0 : *FuncDef
+          r13 stmts0 : **Stmt
+          r14 n0 : i64
+
+    preserve rbx, r12-r14 {
+        mov p, prog
+        mov f, f0
+        mov f0.body.stmts, stmts0
+        mov f0.body.n, n0
+        call check_asm_stmts(prog, stmts0, n0)
+    }
+}
+
+function check_piece {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 dc : *Decl
+          r15 fn : *FuncDef
+          rbp base : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        call check_globals(prog)
+        call check_functions(prog)
+        call check_buf_types(prog)
+        call check_data_types(prog)
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], dc
+            mov find_body(prog, dc.name), fn
+            if fn != 0 {
+                call collect_locals(prog, dc, fn)
+                call check_asm_fn(prog, fn)
+            }
+            inc i
+        }
+    }
+}
+
+function check_tree {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 child : *Prog
+          r15 y : i64
+          rbp kids : **Prog
+
+    preserve rbx, rbp, r12-r15 {
+        if p = 0 { return }
+        mov p, prog
+        mov prog.done, y
+        if y != 0 { return }
+        mov 1, prog.done
+        mov prog.n_child, n
+        mov prog.child, kids
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov kids[i], child
+            if child != 0 { call check_tree(child) }
+            inc i
+        }
+        call check_piece(prog)
+    }
+}
+
+function shown_sys {
+    regs rbx path0 : reads *u8
+          r12 n : i64
+          r13 m : i64
+          r14 i : i64
+          r15 spell : reads *u8
+          rbp at : i64
+    stack ch : u8
+          ch2 : u8
+          j : i64
+          y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov syscall_file, path0
+        lea t_sys, spell
+        mov eq(path0, spell), y
+        if y = 1 {
+            mov spell, s
+            return
+        }
+        mov str_length(path0), n
+        mov str_length(spell), m
+        if n < m {
+            mov path0, s
+            return
+        }
+        mov n, at
+        sub m, at
+        if at > 0 {
+            mov at, j
+            sub 1, j
+            mov path0[j], ch via rax
+            if ch != '/' {
+                mov path0, s
+                return
+            }
+        }
+        mov 0, i
+        loop {
+            cmp m, i
+            jge break
+            mov at, j
+            add i, j
+            mov path0[j], ch via rax
+            mov spell[i], ch2 via rax
+            if ch != ch2 {
+                mov path0, s
+                return
+            }
+            inc i
+        }
+        mov spell, s
+    }
+}
+
+function start {
+    regs rbx path0 : *u8
+          r12 prog : *Prog
+    stack ok : i64
+          def : reads *u8
+
+    preserve rbx, r12 {
+        mov 0, ok
+        if argc = 2 { mov 1, ok }
+        if argc = 3 { mov 1, ok }
+        if ok = 0 {
+            call eprint(t_usage)
+            call exit(1)
+        }
+        if argc = 3 { mov argv[2], syscall_file via rax }
+        if argc = 2 {
+            lea t_sys, def
+            mov copy_name(def), syscall_file
+        }
+        mov argv[1], path0
+        mov read_one(path0), prog
+        call check_tree(prog)
+        call exit(0)
+    }
+}

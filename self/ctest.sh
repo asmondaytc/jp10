@@ -1,0 +1,219 @@
+#!/bin/sh
+# self/ctest.sh - the JP10 checker against ./jp10 check, for one piece.
+#
+#   sh self/ctest.sh
+#
+# Every .j10 file under lib/, self/ and tests/, except tests/out.  A
+# sibling NAME.syscalls is the declarations file for both.  An accepted
+# file (./jp10 check exits 0) must match on stdout, stderr and status,
+# unless its stderr is only the struct-padding warning, which is later.
+# A file ./jp10 check rejects must match when its first error is one this
+# piece owns.  Anything else it rejects is counted as later.
+
+cd "$(dirname "$0")/.." || exit 2
+
+echo "building the JP10 checker"
+./jp10 build self/check.j10 || exit 2
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+find lib self tests -path tests/out -prune -o -name '*.j10' -print \
+    | sort > "$tmp/files"
+
+: > "$tmp/fail"
+: > "$tmp/later-accept"
+: > "$tmp/later-differ"
+: > "$tmp/padding"
+: > "$tmp/later-warn"
+
+# The first error line of a check.  Empty when the file only warns.
+first_error() {
+    grep -m 1 ': error:' "$1" || true
+}
+
+# True when every warning is the struct-padding warning and there is one.
+padding_only() {
+    awk '
+        /: error:/ { bad = 1 }
+        /: warning:/ && index($0, "not a multiple of its alignment") == 0 { bad = 1 }
+        /: warning:/ && index($0, "not a multiple of its alignment") > 0 { ok = 1 }
+        END { exit (bad || !ok) ? 1 : 0 }
+    ' "$1"
+}
+
+# True when the file only warns, and none of the warnings belong to this piece.
+later_warnings() {
+    awk '
+        /: error:/ { bad = 1 }
+        /: warning:/ && index($0, "is in both the uses and the changes") > 0 { bad = 1 }
+        /: warning:/ { ok = 1 }
+        END { exit (bad || !ok) ? 1 : 0 }
+    ' "$1"
+}
+
+# A message this piece must already get right.  Shared stems, which later
+# pieces also print, are not in this list.
+owns() {
+    printf '%s\n' "$1" | grep -q -F \
+        -e 'is already declared, in ' \
+        -e 'is the name of a system call' \
+        -e 'does not fit in a register' \
+        -e 'never returns, so it has no uses or changes' \
+        -e 'of start must be' \
+        -e 'rsp cannot hold an argument' \
+        -e 'rsp cannot hold a result' \
+        -e 'are both in' \
+        -e 'is already the name of argument' \
+        -e 'is the result register' \
+        -e 'rsp cannot be in changes' \
+        -e 'is a constant, so it cannot be in' \
+        -e 'is a text string, so it cannot be in' \
+        -e 'is in both the uses and the changes' \
+        -e 'cannot be a callback' \
+        -e 'passed whole, which JP10' \
+        -e 'is an array, which C never passes' \
+        -e 'which C would pass on the stack' \
+        -e 'where C puts it' \
+        -e 'must return its result in' \
+        -e 'cannot change' \
+        -e 'a library has no start' \
+        -e 'the program has no functions section' \
+        -e 'the program has no code section' \
+        -e 'already has a body' \
+        -e 'is a public function of the' \
+        -e 'is a C function, so it has no body' \
+        -e 'main is the name C gives' \
+        -e 'start is not declared' \
+        -e 'start has no body' \
+        -e 'has no body' \
+        -e 'callback is a type only' \
+        -e "is C's own struct" \
+        -e 'an array needs a length' \
+        -e 'rsp cannot be named in regs' \
+        -e 'holds decimals, but' \
+        -e 'lives in an xmm register' \
+        -e 'numbers and pointers on its stack'
+}
+
+# Shared with later pieces.  JP10 accepting one of these is not a failure.
+shared() {
+    printf '%s\n' "$1" | grep -q -F \
+        -e 'keeps for itself' \
+        -e 'is not a type' \
+        -e 'already declared, on line'
+}
+
+stem_of() {
+    printf '%s\n' "$1" | sed 's/^[^:]*:[0-9]*: error: //; s/[0-9][0-9]*/#/g'
+}
+
+strict=0
+match=0
+fail=0
+later_a=0
+later_d=0
+pad=0
+later_w=0
+n=0
+
+while IFS= read -r path; do
+    n=$((n + 1))
+    base=${path%.j10}
+    if [ -f "$base.syscalls" ]; then
+        JP10_SYSCALLS="$base.syscalls" ./jp10 check "$path" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check "$path" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    else
+        ./jp10 check "$path" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check "$path" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    fi
+
+    if [ "$cs" -eq 0 ]; then
+        if padding_only "$tmp/c.err"; then
+            pad=$((pad + 1))
+            printf '%s\n' "$path" >> "$tmp/padding"
+            continue
+        fi
+        if later_warnings "$tmp/c.err"; then
+            later_w=$((later_w + 1))
+            stem_of "$(grep -m 1 ': warning:' "$tmp/c.err" || true)" >> "$tmp/later-warn"
+            continue
+        fi
+        strict=$((strict + 1))
+        if [ "$js" -eq 0 ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
+            match=$((match + 1))
+            continue
+        fi
+        fail=$((fail + 1))
+        echo "FAIL $path" | tee -a "$tmp/fail"
+        echo "    C status $cs, JP10 status $js" | tee -a "$tmp/fail"
+        if [ "$js" -ne 0 ]; then
+            echo "    JP10 rejects a file ./jp10 check accepts" | tee -a "$tmp/fail"
+        fi
+        diff -u "$tmp/c.err" "$tmp/j.err" | head -n 20 | tee -a "$tmp/fail"
+        continue
+    fi
+
+    line=$(first_error "$tmp/c.err")
+    if [ "$js" -eq 0 ]; then
+        if owns "$line" && ! shared "$line"; then
+            fail=$((fail + 1))
+            echo "FAIL $path" | tee -a "$tmp/fail"
+            echo "    C status $cs, JP10 status 0" | tee -a "$tmp/fail"
+            echo "    piece 1 owns: $line" | tee -a "$tmp/fail"
+        else
+            later_a=$((later_a + 1))
+            stem_of "$line" >> "$tmp/later-accept"
+        fi
+        continue
+    fi
+
+    if cmp -s "$tmp/c.err" "$tmp/j.err" && cmp -s "$tmp/c.out" "$tmp/j.out" && [ "$cs" -eq "$js" ]; then
+        match=$((match + 1))
+        continue
+    fi
+    if owns "$line"; then
+        fail=$((fail + 1))
+        jline=$(first_error "$tmp/j.err")
+        echo "FAIL $path" | tee -a "$tmp/fail"
+        echo "    C status $cs, JP10 status $js" | tee -a "$tmp/fail"
+        echo "    C: $line" | tee -a "$tmp/fail"
+        echo "    JP10: $jline" | tee -a "$tmp/fail"
+    else
+        later_d=$((later_d + 1))
+        stem_of "$line" >> "$tmp/later-differ"
+    fi
+done < "$tmp/files"
+
+echo "files $n"
+echo "strict $strict"
+echo "match $match"
+echo "fail $fail"
+echo "later-accept $later_a"
+echo "later-differ $later_d"
+echo "padding-only $pad"
+echo "later-warn $later_w"
+
+if [ "$later_a" -ne 0 ]; then
+    echo "later, JP10 accepts:"
+    sort "$tmp/later-accept" | uniq -c | sort -nr | head -n 40
+fi
+if [ "$later_w" -ne 0 ]; then
+    echo "later, accepted file warns:"
+    sort "$tmp/later-warn" | uniq -c | sort -nr | head -n 20
+fi
+if [ "$later_d" -ne 0 ]; then
+    echo "later, both reject:"
+    sort "$tmp/later-differ" | uniq -c | sort -nr | head -n 40
+fi
+
+if [ "$fail" -ne 0 ]; then
+    echo "failed"
+    exit 1
+fi
+echo "ok"
+exit 0

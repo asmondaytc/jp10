@@ -85,4 +85,7 @@ fi
 
 # The parser, against the C parser.  One command checks both slices.
 sh self/ptest.sh || rstatus=1
+
+# The checker, against ./jp10 check.  Piece 1 owns its own messages.
+sh self/ctest.sh || rstatus=1
 exit "$rstatus"
