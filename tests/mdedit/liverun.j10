@@ -1,0 +1,276 @@
+######################################################################
+##  liverun: mdlive, told what to do by a file
+######################################################################
+#     liverun FILE
+#
+# For the tests (stage 11): tests/tools/mdedits writes FILE and reads what
+# this prints.  Each line of FILE is one letter and its numbers:
+#     i AT N      live_insert; the N bytes are on the next line
+#     d AT COUNT  live_delete
+#     r N         live_refresh, and what it gives; the N bytes on the next
+#                 line are the whole text, which is then read afresh with
+#                 md_read, and how that looks printed after it
+#     u           live_refresh, and nothing printed: how long that takes is seen
+#     b AT        live_block
+#     l AT        live_link
+#     n           live_free: the next text
+program liverun
+use print
+use strbuf
+use sort
+use heap
+use files
+use markdown
+use mdlook
+use mdlive
+
+data    p     : *u8 = 0
+        n     : i64 = 0
+        k     : i64 = 0                 # how far it is read
+buffers m     : Markdown
+        look  : Look
+        fresh : Fresh
+
+functions
+    number()                            # the next one of the line
+        returns rax v: i64
+        uses p
+        changes rcx, rdx, k
+    bytes(rdi size: i64)                # the next line, that long
+        returns rax q: *u8
+        uses p
+        changes k
+    check(rdi status: i64)              # below 0 ends it
+    masks(rdi list: reads *u32, rsi from: i64, rdx upto: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    what_changed()
+        uses fresh
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    afresh(rdi t: *u8, rsi size: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, m, look
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function check {
+    if status < 0 {
+        call eprint("liverun: status ", status, "\n")
+        call exit(1)
+    }
+}
+
+function number {
+    regs  rcx t : *u8
+          rdx c : u8
+          rdx d : i64
+
+    mov p, t
+    add k, t
+    mov 0, v
+    if t[0] = ' ' {
+        add 1, t
+        inc k
+    }
+    loop {
+        mov t[0], c
+        if c < '0' || c > '9' { break }
+        mov t[0], d
+        sub '0', d
+        imul 10, v
+        add d, v
+        add 1, t
+        inc k
+    }
+    if t[0] = '\n' { inc k }
+}
+
+function bytes {
+    mov p, q
+    add k, q
+    add size, k
+    inc k
+}
+
+function masks {
+    regs  rbx i    : i64
+          r12 end  : i64
+          r13 from_ : reads *u32
+
+    preserve rbx, r12, r13 {
+        mov list, from_
+        mov from, i
+        mov upto, end
+        loop {
+            cmp end, i
+            jge break
+            call print_i64(from_[i])
+            call print_text(" ")
+            inc i
+        }
+        call print_text("\n")
+    }
+}
+
+# In the text the letters are the caller's own; of the preview they are here.
+function what_changed {
+    regs  rbx x : i64
+          rdi a : reads *u8
+          rsi z : i64
+
+    preserve rbx {
+        mov fresh.upto, x
+        sub fresh.from, x
+        call print("text ", fresh.first, " ", x, "\n")
+        call masks(fresh.masks, fresh.from, fresh.upto)
+        mov fresh.put_upto, x
+        sub fresh.put_from, x
+        call print("put ", fresh.at, " ", fresh.gone, " ", x, "\n")
+        mov fresh.put, a
+        add fresh.put_from, a
+        mov x, z
+        call print_bytes(a, z)
+        call print_text("\n")
+        call masks(fresh.put_masks, fresh.put_from, fresh.put_upto)
+    }
+}
+
+function afresh {
+    regs  rbx src  : *u8
+          r12 end  : i64
+          rbx i    : i64
+          rax s    : i64
+          rdi mp   : *Markdown
+          rsi mp2  : *Markdown
+          rdi lp   : *Look
+          rdi q    : reads *u8
+          rsi size_ : i64
+          rax one  : *Link
+          rax pl   : *Place
+          rcx a    : *u8
+
+    preserve rbx, r12 {
+        mov t, src
+        mov size, end
+        lea m, mp
+        mov md_read(mp, src, end), s
+        call check(s)
+        lea look, lp
+        lea m, mp2
+        mov look_text(lp, mp2, src, end), s
+        call check(s)
+        call print("all ", end, "\n")
+        call masks(look.masks, 0, end)
+        lea look, lp
+        lea m, mp2
+        mov look_preview(lp, mp2, src, 0), s
+        call check(s)
+        call print("shown ", look.shown.length, "\n")
+        mov look.shown.p, q
+        mov look.shown.length, size_
+        call print_bytes(q, size_)
+        call print_text("\n")
+        call masks(look.masks, 0, look.shown.length)
+        call print("places ", look.nplaces, "\n")
+        mov 0, i
+        loop {
+            cmp look.nplaces, i
+            jge break
+            mov look.places, pl
+            lea pl[i], pl
+            call print(pl.src, " ", pl.at, "\n")
+            inc i
+        }
+        call print("links ", look.nlinks, "\n")
+        mov 0, i
+        loop {
+            cmp look.nlinks, i
+            jge break
+            mov look.links, one
+            lea one[i], one
+            mov look.addresses.p, a
+            add one.address, a
+            call print(one.from, " ", one.upto, " ", a, "\n")
+            inc i
+        }
+        lea m, mp
+        call md_free(mp)
+    }
+}
+
+function start {
+    regs  rbx what : u8
+          r12 at   : i64
+          r13 x    : i64
+          rax s    : i64
+          rax q    : *u8
+          rdi path : *u8
+          rsi pp   : **u8
+          rdx np   : *i64
+          rdi f    : *Fresh
+          rdi lp   : *Look
+          rsi t    : reads *u8
+          rdi t1   : *u8
+
+    if argc != 2 {
+        call eprint("usage: liverun FILE\n")
+        call exit(2)
+    }
+    mov argv[1], path
+    lea p, pp
+    lea n, np
+    mov file_read_all(path, pp, np), s
+    call check(s)
+    loop {
+        mov k, x
+        cmp n, x
+        jge break
+        mov p, q
+        mov q[x], what
+        inc k
+        mov number(), at
+        if what = 'i' {
+            mov number(), x
+            mov bytes(x), q
+            mov q, t
+            mov live_insert(at, t, x), s
+            call check(s)
+        }
+        if what = 'd' {
+            mov number(), x
+            call live_delete(at, x)
+        }
+        if what = 'r' {
+            lea fresh, f
+            mov live_refresh(f), s
+            call check(s)
+            call what_changed()
+            mov bytes(at), t1
+            call afresh(t1, at)
+        }
+        if what = 'u' {
+            lea fresh, f
+            mov live_refresh(f), s
+            call check(s)
+        }
+        if what = 'b' {
+            mov live_block(at), s
+            call print("block ", s, "\n")
+        }
+        if what = 'l' {
+            mov live_link(at), q
+            if q = 0 { call print("no link\n") } else { call print("link ", q, "\n") }
+        }
+        if what = 'n' { call live_free() }
+    }
+    call live_free()
+    lea look, lp
+    call look_free(lp)
+    mov p, t1
+    call heap_free(t1)
+    call print_end()
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("liverun: ", s, " pieces of the heap are still in use\n")
+        call exit(3)
+    }
+    call exit(0)
+}

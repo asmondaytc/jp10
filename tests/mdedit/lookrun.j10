@@ -215,7 +215,7 @@ function start {
     lea look, lp
     lea m, mp2
     mov p, src
-    mov look_preview(lp, mp2, src), s
+    mov look_preview(lp, mp2, src, 0), s
     call check(s)
     call print("preview\n")
     mov look.shown.p, t

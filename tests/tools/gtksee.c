@@ -232,21 +232,13 @@ gboolean gtk_init_check(int *argc, char ***argv)
     if (getenv("GTKSEE") != NULL) {
         unsetenv("LD_PRELOAD");         /* for this program only */
         atexit(at_end);
+        /* from here on, so that the signal does not end a program that shows
+         * its window and is not in the main loop yet: that answers it later */
+        g_unix_signal_add(SIGUSR1, write_down, NULL);
     }
     if (real == NULL)
         *(void **)&real = next("gtk_init_check");
     return real(argc, argv);
-}
-
-void gtk_main(void)
-{
-    static void (*real)(void);
-
-    if (getenv("GTKSEE") != NULL)
-        g_unix_signal_add(SIGUSR1, write_down, NULL);
-    if (real == NULL)
-        *(void **)&real = next("gtk_main");
-    real();
 }
 
 GtkWidget *gtk_window_new(GtkWindowType type)

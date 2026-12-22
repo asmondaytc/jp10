@@ -22,7 +22,7 @@
 15   8     8
 16   15    15
 17   6     6
-18   104   104
+18   106   106
 19   20    20
 20   406   406
 21   84    84
@@ -32,8 +32,8 @@
 25    122   122
 26    43    43
 27    43    43
-28    49    49
-29    75    75
+28    62    62
+29    98    98
 
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of

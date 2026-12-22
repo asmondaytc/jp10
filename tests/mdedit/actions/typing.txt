@@ -1,0 +1,18 @@
+# A document written from nothing, each block with what ends it.
+file
+actions
+type # Title\n\nText with **bold**, *it*, `c` and $x$.\n
+type \n- one\n- two\n  - in\n\n1. first\n2. second\n\n
+type > quoted\n> more\n\n
+type | a | b |\n|---|--:|\n| 1 | 22 |\n\n
+type ```\ncode *x*\n\n# no heading\n```\n\nafter
+back 9
+type end
+save
+start 0
+del 1
+type #
+undo 3
+redo 9
+first
+save

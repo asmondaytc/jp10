@@ -49,8 +49,8 @@ cases() {
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
 26 tools/mdagree tools/mdref tools/mdplaces tools/mutate
-29 tools/gtksee.c tools/mutate mdedit/x11.sh
-28 tools/mdpress tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
+29 tools/gtksee.c tools/mutate tools/mdacts tools/mdlooks mdedit/x11.sh mdedit/window.sh mdedit/actions.sh
+28 tools/mdpress tools/mdedits tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
 27 tools/hdrcheck tools/mutate tools/xwdpng tools/gtksee.c gtk/x11.sh
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing

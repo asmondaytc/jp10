@@ -1,0 +1,53 @@
+# Cut, copied and pasted, with styles, and from the preview; and every button.
+file
+# Head é
+
+**bold** and `code`
+
+- a
+- b
+
+end
+actions
+start 8
+select 12
+copy
+end 0
+paste
+paste
+start 0
+select 9
+cut
+end 3
+paste
+copy_shown
+end 0
+type \n\n
+paste
+all
+key 3
+undo 1
+all
+button 7
+button 8
+button 9
+button 9
+start 2
+select 20
+button 0
+button 1
+button 5
+button 6
+start 4
+button 12
+start 0
+button 11
+button 10
+type x
+all
+copy
+paste
+all
+del 1
+paste
+save

@@ -1,0 +1,7 @@
+# What was typed is taken to be shown plain, and it looks like the letters beside it.
+file mdlive.j10
+old
+        mov UNKNOWN, x
+new
+        mov 0, x
+end

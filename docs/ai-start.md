@@ -184,6 +184,23 @@ days   : i64[4] = { 31, 28, 31, 30 }
 mov days[month], long
 ```
 
+**13. Two names for one register are one value.** Writing one destroys the other, so give values that live at the same time registers of their own. And a name in `regs` cannot be one from `const`, `data` or `buffers`.
+
+```j10 wrong shared
+    regs  rax sum  : i64
+          rax next : i64
+
+    mov 5, sum
+    mov 2, next
+    add next, sum
+```
+
+```j10
+    mov 1, sum
+    mov twice(4), x
+    add x, sum
+```
+
 ## Tripped on something new?
 
 Put it on this page in the same session, so that every later one gets it for free: a line that says what to do, a wrong example and a right one. The wrong one is a small program, `docs/examples/wrong/NAME.j10`, shown here in a fence that starts with `j10 wrong NAME`. Its first line says how it goes wrong: `# refused: ` and words from the message, or `# prints: ` and what it prints. The right one goes in `docs/examples/ai_start.j10`. Then run `JP10_SECTIONS=18 make check`. Keep it to one page: join two traps, or cut the weakest, before adding a long one.

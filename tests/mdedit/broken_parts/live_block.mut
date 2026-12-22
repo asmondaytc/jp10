@@ -1,0 +1,6 @@
+# The block the cursor is in is counted from the start of its part.
+file mdlive.j10
+old
+        add held_shown, x
+new
+end

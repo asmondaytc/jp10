@@ -127,6 +127,8 @@
 /tests/tools/mdplaces
 /tests/tools/stopat
 /tests/tools/mdpress
+/tests/tools/mdedits
+/tests/tools/mdacts
 /tests/tools/mdsteps
 /tests/tools/utf8agree
 /tests/tools/mdlooks

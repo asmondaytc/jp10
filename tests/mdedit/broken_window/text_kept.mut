@@ -1,8 +1,6 @@
-# A text GTK gave is not given back.
+# The text GTK gives for each letter taken out is not given back.
 file mdtext.j10
 old
-        if source != 0 { call g_free(source) }
-        lea n, out
+        call g_free(words)              # GTK's memory, given back GTK's way
 new
-        lea n, out
 end

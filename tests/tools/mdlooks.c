@@ -432,8 +432,12 @@ int main(int argc, char **argv)
     char file[2000];
     int k, count, wrong = 0;
 
-    if (argc == 4)
-        return right(argv[1], argv[2], argv[3]) ? 0 : 1;
+    if (argc == 4) {
+        if (!right(argv[1], argv[2], argv[3]))
+            return 1;
+        printf("1 document, 0 wrong\n");
+        return 0;
+    }
     if (argc != 6) {
         fprintf(stderr, "usage: mdlooks MDSHOW LOOKRUN FILE, or MDSHOW LOOKRUN OUT COUNT SEED\n");
         return 2;

@@ -5265,11 +5265,12 @@ if section 28; then
 ED="$OUT/mdparts"
 rm -rf "$ED"
 mkdir -p "$ED"
-md_parts="markdown mdtools mdundo mdfile mdlook"
+md_parts="markdown mdtools mdundo mdfile mdlook mdlive"
 md_part_copy() {    # DIR: the libraries, and the programs that try them
     mkdir -p "$1"
     for part in $md_parts; do cp "apps/mdedit/$part.j10" "$1/"; done
-    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 "$1/"
+    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 \
+        tests/mdedit/liverun.j10 "$1/"
 }
 # mdshow says where the blocks are; it is not the one that is tried here
 cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$ED/"
@@ -5308,6 +5309,25 @@ md_by_press_lots() {    # DIR COUNT SEED: the same, in lots of 2,000
         lots=$((lots + 1))
     done
 }
+md_by_edits() {     # DIR COUNT SEED: mdlive against reading all of it again
+    tests/tools/mdedits write $3 $2 "$1/edits.ops" || { echo "no texts"; return; }
+    timeout 100 "$1/liverun" "$1/edits.ops" > "$1/edits.out" 2> "$1/edits.err" || { echo "liverun ended with $?: $(cat "$1/edits.err")"; return; }
+    tests/tools/mdedits check $3 $2 "$1/edits.out" > "$1/edits.said" || head -c 900 "$1/edits.said"
+    grep -q "^$2 texts, read again [0-9]* times, 0 wrong: " "$1/edits.said" || echo "mdedits did not go through all $2"
+    rm -f "$1/edits.out"
+}
+# Typing costs as much in 1 MB as in 10 KB
+md_by_size() {      # DIR
+    timeout 60 tests/tools/mdedits grow "$1/liverun" "$1/size.ops" > "$1/size.said" 2>&1 || { echo "it grows with the text: $(head -c 600 "$1/size.said")"; }
+    rm -f "$1/size.ops"
+}
+md_by_edits_lots() {    # DIR COUNT SEED: the same, in lots of 100 (see above)
+    lots=0
+    while [ $((lots * 100)) -lt $2 ]; do
+        md_by_edits "$1" 100 $(($3 + lots))
+        lots=$((lots + 1))
+    done
+}
 md_by_steps() {     # DIR COUNT SEED: mdundo against the model
     tests/tools/mdsteps "$1/steps.ops" "$1/steps.want" $3 $2 || { echo "no changes"; return; }
     timeout 100 "$1/undorun" "$1/steps.ops" > "$1/steps.out" 2> "$1/steps.err" || { echo "undorun ended with $?"; return; }
@@ -5318,7 +5338,7 @@ for kind in normal junk check; do
     D="$ED/$kind"
     md_part_copy "$D"
     built=yes
-    for p in toolrun undorun filerun lookrun; do
+    for p in toolrun undorun filerun lookrun liverun; do
         jbuild $kind "$D/$p.j10" > "$D/build.out" 2>&1 || { bad "$p builds ($kind build)" "$(head -4 "$D/build.out")"; built=no; }
     done
     [ $built = yes ] || continue
@@ -5332,7 +5352,17 @@ for kind in normal junk check; do
     [ "$JOBS" -gt 1 ] || wait
     nl=$(q 1000 10000)
     md_by_looks "$D" $nl 13 > "$D/by_looks" &
+    [ "$JOBS" -gt 1 ] || wait
+    ne=$(q 400 2000)
+    by_edits=md_by_edits
+    [ $kind != check ] || by_edits=md_by_edits_lots
+    $by_edits "$D" $ne 14 > "$D/by_edits" &
     wait
+    if [ ! -s "$D/by_edits" ]; then
+        ok "mdlive: $ne random texts, each changed again and again, look after every change as when all of it is read afresh, and so does the preview ($kind build)"
+    else
+        bad "mdlive: a text that is changed against one read afresh ($kind build)" "$(cat "$D/by_edits")"
+    fi
     if [ ! -s "$D/by_looks" ]; then
         ok "mdlook: $(cat "$D/looks.count") documents made by hand and $nl random ones look as the model says, each letter of the text and of the preview ($kind build)"
     else
@@ -5364,6 +5394,13 @@ for kind in normal junk check; do
     done < "$D/files.out"
     [ $nlines -gt 0 ] || bad "mdfile's tests ran ($kind build)" "$(tail -3 "$D/files.out")"
 done
+# (alone: it is timed)
+md_by_size "$ED/normal" > "$ED/by_size"
+if [ ! -s "$ED/by_size" ]; then
+    ok "mdlive: $(cat "$ED/normal/size.said"): it does not grow with the text"
+else
+    bad "mdlive: what a letter costs" "$(cat "$ED/by_size")"
+fi
 # A megabyte selected, and a button pressed: no button may go through the
 # text again for each line or mark
 wrong= seen=0
@@ -5404,6 +5441,10 @@ md_part_broken() {  # MUT
         mdlook.j10)
             jbuild normal "$D/lookrun.j10" > "$D/build.out" 2>&1 || return
             md_by_looks "$D" 1000 13 > "$D/said" ;;
+        mdlive.j10)
+            jbuild normal "$D/liverun.j10" > "$D/build.out" 2>&1 || return
+            md_by_edits "$D" 1500 14 > "$D/said"
+            [ -s "$D/said" ] || md_by_size "$D" > "$D/said" ;;
         *)
             jbuild normal "$D/filerun.j10" > "$D/build.out" 2>&1 || return
             sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" 2>&1 \
@@ -5443,10 +5484,10 @@ rm -rf "$EW"
 mkdir -p "$EW"
 NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
 NEED_GTK_X11="Xvfb and xdotool (Debian and Ubuntu: apt install xvfb xdotool)"
-ed_build() {        # DIR KIND
-    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" "$1/"
+ed_build() {        # DIR KIND [MUT]
+    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" tests/tools/mdlooks "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
-    for p in mdedit lookrun toolrun; do
+    for p in mdedit lookrun toolrun mdshow; do
         jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
     done
 }
@@ -5485,11 +5526,34 @@ else
             mkdir -p "$EW/$short"
             ed_build "$EW/$short" normal "$1" && ed_window $short normal
         }
+        ed_lists() {        # NAME KIND: lists of actions, by hand and random
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/actions.sh "$EW/$1" $2 lists $(q "15 2 40" "15 8 60") > "$EW/$1/lists.out" 2>&1
+        }
+        ed_costs() {        # NAME KIND
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/actions.sh "$EW/$1" $2 costs > "$EW/$1/costs.out" 2>&1
+        }
+        # The same as ed_broken, by the lists; cost_...: by what typing costs
+        ed_broken_lists() { # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$EW/$short"
+            ed_build "$EW/$short" normal "$1" || return
+            case $short in
+                cost_*) ed_costs $short normal; mv "$EW/$short/costs.out" "$EW/$short/x11.out" ;;
+                *) ed_lists $short normal; mv "$EW/$short/lists.out" "$EW/$short/x11.out" ;;
+            esac
+        }
         # (each waits for its window most of the time)
         [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
         n=0
-        for one in normal junk check tests/mdedit/broken_window/*.mut; do
+        for one in normal junk check costs lists_normal lists_junk lists_check \
+            tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut; do
             case $one in
+                lists_*) ed_lists ${one#lists_} ${one#lists_} & ;;
+                costs) ed_costs normal normal & ;;
+                */broken_actions/*) ed_broken_lists "$one" & ;;
                 *.mut) ed_broken "$one" & ;;
                 *) ed_window $one $one & ;;
             esac
@@ -5497,7 +5561,7 @@ else
             [ $((n % at_once)) != 0 ] || wait
         done
         wait
-        for kind in normal junk check; do
+        for said in normal/x11 junk/x11 check/x11 normal/lists junk/lists check/lists normal/costs; do
             nlines=0
             while IFS= read -r line; do
                 case $line in
@@ -5505,10 +5569,10 @@ else
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
-            done < "$EW/$kind/x11.out"
-            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($kind build)" "$(tail -3 "$EW/$kind/x11.out")"
+            done < "$EW/$said.out"
+            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($said)" "$(tail -3 "$EW/$said.out")"
         done
-        for mut in tests/mdedit/broken_window/*.mut; do
+        for mut in tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut; do
             short=$(basename "$mut" .mut)
             read -r what < "$mut"
             if [ ! -s "$EW/$short/x11.out" ]; then

@@ -1,0 +1,7 @@
+# What is pasted keeps the styles it had where it was copied.
+file mdlive.j10
+old
+        mov UNKNOWN, x
+new
+        mov 0, x
+end

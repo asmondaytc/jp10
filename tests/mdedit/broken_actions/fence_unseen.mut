@@ -1,0 +1,7 @@
+# What comes after a change is taken to be as it was, though a ``` began.
+file mdlive.j10
+old
+            if x >= 0 && c[x] = y { break }
+new
+            break
+end

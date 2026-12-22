@@ -78,6 +78,7 @@ data    m      : reads *Markdown = 0    # while one is made
         failed : i64 = 0                # no memory: what follows is skipped
         next   : i64 = 0                # the next span
         before : i64 = -1               # the last block that was written
+        fresh  : i64 = 1                # 1: nothing at all is shown before this text
         widths : *i64 = 0               # of a table's columns, in letters
         # what a span looks like, by its kind; a backslash is no look
         looks  : u32[7] = { 0, 0x800, 0x1000, 0x4000, 0x2000, 0x8000, 0 }
@@ -97,10 +98,11 @@ functions
         returns rax status: i64         # 0 or -12
         uses looks
         changes rcx, rdx, rsi, rdi, r8-r11, m, o, p, failed, far
-    public look_preview(rdi out: *Look, rsi md: reads *Markdown, rdx src: reads *u8)
+    # follows is 1 when src is a part of a text, and something is shown before it.
+    public look_preview(rdi out: *Look, rsi md: reads *Markdown, rdx src: reads *u8, rcx follows: i64)
         returns rax status: i64         # 0 or -12
         uses looks
-        changes rcx, rdx, rsi, rdi, r8-r11, m, o, p, failed, next, before, widths, open, starts, around
+        changes rcx, rdx, rsi, rdi, r8-r11, m, o, p, failed, next, before, fresh, widths, open, starts, around
     public look_free(rdi out: *Look)    # safe to call twice
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     public letters(rdi s: reads *u8, rsi from: i64, rdx upto: i64)
@@ -133,7 +135,7 @@ functions
         uses m
         changes rcx, rdx, rsi, rdi, r8, r11
     gap(rdi b: i64)                     # an empty line, if there is one before it
-        uses m, o, before
+        uses m, o, before, fresh
         changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
     item_marks(rdi b: i64)              # the bullets and numbers it is first after
         uses m, o, before
@@ -529,7 +531,7 @@ function gap {
           rax flags : i64
           rdx look : u32
 
-    if before < 0 { return }
+    if before < 0 && fresh = 1 { return }
     mov m, md
     mov md.blocks, list
     loop {
@@ -1288,6 +1290,8 @@ function look_preview {
         mov 0, failed
         mov 0, next
         mov -1, before
+        mov 1, fresh
+        sub follows, fresh
         mov 0, w.nlinks
         mov 0, w.nplaces
         lea w.shown, t

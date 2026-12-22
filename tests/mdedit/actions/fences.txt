@@ -1,0 +1,37 @@
+# What changes everything after it, and back: a fence, dollars, a table's line.
+file
+one *a*
+
+two **b**
+
+- three
+- four
+
+$$
+x
+$$
+
+| a | b |
+|---|---|
+| c | d |
+
+last `c` é
+actions
+start 0
+type ```\n
+start 3
+back 1
+del 1
+undo 2
+end 0
+type \n```\n
+start 0
+type ~~~\n
+start 0
+del 4
+undo 1
+redo 1
+start 9
+type \n```
+undo 1
+save

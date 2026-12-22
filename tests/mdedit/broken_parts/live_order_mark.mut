@@ -1,0 +1,6 @@
+# A part may start with what would be a byte order mark there.
+file mdlive.j10
+old
+    if p[k] = 0xEF { mov -1, at }       # at the start it could be a byte order mark
+new
+end
