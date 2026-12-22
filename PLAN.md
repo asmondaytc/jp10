@@ -32,7 +32,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - It is its own project, separate from nasmkit
 - The translator is written in C and outputs GAS in AT&T format
 - Lite XL and the debugger work with it
-- It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is on the "Later, if needed" list (chapter 11): `term` does what full-screen programs need
+- It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is not supported: `term` does what full-screen programs need
 - Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
 - From version 1.0 on, nothing already written may break: a program that builds and runs with one version of `jp10`, and its libraries, builds and runs the same with every later one. `jp10 --version` says which version it is
 - Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
@@ -1238,7 +1238,7 @@ use sdl2
 | Library | Gives you | Needs C? | Built from |
 | --- | --- | --- | --- |
 | `term` | Colours, cursor, single keys, window size | No | JP10 code: escape codes and system calls |
-| `ncurses` | Full-screen text, windows, menus | Yes | Later, if needed (chapter 11): a description file, which `jp10 header` can write |
+| `ncurses` | Full-screen text, windows, menus | Yes | Not supported, and not planned (Ted, Dec 22, 2026): `term` does it |
 | `sdl2` | Windows, drawing, keyboard, mouse, game controllers, sound, timers | Yes | Description file |
 | `gtk3` | Desktop windows, buttons, menus, dialogs, and Cairo drawing | Yes | Description file |
 
@@ -1364,7 +1364,7 @@ functions
 (The lines are shortened here: in the file, each `public` entry is on its own line, and each function lists what it changes, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.)
 
 - `term_start` keeps the terminal's settings, then turns off echo, line editing and the signal keys, and switches to the terminal's other screen. A program not run in a terminal gets -25.
-- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses (later, if needed) has its own `KEY_UP`, so a program would use one of the two libraries, not both.
+- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses has its own `KEY_UP`, and a program that brings its own description file for it would use one of the two libraries, not both.
 - **Keys.** `term_key` waits for one key. A plain byte comes back as it is: letters, digits, Ctrl+C as 3, Ctrl+Z as 26, Enter as 13, Backspace as 127. The arrows, Home, End, Insert, Delete, Page Up, Page Down and F1 to F12 come back as their `KEY_` value, with or without Shift or Ctrl held. A negative number is an error from `read` or `poll`.
 - **Escape against an arrow.** Escape alone and an arrow key both start with byte 27. After a 27, `term_key` waits up to 100 ms for more, as vim does. Once `ESC [` or `ESC O` has arrived, it waits up to 1 second for the rest, so a slow connection still gives an arrow. A sequence it does not know gives `KEY_UNKNOWN`, never stray letters. Escape followed at once by another key gives `KEY_ESCAPE`, and the other key comes next.
 - **Resizing.** No signals are needed: while it waits, `term_key` looks at the window size every 100 ms, and gives `KEY_RESIZE` when it has changed. The program then asks `term_size` and draws again.
@@ -1457,9 +1457,10 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
 | 11. GTK | The gtk3 description file, and a markdown editor, `mdedit`, with it | The editor works; its styles, preview and saved file are what the markdown library says; and everything GTK gave is handed back. Cairo draws its icons |
 
+**Dropped: ncurses (Ted, Dec 22, 2026).** It is out of JP10's plans, not postponed. `term` does what full-screen programs need, in JP10 and without C. `use ncurses` says that it is not supported, and to use `term`. The tests still run `jp10 header` on `ncurses.h`, as one more large C header to read.
+
 **Later, if needed.** These are left out until a program needs them, and nothing stops them coming later:
 
-- **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
 - **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
 - **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
@@ -2167,7 +2168,7 @@ functions
 
 **Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory (chapter 4, settled). Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
 
-**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9 then; now later, if needed), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
+**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9 then; now dropped), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 
@@ -2180,7 +2181,7 @@ functions
 
 **Stage 7: several files.** A program split over several files is the program and its own libraries, found by `use` in the program's folder (chapter 5). A shared declarations file is a library with public entries and no code. A single file always stays enough for a whole program.
 
-**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9 then; now later, if needed), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
+**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9 then; now dropped), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 
