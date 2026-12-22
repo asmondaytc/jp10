@@ -1645,7 +1645,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 3. **Variables on the stack**: JP10's `stack` section for gcc's frame, arrays inside a function included. Today 123 on the source, 67 in the 500. Learn's gap, not JP10's.
 4. **Structs by value**: given or taken as a value, which a JP10 function does as a pointer (54 results and 32 parameters on the source, 10 variables; 0 in the 500).
 
-**Notes for version 1.2 (`jp10 --version` prints `JP10 1.2`; to be tagged `v1.2` when Ted says).** It is 1.2, not 1.1.2, because it adds to the language: `return f(x)`, a constant with a variable index, `\r`, and SDL.
+**Notes for version 1.2 (released Dec 21, 2026, tagged `v1.2`; `jp10 --version` prints `JP10 1.2`).** It is 1.2, not 1.1.2, because it adds to the language: `return f(x)`, a constant with a variable index, `\r`, and SDL.
 
 *Every program 1.1.1 built that 1.2 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.1.1`, and by giving both versions the 5,508 `.j10` files on this computer (the project's at both versions, its tests, and the copies other work made): the first below is the only one found there.
 
@@ -1733,7 +1733,7 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 *Part 6 (the docs): done, and stage 10 with it.* `docs/sdl.md` is new, the SDL chapter: a whole small program (`box`), events and keys, SDL's 2 ms between two presses, drawing, time, sound, testing without a screen, what is awkward, and lightwall. Its other pieces are lines of lightwall itself, so section 18 of the tests now looks for pieces in `games/lightwall` too, and runs a docs program that uses sdl2 with SDL's dummy drivers, telling it to end after a second. `README.md` has "Since 1.1.1, not released yet"; the reference, the cheat sheet and the guide point to the chapter.
 
-*After stage 10 (Ted, Dec 21, 2026):* `return f(x)` is added ("Notes for version 1.2"). `else if` waits, and is still counted: 4 times so far (part 2 once, part 3 once, part 4 twice), none since. Another AI looks at where the time of `make test` goes. 1.2 is ready: version, notes, README, docs. *To carry on:* Ted says when to tag `v1.2` and push; nothing since `v1.1.1` is pushed. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`.
+*After stage 10 (Ted, Dec 21, 2026):* `return f(x)` is added ("Notes for version 1.2"). `else if` waits, and is still counted: 4 times so far (part 2 once, part 3 once, part 4 twice), none since. Another AI looks at where the time of `make test` goes. 1.2 is released: tagged `v1.2` and pushed, Dec 21, 2026. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`.
 
 *Rules from Ted for the whole stage:* one thread, no callback on SDL's audio thread; SDL's memory goes back through SDL's calls, never `heap_free`, and at the end JP10's heap has nothing in use; the frame wait is `SDL_Delay` or a timer, never a loop that spins; what the language lacks is told, with how often, and no syntax is invented; our own name, colours and art, no film names anywhere; `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end of the stage Ted wants to see:* the files and their line counts, a picture of a round from the Xvfb test, how much CPU the game takes, the frame times, what SDL made awkward in JP10, and a list of things to try by hand.
 
