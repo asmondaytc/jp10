@@ -2852,6 +2852,18 @@ for kind in normal junk check; do
         bad "printf and print take turns, in order ($kind build)" "$(cat "$OUT/cprint.out")"
     fi
 done
+# names of our own that C has too, in a program that uses C: a library's
+# public data name main, and its private names strlen and puts (tests/cnames)
+for kind in normal junk check; do
+    jbuild $kind tests/cnames/cnames.j10 2> "$OUT/cnames.err"
+    tests/cnames/cnames > "$OUT/cnames.out" 2>> "$OUT/cnames.err"
+    if cmp -s "$OUT/cnames.out" tests/cnames/cnames.expected; then
+        ok "a library's own main, strlen and puts stay apart from C's ($kind build)"
+    else
+        bad "a library's own main, strlen and puts stay apart from C's ($kind build)" "$(cat "$OUT/cnames.err")" \
+            "$(diff tests/cnames/cnames.expected "$OUT/cnames.out")"
+    fi
+done
 diff lib/print.j10 lib/print_c.j10 > "$OUT/print_c.diff"
 if cmp -s "$OUT/print_c.diff" tests/print_c.diff; then
     ok "print_c.j10 is print.j10 with only the fflush before each write"
@@ -3857,6 +3869,25 @@ if [ $status = 1 ] && grep -q 'broken.c:4:.*error: expected' "$LE/broken.out" \
     ok "learn: C that does not compile shows gcc's message, and status 1"
 else
     bad "learn: C that does not compile" "status $status" "$(cat "$LE/broken.out")"
+fi
+# an objdump that writes something learn does not expect (here a relocation on
+# a line of its own, which -w puts beside the instruction): it stops with the
+# line, and guesses nothing
+mkdir -p "$LE/bin"
+cat > "$LE/bin/objdump" <<'EOF2'
+#!/bin/sh
+PATH=${PATH#*:}         # the real one, after this folder
+objdump "$@" | sed 's/^\( *[0-9a-f]*:\)\(.*\)$/\1\2\n\1\tR_X86_64_PLT32\tnowhere/'
+EOF2
+chmod +x "$LE/bin/objdump"
+PATH="$ROOT/$LE/bin:$PATH" $JP10 learn learn/count.c > "$LE/objdump.out" 2> "$LE/objdump.err"
+status=$?
+if [ $status = 1 ] && [ ! -s "$LE/objdump.out" ] \
+   && grep -q 'objdump wrote something it does not expect, in the instructions:$' "$LE/objdump.err" \
+   && grep -q 'R_X86_64_PLT32	nowhere$' "$LE/objdump.err"; then
+    ok "learn: an objdump it does not know stops it, with the line, and nothing is guessed"
+else
+    bad "learn: an objdump it does not know" "status $status" "$(head -5 "$LE/objdump.err")"
 fi
 # docs/learn.md: its worked lesson and its refused function are what jp10
 # learn prints for them

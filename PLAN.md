@@ -1696,6 +1696,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Fixed (tests, the same audit): with `JP10` given as a full path (`JP10=/home/me/jp10/jp10`, as the audit's coverage run did), 15 tests failed, on any build: `jp10 header --again`, and the editor's builds and marks. `jp10` was right; three test scripts put the project's folder in front of a path that was already full. `--again` is now tested by a full and by a relative path.
 
+- Tests (the same audit): seven functions of `jp10` never ran in any test. Three have a test now: `owner_of` and `renamed` (`tests/cnames`: a library whose public data is named `main` and whose private names are `strlen` and `puts`, in a program that uses C), and `bad_objdump` (an `objdump` that writes a line `jp10 learn` does not know). Four cannot be reached by any program or command: `sse_type` (named only in a `(void)` line), `learn_tool_versions` (nothing calls it), `stage_of` (its list of later statements is empty) and `unknown_rel` (the parser lets only the six relations through). **For Ted to answer: may these four go?** Nothing is deleted until then.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
