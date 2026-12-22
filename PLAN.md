@@ -1490,7 +1490,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 *Later (Ted, Dec 21, 2026; not now):*
 
 1. The three learn broken copies that only the lessons' text catches: give each a check that does not depend on gcc where one is possible, starting with `r11` left out of `changes`.
-2. The editor test "2 processes named menu" (editor in a real window, under F9): make it wait for the earlier process to exit instead of counting while it closes.
+2. The editor test "2 processes named menu" (editor in a real window, under F9): make it wait for the earlier process to exit instead of counting while it closes. (Done in stage 10: it waits, and it counts only programs in its own run's folder, by `/proc/PID/exe`, so another copy of the project running its tests cannot make it fail. A `menu` and a `notty` of another folder run beside it all the time, to hold this.)
 
 **Stage 9: where it stands** (kept up to date during the stage; enough to carry on from).
 

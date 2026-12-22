@@ -82,6 +82,18 @@ env -u WAYLAND_DISPLAY DISPLAY=":$number" GDK_BACKEND=x11 SDL_VIDEODRIVER=x11 \
     "$LITE_XL" "$OUT/work" > "$OUT/lite-xl.log" 2>&1 &
 lite=$!
 
+# A menu and a notty that are not this test's, as another copy of the
+# project running its tests has: they must not be counted.
+other="$OUT-other"
+rm -rf "$other"
+mkdir -p "$other"
+cp "$(command -v sleep)" "$other/menu"
+cp "$other/menu" "$other/notty"
+"$other/menu" 300 &
+menu=$!
+"$other/notty" 300 &
+notty=$!
+
 # At most three minutes.
 waited=0
 while kill -0 "$lite" 2> /dev/null; do
@@ -96,6 +108,9 @@ done
 # The display goes, and with it every window left on it.
 kill $xvfb 2> /dev/null
 wait $xvfb 2> /dev/null
+for p in $menu $notty; do
+    kill "$p" 2> /dev/null || echo "FAIL the menu and the notty of another folder ran until the end"
+done
 
 grep -v '^pictures ' "$OUT/results.txt" 2> /dev/null
 if ! grep -q '^done$' "$OUT/results.txt" 2> /dev/null; then
