@@ -17,6 +17,7 @@
 JP10=$1
 OUT=$2
 ROOT=$(pwd)
+case $JP10 in /*) ;; *) JP10=$ROOT/${JP10#./} ;; esac    # Lite XL runs in another folder
 . "$ROOT/tests/editor/find-lite-xl.sh"
 
 if [ -z "$LITE_XL" ] || [ ! -x "$LITE_XL" ]; then
@@ -57,7 +58,7 @@ ln -s "$ROOT/editor/lite-xl/jp10.lua" "$OUT/user/plugins/jp10.lua"
 cat > "$OUT/user/init.lua" <<EOF
 local core = require "core"
 local config = require "core.config"
-config.plugins.jp10 = { jp10 = "$ROOT/${JP10#./}" }
+config.plugins.jp10 = { jp10 = "$JP10" }
 if rawget(_G, "JP10_EDITOR_TESTS") then return end
 rawset(_G, "JP10_EDITOR_TESTS", true)
 core.add_thread(function()

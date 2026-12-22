@@ -3151,18 +3151,25 @@ if [ $HAVE_PKG = yes ]; then
     else
         bad "a description file made from another version gives a warning" "$(cat "$OUT/again/warn.txt")"
     fi
-    root=$(pwd)
-    (cd "$OUT/again" && PKG_CONFIG_PATH="$root/tests/header" "$root/$JP10" header --again mylib.j10) \
-        2> "$OUT/again/again.err"
-    PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
-    if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
-        ok "jp10 header --again makes the file again for the version installed, and the warning goes"
-    else
-        bad "jp10 header --again makes the file again" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
-            "$(diff tests/header/mylib.expected "$OUT/again/mylib.j10" | head -5)"
-    fi
+    # jp10 by its full path, then by one from the folder it is run in
+    cp "$OUT/again/mylib.j10" "$OUT/again/old"
+    for how in full relative; do
+        cp "$OUT/again/old" "$OUT/again/mylib.j10"
+        jp10_there=$JP10_ABS
+        [ $how = full ] || jp10_there=./jp10-here
+        ln -sf "$JP10_ABS" "$OUT/again/jp10-here"
+        (cd "$OUT/again" && PKG_CONFIG_PATH="$ROOT/tests/header" "$jp10_there" header --again mylib.j10) \
+            2> "$OUT/again/again.err"
+        PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
+        if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
+            ok "jp10 header --again makes the file again for the version installed, and the warning goes (jp10 by a $how path)"
+        else
+            bad "jp10 header --again makes the file again (jp10 by a $how path)" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
+                "$(diff tests/header/mylib.expected "$OUT/again/mylib.j10" | head -5)"
+        fi
+    done
 else
-    skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG" 2
+    skip "jp10 header --again, and the warning for another version (section 22)" "$NEED_PKG" 3
 fi
 command_error "jp10 header with a header gcc cannot find" 1 \
 "jp10: error: gcc cannot find no/such_header.h
@@ -4306,8 +4313,7 @@ else
             bad "lib/sdl2.j10 agrees with SDL's header" "$(head -12 "$SD/hdrcheck.txt")"
         fi
         cp lib/sdl2.j10 "$SD/lib/sdl2.j10"
-        case $JP10 in /*) sdl_jp10=$JP10 ;; *) sdl_jp10=$ROOT/$JP10 ;; esac
-        if (cd "$SD/lib" && "$sdl_jp10" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
+        if (cd "$SD/lib" && "$JP10_ABS" header --again sdl2.j10) > "$SD/again.txt" 2>&1 \
            && cmp -s "$SD/lib/sdl2.j10" lib/sdl2.j10; then
             ok "lib/sdl2.j10 is what jp10 header writes, every byte: --again gives the same file"
         else

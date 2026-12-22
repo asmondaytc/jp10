@@ -19,6 +19,7 @@ JP10=$1
 OUT=$2
 WITH=$3
 ROOT=$(pwd)
+case $JP10 in /*) ;; *) JP10=$ROOT/${JP10#./} ;; esac    # Lite XL runs in another folder
 . "$ROOT/tests/editor/find-lite-xl.sh"
 PLUGINS=${XDG_CONFIG_HOME:-$HOME/.config}/lite-xl/plugins
 NASMKIT=${NASMKIT:-$PLUGINS/nasmkit.lua}
@@ -50,7 +51,7 @@ fi
 cat > "$OUT/user/init.lua" <<EOF
 local core = require "core"
 local config = require "core.config"
-config.plugins.jp10 = { jp10 = "$ROOT/${JP10#./}" }
+config.plugins.jp10 = { jp10 = "$JP10" }
 -- (Lite XL's strict mode refuses a global it does not know: rawget)
 if rawget(_G, "JP10_EDITOR_TESTS") then return end
 rawset(_G, "JP10_EDITOR_TESTS", true)
