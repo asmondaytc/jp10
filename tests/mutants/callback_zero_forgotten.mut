@@ -1,0 +1,11 @@
+# 0 for a callback leaves the register as it was.
+file lower.c
+old
+        m.dst = d->params[i].reg;
+        m.dst_bits = d->params[i].type->bits;
+new
+        if (d->params[i].type->letter == 'c' && v->kind == V_NUMBER)
+            continue;
+        m.dst = d->params[i].reg;
+        m.dst_bits = d->params[i].type->bits;
+end

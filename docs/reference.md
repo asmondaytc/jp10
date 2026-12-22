@@ -763,14 +763,14 @@ functions
 | `link pkg-config NAME`, `link lib NAME` | Straight after the `use` lines: what `gcc` links with |
 | `c NAME(arg: TYPE, ...) returns TYPE` | A C function. No registers: C fixes them. No `uses` or `changes`: it destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`-`r11` and every `xmm` register |
 | `, ...)` | More arguments may follow, as for `printf` |
-| `callback` | The type of an argument that takes a function C will call |
+| `callback` | The type of an argument that takes a function C will call, or `0` for none |
 | `struct public NAME` with no braces | A struct whose contents only C knows; only pointers to it |
 
 C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused: only pointers to structs go to C.
 
 **Calling.** A C function is called like any function. Whole numbers below 32 bits are widened to 32, as C wants, and arguments past six whole numbers or eight decimals go on the stack. After `...`, a whole-number constant is an `i32` (an `i64` if it does not fit), a decimal constant an `f64`, and an `f32` is refused: convert it with `cvtss2sd`.
 
-**Callbacks.** `callback NAME(...)` declares a function C may call. Its arguments are in C's registers, in C's order (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; `xmm0` to `xmm7`), its result in `rax` or `xmm0`, and it may not list `rbx`, `rbp` or `r12`-`r15` in `changes`. Its name is a value only as an argument of type `callback`. A function that hands it to C lists what it uses and changes.
+**Callbacks.** `callback NAME(...)` declares a function C may call. Its arguments are in C's registers, in C's order (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; `xmm0` to `xmm7`), its result in `rax` or `xmm0`, and it may not list `rbx`, `rbp` or `r12`-`r15` in `changes`. Its name is a value only as an argument of type `callback`. Such an argument takes a plain `0` too, C's `NULL`: no callback. Nothing else goes there. A function that hands a callback to C lists what it uses and changes.
 
 **A program that uses C** (one that ends up with a `c` line): `start` is C's `main`, `exit` is C's `exit`, `use print` reads `lib/print_c.j10`, which empties C's buffers before it writes, and `gcc -no-pie` links it. A function named `main` is an error there. The program's own names stay local, so they never meet C's.
 

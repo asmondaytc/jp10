@@ -840,6 +840,10 @@ gcc -shared -fPIC -Itests/header/inc -o "$OUT/header/libmylib.so" tests/header/m
 mkdir -p "$OUT/widen"
 gcc -shared -o "$OUT/widen/libwhole.so" tests/widen/whole.s
 cp tests/widen/widen.j10 tests/widen/whole.j10 "$OUT/widen/"
+# libgiven.so: C functions whose callbacks may be NULL (tests/nocallback)
+mkdir -p "$OUT/nocallback"
+gcc -shared -fPIC -o "$OUT/nocallback/libgiven.so" tests/nocallback/given.c
+cp tests/nocallback/nocallback.j10 tests/nocallback/given.j10 "$OUT/nocallback/"
 if [ $HAVE_PKG = yes ]; then
     PKG_CONFIG_PATH=tests/header $JP10 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.j10" \
         2> "$OUT/header/mylib.err"
@@ -1210,6 +1214,10 @@ check_c() {   # JP10
     LD_LIBRARY_PATH="$OUT/widen" "$OUT/widen/widen" > "$OUT/widen.got" 2> /dev/null
     cmp -s "$OUT/widen.got" tests/widen/widen.expected \
         || { why="widen: $(diff tests/widen/widen.expected "$OUT/widen.got" | head -3 | tr '\n' ' ')"; return 1; }
+    LIBRARY_PATH="$OUT/nocallback" JP10_TEST_BUILD=1 $1 build "$OUT/nocallback/nocallback.j10" 2> /dev/null \
+        || { why="nocallback does not build"; return 1; }
+    LD_LIBRARY_PATH="$OUT/nocallback" "$OUT/nocallback/nocallback" > "$OUT/nocallback.got" 2> /dev/null
+    cmp -s "$OUT/nocallback.got" tests/nocallback/nocallback.expected || { why="nocallback: a callback of 0 is not 0"; return 1; }
     $1 build tests/cprint.j10 2> /dev/null || { why="cprint does not build"; return 1; }
     tests/cprint > "$OUT/cprint.out" 2> /dev/null
     cmp -s "$OUT/cprint.out" tests/cprint.expected \
@@ -2938,6 +2946,18 @@ for kind in plain test check; do
     else
         bad "8- and 16-bit arguments reach C widened to 32 bits ($kind build)" \
             "$(grep -v '^jp10: note' "$OUT/widen.err")" "$(diff tests/widen/widen.expected "$OUT/widen.got" | head -6)"
+    fi
+done
+# 0 where C takes a callback is no callback: tests/nocallback/given.c says
+# which it was given, in registers and on the stack.
+for kind in normal junk check; do
+    LIBRARY_PATH="$OUT/nocallback" jbuild $kind "$OUT/nocallback/nocallback.j10" 2> "$OUT/nocallback.err"
+    LD_LIBRARY_PATH="$OUT/nocallback" "$OUT/nocallback/nocallback" > "$OUT/nocallback.got" 2>&1
+    if cmp -s "$OUT/nocallback.got" tests/nocallback/nocallback.expected; then
+        ok "0 where C takes a callback is no callback, in registers and on the stack ($kind build)"
+    else
+        bad "0 where C takes a callback is no callback ($kind build)" \
+            "$(cat "$OUT/nocallback.err")" "$(diff tests/nocallback/nocallback.expected "$OUT/nocallback.got")"
     fi
 done
 

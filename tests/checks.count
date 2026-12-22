@@ -11,7 +11,7 @@
 3    29    29
 4    8     8
 5    14    14
-6    713   713
+6    718   718
 7    13    13
 8    2     2
 9    1     1
@@ -26,7 +26,7 @@
 19   20    20
 20   406   406
 21   84    84
-22   48    48
+22   51    51
 23   47    47
 24   94    94
 25   122   122
@@ -41,7 +41,7 @@ lightwall-window  58   58
 lightwall-x11     33   33
 
 # The least there must be of the files some checks go through.
-broken-copies   84    84
+broken-copies   86    86
 wc-files       1690  1690
 tac-files      1770  1770
 regs-files     141   141

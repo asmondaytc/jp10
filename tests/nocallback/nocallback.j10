@@ -1,0 +1,55 @@
+# nocallback: 0 where C takes a callback means none (stage 11).
+# C calls each callback it is given and tells which it was given, first in
+# registers and then on the stack.  none hands over no callback, so it lists
+# nothing for one: calls is not in its changes.
+program nocallback
+use print
+use given
+
+data    calls : i64 = 0
+
+functions
+    callback one(rdi n: i32)
+        returns rax i32
+        changes calls
+
+    none()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    start()
+
+code
+function one {
+    inc calls
+    return n
+}
+
+function none {
+    return two(0, 1, 0)
+}
+
+function start {
+    regs  rbx got : i32
+
+    mov none(), got
+    call print(got)
+    mov two(one, 1, 0), got
+    call print(" ", got)
+    mov two(0, 1, one), got
+    call print(" ", got)
+    mov two(one, 1, one), got
+    call print(" ", got, "\n")
+
+    mov last(0, 0, 0, 0, 0, 1, 0, 0), got
+    call print(got)
+    mov last(0, 0, 0, 0, 0, 1, one, 0), got
+    call print(" ", got)
+    mov last(0, 0, 0, 0, 0, 1, 0, one), got
+    call print(" ", got)
+    mov last(0, 0, 0, 0, 0, 1, one, one), got
+    call print(" ", got, "\n")
+
+    call print(calls, " calls\n")
+    call exit(0)
+}

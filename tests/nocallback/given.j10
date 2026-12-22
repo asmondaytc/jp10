@@ -1,0 +1,7 @@
+# given: the functions of given.c (stage 11, tests/nocallback)
+library given
+link lib given
+
+functions
+    public c two(f: callback, n: i32, g: callback) returns i32
+    public c last(a: i64, b: i64, c: i64, d: i64, e: i64, n: i64, f: callback, g: callback) returns i32

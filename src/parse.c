@@ -446,6 +446,10 @@ static void arg_from_expr(Arg *a, Expr *e)
         a->negative = e->a->value != 0;
         a->value = e->a->value;
         a->text = e->a->text;
+        if (!a->negative) {             /* -0 is 0, but not a plain 0 */
+            a->text = xmalloc(strlen(e->a->text) + 2);
+            sprintf(a->text, "-%s", e->a->text);
+        }
     } else if (e->kind == E_NAME) {
         a->kind = A_NAME;
         a->name = e->name;
