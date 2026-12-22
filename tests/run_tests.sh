@@ -2103,35 +2103,52 @@ if section 19; then
 # must be refused exactly where jp10 regs says the name has no value, and
 # a jump exactly where it says the flags are not set for it.
 for src in tests/*.j10 tests/*/*.j10 tests/libs/*/*.j10 tests/libs7/*/*.j10; do
-    case "$src" in tests/errors/*) continue ;; esac
+    case "$src" in tests/errors/*|tests/out/*) continue ;; esac
     # (a file of declarations only has no lines to compare)
     [ -f "$src" ] && grep -q '^function ' "$src" && $JP10 check "$src" > /dev/null 2>&1 \
         && echo "$src"
 done > "$OUT/regs.list"
-mkdir -p "$OUT/regs"
 ls lib/print.j10 lib/strings.j10 lib/arena.j10 lib/arena_check.j10 lib/heap.j10 \
    lib/heap_check.j10 lib/term.j10 >> "$OUT/regs.list"     # the libraries too
 enough regs-files $(wc -l < "$OUT/regs.list") "the programs jp10 regs is compared on"
-# The files in $JOBS groups of about as many lines each (the longest
-# first, each to the group with the fewest lines so far), one regsagree
-# for each group at once; then their counts added up.
+# One regsagree for each file, and for a large one several, each with a share
+# of its lines: a line takes longer the longer its file is.  $JOBS run at
+# once, the largest first, each taking the next piece not yet taken (mkdir is
+# the lock).  Every piece must end, and every file have something compared.
+REGS_PIECE=60               # a file has one piece for every so many lines
+rm -rf "$OUT/regs"
+mkdir -p "$OUT/regs"
 xargs wc -l < "$OUT/regs.list" | grep -v ' total$' | sort -rn \
-    | awk -v jobs="$JOBS" -v dir="$OUT/regs" '
-        { g = 1; for (k = 2; k <= jobs; k++) if (n[k] < n[g]) g = k
-          n[g] += $1; print $2 > (dir "/group" g ".list") }'
-for list in "$OUT"/regs/group*.list; do
-    g=${list%.list}
-    tests/tools/regsagree --every $REGS_EVERY "$JP10" "$g" $(cat "$list") > "$g.out" &
+    | awk -v lines=$REGS_PIECE '{ n = int(($1 + lines - 1) / lines); if (n < 1) n = 1
+          for (k = 1; k <= n; k++) print k, n, $2 }' > "$OUT/regs/pieces"
+j=1
+while [ $j -le "$JOBS" ]; do
+    (
+        i=0
+        while read -r k n f; do
+            i=$((i + 1))
+            mkdir "$OUT/regs/$i" 2> /dev/null || continue
+            tests/tools/regsagree --every $REGS_EVERY --part "$k" "$n" "$JP10" "$OUT/regs/$i" "$f" \
+                > "$OUT/regs/$i.out" 2>&1 < /dev/null
+            echo "ended $?" >> "$OUT/regs/$i.out"
+            rm -rf "$OUT/regs/$i/copies"
+        done < "$OUT/regs/pieces"
+    ) &
+    j=$((j + 1))
 done
 wait
-cat "$OUT"/regs/group*.out > "$OUT/regs.out"
+cat "$OUT"/regs/*.out > "$OUT/regs.out"
 regs_counts=$(awk '/^compared / { c += $2; r += substr($3, 2); d += $NF }
                    END { printf "compared %d (%d where it has no value or the flags are not set), disagreed %d", c, r, d }' "$OUT/regs.out")
-if ! grep -v '^compared ' "$OUT/regs.out" | grep -q . && [ "${regs_counts##* }" = 0 ] \
-   && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$(ls "$OUT"/regs/group*.list | wc -l)" ]; then
-    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $(ls "$OUT"/regs/group*.list | wc -l) jobs: $regs_counts"
+regs_blind=$(awk '$1 == "file" { n[$2] += $3 } END { for (f in n) if (n[f] == 0) print f ": nothing was compared" }' "$OUT/regs.out")
+regs_pieces=$(wc -l < "$OUT/regs/pieces")
+regs_said=$(grep -v '^compared \|^file \|^ended 0$' "$OUT/regs.out")
+if [ -z "$regs_said" ] && [ -z "$regs_blind" ] && [ "${regs_counts##* }" = 0 ] && [ "$regs_pieces" -gt 0 ] \
+   && [ "$(grep -c '^compared ' "$OUT/regs.out")" = "$regs_pieces" ] \
+   && [ "$(awk '$1 == "file" { print $2 }' "$OUT/regs.out" | sort -u | wc -l)" = "$(wc -l < "$OUT/regs.list")" ]; then
+    ok "jp10 regs agrees with the register check on $(q "every 20th line" "every line") of $(wc -l < "$OUT/regs.list") programs and libraries, in $regs_pieces pieces: $regs_counts"
 else
-    bad "jp10 regs agrees with the register check on every line" "$(grep -v '^compared ' "$OUT/regs.out" | head -20)" "$regs_counts"
+    bad "jp10 regs agrees with the register check on every line" "$(printf '%s\n' "$regs_said" | head -20)" "$regs_blind" "$regs_counts"
 fi
 
 # 1,000 random functions: what every path brings to each line, worked

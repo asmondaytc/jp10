@@ -1698,6 +1698,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Tests (the same audit): seven functions of `jp10` never ran in any test. Three have a test now: `owner_of` and `renamed` (`tests/cnames`: a library whose public data is named `main` and whose private names are `strlen` and `puts`, in a program that uses C), and `bad_objdump` (an `objdump` that writes a line `jp10 learn` does not know). Four cannot be reached by any program or command: `sse_type` (named only in a `(void)` line), `learn_tool_versions` (nothing calls it), `stage_of` (its list of later statements is empty) and `unknown_rel` (the parser lets only the six relations through). **For Ted to answer: may these four go?** Nothing is deleted until then.
 
+- Tests (the same audit): the comparison of `jp10 regs` with the register check on every line is a queue of pieces now, 60 lines of a file each, which `JP10_JOBS` workers take from. Before, the files were dealt out once, one job each, and one long file (`tests/dupes.j10`) kept a job busy long after the others were done: 242 s with 4 jobs, and no faster with 12. Now 180 s with 4. The same 71,888 lines are compared.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
