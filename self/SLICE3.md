@@ -9,7 +9,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 3. Places. Done below.
 4. Instructions. Done below.
 5. Decimals. Done below.
-6. if and calls.
+6. if and calls. Done below.
 7. print, return, preserve, asm and blocks.
 8. uses, changes, library and reached warnings.
 9. jp10 names, where, places and public.
@@ -211,6 +211,47 @@ The growth since piece 4, same reading:
 | `if` where C would write `else if` | 12 in 6 chains | |
 
 There is no `else if`. This C slice has 10. The checker adds no parallel arrays. The word tables stay in the parser library.
+
+## Piece 6
+
+The growth of `self/check.j10` since piece 5, against `src/check.c` from the if pass through `check_dest` (lines 3277–3761).
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since piece 5 | 1,408 | 6,936 | 47,984 |
+| the C slice | 412 | 2,522 | 21,323 |
+
+That is 2.75 times the words. Four times this slice is about 10,100 words, so the piece is under the stop by about 3,150 words. The call driver at lines 4300–4381 is 293 words and is what runs these checks. Print, the shape of a return, stack arguments and carry stay for the next piece. Four times the slice and that driver together is about 11,300 words, and the piece is under that stop too.
+
+The whole checker is 11,876 lines, 50,148 words, 365,855 characters. `self/ptree.j10` was not edited.
+
+`sh self/ctest.sh` compared 942 files with `./jp10 check`. 768 matched and none failed. Of the files the C accepts, 191 are in the strict set. 158 files the C rejects belong to later pieces. Four differ and are later: `start` cannot return, `printf` takes at least one argument, a return of no value from a function with no result, and one public name that clashes with `lib/print.j10`. Twelve accepted files are left out of the strict set. Each warns only about a later check: a use or change the body never touches, or a line that cannot run. A pointer stepped by the wrong number of bytes matches the C checker, and so does struct padding. A library that lives in `apps/` or `games/`, including the libraries of `apps/mdedit`, is copied beside the program for both checkers. None is left missing.
+
+### Awkward counts
+
+These are counts inside the whole `self/check.j10`, comments left out, by the same reading as piece 1. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 7,417 lines | 36,349 |
+| `regs` and `stack` | 1,331 lines | 4,664 |
+| `uses`, `changes`, `returns` | 357 lines | 1,650 |
+| `preserve` | 166 lines | 819 |
+| a call moved into a name, then tested | 343 pairs | 3,570 |
+| `if` where C would write `else if` | 210 in 118 chains | |
+
+The growth since piece 5, same reading:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 936 lines | 5,527 |
+| `regs` and `stack` | 190 lines | 640 |
+| `uses`, `changes`, `returns` | 28 lines | 118 |
+| `preserve` | 12 lines | 57 |
+| a call moved into a name, then tested | 32 pairs | 321 |
+| `if` where C would write `else if` | 24 in 15 chains | |
+
+There is no `else if`. This C slice has none. The call driver has one. The checker adds no parallel arrays. The word tables stay in the parser library.
 
 ## From main
 

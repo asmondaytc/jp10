@@ -3,9 +3,13 @@
 #
 #   sh self/ctest.sh
 #
-# Every .j10 file under lib/, self/ and tests/, except tests/out.  A
-# sibling NAME.syscalls is the declarations file for both.  An accepted
-# file (./jp10 check exits 0) must match on stdout, stderr and status.
+# Every .j10 file under lib/, self/, tests/, apps/ and games/, except
+# tests/out.  A program that uses a library living in apps/ or games/,
+# or the header test's mylib, is copied into a temp directory with those
+# libraries beside it, so both checkers find the same files.  A sibling
+# NAME.syscalls of the original program is the declarations file for
+# both.  An accepted file (./jp10 check exits 0) must match on stdout,
+# stderr and status.
 # A padding warning is part of this piece.  A file ./jp10 check rejects
 # must match when its first error is one this piece owns.  Anything else
 # it rejects is counted as later.  A pointer stepped by the wrong number
@@ -19,8 +23,85 @@ echo "building the JP10 checker"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-find lib self tests -path tests/out -prune -o -name '*.j10' -print \
+find lib self tests apps games -path tests/out -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
+
+# Library name to the file that defines it, for names that are not in lib/.
+# The first path in sorted order wins.  mylib is the header the tests
+# compare; jp10 header writes it, and it is not a .j10 source file.
+: > "$tmp/libindex"
+: > "$tmp/libnames"
+find apps games -name '*.j10' | sort | while IFS= read -r f; do
+    name=$(sed -n 's/^library //p' "$f" | head -n 1 | awk '{ print $1 }')
+    [ -n "$name" ] || continue
+    [ -f "lib/$name.j10" ] && continue
+    if grep -F -x -q -- "$name" "$tmp/libnames"; then
+        continue
+    fi
+    printf '%s\n' "$name" >> "$tmp/libnames"
+    printf '%s\t%s\n' "$name" "$f" >> "$tmp/libindex"
+done
+if [ -f tests/header/mylib.expected ]; then
+    printf 'mylib\ttests/header/mylib.expected\n' >> "$tmp/libindex"
+fi
+
+# Where both checkers should read this program.  Printed path.  A library
+# the checker would not find beside the program or in lib/ is copied in,
+# and so is every library that copy itself uses.
+stage_of() {
+    srcfile=$1
+    progdir=$(dirname "$srcfile")
+    : > "$tmp/seen"
+    : > "$tmp/closure"
+    : > "$tmp/q"
+    printf '%s\n' "$srcfile" > "$tmp/q"
+    qi=0
+    need_stage=0
+    while :; do
+        qi=$((qi + 1))
+        cur=$(sed -n "${qi}p" "$tmp/q")
+        [ -n "$cur" ] || break
+        dir=$(dirname "$cur")
+        sed -n 's/^use //p' "$cur" > "$tmp/uses"
+        while IFS= read -r useline; do
+            name=$(printf '%s\n' "$useline" | awk '{ print $1 }')
+            [ -n "$name" ] || continue
+            if grep -F -x -q -- "$name" "$tmp/seen"; then
+                continue
+            fi
+            if [ -f "$dir/$name.j10" ]; then
+                got="$dir/$name.j10"
+            elif [ -f "lib/$name.j10" ]; then
+                printf '%s\n' "$name" >> "$tmp/seen"
+                continue
+            else
+                got=$(awk -F '\t' -v n="$name" '$1 == n { print $2; exit }' "$tmp/libindex")
+                [ -n "$got" ] || continue
+            fi
+            case "$got" in
+                lib/*) printf '%s\n' "$name" >> "$tmp/seen"; continue ;;
+            esac
+            printf '%s\n' "$name" >> "$tmp/seen"
+            printf '%s\t%s\n' "$name" "$got" >> "$tmp/closure"
+            printf '%s\n' "$got" >> "$tmp/q"
+            if [ "$got" != "$progdir/$name.j10" ]; then
+                need_stage=1
+            fi
+        done < "$tmp/uses"
+    done
+    if [ "$need_stage" -eq 0 ]; then
+        printf '%s\n' "$srcfile"
+        return
+    fi
+    dest=$(mktemp -d "$tmp/stage.XXXXXX")
+    cp "$srcfile" "$dest/$(basename "$srcfile")"
+    while IFS= read -r row; do
+        name=${row%%	*}
+        got=${row#*	}
+        cp "$got" "$dest/$name.j10"
+    done < "$tmp/closure"
+    printf '%s\n' "$dest/$(basename "$srcfile")"
+}
 
 : > "$tmp/fail"
 : > "$tmp/later-accept"
@@ -197,7 +278,39 @@ owns() {
         -e 'this line needs no scratch register for decimals' \
         -e 'via xmm15 is not needed' \
         -e 'the scratch register this line uses for decimals' \
-        -e 'which cannot be used whole'
+        -e 'which cannot be used whole' \
+        -e 'this test compares two constants' \
+        -e 'one is a decimal and the other is not' \
+        -e 'a test compares numbers and pointers' \
+        -e 'this test needs two scratch registers' \
+        -e 'so the test would always give the same answer' \
+        -e 'this if uses xmm15' \
+        -e 'this if needs' \
+        -e 'takes no arguments' \
+        -e 'takes a callback, but' \
+        -e 'is not declared as a callback' \
+        -e 'only a number or a constant can follow a minus sign' \
+        -e 'but a string was given' \
+        -e 'is not a reads pointer, but a string was given' \
+        -e 'reached through a scratch register' \
+        -e 'so it is passed as' \
+        -e 'which cannot be passed whole' \
+        -e 'but a number was given' \
+        -e 'is a pointer (' \
+        -e 'is a number (' \
+        -e 'is a whole number, and argument' \
+        -e 'is a decimal, and argument' \
+        -e 'is a reads pointer, and argument' \
+        -e 'never returns, so it has no result' \
+        -e 'has no result to ' \
+        -e 'must go into a variable, not a constant' \
+        -e 'which cannot hold a result' \
+        -e 'which points to reads pointers, and' \
+        -e 'keeping this result needs two scratch registers' \
+        -e 'where the result comes back' \
+        -e 'start cannot be called' \
+        -e 'can only be left out when' \
+        -e 'bytes long, which does not fit'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
@@ -224,15 +337,16 @@ n=0
 while IFS= read -r path; do
     n=$((n + 1))
     base=${path%.j10}
+    run=$(stage_of "$path")
     if [ -f "$base.syscalls" ]; then
-        JP10_SYSCALLS="$base.syscalls" ./jp10 check "$path" > "$tmp/c.out" 2> "$tmp/c.err"
+        JP10_SYSCALLS="$base.syscalls" ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check "$path" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        ./self/check "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
-        ./jp10 check "$path" > "$tmp/c.out" 2> "$tmp/c.err"
+        ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check "$path" > "$tmp/j.out" 2> "$tmp/j.err"
+        ./self/check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     fi
 
