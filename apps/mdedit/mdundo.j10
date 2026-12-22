@@ -1,0 +1,335 @@
+######################################################################
+##  mdundo.j10: the changes to a text, back and forward (stage 11)
+######################################################################
+# Every change is noted: where, and the bytes that came or went.  Places are
+# in letters, as GTK counts them, not in bytes.  A change taken back is not
+# forgotten, until another one is noted.
+#
+#     call undo_note(at, bytes, n, 1)       # they came; 0: they went
+#     ...
+#     lea c, cp
+#     loop {                                # one step back
+#         mov undo_back(cp), more
+#         if more = 0 { break }             # nothing to take back
+#         ...                               # c.added = 1: take c.chars letters out at c.at
+#         if c.last = 1 { break }
+#     }
+#
+# What is typed one letter after another is one step up to the end of a word,
+# and so are letters deleted one after another.  Between undo_group(1) and
+# undo_group(0) everything is one step.  undo_changed says whether the text
+# is another one than at undo_saved.
+#
+# When there is no memory, every step is forgotten, and the text counts as
+# changed: nothing is taken back wrong.
+library mdundo
+use strbuf
+use heap
+
+const   NO_MEMORY = -12
+        BAD       = -22
+
+struct  public Change {
+            at: i64, chars: i64         # in letters
+            bytes: reads *u8, n: i64    # good until the next undo_note
+            added: i32                  # 1: they came, 0: they went
+            last: i32                   # 1: the step ends with it
+        }
+        Note {
+            at: i64, chars: i64
+            start: i64, n: i64          # its bytes, in bytes_
+            added: i32
+            joined: i32                 # 1: in one step with the one before
+        }
+data    notes  : *Note = 0
+        room   : i64 = 0
+        count  : i64 = 0
+        done   : i64 = 0                # those before it are in the text
+        saved  : i64 = 0                # done, when it was saved; -1: no longer there
+        group  : i32 = 0                # 1: open; 2: open, with a note in it
+        ready  : i32 = 0                # bytes_ is there
+        closed : i32 = 0                # nothing joins the last step
+buffers bytes_ : StrBuf
+
+functions
+    public undo_note(rdi at: i64, rsi bytes: reads *u8, rdx n: i64, rcx added: i32)
+        returns rax status: i64         # 0; -12: no memory; -22: n is below 1
+        changes rcx, rdx, rsi, rdi, r8-r11, notes, room, count, done, saved, group, ready, closed, bytes_
+    public undo_group(rdi open: i32)
+        changes group, closed
+    public undo_join(rdi on: i32)       # 1: the next ones are in the step of the last
+        changes group                   # one, until undo_join(0)
+    public undo_back(rdi out: *Change)  # the next one to take back
+        returns rax more: i64           # 1; or 0: there is none
+        uses notes, bytes_
+        changes rdi, rcx, rdx, rsi, r11, done, closed
+    public undo_forward(rdi out: *Change)       # the next one to do again
+        returns rax more: i64
+        uses notes, count, bytes_
+        changes rdi, rcx, rdx, rsi, r11, done, closed
+    public undo_saved()
+        uses done
+        changes rax, saved
+    public undo_changed()
+        returns rax yes: i64
+        uses done, saved
+    public undo_free()                  # everything forgotten; ready for another text
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, notes, room, count, done, saved, group, ready, closed, bytes_
+
+    letters(rdi p: reads *u8, rsi n: i64)
+        returns rax count_: i64
+        changes rcx, rsi, rdi
+    joins(rdi at: i64, rsi bytes: reads *u8, rdx chars: i64, rcx added: i32)
+        returns rax yes: i32            # is it in one step with the last one?
+        uses notes, count, saved, group, closed, bytes_
+        changes rdi, r8, r9, r10, r11
+    hand(rdi out: *Change, rsi k: i64)  # note k
+        uses notes, bytes_
+        changes rax, rcx, r11
+
+code
+function letters {
+    regs  rcx c : u8
+
+    mov 0, count_
+    loop {
+        cmp 0, n
+        jle break
+        mov p[0], c
+        add 1, p
+        dec n
+        and 0xC0, c
+        if c != 0x80 { inc count_ }     # the others go on with a letter
+    }
+}
+
+function joins {
+    regs  r8  last : *Note
+          r9  k    : i64
+          r10 p    : reads *u8
+
+    mov 0, yes
+    if group = 2 { mov 1, yes }
+    if group != 0 || count = 0 || count = saved || closed = 1 { return }
+    mov count, k
+    dec k
+    mov notes, last
+    lea last[k], last
+    # one letter, right after the last ones, or right before when they go
+    if chars != 1 || last.added != added { return }
+    if added = 1 {
+        mov last.at, k
+        add last.chars, k
+        if k != at || bytes[0] = '\n' { return }
+        mov last.start, k
+        add last.n, k
+        mov bytes_.p, p
+        if (p[k - 1] = ' ' || p[k - 1] = '\n') && bytes[0] != ' ' { return }
+        mov 1, yes
+        return
+    }
+    if at = last.at { mov 1, yes }
+    inc at
+    if at = last.at { mov 1, yes }
+}
+
+function undo_note {
+    regs  rbx kat    : i64
+          r12 kn     : i64
+          r13 kbytes : reads *u8
+          r14 kadded : i32
+          r15 join   : i32
+          rbp kchars : i64
+          rax r      : i64
+          r8  q      : *u8
+          rax yes    : i32
+          rdi b      : *StrBuf
+          rdi old    : *Note
+          rsi size   : i64
+          rcx k      : i64
+          rdx note   : *Note
+          rdx cut    : i64
+
+    mov BAD, status
+    if n < 1 { return }
+    preserve rbx, rbp, r12-r15 {
+        mov at, kat
+        mov bytes, kbytes
+        mov n, kn
+        mov added, kadded
+        if ready = 0 {
+            lea bytes_, b
+            mov strbuf_init(b), r
+            if r < 0 {
+                mov -1, saved
+                mov NO_MEMORY, status
+                return
+            }
+            mov 1, ready
+        }
+        if done < count {               # those taken back are forgotten now
+            if saved > done { mov -1, saved }
+            mov done, k
+            mov k, count
+            mov notes, note
+            mov note[k].start, size
+            mov bytes_.length, cut
+            sub size, cut
+            lea bytes_, b
+            call strbuf_remove(b, size, cut)
+        }
+        mov letters(kbytes, kn), kchars
+        mov joins(kat, kbytes, kchars, kadded), yes
+        mov yes, join
+        mov 1, r
+        if count >= room {
+            mov count, size
+            add size, size
+            add 64, size
+            mov size, room
+            imul sizeof(Note), size
+            mov notes, old
+            if old = 0 { mov heap_alloc(size), q } else { mov heap_resize(old as *u8, size), q }
+            mov q as i64, r             # 0: no memory
+            if q != 0 { mov q as *Note, notes }
+        }
+        if r != 0 {
+            lea bytes_, b
+            mov strbuf_add_bytes(b, kbytes, kn), r
+            if r = 0 {
+                mov count, k
+                mov notes, note
+                lea note[k], note
+                mov kat, note.at
+                mov kchars, note.chars
+                mov bytes_.length, k
+                sub kn, k
+                mov k, note.start
+                mov kn, note.n
+                mov kadded, note.added
+                mov join, note.joined
+                inc count
+                mov count, k
+                mov k, done
+                if group = 1 { mov 2, group }
+                mov 0, closed
+                mov 0, status
+                return
+            }
+        }
+        mov group, join                 # no memory
+        call undo_free()
+        mov -1, saved
+        if join != 0 { mov 1, group }
+        mov NO_MEMORY, status
+    }
+}
+
+function undo_group {
+    mov open, group
+    mov 1, closed
+}
+
+function undo_join {
+    mov on, group
+    add on, group                       # 2: as in a group with a note in it
+}
+
+function hand {
+    regs  rcx note : *Note
+          rax x    : i64
+          rax p    : reads *u8
+          rax w    : i32
+
+    mov notes, note
+    lea note[k], note
+    mov note.at, x
+    mov x, out.at
+    mov note.n, x
+    mov x, out.n
+    mov note.chars, x
+    mov x, out.chars
+    mov note.added, w
+    mov w, out.added
+    mov bytes_.p, p
+    add note.start, p
+    mov p, out.bytes
+}
+
+function undo_back {
+    regs  rdx to   : *Change
+          rsi k    : i64
+          rcx note : *Note
+          rax j    : i32
+
+    mov 0, more
+    mov 1, closed
+    if done = 0 { return }
+    mov out, to
+    mov done, k
+    dec k
+    mov k, done
+    call hand(to, k)
+    mov notes, note
+    lea note[k], note
+    mov 1, to.last
+    mov note.joined, j
+    sub j, to.last
+    mov 1, more
+}
+
+function undo_forward {
+    regs  rdx to   : *Change
+          rsi k    : i64
+          rcx note : *Note
+          rax j    : i32
+
+    mov 0, more
+    mov 1, closed
+    mov done, k
+    if k >= count { return }
+    mov out, to
+    call hand(to, k)
+    inc k
+    mov k, done
+    mov 1, to.last
+    if k < count {
+        mov notes, note
+        lea note[k], note
+        mov note.joined, j
+        sub j, to.last
+    }
+    mov 1, more
+}
+
+function undo_saved {
+    regs  rax k : i64
+
+    mov done, k
+    mov k, saved
+}
+
+function undo_changed {
+    mov done, yes
+    if yes = saved { mov 0, yes } else { mov 1, yes }
+}
+
+function undo_free {
+    regs  rdi b : *StrBuf
+          rdi p : *Note
+
+    if ready = 1 {
+        lea bytes_, b
+        call strbuf_free(b)
+    }
+    mov notes, p
+    if p != 0 { call heap_free(p as *u8) }
+    mov 0, notes
+    mov 0, room
+    mov 0, count
+    mov 0, done
+    mov 0, saved
+    mov 0, group
+    mov 0, ready
+    mov 0, closed
+}

@@ -1,0 +1,8 @@
+# What is in an item does not move when its mark gets wider.
+file mdtools.j10
+old
+        if width > 0 {
+            call put_same(at, ' ', width)
+new
+        if width > 0 {
+end

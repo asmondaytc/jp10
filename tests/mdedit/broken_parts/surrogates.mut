@@ -1,0 +1,6 @@
+# A surrogate is taken for a letter.
+file mdfile.j10
+old
+        if c >= 0xD800 && c < 0xE000 { return 0 }
+new
+end

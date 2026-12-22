@@ -127,5 +127,11 @@
 /tests/tools/mdref
 /tests/tools/mdplaces
 /tests/tools/stopat
+/tests/tools/mdpress
+/tests/tools/mdsteps
+/tests/tools/utf8agree
+/tests/mdedit/filerun
+/tests/mdedit/toolrun
+/tests/mdedit/undorun
 /apps/mdedit/mdshow
 /tests/gtk/gtkshow

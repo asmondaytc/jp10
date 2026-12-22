@@ -1,0 +1,1750 @@
+######################################################################
+##  mdtools.j10: what each toolbar button writes (stage 11)
+######################################################################
+# tool_edit says what a button does to a text, and changes nothing itself:
+# at out.at, out.remove bytes go and out.fresh comes, and then out.select to
+# out.select_upto is selected.  It is one change, whatever the button, so it
+# is one step to undo.
+#
+#     buffers e : Edit
+#     ...
+#     lea e, ep
+#     mov tool_edit(TOOL_BOLD, text, n, from, upto, ep), status
+#     ...
+#     call edit_free(ep)
+#
+# Pressed again, a button takes its mark off.  With nothing selected it
+# writes an example, with the word to replace selected.  What is read with
+# md_read decides, so ** inside code is never taken for bold.
+#
+# The new text is written from left to right: go_to copies the old text as
+# far as a place, put adds something there, and cut leaves something out.
+library mdtools
+use strbuf
+use heap
+use markdown
+
+const   public TOOL_HEADING1 = 0
+        public TOOL_HEADING2 = 1
+        public TOOL_HEADING3 = 2
+        public TOOL_BOLD     = 3
+        public TOOL_ITALIC   = 4
+        public TOOL_CODE     = 5
+        public TOOL_BLOCK    = 6        # a code block
+        public TOOL_BULLETS  = 7
+        public TOOL_NUMBERS  = 8
+        public TOOL_QUOTE    = 9
+        public TOOL_LINK     = 10
+        public TOOL_RULE     = 11
+        public TOOL_TABLE    = 12
+        public TOOLS         = 13
+
+        # in the map: what each byte of the text is
+        IS_TEXT  = 1                    # of a paragraph, a heading or a cell
+        IS_MARK  = 2                    # it opens or closes a span
+        IS_IN    = 4                    # inside a span of the kind asked for
+        IS_CUT   = 8                    # it goes
+        IS_OPEN  = 16                   # a mark goes before it
+        IS_CLOSE = 32                   # and before that, one that closes
+        SHIFTS   = 4                    # items in items, and room
+        NO_MEMORY = -12
+        NO_TOOL   = -22
+
+struct  public Edit {
+            at: i64, remove: i64
+            fresh: StrBuf
+            select: i64, select_upto: i64
+        }
+        # Lines before upto move right by width, or left when it is below 0.
+        Shift { upto: i64, width: i64 }
+        Tool {
+            m: Markdown
+            src: reads *u8, n: i64
+            from: i64, upto: i64        # what is selected, or the lines it is on
+            first: i64, last: i64       # what is selected, as it was
+            e: *Edit
+            done: i64                   # the old text is copied as far as this
+            started: i64, failed: i64, picked: i64
+            map: *u8                    # one byte for each of the text's, and one
+            kind: i32, _pad: u32        # of span, or of list: -1 for bullets
+            # the line line_at looked at
+            ls: i64, le: i64, next: i64 # its start and end, and the next one's start
+            blank: i64                  # nothing on it, but perhaps a >
+            near: i64                   # the last block that starts before its end
+            leaf: i64                   # the block with no block in it, or -1
+            list: i64, item: i64, quote: i64    # the innermost it is in, or -1
+            starts: i64                 # the item starts on this line
+            after_quote: i64            # where the line goes on after a >
+            words: i64                  # where its text starts, after every mark
+            # items whose marks changed
+            shifts: Shift[SHIFTS], nshifts: i64
+            counts: i64[SHIFTS]         # the number of the next item, outer list first
+        }
+data    tips : reads *u8[TOOLS] = {
+            "Heading 1: # text", "Heading 2: ## text", "Heading 3: ### text",
+            "Bold: **text**", "Italic: *text*", "Code: `text`",
+            "Code block: ``` on the line before, and on the line after",
+            "Bullet list: - text", "Numbered list: 1. text", "Quote: > text",
+            "Link: [text](address)", "Line across: ---",
+            "Table: | Column 1 | Column 2 |" }
+buffers t    : Tool
+        tiny : u8[32]                   # a mark being made
+
+functions
+    # What the button TOOL_... does to n bytes of text, which a zero byte
+    # ends, when from to upto is selected.  out.fresh comes from the heap:
+    # edit_free gives it back, also after a failure.
+    public tool_edit(rdi tool: i64, rsi text_: reads *u8, rdx n: i64, rcx from: i64, r8 upto: i64, r9 out: *Edit)
+        returns rax status: i64         # 0; -12; or -22: no such button, or place
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, t, tiny
+    public edit_free(rdi e: *Edit)      # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public tool_tip(rdi tool: i64)      # what it is called, and what it writes
+        returns rax tip: reads *u8
+        uses tips
+        changes rdi, r11
+
+    # ---- the new text ----
+    go_to(rdi at: i64)                  # the old text as far as at
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    put_bytes(rdi at: i64, rsi s: reads *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    put(rdi at: i64, rsi s: reads *u8)  # s, before what is at at
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    put_same(rdi at: i64, rsi c: u8, rdx n: i64)        # n times c
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    put_example(rdi at: i64, rsi s: reads *u8)          # s, selected
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    cut(rdi at: i64, rsi upto: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    finish()                            # the selection, where nothing was put for it
+        changes r11, rax, rcx, rdx, t
+
+    # ---- marks inside a line ----
+    space(rdi at: i64)                  # is it a space, a tab or a line's end?
+        returns rax i64
+        uses t
+        changes rcx, r11
+    make_map()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    fill(rdi from: i64, rsi upto: i64, rdx bits: u8)    # those bits set in the map
+        uses t
+        changes rax, rcx, rdi, r11
+    marks(rdi tool: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    all_in()                            # is all that is selected inside such spans?
+        returns rax i64                 # 1, 0, or -1: there is no text in it
+        uses t
+        changes rcx, rdx, rsi, rdi, r8, r11
+    widen(rdi leaf: i64, rsi span: i64) # marks to go around what is selected of a
+        returns rax i64                 # leaf; gives its first span after them
+        uses t
+        changes rcx, rdx, rsi, rdi, r8-r11
+    write_marks(rdi tool: i64)          # what the map says
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    ends(rdi at: i64)                   # where the marks that open at at close
+        returns rax upto: i64
+        uses t
+        changes rcx, rdx
+    ticks(rdi from: i64, rsi upto: i64) # the most backticks in a row
+        returns rax most: i64
+        uses t
+        changes rcx, rdx, rdi, r11
+    address(rdi at: i64)                # is it the address of a page, up to its
+        returns rax i64                 # closing mark?
+        uses t
+        changes rcx, rdx, rdi, r11
+
+    # ---- whole lines ----
+    line_at(rdi at: i64)                # the line that starts at at; each one after
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t      # the last one asked for
+    first_line()                        # the first line of what is selected
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    end_of_lines()                      # moves t.upto to the end of the last one
+        changes rax, rcx, rdx, r11, t
+    line_before()                       # is the line before this one blank, or none?
+        returns rax i64
+        uses t
+        changes rcx, rdx, rdi, r11
+    blank_line(rdi at: i64)             # one more, a line's start
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    set_apart()                         # a blank line, unless the next one is
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    inside(rdi kind: i32)               # is this line in the middle of such a leaf?
+        returns rax i64
+        uses t
+        changes rcx, rdx, r11
+    headings(rdi level: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    wants_item()                        # does this line need a mark to be an item?
+        returns rax i64
+        uses t
+        changes rcx, rdx, rdi, r11
+    shift_line()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    shift_add(rdi upto: i64, rsi width: i64)
+        changes rax, rcx, rdx, r11, t
+    item_mark(rdi at: i64)              # - or 1. there; gives its width
+        returns rax width: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, t, tiny
+    items()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t, tiny
+    whole_blocks()                      # what is selected, with the whole of the item,
+        changes rax, rcx, rdx, r11, t   # code, math or table it starts or ends in
+    quotes()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    code_block()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+    alone(rdi tool: i64)                # a line across, or a table, on lines of its own
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, t
+
+code
+# ---- the new text -----------------------------------------------------
+
+function go_to {
+    regs  rbx to   : i64
+          rax k    : i64
+          rcx new  : i64
+          rdx e    : *Edit
+          rdi b    : *StrBuf
+          rsi p    : reads *u8
+          rdx n    : i64
+          rax s    : i64
+
+    preserve rbx {
+        mov at, to
+        mov t.e, e
+        if t.started = 0 {
+            mov 1, t.started
+            mov to, e.at
+            mov to, t.done
+            return
+        }
+        if to <= t.done { return }
+        # where the selection starts and ends, in what is copied now: its
+        # start comes after what was put there, its end before
+        mov e.at, new
+        add e.fresh.length, new
+        sub t.done, new
+        mov t.first, k
+        if t.picked = 0 && k >= t.done && k < to {
+            add new, k
+            mov k, e.select
+        }
+        mov t.last, k
+        if t.picked = 0 && k > t.done && k <= to {
+            add new, k
+            mov k, e.select_upto
+        }
+        lea e.fresh, b
+        mov t.src, p
+        add t.done, p
+        mov to, n
+        sub t.done, n
+        mov strbuf_add_bytes(b, p, n), s
+        if s < 0 { mov 1, t.failed }
+        mov to, t.done
+    }
+}
+
+function put_bytes {
+    regs  rbx keep : reads *u8
+          r12 kn   : i64
+          rdi b    : *StrBuf
+          r10 e    : *Edit
+          rax r    : i64
+          rcx p    : reads *u8
+          rdx count: i64
+
+    preserve rbx, r12 {
+        mov s, keep
+        mov n, kn
+        call go_to(at)
+        mov t.e, e
+        lea e.fresh, b
+        mov keep, p
+        mov kn, count
+        mov strbuf_add_bytes(b, p, count), r
+        if r < 0 { mov 1, t.failed }
+    }
+}
+
+function put {
+    regs  rdx k : i64
+
+    mov 0, k
+    loop {
+        cmp 0, s[k]
+        je break
+        inc k
+    }
+    call put_bytes(at, s, k)
+}
+
+function put_same {
+    stack one : u8[8]
+    regs  rbx left : i64
+          rdi b    : *StrBuf
+          r10 e    : *Edit
+          rcx p    : *u8
+          rax r    : i64
+
+    preserve rbx {
+        mov n, left
+        lea one, p
+        mov c, p[0]
+        call go_to(at)
+        loop {
+            cmp 0, left
+            jle break
+            mov t.e, e
+            lea e.fresh, b
+            lea one, p
+            mov strbuf_add_bytes(b, p, 1), r
+            if r < 0 { mov 1, t.failed }
+            dec left
+        }
+    }
+}
+
+function put_example {
+    regs  rbx keep : reads *u8
+          rcx e    : *Edit
+          rax k    : i64
+
+    preserve rbx {
+        mov s, keep
+        call go_to(at)
+        mov t.e, e
+        mov e.at, k
+        add e.fresh.length, k
+        if t.picked = 0 { mov k, e.select }
+        call put(t.done, keep)
+        mov t.e, e
+        mov e.at, k
+        add e.fresh.length, k
+        if t.picked = 0 { mov k, e.select_upto }
+        mov 1, t.picked
+    }
+}
+
+function cut {
+    regs  rbx to : i64
+          rcx e  : *Edit
+          rax k  : i64
+
+    preserve rbx {
+        mov upto, to
+        call go_to(at)
+        if to <= t.done { return }
+        mov t.e, e
+        mov e.at, k
+        add e.fresh.length, k
+        if t.picked = 0 {
+            if t.first >= t.done && t.first < to { mov k, e.select }
+            if t.last > t.done && t.last <= to { mov k, e.select_upto }
+        }
+        mov to, t.done
+    }
+}
+
+function finish {
+    regs  rdx e   : *Edit
+          rcx new : i64
+          rax k   : i64
+
+    mov t.e, e
+    if t.started = 0 {
+        mov t.first, k
+        mov k, e.at
+        mov k, t.done
+    }
+    mov t.done, k
+    sub e.at, k
+    mov k, e.remove
+    if t.picked = 1 { return }
+    mov e.at, new
+    add e.fresh.length, new
+    sub t.done, new
+    mov t.first, k
+    if k < e.at { mov k, e.select }
+    if k >= t.done {
+        add new, k
+        mov k, e.select
+    }
+    mov t.last, k
+    if k <= e.at { mov k, e.select_upto }
+    if k > t.done {
+        add new, k
+        mov k, e.select_upto
+    }
+    mov e.select, k
+    if t.first = t.last || k > e.select_upto { mov k, e.select_upto }
+}
+
+# ---- marks inside a line ----------------------------------------------
+
+function space {
+    regs  rcx p : reads *u8
+
+    mov t.src, p
+    if p[at] = ' ' || p[at] = '\n' || p[at] = '\t' || p[at] = '\r' { return 1 }
+    return 0
+}
+
+function fill {
+    regs  rcx p : *u8
+
+    mov t.map, p
+    loop {
+        cmp upto, from
+        jge break
+        or bits, p[from]
+        inc from
+    }
+}
+
+function make_map {
+    regs  rbx k     : i64
+          r12 last  : i64
+          r13 since : i64               # spans of the kind asked for are in the
+          r14 b     : *Block            # map as far as this
+          r14 s     : *Span
+          r14 p     : *Piece
+          rax q     : *u8
+          rcx i     : i64
+          rdi from  : i64
+          rsi upto  : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov t.n, k
+        inc k
+        mov heap_alloc(k), q
+        mov q, t.map
+        if q = 0 {
+            mov 1, t.failed
+            return
+        }
+        mov 0, i
+        loop {
+            mov 0, q[i]
+            inc i
+            cmp k, i
+        } jl
+        mov 0, k
+        loop {
+            cmp t.m.nblocks, k
+            jge break
+            mov t.m.blocks, b
+            lea b[k], b
+            inc k
+            if b.kind != MD_PARAGRAPH && b.kind != MD_HEADING && b.kind != MD_CELL { continue }
+            mov b.pieces, last
+            mov b.piece, i
+            mov t.m.pieces, p
+            lea p[i], p
+            loop {
+                cmp 0, last
+                jle break
+                call fill(p.from, p.upto, IS_TEXT)
+                add sizeof(Piece), p
+                dec last
+            }
+        }
+        mov 0, k
+        mov 0, since
+        mov t.m.spans, s
+        loop {
+            cmp t.m.nspans, k
+            jge break
+            call fill(s.from, s.inner, IS_MARK)
+            call fill(s.inner_upto, s.upto, IS_MARK)
+            if s.kind = t.kind {
+                mov s.from, from
+                if from < since { mov since, from }
+                mov s.upto, upto
+                call fill(from, upto, IS_IN)
+                if s.upto > since { mov s.upto, since }
+            }
+            add sizeof(Span), s
+            inc k
+        }
+    }
+}
+
+function all_in {
+    regs  rdx k    : i64
+          rsi p    : *u8
+          r8  seen : i64
+          rdi c    : u8
+          rax blank : i64
+
+    mov 0, seen
+    mov t.from, k
+    mov t.map, p
+    loop {
+        cmp t.upto, k
+        jge break
+        mov p[k], c
+        and IS_TEXT + IS_MARK, c
+        if c = IS_TEXT {
+            preserve rcx, rdi { mov space(k), blank }
+            if blank = 0 {
+                mov 1, seen
+                mov p[k], c
+                and IS_IN, c
+                if c = 0 { return 0 }
+            }
+        }
+        inc k
+    }
+    if seen = 0 { return -1 }
+    return 1
+}
+
+function widen {
+    regs  rbx b     : *Block
+          r12 lo    : i64
+          r13 hi    : i64
+          r14 s     : *Span
+          r15 first : i64               # its spans: first to last - 1
+          rbp last  : i64
+          r8  k     : i64
+          r9  moved : i64
+          rdx p     : *Piece
+          rdx map   : *u8
+          rcx i     : i64
+          rax x     : i64
+          rax c     : u8
+          rdi z     : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov t.m.blocks, b
+        lea b[leaf], b
+        mov span, first
+        mov t.m.spans, s
+        loop {
+            cmp t.m.nspans, first
+            jge break
+            cmp leaf, s[first].block
+            jge break
+            inc first
+        }
+        mov first, last
+        loop {
+            cmp t.m.nspans, last
+            jge break
+            cmp leaf, s[last].block
+            jne break
+            inc last
+        }
+        mov t.m.pieces, p
+        mov b.piece, i
+        lea p[i], p
+        mov p.from, lo
+        mov t.m.pieces, p
+        add b.pieces, i
+        lea p[i - 1], p
+        mov p.upto, hi
+        if t.from > lo { mov t.from, lo }
+        if t.upto < hi { mov t.upto, hi }
+        # from its first letter to its last one
+        loop {
+            cmp hi, lo
+            jge break
+            mov t.map, map
+            mov map[lo], c
+            and IS_TEXT, c
+            if c != 0 {
+                mov space(lo), x
+                cmp 0, x
+                je break
+            }
+            inc lo
+        }
+        loop {
+            cmp hi, lo
+            jge break
+            mov t.map, map
+            mov map[hi - 1], c
+            and IS_TEXT, c
+            if c != 0 {
+                mov hi, z
+                dec z
+                mov space(z), x
+                cmp 0, x
+                je break
+            }
+            dec hi
+        }
+        if lo < hi {
+            # Marks may not cross: around the whole of a span it holds a part
+            # of, unless they fit inside.  Spans of its own kind it holds, or
+            # touches, become part of it.
+            loop {
+                mov 0, moved
+                mov first, k
+                loop {
+                    cmp last, k
+                    jge break
+                    mov t.m.spans, s
+                    mov k, i
+                    inc k
+                    lea s[i], s
+                    if s.from > hi || s.upto < lo { continue }
+                    if s.kind != t.kind {
+                        if s.from = hi || s.upto = lo { continue }
+                        if s.kind = MD_BOLD || s.kind = MD_ITALIC || s.kind = MD_LINK {
+                            if lo >= s.inner && hi <= s.inner_upto { continue }
+                        }
+                    }
+                    if s.from < lo {
+                        mov s.from, lo
+                        mov 1, moved
+                    }
+                    if s.upto > hi {
+                        mov s.upto, hi
+                        mov 1, moved
+                    }
+                }
+                cmp 1, moved
+            } je
+            mov first, k
+            loop {
+                cmp last, k
+                jge break
+                mov t.m.spans, s
+                mov k, i
+                inc k
+                lea s[i], s
+                if s.kind != t.kind || s.from < lo || s.upto > hi { continue }
+                call fill(s.from, s.inner, IS_CUT)
+                call fill(s.inner_upto, s.upto, IS_CUT)
+            }
+            mov t.map, map
+            or IS_OPEN, map[lo]
+            or IS_CLOSE, map[hi]
+        }
+        mov last, x
+        return x
+    }
+}
+
+function ticks {
+    regs  rcx p   : reads *u8
+          rdx run : i64
+
+    mov 0, most
+    mov 0, run
+    mov t.src, p
+    loop {
+        cmp upto, from
+        jge break
+        if p[from] = '`' {
+            inc run
+            if run > most { mov run, most }
+        } else {
+            mov 0, run
+        }
+        inc from
+    }
+}
+
+function address {
+    regs  rcx p   : reads *u8
+          rdx map : *u8
+          rax c   : u8
+
+    mov t.src, p
+    mov t.map, map
+    if p[at] != 'h' || p[at + 1] != 't' || p[at + 2] != 't' || p[at + 3] != 'p' { return 0 }
+    add 4, at
+    if p[at] = 's' { inc at }
+    if p[at] != ':' || p[at + 1] != '/' || p[at + 2] != '/' { return 0 }
+    loop {
+        mov map[at], c
+        and IS_CLOSE, c
+        cmp 0, c
+        jne break
+        if at >= t.n || p[at] <= ' ' || p[at] = '(' || p[at] = ')' || p[at] = '<' { return 0 }
+        inc at
+    }
+    return 1
+}
+
+function ends {
+    regs  rcx map : *u8
+          rdx c   : u8
+
+    mov t.map, map
+    mov at, upto
+    loop {
+        inc upto
+        mov map[upto], c
+        and IS_CLOSE, c
+        cmp 0, c
+    } je
+}
+
+function write_marks {
+    stack kept      : reads *u8
+          kept_size : i64
+    regs  rbx k     : i64
+          r12 width : i64               # of a mark of backticks
+          r13 kt    : i64
+          r14 page  : i64               # what is in it is an address
+          r15 pad   : i64
+          rbp span  : i64
+          rdx map   : *u8
+          rdx s     : *Span
+          rcx p     : reads *u8
+          rax c     : u8
+          rax x     : i64
+          rsi z     : i64
+          rdi q     : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov tool, kt
+        mov 0, kept
+        mov 0, kept_size
+        mov 0, span
+        mov 0, page
+        mov 1, width
+        mov 0, pad
+        mov 0, k
+        loop {
+            cmp t.n, k
+            jg break
+            mov t.map, map
+            mov map[k], c
+            and IS_CLOSE, c
+            if c != 0 {
+                if kt = TOOL_BOLD { call put(k, "**") }
+                if kt = TOOL_ITALIC { call put(k, "*") }
+                if kt = TOOL_CODE {
+                    call put_same(k, ' ', pad)
+                    call put_same(k, '`', width)
+                }
+                if kt = TOOL_LINK {
+                    if page = 1 { call put(k, ")") }
+                    if page = 2 {       # the address a link in it had
+                        call put(k, "](")
+                        call put_bytes(k, kept, kept_size)
+                        call put(k, ")")
+                    }
+                    if page = 0 {
+                        call put(k, "](")
+                        call put_example(k, "address")
+                        call put(k, ")")
+                    }
+                }
+            }
+            mov t.map, map
+            mov map[k], c
+            and IS_OPEN, c
+            if c != 0 {
+                if kt = TOOL_BOLD { call put(k, "**") }
+                if kt = TOOL_ITALIC { call put(k, "*") }
+                if kt = TOOL_CODE {
+                    mov ends(k), x
+                    mov x, z
+                    mov ticks(k, z), x
+                    mov x, width
+                    inc width
+                    mov 0, pad
+                    if width > 1 { mov 1, pad }
+                    call put_same(k, '`', width)
+                    call put_same(k, ' ', pad)
+                }
+                if kt = TOOL_LINK {
+                    mov address(k), x
+                    mov x, page
+                    loop {              # the first link that starts in it
+                        cmp t.m.nspans, span
+                        jge break
+                        mov t.m.spans, s
+                        lea s[span], s
+                        if s.kind = MD_LINK && s.from >= k {
+                            mov s.from, z
+                            mov ends(k), x
+                            if z < x {
+                                mov 2, page
+                                mov t.m.spans, s
+                                lea s[span], s
+                                mov s.to, z
+                                mov t.src, p
+                                add z, p
+                                mov p, kept
+                                mov s.to_upto, x
+                                sub z, x
+                                mov x, kept_size
+                            }
+                            break
+                        }
+                        inc span
+                    }
+                    call put(k, "[")
+                    if page = 1 {
+                        call put_example(k, "text")
+                        call put(k, "](")
+                    }
+                }
+            }
+            mov t.map, map
+            mov map[k], c
+            and IS_CUT, c
+            if c != 0 {
+                mov k, z
+                inc z
+                call cut(k, z)
+            }
+            inc k
+        }
+    }
+}
+
+function marks {
+    regs  rbx kt   : i64
+          r12 k    : i64
+          r13 span : i64
+          r14 b    : *Block
+          r14 s    : *Span
+          r15 on   : i64
+          rbp shut : i64                # nothing can be written here; later, a
+          rax x    : i64                # span starts here
+          rcx i    : i64
+          rdx here : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov tool, kt
+        mov 0, span
+        mov 0, shut
+        if kt = TOOL_BOLD { mov MD_BOLD, t.kind }
+        if kt = TOOL_ITALIC { mov MD_ITALIC, t.kind }
+        if kt = TOOL_CODE { mov MD_CODE_SPAN, t.kind }
+        if kt = TOOL_LINK { mov MD_LINK, t.kind }
+        call make_map()
+        if t.failed = 1 { return }
+        mov all_in(), x
+        mov x, on
+        if on < 0 {                     # no letter: only a place
+            mov t.from, x
+            mov x, t.upto
+            mov t.m.spans, s
+            mov 0, k
+            loop {
+                cmp t.m.nspans, k
+                jge break
+                mov t.from, here
+                # in the middle of a mark is no place: after it
+                if s.from < here && s.inner > here { mov s.inner, here }
+                if s.inner_upto < here && s.upto > here { mov s.upto, here }
+                mov here, t.from
+                mov here, t.upto
+                if s.from < here && s.upto > here {
+                    if s.kind = t.kind { mov 1, on }
+                    # nothing can be written in these
+                    if s.kind != t.kind && (s.kind = MD_CODE_SPAN || s.kind = MD_MATH_SPAN) { return }
+                    if s.kind = MD_LINK && here > s.inner_upto && kt != TOOL_LINK { return }
+                }
+                add sizeof(Span), s
+                inc k
+            }
+            mov t.m.blocks, b
+            mov 0, k
+            loop {
+                cmp t.m.nblocks, k
+                jge break
+                if b.kind = MD_CODE || b.kind = MD_MATH || b.kind = MD_TABLE {
+                    if b.from <= t.from && b.upto >= t.from { mov 1, shut }
+                }
+                if b.kind = MD_CELL && b.from <= t.from && b.upto >= t.from { mov 0, shut }
+                add sizeof(Block), b
+                inc k
+            }
+        }
+        if on < 0 {
+            if shut = 1 { return }
+            call first_line()           # not before a list's mark, or a #
+            mov t.from, k
+            mov t.words, here
+            mov t.leaf, i
+            if i >= 0 {
+                mov t.m.blocks, b
+                lea b[i], b
+                if b.kind = MD_HEADING && b.inner > here { mov b.inner, here }
+            }
+            if k < here {
+                mov here, k
+                mov k, t.from
+                mov k, t.upto
+            }
+            mov 0, i                    # not right against another span
+            mov 0, shut
+            mov t.m.spans, s
+            loop {
+                cmp t.m.nspans, i
+                jge break
+                if s.upto = t.from { call put(k, " ") }
+                if s.from = t.from { mov 1, shut }
+                add sizeof(Span), s
+                inc span
+                mov span, i
+            }
+            if kt = TOOL_BOLD { call put(k, "**") }
+            if kt = TOOL_ITALIC { call put(k, "*") }
+            if kt = TOOL_CODE { call put(k, "`") }
+            if kt = TOOL_LINK { call put(k, "[") }
+            call put_example(t.done, "text")
+            if kt = TOOL_BOLD { call put(t.done, "**") }
+            if kt = TOOL_ITALIC { call put(t.done, "*") }
+            if kt = TOOL_CODE { call put(t.done, "`") }
+            if kt = TOOL_LINK { call put(t.done, "](address)") }
+            if shut = 1 { call put(t.done, " ") }
+            if t.blank = 1 { call set_apart() }
+            return
+        }
+        if on = 1 {                     # off: every such span it touches
+            mov t.m.spans, s
+            mov 0, k
+            loop {
+                cmp t.m.nspans, k
+                jge break
+                if s.kind = t.kind && s.from <= t.from && s.upto >= t.upto { mov 2, on }
+                if s.kind = t.kind && s.from < t.upto && s.upto > t.from { mov 2, on }
+                if on = 2 {
+                    call fill(s.from, s.inner, IS_CUT)
+                    call fill(s.inner_upto, s.upto, IS_CUT)
+                    mov 1, on
+                }
+                add sizeof(Span), s
+                inc k
+            }
+        } else {
+            mov 0, span
+            mov 0, k
+            loop {
+                cmp t.m.nblocks, k
+                jge break
+                mov t.m.blocks, b
+                lea b[k], b
+                mov k, i
+                inc k
+                if b.kind != MD_PARAGRAPH && b.kind != MD_HEADING && b.kind != MD_CELL { continue }
+                if b.pieces = 0 || b.from >= t.upto || b.upto <= t.from { continue }
+                mov widen(i, span), x
+                mov x, span
+            }
+        }
+        call write_marks(kt)
+    }
+}
+
+# ---- whole lines ------------------------------------------------------
+
+function line_at {
+    regs  rbx p    : reads *u8
+          r12 b    : *Block
+          r13 k    : i64
+          r14 at_  : i64                # how far the marks of the line go
+          rax x    : i64
+          rcx z    : i64
+          rdx kind : i32
+          rsi list : *Block
+
+    preserve rbx, r12, r13, r14 {
+        mov t.src, p
+        mov at, t.ls
+        mov at, z
+        loop {
+            cmp t.n, z
+            jge break
+            cmp '\n', p[z]
+            je break
+            inc z
+        }
+        mov z, t.next
+        if z < t.n { inc t.next }
+        if z > at && z < t.n && p[z - 1] = '\r' { dec z }
+        mov z, t.le
+        # the last block that starts before the line's end
+        mov t.m.blocks, list
+        mov t.near, k
+        loop {
+            mov k, x
+            inc x
+            cmp t.m.nblocks, x
+            jge break
+            cmp t.le, list[x].from via rdi
+            jge break
+            mov x, k
+        }
+        mov k, t.near
+        mov -1, t.leaf
+        mov -1, t.list
+        mov -1, t.item
+        mov -1, t.quote
+        mov 0, t.starts
+        mov t.ls, at_
+        # and what the line is in, from the inside out
+        loop {
+            cmp 0, k
+            jl break
+            lea list[k], b
+            if b.upto > t.ls || b.from >= t.ls {
+                mov b.kind, kind
+                if kind = MD_ITEM && t.item < 0 {
+                    mov k, t.item
+                    mov b.parent, x
+                    mov x, t.list
+                    if b.from >= t.ls { mov 1, t.starts }
+                }
+                if kind = MD_QUOTE { mov k, t.quote }
+                if kind != MD_ITEM && kind != MD_QUOTE && kind != MD_LIST && kind != MD_CELL && kind != MD_ROW && t.leaf < 0 {
+                    if t.item < 0 && t.quote < 0 { mov k, t.leaf }
+                }
+                if kind = MD_ITEM || kind = MD_QUOTE {
+                    if b.from >= t.ls && b.inner > at_ { mov b.inner, at_ }
+                }
+            }
+            mov b.parent, k
+        }
+        # a > at the start of the line, when the quote started before it
+        mov t.ls, t.after_quote
+        if t.quote >= 0 {
+            mov t.quote, k
+            mov t.ls, z
+            lea list[k], b
+            if b.from < t.ls {
+                loop {
+                    cmp t.le, z
+                    jge break
+                    if p[z] != ' ' && p[z] != '\t' { break }
+                    inc z
+                }
+                if z < t.le && p[z] = '>' {
+                    inc z
+                    if z < t.le && p[z] = ' ' { inc z }
+                    mov z, t.after_quote
+                    if z > at_ { mov z, at_ }
+                }
+            }
+        }
+        if at_ > t.le { mov t.le, at_ }
+        loop {
+            cmp t.le, at_
+            jge break
+            if p[at_] != ' ' && p[at_] != '\t' { break }
+            inc at_
+        }
+        mov at_, t.words
+        mov 0, t.blank                  # so is a > with nothing after it
+        if at_ >= t.le && t.starts = 0 { mov 1, t.blank }
+    }
+}
+
+function first_line {
+    regs  rcx p : reads *u8
+          rdi k : i64
+
+    mov t.src, p
+    mov t.from, k
+    loop {
+        cmp 0, k
+        jle break
+        cmp '\n', p[k - 1]
+        je break
+        dec k
+    }
+    mov -1, t.near
+    call line_at(k)
+}
+
+function end_of_lines {
+    regs  rcx p : reads *u8
+          rax k : i64
+
+    mov t.src, p
+    mov t.upto, k
+    # a selection that ends at the start of a line leaves that line alone
+    if k > t.from && p[k - 1] = '\n' { dec k }
+    loop {
+        cmp t.n, k
+        jge break
+        cmp '\n', p[k]
+        je break
+        inc k
+    }
+    mov k, t.upto
+}
+
+function line_before {
+    regs  rcx p : reads *u8
+          rdi k : i64
+
+    mov t.src, p
+    mov t.ls, k
+    if k = 0 { return 1 }
+    dec k                               # the end of the line before
+    loop {
+        cmp 0, k
+        jle break
+        dec k
+        cmp '\n', p[k]
+        je break
+        # a > alone is a blank line of a quote
+        if p[k] != ' ' && p[k] != '\t' && p[k] != '\r' && p[k] != '>' { return 0 }
+    }
+    return 1
+}
+
+function blank_line {
+    if t.quote >= 0 { call put(at, ">\n") } else { call put(at, "\n") }
+}
+
+function set_apart {
+    if t.next = t.ls || t.next >= t.n { return }
+    call line_at(t.next)
+    if t.blank = 0 { call blank_line(t.ls) }
+}
+
+function inside {
+    regs  rcx k : i64
+          rdx b : *Block
+
+    mov t.leaf, k
+    if k < 0 { return 0 }
+    mov t.m.blocks, b
+    lea b[k], b
+    if b.kind = kind && b.from < t.ls { return 1 }
+    return 0
+}
+
+function headings {
+    regs  rbx number : i64
+          r12 off    : i64
+          r13 b      : *Block
+          r14 k      : i64
+          rax x      : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov level, number
+        # off when every heading it can make is one already
+        mov -1, off
+        call first_line()
+        if t.blank = 1 && (t.next > t.upto || t.next = t.n) {
+            mov t.le, k
+            call put_same(k, '#', number)
+            call put(k, " ")
+            call put_example(k, "text")
+            return
+        }
+        loop {
+            mov t.leaf, k
+            if k >= 0 {
+                mov t.m.blocks, b
+                lea b[k], b
+                if b.kind = MD_HEADING && b.number = number && off < 0 { mov 1, off }
+                if b.kind = MD_HEADING && b.number != number { mov 0, off }
+                if b.kind = MD_PARAGRAPH && t.blank = 0 { mov 0, off }
+            }
+            if t.next >= t.upto || t.next = t.ls { break }
+            call line_at(t.next)
+        }
+        call first_line()
+        loop {
+            mov t.leaf, k
+            if k >= 0 && t.blank = 0 {
+                mov t.m.blocks, b
+                lea b[k], b
+                if b.kind = MD_HEADING {
+                    call cut(b.from, b.inner)
+                    if off = 0 {
+                        call put_same(b.inner, '#', number)
+                        call put(b.inner, " ")
+                    }
+                    call cut(b.inner_upto, b.upto)
+                }
+                if b.kind = MD_PARAGRAPH {
+                    call put_same(t.words, '#', number)
+                    call put(t.words, " ")
+                }
+            }
+            if t.next >= t.upto || t.next = t.ls { break }
+            call line_at(t.next)
+        }
+    }
+}
+
+# ---- lists ------------------------------------------------------------
+
+function wants_item {
+    regs  rcx k    : i64
+          rdx b    : *Block
+          rax x    : i64
+          rdi kind : i32
+
+    if t.blank = 1 { return 0 }
+    mov t.leaf, k
+    if k >= 0 {
+        mov t.m.blocks, b
+        lea b[k], b
+        mov b.kind, kind
+        if kind = MD_CODE || kind = MD_MATH || kind = MD_TABLE { return 0 }
+    }
+    mov t.list, k
+    if k < 0 { return 1 }
+    mov t.m.blocks, b
+    lea b[k], b
+    if t.kind < 0 && b.number < 0 { return 0 }
+    if t.kind >= 0 && b.number >= 0 { return 0 }
+    if t.starts = 1 { return 1 }
+    return 0
+}
+
+# The spaces in front of a line in an item whose mark got wider or narrower.
+function shift_line {
+    regs  rbx width : i64
+          rcx k     : i64
+          rdx s     : *Shift
+          rax most  : i64
+          rdi at    : i64
+          rsi z     : i64
+          r8  p     : reads *u8
+
+    if t.blank = 1 { return }
+    preserve rbx {
+        mov 0, width
+        mov 0, k
+        lea t.shifts, s
+        loop {
+            cmp t.nshifts, k
+            jge break
+            if s.upto > t.ls { add s.width, width }
+            add sizeof(Shift), s
+            inc k
+        }
+        mov t.after_quote, at
+        if width > 0 {
+            call put_same(at, ' ', width)
+        } else {
+            neg width
+            mov t.src, p
+            mov at, z
+            loop {
+                cmp 0, width
+                jle break
+                if z >= t.le || p[z] != ' ' { break }
+                inc z
+                dec width
+            }
+            call cut(at, z)
+        }
+    }
+}
+
+function shift_add {
+    regs  rcx k    : i64
+          rdx s    : *Shift
+
+    # those that ended make room
+    mov 0, k
+    lea t.shifts, s
+    loop {
+        cmp t.nshifts, k
+        jge break
+        cmp t.ls, s.upto
+        jle break
+        add sizeof(Shift), s
+        inc k
+    }
+    if k >= SHIFTS { return }
+    if k = t.nshifts { inc t.nshifts }
+    mov upto, s.upto
+    mov width, s.width
+}
+
+function item_mark {
+    regs  rbx level : i64
+          r12 place : i64
+          rcx i     : i64
+          rdx b     : *Block
+          r8  n     : i64
+          rsi digit : i64
+          rsi c     : u8
+          rcx q     : *u8
+          r9  k     : i64
+
+    preserve rbx, r12 {
+        mov at, place
+        if t.kind < 0 {
+            call put(place, "- ")
+            mov 2, width
+            return
+        }
+        # how many items it is in
+        mov 0, level
+        mov t.item, i
+        loop {
+            cmp 0, i
+            jl break
+            mov t.m.blocks, b
+            lea b[i], b
+            if b.kind = MD_ITEM && b.from < t.ls && level < SHIFTS - 1 { inc level }
+            mov b.parent, i
+        }
+        mov t.counts[level], n
+        inc n
+        mov n, t.counts[level]
+        if level < SHIFTS - 1 { mov 0, t.counts[level + 1] }
+        mov 30, k
+        mov ' ', tiny[30]
+        mov '.', tiny[29]
+        mov 0, tiny[31]
+        dec k
+        loop {
+            dec k
+            idiv 10, n -> n, digit
+            add '0', digit
+            fit digit, c
+            je { mov '?', c }           # it fit, as a digit does: skip
+            mov c, tiny[k]
+            cmp 0, n
+        } jne
+        mov k, level
+        lea tiny, q
+        add k, q
+        call put(place, q)
+        mov 31, width
+        sub level, width
+    }
+}
+
+function items {
+    regs  rbx on     : i64
+          r12 first  : i64
+          r13 z      : i64
+          r14 b      : *Block
+          rdx list   : *Block
+          r15 after  : i64              # a blank line may be needed after these
+          rax x      : i64
+          rcx k      : i64
+          rbp made   : i64              # how wide the new mark is
+          rdx s      : *Shift
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, on
+        mov 0, t.nshifts
+        mov 0, k
+        loop {
+            mov 0, t.counts[k]
+            inc k
+            cmp SHIFTS, k
+        } jl
+        call first_line()
+        if t.blank = 1 && (t.next > t.upto || t.next = t.n) {
+            mov item_mark(t.words), x
+            call put_example(t.words, "text")
+            call set_apart()
+            return
+        }
+        if t.item >= 0 && t.starts = 0 {        # from the first line of the item
+            mov t.item, k
+            mov t.m.blocks, b
+            mov b[k].from, z
+            mov z, t.from
+            call first_line()
+        }
+        loop {                          # off when all of it is such a list
+            mov wants_item(), x
+            or x, on
+            if t.next >= t.upto || t.next = t.ls { break }
+            call line_at(t.next)
+        }
+        mov 0, after
+        call first_line()
+        mov t.ls, first
+        loop {
+            mov t.item, k
+            mov t.m.blocks, b
+            if k >= 0 { lea b[k], b }
+            mov t.words, z
+            if z < t.le && k >= 0 { mov b.inner, z }
+            if on = 0 && t.starts = 1 && t.ls < t.upto && b.number > 0 {
+                # the item before it, when that stays one, would take it in
+                mov t.m.blocks, list
+                mov b.parent, x
+                loop {
+                    dec k
+                    cmp x, list[k].parent
+                    je break
+                    mov list[k].parent, k
+                    inc k
+                }
+                if list[k].from < first {
+                    mov line_before(), x
+                    if x = 0 { call blank_line(t.ls) }
+                }
+            }
+            call shift_line()
+            mov 0, x
+            if t.ls < t.upto { mov 1, x }
+            if x = 1 && on = 1 { mov wants_item(), x }
+            if x = 1 && on = 0 {
+                mov t.starts, x
+                if x = 1 { mov 1, after }
+            }
+            if x = 1 {
+                if t.starts = 1 {
+                    mov 0, made
+                    if on = 1 {
+                        mov item_mark(b.from), x
+                        mov x, made
+                    }
+                    call cut(b.from, z)
+                    add b.from, made
+                    sub z, made
+                    call shift_add(b.upto, made)
+                } else {
+                    call item_mark(t.words)
+                    mov 2, after
+                }
+            }
+            if t.next = t.ls || t.next >= t.n { return }
+            call line_at(t.next)
+            # on, as long as there is something to move
+            if t.ls < t.upto { continue }
+            mov 0, k
+            mov 0, x
+            lea t.shifts, s
+            loop {
+                cmp t.nshifts, k
+                jge break
+                if s.upto > t.ls { mov 1, x }
+                add sizeof(Shift), s
+                inc k
+            }
+            cmp 0, x
+            je break
+        }
+        if t.blank = 1 { return }
+        # the line after them is not to become part of the last one
+        mov inside(MD_PARAGRAPH), x
+        if after = 2 && x = 1 { call blank_line(t.ls) }
+        if after = 1 && t.starts = 1 { call blank_line(t.ls) }
+    }
+}
+
+# ---- quotes -----------------------------------------------------------
+
+function whole_blocks {
+    regs  rcx k    : i64
+          rdx b    : *Block
+          rax kind : i32
+          rax x    : i64
+
+    mov 0, k
+    mov t.m.blocks, b
+    loop {
+        cmp t.m.nblocks, k
+        jge break
+        mov b.kind, kind
+        if (kind = MD_ITEM || kind = MD_CODE || kind = MD_MATH || kind = MD_TABLE) && b.from < t.upto && b.upto > t.from {
+            mov b.from, x
+            if x < t.from { mov x, t.from }
+            mov b.upto, x
+            if x > t.upto { mov x, t.upto }
+        }
+        add sizeof(Block), b
+        inc k
+    }
+}
+
+function quotes {
+    regs  rbx on    : i64
+          r12 first : i64
+          r13 b     : *Block
+          rax x     : i64
+          rcx k     : i64
+          rdi from  : i64
+          rsi upto  : i64
+          rdx p     : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov 0, on
+        call first_line()               # whole lines, and whole blocks
+        mov t.ls, x
+        if t.blank = 0 { mov x, t.from }
+        call whole_blocks()
+        call first_line()
+        if t.blank = 1 && t.quote < 0 && (t.next > t.upto || t.next = t.n) {
+            call put(t.le, "> ")
+            call put_example(t.le, "text")
+            call set_apart()
+            return
+        }
+        loop {
+            if t.blank = 0 && t.quote < 0 { mov 1, on }
+            if t.next >= t.upto || t.next = t.ls { break }
+            call line_at(t.next)
+        }
+        mov 1, first
+        call first_line()
+        loop {
+            mov t.quote, k
+            if on = 1 {
+                if k < 0 {
+                    if t.blank = 1 { call put(t.ls, ">") } else { call put(t.ls, "> ") }
+                }
+            } else {
+                if k >= 0 {
+                    mov t.m.blocks, b
+                    lea b[k], b
+                    if first = 1 && b.from < t.ls {
+                        mov line_before(), x    # or it would go on with the quote
+                        if x = 0 { call put(t.ls, "\n") }
+                    }
+                    mov 0, first
+                    mov b.from, from
+                    if from < t.ls { mov t.ls, from }
+                    mov t.src, p
+                    loop {
+                        cmp t.le, from
+                        jge break
+                        if p[from] != ' ' && p[from] != '\t' { break }
+                        inc from
+                    }
+                    if from < t.le && p[from] = '>' {
+                        mov from, upto
+                        inc upto
+                        if upto < t.le && p[upto] = ' ' { inc upto }
+                        call cut(from, upto)
+                    }
+                }
+            }
+            if t.next = t.ls || t.next >= t.n { return }
+            mov t.next, x
+            call line_at(x)
+            cmp t.upto, t.ls
+        } jl
+        if on = 1 && t.blank = 0 && t.quote < 0 { call put(t.ls, "\n") }
+    }
+}
+
+# ---- blocks -----------------------------------------------------------
+
+function code_block {
+    regs  rbx b     : *Block
+          r12 k     : i64
+          r13 width : i64
+          rcx i     : i64
+          rdx p     : *Piece
+          rdx e     : *Edit
+          rax x     : i64
+          rdi from  : i64
+          rsi upto  : i64
+
+    preserve rbx, r12, r13 {
+        mov t.m.blocks, b
+        mov 0, k
+        loop {
+            cmp t.m.nblocks, k
+            jge break
+            if b.kind = MD_CODE && b.from <= t.from && b.upto >= t.from { break }
+            if b.kind = MD_CODE && b.from < t.upto && b.upto > t.from { break }
+            add sizeof(Block), b
+            inc k
+        }
+        if k < t.m.nblocks {            # off: the lines with the marks go
+            if b.pieces = 0 {
+                call cut(b.from, b.upto)
+                return
+            }
+            mov b.piece, i
+            mov t.m.pieces, p
+            lea p[i], p
+            call cut(b.from, p.from)
+            mov b.piece, i
+            add b.pieces, i
+            mov t.m.pieces, p
+            lea p[i - 1], p
+            mov p.upto, from
+            call cut(from, b.upto)
+            return
+        }
+        call first_line()
+        if t.blank = 1 && (t.next > t.upto || t.next = t.n) {
+            call put(t.ls, "```\n")
+            call put_example(t.ls, "text")
+            call put(t.ls, "\n```")
+            if t.le > t.ls { call put(t.ls, "\n") }
+            return
+        }
+        mov ticks(t.ls, t.upto), x
+        inc x
+        if x < 3 { mov 3, x }
+        mov x, width
+        call put_same(t.ls, '`', width)
+        call put(t.ls, "\n")
+        call go_to(t.upto)
+        if t.first = t.upto && t.last = t.upto {
+            mov t.e, e                  # the cursor stays before the mark
+            mov e.at, x
+            add e.fresh.length, x
+            mov x, e.select
+            mov x, e.select_upto
+            mov 1, t.picked
+        }
+        call put(t.upto, "\n")
+        call put_same(t.upto, '`', width)
+    }
+}
+
+function alone {
+    regs  rbx kt   : i64
+          r12 k    : i64
+          r13 turn : i64
+          rcx p    : reads *u8
+          rdx b    : *Block
+          rax x    : i64
+          rcx i    : i64
+          rax kind : i32
+
+    preserve rbx, r12, r13 {
+        mov tool, kt
+        call first_line()
+        mov t.upto, k
+        mov 0, turn
+        loop {                          # the line k is on
+            mov t.src, p
+            loop {
+                cmp 0, k
+                jle break
+                cmp '\n', p[k - 1]
+                je break
+                dec k
+            }
+            call line_at(k)
+            mov t.leaf, i
+            if t.quote >= 0 { mov t.quote, i }
+            if t.item >= 0 { mov t.item, i }
+            if turn = 1 || i < 0 { break }
+            mov t.m.blocks, b
+            loop {                      # the block all of it is in
+                mov b[i].parent, x
+                cmp 0, x
+                jl break
+                mov x, i
+            }
+            lea b[i], b
+            mov b.kind, kind
+            if kind = MD_PARAGRAPH || kind = MD_HEADING || kind = MD_RULE { break }
+            mov b.upto, k               # not into the middle of it
+            mov 1, turn
+        }
+        if t.blank = 1 && t.quote < 0 {
+            mov t.ls, k
+            mov line_before(), x
+            if x = 0 { call put(k, "\n") }
+        } else {
+            mov t.le, k
+            call put(k, "\n\n")
+        }
+        if kt = TOOL_RULE {
+            call put(k, "---\n")
+            call put_example(k, "")
+        } else {
+            call put(k, "| ")
+            call put_example(k, "Column 1")
+            call put(k, " | Column 2 |\n| --- | --- |\n| text | text |\n")
+        }
+    }
+}
+
+# ---- what the program calls -------------------------------------------
+
+function tool_edit {
+    regs  rbx kt : i64
+          r12 e  : *Edit
+          rdi b  : *StrBuf
+          rdi mp : *Markdown
+          rdi q  : *u8
+          rsi p  : reads *u8
+          rdx nn : i64
+          rax s  : i64
+
+    preserve rbx, r12 {
+        mov tool, kt
+        mov out, e
+        mov text_, t.src
+        mov n, t.n
+        mov from, t.from
+        mov from, t.first
+        mov upto, t.upto
+        mov upto, t.last
+        mov out, t.e
+        mov 0, t.started
+        mov 0, t.failed
+        mov 0, t.picked
+        mov 0, t.done
+        mov 0, t.map
+        mov 0, e.at
+        mov 0, e.remove
+        mov 0, e.select
+        mov 0, e.select_upto
+        mov 0, e.fresh.p
+        mov 0, e.fresh.length
+        mov 0, e.fresh.room
+        mov NO_TOOL, status
+        if kt < 0 || kt >= TOOLS { return }
+        if t.from < 0 || t.from > t.upto || t.upto > t.n { return }
+        lea e.fresh, b
+        mov strbuf_init(b), s
+        if s < 0 {
+            mov NO_MEMORY, status
+            return
+        }
+        lea t.m, mp
+        mov t.src, p
+        mov t.n, nn
+        mov md_read(mp, p, nn), s
+        if s < 0 { mov 1, t.failed }
+        if t.failed = 0 {
+            if kt = TOOL_BOLD || kt = TOOL_ITALIC || kt = TOOL_CODE || kt = TOOL_LINK {
+                call marks(kt)
+            } else {
+                call end_of_lines()
+                mov -1, t.kind
+                if kt = TOOL_NUMBERS { mov 0, t.kind }
+                if kt <= TOOL_HEADING3 {
+                    inc kt
+                    call headings(kt)
+                    dec kt
+                }
+                if kt = TOOL_BULLETS || kt = TOOL_NUMBERS { call items() }
+                if kt = TOOL_QUOTE { call quotes() }
+                if kt = TOOL_BLOCK { call code_block() }
+                if kt >= TOOL_RULE { call alone(kt) }
+            }
+            call finish()
+        }
+        mov t.map, q
+        if q != 0 { call heap_free(q) }
+        lea t.m, mp
+        call md_free(mp)
+        mov 0, status
+        if t.failed = 1 { mov NO_MEMORY, status }
+    }
+}
+
+function edit_free {
+    regs  rax b : *StrBuf
+
+    lea e.fresh, b
+    call strbuf_free(b)
+}
+
+function tool_tip {
+    if tool < 0 || tool >= TOOLS { mov 0, tool }
+    mov tips[tool], tip
+}

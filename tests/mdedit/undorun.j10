@@ -1,0 +1,244 @@
+# undorun: many changes to a text, noted by mdundo, for the tests (stage 11)
+#
+#   undorun FILE      one change on each line of FILE (tests/tools/mdsteps.c
+#                     writes it, with the answers):
+#                       a AT TEXT_    TEXT comes at AT, in letters (_ ends it)
+#                       d AT N        N letters go from AT
+#                       u   r         one step back; one forward
+#                       U   R         all of them
+#                       g   e         a group starts; it ends
+#                       j   k         what comes joins the last step; no more
+#                       s             saved
+#                     For each line it writes "LENGTH SUM CHANGED".
+program undorun
+use print
+use heap
+use files
+use strbuf
+use mdundo
+
+data    whole : *u8 = 0
+        size  : i64 = 0
+        place : i64 = 0
+buffers t     : StrBuf
+        c     : Change
+
+functions
+    number()
+        returns rax n: i64
+        uses whole
+        changes rcx, rdx, place
+    byte_of(rdi letter: i64)            # where a letter of t starts
+        returns rax k: i64
+        uses t
+        changes rcx, rdx, rdi
+    do_it(rdi forward: i32)             # what c says, or the other way round
+        returns rax last: i32
+        uses c
+        changes rcx, rdx, rsi, rdi, r8-r11, t
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function number {
+    regs  rcx p : *u8
+          rdx d : i64
+
+    mov whole, p
+    add place, p
+    mov 0, n
+    loop {
+        mov p[0], d
+        add 1, p
+        inc place
+        cmp '0', d
+        jl break
+        imul 10, n
+        add d, n
+        sub '0', n
+    }
+}
+
+function byte_of {
+    regs  rcx p : *u8
+          rdx x : u8
+
+    mov t.p, p
+    mov 0, k
+    loop {
+        cmp t.length, k
+        jge break
+        mov p[k], x
+        and 0xC0, x
+        if x != 0x80 {
+            cmp 0, letter
+            je break
+            dec letter
+        }
+        inc k
+    }
+}
+
+function do_it {
+    stack one : u8[2]
+    regs  rbx first : i64
+          r12 k     : i64
+          r13 way   : i32
+          rdi b     : *StrBuf
+          rdx p     : *u8
+          rcx q     : reads *u8
+          rax x     : u8
+          rsi at    : i64
+
+    preserve rbx, r12, r13 {
+        mov forward, way
+        mov byte_of(c.at), first
+        if way = c.added {
+            # the bytes come, one at a time: insert wants a zero byte
+            mov 0, k
+            loop {
+                cmp c.n, k
+                jge break
+                mov c.bytes, q
+                mov q[k], x
+                lea one, p
+                mov x, p[0]
+                mov 0, p[1]
+                lea t, b
+                mov first, at
+                add k, at
+                call strbuf_insert(b, at, p)
+                inc k
+            }
+        } else {
+            lea t, b
+            call strbuf_remove(b, first, c.n)
+        }
+    }
+    mov c.last, last
+}
+
+function start {
+    regs  rbx k     : i64
+          r12 at    : i64
+          r13 n     : i64
+          r14 what  : u8
+          rcx p     : *u8
+          rax r     : i64
+          rax yes   : i32
+          rdi b     : *StrBuf
+          rdi cp    : *Change
+          rsi pp    : **u8
+          rdx np    : *i64
+          rdi path  : *u8
+          rsi q     : reads *u8
+          rbp sum   : u64
+          rdx x     : u64
+
+    if argc != 2 { call exit(2) }
+    mov argv[1], path
+    lea whole, pp
+    lea size, np
+    mov file_read_all(path, pp, np), r
+    if r < 0 { call exit(1) }
+    lea t, b
+    mov strbuf_init(b), r
+    if r < 0 { call exit(1) }
+    loop {                              # (argc and argv are done with)
+        cmp size, place
+        jge break
+        mov whole, p
+        add place, p
+        mov p[0], what
+        add 2, place
+        if what = 'a' {
+            mov number(), r
+            mov r, at
+            mov whole, p
+            add place, p
+            mov 0, n
+            loop {
+                cmp '_', p[n]
+                je break
+                inc n
+            }
+            mov 0, p[n]
+            mov byte_of(at), k
+            mov whole, q
+            add place, q
+            lea t, b
+            call strbuf_insert(b, k, q)
+            mov whole, q
+            add place, q
+            call undo_note(at, q, n, 1)
+            add n, place
+            add 2, place
+        }
+        if what = 'd' {
+            mov number(), r
+            mov r, at
+            mov number(), r
+            mov r, n
+            add at, n
+            mov byte_of(n), n
+            mov byte_of(at), k
+            sub k, n
+            mov t.p, q
+            add k, q
+            call undo_note(at, q, n, 0)
+            lea t, b
+            call strbuf_remove(b, k, n)
+        }
+        if what = 'u' || what = 'U' {
+            mov what, k
+            loop {
+                lea c, cp
+                mov undo_back(cp), r
+                cmp 0, r
+                je break
+                mov do_it(0), yes
+                if yes = 1 && k = 'u' { break }
+            }
+        }
+        if what = 'r' || what = 'R' {
+            mov what, k
+            loop {
+                lea c, cp
+                mov undo_forward(cp), r
+                cmp 0, r
+                je break
+                mov do_it(1), yes
+                if yes = 1 && k = 'r' { break }
+            }
+        }
+        if what = 'g' { call undo_group(1) }
+        if what = 'e' { call undo_group(0) }
+        if what = 'j' { call undo_join(1) }
+        if what = 'k' { call undo_join(0) }
+        if what = 's' { call undo_saved() }
+        mov 0, sum
+        mov 0, k
+        mov t.p, p
+        loop {
+            cmp t.length, k
+            jge break
+            rol 5, sum
+            mov p[k], x
+            xor x, sum
+            inc k
+        }
+        mov undo_changed(), r
+        mov r, k
+        call print(t.length, " ", sum, " ", k, "\n")
+    }
+    call undo_free()
+    call undo_free()
+    lea t, b
+    call strbuf_free(b)
+    call heap_free(whole)
+    mov heap_in_use(), r
+    mov r, k
+    call eprint("pieces left ", k, "\n")
+    call print_end()
+    if k != 0 { call exit(3) }
+    call exit(0)
+}

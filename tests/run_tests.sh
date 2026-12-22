@@ -57,6 +57,8 @@
 #      where each block and span is in the file
 #  27. Stage 11: GTK: lib/gtk3.j10 against the real headers, and
 #      tests/gtk/gtkshow.j10 in a window on an X display of its own
+#  28. Stage 11: the editor's parts that know no GTK: what each button
+#      writes, undo, and the file
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -5189,6 +5191,144 @@ else
     bad "the public list leaves out lib/gtk3.j10"
 fi
 fi      # section 27
+
+# ----------------------------------------------------------------------
+# 28. Stage 11: the editor's parts that know no GTK
+# ----------------------------------------------------------------------
+if section 28; then
+
+ED="$OUT/mdparts"
+rm -rf "$ED"
+mkdir -p "$ED"
+md_parts="markdown mdtools mdundo mdfile"
+md_part_copy() {    # DIR: the libraries, and the programs that try them
+    mkdir -p "$1"
+    for part in $md_parts; do cp "apps/mdedit/$part.j10" "$1/"; done
+    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 "$1/"
+}
+# The three tests, each in DIR: what is wrong on standard output, nothing if
+# all is right.
+md_by_button() {    # DIR: tests/mdedit/buttons.txt, by hand
+    tests/tools/mdpress hand tests/mdedit/buttons.txt "$1/hand.cases" || { echo "no cases"; return; }
+    timeout 20 "$1/toolrun" "$1/hand.cases" > "$1/hand.out" 2> "$1/hand.err" || { echo "toolrun ended with $?"; return; }
+    tests/tools/mdpress answers tests/mdedit/buttons.txt "$1/hand.out" > "$1/hand.said" || head -c 600 "$1/hand.said"
+    grep -q '^[1-9][0-9]* cases by hand, ' "$1/hand.said" || echo "mdpress said nothing"
+}
+md_by_press() {     # DIR COUNT SEED: random texts and selections
+    tests/tools/mdpress write "$1/press.cases" $3 $2 || { echo "no cases"; return; }
+    timeout 100 "$1/toolrun" "$1/press.cases" > "$1/press.out" 2> "$1/press.err" || { echo "toolrun ended with $?"; return; }
+    tests/tools/mdpress check "$1/press.cases" "$1/press.out" > "$1/press.said" || head -c 900 "$1/press.said"
+    grep -q "^$2 cases: .*; 0 wrong$" "$1/press.said" || echo "mdpress did not go through all $2"
+}
+md_by_steps() {     # DIR COUNT SEED: mdundo against the model
+    tests/tools/mdsteps "$1/steps.ops" "$1/steps.want" $3 $2 || { echo "no changes"; return; }
+    timeout 100 "$1/undorun" "$1/steps.ops" > "$1/steps.out" 2> "$1/steps.err" || { echo "undorun ended with $?"; return; }
+    [ "$(wc -l < "$1/steps.want")" = "$2" ] || echo "mdsteps wrote $(wc -l < "$1/steps.want") answers"
+    cmp -s "$1/steps.want" "$1/steps.out" || echo "$(cmp "$1/steps.want" "$1/steps.out" 2>&1 | sed 's/.*, //'): the text is not the model's"
+}
+for kind in normal junk check; do
+    D="$ED/$kind"
+    md_part_copy "$D"
+    built=yes
+    for p in toolrun undorun filerun; do
+        jbuild $kind "$D/$p.j10" > "$D/build.out" 2>&1 || { bad "$p builds ($kind build)" "$(head -4 "$D/build.out")"; built=no; }
+    done
+    [ $built = yes ] || continue
+    n=$(q 4000 40000)
+    md_by_button "$D" > "$D/by_button" &
+    md_by_press "$D" $n 11 > "$D/by_press" &
+    [ "$JOBS" -gt 1 ] || wait
+    md_by_steps "$D" $(q 20000 100000) 12 > "$D/by_steps" &
+    wait
+    if [ ! -s "$D/by_button" ]; then
+        ok "mdtools: $(sed -n 's/ cases by hand.*//p' "$D/hand.said") cases written by hand, for every button ($kind build)"
+    else
+        bad "mdtools: the cases written by hand ($kind build)" "$(cat "$D/by_button")"
+    fi
+    if [ ! -s "$D/by_press" ]; then
+        ok "mdtools: every button on $n random texts and selections does its work on each letter selected, and on no other ($kind build)"
+    else
+        bad "mdtools: random texts and selections ($kind build)" "$(cat "$D/by_press")"
+    fi
+    if [ ! -s "$D/by_steps" ]; then
+        ok "mdundo: $(wc -l < "$D/steps.out") random changes, back and forward, to the start and the end, are the model's ($kind build)"
+    else
+        bad "mdundo: random changes against the model ($kind build)" "$(cat "$D/by_steps")"
+    fi
+    sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" > "$D/files.out" 2>&1
+    nlines=0
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "${line#pass } ($kind build)"; nlines=$((nlines + 1)) ;;
+            "FAIL "*) bad "${line#FAIL } ($kind build)"; nlines=$((nlines + 1)) ;;
+            *) echo "$line" ;;
+        esac
+    done < "$D/files.out"
+    [ $nlines -gt 0 ] || bad "mdfile's tests ran ($kind build)" "$(tail -3 "$D/files.out")"
+done
+# A megabyte selected, and a button pressed: no button may go through the
+# text again for each line or mark
+wrong= seen=0
+for doc in 'some **bold** and *it* `c`\n' '- item\n  more\n' '- a\n  - b\n' '> quoted\n' 'word *x* ' '1. a\n' '\n'; do
+    printf -- "$doc%.0s" $(seq 2000) > "$ED/part"
+    n=$(wc -c < "$ED/part")
+    while [ $n -lt 1000000 ]; do
+        cat "$ED/part" "$ED/part" > "$ED/part2" && mv "$ED/part2" "$ED/part"
+        n=$((n * 2))
+    done
+    for tool in 0 3 5 6 7 8 9 10 11 12; do
+        { echo "$tool 0 $n $n"; cat "$ED/part"; echo; }
+    done > "$ED/big.cases"
+    if timeout 20 "$ED/normal/toolrun" "$ED/big.cases" > "$ED/big.out" 2>&1 && [ "$(grep -ac '^0 [0-9]* [0-9]* [0-9]* [0-9]* [0-9]*$' "$ED/big.out")" -ge 10 ]; then
+        seen=$((seen + 1))
+    else
+        wrong="$wrong $doc: slow, or it failed;"
+    fi
+done
+rm -f "$ED/big.out" "$ED/big.cases"
+if [ -z "$wrong" ] && [ $seen = 7 ]; then
+    ok "mdtools: ten buttons on a megabyte or more of each of $seen kinds of text, in under 20 seconds"
+else
+    bad "mdtools: ten buttons on a megabyte" "$wrong"
+fi
+md_part_broken() {  # MUT
+    export JP10_BROKEN=1
+    D="$ED/$(basename "$1" .mut)"
+    md_part_copy "$D"
+    tests/tools/mutate "$1" "$D" 2> "$D/build.out" || return
+    case $(sed -n 's/^file //p' "$1") in
+        mdtools.j10)
+            jbuild normal "$D/toolrun.j10" > "$D/build.out" 2>&1 || return
+            { md_by_button "$D"; md_by_press "$D" 4000 11; } > "$D/said" ;;
+        mdundo.j10)
+            jbuild normal "$D/undorun.j10" > "$D/build.out" 2>&1 || return
+            md_by_steps "$D" 20000 12 > "$D/said" ;;
+        *)
+            jbuild normal "$D/filerun.j10" > "$D/build.out" 2>&1 || return
+            sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" 2>&1 \
+                | grep '^FAIL ' > "$D/said" ;;
+    esac
+    touch "$D/ran"
+}
+n=0
+for mut in tests/mdedit/broken_parts/*.mut; do
+    md_part_broken "$mut" &
+    n=$((n + 1))
+    [ $((n % JOBS)) = 0 ] && wait
+done
+wait
+for mut in tests/mdedit/broken_parts/*.mut; do
+    D="$ED/$(basename "$mut" .mut)"
+    read -r what < "$mut"
+    if [ ! -f "$D/ran" ]; then
+        bad "broken copy $(basename "$mut" .mut) of the editor's parts builds" "$(head -4 "$D/build.out")"
+    elif [ -s "$D/said" ]; then
+        ok "broken copy of the editor's parts caught: ${what#\# } ($(head -1 "$D/said" | cut -c1-120))"
+    else
+        bad "broken copy of the editor's parts not caught: ${what#\# }"
+    fi
+done
+fi      # section 28
 
 section_end
 

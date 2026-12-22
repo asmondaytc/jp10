@@ -1,0 +1,128 @@
+# filerun: the editor's file, with no window, for the tests (stage 11)
+#
+#   filerun again PATH           opens PATH and saves it: "saved N", or
+#                                "error WORDS" and PATH is not touched
+#   filerun changed PATH         opens it, waits for a line on standard input,
+#                                and says whether another program wrote it: 0 or 1
+#   filerun save PATH TO         opens PATH, saves it as TO, and prints the
+#                                name for the title, and "changed N"
+#   filerun good FILE            FILE is records of 4 bytes: 1 for each that is
+#                                UTF-8 with no zero byte, else 0
+# At the end, "pieces left N" on standard error.
+program filerun
+use print
+use strings
+use heap
+use files
+use mdfile
+
+buffers one : u8[8]
+functions
+    fail(rdi s: i64)
+        returns never
+    finish(rdi p: *u8)
+        returns never
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function fail {
+    regs  rax why : reads *u8
+
+    if s = DOC_NOT_TEXT {
+        call print("error Not UTF-8 text\n")
+        call finish(0)
+    }
+    if s = DOC_TOO_BIG {
+        call print("error Over 64 MB\n")
+        call finish(0)
+    }
+    mov error_text(s), why
+    call print("error ", why, "\n")
+    call finish(0)
+}
+
+function finish {
+    regs  rbx n : i64
+
+    if p != 0 { call heap_free(p) }
+    call doc_new(0)
+    mov heap_in_use(), n
+    call eprint("pieces left ", n, "\n")
+    if n != 0 { call exit(3) }
+    call exit(0)
+}
+
+function start {
+    stack bytes : *u8
+          size  : i64
+    regs  rbx cmd  : *u8
+          r12 s    : i64
+          r13 k    : i64
+          rbp path : *u8
+          rax t    : i64
+          rdi p0   : *u8
+          rdi q    : reads *u8
+          rsi pp   : **u8
+          rsi p1   : *u8
+          rdx np   : *i64
+          rdx n    : i64
+          rax name : reads *u8
+
+    if argc < 3 { call exit(2) }
+    mov argv[1], cmd
+    mov argv[2], path
+    mov str_compare(cmd, "good"), t
+    if t = 0 {
+        lea bytes, pp
+        lea size, np
+        mov file_read_all(path, pp, np), s
+        if s < 0 { call fail(s) }
+        mov 0, k
+        loop {
+            cmp size, k
+            jge break
+            mov bytes, q
+            add k, q
+            mov text_good(q, 4), t
+            call print_i64(t)
+            add 4, k
+        }
+        call print("\n")
+        call finish(bytes)
+    }
+    lea bytes, pp
+    lea size, np
+    mov doc_open(path, pp, np), s
+    if s < 0 { call fail(s) }
+    mov str_compare(cmd, "again"), t
+    if t = 0 {
+        mov bytes, p1
+        mov doc_save(path, p1, size), s
+        if s < 0 {
+            call heap_free(bytes)
+            call fail(s)
+        }
+        call print("saved ", size, "\n")
+    }
+    mov str_compare(cmd, "changed"), t
+    if t = 0 {
+        lea one, p1
+        call read(0, p1, 1)
+        mov doc_changed(), s
+        call print(s, "\n")
+    }
+    mov str_compare(cmd, "save"), t
+    if t = 0 && argc = 4 {
+        mov bytes, p1
+        mov doc_save(argv[3], p1, size), s
+        if s < 0 {
+            call heap_free(bytes)
+            call fail(s)
+        }
+        mov doc_name(), name
+        call print(name, ", ")
+        mov doc_changed(), s
+        call print("changed ", s, "\n")
+    }
+    call finish(bytes)
+}

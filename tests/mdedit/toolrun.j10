@@ -1,0 +1,325 @@
+# toolrun: what mdtools does, many times in one run, for the tests (stage 11)
+#
+#   toolrun FILE      FILE holds cases, one after another: a line "TOOL FROM
+#                     UPTO N", and N bytes of text and a new line.  For each
+#                     one it writes four lines: "STATUS AT REMOVE SELECT
+#                     SELECT_UPTO N"; the N bytes the text is afterwards; and
+#                     what each byte is, before and after, four digits of
+#                     hex for each (tests/tools/mdpress.c says what).
+#
+# The text a case gives is changed as the editor would: out.remove bytes at
+# out.at go, and out.fresh comes.  At the end "pieces left N" on standard error.
+program toolrun
+use print
+use strings
+use heap
+use files
+use sort
+use strbuf
+use markdown
+use mdtools
+
+const   HEADING = 7                     # its level
+        BOLD    = 8                     # spans: 8 shifted by their kind, less one
+        BULLETS = 0x100
+        NUMBERS = 0x200
+        QUOTE   = 0x400
+        CODE    = 0x800
+        CELL    = 0x1000                # all of a table
+        LETTERS = 0x2000                # text of a paragraph, a heading or a cell
+        MATH    = 0x4000
+data    whole  : *u8 = 0
+        size   : i64 = 0
+        place  : i64 = 0                # in whole
+        kinds  : *u16 = 0               # what each byte is
+buffers e      : Edit
+        m      : Markdown
+        after  : StrBuf
+        out    : StrBuf
+text    digits = "0123456789abcdef"
+
+functions
+    number()                            # the next one in the file
+        returns rax n: i64
+        uses whole
+        changes rcx, rdx, place
+    must(rdi status: i64)               # below 0 ends the program
+    fill(rdi from: i64, rsi upto: i64, rdx bits: u16, rcx keep: u16)
+        uses kinds                      # each byte's kinds and keep, or bits
+        changes rax, rdi
+    show_kinds(rdi p: reads *u8, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, kinds, m, out
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function number {
+    regs  rcx p : *u8
+          rdx c : i64
+
+    mov whole, p
+    add place, p
+    mov 0, n
+    loop {
+        mov p[0], c
+        add 1, p
+        inc place
+        cmp '0', c
+        jl break
+        imul 10, n
+        add c, n
+        sub '0', n
+    }
+}
+
+function must {
+    if status >= 0 { return }
+    call eprint("toolrun: status ", status, "\n")
+    call exit(1)
+}
+
+function fill {
+    regs  rax p : *u16
+
+    mov kinds, p
+    loop {
+        cmp upto, from
+        jge break
+        and keep, p[from]
+        or bits, p[from]
+        inc from
+    }
+}
+
+function show_kinds {
+    regs  rbx k     : i64
+          r12 size_ : i64
+          r13 b     : *Block
+          r13 s     : *Span
+          r14 text_ : reads *u8
+          r15 at    : *Piece
+          rbp last  : i64
+          rax r     : i64
+          rax q     : *u8
+          rdi mp    : *Markdown
+          rdi o     : *StrBuf
+          rdi from  : i64
+          rsi upto  : i64
+          rdx bits  : u16
+          rcx keep  : u16
+          rcx i     : i64
+          rax kind  : i32
+          rax x     : i64
+          rdx w     : *u16
+          rsi c     : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, text_
+        mov n, size_
+        lea m, mp
+        mov md_read(mp, text_, size_), r
+        call must(r)
+        mov size_, i
+        inc i
+        add i, i
+        mov heap_alloc(i), q
+        mov q as *u16, w
+        mov w, kinds
+        mov 0, i
+        loop {
+            mov 0, w[i]
+            inc i
+            cmp size_, i
+        } jle
+        mov 0, k
+        loop {
+            cmp m.nblocks, k
+            jge break
+            mov m.blocks, b
+            lea b[k], b
+            inc k
+            mov b.kind, kind
+            mov b.from, from
+            mov b.upto, upto
+            mov 0xFFFF, keep
+            mov 0, bits
+            if kind = MD_HEADING {
+                mov b.number, x
+                fit x, bits
+                je { mov 0, bits }      # it fit: skip
+                mov MD_HEADING, kind
+            }
+            if kind = MD_LIST {
+                mov 0xFFFF - BULLETS - NUMBERS, keep
+                mov BULLETS, bits
+                if b.number >= 0 { mov NUMBERS, bits }
+            }
+            if kind = MD_QUOTE { mov QUOTE, bits }
+            if kind = MD_CODE { mov CODE, bits }
+            if kind = MD_TABLE { mov CELL, bits }
+            if kind = MD_MATH { mov MATH, bits }
+            call fill(from, upto, bits, keep)
+            mov b.kind, kind
+            if kind != MD_PARAGRAPH && kind != MD_HEADING && kind != MD_CELL { continue }
+            mov b.pieces, last
+            mov b.piece, i
+            mov m.pieces, at
+            lea at[i], at
+            loop {
+                cmp 0, last
+                jle break
+                call fill(at.from, at.upto, LETTERS, 0xFFFF)
+                add sizeof(Piece), at
+                dec last
+            }
+        }
+        mov 0, k
+        mov m.spans, s
+        loop {
+            cmp m.nspans, k
+            jge break
+            mov s.kind, i
+            if i <= MD_MATH_SPAN {
+                dec i
+                mov BOLD, x
+                shl i, x
+                fit x, bits
+                je { mov 0, bits }      # it fit: skip
+                call fill(s.inner, s.inner_upto, bits, 0xFFFF)
+            }
+            add sizeof(Span), s
+            inc k
+        }
+        mov 0, k
+        loop {                          # four digits for each byte
+            cmp size_, k
+            jge break
+            mov 12, last
+            loop {
+                mov kinds, w
+                mov w[k], x
+                mov last, i
+                sar i, x
+                and 15, x
+                lea digits, c
+                add x, c
+                lea out, o
+                mov strbuf_add_bytes(o, c, 1), r
+                call must(r)
+                sub 4, last
+                cmp 0, last
+            } jge
+            inc k
+        }
+        lea out, o
+        mov strbuf_add(o, "\n"), r
+        call must(r)
+        mov kinds, w
+        call heap_free(w as *u8)
+        lea m, mp
+        call md_free(mp)
+    }
+}
+
+function start {
+    regs  rbx tool  : i64
+          r12 from  : i64
+          r13 upto  : i64
+          r14 n     : i64
+          rbp b     : *StrBuf
+          rax r     : i64
+          rdi b1    : *StrBuf
+          rsi p     : *u8
+          rdx np    : *i64
+          rsi pp    : **u8
+          r9  ep    : *Edit
+          rdi ep1   : *Edit
+          rdx count : i64
+          rdi path  : *u8
+
+    if argc != 2 { call exit(2) }
+    mov argv[1], path
+    lea whole, pp
+    lea size, np
+    mov file_read_all(path, pp, np), r
+    call must(r)
+    lea out, b
+    mov strbuf_init(b), r
+    call must(r)
+    loop {
+        cmp size, place
+        jge break
+        mov number(), r
+        mov r, tool
+        mov number(), r
+        mov r, from
+        mov number(), r
+        mov r, upto
+        mov number(), r
+        mov r, n
+        # on its own, with the zero byte after it, as the editor has it
+        lea after, b
+        mov strbuf_init(b), r
+        call must(r)
+        mov whole, p
+        add place, p
+        mov strbuf_add_bytes(b, p, n), r
+        call must(r)
+        add n, place
+        inc place
+        lea e, ep
+        mov after.p, p
+        mov tool_edit(tool, p, n, from, upto, ep), r
+        lea out, b
+        mov r, upto
+        mov strbuf_add_i64(b, upto), r
+        call strbuf_add(b, " ")
+        call strbuf_add_i64(b, e.at)
+        call strbuf_add(b, " ")
+        call strbuf_add_i64(b, e.remove)
+        call strbuf_add(b, " ")
+        call strbuf_add_i64(b, e.select)
+        call strbuf_add(b, " ")
+        call strbuf_add_i64(b, e.select_upto)
+        call strbuf_add(b, " ")
+        mov n, count
+        sub e.remove, count
+        add e.fresh.length, count
+        call strbuf_add_i64(b, count)
+        call strbuf_add(b, "\n")
+        mov after.p, p
+        call strbuf_add_bytes(b, p, e.at)
+        mov e.fresh.p, p
+        call strbuf_add_bytes(b, p, e.fresh.length)
+        mov after.p, p
+        add e.at, p
+        add e.remove, p
+        mov n, count
+        sub e.at, count
+        sub e.remove, count
+        call strbuf_add_bytes(b, p, count)
+        call strbuf_add(b, "\n")
+        call show_kinds(after.p, n)
+        lea after, b
+        call strbuf_remove(b, e.at, e.remove)
+        mov e.fresh.p, p
+        if p != 0 { call strbuf_insert(b, e.at, p) }
+        call show_kinds(after.p, after.length)
+        call strbuf_free(b)
+        lea e, ep1
+        call edit_free(ep1)
+        lea e, ep1
+        call edit_free(ep1)             # safe twice
+        call print_bytes(out.p, out.length)
+        call print_end()
+        lea out, b
+        call strbuf_remove(b, 0, out.length)
+    }
+    lea out, b
+    call strbuf_free(b)
+    call heap_free(whole)
+    mov heap_in_use(), r
+    mov r, n
+    call eprint("pieces left ", n, "\n")
+    if n != 0 { call exit(3) }
+    call exit(0)
+}

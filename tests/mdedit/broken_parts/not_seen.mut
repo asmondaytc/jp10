@@ -1,0 +1,8 @@
+# A change that keeps the size is not seen.
+file mdfile.j10
+old
+    if s != info.mtime { return 1 }
+    mov fresh.mtime_ns, s
+    if s != info.mtime_ns { return 1 }
+new
+end

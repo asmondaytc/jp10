@@ -1,0 +1,8 @@
+# A change after undo does not forget what was undone.
+file mdundo.j10
+old
+            mov done, k
+            mov k, count
+new
+            mov count, k
+end
