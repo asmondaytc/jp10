@@ -26,7 +26,7 @@ functions
     # C's qsort calls this: below 0, 0 or above 0, as C wants.  Equal
     # numbers are put in order by their text, as sort -n does.
     callback compare(rdi a: reads *u8, rsi b: reads *u8)
-        returns rax order: i32
+        returns rax i32
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 
     read_all(rbx fd: i32)
@@ -53,16 +53,14 @@ function compare {
     mov x.value, u
     ucomisd y.value, u                  # a's number against b's
     jae {                               # a is b or above: skip
-        mov -1, order
-        return
+        return -1
     }
     mov y.value, u
     ucomisd x.value, u                  # b's number against a's
     jae {                               # b is a or above: skip
-        mov 1, order
-        return
+        return 1
     }
-    mov strcmp(x.line, y.line), order   # the same number: by the text
+    return strcmp(x.line, y.line)       # the same number: by the text
 }
 
 function read_all {

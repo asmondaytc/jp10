@@ -101,7 +101,7 @@ buffers saved : Termios                 # the settings term_start found
 functions
     # Raw keys and the other screen.  0, or -25 if not run in a terminal.
     public term_start()
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes started, seen_rows, seen_cols, pending, saved, raw, ws
 
@@ -152,7 +152,7 @@ functions
 
     # Write what is waiting.  0, or the first error since the last flush.
     public term_flush()
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
 
     # One key: a byte, a KEY_ value, or a negative error.
@@ -187,22 +187,19 @@ function term_start {
           rcx i : i64
           rdx c : u8
 
-    mov 0, status
     cmp 0, started
-    je { return }                       # not started yet: skip
+    je { return 0 }                     # not started yet: skip
     lea saved, t
     mov ioctl(0, TCGETS, t as *u8), r
     cmp 0, r
     jge {                               # a terminal: skip the failure
-        mov r, status
-        return
+        return r
     }
     lea raw, t
     mov ioctl(1, TCGETS, t as *u8), r
     cmp 0, r
     jge {                               # the output too: skip the failure
-        mov r, status
-        return
+        return r
     }
 
     # A copy of what it found, with the bits for raw keys changed.
@@ -229,8 +226,7 @@ function term_start {
     mov ioctl(0, TCSETS, t as *u8), r
     cmp 0, r
     jge {                               # set: skip the failure
-        mov r, status
-        return
+        return r
     }
     mov 1, started
     mov -1, pending
@@ -239,7 +235,7 @@ function term_start {
     call esc("[?1049h")                 # the other screen
     call esc("[H")
     call esc("[2J")
-    mov print_end(), status
+    return print_end()
 }
 
 function term_end {
@@ -380,7 +376,7 @@ function term_size {
 }
 
 function term_flush {
-    mov print_end(), status
+    return print_end()
 }
 
 ###############################################################

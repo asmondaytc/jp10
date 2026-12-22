@@ -3,7 +3,7 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.1.1
+assembly, line for line, with nothing hidden. It is at version 1.2
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
 ```
@@ -35,11 +35,26 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
+## New in 1.2
+
+- **SDL.** `use sdl2`: windows, keys and sound, through SDL2.
+  [docs/sdl.md](docs/sdl.md) works through a small program, and
+  `games/lightwall` is a whole game, with a version that plays as text.
+- `return f(x)`: a call's result returned straight away.
+- One constant with a variable index, `ways[k - 1]`, and `\r` in strings.
+- `jp10 header` writes unions, every whole-number `#define` and every one
+  that is a string; what it leaves out it lists, with the reason.
+- Only the texts a program uses go into it.
+- Fixes, listed in PLAN.md under "Notes for version 1.2".
+
+One kind of program that 1.1.1 built is refused: one with a library of its
+own called `sdl2`, as JP10 now has one of that name. Use JP10's, or rename
+yours. A description file made again with `jp10 header --again` can also ask
+for changes; the notes say which.
+
 ## New in 1.1
 
-The tags `v1.0`, `v1.0.1`, `v1.1` and `v1.1.1` are the releases. 1.1 adds
-to the language, so it is 1.1 and not 1.0.2. What it has that 1.0.1 has
-not:
+What it has that 1.0.1 has not:
 
 - `rol` and `ror`; `offsetof(STRUCT, field)`; `reads` pointers on the
   stack, in `data` and in struct fields, and the type `*reads *u8`.
@@ -72,16 +87,7 @@ which is gcc 16's, is compared only with gcc 16 (with another gcc that
 comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
-## Since 1.1.1, not released yet
-
-- `use sdl2`: windows, keys and sound, through SDL2.
-  [docs/sdl.md](docs/sdl.md) works through a small program, and
-  `games/lightwall` is a whole game, with a version that plays as text.
-- One constant with a variable index, `ways[k - 1]`, and `\r` in strings.
-- `jp10 header` writes unions, every whole-number `#define` and every one
-  that is a string; what it leaves out it lists, with the reason.
-- Only the texts a program uses go into it.
-- Fixes, listed in PLAN.md under "Notes for the next version".
+The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1` and `v1.2` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 

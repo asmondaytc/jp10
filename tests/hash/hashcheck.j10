@@ -21,7 +21,7 @@ functions
     hex16(rdi v: u64)                  # 16 hex digits and a new line
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     pieces(rdi p: reads *u8, rsi n: i64)    # n bytes from p, in pieces
-        returns rax value: u64
+        returns rax u64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes h
     start(r14 argc: i64, r15 argv: **u8)
@@ -75,7 +75,7 @@ function pieces {
             if size > 40 { mov 1, size }
         }
         lea h, hp
-        mov hash_end(hp), value
+        return hash_end(hp)
     }
 }
 

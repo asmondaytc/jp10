@@ -311,7 +311,7 @@ functions
     # when there is no /, cut to 4095 bytes; its details, not following a
     # link, go in to
     folder_info(rdi path: reads *u8, rsi to: *FileInfo)
-        returns rax status: i64        # 0, or below 0 as file_info gives it
+        returns rax i64                # 0, or below 0 as file_info gives it
         changes rcx, rdx, rsi, rdi, r8-r11
         changes folder
     # 1 when two names are one directory entry, as r/a and ./r/a are: the
@@ -1236,7 +1236,7 @@ function folder_info {
         }
     }
     mov 0, d[r]
-    mov file_info(d, to), status
+    return file_info(d, to)
 }
 
 function same_entry {

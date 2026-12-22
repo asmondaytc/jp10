@@ -112,7 +112,7 @@ functions
         uses    frames_of
         changes rcx, rdx, rsi, rdi, r8-r11, record, entry, entry_error
     public record_key(rdi at: i64, rsi key: i64)     # nothing without --record
-        returns rax status: i64        # 0, or -errno: it could not be written
+        returns rax i64                # 0, or -errno: it could not be written
         uses    record, key_names
         changes rcx, rdx, rsi, rdi, r8-r11, entry, entry_error
     public record_close()              # safe to call twice
@@ -130,7 +130,7 @@ functions
     entry_add(rdi words: reads *u8, rsi n: u64)     # both added to entry
         changes rax, rcx, rdx, rsi, rdi, r8-r11, entry, entry_error
     entry_write()                      # entry goes to the file, and is empty
-        returns rax status: i64        # 0, or -errno
+        returns rax i64                # 0, or -errno
         uses    record, entry_error
         changes rcx, rdx, rsi, rdi, r8-r11, entry
     line_end(rdi p: *u8)               # the end of the line becomes a zero byte
@@ -549,20 +549,20 @@ function record_open {
 }
 
 function record_key {
-    regs  rbx k : i64
-          rdi b : *StrBuf
+    regs  rbx k   : i64
+          rdi b   : *StrBuf
+          rax got : i64
 
-    mov 0, status
-    if record < 0 { return }
+    if record < 0 { return 0 }
     preserve rbx {
         mov key, k
         call entry_add("", at as u64)
         lea entry, b
-        mov strbuf_add(b, " "), status
+        mov strbuf_add(b, " "), got
         lea entry, b
-        mov strbuf_add(b, key_names[k]), status
-        if status != 0 { return }
-        mov entry_write(), status
+        mov strbuf_add(b, key_names[k]), got
+        if got != 0 { return got }
+        return entry_write()
     }
 }
 
@@ -598,24 +598,22 @@ function entry_add {
 }
 
 function entry_write {
-    regs  rbx n : i64
-          rdi b : *StrBuf
-          rsi p : reads *u8
+    regs  rbx n   : i64
+          rdi b   : *StrBuf
+          rsi p   : reads *u8
+          rax got : i64
 
     preserve rbx {
         lea entry, b
-        mov strbuf_add(b, "\n"), status
-        if status = 0 { mov entry_error, status }
-        if status != 0 { return }
+        mov strbuf_add(b, "\n"), got
+        if got = 0 { mov entry_error, got }
+        if got != 0 { return got }
         mov entry.length, n
         mov entry.p, p
-        mov write(record, p, n), status
-        if status < 0 { return }
-        if status != n {
-            mov -28, status            # the disk is full
-            return
-        }
+        mov write(record, p, n), got
+        if got < 0 { return got }
+        if got != n { return -28 }     # the disk is full
         lea entry, b
-        mov strbuf_remove(b, 0, n), status
+        return strbuf_remove(b, 0, n)
     }
 }

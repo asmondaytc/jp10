@@ -52,11 +52,11 @@ functions
         uses    frame, syms
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, event
     read_keys()                        # every event that waits, to the game
-        returns rax stop: i64          # 1: the game is to end; -1: it cannot go on
+        returns rax i64                # 1: the game is to end; -1: it cannot go on
         uses    syms, riders, doing, frame, winner, scores, round_no, grid
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, event, paused
     key_down(rdi key: i64)             # pressed: noted, and given to the game
-        returns rax stop: i64
+        returns rax i64
         uses    riders, doing, frame
         changes rcx, rdx, rsi, rdi, r8-r11, paused
     wait_frame()                       # until the next frame is due
@@ -118,33 +118,28 @@ function key_down {
                 call record_close()
             }
         }
-        mov key_press(k), stop
+        return key_press(k)
     }
 }
 
 function read_keys {
-    regs  rax got : i32
-          rdi e   : *SDL_Event
-          rsi k   : reads *SDL_KeyboardEvent
-          rsi w   : reads *SDL_WindowEvent
-          rcx t   : u32
-          rdx sym : i32
-          rdi n   : i64
+    regs  rax got  : i32
+          rax stop : i64
+          rdi e    : *SDL_Event
+          rsi k    : reads *SDL_KeyboardEvent
+          rsi w    : reads *SDL_WindowEvent
+          rcx t    : u32
+          rdx sym  : i32
+          rdi n    : i64
 
     loop {
         lea event, e
         mov SDL_PollEvent(e), got
-        if got = 0 {                   # no more
-            mov 0, stop
-            return
-        }
+        if got = 0 { return 0 }        # no more
         lea event, e
         mov e as *SDL_KeyboardEvent, k
         mov k.type, t                  # every event starts with its type
-        if t = SDL_QUIT {
-            mov key_down(END), stop
-            return
-        }
+        if t = SDL_QUIT { return key_down(END) }
         if t = SDL_KEYDOWN {
             if k.repeat != 0 { continue }       # still held down
             mov k.keysym.sym, sym
@@ -157,17 +152,14 @@ function read_keys {
             } jl
             if n < KEYS {
                 mov key_down(n), stop
-                if stop != 0 { return }
+                if stop != 0 { return stop }
             }
         } else {
             if t = SDL_WINDOWEVENT {
                 mov e as *SDL_WindowEvent, w
                 if w.event = SDL_WINDOWEVENT_EXPOSED {     # it was covered
                     mov draw_again(), got
-                    if got < 0 {
-                        mov -1, stop
-                        return
-                    }
+                    if got < 0 { return -1 }
                 }
             }
         }

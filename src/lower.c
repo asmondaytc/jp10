@@ -3019,12 +3019,25 @@ static void use_text(Lowered *low, const char *name)
  * it reaches do: a description file such as sdl2 has hundreds.  An entry
  * is used when the code that goes out has its address, when an array in
  * data holds it, or when an asm block names it; NAME.len is a number by
- * now and needs no text.  A library shown on its own keeps all of its
+ * now and needs no text.  An asm block may also make names no line of it
+ * has: a macro (its arguments are written \n) or a file it includes; then
+ * every text stays.  A library shown on its own keeps all of its
  * entries: whoever uses it may name any of them.
  */
 static void leave_out_texts(Lowered *low, int is_library)
 {
-    int i, j, k;
+    int i, j, k, all = 0;
+
+    for (i = 0; i < low->nfuncs && !all; i++)
+        for (j = 0; j < low->funcs[i].nsteps; j++) {
+            const Step *s = &low->funcs[i].steps[j];
+
+            if (s->kind == L_RAW && (strchr(s->text, '\\') != NULL
+                                     || strstr(s->text, ".include") != NULL))
+                all = 1;
+        }
+    if (all)
+        return;                 /* unused is 0 from the start */
 
     for (i = 0; i < low->ndata; i++)
         low->data[i].unused = low->data[i].name != NULL && !(is_library && low->data[i].file == 1);

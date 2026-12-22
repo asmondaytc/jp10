@@ -1,0 +1,2 @@
+tests/errors/check_return_call_never.j10:11: error: exit never returns, so it has no result to return
+    Write: call exit(...)

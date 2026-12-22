@@ -34,18 +34,18 @@ buffers event   : SDL_Event
 
 functions
     fill(rdi at: *SDL_Rect, rsi red: u8, rdx green: u8, rcx blue: u8)
-        returns rax status: i32             # one rectangle of the window's picture
+        returns rax i32                     # one rectangle of the window's picture
         uses    window
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     square()                               # changed[1]: where the square is
         uses    left, top
         changes rax, changed
     draw()                                 # the whole picture
-        returns rax status: i32             # as for all of these: 0, or negative
+        returns rax i32                     # as for all of these: 0, or negative
         uses    window, left, top
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, changed
     move(rdi right: i32, rsi down: i32)    # the square, unless it would leave
-        returns rax status: i32
+        returns rax i32
         uses    window
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, left, top, changed
     make_tone()
@@ -90,46 +90,46 @@ function fill {
         mov blue, b
         mov SDL_GetWindowSurface(window), to
         if to = 0 {
-            mov -1, status
-            return
+            return -1
         }
         mov to.format, shape
         mov SDL_MapRGB(shape, r, g, b), color
-        mov SDL_FillRect(to, rect, color), status
+        return SDL_FillRect(to, rect, color)
     }
 }
 
 function draw {
-    regs  rdi r : *SDL_Rect
+    regs  rdi r   : *SDL_Rect
+          rax got : i32
 
     lea changed, r
     mov 0, changed[0].x
     mov 0, changed[0].y
     mov WIDTH, changed[0].w
     mov HEIGHT, changed[0].h
-    mov fill(r, 16, 20, 32), status        # the background
-    if status < 0 { return }
+    mov fill(r, 16, 20, 32), got           # the background
+    if got < 0 { return got }
 
     lea changed, r                         # red, green and blue along the bottom
     mov HEIGHT - 16, changed[0].y
     mov 16, changed[0].w
     mov 16, changed[0].h
-    mov fill(r, 220, 40, 40), status
-    if status < 0 { return }
+    mov fill(r, 220, 40, 40), got
+    if got < 0 { return got }
     lea changed, r
     mov 16, changed[0].x
-    mov fill(r, 40, 200, 80), status
-    if status < 0 { return }
+    mov fill(r, 40, 200, 80), got
+    if got < 0 { return got }
     lea changed, r
     mov 32, changed[0].x
-    mov fill(r, 60, 90, 230), status
-    if status < 0 { return }
+    mov fill(r, 60, 90, 230), got
+    if got < 0 { return got }
 
     call square()
     lea changed[1], r
-    mov fill(r, 240, 180, 40), status
-    if status < 0 { return }
-    mov SDL_UpdateWindowSurface(window), status
+    mov fill(r, 240, 180, 40), got
+    if got < 0 { return got }
+    return SDL_UpdateWindowSurface(window)
 }
 
 function square {
@@ -144,13 +144,13 @@ function square {
 }
 
 function move {
-    regs  rdi r : *SDL_Rect
+    regs  rdi r   : *SDL_Rect
+          rax got : i32
 
     add left, right
     add top, down
     if right < 0 || right > WIDTH - SIDE || down < 0 || down > HEIGHT - 16 - SIDE {
-        mov 0, status
-        return
+        return 0
     }
     mov left, changed[0].x                 # where it was
     mov top, changed[0].y
@@ -160,13 +160,13 @@ function move {
     mov down, top
     call square()
     lea changed, r
-    mov fill(r, 16, 20, 32), status
-    if status < 0 { return }
+    mov fill(r, 16, 20, 32), got
+    if got < 0 { return got }
     lea changed[1], r
-    mov fill(r, 240, 180, 40), status
-    if status < 0 { return }
+    mov fill(r, 240, 180, 40), got
+    if got < 0 { return got }
     lea changed, r
-    mov SDL_UpdateWindowSurfaceRects(window, r, 2), status     # only what changed
+    return SDL_UpdateWindowSurfaceRects(window, r, 2)          # only what changed
 }
 
 function make_tone {

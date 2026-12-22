@@ -38,16 +38,16 @@ functions
         returns rax status: i64        # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11
     public strbuf_add(rdi b: *StrBuf, rsi s: reads *u8)               # s up to its zero byte
-        returns rax status: i64        # 0, or -12
+        returns rax i64                # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11
     public strbuf_add_bytes(rdi b: *StrBuf, rsi s: reads *u8, rdx n: i64)  # n bytes, zeros too
         returns rax status: i64        # 0, -12, or -22: n is below 0
         changes rcx, rdx, rsi, rdi, r8-r11
     public strbuf_add_i64(rdi b: *StrBuf, rsi n: i64)                 # in decimal
-        returns rax status: i64
+        returns rax i64                # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11
     public strbuf_add_u64(rdi b: *StrBuf, rsi n: u64)
-        returns rax status: i64
+        returns rax i64                # 0, or -12
         changes rcx, rdx, rsi, rdi, r8-r11
     public strbuf_insert(rdi b: *StrBuf, rsi at: i64, rdx s: reads *u8)  # s before byte at
         returns rax status: i64        # 0, -12, or -22: at is not 0 to b.length
@@ -80,7 +80,7 @@ functions
     text_length(rdi s: reads *u8)
         returns rax n: i64
     add_digits(rdi b: *StrBuf, rsi v: u64, r9 minus: i32)     # v in decimal, - first if minus
-        returns rax status: i64
+        returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
 
 code
@@ -116,7 +116,7 @@ function strbuf_add {
 
     mov b, keep
     mov text_length(s), n
-    mov strbuf_add_bytes(keep, s, n), status
+    return strbuf_add_bytes(keep, s, n)
 }
 
 function strbuf_add_bytes {
@@ -161,11 +161,11 @@ function strbuf_add_i64 {
         mov 1, minus
         neg v                          # the lowest i64 comes out right as a u64
     }
-    mov add_digits(b, v, minus), status
+    return add_digits(b, v, minus)
 }
 
 function strbuf_add_u64 {
-    mov add_digits(b, n, 0), status
+    return add_digits(b, n, 0)
 }
 
 function add_digits {
@@ -192,7 +192,7 @@ function add_digits {
     lea digits[first], at
     mov 24, count
     sub first, count
-    mov strbuf_add_bytes(b, at, count), status
+    return strbuf_add_bytes(b, at, count)
 }
 
 # ---- changing ----------------------------------------------------------------------------

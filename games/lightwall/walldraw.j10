@@ -72,7 +72,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes canvas, shown_pause, failed, nplaces, pen_x, pen_y, pen_dot, one, places, heads
     public draw_frame(rdi did: i64)    # only what this frame changed
-        returns rax status: i32        # as draw_again
+        returns rax i32                # as draw_again
         uses    window, players, shades, grid, riders, scores, round_no, paused, winner, doing
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes canvas, shown_pause, failed, nplaces, pen_x, pen_y, pen_dot, one, places, heads
@@ -423,8 +423,7 @@ function draw_frame {
         mov did, d
         test DID_START, d
         jz {                           # a new round: everything
-            mov draw_again(), status
-            return
+            return draw_again()
         }
         mov 0, failed
         mov 0, nplaces
@@ -453,12 +452,10 @@ function draw_frame {
         jz { mov -1, n }               # the scores too
         if n != shown_pause { call bar() }
 
-        mov 0, status
+        if failed < 0 { return -1 }
         mov nplaces, many
-        if many > 0 {
-            lea places, r
-            mov SDL_UpdateWindowSurfaceRects(window, r, many), status
-        }
-        if failed < 0 { mov -1, status }
+        if many = 0 { return 0 }       # nothing to send
+        lea places, r
+        return SDL_UpdateWindowSurfaceRects(window, r, many)
     }
 }

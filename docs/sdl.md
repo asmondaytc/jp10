@@ -32,7 +32,7 @@ buffers event  : SDL_Event
 
 functions
     draw()                             # the whole picture, and send it
-        returns rax status: i32        # 0, or below 0: SDL_GetError says why
+        returns rax i32                # 0, or below 0: SDL_GetError says why
         uses    window, x, y
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, place
     key(rdi sym: i32)                  # a key went down
@@ -51,10 +51,7 @@ function draw {
     preserve rbx {
         mov SDL_GetWindowSurface(window), s
         mov s, to
-        if to = 0 {
-            mov -1, status
-            return
-        }
+        if to = 0 { return -1 }
         call SDL_FillRect(to, 0, 0x101420)     # no rectangle: all of it
         mov x, v
         mov v, place.x
@@ -64,7 +61,7 @@ function draw {
         mov SIDE, place.h
         lea place, r
         call SDL_FillRect(to, r, 0xF0B428)
-        mov SDL_UpdateWindowSurface(window), status
+        return SDL_UpdateWindowSurface(window)
     }
 }
 
@@ -166,10 +163,9 @@ What to notice:
 
 ```
         mov nplaces, many
-        if many > 0 {
-            lea places, r
-            mov SDL_UpdateWindowSurfaceRects(window, r, many), status
-        }
+        if many = 0 { return 0 }       # nothing to send
+        lea places, r
+        return SDL_UpdateWindowSurfaceRects(window, r, many)
 ```
 
 ## 5. Time

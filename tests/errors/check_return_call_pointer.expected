@@ -1,0 +1,2 @@
+tests/errors/check_return_call_pointer.j10:18: error: the result of g (i64) does not fit in the result of f (*u8)
+    Use as to read it as another type of the same size.

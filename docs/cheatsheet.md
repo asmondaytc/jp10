@@ -132,7 +132,7 @@ call add_tax(100)                    # throw it away
 preserve rcx, rdx { ... }            # put back at every way out
 ```
 
-- A result with no name needs `return VALUE`.
+- A result with no name needs `return VALUE`, or `return f(x)` to pass on a call's result.
 - A system call destroys `rax`, `rcx`, `r11` and the registers its arguments go in. Always safe across one: `rbx` `rbp` `r12`-`r15`.
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
 - Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
@@ -189,7 +189,7 @@ use sdl2                                 # a window, keys, sound: docs/sdl.md
 ```
 
 ```
-    mov strcmp(x.line, y.line), order   # the same number: by the text
+    return strcmp(x.line, y.line)       # the same number: by the text
 ```
 
 ```
@@ -215,4 +215,4 @@ use sdl2                                 # a window, keys, sound: docs/sdl.md
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.1.1`. From 1.0 on, nothing already written breaks |
+| `jp10 --version` | `JP10 1.2`. From 1.0 on, nothing already written breaks |

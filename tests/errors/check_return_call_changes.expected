@@ -1,0 +1,2 @@
+tests/errors/check_return_call_changes.j10:18: error: line 18 changes rax, which is not in the changes of f, and nothing puts rax back before the return on line 18
+    List rax in changes, or preserve it and restore it before every way out.

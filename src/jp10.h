@@ -321,6 +321,7 @@ typedef enum {
     A_LEN,      /* usage.len */
     A_EXPR,     /* a constant sum: 100 * sizeof(Item) */
     A_BYTES,    /* lea's byte form: p + n*8 + 4 */
+    A_RESULT,   /* return f(x): the result of the function it is in */
     A_DECIMAL   /* a decimal constant (stage 8): text as written, and negative */
 } ArgKind;
 

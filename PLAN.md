@@ -589,7 +589,8 @@ call exit(0)                     # no result to keep
 ```
 
 - The result follows the same size rules as any `mov`.
-- Functions cannot be nested: `mov f(g(x)), y` is refused, because the inner result would need a hidden place to wait.
+- **`return f(x)`** (1.2) calls `f` and returns its result, the same as `mov f(x), r` and then `return r`. The result must fit the function's `returns`, as for `mov`; `return f(x) as T` reads it as `T`, as `mov f(x) as T, r` does. An `f` with no result, or one that never returns, is an error, and so is a function whose own result has a name, as for any `return VALUE`.
+- Functions cannot be nested: `mov f(g(x)), y` is refused, and `return f(g(x))`, because the inner result would need a hidden place to wait.
 - The body does not repeat the declaration. It is just `function add_tax { … }`, using the names declared above.
 - Parameters may be in any register except `rsp`, each in a different one. The result may share a parameter's register; the two are then two names for one register.
 - `call f()` on a function with a result throws the result away; its register still counts as changed. `mov f(), x` on a function with no result, or on one declared `returns never`, is an error. Calling `start` is an error.
@@ -645,7 +646,7 @@ asm reads rdi returns rax changes rcx {
 
 **Naming a result.** A result can have a name, like `result` above, and is then used like any other variable. Without a name, the value comes from `return`, and reaching the end without one is an error.
 
-- With an unnamed result, every way out is `return VALUE`. The value follows the size rules of `mov`.
+- With an unnamed result, every way out is `return VALUE`, or `return f(x)`. The value follows the size rules of `mov`.
 - With a named result, a bare `return` leaves early, and reaching `}` returns the result. `return VALUE` is an error: write `mov VALUE, result`, then `return`.
 - With no result, a bare `return`, or reaching `}`.
 
@@ -1644,7 +1645,21 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 3. **Variables on the stack**: JP10's `stack` section for gcc's frame, arrays inside a function included. Today 123 on the source, 67 in the 500. Learn's gap, not JP10's.
 4. **Structs by value**: given or taken as a value, which a JP10 function does as a pointer (54 results and 32 parameters on the source, 10 variables; 0 in the 500).
 
-**Notes for the next version** (after 1.1.1; stage 10).
+**Notes for version 1.2 (`jp10 --version` prints `JP10 1.2`; to be tagged `v1.2` when Ted says).** It is 1.2, not 1.1.2, because it adds to the language: `return f(x)`, a constant with a variable index, `\r`, and SDL.
+
+*Every program 1.1.1 built that 1.2 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.1.1`, and by giving both versions the 5,508 `.j10` files on this computer (the project's at both versions, its tests, and the copies other work made): the first below is the only one found there.
+
+- A program with a library of its own called `sdl2`, whatever is in it: JP10 has one now, and two libraries of one name are refused (`there are two sdl2 libraries`). Rename yours and its `library` line, or delete a file `jp10 header` wrote and use JP10's.
+- Only if a description file is made again, with `jp10 header --again` or by moving to JP10's `sdl2`; a file already made works as before:
+  - a pointer to a union was `**u8` and is now the union's own pointer, so `e as **u8` in a call is refused: write `e as *SDL_Event`, or pass a `*SDL_Event`;
+  - a union named by a typedef has that name (`GdkEvent`, where it was `_GdkEvent`);
+  - the file has more public names (constants, texts, unions), and one may be a name of the program's own: rename that one.
+
+Nothing else: no public name was added to a library 1.1.1 had, no system call, no word JP10 keeps for itself. (The texts change refused one more until it was looked for here: a text whose name only an assembler macro makes was left out, and `ld` failed. A block with a `\` or an `.include` keeps every text now, `tests/libs7/textmacro`.)
+
+*Everything since 1.1.1.*
+
+- New (LANGUAGE, Ted): `return f(x)`, the same as `mov f(x), r` and then `return r` (chapter 5). The parser makes the two statements of it, so every rule of `mov` and of `return` holds, in the register check too. `tests/returncall.j10` has ten pairs of functions, one written each way, held to the same instructions, in all three builds; 14 failing programs; three broken copies. Used in lightwall (6 calls), `sdlshow`, `box`, `sort`, `strbuf`, `term`, `hash`, `dupes`, `csort`, `menu` and `hashcheck`, where the result's name was there only for the last `mov`; those functions' results have no name now, which no caller sees.
 
 - Fixed (`jp10 header`): a pointer to a union came out as `**u8`, a pointer to a pointer: `SDL_PollEvent(event: **u8)`. Each union is now a struct of C's size and alignment, and a pointer to it says so: `event: *SDL_Event`. `SIZEOF_SDL_Event` stays. A description file already made works as before; one made again asks for the union's own pointer where a program wrote `as **u8`. A union that has a typedef is named by it (`GdkEvent`, where it was `_GdkEvent`), and a struct that holds a union now has its fields.
 - Fixed (`jp10 header`): a `#define` whose value is not a plain number, such as `SDL_WINDOWPOS_CENTERED` or `SDL_INIT_EVERYTHING`, was left out without a word. The compiler is asked for the value of each (what a case label takes, and the same on every line), 69 more constants for SDL, and every other `#define` is listed at the end with its text and the reason, as are inline functions.
@@ -1666,7 +1681,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 
 *Part 1 (on paper): done, and Ted answered every question as suggested (the end of this section).*
 
-*The `jp10 header` faults part 1 found: fixed, in a commit of their own* ("Notes for the next version").
+*The `jp10 header` faults part 1 found: fixed, in a commit of their own* ("Notes for version 1.2").
 
 *Part 2 (the game with no window): done.* `games/lightwall/walltext` plays drones against each other, or players from a list of key presses, and prints each round; `--moves` prints every step and `--grid` the grid. `tests/tools/wallcheck` has rules of its own and plays the game again from the moves. What is not as the contracts below had it:
 
@@ -1678,20 +1693,20 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 *What the language lacked in part 2, and how often* (nothing was added):
 
 - A table of structs in `data` cannot have starting values: once (the 21 positions, written as six arrays side by side). On the list for after stage 10 ("Later, if needed").
-- An index could not be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more. Added since (Ted): see "Notes for the next version".
+- An index could not be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more. Added since (Ted): see "Notes for version 1.2".
 - "This line needs two scratch registers" for a text from a table of names as an argument of `print`: 3 times, each a `mov` into a register first.
 - A drone's `if` with four ways to go on nests, as there is no `else if`: once.
 
-*Between parts 2 and 3 (Ted, Dec 21, 2026): done, a commit each:* a folder given to `jp10` is refused as one; `\r`; the editor tests count only their own processes; an index with a constant (`ways[k - 1]`). Each is in "Notes for the next version".
+*Between parts 2 and 3 (Ted, Dec 21, 2026): done, a commit each:* a folder given to `jp10` is refused as one; `\r`; the editor tests count only their own processes; an index with a constant (`ways[k - 1]`). Each is in "Notes for version 1.2".
 
 *Part 3 (SDL itself): done.*
 
 - `lib/sdl2.j10` is what `jp10 header sdl2 SDL2/SDL.h sdl2` wrote for SDL 2.32.74, 818 functions; never edited by hand. `sdl2` is in the list of libraries that come with JP10, and "comes in stage 10" is gone. Where another SDL version is installed, the check of the file against the header is a skip that says so, and a build gives chapter 9's warning. The tests of `jp10 header` itself call their copy `sdl2_h`, as two different libraries of one name are refused.
-- `lib/sdl2_extra.j10`, which held one text, `SDL_HINT_FRAMEBUFFER_ACCELERATION`, is gone (Ted, after part 3): `jp10 header` writes SDL's 212 texts itself, in a commit of their own, and nothing was left to write by hand. For a few commits every program that uses sdl2 carried them all; now only those it uses (Ted): "Notes for the next version".
+- `lib/sdl2_extra.j10`, which held one text, `SDL_HINT_FRAMEBUFFER_ACCELERATION`, is gone (Ted, after part 3): `jp10 header` writes SDL's 212 texts itself, in a commit of their own, and nothing was left to write by hand. For a few commits every program that uses sdl2 carried them all; now only those it uses (Ted): "Notes for version 1.2".
 - `tests/sdl/sdlshow.j10` (375 lines): a window, a square the arrows move, a tone for Space, and everything handed back. It draws on the window's surface with the hint at `0`, sends only the two squares that changed, and tells a held key's repeats from a press.
 - Its tests, section 25, in the normal, junk and `--check` builds: with SDL's dummy and offscreen drivers, with no sound device (one line, and it goes on) and no display (one line, status 1); and in an Xvfb of its own (`tests/sdl/x11.sh`) with real keys, the picture compared on every pixel three times (at the start, after the keys, and after the window was hidden and shown), and the sound on every sample, from the file SDL's disk driver writes (`tests/sdl/tones.sh`). Five broken copies in `tests/sdl/broken`, all caught.
 - `tests/tools/sdlcount.c` counts what is opened and closed (`tests/sdl/counts.sh`). SDL keeps 4 more pieces of memory once sound was started, in a C program too, so the C program it is compared with opens a sound device as well as a window; the number itself (118 or so) changes with the environment, so both run with the same one.
-- `jp10 learn` failed on `sdlcount.c`: see "Notes for the next version". `tests/learn/closed.c` holds it.
+- `jp10 learn` failed on `sdlcount.c`: see "Notes for version 1.2". `tests/learn/closed.c` holds it.
 
 *What the language lacked in part 3, and how often* (nothing was added): the result of a call cannot be returned straight away (`return f(x)`), so a function that ends in a call names its result and moves it there: 4 times, one line each and no worse to read. No `else if`: once, for the kinds of event.
 
@@ -1718,7 +1733,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 
 *Part 6 (the docs): done, and stage 10 with it.* `docs/sdl.md` is new, the SDL chapter: a whole small program (`box`), events and keys, SDL's 2 ms between two presses, drawing, time, sound, testing without a screen, what is awkward, and lightwall. Its other pieces are lines of lightwall itself, so section 18 of the tests now looks for pieces in `games/lightwall` too, and runs a docs program that uses sdl2 with SDL's dummy drivers, telling it to end after a second. `README.md` has "Since 1.1.1, not released yet"; the reference, the cheat sheet and the guide point to the chapter.
 
-*To carry on, in Ted's order:* measure where the time of `make test` goes (15 to 17 minutes now; about 11 before stage 10); look at `return f(x)` and `else if` together (counted: 9 and 3 times in parts 3 and 4); then 1.2, and the push. Nothing since `v1.1.1` is pushed, and nothing is until Ted says. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`.
+*After stage 10 (Ted, Dec 21, 2026):* `return f(x)` is added ("Notes for version 1.2"). `else if` waits, and is still counted: 4 times so far (part 2 once, part 3 once, part 4 twice), none since. Another AI looks at where the time of `make test` goes. 1.2 is ready: version, notes, README, docs. *To carry on:* Ted says when to tag `v1.2` and push; nothing since `v1.1.1` is pushed. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`.
 
 *Rules from Ted for the whole stage:* one thread, no callback on SDL's audio thread; SDL's memory goes back through SDL's calls, never `heap_free`, and at the end JP10's heap has nothing in use; the frame wait is `SDL_Delay` or a timer, never a loop that spins; what the language lacks is told, with how often, and no syntax is invented; our own name, colours and art, no film names anywhere; `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end of the stage Ted wants to see:* the files and their line counts, a picture of a round from the Xvfb test, how much CPU the game takes, the frame times, what SDL made awkward in JP10, and a list of things to try by hand.
 
@@ -1883,7 +1898,7 @@ functions
 10. **Sound.** Suggested: a turn sounds only for players, and a crash or a win cuts off what is playing, as one queue plays one sound after another.
 11. **Chapter 11's "finished when" for stage 10** says only that a small game runs with sound effects. Suggested: also that the window game's rounds are the text version's, and that everything SDL gave is handed back.
 
-**Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1".
+**Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1". **1.2** adds SDL and `return f(x)`; `jp10 --version` prints `JP10 1.2`. Its notes are "Notes for version 1.2".
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 

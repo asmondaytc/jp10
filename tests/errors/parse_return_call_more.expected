@@ -1,0 +1,2 @@
+tests/errors/parse_return_call_more.j10:18: error: expected the end of the line after the call, found '+'
+    Put each statement on a line of its own.

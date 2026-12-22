@@ -219,6 +219,25 @@ run_program sum 0
 run_program flow 0
 run_program names 0
 run_program calls 0
+run_program returncall 0     # return f(x)
+
+# return f(x) is mov f(x), r and then return r: in tests/returncall.j10 each
+# function f has an f2 written the long way, and the two must be the same
+# instructions.
+$JP10 asm tests/returncall.j10 > "$OUT/returncall.lst"
+awk '/^ *[0-9]+  function /{ f = $3; has[f] = 1; order[++n] = f; next }
+     /^ *[0-9]+  / || f == "" || NF == 0 { next }
+     { b = f; sub(/2$/, "", b); gsub(f, b); text[f] = text[f] $0 "\n" }
+     END { for (i = 1; i <= n; i++) { f = order[i]
+             if (!((f "2") in has)) continue
+             pairs++
+             if (text[f] != text[f "2"]) print f " is not as " f "2:\n" text[f] "but\n" text[f "2"] }
+           print pairs + 0 " pairs" }' "$OUT/returncall.lst" > "$OUT/returncall.pairs"
+if [ "$(cat "$OUT/returncall.pairs")" = "10 pairs" ]; then
+    ok "return f(x) gives the same instructions as mov f(x), r and return r (10 pairs of functions)"
+else
+    bad "return f(x) gives the same instructions as mov f(x), r and return r" "$(cat "$OUT/returncall.pairs")"
+fi
 run_program system 0
 run_program preserve 0
 run_program restores 0
@@ -889,7 +908,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -955,6 +974,10 @@ check_texts() {     # JP10 [KIND]
     tr '\0' '\n' < $3 | grep -a '^in: \|^out: ' | sort > "$OUT/texts.has"
     cmp -s "$OUT/texts.has" "$OUT/texts.want" \
         || { why="tests/libs7/texts has other texts in it: $(diff "$OUT/texts.want" "$OUT/texts.has" | sed -n 2,3p | tr '\n' ' ')"; return 1; }
+    # a name that only an assembler macro makes
+    $1 build tests/libs7/textmacro/textmacro.j10 2> "$OUT/texts.err" \
+        && [ "$(tests/libs7/textmacro/textmacro)" = two ] \
+        || { why="tests/libs7/textmacro: a text named by a macro is missing: $(head -1 "$OUT/texts.err")"; return 1; }
     return 0
 }
 
@@ -1577,10 +1600,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.1.1" ]; then
-    ok "jp10 --version prints JP10 1.1.1"
+if [ "$($JP10 --version)" = "JP10 1.2" ]; then
+    ok "jp10 --version prints JP10 1.2"
 else
-    bad "jp10 --version prints JP10 1.1.1" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.2" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \

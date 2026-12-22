@@ -1,7 +1,7 @@
 # What a frame changed is drawn, but never sent to the window.
 file walldraw.j10
 old
-            mov SDL_UpdateWindowSurfaceRects(window, r, many), status
+        return SDL_UpdateWindowSurfaceRects(window, r, many)
 new
-            mov 0, status
+        return 0
 end
