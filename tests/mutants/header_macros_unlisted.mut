@@ -1,0 +1,7 @@
+# jp10 header leaves out a #define it cannot turn into a constant without listing it.
+file header.c
+old
+                put_macro(&left, &consts[i]);
+new
+                (void)put_macro;
+end

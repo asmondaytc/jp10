@@ -8,6 +8,9 @@ use mylib_extra
 data    nums : i32[5] = { 5, -3, 9, 0, 2 }
 buffers nest : my_nested
         pad  : my_padded
+        odd  : u8[3]                    # so that val does not start lined up by luck
+        val  : my_value                 # a C union
+        held : my_holder                # a struct that holds one
 
 functions
     # my_sort's compare: below 0, 0 or above 0
@@ -37,6 +40,13 @@ function start {
           r14  m : i64
           r15  q : *my_nested
           rbp  r : *my_padded
+          rbx  v : *my_value
+          rcx  h : *my_holder
+          rcx  g : *my_tagged
+          rcx  d1 : *f64
+          rdx  gp : **my_tagged
+    stack tagged : my_tagged
+          same   : *my_tagged
 
     mov my_scale(1.5, 2.0, 3, 4, 1), d
     call print("scale ", d, "\n")
@@ -64,5 +74,22 @@ function start {
     mov my_max(-4, 11), m
     mov my_text("four"), n
     call print("max ", m, " text ", n, "\n")
+    mov 1, odd[0]
+    lea val, v                          # a union goes to C as its own type
+    mov my_event(v), n
+    mov v as *f64, d1                   # and is read with as
+    call print("union ", d1[0], " lined up ", n, "\n")
+    lea held, h
+    call my_hold(h)
+    lea held.v, v
+    call print("held ", held.kind, " ", v.bytes[0], "\n")
+    mov 0x10007, tagged.bytes[0]
+    lea tagged, g
+    lea same, gp
+    mov my_tag(g, gp), n
+    mov same, g
+    call print("tagged ", n, " ", g.bytes[0], "\n")
+    call print("values ", MY_AGAIN, " ", MY_SUM, " ", MY_CENTER, " ", MY_LAST, " ", MY_LOW, " ")
+    call print(SIZEOF_MY_WORD, " ", SIZEOF_my_value, " ", SIZEOF_my_holder, "\n")
     call exit(0)
 }

@@ -1265,8 +1265,9 @@ functions
 **`jp10 header NAME HEADER [PKG]`** (stage 8) writes a whole description file to standard output, such as `jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10`:
 
 - the `library NAME` line, and a `link pkg-config PKG` line when PKG is given;
-- a public `const` for each `#define` of a plain whole number, and for each value of an enum, as the compiler gives it;
+- a public `const` for each `#define` whose value is a whole number, also one that is another name, a sum or a macro called (stage 10), and for each value of an enum, as the compiler gives it;
 - a public `const SIZEOF_NAME` with the size of each union, and of each struct it cannot lay out, so that a program can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`;
+- a public struct for each union (stage 10), of C's size and alignment, that holds only numbers: `SDL_Event { bytes: u64[7] }`. So `buffers event : SDL_Event` is room for one, a pointer to it is a `*SDL_Event`, and `as *SDL_KeyboardEvent` reads what it holds;
 - a public struct for each struct whose fields all have JP10 types, and an opaque one (no braces) for the others;
 - a public `c` line for each function.
 
@@ -1274,7 +1275,7 @@ Only what belongs to the library itself comes out. `SDL.h` pulls in the standard
 
 Names the C implementation keeps for itself, starting with `__` or with `_` and a capital, are left out of the constants and functions, and counted at the end. A parameter's name loses its leading `_`s (`__dest` is `dest`), as it is only a name.
 
-Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union, a bitfield, a macro that looks like a function) is listed at the end too, for a person to write by hand.
+Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union passed whole, a bitfield, an inline function, a macro that looks like a function, and each `#define` that is no whole number, with its text) is listed at the end too, for a person to write by hand.
 
 **Versions (after 1.0).** A file `jp10 header` writes says which version of the library it was made from (`# Made from: zlib 1.3.2`, from `pkg-config --modversion`, or `# Made from: glibc 2.43`, from `getconf`, for a header with no pkg-config name), and how (`# Made by: jp10 header zlib zlib.h zlib`). `jp10 header --again FILE` makes the file again, the same way, for the version installed. When a program is built and the version installed is not the one a file was made from, a warning at that line says so, with that command. `lib/cstd.j10` and `lib/cmath.j10` are written by hand: they say the glibc they were written for, and `make test` checks them against the headers installed with `tests/tools/hdrcheck`.
 
@@ -1635,6 +1636,12 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 2. **Globals through `%rip`**: a `data` or `buffers` entry for each global the function reads or writes, and gcc's `mov X(%rip)` as the global's name. Today "a global variable" (19 on the source, 8 in the 500: those are decimal constants other than 0, which gcc keeps in `.rodata`) and most of the 40 "instruction jp10 learn does not know" on the source, which are reads through `%rip`.
 3. **Variables on the stack**: JP10's `stack` section for gcc's frame, arrays inside a function included. Today 123 on the source, 67 in the 500. Learn's gap, not JP10's.
 4. **Structs by value**: given or taken as a value, which a JP10 function does as a pointer (54 results and 32 parameters on the source, 10 variables; 0 in the 500).
+
+**Notes for the next version** (after 1.1.1; stage 10).
+
+- Fixed (`jp10 header`): a pointer to a union came out as `**u8`, a pointer to a pointer: `SDL_PollEvent(event: **u8)`. Each union is now a struct of C's size and alignment, and a pointer to it says so: `event: *SDL_Event`. `SIZEOF_SDL_Event` stays. A description file already made works as before; one made again asks for the union's own pointer where a program wrote `as **u8`. A union that has a typedef is named by it (`GdkEvent`, where it was `_GdkEvent`), and a struct that holds a union now has its fields.
+- Fixed (`jp10 header`): a `#define` whose value is not a plain number, such as `SDL_WINDOWPOS_CENTERED` or `SDL_INIT_EVERYTHING`, was left out without a word. The compiler is asked for the value of each (what a case label takes, and the same on every line), 69 more constants for SDL, and every other `#define` is listed at the end with its text and the reason, as are inline functions.
+- `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 

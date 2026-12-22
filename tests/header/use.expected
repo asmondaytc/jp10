@@ -6,3 +6,7 @@ flags 77
 42 from printf
 more 3 -5 32 7
 max 11 text 4
+union 2.5 lined up 1
+held 4 1234567890123
+tagged 7 65543
+values 1 37 4098 18446744073709551614 -2 8 16 24

@@ -10,11 +10,15 @@
  * error gives the type each argument should have, and the type of the
  * result.  The compiler is then asked what each of those types is (whole
  * number, decimal or pointer, its size, and its sign), and that must be
- * what the JP10 type says.
+ * what the JP10 type says.  What a pointer points to is asked too: another
+ * pointer (**u8), a number of the same size, or a struct or union.
  *
  * For every struct with fields: its size, and each field's place and size,
  * worked out from the JP10 types by C's rules (which tests/tools/layout
  * checks jp10 follows), against offsetof and sizeof.
+ *
+ * A union is a struct with one field, bytes: the compiler must say it is a
+ * union, of that size and alignment.
  *
  * For every constant: its value, against the compiler's; SIZEOF_NAME
  * against sizeof.
@@ -366,6 +370,7 @@ typedef struct {
     char *ctext;                /* the C type as gcc wrote it */
     int cls, size, sgn, pointee_fn, known;
     int pointee_known;          /* the probe of what a pointer points to ran */
+    int target_known, target_cls, target_size;  /* the class and size of what it points to */
 } CType;
 
 static CType ctypes[40000];
@@ -516,8 +521,8 @@ static void find_function_types(void)
     /* what each C type is: its class, size and sign, and for a pointer
        whether it points to a function */
     {
-        char **lines = xmalloc(sizeof(char *) * (size_t)(3 * nctypes + 1));
-        int *dropped = calloc((size_t)(3 * nctypes + 1), sizeof(int));
+        char **lines = xmalloc(sizeof(char *) * (size_t)(4 * nctypes + 1));
+        int *dropped = calloc((size_t)(4 * nctypes + 1), sizeof(int));
         char buf[3000], *out;
         int n = 0;
 
@@ -534,6 +539,10 @@ static void find_function_types(void)
                __builtin_classify_type takes no type before gcc 14) */
             snprintf(buf, sizeof buf, "printf(\"f %d %%d\\n\", _Generic(*(__typeof__(%s))0, "
                      "__typeof__(*(__typeof__(%s))0) *: 1, default: 0));", i, t, t);
+            lines[n++] = xstrdup(buf);
+            /* what it points to (void, and a struct C does not show, do not compile) */
+            snprintf(buf, sizeof buf, "{ __typeof__(*(__typeof__(%s))0) *p = 0; printf(\"t %d %%d "
+                     "%%d\\n\", __builtin_classify_type(*p), (int)sizeof(*p)); }", t, i);
             lines[n++] = xstrdup(buf);
         }
         out = run_probes(lines, n, dropped);
@@ -555,6 +564,10 @@ static void find_function_types(void)
             } else if (kind == 'f') {
                 ctypes[id].pointee_fn = a;
                 ctypes[id].pointee_known = 1;
+            } else if (kind == 't') {
+                ctypes[id].target_known = 1;
+                ctypes[id].target_cls = a;
+                ctypes[id].target_size = b;
             }
         }
         free(out);
@@ -576,6 +589,23 @@ static const char *fits(const char *j, const CType *c)
     if (j[0] == '*') {
         if (c->cls != 5)
             return "JP10 has a pointer, C does not";
+        if (c->pointee_fn && j[1] != '*')       /* a function given back is *u8 */
+            return NULL;
+        if (!c->target_known)
+            return j[1] == '*' ? "JP10 has a pointer to a pointer, C does not" : NULL;
+        if ((j[1] == '*') != (c->target_cls == 5))
+            return j[1] == '*' ? "JP10 has a pointer to a pointer, C does not"
+                               : "C has a pointer to a pointer, JP10 does not";
+        if (j[1] == '*' || strcmp(j, "*u8") == 0)       /* *u8: any bytes */
+            return NULL;
+        if (j[1] == 'f' ? c->target_cls != 8 || c->target_size * 8 != atoi(j + 2)
+            : (j[1] == 'i' || j[1] == 'u') && isdigit((unsigned char)j[2])
+                ? c->target_cls < 1 || c->target_cls > 4 || c->target_size * 8 != atoi(j + 2)
+                : c->target_cls != 12 && c->target_cls != 13) {
+            snprintf(why, sizeof why, "JP10 has %.80s, C points to a class %d of %d bytes", j,
+                     c->target_cls, c->target_size);
+            return why;
+        }
         return NULL;
     }
     if (strcmp(j, "callback") == 0) {
@@ -674,10 +704,10 @@ static void check_structs_and_consts(void)
     int *dropped, n = 0, i, j, k;
     char buf[3000], *out, *line, *next;
     /* per struct and field: did a probe run, and was it right */
-    static int seen_size[4000], seen_field[4000][300];
+    static int seen_size[4000], seen_field[4000][300], seen_union[4000];
     static int seen_const[20000];
 
-    lines = xmalloc(sizeof(char *) * (size_t)(nstructs * 2 * 302 + nconsts * 3 + 10));
+    lines = xmalloc(sizeof(char *) * (size_t)(nstructs * 3 * 303 + nconsts * 4 + 10));
     for (i = 0; i < nstructs; i++) {
         Struct *s = &structs[i];
 
@@ -685,9 +715,16 @@ static void check_structs_and_consts(void)
             problem("struct %s: its JP10 layout could not be worked out%s%s", s->name, "", "");
             continue;
         }
-        /* the typedef's name, or the tag: one of the two compiles */
-        for (k = 0; k < 2; k++) {
-            const char *ct = k == 0 ? "" : "struct ";
+        /* the typedef's name, or the tag: one of these compiles */
+        for (k = 0; k < 3; k++) {
+            const char *ct = k == 0 ? "" : k == 1 ? "struct " : "union ";
+
+            if (s->nfields == 1 && strcmp(s->fname[0], "bytes") == 0) {
+                snprintf(buf, sizeof buf, "printf(\"S %d -2 %%d %%d\\n\", "
+                         "__builtin_classify_type(*(%s%s *)0), (int)_Alignof(%s%s));", i, ct,
+                         s->name, ct, s->name);
+                lines[n++] = xstrdup(buf);
+            }
 
             snprintf(buf, sizeof buf, "printf(\"S %d -1 %%d %%d\\n\", (int)sizeof(%s%s), 0);",
                      i, ct, s->name);
@@ -724,7 +761,8 @@ static void check_structs_and_consts(void)
                          k == 0 ? "" : k == 1 ? "struct " : "union ", t);
                 lines[n++] = xstrdup(buf);
             }
-        } else {
+        }
+        {       /* also a header's own SIZEOF_ macro, which is no type's size */
             snprintf(buf, sizeof buf, "printf(\"C %d %%lld\\n\", (long long)(%s));", i,
                      consts[i].name);
             lines[n++] = xstrdup(buf);
@@ -749,7 +787,14 @@ static void check_structs_and_consts(void)
             Struct *s = &structs[si];
             char what[400];
 
-            if (fi < 0) {
+            if (fi == -2) {
+                if (a == 13)
+                    seen_union[si] = 1;
+                if (a == 13 && b != s->align) {
+                    snprintf(what, sizeof what, "C's alignment is %lld, JP10's %d", b, s->align);
+                    problem("union %s: %s%s", s->name, what, "");
+                }
+            } else if (fi < 0) {
                 seen_size[si] = 1;
                 if (a != s->size) {
                     snprintf(what, sizeof what, "C's size is %lld, JP10's %d", a, s->size);
@@ -779,7 +824,7 @@ static void check_structs_and_consts(void)
         if (!seen_size[i] && structs[i].done > 0)
             problem("struct %s: C has no struct of that name%s%s", structs[i].name, "", "");
         for (j = 0; j < structs[i].nfields; j++)
-            if (structs[i].done > 0 && seen_size[i] && !seen_field[i][j]
+            if (structs[i].done > 0 && seen_size[i] && !seen_field[i][j] && !seen_union[i]
                 && strncmp(structs[i].fname[j], "_pad", 4) != 0)
                 problem("struct %s: C has no field %s%s", structs[i].name, structs[i].fname[j], "");
     }

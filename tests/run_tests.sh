@@ -991,6 +991,9 @@ check_c() {   # JP10
     done
     # mylib is found through pkg-config: without it, this part cannot run
     if [ $HAVE_PKG = yes ]; then
+        PKG_CONFIG_PATH=tests/header $1 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.got" 2> /dev/null
+        cmp -s "$OUT/header/mylib.got" tests/header/mylib.expected \
+            || { why="jp10 header on mylib: $(diff tests/header/mylib.expected "$OUT/header/mylib.got" | sed -n 2,3p | tr '\n' ' ')"; return 1; }
         PKG_CONFIG_PATH=tests/header $1 build "$OUT/header/use.j10" 2> /dev/null \
             || { why="the mylib program does not build"; return 1; }
         LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
@@ -2761,6 +2764,28 @@ for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2
         ok "jp10 header's file for $h agrees with the header: $(tail -1 "$OUT/header/$lib/check.txt")"
     else
         bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
+    fi
+done
+# Nothing is left out without a word: every #define in the library's own
+# files, as gcc's preprocessor lists them, is a name in the file jp10
+# header wrote, as a constant or in the list at its end (names C keeps for
+# itself are only counted there).
+for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
+    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}; own=${rest#*:}
+    [ -s "$OUT/header/$lib/$lib.j10" ] || continue
+    echo "#include <$h>" | gcc -w $(pkg-config --cflags "$pkg") -E -dD -x c - 2> /dev/null | awk -v own="$own" '
+        /^# [0-9]/ { file = $3; next }
+        $1 == "#define" && file ~ own { n = $2; sub(/[(].*/, "", n); if (n !~ /^_[_A-Z]/) have[n] = 1 }
+        $1 == "#undef" { delete have[$2] }
+        END { for (n in have) print n }' | sort > "$OUT/header/$lib/defines"
+    tr -c 'A-Za-z0-9_' '\n' < "$OUT/header/$lib/$lib.j10" | sort -u > "$OUT/header/$lib/words"
+    comm -23 "$OUT/header/$lib/defines" "$OUT/header/$lib/words" > "$OUT/header/$lib/silent"
+    ndefines=$(wc -l < "$OUT/header/$lib/defines")
+    if [ "$ndefines" -gt 30 ] && [ ! -s "$OUT/header/$lib/silent" ]; then
+        ok "jp10 header's file for $h has every one of its $ndefines #defines, as a constant or listed"
+    else
+        bad "jp10 header's file for $h has every #define, as a constant or listed" \
+            "of $ndefines, missing: $(head -8 "$OUT/header/$lib/silent" | tr '\n' ' ')"
     fi
 done
 # gcc before 14 (Ubuntu 24.04 has gcc 13) does not take a type in
