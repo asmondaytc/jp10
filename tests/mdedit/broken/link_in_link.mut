@@ -1,0 +1,6 @@
+# A link may hold a link.
+file markdown.j10
+old
+        if pic = 0 && k < s.floor { mov 0, end }        # a link is in it already
+new
+end

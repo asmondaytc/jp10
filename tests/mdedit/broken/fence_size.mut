@@ -1,0 +1,7 @@
+# A shorter line of backticks ends the code.
+file markdown.j10
+old
+        mov size, s.fence_size
+new
+        mov 3, s.fence_size
+end

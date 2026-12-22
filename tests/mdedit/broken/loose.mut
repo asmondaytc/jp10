@@ -1,0 +1,7 @@
+# A blank line between two items does not set them apart.
+file markdown.j10
+old
+                if f != 0 && more = 1 {
+new
+                if f != 0 && more = 2 {
+end

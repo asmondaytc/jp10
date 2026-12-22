@@ -1,0 +1,7 @@
+# Lengths that come to a multiple of 3 pair, though one of them may do both.
+file markdown.j10
+old
+                    if (c.opens = 0 && o.closes = 0) || z = 0 || y != 3 {
+new
+                    if (c.opens = 0 && o.closes = 0) || z = 0 || y != 99 {
+end

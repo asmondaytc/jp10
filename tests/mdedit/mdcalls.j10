@@ -1,0 +1,75 @@
+# mdcalls: md_read and md_free by themselves, as no file can show it: a size
+# below 0, no text at all, and lists that are given back twice and used again.
+# Prints "right", or the number of what went wrong (stage 11).
+program mdcalls
+use print
+use heap
+use sort
+use markdown
+
+data    one : u8[6] = { '*', 'a', '*', '\n', '-', 'b' }
+buffers m   : Markdown
+        m2  : Markdown
+
+functions
+    wrong(rdi what: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function wrong {
+    call print(what, " went wrong\n")
+    call print_end()
+    call exit(1)
+}
+
+function start {
+    regs  rdi mp   : *Markdown
+          rsi src  : *u8
+          rax s    : i64
+          rcx sp   : *Span
+          rcx b    : *Block
+
+    lea m, mp
+    lea one, src
+    mov md_read(mp, src, -1), s
+    if s != -22 { call wrong(1) }
+    if m.nblocks != 0 || m.nspans != 0 || m.npieces != 0 { call wrong(2) }
+    lea m, mp
+    call md_free(mp)
+
+    lea m, mp
+    mov md_read(mp, 0, 0), s            # no text, and no place for one
+    if s != 0 || m.nblocks != 0 { call wrong(3) }
+    lea m, mp
+    call md_free(mp)
+
+    lea m, mp
+    lea one, src
+    mov md_read(mp, src, 3), s         # the text is not touched, nor read past
+    if s != 0 || m.nblocks != 1 || m.nspans != 1 { call wrong(4) }
+    mov m.spans, sp
+    if sp.kind != MD_ITALIC || sp.from != 0 || sp.upto != 3 || sp.inner != 1 || sp.inner_upto != 2 { call wrong(5) }
+
+    lea m2, mp                          # two at once
+    lea one, src
+    mov md_read(mp, src, 6), s
+    if s != 0 || m2.nblocks != 1 { call wrong(6) }
+    mov m2.blocks, b
+    if b.upto != 6 { call wrong(7) }
+    mov m.spans, sp
+    if sp.upto != 3 { call wrong(8) }   # the first is as it was
+
+    lea m, mp
+    call md_free(mp)
+    if m.blocks != 0 || m.nblocks != 0 { call wrong(9) }
+    lea m, mp
+    call md_free(mp)                    # twice
+    lea m2, mp
+    call md_free(mp)
+    mov heap_in_use(), s
+    if s != 0 { call wrong(10) }
+    call print("right\n")
+    call print_end()
+    call exit(0)
+}

@@ -47,6 +47,7 @@ cases() {
 24 tools/learnagree tools/cgen
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
+26 tools/mdagree tools/mdref tools/mdplaces tools/mutate
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all

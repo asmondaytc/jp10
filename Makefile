@@ -38,7 +38,8 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/hdrcheck tests/tools/words tests/tools/jumpagree tests/tools/globagree tests/tools/sortagree \
         tests/tools/strbufagree tests/tools/hashagree tests/tools/argmix \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
-        tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit
+        tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
+        tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -75,7 +76,8 @@ clean:
 	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus tests/returncall tests/divvia
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
-	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow
+	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
+	      apps/mdedit/mdshow
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

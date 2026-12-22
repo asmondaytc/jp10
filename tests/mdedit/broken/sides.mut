@@ -1,0 +1,7 @@
+# A cell on the right is said to be on the left, and the other way round.
+file markdown.j10
+old
+                    add MD_LEFT, sides
+new
+                    add MD_RIGHT, sides
+end

@@ -1935,11 +1935,20 @@ functions
 
 *What Ted asked for.* GTK, tested with a markdown editor for people who don't remember markdown, `mdedit`. One window: a toolbar, the text, and a preview beside it that follows as you type. The toolbar inserts or wraps the selection: headings 1 to 3, bold, italic, inline code, code block, bullet list, numbered list, quote, link, horizontal rule, table; each button's tooltip shows the markdown it writes. In the text the markdown is styled as you type, its symbols still there and editable. New, open, save, save as, with a question before unsaved work is lost; the title has the file name and a mark when changed; undo and redo; Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z. Our own name and icons. It understands headings, paragraphs, bold, italic, inline code, fenced code blocks, bullet and numbered lists two deep, quotes, links, horizontal rules and pipe tables; and math, `$...$` and `$$...$$`, in its own colour and a fixed-width font, in the text and the preview, exactly as written, with nothing inside read as markdown (drawing it as math is for later). Anything else is plain text. Six parts, each committed and then stopped: 1. on paper; 2. the markdown with no window; 3. GTK itself; 4. the editor; 5. the test that the editor does what the library says; 6. the docs.
 
-*Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 so far, all in stage 10). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
+*Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 in stage 10, 9 in part 2 of this one). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
 
 *Part 1 (on paper): done, and Ted answered the questions (Dec 22, 2026): all as suggested, at the end of this section.*
 
 *The order of work from here (Ted, Dec 22, 2026).* The test audit's fixes; then 0 where C takes a callback, alone in its commit and in main before slice 3 of the JP10 translator; then the `jp10 header` fault, the name lookup, and part 2. The language is frozen while the translator is written, in a worktree of its own: 0 for a callback is the only change to it. Both worktrees run tests on this computer, so each uses `JP10_JOBS=4`.
+
+*Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
+
+- It reads a line at a time, as CommonMark's own description does, then the text of each paragraph, heading and cell once. A megabyte of anything tried takes under 0.1 s: 26 kinds of marks are in the tests.
+- **What cmark 0.30.2 has wrong.** In about 3 random documents of 1,000 it pairs `*` and `_` as CommonMark does not, or keeps spaces at the start of a line that goes on. pandoc, which has a reader of its own, sides with mdshow in every one, so where the two differ `mdagree` asks pandoc.
+- **Decided while writing:** pictures stay text; a table's top row may be the last line of a longer paragraph, and a row needs no bars, as on GitHub (pandoc takes neither); a line of dashes needs a `|` or a `:`; a `$$` block may stand right under a paragraph; an address holds brackets 32 deep at most; `\|` is a bar in a cell even inside code and math.
+- **What the tests found:** an empty item's inside lay after its end; the inside of code whose last mark starts a line ended a line early; `\|` in math in a cell kept its backslash.
+- **A gap in `jp10 learn`, found by its test on JP10's own source, not mended:** an array inside a struct handed to a C function, such as `strcmp(x->kind, k)`. gcc turns `x` itself into the array's address, `add 8, x`, or leaves it as it is for the first field; learn writes that without the `as` or the `lea` it needs, so its own check refuses the function, with the reason. Nothing wrong is written. `mdplaces.c` is written so that it does not meet it.
+- **What the language lacked, and how often** (nothing was added): `else if` 9 times. Item sizes other than 1, 2, 4 and 8 need the list in a register before `lea list[k], item`: everywhere the library uses its structs.
 
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
 
@@ -2005,7 +2014,7 @@ functions
 | `apps/mdedit/mdedit.j10` (new) | Program: `start` |
 | `tests/gtk/gtkshow.j10`, `tests/gtk/x11.sh` (new) | Part 3's small program, and its Xvfb |
 | `tests/mdedit/` (new) | Hand-made documents, lists of actions, the Xvfb script, broken copies |
-| `tests/tools/mdgen.c`, `mdref.c` (new) | Random documents from a seed; the referee for tables and math |
+| `tests/tools/mdagree.c`, `mdref.c`, `mdplaces.c` (new) | Random documents from a seed: against cmark; against the referee for tables and math; and where each block and span lies |
 | `tests/tools/gtksee.c` (new) | Loaded in front of GTK: writes down every text box's text and styles, the title, and where each button is |
 | `tests/run_tests.sh`, `Makefile`, `.gitignore` | Section 26, the new tools |
 | `docs/gtk.md` (new), `docs/reference.md`, `README.md` | The GTK chapter, the editor and the markdown rules |
@@ -2018,13 +2027,19 @@ The first five libraries, `markdown` to `mdfile`, know no GTK, so most of the ed
 library markdown
 const   MD_PARAGRAPH  MD_HEADING  MD_CODE  MD_LIST  MD_ITEM  MD_QUOTE  MD_RULE  MD_TABLE  MD_ROW  MD_CELL  MD_MATH
         MD_BOLD  MD_ITALIC  MD_CODE_SPAN  MD_LINK  MD_MATH_SPAN  MD_ESCAPE
-struct  Block { kind: i32, depth: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, number: i64, flags: i64 }
-        Span  { kind: i32, block: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, to: i64, to_upto: i64 }
-        Markdown { blocks: *Block, nblocks: i64, spans: *Span, nspans: i64, room for both }
+        MD_LOOSE  MD_LEFT  MD_RIGHT  MD_CENTER           # flags of a list, and of a cell
+struct  Block { kind: i32, depth: i32, from: i64, upto: i64, inner: i64, inner_upto: i64,
+                info: i64, info_upto: i64,               # the words after ```
+                number: i64, flags: i64,
+                parent: i64, after: i64,                 # the block it is in; the first one not inside it
+                piece: i64, pieces: i64 }                # a leaf's text, line by line
+        Span  { kind: i32, block: i64, from: i64, upto: i64, inner: i64, inner_upto: i64, to: i64, to_upto: i64 }
+        Piece { from: i64, upto: i64, at: i64 }          # at: where it starts in the leaf's text
+        Markdown { blocks: *Block, nblocks: i64, spans: *Span, nspans: i64, pieces: *Piece, npieces: i64, room for all three }
 functions
-    md_read(rdi out: *Markdown, rsi text: reads *u8, rdx n: i64)   # its lists come from the heap
+    md_read(rdi out: *Markdown, rsi src: reads *u8, rdx n: i64)    # its lists come from the heap
         returns rax status: i64                          # 0, -12, or -22 for n below 0
-        changes ALL
+        changes ALL, xmm0-xmm2
     md_free(rdi out: *Markdown)                          # safe to call twice
         changes ALL
 
@@ -2107,7 +2122,7 @@ functions
 
 *How each part is tested with no one watching.*
 
-- **Part 2.** Hand-made documents with the answer beside them, one for each rule. Random documents from `mdgen`, with a fixed seed: those with no table and no math, `mdshow --html` against cmark, byte for byte; those with them, against `mdref`, in C with rules of its own. Random bytes, cut-off documents and very long lines: no crash, every block and span inside the text and inside its parent, in the normal, junk and `--check` builds. `heap_in_use` 0. 1 MB of any document in a time that grows with its size, `*` and `[` a hundred thousand times included.
+- **Part 2.** Hand-made documents with the answer beside them, one for each rule. Random documents with a fixed seed: those with no table and no math (`mdagree`), `mdshow --html` against cmark, byte for byte; those with them, against `mdref`, in C with rules of its own. Random bytes, cut-off documents and very long lines: no crash, every block and span inside the text and inside its parent, in the normal, junk and `--check` builds. `heap_in_use` 0. 1 MB of any document in a time that grows with its size, `*` and `[` a hundred thousand times included.
 - **Part 3.** `hdrcheck` on `lib/gtk3.j10`; `gtkshow` in an Xvfb of its own, with real keys and clicks, in the three builds; with no display, one line and status 1. The test's programs get a home folder of their own and no session bus, so Ted's settings and recent files are never touched.
 - **Part 4.** `mdtools`, `mdundo` and `mdfile` by themselves: every tool on every kind of selection; 100,000 random changes, undone to the start and redone to the end, against a model in C; saving with a full disk, a folder that cannot be written, a link, a read-only file, and a process killed in the middle: the old file or the new one is there whole, always.
 - **Part 5.** Lists of actions, typed and clicked with `xdotool` at the places `gtksee` gives, hand-made and random with a seed. Then the text is the one the same actions give in a model with no GTK; the styles in the text box are the ones `mdshow` gives for that text, at every character; so is the preview; and the saved file is the text, byte for byte. Afterwards the same text is opened fresh and must look the same, which finds a style left behind. The CPU idle and while typing, with a wide limit, and memory after 1 and after 20 files.

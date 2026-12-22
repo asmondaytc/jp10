@@ -52,6 +52,9 @@
 #      real header, and tests/sdl/sdlshow.j10 with SDL's dummy drivers and
 #      in a window on an X display of its own (Xvfb, xdotool and xwd);
 #      then lightwall in its window, with sound, the same ways
+#  26. Stage 11: the markdown library, through apps/mdedit/mdshow: documents
+#      made by hand, random ones against cmark and a referee in C, and
+#      where each block and span is in the file
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -4750,6 +4753,213 @@ else
         "second: $(cat "$MC/make2.out" | cut -c1-80)"
 fi
 fi      # section 25
+
+# ----------------------------------------------------------------------
+# 26. Stage 11: markdown, the library of the editor mdedit
+# ----------------------------------------------------------------------
+if section 26; then
+
+# mdshow prints what the library finds, or writes it as HTML.  It is built
+# in folders of its own, once for each kind of build.
+MD="$OUT/mdedit"
+rm -rf "$MD"
+mkdir -p "$MD"
+NEED_CMARK="cmark and pandoc (Debian and Ubuntu: apt install cmark pandoc; Fedora: dnf install cmark pandoc)"
+have_cmark=1
+for p in cmark pandoc; do command -v $p > /dev/null 2>&1 || have_cmark=0; done
+
+# The documents made by hand, one for each rule: tests/mdedit/NAME.md, with
+# its HTML in NAME.html.  Prints the first one that is wrong.
+md_by_hand() {      # FOLDER
+    for d in tests/mdedit/*.md; do
+        name=$(basename "$d" .md)
+        "$1/mdshow" --html "$d" > "$1/$name.html" 2>&1 || { echo "$name: --html ended with $?"; return; }
+        if ! cmp -s "$1/$name.html" "tests/mdedit/$name.html"; then
+            echo "$name: $(diff "tests/mdedit/$name.html" "$1/$name.html" | sed -n 2,4p | tr '\n' ' ')"
+            return
+        fi
+        "$1/mdshow" "$d" > "$1/$name.list" 2>&1 || { echo "$name: ended with $?"; return; }
+        tests/tools/mdplaces "$d" < "$1/$name.list" > "$1/$name.said" 2>&1
+        grep -q ' are where they should be$' "$1/$name.said" || { echo "$name: places: $(head -1 "$1/$name.said")"; return; }
+    done
+}
+# TOOL (mdagree, mdref or mdplaces) on COUNT random documents, a quarter
+# from each of four seeds, so that they are the same ones however many run at
+# once; its last words in FOLDER/TOOL.N, and in md_said.  Status 0 when every
+# one of them was right.
+md_random() {       # TOOL FOLDER COUNT SEED
+    case $1 in mdagree) md_how= ;; *) md_how=--random ;; esac
+    for j in 1 2 3 4; do
+        mkdir -p "$2/$1-$j"
+        (tests/tools/$1 $md_how "$ROOT/$2/mdshow" "$2/$1-$j" $(($3 / 4)) $(($4 + j)) > "$2/$1.$j" 2>&1
+         echo "status $?" >> "$2/$1.$j") &
+        [ $((j % JOBS)) = 0 ] && wait
+    done
+    wait
+    md_said=$(cat "$2/$1".[1-4] | grep -v '^status 0$' | grep 'differ\|not so\|status' | head -4 | cut -c1-200)
+    [ "$(cat "$2/$1".[1-4] | grep -c '^status 0$')" = 4 ] \
+        && [ "$(cat "$2/$1".[1-4] | grep -c '^[1-9][0-9]* \(documents agree\|files: all\)')" = 4 ]
+}
+# A megabyte of what makes a careless reader slow: one that goes through the
+# text again for each mark would need minutes.
+md_big() {          # FILE PATTERN: \n in PATTERN is a line's end
+    printf -- "$2%.0s" $(seq 1000) > "$1.part"
+    [ -s "$1.part" ] || { echo "nothing in $1" >> "$HELPERS"; return; }
+    while [ "$(wc -c < "$1.part")" -lt 1000000 ]; do
+        cat "$1.part" "$1.part" "$1.part" "$1.part" > "$1" && mv "$1" "$1.part"
+    done
+    head -c 1000000 "$1.part" > "$1"
+    rm "$1.part"
+}
+mkdir -p "$MD/big"
+while read -r name pattern; do
+    md_big "$MD/big/$name" "$pattern"
+done <<'LIST'
+stars *
+words_in_stars *a\040
+bold_open a**b
+mixed *a_\040
+brackets [
+bracket_pairs []
+pictures ![
+links [a](b
+parens [a]((
+backticks `a
+backtick_lines `\n
+dollars $a\040
+double_dollars $$a
+only_dollars $
+math_lines $$x\n
+backslashes \\\\
+quotes >\040
+bullets -\040
+items -\040a\n\n
+cells |a
+rows |a|b|\n|-|-|\n
+dashes a\n---\n
+blank \n
+spaces \040
+tabs \t
+one_line word\040
+LIST
+
+for kind in normal junk check; do
+    D="$MD/$kind"
+    mkdir -p "$D"
+    cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 tests/mdedit/mdcalls.j10 "$D/"
+    if ! jbuild $kind "$D/mdshow.j10" > "$D/build.out" 2>&1 || ! jbuild $kind "$D/mdcalls.j10" > "$D/build.out" 2>&1; then
+        bad "mdshow builds ($kind build)" "$(head -4 "$D/build.out")"
+        continue
+    fi
+    wrong=$(md_by_hand "$D")
+    if [ -z "$wrong" ]; then
+        ok "markdown: $(ls tests/mdedit/*.md | wc -l) documents made by hand, one for each rule, and every place in them ($kind build)"
+    else
+        bad "markdown: the documents made by hand ($kind build)" "$wrong"
+    fi
+    if md_random mdplaces "$D" $(q 1000 20000) 100; then
+        ok "markdown: random bytes and spoilt documents: every block and span lies where it says, inside its parent ($kind build)"
+    else
+        bad "markdown: random bytes and spoilt documents ($kind build)" "$md_said"
+    fi
+    if md_random mdref "$D" $(q 1000 20000) 200; then
+        ok "markdown: random tables and math are what the referee makes of them ($kind build)"
+    else
+        bad "markdown: random tables and math against the referee ($kind build)" "$md_said"
+    fi
+    if [ $have_cmark = 0 ]; then
+        skip "markdown: random documents against cmark ($kind build)" "$NEED_CMARK"
+    elif md_random mdagree "$D" $(q 1000 20000) 300; then
+        ok "markdown: random documents are what cmark makes of them, or pandoc where cmark is wrong ($kind build)"
+    else
+        bad "markdown: random documents against cmark ($kind build)" "$md_said"
+    fi
+    wrong= seen=0
+    for d in "$MD"/big/*; do
+        if ! timeout 10 "$D/mdshow" "$d" > "$D/big.list" 2>&1; then
+            wrong="$wrong $(basename "$d"): slow, or it failed: $(tail -c 200 "$D/big.list" | tail -1);"
+        elif ! tests/tools/mdplaces "$d" < "$D/big.list" > "$D/big.said" 2>&1; then
+            wrong="$wrong $(head -1 "$D/big.said");"
+        else
+            seen=$((seen + 1))
+        fi
+    done
+    if [ -z "$wrong" ] && [ $seen -ge 26 ]; then
+        ok "markdown: a megabyte of each of $seen kinds of marks is read in a moment ($kind build)"
+    else
+        bad "markdown: a megabyte of marks ($kind build)" "$seen right;$wrong"
+    fi
+    "$D/mdcalls" > "$D/calls.out" 2>&1
+    status=$?
+    if [ $status = 0 ] && [ "$(cat "$D/calls.out")" = "right" ]; then
+        ok "markdown: a size below 0, no text at all, lists given back twice and used again ($kind build)"
+    else
+        bad "markdown: md_read and md_free by themselves ($kind build)" "status $status" "$(head -3 "$D/calls.out")"
+    fi
+    # Not enough memory, at every step of the way: one line and status 1,
+    # and everything given back.
+    wrong= none=0 enough=0
+    for k in $(seq 1200 1600 100000); do
+        (ulimit -v $k; exec "$D/mdshow" "$MD/big/mixed") > "$D/none.out" 2> "$D/none.err"
+        case "$?:$(head -1 "$D/none.err")" in
+            0:) enough=$((enough + 1)) ;;
+            "1:mdshow: no memory") none=$((none + 1)) ;;
+            "1:mdshow: cannot read"*) ;;
+            *) wrong="$wrong $k KB: $(head -c 200 "$D/none.err");" ;;
+        esac
+    done
+    if [ -z "$wrong" ] && [ $none -ge 5 ] && [ $enough -ge 1 ]; then
+        ok "markdown: with too little memory md_read says so, and gives everything back ($kind build)"
+    else
+        bad "markdown: with too little memory ($kind build)" "$none times none, $enough times enough;$wrong"
+    fi
+done
+
+"$MD/normal/mdshow" > "$MD/usage" 2>&1; said="$? $(cat "$MD/usage")"
+"$MD/normal/mdshow" "$MD/not_there" > "$MD/usage" 2>&1; said="$said; $? $(cat "$MD/usage")"
+if [ "$said" = "2 usage: mdshow [--html] FILE; 1 mdshow: cannot read $MD/not_there" ]; then
+    ok "mdshow with no file, and with one that is not there, gives one line"
+else
+    bad "mdshow with no file, and with one that is not there" "$said"
+fi
+
+# Broken copies of the library: tests/mdedit/broken/NAME.mut is one mistake.
+md_broken() {       # MUT
+    export JP10_BROKEN=1
+    JOBS=1
+    short=$(basename "$1" .mut)
+    D="$MD/broken-$short"
+    mkdir -p "$D"
+    cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/err" || ! jbuild normal "$D/mdshow.j10" > "$D/err" 2>&1; then
+        bad "markdown's broken copy $short builds" "$(head -4 "$D/err")"
+        return
+    fi
+    by=$(md_by_hand "$D" | head -1 | cut -c1-100)
+    for t in mdref mdplaces; do
+        [ -n "$by" ] || md_random $t "$D" 1000 500 || by="$t: $(echo "$md_said" | cut -c1-100)"
+    done
+    if [ -n "$by" ]; then
+        ok "broken copy of markdown caught: ${what#\# } ($by)"
+    else
+        bad "broken copy of markdown not caught: ${what#\# }"
+    fi
+}
+n=0
+for mut in tests/mdedit/broken/*.mut; do
+    md_broken "$mut" > "$MD/$(basename "$mut" .mut).line" 2>&1 &
+    n=$((n + 1))
+    [ $((n % JOBS)) = 0 ] && wait
+done
+wait
+for mut in tests/mdedit/broken/*.mut; do
+    line="$MD/$(basename "$mut" .mut).line"
+    cat "$line"
+    pass=$((pass + $(grep -c '^pass  ' "$line")))
+    fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+done
+fi      # section 26
 
 section_end
 

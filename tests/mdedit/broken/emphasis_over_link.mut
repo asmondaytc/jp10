@@ -1,0 +1,6 @@
+# * in a link pairs with one outside it.
+file markdown.j10
+old
+        call emphasis(bottom)           # what is in the link pairs only in there
+new
+end

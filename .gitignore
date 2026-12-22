@@ -123,3 +123,7 @@
 /tests/divvia
 /tests/tools/timelimit
 /tests/cnames/cnames
+/tests/tools/mdagree
+/tests/tools/mdref
+/tests/tools/mdplaces
+/apps/mdedit/mdshow
