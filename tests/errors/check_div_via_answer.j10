@@ -1,0 +1,17 @@
+program bad
+
+data    k   : i32 = 1
+buffers vals : i64[4]
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx p : *i64
+          r12 r : i64
+
+    lea vals, p
+    idiv 5, vals[k] -> p[0], r via rcx
+    call exit(0)
+}

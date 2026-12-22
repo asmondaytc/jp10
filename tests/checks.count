@@ -6,12 +6,12 @@
 # one for each broken copy it tries.
 #
 # section  check  test
-1    31    31
+1    32    32
 2    5     5
 3    29    29
 4    8     8
 5    14    14
-6    712   712
+6    713   713
 7    13    13
 8    2     2
 9    1     1
@@ -41,7 +41,7 @@ lightwall-window  58   58
 lightwall-x11     33   33
 
 # The least there must be of the files some checks go through.
-broken-copies  83    83
+broken-copies   84    84
 wc-files       1690  1690
 tac-files      1770  1770
 regs-files     141   141

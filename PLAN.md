@@ -1689,6 +1689,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Fixed (tests, found by the audit of Dec 22, 2026): hollow passes. Sections 11, 18 and 20 passed when their tool failed or said nothing. The same pattern was in others: section 8 built only as many of the agreement programs as there are decimal programs, 25 of 108; in 28 places a test ran the program of an earlier build when its own failed; the sorts and `strbuf` could be compared with the files of the round before; and nothing showed that a broken copy was caught for its mistake. What holds it now is in chapter 10.
 
+- Tests (the same audit): a division with `via`. `&&` made `||` in its check (`src/check.c`, "a register this line reads") was not caught, because no program that builds had `via` on a division; what jp10 writes for one had never been run. `tests/divvia.j10` now runs it, with one and two scratch registers and answers in registers and memory; `check_div_via_answer` refuses a `via` that an answer's address uses; and the audit's change is a broken copy.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

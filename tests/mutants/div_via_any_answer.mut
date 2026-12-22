@@ -1,0 +1,7 @@
+# A division with via is refused as soon as it keeps an answer.
+file check.c
+old
+                || (s->has_answer[i] && place_uses_reg(&s->answers[i], s->via)
+new
+                || (s->has_answer[i] || place_uses_reg(&s->answers[i], s->via)
+end

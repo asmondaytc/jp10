@@ -390,6 +390,7 @@ run_program libnames 0
 run_program greet 0
 run_program never 3
 run_program arrays 0
+run_program divvia 0         # division with via: a second scratch register
 run_program shiftindex 0     # a shift with its index in rcx, read before cl (third round)
 run_program printbytes 0
 
@@ -1024,7 +1025,7 @@ fi      # section 7
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0 returncall:0 divvia:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
