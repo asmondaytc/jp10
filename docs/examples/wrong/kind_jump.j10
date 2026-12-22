@@ -1,0 +1,16 @@
+# refused: jg
+program kind_jump
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx u : u64
+
+    mov 100, u
+    cmp 10, u
+    jg { call print("small\n") }
+    call exit(0)
+}

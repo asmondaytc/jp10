@@ -1,0 +1,9 @@
+# A mark goes in the middle of a span it only partly covers.
+file mdtools.j10
+old
+                    if s.from < lo {
+                        mov s.from, lo
+                        mov 1, moved
+                    }
+new
+end

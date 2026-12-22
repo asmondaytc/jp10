@@ -1,0 +1,21 @@
+# prints: 2 3 5 
+program prints
+use print
+
+data    primes : i64[3] = { 2, 3, 5 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx k : i64
+
+    mov 0, k
+    loop {
+        call print(primes[k], " ")      # a system call each time round
+        inc k
+        cmp 3, k
+    } jl
+    call exit(0)
+}

@@ -1,0 +1,639 @@
+######################################################################
+##  mdtext.j10: the text box (stage 11)
+######################################################################
+# What is typed stays as it is; how it looks follows.  GTK runs on_insert or
+# on_delete for every change, before it is made: they note it for undo, and
+# how much of the text at each end was not touched.  on_changed only asks
+# for on_idle, which runs when the keys are dealt with, and before the
+# window is drawn again: it reads the text with md_read, gives new tags to
+# what looks different, and hands the text to the preview.  So ten keys at
+# once are one piece of work.
+#
+# The callbacks' variables are this library's own, so no other function has
+# to say that GTK may change them in the middle of a call.
+library mdtext
+use strbuf
+use heap
+use sort
+use strings
+use markdown
+use gtk3
+use mdtools
+use mdundo
+use mdlook
+use mdstyle
+use mdpreview
+
+const   FAR = 0x7FFFFFFFFFFFFFFF
+data    view    : *GtkWidget     = 0
+        buffer  : *GtkTextBuffer = 0
+        asked   : i32 = 0               # on_idle is on its way
+        changed : i32 = 0               # the text is not the one that was read
+        quiet   : i32 = 0               # the changes are no new ones: undo, a new file
+        ours    : i32 = 0               # a button is at work: its changes are a group
+        acting  : i32 = 0               # 1: GTK deals with a key; 2: and it changed something
+        front   : i64 = 0               # letters not touched since then, from the start
+        back    : i64 = 0               # and from the end
+        size    : i64 = 0               # what was read, in bytes; -1: nothing was
+        source  : *u8 = 0               # GTK's copy of it
+        now     : *Look = 0             # how it looks; the other one is made next
+        other   : *Look = 0
+buffers looks   : Look[2]
+        doc     : Markdown
+
+functions
+    public text_new(rdi tags: *GtkTextTagTable)
+        returns rax box: *GtkWidget     # to put in the window
+        uses quiet, ours
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, now, other, looks, front, back, size, acting, asked, changed, source, doc
+    # GTK's buffer: "modified-changed" is its signal that the text became
+    # another one than was saved, or the same again.
+    public text_buffer()
+        returns rax b: *GtkTextBuffer
+        uses buffer
+    public text_view()
+        returns rax w: *GtkWidget
+        uses view
+    # Another text; undo starts empty, and it counts as saved.
+    public text_set(rdi p: reads *u8, rsi n: i64)
+        uses buffer, view
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, quiet
+    public text_get(rdi n: *i64)        # all of it, a zero byte after it: g_free it
+        returns rax p: *u8
+        uses buffer
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public text_saved()                 # it is what the file has
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public text_tool(rdi tool: i64)     # what the button TOOL_... does
+        returns rax status: i64         # 0 or -12
+        uses buffer, view
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, ours
+    public text_undo()                  # a step back
+        uses buffer, view
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, quiet
+    public text_redo()
+        uses buffer, view
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, quiet
+    public text_close()                 # when the window is gone
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, now, other, looks, source, doc
+
+    ask()                               # for on_idle, once
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, changed, front, back, size, source, now, other, doc
+    touched(rdi at: i64, rsi gone: i64) # at at, and that many letters that go
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, front, back
+    note(rdi at: i64, rsi s: reads *u8, rdx n: i64, rcx added: i32)     # for undo
+        uses quiet, ours
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, acting
+    read_again()                        # the text, how it looks, and the preview
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, front, back, size, source, now, other, doc
+    step(rdi forward: i32)              # of undo
+        uses buffer, view
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, quiet
+    choose(rdi from: i64, rsi upto: i64)        # the selection, in letters
+        uses buffer, view
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    take_out(rdi at: i64, rsi n: i64)   # n letters
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    put_in(rdi at: i64, rsi s: reads *u8, rdx n: i64)   # n bytes
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    callback on_insert(rdi b: *GtkTextBuffer, rsi at: *GtkTextIter, rdx s: reads *u8, rcx n: i32, r8 data_: *u8)
+        uses buffer, quiet, ours
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, front, back, acting
+    callback on_delete(rdi b: *GtkTextBuffer, rsi from: *GtkTextIter, rdx upto: *GtkTextIter, rcx data_: *u8)
+        uses buffer, quiet, ours
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, front, back, acting
+    callback on_changed(rdi b: *GtkTextBuffer, rsi data_: *u8)
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, changed, front, back, size, source, now, other, doc
+    callback on_cursor(rdi b: *GtkTextBuffer, rsi what: *GParamSpec, rdx data_: *u8)
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, changed, front, back, size, source, now, other, doc
+    # Typing over a selection is a delete and an insert, and one step.
+    callback on_begin(rdi b: *GtkTextBuffer, rsi data_: *u8)
+        changes acting
+    callback on_end(rdi b: *GtkTextBuffer, rsi data_: *u8)
+        changes acting, rdi
+    callback on_idle(rdi data_: *u8)
+        returns rax more: i32           # 0: not again
+        uses buffer
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, changed, front, back, size, source, now, other, doc
+
+code
+function text_buffer {
+    mov buffer, b
+}
+
+function text_view {
+    mov view, w
+}
+
+function text_new {
+    regs  rbx scroll : *GtkWidget
+          rbx tv     : *GtkTextView
+          r12 table  : *GtkTextTagTable
+          rax lp     : *Look
+
+    preserve rbx, r12 {
+        mov tags, table
+        lea looks[0], lp
+        mov lp, now
+        lea looks[1], lp
+        mov lp, other
+        mov FAR, front
+        mov FAR, back
+        mov gtk_text_buffer_new(table), buffer
+        mov gtk_text_view_new_with_buffer(buffer), view
+        call g_object_unref(buffer as *u8)      # the view has its own hold on it
+        mov view as *GtkTextView, tv
+        call gtk_text_view_set_wrap_mode(tv, GTK_WRAP_WORD_CHAR)
+        call gtk_text_view_set_left_margin(tv, 16)
+        call gtk_text_view_set_right_margin(tv, 16)
+        call gtk_text_view_set_top_margin(tv, 12)
+        call gtk_text_view_set_bottom_margin(tv, 12)
+        call g_signal_connect_data(buffer as *u8, "insert-text", on_insert, 0, 0, 0)
+        call g_signal_connect_data(buffer as *u8, "delete-range", on_delete, 0, 0, 0)
+        call g_signal_connect_data(buffer as *u8, "changed", on_changed, 0, 0, 0)
+        call g_signal_connect_data(buffer as *u8, "notify::cursor-position", on_cursor, 0, 0, 0)
+        call g_signal_connect_data(buffer as *u8, "begin-user-action", on_begin, 0, 0, 0)
+        call g_signal_connect_data(buffer as *u8, "end-user-action", on_end, 0, 0, 0)
+        mov gtk_scrolled_window_new(0, 0), scroll
+        call gtk_container_add(scroll as *GtkContainer, view)
+        mov scroll, box
+    }
+}
+
+function text_close {
+    regs  rdi l : *Look
+          rdi d : *Markdown
+
+    if source != 0 { call g_free(source) }
+    mov 0, source
+    lea looks[0], l
+    call look_free(l)
+    lea looks[1], l
+    call look_free(l)
+    lea doc, d
+    call md_free(d)
+    call undo_free()
+    mov 0, now
+    mov 0, other
+    mov 0, view
+    mov 0, buffer
+}
+
+# ---- the callbacks ----------------------------------------------------
+
+function ask {
+    if asked = 1 { return }
+    mov 1, asked
+    call g_idle_add_full(G_PRIORITY_HIGH_IDLE, on_idle, 0, 0)
+}
+
+function touched {
+    regs  rbx k    : i64
+          r12 less : i64
+          rax all  : i32
+          rcx rest : i64
+
+    preserve rbx, r12 {
+        mov at, k
+        mov gone, less
+        if k < front { mov k, front }
+        mov gtk_text_buffer_get_char_count(buffer), all
+        mov all, rest
+        sub k, rest
+        sub less, rest
+        if rest < back { mov rest, back }
+    }
+}
+
+function on_insert {
+    regs  rbx words : reads *u8
+          r12 bytes : i64
+          r13 place : i64
+          rdi i     : reads *GtkTextIter
+          rax k     : i32
+
+    preserve rbx, r12, r13 {
+        mov s, words
+        mov n, bytes
+        mov at, i
+        mov gtk_text_iter_get_offset(i), k
+        mov k, place
+        call touched(place, 0)
+        if bytes > 0 { call note(place, words, bytes, 1) }
+    }
+}
+
+# What goes is only known now, before it is gone.
+function on_delete {
+    regs  rbx words : *u8
+          r12 place : i64
+          r13 bytes : i64
+          r14 end   : *GtkTextIter
+          r15 start_ : *GtkTextIter
+          rdi i     : reads *GtkTextIter
+          rax k     : i32
+          rsi gone  : i64
+          rdx z     : *GtkTextIter
+
+    preserve rbx, r12-r15 {
+        mov from, start_
+        mov upto, end
+        mov gtk_text_iter_get_offset(start_), k
+        mov k, place
+        mov gtk_text_iter_get_offset(end), k
+        mov k, gone
+        sub place, gone
+        call touched(place, gone)
+        mov gtk_text_buffer_get_text(buffer, start_, end, 1), words
+        mov str_length(words), bytes
+        if bytes > 0 { call note(place, words, bytes, 0) }
+        call g_free(words)              # GTK's memory, given back GTK's way
+    }
+}
+
+# The first change of a key begins a step, or goes on with the last one if
+# it is a letter after it; the others of that key are in the same step.
+function note {
+    if quiet = 1 { return }
+    call undo_note(at, s, n, added)
+    if acting = 1 && ours = 0 {
+        call undo_join(1)
+        mov 2, acting
+    }
+}
+
+function on_begin {
+    mov 1, acting
+}
+
+function on_end {
+    if acting = 2 { call undo_join(0) }
+    mov 0, acting
+}
+
+function on_changed {
+    mov 1, changed
+    call ask()
+}
+
+function on_cursor {
+    call ask()
+}
+
+function on_idle {
+    stack a : GtkTextIter
+    regs  rsi p  : *GtkTextIter
+          rdi i  : reads *GtkTextIter
+          rdi t  : reads *u8
+          rax m  : *GtkTextMark
+          rax k  : i32
+          rax at : i64
+          rdx n  : i64
+
+    mov 0, asked
+    if changed = 1 {
+        mov 0, changed
+        call read_again()
+    }
+    if source != 0 {                    # the preview goes where the cursor is
+        mov gtk_text_buffer_get_insert(buffer), m
+        lea a, p
+        call gtk_text_buffer_get_iter_at_mark(buffer, p, m)
+        lea a, i
+        mov gtk_text_iter_get_offset(i), k
+        mov k, n
+        mov source, t
+        mov byte_of(t, size, n), at
+        call preview_follow(at)
+    }
+    mov 0, more
+}
+
+# ---- how it looks -----------------------------------------------------
+
+function read_again {
+    regs  rbx from  : i64
+          r12 upto  : i64
+          r13 were  : i64               # how much there was
+          r14 old   : *Look
+          r15 new   : *Look
+          rbp first : i64               # from, in letters
+          rax st    : i64
+          rax x     : u32
+          rcx k     : i64
+          rdx left  : i64
+          rsi list  : *u32
+          rdi was   : *u32
+          r8  c     : u8
+          r9  t     : *u8
+          rdi d     : *Markdown
+          rsi src   : reads *u8
+          rsi dd    : *Markdown
+          rdx words : reads *u8
+          rdi out   : *i64
+    stack n : i64
+
+    preserve rbx, rbp, r12-r15 {
+        if source != 0 { call g_free(source) }
+        lea n, out
+        mov text_get(out), source
+        lea doc, d
+        call md_free(d)
+        mov size, were
+        mov -1, size                    # until it is read
+        lea doc, d
+        mov source, src
+        mov md_read(d, src, n), st
+        if st < 0 { return }
+        mov other, new
+        mov now, old
+        lea doc, dd
+        mov source, words
+        mov look_text(new, dd, words, n), st
+        if st < 0 { return }
+        mov n, upto
+        mov upto, size
+        mov 0, from
+
+        # Two ends look as they did: as far as nothing was touched, and the
+        # looks are the same.  When the last text was not read, none do.
+        if were >= 0 {
+            mov source, t
+            mov new.masks, list
+            mov old.masks, was
+            mov front, left
+            loop {
+                if from >= upto || from >= were { break }
+                mov t[from], c
+                and 0xC0, c
+                if c != 0x80 {
+                    cmp 0, left
+                    je break
+                    dec left
+                }
+                mov list[from], x
+                cmp was[from], x
+                jne break
+                inc from
+            }
+            mov back, left
+            loop {
+                if upto <= from || were <= from { break }
+                cmp 0, left
+                je break
+                mov list[upto - 1], x
+                cmp was[were - 1], x
+                jne break
+                dec upto
+                dec were
+                mov t[upto], c
+                and 0xC0, c
+                if c != 0x80 { dec left }
+            }
+        }
+        mov FAR, front
+        mov FAR, back
+        if upto > from {
+            mov source, t
+            mov letters(t, 0, from), first
+            mov source, words
+            call style_range(buffer, new.masks, words, from, upto, first)
+        }
+        mov new, now
+        mov old, other
+        lea doc, d
+        mov source, src
+        call preview_show(d, src)
+    }
+}
+
+# ---- what the window asks for -----------------------------------------
+
+function text_get {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx out : *i64
+          rsi i   : *GtkTextIter
+          rdx k   : *GtkTextIter
+          rcx len : i64
+
+    preserve rbx {
+        mov n, out
+        lea a, i
+        lea z, k
+        call gtk_text_buffer_get_bounds(buffer, i, k)
+        lea a, i
+        lea z, k
+        mov gtk_text_buffer_get_text(buffer, i, k, 1), p
+        mov 0, len
+        loop {
+            cmp 0, p[len]
+            je break
+            inc len
+        }
+        mov len, out[0]
+    }
+}
+
+function text_set {
+    regs  rdx len : i32
+
+    fit n, len
+    je { mov 0, len }                   # it fit: skip; mdfile takes 64 MB at most
+    mov 1, quiet
+    call gtk_text_buffer_set_text(buffer, p, len)
+    mov 0, quiet
+    call undo_free()
+    call text_saved()
+    call choose(0, 0)
+}
+
+function text_saved {
+    call undo_saved()
+    call gtk_text_buffer_set_modified(buffer, 0)
+}
+
+# The cursor stands at the end of the selection.
+function choose {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx k   : i64
+          rsi i   : *GtkTextIter
+          rdx q   : *GtkTextIter
+          rdx one : i64
+          rax m   : *GtkTextMark
+
+    preserve rbx {
+        mov upto, k
+        mov from, one
+        lea a, i
+        call iter_at(buffer, i, one)
+        lea z, i
+        call iter_at(buffer, i, k)
+        lea z, i
+        lea a, q
+        call gtk_text_buffer_select_range(buffer, i, q)
+        mov gtk_text_buffer_get_insert(buffer), m
+        call gtk_text_view_scroll_to_mark(view as *GtkTextView, m, 0.05, 0, 0.0, 0.0)
+        call gtk_widget_grab_focus(view)
+    }
+}
+
+function take_out {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx from : i64
+          r12 upto : i64
+          rsi i    : *GtkTextIter
+          rdx q    : *GtkTextIter
+
+    preserve rbx, r12 {
+        mov at, from
+        mov at, upto
+        add n, upto
+        lea a, i
+        call iter_at(buffer, i, from)
+        lea z, i
+        call iter_at(buffer, i, upto)
+        lea a, i
+        lea z, q
+        call gtk_text_buffer_delete(buffer, i, q)
+    }
+}
+
+function put_in {
+    stack a : GtkTextIter
+    regs  rbx words : reads *u8
+          r12 len   : i64
+          rsi i     : *GtkTextIter
+          rdx one   : i64
+          rcx k     : i32
+
+    preserve rbx, r12 {
+        mov s, words
+        mov n, len
+        mov at, one
+        lea a, i
+        call iter_at(buffer, i, one)
+        fit len, k
+        je { mov 0, k }
+        lea a, i
+        call gtk_text_buffer_insert(buffer, i, words, k)
+    }
+}
+
+function text_undo {
+    call step(0)
+}
+
+function text_redo {
+    call step(1)
+}
+
+function step {
+    stack c : Change
+    regs  rbx way  : i32
+          r12 at   : i64                # where the cursor goes
+          rdi cp   : *Change
+          rax more : i64
+          rsi done : i32
+
+    preserve rbx, r12 {
+        mov forward, way
+        mov -1, at
+        mov 1, quiet
+        loop {
+            lea c, cp
+            if way = 1 { mov undo_forward(cp), more } else { mov undo_back(cp), more }
+            if more = 0 { break }
+            mov c.at, at
+            if c.added = way {
+                call put_in(at, c.bytes, c.n)
+                add c.chars, at
+            } else {
+                call take_out(at, c.chars)
+            }
+            if c.last = 1 { break }
+        }
+        mov 0, quiet
+        if at < 0 { return }
+        call choose(at, at)
+        mov undo_changed(), more
+        fit more, done
+        je { mov 1, done }              # it is 0 or 1, so it fits: skip
+        call gtk_text_buffer_set_modified(buffer, done)
+    }
+}
+
+function text_tool {
+    stack e    : Edit
+          a    : GtkTextIter
+          z    : GtkTextIter
+          n    : i64
+    regs  rbx words : *u8
+          r12 which : i64
+          r13 from  : i64
+          r14 upto  : i64
+          rsi i     : *GtkTextIter
+          rdx q     : *GtkTextIter
+          rdi g     : reads *GtkTextIter
+          rdi out   : *i64
+          rdi t     : reads *u8
+          rax k     : i32
+          rax m     : i64
+          r9  ep    : *Edit
+          rdi e1    : *Edit
+
+    preserve rbx, r12-r14 {
+        mov tool, which
+        lea n, out
+        mov text_get(out), words
+        lea a, i
+        lea z, q
+        call gtk_text_buffer_get_selection_bounds(buffer, i, q)
+        lea a, g
+        mov gtk_text_iter_get_offset(g), k
+        mov k, from
+        lea z, g
+        mov gtk_text_iter_get_offset(g), k
+        mov k, upto
+        mov byte_of(words, n, from), from
+        mov byte_of(words, n, upto), upto
+        lea e, ep
+        mov tool_edit(which, words, n, from, upto, ep), status
+        mov status, which
+        if status = 0 {
+            mov letters(words, 0, e.at), from
+            mov e.at, m
+            add e.remove, m
+            mov letters(words, e.at, m), upto
+            mov 1, ours
+            call undo_group(1)
+            call gtk_text_buffer_begin_user_action(buffer)
+            if upto > 0 { call take_out(from, upto) }
+            if e.fresh.length > 0 { call put_in(from, e.fresh.p, e.fresh.length) }
+            call gtk_text_buffer_end_user_action(buffer)
+            call undo_group(0)
+            mov 0, ours
+            call g_free(words)          # the places to select are in the new text
+            lea n, out
+            mov text_get(out), words
+            mov letters(words, 0, e.select), from
+            mov letters(words, 0, e.select_upto), upto
+            call choose(from, upto)
+        }
+        lea e, e1
+        call edit_free(e1)
+        call g_free(words)
+        mov which, status
+    }
+}

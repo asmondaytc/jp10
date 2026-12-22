@@ -17,33 +17,41 @@
 9    1     1
 10   1     1
 11   2     2
-13   16    16
+13   29    29
 14   38    38
 15   8     8
 16   15    15
 17   6     6
-18   73    73
+18   104   104
 19   20    20
 20   406   406
 21   84    84
 22   51    51
-23   47    47
+23   61    61
 24   94    94
-25   122   122
+25    122   122
+26    43    43
+27    43    43
+28    45    45
+29    72    72
 
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of
-# them that need an X display.
+# them that need an X display; and gtkshow and mdedit in the same way.
 editor-alone      178  178
 editor-kits       184  184
 editor-x11        43   43
 lightwall-window  58   58
 lightwall-x11     33   33
+gtk               42   42
+gtk-x11           34   34
+mdedit            72   72
+mdedit-x11        69   69
 
 # The least there must be of the files some checks go through.
-broken-copies   87    87
-wc-files       1690  1690
+broken-copies   91    91
+wc-files       1736  1736
 tac-files      1770  1770
 regs-files     141   141
 stats-files    10    10
-learn-own      48    48
+learn-own      53    53

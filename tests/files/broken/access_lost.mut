@@ -1,0 +1,6 @@
+# The old permissions are not given to the new file.
+file lib/files.j10
+old
+            if old = 1 { mov same_access(fd), err }
+new
+end

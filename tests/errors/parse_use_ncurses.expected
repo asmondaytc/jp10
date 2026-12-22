@@ -1,0 +1,2 @@
+tests/errors/parse_use_ncurses.j10:3: error: the ncurses library is not supported
+    Use the term library instead: it does what full-screen programs need.

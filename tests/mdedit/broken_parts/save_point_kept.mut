@@ -1,0 +1,6 @@
+# The text counts as saved, when the saved one can not come back.
+file mdundo.j10
+old
+            if saved > done { mov -1, saved }
+new
+end

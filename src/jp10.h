@@ -672,6 +672,18 @@ typedef struct FuncDef {
                            known whether a program reaches it */
 } FuncDef;
 
+/* A table of the names in one of a program's lists, so that check.c finds one
+ * without going through the list: lib/ files made by jp10 header have
+ * thousands.  Made when first asked, and added to as the list grows. */
+typedef struct {
+    int *slots;                 /* a place in the list, + 1, or 0 */
+    int nslots;                 /* a power of two, and at least twice count */
+    int count;                  /* how many of the list are in it */
+} NameTable;
+
+int name_at(NameTable *t, const void *list, size_t size, size_t at, int n,
+            const char *name);
+
 typedef struct Program {
     const Source *src;
     char *name;                 /* from "program name" or "library name" */
@@ -714,6 +726,9 @@ typedef struct Program {
 
     Decl *sys;                  /* from the declarations file */
     int nsys;
+
+    /* the names of the lists above (check.c, name_at) */
+    NameTable const_names, struct_names, data_names, buf_names, text_names, decl_names;
 } Program;
 
 Program *parse_program(const Source *src, const TokenList *toks);

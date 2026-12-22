@@ -1,0 +1,287 @@
+What each button writes (mdtools).  "= BUTTON", the text before, "=>", and the
+text after.  [[ and ]] are around what is selected; || is the cursor.
+
+= heading 1
+one [[two]] three
+=>
+# one [[two]] three
+= heading 2
+# o||ne
+=>
+## o||ne
+= heading 2
+## o||ne ##
+=>
+o||ne
+= heading 1
+||
+=>
+# [[text]]
+= heading 3
+- one||
+=>
+- ### one||
+= heading 1
+> a
+> b||
+=>
+> a
+> # b||
+= bold
+one [[two]] three
+=>
+one **[[two]]** three
+= bold
+one **t||wo** three
+=>
+one t||wo three
+= bold
+one **[[two]]** three
+=>
+one [[two]] three
+= bold
+one || three
+=>
+one **[[text]]** three
+= bold
+one[[ two ]]three
+=>
+one[[ **two** ]]three
+= bold
+[[one
+
+two]]
+=>
+**[[one**
+
+**two]]**
+= bold
+[[a **b** c]]
+=>
+**[[a b c]]**
+= bold
+a [[b **c]] d** e
+=>
+a **[[b c]] d** e
+= bold
+a [[b `c]] d` e
+=>
+a **[[b `c]] d`** e
+= bold
+[[- a
+- b]]
+=>
+[[- **a**
+- **b]]**
+= bold
+```
+a || b
+```
+=>
+```
+a || b
+```
+= bold
+`a||b`
+=>
+`a||b`
+= italic
+**[[two]]**
+=>
+***[[two]]***
+= italic
+***[[two]]***
+=>
+**[[two]]**
+= code
+[[a *b* c]]
+=>
+`[[a *b* c]]`
+= code
+[[a ` b]]
+=>
+`` [[a ` b]] ``
+= code
+[[a **b]] c**
+=>
+`[[a **b]] c**`
+= code block
+a
+b||
+c
+=>
+a
+```
+b||
+```
+c
+= code block
+[[a ``` b]]
+=>
+````
+[[a ``` b]]
+````
+= code block
+[[a
+```
+b]]
+=>
+[[a
+b]]
+= code block
+```c
+in||t x;
+```
+=>
+in||t x;
+= code block
+||
+=>
+```
+[[text]]
+```
+= bullets
+[[a
+b]]
+c
+=>
+- [[a
+- b]]
+
+c
+= bullets
+- a
+- b||
+- c
+=>
+- a
+
+b||
+
+- c
+= bullets
+||
+next
+=>
+- [[text]]
+
+next
+= bullets
+[[1. a
+   more
+2. b]]
+=>
+- [[a
+  more
+- b]]
+= numbers
+[[- a
+  - b
+  - c
+- d]]
+=>
+1. [[a
+   1. b
+   2. c
+2. d]]
+= numbers
+[[a
+b
+c
+d
+e
+f
+g
+h
+i
+j]]
+=>
+1. [[a
+2. b
+3. c
+4. d
+5. e
+6. f
+7. g
+8. h
+9. i
+10. j]]
+= numbers
+> - a||
+=>
+> 1. a||
+= quote
+a||
+b
+=>
+> a||
+
+b
+= quote
+[[- a
+- b]]
+=>
+> [[- a
+> - b]]
+= quote
+> a
+> b||
+=>
+> a
+
+b||
+= link
+see [[this page]] now
+=>
+see [this page]([[address]]) now
+= link
+see [[http]]://a.b/c now
+=>
+see [http]([[address]])://a.b/c now
+= link
+see [[https://a.b/c]] now
+=>
+see [[[text]]](https://a.b/c) now
+= link
+see [th||is](https://a.b/c) now
+=>
+see th||is now
+= link
+||
+=>
+[[[text]]](address)
+= rule
+a||
+b
+=>
+a
+
+---
+||
+b
+= rule
+a
+||
+=>
+a
+
+---
+||
+= rule
+- a||
+- b
+=>
+- a
+- b
+
+---
+||
+= table
+a||
+=>
+a
+
+| [[Column 1]] | Column 2 |
+| --- | --- |
+| text | text |
+

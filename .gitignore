@@ -74,10 +74,10 @@
 !/docs/examples/*.j10
 !/docs/examples/*.out
 !/docs/examples/run.txt
+!/docs/examples/wrong/
+/docs/examples/wrong/*
+!/docs/examples/wrong/*.j10
 
-# Left behind if as or ld ever fails
-*.s
-*.o
 /tests/csort
 /tests/cexit
 /tests/cprint
@@ -109,7 +109,6 @@
 /bench/primes/primes_c_plain
 /bench/dupes/build/
 /bench/primes/measure
-/bench/dupes/__pycache__/
 /tests/nomem/nomem
 /tests/tools/learnagree
 /tests/xmmbits/xmmbits
@@ -123,3 +122,18 @@
 /tests/divvia
 /tests/tools/timelimit
 /tests/cnames/cnames
+/tests/tools/mdagree
+/tests/tools/mdref
+/tests/tools/mdplaces
+/tests/tools/stopat
+/tests/tools/mdpress
+/tests/tools/mdsteps
+/tests/tools/utf8agree
+/tests/tools/mdlooks
+/tests/mdedit/lookrun
+/apps/mdedit/mdedit
+/tests/mdedit/filerun
+/tests/mdedit/toolrun
+/tests/mdedit/undorun
+/apps/mdedit/mdshow
+/tests/gtk/gtkshow

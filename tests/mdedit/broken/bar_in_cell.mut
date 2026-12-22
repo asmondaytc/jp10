@@ -1,0 +1,10 @@
+# A \| cuts a cell in two.
+file markdown.j10
+old
+        cmp '|', c
+        je break
+        if c = '\\' { inc at }
+new
+        cmp '|', c
+        je break
+end

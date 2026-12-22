@@ -26,9 +26,14 @@ const   public KIND_FILE    = 1        # a regular file
         AT_FDCWD     = -100            # newfstatat: a path from the current folder
         NO_FOLLOW    = 0x100           # AT_SYMLINK_NOFOLLOW
         OPEN_FOLDER  = 0x30000         # O_RDONLY, O_DIRECTORY, O_NOFOLLOW
+        NEW_FILE     = 0x800C1         # O_WRONLY, O_CREAT, O_EXCL, O_CLOEXEC
+        MAX_LINKS    = 40              # links to links, as Linux
+        MAX_NAMES    = 1000            # tried for the new file
+        ENOENT       = 2
         EINTR        = 4
         EIO          = 5
         ENOMEM       = 12
+        EEXIST       = 17
         EISDIR       = 21
         EINVAL       = 22
         ENAMETOOLONG = 36
@@ -125,6 +130,8 @@ data    codes : i32[NERRORS] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 
             "Operation now in progress" }
 
 buffers st    : Stat
+        link  : u8[PATH_MAX]           # what a link says
+        fresh : u8[32]                 # the new file's name, for file_replace
         whole : FileInfo               # the file file_read_all is reading
 
 text    unknown = "Unknown error"
@@ -153,6 +160,17 @@ functions
                                        # -22 for n below 0, and the file is left
                                        # as it was
         changes rcx, rdx, rsi, rdi, r8-r11
+    # As file_write_all, but the old file is never lost: a new one is written
+    # beside it, and takes its place, permissions and all, only when it is
+    # whole and on the disk.  A path that is a link stays one: the file it
+    # points to is replaced.  Another name of the old file (a hard link)
+    # keeps the old contents.
+    public file_replace(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
+        returns rax status: i64        # 0; or -errno, and the old file is as it was:
+                                       # -22 for n below 0, or for a path that is
+                                       # not a regular file
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes st, link, fresh
     public file_read_full(rdi fd: i32, rsi p: *u8, rdx n: i64)
         returns rax got: i64           # n, fewer only at the end of the file; or -errno:
                                        # -22 for n below 0, and nothing is read
@@ -227,6 +245,26 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     enter(rdi w: *Walk)                # read the folder at w.path; one level more
         returns rax i64                # 0, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    write_full(rdi fd: i32, rsi p: reads *u8, rdx n: i64)
+        returns rax status: i64        # 0, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    follow_links(rdi path: reads *u8, rsi out: **u8)   # *out: a piece from the heap,
+        returns rax status: i64        # 0, or -errno     # the path links lead to
+        changes rcx, rdx, rsi, rdi, r8-r11, link
+    cut_name(rdi path: *u8)            # what follows the last / is gone
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    fresh_name(rdi number: i64)        # .jp10-NUMBER
+        changes rax, rcx, rdx, rdi, r11, fresh
+    # A new file in dir, a text that ends in / or is empty.  *out: its path, a
+    # piece from the heap.
+    new_file(rdi dir: reads *u8, rsi mode: i32, rdx out: **u8)
+        returns rax handle: i32        # or -errno, and no piece
+        changes rcx, rdx, rsi, rdi, r8-r11, fresh
+    # The old file's owner and permissions, from st, for the new one.
+    same_access(rdi fd: i32)
+        returns rax status: i64
+        uses    st
         changes rcx, rdx, rsi, rdi, r8-r11
     match_set(rdi pattern: reads *u8, rsi c: u8)
         returns rax i64                # PATTERN starts at a [: the byte after its ]
@@ -536,24 +574,310 @@ function file_write_all {
             mov fd, status
             return
         }
-        mov 0, result
-        loop {
-            cmp 0, left
-            jle break                  # all of it written
-            mov write(fd, at, left), sent
-            cmp -EINTR, sent
-            je continue                # interrupted: again
-            cmp 0, sent
-            jge {                      # no error: skip
-                mov sent, result
-                break
-            }
-            add sent, at
-            sub sent, left
-        }
+        mov write_full(fd, at, left), sent
+        mov sent, result
         mov close(fd), sent
         if result = 0 && sent < 0 { mov sent, result }
         mov result, status
+    }
+}
+
+function write_full {
+    regs  rbx fdk  : i32
+          r12 at   : reads *u8
+          r13 left : i64
+
+    preserve rbx, r12, r13 {
+        mov fd, fdk
+        mov p, at
+        mov n, left
+        loop {
+            cmp 0, left
+            jle break                  # all of it written
+            mov write(fdk, at, left), status
+            cmp -EINTR, status
+            je continue                # interrupted: again
+            cmp 0, status
+            jge { return }             # no error: skip
+            add status, at
+            sub status, left
+        }
+        mov 0, status
+    }
+}
+
+# ---- a file replaced ------------------------------------------------------------------
+function cut_name {
+    regs  rbx start : *u8
+          rax k     : i64
+
+    preserve rbx {
+        mov path, start
+        mov path_dir_length(path), k
+        if start[k] = '/' { inc k }    # else there is no / in it, and k is 0
+        mov 0, start[k]
+    }
+}
+
+function follow_links {
+    stack outp : **u8
+    regs  rbx at   : *u8
+          r12 left : i64
+          r13 next : *u8
+          rax q    : *u8
+          rax got  : i64
+          rcx k    : i64
+          rdx op   : **u8
+
+    preserve rbx, r12, r13 {
+        mov out, outp
+        mov path_join("", path), q     # a copy
+        mov q, at
+        mov MAX_LINKS, left
+        loop {
+            if at = 0 {
+                mov -ENOMEM, status
+                return
+            }
+            mov readlink(at, link, PATH_MAX), got
+            if got = -EINVAL || got = -ENOENT { break }    # not a link, or not there yet
+            if got < 0 {
+                mov got, left
+                call heap_free(at)
+                mov left, status
+                return
+            }
+            mov got, k
+            if k >= PATH_MAX || left = 0 {
+                call heap_free(at)
+                mov -ENAMETOOLONG, status
+                if left = 0 { mov -ELOOP, status }
+                return
+            }
+            dec left
+            mov 0, link[k]
+            if link[0] = '/' {
+                mov 0, at[0]
+            } else {
+                call cut_name(at)      # it starts from the folder the link is in
+            }
+            mov path_join(at, link), q
+            mov q, next
+            call heap_free(at)
+            mov next, at
+        }
+        mov outp, op
+        mov at, op[0]
+        mov 0, status
+    }
+}
+
+function fresh_name {
+    regs  rcx k     : i64
+          rdi left  : i64
+          rdx digit : i64
+          rdx c     : u8
+
+    mov number, left
+    mov '.', fresh[0]
+    mov 'j', fresh[1]
+    mov 'p', fresh[2]
+    mov '1', fresh[3]
+    mov '0', fresh[4]
+    mov '-', fresh[5]
+    mov 25, k                          # 19 digits, with zeros in front
+    mov 0, fresh[k]
+    loop {
+        dec k
+        idiv 10, left -> left, digit
+        add '0', digit
+        fit digit, c
+        je { mov 0, c }                # it fit, as a digit does: skip
+        mov c, fresh[k]
+        cmp 6, k
+    } jg                               # more digits: go back
+}
+
+function new_file {
+    stack outp : **u8
+    regs  rbx folder : reads *u8
+          r12 modek  : i32
+          r13 number : i64
+          r14 at     : *u8
+          r15 fd     : i32
+          rax q      : *u8
+          rax pid    : i32
+          rcx most   : i64
+          rdx op     : **u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov dir, folder
+        mov mode, modek
+        mov out, outp
+        mov getpid(), pid
+        mov pid, number
+        imul MAX_NAMES, number
+        loop {
+            call fresh_name(number)
+            mov path_join(folder, fresh), q
+            mov q, at
+            if at = 0 {
+                mov -ENOMEM, handle
+                return
+            }
+            mov openat(AT_FDCWD, at, NEW_FILE, modek), fd
+            if fd >= 0 {
+                mov outp, op
+                mov at, op[0]
+                mov fd, handle
+                return
+            }
+            call heap_free(at)
+            if fd != -EEXIST {
+                mov fd, handle
+                return
+            }
+            # left behind by a program that was stopped: the next name
+            inc number
+            idiv MAX_NAMES, number -> _, most
+            if most = 0 {
+                mov fd, handle
+                return
+            }
+        }
+    }
+}
+
+# A new file is its maker's.  root gives it back to the old one's owner;
+# anyone else may do that only for a group they are in.  Where it cannot be
+# done, the group gets no more than everybody has.
+function same_access {
+    regs  rbx fdk  : i32
+          r12 mode : i32
+          rax s    : i32
+          rcx all  : i32
+
+    preserve rbx, r12 {
+        mov fd, fdk
+        mov st.mode as i32, mode
+        and 0xFFF, mode
+        mov fchown(fdk, st.uid, st.gid), s
+        if s < 0 {
+            and 0x1C7, mode            # rwx---rwx, and no set-user-id
+            mov mode, all
+            and 7, all
+            shl 3, all
+            or all, mode
+        }
+        mov fchmod(fdk, mode), s
+        mov s, status
+    }
+}
+
+function file_replace {
+    stack target : *u8
+          folder : *u8
+          made   : *u8
+          size   : i64
+    regs  rbx at   : reads *u8
+          r12 err  : i64
+          r13 old  : i64               # is there an old file?
+          r14 fd   : i32
+          rax s    : i64
+          rax q    : *u8
+          rcx kind : i32
+          rdx sp   : *Stat
+          rsi out  : **u8
+          rdi mode : u32
+          rsi perm : i32
+          rdx op   : **u8
+
+    mov -EINVAL, status
+    if n < 0 { return }
+    preserve rbx, r12, r13, r14 {
+        mov p, at
+        mov n, size
+        mov 0, target
+        mov 0, folder
+        mov 0, made
+        mov -1, fd
+        lea target, out
+        mov follow_links(path, out), err
+        if err < 0 {
+            mov err, status
+            return
+        }
+        mov 0, old
+        lea st, sp
+        mov newfstatat(AT_FDCWD, target, sp as *u8, 0), err
+        if err = 0 {
+            mov 1, old
+            mov st.mode, mode
+            mov kind_of(mode), s
+            mov s, err                 # a KIND_
+            if err = KIND_FOLDER {
+                mov -EISDIR, err
+            } else {
+                if err != KIND_FILE {
+                    mov -EINVAL, err
+                } else {
+                    # a rename asks only for the folder: may the file be written?
+                    mov open(target, O_WRONLY), fd
+                    mov fd, err
+                    if fd >= 0 {
+                        call close(fd)
+                        mov 0, err
+                    }
+                }
+            }
+        } else {
+            if err = -ENOENT { mov 0, err }
+        }
+        if err = 0 {
+            mov path_join("", target), q
+            mov q, folder
+            mov -ENOMEM, err
+            if folder != 0 {
+                call cut_name(folder)
+                mov 0x1A4, perm        # rw-r--r--
+                if old = 1 { mov 0x180, perm }      # rw-------, until it is whole
+                lea made, op
+                mov new_file(folder, perm, op), fd
+                mov fd, err
+            }
+        }
+        if err >= 0 {
+            mov 0, err
+            if old = 1 { mov same_access(fd), err }
+            if err = 0 { mov write_full(fd, at, size), err }
+            if err = 0 {
+                mov fsync(fd), s
+                mov s, err
+                if err = -EINVAL { mov 0, err }     # a file system that has none
+            }
+            mov close(fd), s
+            if err = 0 { mov s, err }
+            if err = 0 { mov rename(made, target), err }
+            if err = 0 {
+                # the folder too, so that the new name lasts; the file is
+                # whole either way
+                if folder[0] = 0 {
+                    mov open(".", O_RDONLY), fd
+                } else {
+                    mov open(folder, O_RDONLY), fd
+                }
+                if fd >= 0 {
+                    call fsync(fd)
+                    call close(fd)
+                }
+            } else {
+                call unlink(made)
+            }
+        }
+        call heap_free(target)
+        if folder != 0 { call heap_free(folder) }
+        if made != 0 { call heap_free(made) }
+        mov err, status
     }
 }
 

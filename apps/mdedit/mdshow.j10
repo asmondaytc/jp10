@@ -1,0 +1,724 @@
+######################################################################
+##  mdshow: what the markdown library finds in a file (stage 11)
+######################################################################
+#     mdshow [--html] FILE
+#
+# Without --html: every block, piece and span on a line of its own, for the
+# tests.  With it: the text as HTML, written as cmark writes it, so that the
+# two can be compared byte for byte.  Math and tables, which cmark does not
+# know, are <span class="math">, <div class="math"> and a plain <table>.
+program mdshow
+use print
+use strings
+use heap
+use files
+use sort
+use strbuf
+use markdown
+
+const   MAX_OPEN = 64                   # spans in each other: more is not shown
+data    p     : *u8  = 0                # the file
+        n     : i64  = 0
+        # what a span is as HTML, by its kind; a link's address goes between
+        opens  : reads *u8[7] = { "", "<strong>", "<em>", "<code>", "<a href=\"",
+                                  "<span class=\"math\">", "" }
+        closes : reads *u8[7] = { "", "</strong>", "</em>", "</code>", "</a>", "</span>", "" }
+        names  : reads *u8[12] = { "", "paragraph", "heading", "code", "list", "item", "quote",
+                                   "rule", "table", "row", "cell", "math" }
+        spans  : reads *u8[7] = { "", "bold", "italic", "code", "link", "math", "escape" }
+        sides  : reads *u8[4] = { "", " align=\"left\"", " align=\"right\"",
+                                  " align=\"center\"" }
+buffers m     : Markdown
+        out   : StrBuf
+        open  : i64[MAX_OPEN]           # the spans that are open, and where the
+        starts: i64[MAX_OPEN]           # text of each starts in out
+
+text    digits = "0123456789ABCDEF"
+        plain  = "!#$%()*+,-./:;=?@_~"  # in an address as they are, as are letters
+functions
+    # Adds to out; no memory ends the program.
+    put(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    put_bytes(rdi from: i64, rsi upto: i64)     # bytes of the file, as they are
+        uses p
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    put_byte(rdi c: u8)                 # one byte of text, with <, >, & and " spelled
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    mark_there(rdi c: u8)               # a mark a \ makes plain
+        returns rax i64
+    put_address(rdi from: i64, rsi upto: i64)
+        uses p
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    new_line()                          # unless out is at the start of one
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+
+    tight(rdi b: i64)                   # is it a paragraph of a list whose
+        returns rax i64                 # paragraphs do not stand apart?
+        uses m
+        changes rcx, rdx, r11
+    leaf(rdi b: i64, rsi first: i64)    # its text; first: its first span
+        returns rax i64                 # the first span after it
+        uses p, m, opens, closes
+        changes rcx, rdx, rsi, rdi, r8-r11, out, open, starts
+    span_open(rdi k: i64)
+        uses p, m, opens
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    span_close(rdi k: i64, rsi since: i64)
+        uses m, closes
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    code_lines(rdi b: i64)
+        uses p, m
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    block_open(rdi b: i64)
+        uses p, m, sides
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    block_close(rdi b: i64)
+        uses m
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, out
+    html()
+        uses p, m, opens, closes, sides
+        changes rax, rbx, rcx, rdx, rsi, rdi, r8-r13, out, open, starts
+    places()
+        uses m, names, spans
+        changes rax, rbx, rcx, rdx, rsi, rdi, r8-r12
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function put {
+    regs  rsi q : reads *u8
+          rdi b : *StrBuf
+          rax r : i64
+
+    mov s, q
+    lea out, b
+    mov strbuf_add(b, q), r
+    if r < 0 { call exit(1) }
+}
+
+function put_bytes {
+    regs  rdx count : i64
+          rcx q     : *u8
+          r8  a     : i64
+          rdi b     : *StrBuf
+          rax r     : i64
+
+    mov upto, count
+    sub from, count
+    mov from, a
+    mov p, q
+    add a, q
+    lea out, b
+    mov strbuf_add_bytes(b, q, count), r
+    if r < 0 { call exit(1) }
+}
+
+function put_byte {
+    stack one : u8[2]
+    regs  rsi q : *u8
+
+    if c = '&' {
+        call put("&amp;")
+        return
+    }
+    if c = '<' {
+        call put("&lt;")
+        return
+    }
+    if c = '>' {
+        call put("&gt;")
+        return
+    }
+    if c = '"' {
+        call put("&quot;")
+        return
+    }
+    lea one, q
+    mov c, q[0]
+    mov 0, q[1]
+    call put(q)
+}
+
+function mark_there {
+    if (c >= '!' && c <= '/') || (c >= ':' && c <= '@') { return 1 }
+    if (c >= '[' && c <= '`') || (c >= '{' && c <= '~') { return 1 }
+    return 0
+}
+
+function put_address {
+    stack three : u8[4]
+    regs  rbx k   : i64
+          r12 end : i64
+          rax c   : u8
+          rcx q   : *u8
+          rdx x   : i64
+          rsi t   : *u8
+          rdi d   : reads *u8
+          rax at  : i64
+
+    preserve rbx, r12 {
+        mov from, k
+        mov upto, end
+        loop {
+            cmp end, k
+            jge break
+            mov p, q
+            mov q[k], c
+            inc k
+            if c = '\\' && k < end {    # a mark after it: the mark alone
+                mov mark_there(q[k]), at
+                add at, k               # past it, or not
+                mov p, q
+                mov q[k - 1], c
+            }
+            if c = '&' {
+                call put("&amp;")
+                continue
+            }
+            if c = 39 {
+                call put("&#x27;")
+                continue
+            }
+            lea three, t
+            mov c, t[0]
+            mov 0, t[1]
+            mov c, x
+            if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+                call put(t)
+                continue
+            }
+            lea plain, d
+            preserve rdx { mov str_find(d, c), at }
+            lea three, t
+            if at >= 0 {
+                call put(t)
+                continue
+            }
+            mov '%', t[0]
+            lea digits, d
+            mov x, at
+            sar 4, at
+            mov d[at], c
+            mov c, t[1]
+            and 15, x
+            mov d[x], c
+            mov c, t[2]
+            mov 0, t[3]
+            call put(t)
+        }
+    }
+}
+
+function new_line {
+    regs  rcx k : i64
+          rdx q : *u8
+
+    mov out.length, k
+    if k = 0 { return }
+    mov out.p, q
+    if q[k - 1] != '\n' { call put("\n") }
+}
+
+function tight {
+    regs  rcx list : *Block
+          rdx k    : i64
+          rax up   : i64
+
+    mov m.blocks, list
+    if list[b].kind != MD_PARAGRAPH { return 0 }
+    mov list[b].parent, k
+    if k < 0 { return 0 }
+    if list[k].kind != MD_ITEM { return 0 }
+    mov list[k].parent, k
+    mov list[k].flags, up
+    and MD_LOOSE, up
+    xor MD_LOOSE, up
+    return up
+}
+
+function span_open {
+    regs  rbx s : *Span
+          rax c : i32
+          rdi q : reads *u8
+
+    preserve rbx {
+        mov m.spans, s
+        lea s[k], s
+        mov s.kind, c
+        mov opens[c], q
+        call put(q)
+        if s.kind = MD_LINK {
+            call put_address(s.to, s.to_upto)
+            call put("\">")
+        }
+    }
+}
+
+function span_close {
+    regs  rax c    : i32
+          rcx s    : *Span
+          rdi t    : reads *u8
+          rdx q    : *u8
+          r8  end  : i64
+          r9  i    : i64
+          r10 one  : u8
+
+    mov m.spans, s
+    lea s[k], s
+    mov s.kind, c
+    if c = MD_CODE_SPAN {               # a space at both ends is no part of it,
+        mov out.p, q                    # unless there is nothing else
+        mov out.length, end
+        mov since, i
+        mov 0, one
+        loop {
+            cmp end, i
+            jge break
+            mov q[i], one
+            cmp ' ', one
+            jne break
+            inc i
+        }
+        mov since, i
+        if one != ' ' && one != 0 && q[i] = ' ' && q[end - 1] = ' ' {
+            dec end
+            loop {                      # the first one out, and the last
+                mov q[i + 1], one
+                mov one, q[i]
+                inc i
+                cmp end, i
+            } jl
+            dec end
+            mov end, out.length
+            mov 0, q[end]
+        }
+    }
+    mov closes[c], t
+    call put(t)
+}
+
+# The text of a leaf, without the marks: the spans are in the order they
+# start, so the ones that are open are a stack.
+function leaf {
+    regs  rbx at    : i64
+          r12 k     : i64               # the next span
+          r13 piece : i64
+          r14 last  : i64
+          r15 deep  : i64
+          rbp raw   : i64               # inside code or math
+          rax s     : *Span
+          rax q     : *u8
+          rcx x     : i64
+          rdx bl    : *Block
+          rdx pc    : *Piece
+          rsi upto  : i64
+          rdi c     : u8
+          r8  kind  : i32
+    stack end  : i64
+          blk  : i64
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov b, blk
+        mov first, k
+        mov m.blocks, bl
+        lea bl[b], bl
+        mov bl.piece, piece
+        mov piece, last
+        add bl.pieces, last
+        mov 0, deep
+        mov 0, raw
+        mov 0, at
+        loop pieces {
+            cmp last, piece
+            jge break
+            mov m.pieces, pc
+            lea pc[piece], pc
+            mov pc.upto, x
+            mov x, end
+            if at < pc.from { mov pc.from, at }
+            loop {
+                if deep > 0 {           # does the innermost end here?
+                    mov open[deep - 1], x
+                    mov m.spans, s
+                    lea s[x], s
+                    if at >= s.inner_upto {
+                        if at < s.upto { mov s.upto, at }
+                        dec deep
+                        mov starts[deep], upto
+                        mov s.kind, kind
+                        if kind = MD_CODE_SPAN || kind = MD_MATH_SPAN { mov 0, raw }
+                        call span_close(x, upto)
+                        continue
+                    }
+                }
+                cmp end, at
+                jge break
+                if k < m.nspans && deep < MAX_OPEN {
+                    mov m.spans, s
+                    lea s[k], s
+                    mov s.block, x
+                    if x = blk && at >= s.from {
+                        mov s.inner, at
+                        mov s.kind, kind
+                        if kind = MD_CODE_SPAN || kind = MD_MATH_SPAN { mov 1, raw }
+                        mov k, open[deep]
+                        call span_open(k)
+                        mov out.length, x
+                        mov x, starts[deep]
+                        inc deep
+                        inc k
+                        continue
+                    }
+                }
+                mov p, q
+                mov q[at], c
+                inc at
+                call put_byte(c)
+            }
+            inc piece
+            cmp last, piece
+            jge break
+            cmp end, at
+            jg continue                 # a mark went over the end of the line
+            if raw = 0 {                # the spaces before it are not shown
+                mov out.p, q
+                mov out.length, x
+                loop {
+                    cmp 0, x
+                    jle break
+                    mov q[x - 1], c
+                    cmp ' ', c
+                    jne break
+                    dec x
+                }
+                mov x, out.length
+                call put("\n")
+            } else {
+                mov open[deep - 1], x
+                mov m.spans, s
+                lea s[x], s
+                if s.kind = MD_CODE_SPAN || s.kind = MD_ESCAPE { call put(" ") } else { call put("\n") }
+            }
+            inc at
+        }
+        mov k, x
+    }
+    return x
+}
+
+function code_lines {
+    regs  rbx k   : i64
+          r12 end : i64
+          r13 at  : i64
+          r14 upto: i64
+          rax bl  : *Block
+          rax pc  : *Piece
+          rax q   : *u8
+          rdi c   : u8
+
+    preserve rbx, r12, r13, r14 {
+        mov m.blocks, bl
+        lea bl[b], bl
+        mov bl.piece, k
+        mov k, end
+        add bl.pieces, end
+        loop {
+            cmp end, k
+            jge break
+            mov m.pieces, pc
+            lea pc[k], pc
+            mov pc.upto, upto
+            mov pc.from, at
+            loop {
+                cmp upto, at
+                jge break
+                mov p, q
+                mov q[at], c
+                inc at
+                call put_byte(c)
+            }
+            call put("\n")
+            inc k
+        }
+    }
+}
+
+function block_open {
+    regs  rbx bl   : *Block
+          r12 idx  : i64
+          r14 at   : i64
+          r13 kind : i32
+          rax k    : i64
+          rcx up   : *Block
+          rdx x    : i64
+          rsi q    : *u8
+          rdi c    : u8
+          rdi buf  : *StrBuf
+          rdi side : reads *u8
+          rdx t    : *u8
+
+    preserve rbx, r12, r13, r14 {
+        mov b, idx
+        mov m.blocks, bl
+        lea bl[idx], bl
+        mov bl.kind, kind
+        if kind = MD_PARAGRAPH {
+            mov tight(idx), k
+            if k = 1 { return }
+        }
+        if kind != MD_CELL { call new_line() }
+        if kind = MD_PARAGRAPH { call put("<p>") }
+        if kind = MD_ITEM { call put("<li>") }
+        if kind = MD_QUOTE { call put("<blockquote>\n") }
+        if kind = MD_RULE { call put("<hr />\n") }
+        if kind = MD_TABLE { call put("<table>\n") }
+        if kind = MD_ROW { call put("<tr>") }
+        if kind = MD_MATH {
+            call put("<div class=\"math\">")
+            call code_lines(idx)
+        }
+        if kind = MD_HEADING {
+            call put("<h")
+            lea out, buf
+            call strbuf_add_i64(buf, bl.number)
+            call put(">")
+        }
+        if kind = MD_LIST {
+            if bl.number < 0 { call put("<ul>\n") } else {
+                if bl.number = 1 { call put("<ol>\n") } else {
+                    call put("<ol start=\"")
+                    lea out, buf
+                    call strbuf_add_i64(buf, bl.number)
+                    call put("\">\n")
+                }
+            }
+        }
+        if kind = MD_CELL {
+            mov bl.parent, k
+            mov m.blocks, up
+            mov up[k].number, k
+            if k = 0 { call put("<th") } else { call put("<td") }
+            mov bl.flags, k
+            mov sides[k], side
+            call put(side)
+            call put(">")
+        }
+        if kind = MD_CODE {
+            call put("<pre><code")
+            if bl.info < bl.info_upto {
+                call put(" class=\"language-")
+                mov bl.info, at         # its first word
+                loop {
+                    cmp bl.info_upto, at
+                    jge break
+                    mov p, t
+                    mov t[at], c
+                    if c = ' ' || c = '\t' { break }
+                    inc at
+                    if c = '\\' && at < bl.info_upto {
+                        mov t[at], c    # a mark after it: the mark alone
+                        mov mark_there(c), k
+                        if k = 1 { inc at } else { mov '\\', c }
+                    }
+                    call put_byte(c)
+                }
+                call put("\"")
+            }
+            call put(">")
+            call code_lines(idx)
+        }
+    }
+}
+
+function block_close {
+    regs  rbx bl   : *Block
+          r12 idx  : i64
+          r13 kind : i32
+          rax k    : i64
+          rcx up   : *Block
+          rdi buf  : *StrBuf
+
+    preserve rbx, r12, r13 {
+        mov b, idx
+        mov m.blocks, bl
+        lea bl[idx], bl
+        mov bl.kind, kind
+        if kind = MD_PARAGRAPH {
+            mov tight(idx), k
+            if k = 0 { call put("</p>\n") }
+        }
+        if kind = MD_ITEM { call put("</li>\n") }
+        if kind = MD_TABLE { call put("</table>\n") }
+        if kind = MD_ROW { call put("</tr>\n") }
+        if kind = MD_CODE { call put("</code></pre>\n") }
+        if kind = MD_MATH { call put("</div>\n") }
+        if kind = MD_QUOTE {
+            call new_line()
+            call put("</blockquote>\n")
+        }
+        if kind = MD_HEADING {
+            call put("</h")
+            lea out, buf
+            call strbuf_add_i64(buf, bl.number)
+            call put(">\n")
+        }
+        if kind = MD_LIST {
+            if bl.number < 0 { call put("</ul>\n") } else { call put("</ol>\n") }
+        }
+        if kind = MD_CELL {
+            mov bl.parent, k
+            mov m.blocks, up
+            mov up[k].number, k
+            if k = 0 { call put("</th>") } else { call put("</td>") }
+        }
+    }
+}
+
+function html {
+    stack inside : i64[16]              # the blocks that are open
+    regs  rbx k    : i64
+          r12 deep : i64
+          r13 span : i64
+          rax x    : i64
+          rcx bl   : *Block
+          rdx kind : i32
+
+    mov 0, k
+    mov 0, deep
+    mov 0, span
+    loop {
+        loop {                          # those that end before this one
+            cmp 0, deep
+            jle break
+            mov inside[deep - 1], x
+            mov m.blocks, bl
+            cmp k, bl[x].after
+            jg break
+            dec deep
+            call block_close(x)
+        }
+        cmp m.nblocks, k
+        jge break
+        call block_open(k)
+        mov k, inside[deep]
+        inc deep
+        mov m.blocks, bl
+        mov bl[k].kind, kind
+        if kind = MD_PARAGRAPH || kind = MD_HEADING || kind = MD_CELL { mov leaf(k, span), span }
+        inc k
+    }
+}
+
+function places {
+    regs  rbx k : i64
+          r12 s : *Span
+          r12 b : *Block
+          r12 q : *Piece
+          rax c : i32
+          rcx t : reads *u8
+
+    mov 0, k
+    loop {
+        cmp m.nblocks, k
+        jge break
+        mov m.blocks, b
+        lea b[k], b
+        mov b.kind, c
+        mov names[c], t
+        call print("block ", k, " ", t, " in ", b.parent, " to ", b.after)
+        call print(" at ", b.from, " ", b.upto, " ", b.inner, " ", b.inner_upto)
+        call print(" info ", b.info, " ", b.info_upto, " number ", b.number)
+        call print(" flags ", b.flags, " pieces ", b.piece, " ", b.pieces, "\n")
+        inc k
+    }
+    mov 0, k
+    loop {
+        cmp m.npieces, k
+        jge break
+        mov m.pieces, q
+        lea q[k], q
+        call print("piece ", k, " ", q.from, " ", q.upto, " ", q.at, "\n")
+        inc k
+    }
+    mov 0, k
+    loop {
+        cmp m.nspans, k
+        jge break
+        mov m.spans, s
+        lea s[k], s
+        mov s.kind, c
+        mov spans[c], t
+        call print("span ", k, " ", t, " in ", s.block, " at ", s.from, " ", s.upto)
+        call print(" ", s.inner, " ", s.inner_upto, " to ", s.to, " ", s.to_upto, "\n")
+        inc k
+    }
+}
+
+function start {
+    regs  rbx path : *u8
+          r12 as_html : i64
+          rax s    : i64
+          rax c    : i32
+          rdi mp   : *Markdown
+          rdi b    : *StrBuf
+          rsi pp   : **u8
+          rdx np   : *i64
+          rsi q    : *u8
+
+    mov 0, as_html
+    mov argv[1], path
+    if argc = 3 {
+        mov str_compare(path, "--html"), c
+        if c = 0 {
+            mov 1, as_html
+            mov argv[2], path
+            mov 2, argc
+        }
+    }
+    if argc != 2 {
+        call eprint("usage: mdshow [--html] FILE\n")
+        call exit(2)
+    }
+    lea p, pp
+    lea n, np
+    mov file_read_all(path, pp, np), s
+    if s < 0 {
+        call eprint("mdshow: cannot read ", path, "\n")
+        call exit(1)
+    }
+    lea m, mp
+    mov p, q
+    mov md_read(mp, q, n), s
+    if s < 0 {
+        lea m, mp
+        call md_free(mp)
+        call heap_free(p)
+        mov heap_in_use(), s
+        if s != 0 { call exit(3) }
+        call eprint("mdshow: no memory\n")
+        call exit(1)
+    }
+    lea out, b
+    mov strbuf_init(b), s
+    if s < 0 { call exit(1) }
+    if as_html = 1 {
+        call html()
+        mov out.p, q
+        call print_bytes(q, out.length)
+    } else {
+        call places()
+    }
+    mov print_end(), s
+    if s < 0 { call exit(1) }
+    lea out, b
+    call strbuf_free(b)
+    lea m, mp
+    call md_free(mp)
+    call heap_free(p)
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("mdshow: ", s, " pieces of the heap are still in use\n")
+        call exit(3)
+    }
+    call exit(0)
+}

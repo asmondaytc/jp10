@@ -1,0 +1,451 @@
+######################################################################
+##  gtkshow: GTK from JP10, in one small window (stage 11)
+######################################################################
+#     gtkshow [MILLISECONDS]
+#
+# A toolbar with one button, whose icon is drawn with Cairo, and a text box.
+# The button, or Ctrl+B, puts ** around what is selected.  Text between two
+# ** in a line is bold, and a line that begins with # is large.  Ctrl+Q or
+# closing the window ends it, or MILLISECONDS, for a test with no keys.
+#
+# It has one of each thing the editor needs from GTK: a callback for a
+# signal, for a shortcut, for a time and for when nothing else is to be done.
+# The callbacks GTK may run in the middle of a call of ours (on_changed) only
+# ask for the work, which on_idle does later.  tests/gtk/x11.sh reads what it
+# prints: one line for each thing that happened.
+program gtkshow
+use print
+use strings
+use heap
+use gtk3
+
+const   ICON     = 24                   # its width and height
+        CTRL_B   = 1                    # what a shortcut hands to on_key
+        CTRL_Q   = 2
+data    window : *GtkWidget     = 0
+        view   : *GtkWidget     = 0
+        buffer : *GtkTextBuffer = 0
+        bold   : *GtkTextTag    = 0     # what the styles look like
+        large  : *GtkTextTag    = 0
+        asked  : i64 = 0                # on_idle is on its way
+        copy   : *u8 = 0                # the text as it was last, in the heap
+        size   : i64 = 0
+
+functions
+    draw_icon()                         # a B, drawn with lines
+        returns rax image: *GtkWidget
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    add_toolbar(rdi box: *GtkBox)
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    add_text(rdi box: *GtkBox)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, bold, large, asked, copy, size
+    add_keys()                          # Ctrl+B and Ctrl+Q
+        uses window, buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    put_marks()                         # ** around the selection
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    style(rdi tag: *GtkTextTag, rsi from: i64, rdx upto: i64)    # places in characters
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    style_all()                         # from copy, the whole text again
+        uses buffer, bold, large, copy, size
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    callback on_button(rdi button: *GtkToolButton, rsi data_: *u8)
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_key(rdi group: *GtkAccelGroup, rsi object: *GObject, rdx key: u32, rcx mods: u32, r8 which: i64)
+        returns rax i32                 # 1: the key is dealt with
+        uses window, buffer
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_changed(rdi b: *GtkTextBuffer, rsi data_: *u8)
+        uses buffer, bold, large
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, copy, size
+    callback on_idle(rdi data_: *u8)
+        returns rax i32                 # 0: not again
+        uses buffer, bold, large
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, copy, size
+    callback on_close(rdi w: *GtkWidget, rsi event: *GdkEvent, rdx data_: *u8)
+        returns rax i32                 # 0: yes, close it
+        changes rcx, rdx, rsi, rdi, r8-r11
+    callback on_destroy(rdi w: *GtkWidget, rsi data_: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_time(rdi data_: *u8)
+        returns rax i32
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+# ---- the callbacks ----------------------------------------------------
+
+function on_button {
+    call print("button\n")
+    call print_end()
+    call put_marks()
+}
+
+function on_key {
+    if which = CTRL_B {
+        call print("ctrl b\n")
+        call print_end()
+        call put_marks()
+    } else {
+        call print("ctrl q\n")
+        call print_end()
+        call gtk_window_close(window as *GtkWindow)
+    }
+    return 1
+}
+
+# GTK runs it in the middle of gtk_text_buffer_insert, so it only asks.
+function on_changed {
+    if asked = 1 { return }
+    mov 1, asked
+    call g_idle_add(on_idle, 0)
+}
+
+function on_idle {
+    stack from : GtkTextIter
+          upto : GtkTextIter
+    regs  rsi a : *GtkTextIter
+          rdx z : *GtkTextIter
+          rbx t : *u8
+          rax p : *u8
+          rax n : i64
+
+    mov 0, asked
+    preserve rbx {
+        lea from, a
+        lea upto, z
+        call gtk_text_buffer_get_bounds(buffer, a, z)
+        lea from, a
+        lea upto, z
+        mov gtk_text_buffer_get_text(buffer, a, z, 1), t
+        mov str_length(t), n
+        mov n, size
+        inc n
+        if copy = 0 { mov heap_alloc(n), p } else { mov heap_resize(copy, n), p }
+        if p != 0 {
+            mov p, copy
+            mov size, n
+            inc n
+            call str_copy(t, copy, n)
+        } else {
+            mov 0, size                 # no memory: no styles this time
+        }
+        call g_free(t)                  # GTK's memory, given back GTK's way
+        call style_all()
+        call print("text ", size, "\n")
+        call print_end()
+    }
+    return 0
+}
+
+function on_close {
+    call print("close\n")
+    call print_end()
+    return 0
+}
+
+function on_destroy {
+    call gtk_main_quit()
+}
+
+function on_time {
+    call print("time\n")
+    call print_end()
+    call gtk_window_close(window as *GtkWindow)
+    return 0
+}
+
+# ---- the text ---------------------------------------------------------
+
+function put_marks {
+    stack from : GtkTextIter
+          upto : GtkTextIter
+    regs  rsi a : *GtkTextIter
+          rdx z : *GtkTextIter
+          rdi i : *GtkTextIter
+          rbx f : i32
+          r12 u : i32
+          rax k : i32
+
+    preserve rbx, r12 {
+        lea from, a
+        lea upto, z
+        call gtk_text_buffer_get_selection_bounds(buffer, a, z)
+        lea from, i
+        mov gtk_text_iter_get_offset(i), k
+        mov k, f
+        lea upto, i
+        mov gtk_text_iter_get_offset(i), k
+        mov k, u
+        # the end first: the start stays where it is.  Each insert runs
+        # on_changed, and makes every other place in the text stale.
+        lea upto, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+        lea from, a
+        call gtk_text_buffer_get_iter_at_offset(buffer, a, f)
+        lea from, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+        add 2, f                        # what was selected is selected again
+        add 2, u
+        lea from, a
+        call gtk_text_buffer_get_iter_at_offset(buffer, a, f)
+        lea upto, a
+        call gtk_text_buffer_get_iter_at_offset(buffer, a, u)
+        lea from, a
+        lea upto, z
+        call gtk_text_buffer_select_range(buffer, a, z)
+    }
+}
+
+function style {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rsi p : *GtkTextIter
+          rbx t : *GtkTextTag
+          r12 f : i32
+          r13 u : i32
+          rdx q : *GtkTextIter
+          rcx r : *GtkTextIter
+
+    preserve rbx, r12, r13 {
+        mov tag, t
+        fit from, f                     # GTK counts characters in 32 bits
+        je { return }
+        fit upto, u
+        je { return }
+        lea a, p
+        call gtk_text_buffer_get_iter_at_offset(buffer, p, f)
+        lea z, p
+        call gtk_text_buffer_get_iter_at_offset(buffer, p, u)
+        lea a, q
+        lea z, r
+        call gtk_text_buffer_apply_tag(buffer, t, q, r)
+    }
+}
+
+# copy is bytes and GTK counts characters, so both are counted: a byte
+# 10xxxxxx goes on with the character before it.
+function style_all {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rsi p     : *GtkTextIter
+          rdx q     : *GtkTextIter
+          rbx k     : i64               # in bytes
+          r12 chars : i64               # and in characters
+          r13 line  : i64               # where the line starts, or -1: here
+          r14 hash  : i64               # the line begins with #
+          r15 open  : i64               # where a ** stands that is not closed, or -1
+          rcx t     : *u8
+          rax c     : u8
+          rdx upto  : i64
+          rdi tag   : *GtkTextTag
+
+    preserve rbx, r12, r13, r14, r15 {
+        lea a, p
+        lea z, q
+        call gtk_text_buffer_get_bounds(buffer, p, q)
+        lea a, p
+        lea z, q
+        call gtk_text_buffer_remove_all_tags(buffer, p, q)
+        mov 0, k
+        mov 0, chars
+        mov 0, hash
+        mov -1, open
+        mov -1, line
+        loop {
+            if k > size { break }
+            mov '\n', c
+            mov copy, t
+            if k < size { mov t[k], c }
+            if line < 0 {
+                mov chars, line
+                mov -1, open
+                mov 0, hash
+                if c = '#' { mov 1, hash }
+            }
+            if c = '\n' {
+                if hash = 1 { call style(large, line, chars) }
+                mov -1, line
+                mov '\n', c
+            }
+            if c = '*' && k < size {
+                mov copy, t
+                if t[k + 1] = '*' {     # (a 0 stands after the text)
+                    inc k
+                    inc chars
+                    if open < 0 {
+                        mov chars, open
+                        dec open
+                    } else {
+                        mov chars, upto
+                        inc upto
+                        mov bold, tag
+                        call style(tag, open, upto)
+                        mov -1, open
+                    }
+                    mov '*', c
+                }
+            }
+            and 0xC0, c
+            if c != 0x80 { inc chars }
+            inc k
+        }
+    }
+}
+
+# ---- the window -------------------------------------------------------
+
+function draw_icon {
+    regs  rbx surface : *cairo_surface_t
+          r12 cr      : *cairo_t
+          rax v       : *cairo_surface_t
+          rax w       : *cairo_t
+
+    preserve rbx, r12 {
+        mov cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ICON, ICON), v
+        mov v, surface
+        mov cairo_create(surface), w
+        mov w, cr
+        call cairo_set_source_rgb(cr, 0.2, 0.2, 0.25)
+        call cairo_set_line_width(cr, 3.0)
+        call cairo_move_to(cr, 8.0, 5.0)
+        call cairo_line_to(cr, 8.0, 19.0)
+        call cairo_line_to(cr, 14.0, 19.0)
+        call cairo_line_to(cr, 16.5, 15.5)
+        call cairo_line_to(cr, 14.0, 12.0)
+        call cairo_line_to(cr, 8.0, 12.0)
+        call cairo_move_to(cr, 14.0, 12.0)
+        call cairo_line_to(cr, 15.5, 8.5)
+        call cairo_line_to(cr, 13.5, 5.0)
+        call cairo_line_to(cr, 6.5, 5.0)
+        call cairo_stroke(cr)
+        call cairo_destroy(cr)
+        mov gtk_image_new_from_surface(surface), image
+        preserve rax { call cairo_surface_destroy(surface) }    # the image has its own hold on it
+    }
+}
+
+function add_toolbar {
+    regs  rbx bar  : *GtkWidget
+          r12 item : *GtkWidget
+          r13 b    : *GtkBox
+          rax w    : *GtkWidget
+          rax t    : *GtkToolItem
+
+    preserve rbx, r12, r13 {
+        mov box, b
+        mov gtk_toolbar_new(), w
+        mov w, bar
+        call gtk_toolbar_set_style(bar as *GtkToolbar, GTK_TOOLBAR_ICONS)
+        call gtk_box_pack_start(b, bar, 0, 0, 0)
+        mov draw_icon(), w
+        mov gtk_tool_button_new(w, "Bold"), t
+        mov t as *GtkWidget, item
+        call gtk_widget_set_tooltip_text(item, "Bold: **text**")
+        call g_signal_connect_data(item as *u8, "clicked", on_button, 0, 0, 0)
+        call gtk_toolbar_insert(bar as *GtkToolbar, item as *GtkToolItem, -1)
+    }
+}
+
+function add_text {
+    regs  rbx scroll : *GtkWidget
+          r12 b      : *GtkBox
+          rax w      : *GtkWidget
+          rax tb     : *GtkTextBuffer
+          rax tag    : *GtkTextTag
+
+    preserve rbx, r12 {
+        mov box, b
+        mov gtk_scrolled_window_new(0, 0), w
+        mov w, scroll
+        call gtk_box_pack_start(b, scroll, 1, 1, 0)
+        mov gtk_text_view_new(), w
+        mov w, view
+        call gtk_text_view_set_wrap_mode(view as *GtkTextView, GTK_WRAP_WORD_CHAR)
+        call gtk_container_add(scroll as *GtkContainer, view)
+        mov gtk_text_view_get_buffer(view as *GtkTextView), tb
+        mov tb, buffer                  # the text box's own: it goes with it
+        mov gtk_text_buffer_create_tag(buffer, "bold", "weight", 700, 0), tag
+        mov tag, bold
+        mov gtk_text_buffer_create_tag(buffer, "large", "scale", 1.5, "weight", 700, 0), tag
+        mov tag, large
+        call g_signal_connect_data(buffer as *u8, "changed", on_changed, 0, 0, 0)
+    }
+}
+
+function add_keys {
+    regs  rbx group : *GtkAccelGroup
+          rax g     : *GtkAccelGroup
+          rax c     : *GClosure
+          rsi what  : i64
+
+    preserve rbx {
+        mov gtk_accel_group_new(), g
+        mov g, group
+        mov CTRL_B, what
+        mov g_cclosure_new(on_key, what as *u8, 0), c
+        call gtk_accel_group_connect(group, GDK_KEY_b, GDK_CONTROL_MASK, GTK_ACCEL_VISIBLE, c)
+        mov CTRL_Q, what
+        mov g_cclosure_new(on_key, what as *u8, 0), c
+        call gtk_accel_group_connect(group, GDK_KEY_q, GDK_CONTROL_MASK, GTK_ACCEL_VISIBLE, c)
+        call gtk_window_add_accel_group(window as *GtkWindow, group)
+        call g_object_unref(group as *u8)       # the window has its own hold on it
+    }
+}
+
+function start {
+    stack given : i64
+    regs  rbx box  : *GtkWidget
+          r12 ms   : i64
+          rax w    : *GtkWidget
+          rax v    : i64
+          rax ok   : i32
+          rsi out  : *i64
+          rdi wait : u32
+
+    mov 0, ms
+    if argc = 2 {
+        lea given, out
+        mov str_to_i64(argv[1], out), v
+        if v = 0 { mov given, ms }      # 0: it is a number
+    }
+    mov gtk_init_check(0, 0), ok
+    if ok = 0 {
+        call eprint("gtkshow: there is no display to open a window on\n")
+        call exit(1)
+    }
+    mov gtk_window_new(GTK_WINDOW_TOPLEVEL), w
+    mov w, window
+    call gtk_window_set_title(window as *GtkWindow, "gtkshow")
+    call gtk_window_set_default_size(window as *GtkWindow, 480, 320)
+    call g_signal_connect_data(window as *u8, "delete-event", on_close, 0, 0, 0)
+    call g_signal_connect_data(window as *u8, "destroy", on_destroy, 0, 0, 0)
+    mov gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), w
+    mov w, box
+    call gtk_container_add(window as *GtkContainer, box)
+    call add_toolbar(box as *GtkBox)
+    call add_text(box as *GtkBox)
+    call add_keys()
+    fit ms, wait
+    je { mov 0, wait }                  # it fit: skip
+    if wait > 0 { call g_timeout_add(wait, on_time, 0) }
+    call gtk_widget_show_all(window)
+    call gtk_widget_grab_focus(view)
+    call print("window open\n")
+    call print_end()
+    call gtk_main()
+    if copy != 0 { call heap_free(copy) }
+    mov heap_in_use(), v
+    mov v, ms
+    call print("end, ", ms, " pieces of the heap in use\n")
+    call print_end()
+    if ms != 0 { call exit(3) }
+    call exit(0)
+}

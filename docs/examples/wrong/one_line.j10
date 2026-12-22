@@ -1,0 +1,15 @@
+# refused: the character ; has no meaning here
+program one_line
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx a : i64
+          r12 b : i64
+
+    mov 1, a; mov 2, b
+    call exit(0)
+}

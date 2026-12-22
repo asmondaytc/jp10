@@ -1,0 +1,6 @@
+# A $ closes before a digit too: $5 and $10 is math.
+file markdown.j10
+old
+            if c >= '0' && c <= '9' { return k }
+new
+end

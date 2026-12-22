@@ -1,0 +1,16 @@
+# prints: 
+program jump
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 5, n
+    cmp 0, n
+    jg { call print("above 0\n") }      # true, so it is skipped: prints nothing
+    call exit(0)
+}

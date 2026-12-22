@@ -1,0 +1,6 @@
+# Code goes on over a blank line, when a $$ line is looked at.
+file markdown.j10
+old
+    if k > upto { return at }
+new
+end

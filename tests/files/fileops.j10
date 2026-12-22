@@ -4,6 +4,7 @@
 #                              "error WORDS"
 #   fileops write PATH N       N bytes (a, b, ... z, a, ...) into PATH
 #   fileops copy FROM TO       read FROM whole, write it to TO
+#   fileops replace FROM TO    the same with file_replace: "replaced"
 #   fileops changing PATH K    read PATH up to K times: "changed" as soon as
 #                              one read sees it change, else "steady"
 #   fileops vanish FOLDER      walk FOLDER, delete the first file found,
@@ -117,6 +118,18 @@ function start {
         mov file_write_all(argv[3], bytes, size), s
         if s < 0 { call fail(s) }
         call heap_free(bytes)
+        call finish()
+    }
+    mov str_compare(cmd, "replace"), t
+    if t = 0 {
+        mov file_read_all(argv[2], dp, sp), s
+        if s < 0 { call fail(s) }
+        mov file_replace(argv[3], bytes, size), s
+        call heap_free(bytes)
+        mov heap_in_use(), t
+        if t != 0 { call exit(3) }
+        if s < 0 { call fail(s) }
+        call print("replaced\n")
         call finish()
     }
     mov str_compare(cmd, "changing"), t

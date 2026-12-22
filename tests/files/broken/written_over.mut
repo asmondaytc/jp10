@@ -1,0 +1,8 @@
+# The old file itself is written over, not a new one beside it.
+file lib/files.j10
+old
+                mov new_file(folder, perm, op), fd
+new
+                mov new_file(folder, perm, op), fd
+                if old = 1 { mov open(target, 0x201), fd }
+end

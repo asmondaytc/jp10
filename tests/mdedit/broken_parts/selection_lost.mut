@@ -1,0 +1,7 @@
+# The selection ends after the new mark, not before it.
+file mdtools.j10
+old
+        if t.picked = 0 && k > t.done && k <= to {
+new
+        if t.picked = 0 && k > t.done && k < to {
+end

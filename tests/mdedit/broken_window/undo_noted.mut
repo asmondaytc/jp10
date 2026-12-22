@@ -1,0 +1,8 @@
+# Undo is noted as a change of its own.
+file mdtext.j10
+old
+    if quiet = 1 { return }
+    call undo_note(at, s, n, added)
+new
+    call undo_note(at, s, n, added)
+end

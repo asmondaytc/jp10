@@ -1,0 +1,7 @@
+# A list that starts at 7 is shown from 0.
+file mdlook.j10
+old
+                add list[k].number, nn
+new
+                mov list[k].number, nn
+end

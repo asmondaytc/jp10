@@ -1,0 +1,7 @@
+# The inside of a span ends at the end of the line before, when its last mark starts a line.
+file markdown.j10
+old
+            if x < p.upto {             # where the mark that closes it stands,
+new
+            if x < p.from {             # where the mark that closes it stands,
+end

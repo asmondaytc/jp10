@@ -1,0 +1,15 @@
+# Math is read as markdown too: its $ is passed, and not what follows.
+file markdown.j10
+old
+        mov span_add(MD_MATH_SPAN, a, z, k, end), p
+        mov a, k
+        inc k
+        call bars(k, end)
+        mov end, k
+        inc k
+new
+        mov span_add(MD_MATH_SPAN, a, z, k, end), p
+        mov a, k
+        inc k
+        return k
+end

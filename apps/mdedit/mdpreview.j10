@@ -1,0 +1,320 @@
+######################################################################
+##  mdpreview.j10: the preview beside the text (stage 11)
+######################################################################
+# A second text box, that cannot be written in.  mdlook makes its text; the
+# part that is not as it was is taken out and put in again, and the rest
+# stays, so it does not jump while someone types.  preview_follow brings the
+# block the cursor is in into view.  A link shows its address when the mouse
+# is on it.
+library mdpreview
+use strbuf
+use heap
+use markdown
+use gtk3
+use mdlook
+use mdstyle
+
+data    view   : *GtkWidget     = 0
+        buffer : *GtkTextBuffer = 0
+        seen   : *GtkTextMark   = 0     # what preview_follow brings into view
+        now    : *Look = 0              # what is shown; the other one is made next
+        other  : *Look = 0
+        shown  : i64   = -1             # the block that was brought into view last
+buffers looks  : Look[2]
+
+functions
+    public preview_new(rdi tags: *GtkTextTagTable)
+        returns rax box: *GtkWidget     # to put in the window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, seen, now, other, shown, looks
+    # The text src, that md is of, from now on.  When there is no memory, it
+    # stays as it is.
+    public preview_show(rdi md: reads *Markdown, rsi src: reads *u8)
+        uses buffer
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, now, other, shown
+    public preview_follow(rdi at: i64)          # a place in src, in bytes
+        uses view, buffer, seen, now
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, shown
+    public preview_close()              # when the window is gone
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, now, other, looks
+
+    replace(rdi from: i64, rsi upto: i64, rdx old_upto: i64)
+        uses buffer, now, other
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_tip(rdi w: *GtkWidget, rsi x: i32, rdx y: i32, rcx keys: i32, r8 tip: *GtkTooltip, r9 data_: *u8)
+        returns rax yes: i32            # 1: it has one
+        uses view, now
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+code
+function preview_new {
+    regs  rbx scroll : *GtkWidget
+          rbx tv     : *GtkTextView
+          r12 table  : *GtkTextTagTable
+          rdx a      : *GtkTextIter
+          rsi i      : *GtkTextIter
+          rax lp     : *Look
+    stack first : GtkTextIter
+
+    preserve rbx, r12 {
+        mov tags, table
+        lea looks[0], lp
+        mov lp, now
+        lea looks[1], lp
+        mov lp, other
+        mov -1, shown
+        mov gtk_text_buffer_new(table), buffer
+        lea first, i
+        call gtk_text_buffer_get_start_iter(buffer, i)
+        lea first, a
+        mov gtk_text_buffer_create_mark(buffer, "seen", a, 1), seen
+        mov gtk_text_view_new_with_buffer(buffer), view
+        call g_object_unref(buffer as *u8)      # the view has its own hold on it
+        mov view as *GtkTextView, tv
+        call gtk_text_view_set_editable(tv, 0)
+        call gtk_text_view_set_cursor_visible(tv, 0)
+        call gtk_text_view_set_wrap_mode(tv, GTK_WRAP_WORD_CHAR)
+        call gtk_text_view_set_left_margin(tv, 16)
+        call gtk_text_view_set_right_margin(tv, 16)
+        call gtk_text_view_set_top_margin(tv, 12)
+        call gtk_text_view_set_bottom_margin(tv, 12)
+        call gtk_widget_set_has_tooltip(view, 1)
+        call g_signal_connect_data(view as *u8, "query-tooltip", on_tip, 0, 0, 0)
+        mov gtk_scrolled_window_new(0, 0), scroll
+        call gtk_container_add(scroll as *GtkContainer, view)
+        mov scroll, box
+    }
+}
+
+# from to upto of what is made next goes in for from to old_upto.
+function replace {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx from_ : i64
+          r12 end   : i64
+          r13 first : i64               # in letters
+          r14 last  : i64
+          r15 w     : *Look
+          rax n     : i64
+          rsi p     : *GtkTextIter
+          rdx q     : *GtkTextIter
+          rdx s     : reads *u8
+          rdi t     : reads *u8
+          rcx size  : i32
+
+    preserve rbx, r12-r15 {
+        mov from, from_
+        mov upto, end
+        mov now, w
+        mov old_upto, last
+        mov w.shown.p, t
+        mov letters(t, 0, from_), first
+        mov w.shown.p, t
+        mov letters(t, from_, last), n
+        mov n, last
+        add first, last
+        mov other, w
+        if last > first {
+            lea a, p
+            call iter_at(buffer, p, first)
+            lea z, p
+            call iter_at(buffer, p, last)
+            lea a, p
+            lea z, q
+            call gtk_text_buffer_delete(buffer, p, q)
+        }
+        if end > from_ {
+            lea a, p
+            call iter_at(buffer, p, first)
+            mov end, n
+            sub from_, n
+            fit n, size
+            je { return }               # over 2 GB: GTK cannot hold it
+            mov w.shown.p, s
+            add from_, s
+            lea a, p
+            call gtk_text_buffer_insert(buffer, p, s, size)
+            mov w.shown.p, s
+            call style_range(buffer, w.masks, s, from_, end, first)
+        }
+    }
+}
+
+function preview_show {
+    regs  rbx new   : *Look
+          r12 old   : *Look
+          r13 from  : i64
+          r14 upto  : i64
+          r15 gone  : i64               # upto, in the old one
+          rax st    : i64
+          rcx c     : u8
+          rdx x     : u32
+          rsi masks : *u32
+          rdi were  : *u32
+          r8  text_ : *u8
+          r9  was   : *u8
+
+    preserve rbx, r12-r15 {
+        mov other, new
+        mov now, old
+        mov look_preview(new, md, src), st
+        if st < 0 { return }
+        mov new.masks, masks
+        mov old.masks, were
+        mov new.shown.p, text_
+        mov old.shown.p, was
+        mov new.shown.length, upto
+        mov old.shown.length, gone
+        mov 0, from
+        loop {
+            if from >= upto || from >= gone { break }
+            mov text_[from], c
+            cmp was[from], c
+            jne break
+            mov masks[from], x
+            cmp were[from], x
+            jne break
+            inc from
+        }
+        loop {
+            if upto <= from || gone <= from { break }
+            mov text_[upto - 1], c
+            cmp was[gone - 1], c
+            jne break
+            mov masks[upto - 1], x
+            cmp were[gone - 1], x
+            jne break
+            dec upto
+            dec gone
+        }
+        # Whole letters: a byte 10xxxxxx goes on with the letter before it.
+        loop {
+            mov 0, c
+            if from < new.shown.length { mov text_[from], c }
+            mov 0, x
+            if from < old.shown.length { mov was[from], x }
+            and 0xC0, c
+            and 0xC0, x
+            if c != 0x80 && x != 0x80 { break }
+            dec from
+        }
+        loop {
+            if upto >= new.shown.length { break }
+            mov text_[upto], c
+            and 0xC0, c
+            if c != 0x80 { break }
+            inc upto
+            inc gone
+        }
+        if upto > from || gone > from { call replace(from, upto, gone) }
+        mov new, now
+        mov old, other
+        mov -1, shown
+    }
+}
+
+function preview_follow {
+    stack a : GtkTextIter
+    regs  rbx k     : i64
+          r12 block : i64
+          rax list  : *Place
+          rax w     : *Look
+          rax n     : i64
+          rcx last  : i64
+          rdi t     : reads *u8
+          rdx upto  : i64
+          rsi p     : *GtkTextIter
+          rdx q     : *GtkTextIter
+
+    preserve rbx, r12 {
+        mov now, w
+        mov w.nplaces, last
+        mov w.places, list
+        mov -1, block                   # the last one that starts at at, or before
+        mov 0, k
+        loop {
+            cmp last, k
+            jge break
+            cmp at, list[k].src
+            jg break
+            mov k, block
+            inc k
+        }
+        if block < 0 || block = shown { return }
+        mov block, shown
+        mov list[block].at, upto
+        mov now, w
+        mov w.shown.p, t
+        mov letters(t, 0, upto), n
+        lea a, p
+        call iter_at(buffer, p, n)
+        lea a, q
+        call gtk_text_buffer_move_mark(buffer, seen, q)
+        call gtk_text_view_scroll_to_mark(view as *GtkTextView, seen, 0.1, 0, 0.0, 0.0)
+    }
+}
+
+function on_tip {
+    stack a  : GtkTextIter
+          bx : i32
+          by : i32
+    regs  rbx note : *GtkTooltip
+          r12 at   : i64                # the letter the mouse is on, and its byte
+          r13 is   : *Look
+          rax ok   : i32
+          rax list : *Link
+          rcx k    : i64
+          rdi i    : reads *GtkTextIter
+          rdi t    : reads *u8
+          rsi p    : *GtkTextIter
+          rsi s    : *u8
+          r8  px   : *i32
+          r9  py   : *i32
+
+    preserve rbx, r12, r13 {
+        mov tip, note
+        mov now, is
+        lea bx, px
+        lea by, py
+        call gtk_text_view_window_to_buffer_coords(view as *GtkTextView, GTK_TEXT_WINDOW_WIDGET, x, y, px, py)
+        lea a, p
+        mov gtk_text_view_get_iter_at_location(view as *GtkTextView, p, bx, by), ok
+        if ok = 0 {
+            mov 0, yes
+            return
+        }          # beside the text
+        lea a, i
+        mov gtk_text_iter_get_offset(i), ok
+        mov ok, at
+        mov is.shown.p, t
+        mov byte_of(t, is.shown.length, at), at
+        mov is.links, list
+        mov 0, k
+        loop {
+            cmp is.nlinks, k
+            jge break
+            if at >= list[k].from && at < list[k].upto { break }
+            inc k
+        }
+        if k >= is.nlinks {
+            mov 0, yes
+            return
+        }
+        mov is.addresses.p, s
+        add list[k].address, s
+        call gtk_tooltip_set_text(note, s)
+    }
+    mov 1, yes
+}
+
+function preview_close {
+    regs rdi l : *Look
+
+    lea looks[0], l
+    call look_free(l)
+    lea looks[1], l
+    call look_free(l)
+    mov 0, now
+    mov 0, other
+    mov 0, view
+    mov 0, buffer
+}

@@ -1,0 +1,244 @@
+######################################################################
+##  mdfile.j10: the file being edited (stage 11)
+######################################################################
+# doc_open reads a file whole and says whether it can be edited; doc_save
+# writes it with file_replace, so the old one is never lost.  Between the
+# two it remembers which file it was, and what it was like, so that
+# doc_changed sees when another program has written it.
+#
+# Only UTF-8 with no zero byte in it can be edited: anything else would come
+# back different from the text box, so it is refused and left alone.
+library mdfile
+use strings
+use heap
+use files
+
+const   public DOC_NOT_TEXT = -5001     # not UTF-8, or with a zero byte in it
+        public DOC_TOO_BIG  = -5002     # over 64 MB
+        MOST        = 64 * 1024 * 1024
+        NO_MEMORY   = -12
+        NOT_A_FILE  = -22
+data    name   : *u8 = 0                # from the heap, or 0: no name yet
+        known  : i32 = 0                # info is what the file was like
+buffers info   : FileInfo
+        fresh  : FileInfo
+text    untitled = "Untitled"
+
+functions
+    # *out: the text, a piece from the heap with a zero byte after it.  The
+    # file is the document's from now on, unless this fails.  One that is not
+    # there gives -2.
+    public doc_open(rdi path: reads *u8, rsi out: **u8, rdx size: *i64)
+        returns rax status: i64         # 0, -errno, DOC_NOT_TEXT, DOC_TOO_BIG
+        changes rcx, rdx, rsi, rdi, r8-r11, name, known, info, fresh
+    # path is the document's from now on, unless this fails.
+    public doc_save(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
+        returns rax status: i64         # 0 or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11, name, known, info, fresh
+    # Has another program written the document since it was opened or saved?
+    # One that is gone is not: saving makes it again.
+    public doc_changed()
+        returns rax i64
+        uses name, known, info
+        changes rcx, rdx, rsi, rdi, r8-r11, fresh
+    public doc_new(rdi path: reads *u8)         # no file yet; 0: no name either
+        returns rax status: i64         # 0 or -12
+        changes rcx, rdx, rsi, rdi, r8-r11, name, known
+    public doc_path()
+        returns rax path: reads *u8     # 0: it has no name
+        uses name
+    public doc_name()                   # without its folders, for the title
+        returns rax shown: reads *u8
+        uses name
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public text_good(rdi p: reads *u8, rsi n: i64)
+        returns rax i64                 # 1: UTF-8, and no zero byte
+        changes rcx, rdx, rsi, rdi, r8
+    keep_info()                         # fresh is what the file is like
+        uses fresh
+        changes rax, info, known
+
+code
+# As GTK judges it: no zero, none longer than it needs to be, no half of a
+# pair (D800 to DFFF), nothing over 10FFFF.
+function text_good {
+    regs  rcx c    : u32
+          rdx more : i64
+          r8  low  : u32
+          rax d    : u32
+
+    loop {
+        cmp 0, n
+        jle break
+        mov p[0], c
+        add 1, p
+        dec n
+        if c = 0 { return 0 }
+        cmp 0x80, c
+        jb continue
+        mov 0, more
+        mov 0, low
+        if c >= 0xC0 && c < 0xE0 {
+            mov 1, more
+            mov 0x80, low
+            and 0x1F, c
+        }
+        if c >= 0xE0 && c < 0xF0 {
+            mov 2, more
+            mov 0x800, low
+            and 0x0F, c
+        } else {
+            if c >= 0xF0 && c < 0xF8 {
+                mov 3, more
+                mov 0x10000, low
+                and 0x07, c
+            }
+        }
+        if more = 0 || more > n { return 0 }
+        sub more, n
+        loop {
+            mov p[0], d
+            add 1, p
+            shl 6, c
+            sub 0x80, d
+            if d >= 0x40 { return 0 }
+            or d, c
+            dec more
+        } jne
+        if c < low || c > 0x10FFFF { return 0 }
+        if c >= 0xD800 && c < 0xE000 { return 0 }
+    }
+    return 1
+}
+
+function doc_new {
+    regs  rbx copy : *u8
+          rdi old  : *u8
+
+    preserve rbx {
+        mov 0, copy
+        if path != 0 {
+            mov path_join("", path), copy
+            if copy = 0 {
+                mov NO_MEMORY, status
+                return
+            }
+        }
+        mov name, old
+        if old != 0 { call heap_free(old) }
+        mov copy, name
+        mov 0, known
+        mov 0, status
+    }
+}
+
+function doc_open {
+    regs  rbx path_ : reads *u8
+          r12 out_  : **u8
+          r13 size_ : *i64
+          r14 s     : i64
+          r15 k     : i64
+          rsi ip    : *FileInfo
+          rdi p     : reads *u8
+          rsi n     : i64
+          rcx x     : i64
+          rdx q     : *u8
+
+    preserve rbx, r12-r15 {
+        mov path, path_
+        mov out, out_
+        mov size, size_
+        lea fresh, ip
+        mov file_info_follow(path_, ip), s
+        if s = 0 && fresh.kind != KIND_FILE && fresh.kind != KIND_FOLDER { mov NOT_A_FILE, s }
+        if s = 0 && fresh.size > MOST { mov DOC_TOO_BIG, s }
+        if s = 0 { mov file_read_all(path_, out_, size_), s }
+        if s = 0 {
+            mov out_[0], p
+            mov size_[0], n
+            mov text_good(p, n), k
+            if k = 0 { mov DOC_NOT_TEXT, s } else { mov doc_new(path_), s }
+            if s != 0 {
+                mov out_[0], q
+                call heap_free(q)
+            }
+        }
+        if s = 0 {
+            # as it was before it was read: a change since then is seen
+            call keep_info()
+        }
+        mov s, status
+    }
+}
+
+function keep_info {
+    regs  rax x : i64
+          rax u : u64
+
+    mov fresh.size, x
+    mov x, info.size
+    mov fresh.mtime, x
+    mov x, info.mtime
+    mov fresh.mtime_ns, x
+    mov x, info.mtime_ns
+    mov fresh.dev, u
+    mov u, info.dev
+    mov fresh.ino, u
+    mov u, info.ino
+    mov 1, known
+}
+
+function doc_save {
+    regs  rbx path_ : reads *u8
+          r12 s     : i64
+          rsi ip    : *FileInfo
+
+    preserve rbx, r12 {
+        mov path, path_
+        mov file_replace(path_, p, n), s
+        if s = 0 { mov doc_new(path_), s }
+        if s = 0 {
+            lea fresh, ip
+            mov file_info_follow(path_, ip), status
+            if status = 0 { call keep_info() }
+        }
+        mov s, status
+    }
+}
+
+function doc_changed {
+    regs  rsi ip : *FileInfo
+          rdi p  : *u8
+          rax s  : i64
+          rax u  : u64
+
+    mov name, p
+    if p = 0 { return 0 }
+    lea fresh, ip
+    mov file_info_follow(p, ip), s
+    if s != 0 { return 0 }
+    if known = 0 { return 1 }
+    mov fresh.size, s
+    if s != info.size { return 1 }
+    mov fresh.mtime, s
+    if s != info.mtime { return 1 }
+    mov fresh.mtime_ns, s
+    if s != info.mtime_ns { return 1 }
+    mov fresh.ino, u
+    if u != info.ino { return 1 }
+    mov fresh.dev, u
+    if u != info.dev { return 1 }
+    return 0
+}
+
+function doc_path {
+    mov name, path
+}
+
+function doc_name {
+    regs  rdi p : *u8
+
+    mov name, p
+    lea untitled, shown
+    if p != 0 { mov path_base(p), shown }
+}

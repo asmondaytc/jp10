@@ -1,0 +1,8 @@
+# Undo counts a letter as its bytes.
+file mdundo.j10
+old
+        and 0xC0, c
+        if c != 0x80 { inc count_ }     # the others go on with a letter
+new
+        inc count_
+end

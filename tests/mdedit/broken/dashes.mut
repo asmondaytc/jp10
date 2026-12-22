@@ -1,0 +1,7 @@
+# --- right under a paragraph is a rule.
+file markdown.j10
+old
+        if cont = MD_PARAGRAPH && c = '-' {     # --- under a paragraph is text
+new
+        if cont = MD_RULE && c = '-' {     # --- under a paragraph is text
+end

@@ -1,6 +1,6 @@
 # hash_file's two fstat calls in dupes
 
-Written by bench/dupes/fstat.py; median of 10 runs after one warm-up, data in /dev/shm. now: both fstat calls for every file hashed, as dupes is. heads: none for the first 4096 bytes, which always take one read. none: no fstat at all. The hashing column is the stage time from a copy that times its stages (stages.py).
+Written Dec 20, 2026 by bench/dupes/fstat.py, which is gone: the question is settled, as hash_file now checks only files that take more than one read, and "now" below is how it was. Median of 10 runs after one warm-up, data in /dev/shm. now: both fstat calls for every file hashed, as dupes is. heads: none for the first 4096 bytes, which always take one read. none: no fstat at all. The hashing column is the stage time from a copy that times its stages (stages.py).
 
 | Data | now | heads | none | hashing: now | heads | none |
 |---|---|---|---|---|---|---|

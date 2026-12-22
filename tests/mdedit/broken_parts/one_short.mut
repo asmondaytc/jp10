@@ -1,0 +1,7 @@
+# Undo is one change short.
+file mdundo.j10
+old
+    if done = 0 { return }
+new
+    if done <= 1 { return }
+end

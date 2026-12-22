@@ -1,0 +1,8 @@
+# Half of a letter at the end of a file is taken for text.
+file mdfile.j10
+old
+        if more = 0 || more > n { return 0 }
+new
+        if more = 0 { return 0 }
+        if more > n { return 1 }
+end

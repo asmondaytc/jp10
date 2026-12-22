@@ -1,0 +1,14 @@
+# refused: there is already a data section
+program sections
+use print
+
+data    count : i64 = 0
+data    total : i64 = 0
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

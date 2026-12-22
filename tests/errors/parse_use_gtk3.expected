@@ -1,2 +1,0 @@
-tests/errors/parse_use_gtk3.j10:2: error: the gtk3 library is not supported yet
-    It comes in stage 11.

@@ -1,0 +1,11 @@
+# A read-only file is replaced all the same.
+file lib/files.j10
+old
+                    if fd >= 0 {
+                        call close(fd)
+                        mov 0, err
+                    }
+new
+                    if fd >= 0 { call close(fd) }
+                    mov 0, err
+end

@@ -1,0 +1,7 @@
+# A third list goes into the second.
+file markdown.j10
+old
+        cmp MAX_ITEMS, items
+new
+        cmp MAX_ITEMS + 1, items
+end

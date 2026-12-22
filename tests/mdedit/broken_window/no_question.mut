@@ -1,0 +1,15 @@
+# Unsaved work is lost with no question.
+file mdwindow.j10
+old
+    if i = 0 {
+        mov 1, yes
+        return
+    }
+    mov ask_box(GTK_MESSAGE_QUESTION, "Save the changes first?", "Without saving, they are lost.", "Do not save", "Save"), i
+new
+    if i >= 0 {
+        mov 1, yes
+        return
+    }
+    mov ask_box(GTK_MESSAGE_QUESTION, "Save the changes first?", "Without saving, they are lost.", "Do not save", "Save"), i
+end

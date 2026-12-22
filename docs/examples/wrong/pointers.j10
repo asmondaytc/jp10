@@ -1,0 +1,18 @@
+# refused: inc does not work on pointers
+program pointers
+use print
+
+data    primes : i64[3] = { 2, 3, 5 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : reads *i64
+
+    lea primes, p
+    inc p
+    call print(p[0], "\n")
+    call exit(0)
+}

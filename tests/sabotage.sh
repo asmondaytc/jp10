@@ -35,6 +35,7 @@ cases() {
 10 tools/contract
 11 tools/argorder tools/argmix tools/jumpagree
 12 tools/mutate
+13 build-files.sh
 15 tools/words
 16 tools/printagree tools/stragree
 18 tools/doccheck
@@ -43,10 +44,14 @@ cases() {
 21 tools/heapagree tools/ptyrun
 22 tools/statsc tools/hdrcheck
 23 tools/sortagree tools/strbufagree tools/hashagree tools/globagree tools/dupesfolder tools/mutate
-23 dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
+23 tools/stopat files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
 24 tools/learnagree tools/cgen
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
+26 tools/mdagree tools/mdref tools/mdplaces tools/mutate
+29 tools/gtksee.c tools/mutate mdedit/x11.sh
+28 tools/mdpress tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
+27 tools/hdrcheck tools/mutate tools/xwdpng tools/gtksee.c gtk/x11.sh
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all

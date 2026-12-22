@@ -525,7 +525,11 @@ do
   check("the prompt shows the name as a hint, not as typed text",
         label:find("Declare k", 1, true) and core.command_view:get_text() == "", label)
   type_text("regs")
-  coroutine.yield(0)
+  -- until the prompt has caught up: on a busy computer one frame is too few
+  wait(function()
+    local first = core.command_view.suggestions[1]
+    return first and first.text:find("regs ", 1, true) == 1
+  end, 10)
   local s = {}
   for _, item in ipairs(core.command_view.suggestions) do table.insert(s, item.text) end
   s = table.concat(s, "\n")

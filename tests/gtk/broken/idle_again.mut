@@ -1,0 +1,13 @@
+# on_idle runs again and again, though there is nothing to do.
+file gtkshow.j10
+old
+        call print("text ", size, "\n")
+        call print_end()
+    }
+    return 0
+new
+        call print("text ", size, "\n")
+        call print_end()
+    }
+    return 1
+end

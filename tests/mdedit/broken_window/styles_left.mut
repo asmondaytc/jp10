@@ -1,0 +1,6 @@
+# A style stays on text that has lost it.
+file mdstyle.j10
+old
+        call clear(buffer, letter, more)
+new
+end

@@ -1,0 +1,564 @@
+######################################################################
+##  mdwindow.j10: the window, its toolbar and its questions (stage 11)
+######################################################################
+# A toolbar, the text on the left and the preview on the right.  A button
+# and a shortcut that do the same thing have the same number, TOOL_... or
+# ICON_..., and run does it.
+#
+# Work is never lost without a question: may_go asks before another file
+# takes its place, and before the window closes.  And save asks before it
+# writes over a file that another program has written since.
+library mdwindow
+use strings
+use strbuf
+use heap
+use sort
+use files
+use markdown
+use gtk3
+use mdtools
+use mdundo
+use mdfile
+use mdlook
+use mdstyle
+use mdicons
+use mdtext
+use mdpreview
+
+const   QUIT      = ICONS               # after every button
+        KEYS      = 11
+        CTRL      = 4                   # GDK_CONTROL_MASK
+        CTRL_SHIFT = 5
+        LINE      = -1                  # in order: a line between two groups
+        SPOTS     = 23
+        LEAVE     = 1                   # answers
+        SAVE      = 2
+data    window : *GtkWidget = 0
+        closed : i32 = 0                # it is gone
+        # the toolbar, from left to right
+        order  : i64[SPOTS] = {
+            ICON_NEW, ICON_OPEN, ICON_SAVE, ICON_SAVEAS, LINE, ICON_UNDO, ICON_REDO, LINE,
+            TOOL_HEADING1, TOOL_HEADING2, TOOL_HEADING3, LINE, TOOL_BOLD, TOOL_ITALIC, TOOL_CODE, TOOL_LINK, LINE,
+            TOOL_BULLETS, TOOL_NUMBERS, TOOL_QUOTE, TOOL_BLOCK, TOOL_TABLE, TOOL_RULE }
+        tips   : reads *u8[6] = {
+            "New (Ctrl+N)", "Open (Ctrl+O)", "Save (Ctrl+S)", "Save as (Ctrl+Shift+S)",
+            "Undo (Ctrl+Z)", "Redo (Ctrl+Y)" }
+        keys   : u32[KEYS] = {
+            GDK_KEY_n, GDK_KEY_o, GDK_KEY_s, GDK_KEY_s, GDK_KEY_z, GDK_KEY_z,
+            GDK_KEY_y, GDK_KEY_b, GDK_KEY_i, GDK_KEY_k, GDK_KEY_q }
+        mods   : u32[KEYS] = {
+            CTRL, CTRL, CTRL, CTRL_SHIFT, CTRL, CTRL_SHIFT, CTRL, CTRL, CTRL, CTRL, CTRL }
+        does   : i64[KEYS] = {
+            ICON_NEW, ICON_OPEN, ICON_SAVE, ICON_SAVEAS, ICON_UNDO, ICON_REDO,
+            ICON_REDO, TOOL_BOLD, TOOL_ITALIC, TOOL_LINK, QUIT }
+text    none     = ""
+        starred  = "*"
+        not_text = "it is not UTF-8 text"
+        too_big  = "it is larger than 64 MB"
+
+functions
+    # Opens the window, with the file path in it, or none for 0.  A file
+    # that is not there is made when it is saved.
+    public window_open(rdi path: reads *u8)
+        returns rax status: i64         # 0; or -1: there is no display
+        uses order, tips, keys, mods, does
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window, closed
+    public window_close()               # after gtk_main: everything given back
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window
+
+    add_toolbar(rdi box: *GtkBox)
+        uses order, tips, window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    add_keys()
+        uses window, keys, mods, does
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    run(rdi which: i64)                 # what a button or a shortcut does
+        uses window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    title()                             # the file's name; a * before it: changed
+        uses window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    # A question or a message; answers 0 (none, or Cancel), LEAVE or SAVE.
+    ask_box(rdi kind: u32, rsi words: reads *u8, rdx more: reads *u8, rcx leave: reads *u8, r8 save_: reads *u8)
+        returns rax answer: i32
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    say(rdi what: reads *u8, rsi path: reads *u8, rdx status: i64)      # what went wrong
+        uses window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    may_go()                            # may another file take the place of this one?
+        returns rax yes: i64
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    load(rdi path: reads *u8, rsi new: i64)     # new = 1: it need not be there
+        returns rax status: i64
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    save()
+        returns rax done: i64           # 1: it is saved
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    save_as()
+        returns rax done: i64
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    write_to(rdi path: reads *u8)
+        returns rax done: i64
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    choose_file(rdi saving: i64)        # 1: where to save; 0: what to open
+        returns rax path: *u8           # 0: none; or g_free it
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+    callback on_tool(rdi button: *GtkToolButton, rsi which: i64)
+        uses window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_key(rdi group: *GtkAccelGroup, rsi object: *GObject, rdx key: u32, rcx held: u32, r8 which: i64)
+        returns rax i32                 # 1: the key is dealt with
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_modified(rdi b: *GtkTextBuffer, rsi data_: *u8)
+        uses window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_close(rdi w: *GtkWidget, rsi event: *GdkEvent, rdx data_: *u8)
+        returns rax stay: i32           # 1: it stays open
+        uses window
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    callback on_destroy(rdi w: *GtkWidget, rsi data_: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, closed
+
+code
+# ---- the callbacks ----------------------------------------------------
+
+function on_tool {
+    call run(which)
+}
+
+function on_key {
+    call run(which)
+    return 1
+}
+
+function on_modified {
+    call title()
+}
+
+function on_close {
+    regs  rcx yes : i64
+
+    mov may_go(), yes
+    mov 1, stay
+    if yes = 1 { mov 0, stay }
+}
+
+function on_destroy {
+    mov 1, closed
+    call gtk_main_quit()
+}
+
+function run {
+    regs  rbx path : *u8
+          r12 what : i64
+          rax yes  : i64
+          rax st   : i64
+
+    preserve rbx, r12 {
+        mov which, what
+        if what < TOOLS {
+            mov text_tool(what), st
+            if st < 0 { call say("The button did nothing.", "mdedit", st) }
+        }
+        if what = ICON_UNDO { call text_undo() }
+        if what = ICON_REDO { call text_redo() }
+        if what = ICON_SAVE { call save() }
+        if what = ICON_SAVEAS { call save_as() }
+        if what = QUIT { call gtk_window_close(window as *GtkWindow) }     # which asks first
+        if what = ICON_NEW || what = ICON_OPEN {
+            mov may_go(), yes
+            if yes = 0 { return }
+            if what = ICON_NEW {
+                call doc_new(0)
+                call text_set("", 0)
+                call title()
+            } else {
+                mov choose_file(0), path
+                if path = 0 { return }
+                call load(path, 0)
+                call g_free(path)
+            }
+        }
+    }
+}
+
+# ---- what it says and asks --------------------------------------------
+
+function title {
+    regs  rbx name : *u8
+          r12 all  : *u8
+          rax yes  : i64
+          rdi b    : *GtkTextBuffer
+          rax i    : i32
+          rax p    : reads *u8
+          rax bf   : *GtkTextBuffer
+          rdi star : reads *u8
+
+    preserve rbx, r12 {
+        mov doc_name(), p
+        mov g_filename_display_name(p), name    # in UTF-8, whatever the file's is in
+        mov text_buffer(), bf
+        mov gtk_text_buffer_get_modified(bf), i
+        lea none, star
+        if i != 0 { lea starred, star }
+        mov g_strconcat(star, name, " - mdedit", 0), all
+        call gtk_window_set_title(window as *GtkWindow, all)
+        call g_free(all)
+        call g_free(name)
+    }
+}
+
+function ask_box {
+    regs  rbx box   : *GtkWidget
+          r12 leave_ : reads *u8
+          r13 save2 : reads *u8
+          r14 more_ : reads *u8
+          rax w     : *GtkWidget
+
+    preserve rbx, r12-r14 {
+        mov leave, leave_
+        mov save_, save2
+        mov more, more_
+        mov gtk_message_dialog_new(window as *GtkWindow, GTK_DIALOG_MODAL, kind, GTK_BUTTONS_NONE, "%s", words), box
+        call gtk_message_dialog_format_secondary_text(box as *GtkMessageDialog, "%s", more_)
+        if leave_ = 0 {
+            call gtk_dialog_add_button(box as *GtkDialog, "Close", 0)
+        } else {
+            call gtk_dialog_add_button(box as *GtkDialog, leave_, LEAVE)
+            call gtk_dialog_add_button(box as *GtkDialog, "Cancel", 0)
+        }
+        if save2 != 0 {
+            call gtk_dialog_add_button(box as *GtkDialog, save2, SAVE)
+            call gtk_dialog_set_default_response(box as *GtkDialog, SAVE)
+        } else {
+            call gtk_dialog_set_default_response(box as *GtkDialog, 0)
+        }
+        mov gtk_dialog_run(box as *GtkDialog), answer
+        preserve rax { call gtk_widget_destroy(box) }
+        if answer < 0 { mov 0, answer }         # Escape, or the window's own button
+    }
+}
+
+function say {
+    regs  rbx all   : *u8
+          r12 words : reads *u8
+          r13 name  : *u8
+          r14 why   : reads *u8
+          r14 st : i64
+          rcx n     : i64
+          rdi err   : i32
+          rax q     : *u8
+
+    preserve rbx, r12-r14 {
+        mov what, words
+        mov status, st
+        mov g_filename_display_name(path), name
+        mov st, n
+        lea not_text, why
+        if n = DOC_TOO_BIG { lea too_big, why }
+        if n > -5000 {
+            neg n
+            fit n, err
+            je { mov 0, err }          # it fit: skip
+            mov g_strerror(err), q     # GLib's own, not to be given back
+            mov q, why
+        }
+        mov g_strconcat(name, ": ", why, 0), all
+        call ask_box(GTK_MESSAGE_ERROR, words, all, 0, 0)
+        call g_free(all)
+        call g_free(name)
+    }
+}
+
+function may_go {
+    regs  rax b : *GtkTextBuffer
+          rax i : i32
+
+    mov text_buffer(), b
+    mov gtk_text_buffer_get_modified(b), i
+    if i = 0 {
+        mov 1, yes
+        return
+    }
+    mov ask_box(GTK_MESSAGE_QUESTION, "Save the changes first?", "Without saving, they are lost.", "Do not save", "Save"), i
+    if i = SAVE {
+        mov save(), yes                 # not when it could not be saved
+        return
+    }
+    if i = LEAVE { mov 1, yes } else { mov 0, yes }
+}
+
+# ---- files ------------------------------------------------------------
+
+function load {
+    stack p : *u8
+          n : i64
+    regs  rbx name : reads *u8
+          r12 st   : i64
+          r13 bare : i64
+          rsi pp   : **u8
+          rdx np   : *i64
+          rdi t    : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov path, name
+        mov new, bare
+        lea p, pp
+        lea n, np
+        mov doc_open(name, pp, np), st
+        if st = -2 && bare = 1 {        # it is made when it is saved
+            mov doc_new(name), st
+            if st = 0 { call text_set("", 0) }
+        } else {
+            if st = 0 {
+                mov p, t
+                call text_set(t, n)
+                call heap_free(p)
+            }
+        }
+        if st < 0 { call say("This file cannot be opened.", name, st) }
+        call title()
+        mov st, status
+    }
+}
+
+function write_to {
+    stack n : i64
+    regs  rbx name : reads *u8
+          r12 p    : *u8
+          r13 st   : i64
+          rdi np   : *i64
+
+    preserve rbx, r12, r13 {
+        mov path, name
+        lea n, np
+        mov text_get(np), p
+        mov doc_save(name, p, n), st
+        call g_free(p)
+        if st = 0 { call text_saved() } else { call say("The file could not be saved.", name, st) }
+        call title()
+        mov 0, done
+        if st = 0 { mov 1, done }
+    }
+}
+
+function save {
+    regs  rbx path : reads *u8
+          rax p    : reads *u8
+          rax yes  : i64
+          rax i    : i32
+
+    preserve rbx {
+        mov doc_path(), p
+        mov p, path
+        if path = 0 {
+            mov save_as(), done
+            return
+        }
+        mov doc_changed(), yes
+        if yes = 1 {
+            mov ask_box(GTK_MESSAGE_WARNING, "Another program has changed this file.", "Saving puts your text in the place of what it wrote.", "Save anyway", 0), i
+            if i != LEAVE {
+                mov 0, done
+                return
+            }
+        }
+        mov write_to(path), done
+    }
+}
+
+function save_as {
+    regs  rbx path : *u8
+
+    preserve rbx {
+        mov choose_file(1), path
+        mov 0, done
+        if path != 0 {
+            mov write_to(path), done
+            preserve rax { call g_free(path) }
+        }
+    }
+}
+
+function choose_file {
+    regs  r15 box   : *GtkWidget
+          rbx ch    : *GtkFileChooser
+          r12 way   : i64
+          r13 whole : *u8
+          r14 dir   : *u8
+          rax p     : reads *u8
+          rax i     : i32
+          rsi name  : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov saving, way
+        if way = 1 {
+            mov gtk_file_chooser_dialog_new("Save as", window as *GtkWindow, GTK_FILE_CHOOSER_ACTION_SAVE, "Cancel", 0, "Save", SAVE, 0), box
+        } else {
+            mov gtk_file_chooser_dialog_new("Open", window as *GtkWindow, GTK_FILE_CHOOSER_ACTION_OPEN, "Cancel", 0, "Open", SAVE, 0), box
+        }
+        call gtk_dialog_set_default_response(box as *GtkDialog, SAVE)
+        mov box as *GtkFileChooser, ch
+        call gtk_file_chooser_set_do_overwrite_confirmation(ch, 1)
+        mov doc_path(), p
+        if p != 0 {                     # start in the folder of the file
+            mov g_canonicalize_filename(p, 0), whole
+            mov g_path_get_dirname(whole), dir
+            call gtk_file_chooser_set_current_folder(ch, dir)
+            call g_free(dir)
+            call g_free(whole)
+        }
+        if way = 1 {
+            mov doc_path(), p
+            if p = 0 {
+                call gtk_file_chooser_set_current_name(ch, "Untitled.md")
+            } else {
+                mov doc_name(), p
+                mov g_filename_display_name(p), whole
+                call gtk_file_chooser_set_current_name(ch, whole)
+                call g_free(whole)
+            }
+        }
+        mov gtk_dialog_run(box as *GtkDialog), i
+        mov 0, whole
+        if i = SAVE { mov gtk_file_chooser_get_filename(ch), whole }
+        call gtk_widget_destroy(box)
+        mov whole, path
+    }
+}
+
+# ---- the window -------------------------------------------------------
+
+function add_toolbar {
+    stack ink : GdkRGBA
+    regs  rbx bar   : *GtkWidget
+          r12 item  : *GtkWidget
+          r12 whole : *GtkBox
+          r13 k     : i64
+          r14 which : i64
+          rax style : *GtkStyleContext
+          rax t     : *GtkToolItem
+          rax w     : *GtkWidget
+          rax tip   : reads *u8
+          rcx i     : i64
+          rdx c     : *GdkRGBA
+          rsi cc    : reads *GdkRGBA
+
+    preserve rbx, r12-r14 {
+        mov box, whole
+        mov gtk_toolbar_new(), bar
+        call gtk_toolbar_set_style(bar as *GtkToolbar, GTK_TOOLBAR_ICONS)
+        call gtk_box_pack_start(whole, bar, 0, 0, 0)
+        mov gtk_widget_get_style_context(bar), style
+        lea ink, c
+        call gtk_style_context_get_color(style, GTK_STATE_FLAG_NORMAL, c)
+        mov 0, k
+        loop {
+            mov order[k], which
+            if which = LINE {
+                mov gtk_separator_tool_item_new(), t
+                mov t as *GtkWidget, item
+            } else {
+                lea ink, cc
+                mov icon_new(which, cc), w
+                mov gtk_tool_button_new(w, 0), t
+                mov t as *GtkWidget, item
+                if which < TOOLS { mov tool_tip(which), tip } else { mov tips[which - TOOLS], tip }
+                call gtk_widget_set_tooltip_text(item, tip)
+                call g_signal_connect_data(item as *u8, "clicked", on_tool, which as *u8, 0, 0)
+            }
+            call gtk_toolbar_insert(bar as *GtkToolbar, item as *GtkToolItem, -1)
+            inc k
+            cmp SPOTS, k
+        } jl
+    }
+}
+
+function add_keys {
+    regs  rbx group : *GtkAccelGroup
+          r12 k     : i64
+          rsi what  : i64
+          rax c     : *GClosure
+          r8  cl    : *GClosure
+          rsi key   : u32
+          rdx held  : u32
+
+    preserve rbx, r12 {
+        mov gtk_accel_group_new(), group
+        mov 0, k
+        loop {
+            mov does[k], what
+            mov g_cclosure_new(on_key, what as *u8, 0), c
+            mov c, cl
+            mov keys[k], key
+            mov mods[k], held
+            call gtk_accel_group_connect(group, key, held, GTK_ACCEL_VISIBLE, cl)
+            inc k
+            cmp KEYS, k
+        } jl
+        call gtk_window_add_accel_group(window as *GtkWindow, group)
+        call g_object_unref(group as *u8)       # the window has its own hold on it
+    }
+}
+
+function window_open {
+    regs  rbx box   : *GtkWidget
+          r12 name  : reads *u8
+          r13 table : *GtkTextTagTable
+          r14 panes : *GtkWidget
+          rax i     : i32
+          rax w     : *GtkWidget
+          rax b     : *GtkTextBuffer
+
+    preserve rbx, r12-r14 {
+        mov path, name
+        mov gtk_init_check(0, 0), i
+        if i = 0 {
+            mov -1, status
+            return
+        }
+        mov 0, closed
+        mov styles_new(), table
+        mov gtk_window_new(GTK_WINDOW_TOPLEVEL), window
+        call gtk_window_set_default_size(window as *GtkWindow, 1000, 680)
+        call g_signal_connect_data(window as *u8, "delete-event", on_close, 0, 0, 0)
+        call g_signal_connect_data(window as *u8, "destroy", on_destroy, 0, 0, 0)
+        mov gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), box
+        call gtk_container_add(window as *GtkContainer, box)
+        call add_toolbar(box as *GtkBox)
+        mov gtk_paned_new(GTK_ORIENTATION_HORIZONTAL), panes
+        call gtk_box_pack_start(box as *GtkBox, panes, 1, 1, 0)
+        mov text_new(table), w
+        call gtk_paned_pack1(panes as *GtkPaned, w, 1, 0)
+        mov preview_new(table), w
+        call gtk_paned_pack2(panes as *GtkPaned, w, 1, 0)
+        call gtk_paned_set_position(panes as *GtkPaned, 500)
+        mov text_buffer(), b
+        call g_signal_connect_data(b as *u8, "modified-changed", on_modified, 0, 0, 0)
+        call add_keys()
+        call text_set("", 0)
+        call title()
+        call gtk_widget_show_all(window)
+        if name != 0 { call load(name, 1) }
+        mov text_view(), w
+        call gtk_widget_grab_focus(w)
+        mov 0, status
+    }
+}
+
+function window_close {
+    call text_close()
+    call preview_close()
+    call styles_free()
+    call doc_new(0)
+    mov 0, window
+}

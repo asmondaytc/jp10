@@ -52,6 +52,14 @@
 #      real header, and tests/sdl/sdlshow.j10 with SDL's dummy drivers and
 #      in a window on an X display of its own (Xvfb, xdotool and xwd);
 #      then lightwall in its window, with sound, the same ways
+#  26. Stage 11: the markdown library, through apps/mdedit/mdshow: documents
+#      made by hand, random ones against cmark and a referee in C, and
+#      where each block and span is in the file
+#  27. Stage 11: GTK: lib/gtk3.j10 against the real headers, and
+#      tests/gtk/gtkshow.j10 in a window on an X display of its own
+#  28. Stage 11: the editor's parts that know no GTK: what each button
+#      writes, undo, the file, and how the text and the preview look
+#  29. Stage 11: the editor in a window on an X display of its own
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -1564,6 +1572,13 @@ check_learn() {     # JP10
     return 0
 }
 
+# what jp10 build does to the files beside a source (section 13)
+check_files() {     # JP10
+    sh tests/build-files.sh "$1" "$OUT/build-files" > "$OUT/build-files.out" 2>&1
+    why=$(sed -n 's/^FAIL //p' "$OUT/build-files.out" | head -1)
+    [ -z "$why" ] && grep -q '^pass a TMPDIR' "$OUT/build-files.out"
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -1571,9 +1586,10 @@ check_learn() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps learn"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
+        main.c) first=files ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
@@ -1737,6 +1753,16 @@ command_error "a program whose name is taken by a folder" 1 \
 "jp10: error: cannot make the program $OUT/folder/hello: there is a folder of that name
     The program goes beside $OUT/folder/hello.j10, named after it.  Rename the folder, or the .j10 file." \
     -- $JP10 build "$OUT/folder/hello.j10"
+
+# jp10 build writes over no file it did not make, and deletes none
+sh tests/build-files.sh "$JP10_ABS" "$OUT/build-files" > "$OUT/build-files.out" 2>&1
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "build: ${line#pass }" ;;
+        "skip "*) skip "build: ${line#skip 2 }" "$NEED_USER" 2 ;;
+        "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
+    esac
+done < "$OUT/build-files.out"
 
 command_error "a file that does not exist" 1 \
 "jp10: error: cannot open tests/nothing.j10
@@ -2030,10 +2056,38 @@ if section 18; then
 # libraries are read too, so a name they declare, such as KIND_FILE, is
 # no placeholder.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 docs/examples/wrong/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
     games/lightwall/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
+    case "$kind $where" in
+        "skip docs/ai-start.md"*|"other docs/ai-start.md"*)
+            bad "docs: $where is checked, as every example of that page is" "doccheck took it for a form, or not for JP10"
+            continue ;;
+    esac
     case "$kind" in
+        wrong)
+            # its first line says how it goes wrong
+            cp "$what" "$OUT/docs/wrong.j10"
+            how=$(sed -n '1s/^# //p' "$what")
+            jbuild normal "$OUT/docs/wrong.j10" > "$OUT/docs.err" 2>&1
+            status=$?
+            case $how in
+                "refused: "?*)
+                    if [ $status = 1 ] && grep -q 'error: ' "$OUT/docs.err" && grep -qF -- "${how#refused: }" "$OUT/docs.err"; then
+                        ok "docs: $where is refused, as it says: ${how#refused: }"
+                    else
+                        bad "docs: $where is refused ($what)" "wanted: ${how#refused: }" "status $status: $(head -3 "$OUT/docs.err")"
+                    fi ;;
+                "prints: "*)
+                    if [ $status = 0 ] && said=$("$OUT/docs/wrong") && [ "$said" = "${how#prints: }" ]; then
+                        ok "docs: $where builds, and prints '$said', as it says"
+                    else
+                        bad "docs: $where builds and prints '${how#prints: }' ($what)" "status $status: $(head -3 "$OUT/docs.err")" "it printed '$said'"
+                    fi ;;
+                *) bad "docs: $what says in its first line how it goes wrong" "$how" ;;
+            esac
+            rm -f "$OUT/docs/wrong"
+            ;;
         skip)
             ok "docs: $where only shows a form, so it is skipped"
             ;;
@@ -2100,6 +2154,24 @@ for src in docs/examples/*.j10; do
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
 done
+# docs/ai-start.md: its right examples do what they should, each wrong one
+# is on the page
+docs/examples/ai_start > "$OUT/docs.out" 2>&1
+status=$?
+if [ $status = 0 ] && cmp -s "$OUT/docs.out" docs/examples/ai_start.out; then
+    ok "docs: the right examples of ai-start.md print what docs/examples/ai_start.out says"
+else
+    bad "docs: the right examples of ai-start.md" "status $status" "$(diff docs/examples/ai_start.out "$OUT/docs.out")"
+fi
+unseen=
+for src in docs/examples/wrong/*.j10; do
+    grep -q "^wrong docs/ai-start.md:.* $src$" "$OUT/docs.list" || unseen="$unseen $src"
+done
+if [ -z "$unseen" ]; then
+    ok "docs: each of the $(ls docs/examples/wrong/*.j10 | wc -l) wrong programs is shown in ai-start.md"
+else
+    bad "docs: each wrong program is shown in ai-start.md" "not:$unseen"
+fi
 fi      # section 18
 
 # ------------------------------------------------------------------
@@ -2994,19 +3066,19 @@ fi      # gdb
 # with its development package.
 header_libs=""
 # math.h and string.h are the C library's own, with no pkg-config name.
-# (sdl2_h, not sdl2: lib/ has an sdl2 of its own, perhaps from another
-# version, and two libraries of one name are refused.)
+# (sdl2_h and gtk3_h: lib/ has an sdl2 and a gtk3 of its own, perhaps from
+# another version, and two libraries of one name are refused.)
 for spec in "cmath_h:math.h::" "string_h:string.h::" \
             "zlib:zlib.h:zlib:zlib1g-dev; Fedora: zlib-devel" \
             "sdl2_h:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
             "ncurses:ncurses.h:ncurses:libncurses-dev; Fedora: ncurses-devel" \
-            "gtk3:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
+            "gtk3_h:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}
     dev=${rest#*:}
     if [ -n "$pkg" ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists "$pkg" 2> /dev/null; }; then
         skip "jp10 header on $h, the check of its file against the header, and the programs that use it (section 22)" \
             "$NEED_PKG, and $lib's development package (Debian and Ubuntu: $dev)" \
-            $(case $lib in gtk3) echo 0 ;; ncurses) echo 2 ;; *) echo 3 ;; esac)
+            $(case $lib in gtk3_h) echo 0 ;; ncurses) echo 2 ;; *) echo 3 ;; esac)
         continue
     fi
     mkdir -p "$OUT/header/$lib"
@@ -3349,6 +3421,46 @@ if [ "$got" = "write -22 read -22, 90 then 1, 97 " ] && [ "$(cat "$FO/neg")" = a
     ok "files: file_write_all and file_read_full with a count below 0 give -22 and change nothing"
 else
     bad "files: a count below 0" "got: $got" "the file: $(cat "$FO/neg")"
+fi
+
+# files: file_replace, killed and failed at each of its system calls; then
+# broken copies of it, each in a library folder of its own
+sh tests/files/replace.sh "$S9/replace" "$ROOT/tests/files/fileops" "$ROOT/tests/tools/stopat" > "$S9/replace.out" 2>&1
+nlines=0
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+        "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+        skip) skip "files: file_replace on a read-only file and folder (section 23)" "$NEED_USER" ;;
+        *) echo "$line" ;;
+    esac
+done < "$S9/replace.out"
+[ $nlines -gt 0 ] || bad "file_replace's tests ran" "$(tail -3 "$S9/replace.out")"
+RB="$S9/replace-broken"
+rm -rf "$RB"
+mkdir -p "$RB/lib"
+if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$ROOT/$RB/lib/syscalls.j10\"" -o "$RB/jp10" src/*.c 2> "$RB/gcc.err"; then
+    for mut in tests/files/broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        cp lib/*.j10 "$RB/lib/"
+        cp tests/files/fileops.j10 "$RB/"
+        rm -f "$RB/fileops"
+        if [ $short = read_only_replaced ] && [ $ROOT_USER = yes ]; then
+            skip "broken copy of file_replace: ${what#\# } (section 23)" "$NEED_USER"
+        elif ! tests/tools/mutate "$mut" "$RB" 2> "$RB/err" || ! "$RB/jp10" build "$RB/fileops.j10" 2> "$RB/err"; then
+            bad "broken copy of file_replace $short builds" "$(head -3 "$RB/err")"
+        else
+            sh tests/files/replace.sh "$RB/$short" "$ROOT/$RB/fileops" "$ROOT/tests/tools/stopat" > "$RB/out" 2>&1
+            if grep -q '^FAIL ' "$RB/out"; then
+                ok "broken copy of file_replace caught: ${what#\# }"
+            else
+                bad "broken copy of file_replace not caught: ${what#\# }" "$(tail -3 "$RB/out")"
+            fi
+        fi
+    done
+else
+    bad "a jp10 for the broken copies of file_replace builds" "$(head -5 "$RB/gcc.err")"
 fi
 
 # files: path_match against fnmatch, on 100,000 random patterns and names
@@ -4079,7 +4191,9 @@ own_files=0 own_skips=0 own_written=0 own_refused=0 own_bad=
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
     case $f in tests/*) b=tools_$b ;; esac
-    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
+    own_flags=                  # GTK's headers are in folders of their own
+    grep -q '^#include <gtk/' "$f" && [ $HAVE_PKG = yes ] && own_flags=$(pkg-config --cflags gtk+-3.0 2> /dev/null)
+    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' $own_flags \
         > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
     header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
@@ -4750,6 +4864,664 @@ else
         "second: $(cat "$MC/make2.out" | cut -c1-80)"
 fi
 fi      # section 25
+
+# ----------------------------------------------------------------------
+# 26. Stage 11: markdown, the library of the editor mdedit
+# ----------------------------------------------------------------------
+if section 26; then
+
+# mdshow prints what the library finds, or writes it as HTML.  It is built
+# in folders of its own, once for each kind of build.
+MD="$OUT/mdedit"
+rm -rf "$MD"
+mkdir -p "$MD"
+NEED_CMARK="cmark and pandoc (Debian and Ubuntu: apt install cmark pandoc; Fedora: dnf install cmark pandoc)"
+have_cmark=1
+for p in cmark pandoc; do command -v $p > /dev/null 2>&1 || have_cmark=0; done
+
+# The documents made by hand, one for each rule: tests/mdedit/NAME.md, with
+# its HTML in NAME.html.  Prints the first one that is wrong.
+md_by_hand() {      # FOLDER
+    for d in tests/mdedit/*.md; do
+        name=$(basename "$d" .md)
+        "$1/mdshow" --html "$d" > "$1/$name.html" 2>&1 || { echo "$name: --html ended with $?"; return; }
+        if ! cmp -s "$1/$name.html" "tests/mdedit/$name.html"; then
+            echo "$name: $(diff "tests/mdedit/$name.html" "$1/$name.html" | sed -n 2,4p | tr '\n' ' ')"
+            return
+        fi
+        "$1/mdshow" "$d" > "$1/$name.list" 2>&1 || { echo "$name: ended with $?"; return; }
+        tests/tools/mdplaces "$d" < "$1/$name.list" > "$1/$name.said" 2>&1
+        grep -q ' are where they should be$' "$1/$name.said" || { echo "$name: places: $(head -1 "$1/$name.said")"; return; }
+    done
+}
+# TOOL (mdagree, mdref or mdplaces) on COUNT random documents, a quarter
+# from each of four seeds, so that they are the same ones however many run at
+# once; its last words in FOLDER/TOOL.N, and in md_said.  Status 0 when every
+# one of them was right.
+md_random() {       # TOOL FOLDER COUNT SEED
+    case $1 in mdagree) md_how= ;; *) md_how=--random ;; esac
+    for j in 1 2 3 4; do
+        mkdir -p "$2/$1-$j"
+        (tests/tools/$1 $md_how "$ROOT/$2/mdshow" "$2/$1-$j" $(($3 / 4)) $(($4 + j)) > "$2/$1.$j" 2>&1
+         echo "status $?" >> "$2/$1.$j") &
+        [ $((j % JOBS)) = 0 ] && wait
+    done
+    wait
+    md_said=$(cat "$2/$1".[1-4] | grep -v '^status 0$' | grep 'differ\|not so\|status' | head -4 | cut -c1-200)
+    [ "$(cat "$2/$1".[1-4] | grep -c '^status 0$')" = 4 ] \
+        && [ "$(cat "$2/$1".[1-4] | grep -c '^[1-9][0-9]* \(documents agree\|files: all\)')" = 4 ]
+}
+# A megabyte of what makes a careless reader slow: one that goes through the
+# text again for each mark would need minutes.
+md_big() {          # FILE PATTERN: \n in PATTERN is a line's end
+    printf -- "$2%.0s" $(seq 1000) > "$1.part"
+    [ -s "$1.part" ] || { echo "nothing in $1" >> "$HELPERS"; return; }
+    while [ "$(wc -c < "$1.part")" -lt 1000000 ]; do
+        cat "$1.part" "$1.part" "$1.part" "$1.part" > "$1" && mv "$1" "$1.part"
+    done
+    head -c 1000000 "$1.part" > "$1"
+    rm "$1.part"
+}
+mkdir -p "$MD/big"
+while read -r name pattern; do
+    md_big "$MD/big/$name" "$pattern"
+done <<'LIST'
+stars *
+words_in_stars *a\040
+bold_open a**b
+mixed *a_\040
+brackets [
+bracket_pairs []
+pictures ![
+links [a](b
+parens [a]((
+backticks `a
+backtick_lines `\n
+dollars $a\040
+dollar_backticks $`a
+dollars_in_code $`$`\040
+math_line_backticks $$`\n
+math_line_code $$a\n`$$`\n
+double_dollars $$a
+only_dollars $
+math_lines $$x\n
+backslashes \\\\
+quotes >\040
+bullets -\040
+items -\040a\n\n
+cells |a
+rows |a|b|\n|-|-|\n
+dashes a\n---\n
+blank \n
+spaces \040
+tabs \t
+one_line word\040
+LIST
+
+for kind in normal junk check; do
+    D="$MD/$kind"
+    mkdir -p "$D"
+    cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 tests/mdedit/mdcalls.j10 "$D/"
+    if ! jbuild $kind "$D/mdshow.j10" > "$D/build.out" 2>&1 || ! jbuild $kind "$D/mdcalls.j10" > "$D/build.out" 2>&1; then
+        bad "mdshow builds ($kind build)" "$(head -4 "$D/build.out")"
+        continue
+    fi
+    wrong=$(md_by_hand "$D")
+    if [ -z "$wrong" ]; then
+        ok "markdown: $(ls tests/mdedit/*.md | wc -l) documents made by hand, one for each rule, and every place in them ($kind build)"
+    else
+        bad "markdown: the documents made by hand ($kind build)" "$wrong"
+    fi
+    if md_random mdplaces "$D" $(q 1000 20000) 100; then
+        ok "markdown: random bytes and spoilt documents: every block and span lies where it says, inside its parent ($kind build)"
+    else
+        bad "markdown: random bytes and spoilt documents ($kind build)" "$md_said"
+    fi
+    if md_random mdref "$D" $(q 1000 20000) 200; then
+        ok "markdown: random tables and math are what the referee makes of them ($kind build)"
+    else
+        bad "markdown: random tables and math against the referee ($kind build)" "$md_said"
+    fi
+    if [ $have_cmark = 0 ]; then
+        skip "markdown: random documents against cmark ($kind build)" "$NEED_CMARK"
+    elif md_random mdagree "$D" $(q 1000 20000) 300; then
+        ok "markdown: random documents are what cmark makes of them, or pandoc where cmark is wrong ($kind build)"
+    else
+        bad "markdown: random documents against cmark ($kind build)" "$md_said"
+    fi
+    wrong= seen=0
+    for d in "$MD"/big/*; do
+        if ! timeout 10 "$D/mdshow" "$d" > "$D/big.list" 2>&1; then
+            wrong="$wrong $(basename "$d"): slow, or it failed: $(tail -c 200 "$D/big.list" | tail -1);"
+        elif ! tests/tools/mdplaces "$d" < "$D/big.list" > "$D/big.said" 2>&1; then
+            wrong="$wrong $(head -1 "$D/big.said");"
+        else
+            seen=$((seen + 1))
+        fi
+    done
+    if [ -z "$wrong" ] && [ $seen -ge 30 ]; then
+        ok "markdown: a megabyte of each of $seen kinds of marks is read in a moment ($kind build)"
+    else
+        bad "markdown: a megabyte of marks ($kind build)" "$seen right;$wrong"
+    fi
+    "$D/mdcalls" > "$D/calls.out" 2>&1
+    status=$?
+    if [ $status = 0 ] && [ "$(cat "$D/calls.out")" = "right" ]; then
+        ok "markdown: a size below 0, no text at all, lists given back twice and used again ($kind build)"
+    else
+        bad "markdown: md_read and md_free by themselves ($kind build)" "status $status" "$(head -3 "$D/calls.out")"
+    fi
+    # Not enough memory, at every step of the way: one line and status 1,
+    # and everything given back.
+    wrong= none=0 enough=0
+    for k in $(seq 1200 1600 100000); do
+        (ulimit -v $k; exec "$D/mdshow" "$MD/big/mixed") > "$D/none.out" 2> "$D/none.err"
+        case "$?:$(head -1 "$D/none.err")" in
+            0:) enough=$((enough + 1)) ;;
+            "1:mdshow: no memory") none=$((none + 1)) ;;
+            "1:mdshow: cannot read"*) ;;
+            *) wrong="$wrong $k KB: $(head -c 200 "$D/none.err");" ;;
+        esac
+    done
+    if [ -z "$wrong" ] && [ $none -ge 5 ] && [ $enough -ge 1 ]; then
+        ok "markdown: with too little memory md_read says so, and gives everything back ($kind build)"
+    else
+        bad "markdown: with too little memory ($kind build)" "$none times none, $enough times enough;$wrong"
+    fi
+done
+
+# Math in a line, one paragraph for each line of pandoc-math.txt that begins
+# with = or !: pandoc must read the first kind as mdshow does, and the second
+# kind otherwise, for the reason that stands there.
+md_pandoc() {
+    list=tests/mdedit/pandoc-math.txt
+    sed -n 's/^[=!] //p' $list | sed 's/$/\n/' > "$MD/pandoc.md"
+    "$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+    pandoc -f commonmark+tex_math_dollars -t html --mathjax --wrap=preserve "$MD/pandoc.md" 2> /dev/null \
+        | sed 's/&quot;/"/g
+               s/<span class="math inline">\\(/<span class="math">/g
+               s/<span class="math display">\\\[/<span class="math">/g
+               s/\\[])]<\/span>/<\/span>/g' > "$MD/pandoc.theirs"
+    awk '
+        FILENAME == ARGV[1] { if ($0 ~ /^[=!] /) line[++n] = $0; next }
+        FILENAME == ARGV[2] { ours[++a] = $0; next }
+        { theirs[++b] = $0 }
+        END {
+            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
+            for (i = 1; i <= n; i++)
+                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i])) {
+                    print "line " line[i] ": mdshow " ours[i] ", pandoc " theirs[i]
+                    exit
+                }
+            print "right"
+        }' $list "$MD/pandoc.ours" "$MD/pandoc.theirs"
+}
+if ! command -v pandoc > /dev/null 2>&1; then
+    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
+else
+    said=$(md_pandoc)
+    if [ "$said" = right ]; then
+        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' tests/mdedit/pandoc-math.txt) lines), but for $(grep -c '^! ' tests/mdedit/pandoc-math.txt) that must differ, for the reason in the list"
+    else
+        bad "markdown: math in a line against pandoc" "$said"
+    fi
+fi
+
+"$MD/normal/mdshow" > "$MD/usage" 2>&1; said="$? $(cat "$MD/usage")"
+"$MD/normal/mdshow" "$MD/not_there" > "$MD/usage" 2>&1; said="$said; $? $(cat "$MD/usage")"
+if [ "$said" = "2 usage: mdshow [--html] FILE; 1 mdshow: cannot read $MD/not_there" ]; then
+    ok "mdshow with no file, and with one that is not there, gives one line"
+else
+    bad "mdshow with no file, and with one that is not there" "$said"
+fi
+
+# Broken copies of the library: tests/mdedit/broken/NAME.mut is one mistake.
+md_broken() {       # MUT
+    export JP10_BROKEN=1
+    JOBS=1
+    short=$(basename "$1" .mut)
+    D="$MD/broken-$short"
+    mkdir -p "$D"
+    cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/err" || ! jbuild normal "$D/mdshow.j10" > "$D/err" 2>&1; then
+        bad "markdown's broken copy $short builds" "$(head -4 "$D/err")"
+        return
+    fi
+    by=$(md_by_hand "$D" | head -1 | cut -c1-100)
+    for t in mdref mdplaces; do
+        [ -n "$by" ] || md_random $t "$D" 1000 500 || by="$t: $(echo "$md_said" | cut -c1-100)"
+    done
+    if [ -n "$by" ]; then
+        ok "broken copy of markdown caught: ${what#\# } ($by)"
+    else
+        bad "broken copy of markdown not caught: ${what#\# }"
+    fi
+}
+n=0
+for mut in tests/mdedit/broken/*.mut; do
+    md_broken "$mut" > "$MD/$(basename "$mut" .mut).line" 2>&1 &
+    n=$((n + 1))
+    [ $((n % JOBS)) = 0 ] && wait
+done
+wait
+for mut in tests/mdedit/broken/*.mut; do
+    line="$MD/$(basename "$mut" .mut).line"
+    cat "$line"
+    pass=$((pass + $(grep -c '^pass  ' "$line")))
+    fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+done
+fi      # section 26
+
+# ----------------------------------------------------------------------
+# 27. Stage 11: GTK
+# ----------------------------------------------------------------------
+if section 27; then
+
+# lib/gtk3.j10 is what jp10 header writes, and nothing else; then
+# tests/gtk/gtkshow.j10, a small program with what the editor needs.  Never
+# on the screen in use: an X display of its own, and a home folder and
+# settings of its own (tests/gtk/x11.sh).
+GD="$OUT/gtk"
+rm -rf "$GD"
+mkdir -p "$GD/lib" "$GD/again"
+NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
+gtk_x11_missing=""
+for tool in Xvfb xdotool xwd; do
+    have $tool || gtk_x11_missing="$gtk_x11_missing $tool"
+done
+NEED_GTK_X11="${gtk_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
+gtk_build() {   # DIR KIND
+    jbuild $2 "$1/gtkshow.j10" > "$1/build.out" 2>&1 && cp "$GD/gtksee.so" "$1/"
+}
+if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
+    skip "GTK: lib/gtk3.j10 against the headers, and gtkshow (section 27)" "$NEED_GTK" $(count_of gtk)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
+        $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$GD/gcc.err" 2>&1; then
+    bad "tests/tools/gtksee.c builds" "$(head -5 "$GD/gcc.err")"
+else
+    # The two long ones, at once: every type, size and constant against what
+    # gcc makes of the headers; and the file made again.
+    gtk_made=$(sed -n 's/^# Made from: gtk+-3.0 //p' lib/gtk3.j10)
+    gtk_here=$(pkg-config --modversion gtk+-3.0)
+    if [ "$gtk_made" = "$gtk_here" ]; then
+        (tests/tools/hdrcheck lib/gtk3.j10 gtk/gtk.h "$GD/lib" "$(pkg-config --cflags gtk+-3.0)" \
+            > "$GD/hdrcheck.txt" 2>&1; echo $? > "$GD/hdrcheck.status") &
+        [ "$JOBS" -gt 1 ] || wait
+        cp lib/gtk3.j10 "$GD/again/gtk3.j10"
+        (cd "$GD/again" && "$JP10_ABS" header --again gtk3.j10; echo $? > again.status) > "$GD/again.txt" 2>&1 &
+        [ "$JOBS" -gt 1 ] || wait
+    fi
+    for kind in normal junk check; do
+        D="$GD/$kind"
+        mkdir -p "$D"
+        cp tests/gtk/gtkshow.j10 "$D/"
+        if ! gtk_build "$D" $kind; then
+            bad "gtkshow builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        # of the 364 texts of GTK and its libraries it uses none
+        sed -n 's/^ *\(text\)* *public \([A-Za-z_0-9]*\) *= *".*/\2/p' lib/gtk3.j10 | sort > "$GD/texts"
+        nm "$D/gtkshow" | sed -n 's/.* r \([A-Za-z_0-9]*\)$/\1/p' | sort | comm -12 - "$GD/texts" > "$D/texts"
+        if [ "$(wc -l < "$GD/texts")" -ge 300 ] && [ ! -s "$D/texts" ]; then
+            ok "gtkshow has none of gtk3's $(wc -l < "$GD/texts") texts in it, as it uses none: $(wc -c < "$D/gtkshow") bytes in all ($kind build)"
+        else
+            bad "gtkshow has only the texts it uses in it ($kind build)" "$(wc -l < "$GD/texts") texts, in it: $(head -5 "$D/texts" | tr '\n' ' ')"
+        fi
+        # no display: one line, status 1
+        env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 HOME="$ROOT/$D" DBUS_SESSION_BUS_ADDRESS=disabled: \
+            timeout 20 "$D/gtkshow" 200 > "$D/out" 2> "$D/err"
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(cat "$D/err")" = "gtkshow: there is no display to open a window on" ]; then
+            ok "gtkshow with no display says so in one line, and ends with status 1 ($kind build)"
+        else
+            bad "gtkshow with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+    if [ -n "$gtk_x11_missing" ]; then
+        skip "gtkshow in a real window, on an X display of its own (section 27)" "$NEED_GTK_X11" $(count_of gtk-x11)
+    else
+        # Each in an X display of its own, so they run at the same time.
+        gtk_window() {      # NAME KIND
+            [ -x "$GD/$1/gtkshow" ] || return
+            sh tests/gtk/x11.sh "$GD/$1" $2 > "$GD/$1/x11.out" 2>&1
+        }
+        gtk_broken() {      # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$GD/$short"
+            cp tests/gtk/gtkshow.j10 "$GD/$short/"
+            tests/tools/mutate "$1" "$GD/$short" 2> "$GD/$short/build.out" && gtk_build "$GD/$short" normal || return
+            gtk_window $short normal
+        }
+        # (two at once at most: they are timed a little, with wide limits)
+        n=0
+        for kind in normal junk check; do
+            gtk_window $kind $kind &
+            n=$((n + 1))
+            [ "$JOBS" -gt 1 ] && [ $((n % 2)) = 1 ] || wait
+        done
+        wait
+        for mut in tests/gtk/broken/*.mut; do
+            gtk_broken "$mut" &
+            n=$((n + 1))
+            [ "$JOBS" -gt 1 ] && [ $((n % 3)) != 0 ] || wait
+        done
+        wait
+        for kind in normal junk check; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$GD/$kind/x11.out"
+            [ $nlines -gt 0 ] || bad "gtkshow in a real window ran its tests ($kind build)" "$(tail -3 "$GD/$kind/x11.out")"
+        done
+        for mut in tests/gtk/broken/*.mut; do
+            short=$(basename "$mut" .mut)
+            read -r what < "$mut"
+            if [ ! -s "$GD/$short/x11.out" ]; then
+                bad "gtkshow's broken copy $short builds and runs" "$(head -4 "$GD/$short/build.out")"
+            elif grep -q '^FAIL ' "$GD/$short/x11.out"; then
+                ok "broken copy of gtkshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$GD/$short/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of gtkshow not caught: ${what#\# }"
+            fi
+        done
+    fi
+    wait
+    if [ "$gtk_made" != "$gtk_here" ]; then
+        skip "lib/gtk3.j10 against the headers it was made from (section 27)" \
+            "GTK $gtk_made, and GTK $gtk_here is installed; jp10 header --again lib/gtk3.j10 makes the file for that" 2
+    else
+        if [ "$(cat "$GD/hdrcheck.status")" = 0 ] && [ -s "$GD/hdrcheck.txt" ]; then
+            ok "lib/gtk3.j10 agrees with GTK's headers: $(tail -1 "$GD/hdrcheck.txt")"
+        else
+            bad "lib/gtk3.j10 agrees with GTK's headers" "$(head -12 "$GD/hdrcheck.txt")"
+        fi
+        if [ "$(cat "$GD/again/again.status")" = 0 ] && cmp -s "$GD/again/gtk3.j10" lib/gtk3.j10; then
+            ok "lib/gtk3.j10 is what jp10 header writes, every byte: --again gives the same file"
+        else
+            bad "lib/gtk3.j10 is what jp10 header writes" "$(head -3 "$GD/again.txt")" \
+                "$(diff lib/gtk3.j10 "$GD/again/gtk3.j10" | head -6)" "Never change it by hand: that goes in a second library."
+        fi
+    fi
+fi
+# Its lines are GTK's, and change with its version (hdrcheck holds them).
+if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/gtk3[.]j10' tests/public.list; then
+    ok "the public list leaves out lib/gtk3.j10, which jp10 header writes"
+else
+    bad "the public list leaves out lib/gtk3.j10"
+fi
+fi      # section 27
+
+# ----------------------------------------------------------------------
+# 28. Stage 11: the editor's parts that know no GTK
+# ----------------------------------------------------------------------
+if section 28; then
+
+ED="$OUT/mdparts"
+rm -rf "$ED"
+mkdir -p "$ED"
+md_parts="markdown mdtools mdundo mdfile mdlook"
+md_part_copy() {    # DIR: the libraries, and the programs that try them
+    mkdir -p "$1"
+    for part in $md_parts; do cp "apps/mdedit/$part.j10" "$1/"; done
+    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 "$1/"
+}
+# mdshow says where the blocks are; it is not the one that is tried here
+cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$ED/"
+jbuild normal "$ED/mdshow.j10" > "$ED/build.out" 2>&1 || bad "mdshow builds, for the looks" "$(head -4 "$ED/build.out")"
+md_by_looks() {     # DIR COUNT SEED: mdlook against the model
+    looks=0
+    for doc in tests/mdedit/*.md tests/mdedit/window.txt; do
+        tests/tools/mdlooks "$ED/mdshow" "$1/lookrun" "$doc" > "$1/looks.out" || { head -c 600 "$1/looks.out"; return; }
+        looks=$((looks + 1))
+    done
+    echo $looks > "$1/looks.count"
+    mkdir -p "$1/looks"
+    tests/tools/mdlooks "$ED/mdshow" "$1/lookrun" "$1/looks" $2 $3 > "$1/looks.out" || head -c 600 "$1/looks.out"
+    grep -q "^$2 documents, 0 wrong$" "$1/looks.out" || echo "mdlooks did not go through all $2"
+}
+# The three tests, each in DIR: what is wrong on standard output, nothing if
+# all is right.
+md_by_button() {    # DIR: tests/mdedit/buttons.txt, by hand
+    tests/tools/mdpress hand tests/mdedit/buttons.txt "$1/hand.cases" || { echo "no cases"; return; }
+    timeout 20 "$1/toolrun" "$1/hand.cases" > "$1/hand.out" 2> "$1/hand.err" || { echo "toolrun ended with $?"; return; }
+    tests/tools/mdpress answers tests/mdedit/buttons.txt "$1/hand.out" > "$1/hand.said" || head -c 600 "$1/hand.said"
+    grep -q '^[1-9][0-9]* cases by hand, ' "$1/hand.said" || echo "mdpress said nothing"
+}
+md_by_press() {     # DIR COUNT SEED: random texts and selections
+    tests/tools/mdpress write "$1/press.cases" $3 $2 || { echo "no cases"; return; }
+    timeout 100 "$1/toolrun" "$1/press.cases" > "$1/press.out" 2> "$1/press.err" || { echo "toolrun ended with $?"; return; }
+    tests/tools/mdpress check "$1/press.cases" "$1/press.out" > "$1/press.said" || head -c 900 "$1/press.said"
+    grep -q "^$2 cases: .*; 0 wrong$" "$1/press.said" || echo "mdpress did not go through all $2"
+}
+# The check build's heap keeps every piece it ever gave, and looks through
+# them at each free: 40,000 cases in one go take minutes, 2,000 at a time not.
+md_by_press_lots() {    # DIR COUNT SEED: the same, in lots of 2,000
+    lots=0
+    while [ $((lots * 2000)) -lt $2 ]; do
+        md_by_press "$1" 2000 $(($3 + lots))
+        lots=$((lots + 1))
+    done
+}
+md_by_steps() {     # DIR COUNT SEED: mdundo against the model
+    tests/tools/mdsteps "$1/steps.ops" "$1/steps.want" $3 $2 || { echo "no changes"; return; }
+    timeout 100 "$1/undorun" "$1/steps.ops" > "$1/steps.out" 2> "$1/steps.err" || { echo "undorun ended with $?"; return; }
+    [ "$(wc -l < "$1/steps.want")" = "$2" ] || echo "mdsteps wrote $(wc -l < "$1/steps.want") answers"
+    cmp -s "$1/steps.want" "$1/steps.out" || echo "$(cmp "$1/steps.want" "$1/steps.out" 2>&1 | sed 's/.*, //'): the text is not the model's"
+}
+for kind in normal junk check; do
+    D="$ED/$kind"
+    md_part_copy "$D"
+    built=yes
+    for p in toolrun undorun filerun lookrun; do
+        jbuild $kind "$D/$p.j10" > "$D/build.out" 2>&1 || { bad "$p builds ($kind build)" "$(head -4 "$D/build.out")"; built=no; }
+    done
+    [ $built = yes ] || continue
+    n=$(q 4000 40000)
+    md_by_button "$D" > "$D/by_button" &
+    by_press=md_by_press
+    [ $kind != check ] || by_press=md_by_press_lots
+    $by_press "$D" $n 11 > "$D/by_press" &
+    [ "$JOBS" -gt 1 ] || wait
+    md_by_steps "$D" $(q 20000 100000) 12 > "$D/by_steps" &
+    [ "$JOBS" -gt 1 ] || wait
+    nl=$(q 1000 10000)
+    md_by_looks "$D" $nl 13 > "$D/by_looks" &
+    wait
+    if [ ! -s "$D/by_looks" ]; then
+        ok "mdlook: $(cat "$D/looks.count") documents made by hand and $nl random ones look as the model says, each letter of the text and of the preview ($kind build)"
+    else
+        bad "mdlook: against the model ($kind build)" "$(cat "$D/by_looks")"
+    fi
+    if [ ! -s "$D/by_button" ]; then
+        ok "mdtools: $(sed -n 's/ cases by hand.*//p' "$D/hand.said") cases written by hand, for every button ($kind build)"
+    else
+        bad "mdtools: the cases written by hand ($kind build)" "$(cat "$D/by_button")"
+    fi
+    if [ ! -s "$D/by_press" ]; then
+        ok "mdtools: every button on $n random texts and selections does its work on each letter selected, and on no other ($kind build)"
+    else
+        bad "mdtools: random texts and selections ($kind build)" "$(cat "$D/by_press")"
+    fi
+    if [ ! -s "$D/by_steps" ]; then
+        ok "mdundo: $(wc -l < "$D/steps.out") random changes, back and forward, to the start and the end, are the model's ($kind build)"
+    else
+        bad "mdundo: random changes against the model ($kind build)" "$(cat "$D/by_steps")"
+    fi
+    sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" > "$D/files.out" 2>&1
+    nlines=0
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "${line#pass } ($kind build)"; nlines=$((nlines + 1)) ;;
+            "FAIL "*) bad "${line#FAIL } ($kind build)"; nlines=$((nlines + 1)) ;;
+            *) echo "$line" ;;
+        esac
+    done < "$D/files.out"
+    [ $nlines -gt 0 ] || bad "mdfile's tests ran ($kind build)" "$(tail -3 "$D/files.out")"
+done
+# A megabyte selected, and a button pressed: no button may go through the
+# text again for each line or mark
+wrong= seen=0
+for doc in 'some **bold** and *it* `c`\n' '- item\n  more\n' '- a\n  - b\n' '> quoted\n' 'word *x* ' '1. a\n' '\n'; do
+    printf -- "$doc%.0s" $(seq 2000) > "$ED/part"
+    n=$(wc -c < "$ED/part")
+    while [ $n -lt 1000000 ]; do
+        cat "$ED/part" "$ED/part" > "$ED/part2" && mv "$ED/part2" "$ED/part"
+        n=$((n * 2))
+    done
+    for tool in 0 3 5 6 7 8 9 10 11 12; do
+        { echo "$tool 0 $n $n"; cat "$ED/part"; echo; }
+    done > "$ED/big.cases"
+    if timeout 20 "$ED/normal/toolrun" "$ED/big.cases" > "$ED/big.out" 2>&1 && [ "$(grep -ac '^0 [0-9]* [0-9]* [0-9]* [0-9]* [0-9]*$' "$ED/big.out")" -ge 10 ]; then
+        seen=$((seen + 1))
+    else
+        wrong="$wrong $doc: slow, or it failed;"
+    fi
+done
+rm -f "$ED/big.out" "$ED/big.cases"
+if [ -z "$wrong" ] && [ $seen = 7 ]; then
+    ok "mdtools: ten buttons on a megabyte or more of each of $seen kinds of text, in under 20 seconds"
+else
+    bad "mdtools: ten buttons on a megabyte" "$wrong"
+fi
+md_part_broken() {  # MUT
+    export JP10_BROKEN=1
+    D="$ED/$(basename "$1" .mut)"
+    md_part_copy "$D"
+    tests/tools/mutate "$1" "$D" 2> "$D/build.out" || return
+    case $(sed -n 's/^file //p' "$1") in
+        mdtools.j10)
+            jbuild normal "$D/toolrun.j10" > "$D/build.out" 2>&1 || return
+            { md_by_button "$D"; md_by_press "$D" 4000 11; } > "$D/said" ;;
+        mdundo.j10)
+            jbuild normal "$D/undorun.j10" > "$D/build.out" 2>&1 || return
+            md_by_steps "$D" 20000 12 > "$D/said" ;;
+        mdlook.j10)
+            jbuild normal "$D/lookrun.j10" > "$D/build.out" 2>&1 || return
+            md_by_looks "$D" 1000 13 > "$D/said" ;;
+        *)
+            jbuild normal "$D/filerun.j10" > "$D/build.out" 2>&1 || return
+            sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" 2>&1 \
+                | grep '^FAIL ' > "$D/said" ;;
+    esac
+    touch "$D/ran"
+}
+n=0
+for mut in tests/mdedit/broken_parts/*.mut; do
+    md_part_broken "$mut" &
+    n=$((n + 1))
+    [ $((n % JOBS)) = 0 ] && wait
+done
+wait
+for mut in tests/mdedit/broken_parts/*.mut; do
+    D="$ED/$(basename "$mut" .mut)"
+    read -r what < "$mut"
+    if [ ! -f "$D/ran" ]; then
+        bad "broken copy $(basename "$mut" .mut) of the editor's parts builds" "$(head -4 "$D/build.out")"
+    elif [ -s "$D/said" ]; then
+        ok "broken copy of the editor's parts caught: ${what#\# } ($(head -1 "$D/said" | cut -c1-120))"
+    else
+        bad "broken copy of the editor's parts not caught: ${what#\# }"
+    fi
+done
+fi      # section 28
+
+# ----------------------------------------------------------------------
+# 29. Stage 11: the editor in a window
+# ----------------------------------------------------------------------
+if section 29; then
+
+# Never on the screen in use: tests/mdedit/x11.sh gives each its own X
+# display, home folder and settings.
+EW="$OUT/mdwindow"
+rm -rf "$EW"
+mkdir -p "$EW"
+NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
+NEED_GTK_X11="Xvfb and xdotool (Debian and Ubuntu: apt install xvfb xdotool)"
+ed_build() {        # DIR KIND
+    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    for p in mdedit lookrun toolrun; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+}
+if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
+    skip "mdedit in a window (section 29)" "$NEED_GTK" $(count_of mdedit)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
+        $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$EW/gcc.err" 2>&1; then
+    bad "tests/tools/gtksee.c builds" "$(head -5 "$EW/gcc.err")"
+else
+    for kind in normal junk check; do
+        D="$EW/$kind"
+        mkdir -p "$D"
+        if ! ed_build "$D" $kind; then
+            bad "mdedit builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 HOME="$ROOT/$D" DBUS_SESSION_BUS_ADDRESS=disabled: \
+            timeout 20 "$D/mdedit" > "$D/out" 2> "$D/err"
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(cat "$D/err")" = "mdedit: there is no display to open a window on" ]; then
+            ok "mdedit with no display says so in one line, and ends with status 1 ($kind build)"
+        else
+            bad "mdedit with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+    if ! have Xvfb || ! have xdotool; then
+        skip "mdedit in a real window, on an X display of its own (section 29)" "$NEED_GTK_X11" $(count_of mdedit-x11)
+    else
+        ed_window() {       # NAME KIND
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/x11.sh "$EW/$1" $2 > "$EW/$1/x11.out" 2>&1
+        }
+        ed_broken() {       # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$EW/$short"
+            ed_build "$EW/$short" normal "$1" && ed_window $short normal
+        }
+        # (each waits for its window most of the time)
+        [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
+        n=0
+        for one in normal junk check tests/mdedit/broken_window/*.mut; do
+            case $one in
+                *.mut) ed_broken "$one" & ;;
+                *) ed_window $one $one & ;;
+            esac
+            n=$((n + 1))
+            [ $((n % at_once)) != 0 ] || wait
+        done
+        wait
+        for kind in normal junk check; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$EW/$kind/x11.out"
+            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($kind build)" "$(tail -3 "$EW/$kind/x11.out")"
+        done
+        for mut in tests/mdedit/broken_window/*.mut; do
+            short=$(basename "$mut" .mut)
+            read -r what < "$mut"
+            if [ ! -s "$EW/$short/x11.out" ]; then
+                bad "mdedit's broken copy $short builds and runs" "$(head -4 "$EW/$short/build.out")"
+            elif grep -q '^FAIL ' "$EW/$short/x11.out"; then
+                ok "broken copy of mdedit caught: ${what#\# } ($(grep -m1 '^FAIL ' "$EW/$short/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of mdedit not caught: ${what#\# }"
+            fi
+        done
+    fi
+fi
+fi      # section 29
 
 section_end
 

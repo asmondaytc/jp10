@@ -1,0 +1,6 @@
+# The picture the icon was drawn in is not given back.
+file gtkshow.j10
+old
+        preserve rax { call cairo_surface_destroy(surface) }    # the image has its own hold on it
+new
+end

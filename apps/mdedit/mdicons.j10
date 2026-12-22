@@ -1,0 +1,146 @@
+######################################################################
+##  mdicons.j10: the toolbar's icons, drawn with Cairo (stage 11)
+######################################################################
+# Each icon is 24 dots by 24, in the colour of the text around it, so it is
+# seen on a light toolbar and on a dark one.  They are our own: letters, and
+# lists of strokes in shapes, each one "x y x y": a line.
+library mdicons
+use gtk3
+use mdtools
+
+const   public ICON_NEW    = TOOLS      # after the buttons of mdtools
+        public ICON_OPEN   = TOOLS + 1
+        public ICON_SAVE   = TOOLS + 2
+        public ICON_SAVEAS = TOOLS + 3
+        public ICON_UNDO   = TOOLS + 4
+        public ICON_REDO   = TOOLS + 5
+        public ICONS       = TOOLS + 6
+        SIZE = 24
+        ITALIC = 2                      # how the letters are; 1: upright
+data    words  : reads *u8[ICONS] = {   # letters, or nothing
+            "H1", "H2", "H3", "B", "I", "<>", "{ }", "", "", "", "", "", "", "", "", "", "", "", "" }
+        looks  : u8[ICONS] = { 1, 1, 1, 1, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+        heights : f64[ICONS] = { 14.0, 14.0, 14.0, 18.0, 18.0, 13.0, 14.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0,
+                                 8.0, 8.0, 8.0, 8.0, 8.0, 8.0 }
+        # two digits for x, two for y: a line from each pair to the next one,
+        # up to a space, where the next line starts
+        shapes : reads *u8[ICONS] = {
+            "", "", "", "", "", "", "",
+            "04050505 09052005 04120512 09122012 04190519 09192019",                    # bullets
+            "03040504 05040508 09062106 03110611 06110315 03150615 09132113 03180618 06180621 06210321 09202120",
+            "05060512 05120712 07120706 07060506 07120516 13061312 13121512 15121506 15061306 15121316",
+            "10070607 06070409 04090314 03140416 04160617 06171017 14071807 18072009 20092114 21142016 20161817 18171417 08121612",  # a link
+            "03122112",                                                                 # a line across
+            "03042104 21042120 21200320 03200304 03092109 03152115 12041220",           # a table
+            "06031403 14031808 18081821 18210621 06210603 14031408 14081808",           # new
+            "03062006 03061906 03060319 03191919 19191909 19090909 09090306",           # open
+            "04041704 17042007 20072020 20200420 04200404 08040809 08091609 16091604 07200714 07141714 17141720",
+            "03031403 14031606 16061616 16160316 03160303 06030607 06071207 12071203 11211921 19212219 22191615 16151117 11171121",
+            "08050409 04090813 04091509 15091911 19111915 19151518 15180818",           # undo
+            "16052009 20091613 20090909 09090511 05110515 05150918 09181618" }          # redo
+
+functions
+    # The icon of a button TOOL_... or ICON_..., in that colour.
+    public icon_new(rdi which: i64, rsi colour: reads *GdkRGBA)
+        returns rax image: *GtkWidget
+        uses words, looks, heights, shapes
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    number(rdi p: reads *u8)            # of two digits
+        returns xmm0 x: f64
+        changes rax, rcx
+
+code
+function number {
+    regs  rax n : i64
+          rcx d : i64
+
+    mov p[0], n
+    sub '0', n
+    imul 10, n
+    mov p[1], d
+    sub '0', d
+    add d, n
+    cvtsi2sd n, x
+    addsd 0.5, x                        # the middle of a dot: a sharp line
+}
+
+function icon_new {
+    stack size : cairo_text_extents_t
+          row  : f64
+    regs  rbx surface : *cairo_surface_t
+          r12 cr      : *cairo_t
+          r13 k       : i64
+          r14 ink     : reads *GdkRGBA
+          r14 at      : reads *u8
+          r15 open    : i64             # a line goes on
+          rdx to      : *cairo_text_extents_t
+          rdx slant   : u32
+          rsi name    : reads *u8
+          rdi p       : reads *u8
+          xmm0 x      : f64
+          xmm1 y      : f64
+          xmm2 z      : f64
+          xmm3 a      : f64
+
+    preserve rbx, r12-r15 {
+        mov which, k
+        mov colour, ink
+        mov cairo_image_surface_create(CAIRO_FORMAT_ARGB32, SIZE, SIZE), surface
+        mov cairo_create(surface), cr
+        mov ink.red, x
+        mov ink.green, y
+        mov ink.blue, z
+        mov ink.alpha, a
+        call cairo_set_source_rgba(cr, x, y, z, a)
+        mov shapes[k], at
+        if at[0] = 0 {                  # letters, in the middle
+            mov CAIRO_FONT_SLANT_NORMAL, slant
+            if looks[k] = ITALIC { mov CAIRO_FONT_SLANT_ITALIC, slant }
+            call cairo_select_font_face(cr, "Sans", slant, CAIRO_FONT_WEIGHT_BOLD)
+            mov heights[k], x
+            call cairo_set_font_size(cr, x)
+            mov words[k], name
+            lea size, to
+            call cairo_text_extents(cr, name, to)
+            mov 12.0, x
+            mov size.width, z
+            mulsd 0.5, z
+            subsd z, x
+            subsd size.x_bearing, x
+            mov 12.0, y
+            mov size.height, z
+            mulsd 0.5, z
+            subsd z, y
+            subsd size.y_bearing, y
+            call cairo_move_to(cr, x, y)
+            mov words[k], name
+            call cairo_show_text(cr, name)
+        } else {
+            call cairo_set_line_width(cr, 1.7)
+            call cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND)
+            mov 0, open
+            loop {
+                cmp 0, at[0]
+                je break
+                if at[0] = ' ' {
+                    mov 0, open
+                    add 1, at
+                    continue
+                }
+                mov at, p
+                add 2, p
+                mov number(p), x
+                mov x, row
+                mov number(at), x
+                mov row, y
+                if open = 0 { call cairo_move_to(cr, x, y) } else { call cairo_line_to(cr, x, y) }
+                mov 1, open
+                add 4, at
+            }
+            call cairo_stroke(cr)
+        }
+        call cairo_destroy(cr)
+        mov gtk_image_new_from_surface(surface), image
+        preserve rax { call cairo_surface_destroy(surface) }    # the image has its own hold on it
+    }
+}

@@ -1,0 +1,7 @@
+# The list of spans is not given back.
+file markdown.j10
+old
+        mov m.spans as *u8, p
+        if p != 0 { call heap_free(p) }
+new
+end

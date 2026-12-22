@@ -1,0 +1,9 @@
+# $$ runs on over a blank line.
+file markdown.j10
+old
+            cmp 1, s.blank
+            je break
+            mov s.pos, at
+new
+            mov s.pos, at
+end

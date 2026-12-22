@@ -1,0 +1,7 @@
+# A link that cannot be read is taken for a file.
+file lib/files.j10
+old
+            if got = -EINVAL || got = -ENOENT { break }    # not a link, or not there yet
+new
+            if got < 0 { break }
+end

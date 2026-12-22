@@ -1,0 +1,8 @@
+# A text GTK gave is not given back.
+file mdtext.j10
+old
+        if source != 0 { call g_free(source) }
+        lea n, out
+new
+        lea n, out
+end

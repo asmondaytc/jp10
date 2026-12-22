@@ -1,0 +1,1362 @@
+######################################################################
+##  mdlook.j10: what the text and the preview look like (stage 11)
+######################################################################
+# look_text says how each byte of a text looks; look_preview writes the
+# text of the preview, without the marks, and says how each byte of that
+# looks.  How: a mask, with bit 1 << STYLE_... for each style it has.
+#
+#     buffers m    : Markdown
+#             look : Look
+#     ...
+#     lea look, lp
+#     lea m, mp
+#     mov look_preview(lp, mp, src, n), status
+#     ...                               # look.shown.p, look.masks
+#     call look_free(lp)
+#
+# No GTK is in here, so it can be tried with no window: mdstyle makes the
+# tags, and mdtext and mdpreview give them to what changed.
+#
+# Both go through the text once, however deep its marks lie in each other.
+library mdlook
+use strbuf
+use heap
+use markdown
+
+const   public STYLE_HEADING = 0        # and the next five, for levels 2 to 6
+        public STYLE_QUOTE   = 6
+        public STYLE_TABLE   = 7
+        public STYLE_TOP     = 8        # a table's first row
+        public STYLE_BLOCK   = 9        # a code block
+        public STYLE_ITEM    = 10       # what stands before an item
+        public STYLE_BOLD    = 11
+        public STYLE_ITALIC  = 12
+        public STYLE_LINK    = 13
+        public STYLE_CODE    = 14
+        public STYLE_MATH    = 15
+        public STYLE_RULE    = 16
+        public STYLE_MARK    = 17       # the marks themselves
+        public STYLE_IN      = 18       # preview: this and the next three, further in
+        public STYLE_LONG    = 22       # preview: its lines are not wrapped
+        public STYLES        = 23
+
+        IN_QUOTE  = 0x40                # the same, as bits
+        IN_TABLE  = 0x80
+        IN_TOP    = 0x100
+        IN_BLOCK  = 0x200
+        IN_ITEM   = 0x400
+        IN_BOLD   = 0x800
+        IN_ITALIC = 0x1000
+        IN_LINK   = 0x2000
+        IN_CODE   = 0x4000
+        IN_MATH   = 0x8000
+        IN_RULE   = 0x10000
+        IN_MARK   = 0x20000
+        IN_LONG   = 0x400000
+        NOT_MARK  = 0xFFFDFFFF
+
+        MAX_IN    = 4                   # steps to the right
+        MAX_UP    = 16                  # blocks around a block: 6 at most
+        MAX_OPEN  = 64                  # spans in each other; more stay as they are
+        WIDEST    = 60                  # a column is not made wider than this
+        NO_MEMORY = -12
+
+struct  # A link in the preview: its text, and where its address is in addresses.
+        public Link { from: i64, upto: i64, address: i64 }
+        # A block that starts at src in the text starts at at in the preview.
+        public Place { src: i64, at: i64 }
+        public Look {
+            masks: *u32, mask_room: i64
+            shown: StrBuf               # the preview's text
+            addresses: StrBuf           # each with a zero byte after it
+            links: *Link, nlinks: i64, link_room: i64
+            places: *Place, nplaces: i64, place_room: i64
+        }
+data    m      : reads *Markdown = 0    # while one is made
+        o      : *Look = 0
+        p      : reads *u8 = 0
+        failed : i64 = 0                # no memory: what follows is skipped
+        next   : i64 = 0                # the next span
+        before : i64 = -1               # the last block that was written
+        widths : *i64 = 0               # of a table's columns, in letters
+        # what a span looks like, by its kind; a backslash is no look
+        looks  : u32[7] = { 0, 0x800, 0x1000, 0x4000, 0x2000, 0x8000, 0 }
+buffers open   : i64[MAX_OPEN]          # the spans that are open; where the text of
+        starts : i64[MAX_OPEN]          # each starts in shown; and how it was around
+        around : u32[MAX_OPEN]          # it
+        far    : i64[7]                 # look_text: painted as far as this, by kind
+text    bar    = " │ "
+        cross  = "─┼─"
+        dash   = "─"
+        dot    = "• "
+        ring   = "◦ "
+
+functions
+    # out must be zeros, or from an earlier call: its memory is used again.
+    public look_text(rdi out: *Look, rsi md: reads *Markdown, rdx src: reads *u8, rcx n: i64)
+        returns rax status: i64         # 0 or -12
+        uses looks
+        changes rcx, rdx, rsi, rdi, r8-r11, m, o, p, failed, far
+    public look_preview(rdi out: *Look, rsi md: reads *Markdown, rdx src: reads *u8)
+        returns rax status: i64         # 0 or -12
+        uses looks
+        changes rcx, rdx, rsi, rdi, r8-r11, m, o, p, failed, next, before, widths, open, starts, around
+    public look_free(rdi out: *Look)    # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public letters(rdi s: reads *u8, rsi from: i64, rdx upto: i64)
+        returns rax n: i64              # how many start in those bytes
+        changes rcx, rsi
+
+    # ---- the text ----
+    paint(rdi from: i64, rsi upto: i64, rdx look: u32)
+        uses o
+        changes rax, rdi
+    look_clear(rdi n: i64)              # n bytes that look like nothing yet
+        uses o
+        changes rax, rdi
+    unmark(rdi from: i64, rsi upto: i64)        # no mark, after all
+        uses o
+        changes rax, rdi
+    paint_words(rdi from: i64, rsi upto: i64, rdx look: u32)    # but not the marks
+        uses o
+        changes rax, rcx, rdi
+
+    # ---- the preview ----
+    put(rdi s: reads *u8, rsi n: i64, rdx look: u32)
+        uses o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    more_room(rdi at: *u8, rsi room: *i64, rdx need: i64, rcx size: i64)
+        returns rax q: *u8              # 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, failed
+    around_block(rdi b: i64)            # how a block looks for what it is in
+        returns rax look: u32
+        uses m
+        changes rcx, rdx, rsi, rdi, r8, r11
+    gap(rdi b: i64)                     # an empty line, if there is one before it
+        uses m, o, before
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    item_marks(rdi b: i64)              # the bullets and numbers it is first after
+        uses m, o, before
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    put_number(rdi number: i64, rsi look: u32)
+        uses o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    mark_there(rdi c: u8)               # a mark a backslash makes plain
+        returns rax i64
+    keep_place(rdi src: i64)
+        uses o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    leaf(rdi b: i64, rsi look: u32)     # its text
+        uses m, p, o, looks
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed, next, open, starts, around
+    span_close(rdi k: i64, rsi since: i64)
+        uses m, p, o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    keep_link(rdi k: i64, rsi since: i64)
+        uses m, p, o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    lines(rdi b: i64, rsi look: u32)    # of code or math
+        uses m, p, o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    math(rdi b: i64, rsi look: u32)     # and its dollars
+        uses m, p, o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    rule(rdi look: u32)
+        uses o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    table(rdi b: i64, rsi look: u32)
+        uses m, p, o, looks
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed, next, open, starts, around, widths
+    cell_width(rdi b: i64)              # in letters; shown stays as it is
+        returns rax n: i64
+        uses m, p, o, looks
+        changes rcx, rdx, rsi, rdi, r8-r11, failed, next, open, starts, around
+    measure(rdi b: i64)                 # widths, of the table b
+        uses m, p, o, looks, widths
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed, next, open, starts, around
+    cell(rdi b: i64, rsi look: u32)     # one, with spaces to its column's width
+        uses m, p, o, looks, widths
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed, next, open, starts, around
+    pad(rdi n: i64, rsi look: u32)      # n spaces, or none when it is below 1
+        uses o
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+    under_top(rdi b: i64, rsi look: u32)        # the line below a table's first row
+        uses m, o, widths
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, failed
+
+code
+function letters {
+    regs  rcx c : u8
+
+    mov 0, n
+    loop {
+        cmp upto, from
+        jge break
+        mov s[from], c
+        inc from
+        and 0xC0, c
+        if c != 0x80 { inc n }          # the others go on with a letter
+    }
+}
+
+function look_free {
+    regs  rbx k : *Look
+          rdi q : *u8
+          rdi b : *StrBuf
+
+    preserve rbx {
+        mov out, k
+        if k.masks != 0 { call heap_free(k.masks as *u8) }
+        if k.links != 0 { call heap_free(k.links as *u8) }
+        if k.places != 0 { call heap_free(k.places as *u8) }
+        lea k.shown, b
+        call strbuf_free(b)
+        lea k.addresses, b
+        call strbuf_free(b)
+        mov 0, k.masks
+        mov 0, k.links
+        mov 0, k.places
+        mov 0, k.mask_room
+        mov 0, k.link_room
+        mov 0, k.place_room
+        mov 0, k.nlinks
+        mov 0, k.nplaces
+    }
+}
+
+# Room for need things of size bytes: the piece at, or a new one that at's
+# things are in.
+function more_room {
+    regs  rbx r     : *i64
+          r12 count : i64
+          rdi first : i64
+
+    mov at, q
+    if need <= room[0] && q != 0 { return }
+    preserve rbx, r12 {
+        mov room, r
+        mov need, count
+        add need, count                 # twice as many, so it is not done often
+        add 64, count
+        imul count, size
+        if at = 0 {
+            mov size, first
+            mov heap_alloc(first), q
+        } else {
+            mov heap_resize(at, size), q
+        }
+        if q = 0 { mov 1, failed } else { mov count, r[0] }
+    }
+}
+
+# ---- the text ---------------------------------------------------------
+
+function paint {
+    regs  rax k : *Look
+          rax q : *u32
+
+    mov o, k
+    mov k.masks, q
+    loop {
+        cmp upto, from
+        jge break
+        or look, q[from]
+        inc from
+    }
+}
+
+function unmark {
+    regs  rax k : *Look
+          rax q : *u32
+
+    mov o, k
+    mov k.masks, q
+    loop {
+        cmp upto, from
+        jge break
+        and NOT_MARK, q[from]
+        inc from
+    }
+}
+
+function paint_words {
+    regs  rax k : *Look
+          rax q : *u32
+          rcx x : u32
+
+    mov o, k
+    mov k.masks, q
+    loop {
+        cmp upto, from
+        jge break
+        mov q[from], x
+        and IN_MARK, x
+        if x = 0 { or look, q[from] }
+        inc from
+    }
+}
+
+function look_text {
+    regs  rbx k    : i64
+          r11 mm   : reads *Markdown
+          r12 last : i64
+          r13 b    : *Block
+          r13 s    : *Span
+          r14 w    : *Look
+          r15 size : i64
+          r15 piece : i64
+          rax q    : *u8
+          rax c    : *Piece
+          rax x    : i64
+          r9  kind : i32
+          rdx look : u32
+          rdi at   : *u8
+          rdi from : i64
+          rsi room : *i64
+          rsi upto : i64
+          rcx nn   : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov out, w
+        mov out, o
+        mov md, m
+        mov src, p
+        mov 0, failed
+        mov n, size
+        mov w.masks as *u8, at
+        lea w.mask_room, room
+        mov more_room(at, room, size, 4), q
+        if q = 0 {
+            mov NO_MEMORY, status
+            return
+        }
+        mov q as *u32, w.masks
+        call look_clear(size)
+
+        # Everything in a block is a mark, but for its pieces of text.
+        mov 0, k
+        loop {
+            mov m, mm
+            cmp mm.nblocks, k
+            jge break
+            mov mm.blocks, b
+            lea b[k], b
+            if b.parent < 0 { call paint(b.from, b.upto, IN_MARK) }
+            mov b.kind, kind
+            if kind = MD_HEADING {
+                mov b.number, nn
+                dec nn
+                mov 1, look
+                shl nn, look
+                call paint(b.from, b.upto, look)
+            }
+            if kind = MD_QUOTE { call paint(b.from, b.upto, IN_QUOTE) }
+            if kind = MD_ITEM { call paint(b.from, b.inner, IN_ITEM) }
+            if kind = MD_CODE { call paint(b.from, b.upto, IN_BLOCK) }
+            if kind = MD_TABLE { call paint(b.from, b.upto, IN_TABLE) }
+            if kind = MD_ROW && b.number = 0 { call paint(b.from, b.upto, IN_TOP) }
+            if kind = MD_RULE {
+                call paint(b.from, b.upto, IN_RULE)
+                call unmark(b.from, b.upto)
+            }
+            if kind = MD_MATH {         # its dollars are no marks
+                call paint(b.from, b.upto, IN_MATH)
+                mov b.from, from
+                mov b.from, upto
+                add 2, upto
+                call unmark(from, upto)
+                mov b.upto, from
+                sub 2, from
+                call unmark(from, b.upto)
+            }
+            mov b.piece, last
+            mov b.pieces, x
+            add x, last
+            mov b.piece, x
+            mov x, piece
+            loop {
+                cmp last, piece
+                jge break
+                mov m, mm
+                mov mm.pieces, c
+                lea c[piece], c
+                call unmark(c.from, c.upto)
+                inc piece
+            }
+            inc k
+        }
+
+        # The spans are in the order they start.  Those of a kind that lie in
+        # each other are painted once: far says how far that kind is.
+        mov 0, k
+        loop {
+            cmp 7, k
+            jge break
+            mov 0, far[k]
+            inc k
+        }
+        mov 0, k
+        loop {
+            mov m, mm
+            cmp mm.nspans, k
+            jge break
+            mov mm.spans, s
+            lea s[k], s
+            mov s.from, from
+            mov s.upto, upto
+            mov s.kind, kind
+            if kind = MD_LINK {
+                mov s.inner, from
+                mov s.inner_upto, upto
+            }
+            if from < far[kind] { mov far[kind], from }
+            if upto > far[kind] { mov upto, far[kind] }
+            mov looks[kind], look
+            if look != 0 { call paint_words(from, upto, look) }
+            inc k
+        }
+        mov 0, k
+        loop {
+            mov m, mm
+            cmp mm.nspans, k
+            jge break
+            mov mm.spans, s
+            lea s[k], s
+            if s.kind != MD_MATH_SPAN {
+                call paint(s.from, s.inner, IN_MARK)
+                call paint(s.inner_upto, s.upto, IN_MARK)
+            }
+            inc k
+        }
+    }
+    mov 0, status
+}
+
+function look_clear {
+    regs  rax k : *Look
+          rax q : *u32
+
+    mov o, k
+    mov k.masks, q
+    loop {
+        cmp 0, n
+        jle break
+        mov 0, q[n - 1]
+        dec n
+    }
+}
+
+# ---- the preview ------------------------------------------------------
+
+function put {
+    regs  rbx w     : *Look
+          r12 k     : i64
+          r13 upto  : i64
+          r14 mask  : u32
+          r15 words : reads *u8
+          rbp size  : i64
+          rax q     : *u8
+          rax masks : *u32
+          rax st    : i64
+          rdi at    : *u8
+          rdi b     : *StrBuf
+          rsi room  : *i64
+
+    if n <= 0 || failed = 1 { return }
+    preserve rbx, rbp, r12-r15 {
+        mov o, w
+        mov s, words
+        mov n, size
+        mov look, mask
+        mov w.shown.length, k
+        mov k, upto
+        add size, upto
+        mov w.masks as *u8, at
+        lea w.mask_room, room
+        mov more_room(at, room, upto, 4), q
+        if q = 0 { return }
+        mov q as *u32, w.masks
+        lea w.shown, b
+        mov strbuf_add_bytes(b, words, size), st
+        if st < 0 {
+            mov 1, failed
+            return
+        }
+        mov w.masks, masks
+        loop {
+            mov mask, masks[k]
+            inc k
+            cmp upto, k
+        } jl
+    }
+}
+
+function around_block {
+    regs  rcx list : *Block
+          r11 md   : reads *Markdown
+          rdx x    : i32
+          rsi deep : i64
+          r8  one  : u32
+
+    mov 0, look
+    mov 0, deep
+    loop {
+        mov m, md
+        mov md.blocks, list
+        mov list[b].parent, b
+        cmp 0, b
+        jl break
+        mov list[b].kind, x
+        if x = MD_QUOTE { or IN_QUOTE, look }
+        if x = MD_QUOTE || x = MD_LIST { inc deep }
+    }
+    if deep = 0 { return }
+    if deep > MAX_IN { mov MAX_IN, deep }
+    mov 0x20000, one                    # one before STYLE_IN
+    loop {
+        add one, one
+        dec deep
+    } jnz
+    or one, look
+    return
+}
+
+# Two blocks stand apart, unless the innermost that both are in is a list
+# whose paragraphs do not.
+function gap {
+    regs  rcx list : *Block
+          r11 md   : reads *Markdown
+          rax flags : i64
+          rdx look : u32
+
+    if before < 0 { return }
+    mov m, md
+    mov md.blocks, list
+    loop {
+        mov list[b].parent, b
+        cmp before, b
+        jg continue
+        break
+    }
+    if b >= 0 {
+        if list[b].kind = MD_ITEM { mov list[b].parent, b }
+        if list[b].kind = MD_LIST {
+            mov list[b].flags, flags
+            and MD_LOOSE, flags
+            if flags = 0 { return }
+        }
+    }
+    call put("\n", 1, 0)
+}
+
+function item_marks {
+    stack ups  : i64[MAX_UP]
+          word : u8[32]
+    regs  rbx list : *Block
+          r11 md   : reads *Markdown
+          r12 k    : i64
+          r13 n    : i64
+          r14 look : u32
+          r15 up   : *Block
+          rax x    : i64
+          rax v    : u32
+          rcx nn   : i64
+          rdi w    : *u8
+          rsi len  : i64
+
+    preserve rbx, r12-r15 {
+        mov 0, n
+        mov m, md
+        mov md.blocks, list
+        mov b, k
+        if list[k].kind = MD_ITEM {     # an empty one
+            mov k, ups[0]
+            mov 1, n
+        }
+        loop {
+            mov list[k].parent, k
+            if k <= before || n >= MAX_UP { break }
+            if list[k].kind = MD_ITEM {
+                mov k, ups[n]
+                inc n
+            }
+        }
+        loop {                          # the outermost first
+            cmp 0, n
+            jle break
+            dec n
+            mov ups[n], k
+            mov around_block(k), v
+            mov v, look
+            or IN_ITEM, look
+            mov list[k].parent, x
+            lea list[x], up
+            if up.number < 0 {
+                mov up.parent, x        # in an item of another list?
+                mov 0, nn
+                if x >= 0 && list[x].kind = MD_ITEM { mov 1, nn }
+                if nn = 0 { call put(dot, 4, look) } else { call put(ring, 4, look) }
+            } else {
+                mov up.number, nn
+                add list[k].number, nn
+                call put_number(nn, look)
+                call put(". ", 2, look)
+            }
+        }
+    }
+}
+
+# Its digits, the last one first.
+function put_number {
+    stack word : u8[24]
+    regs  rbx at   : i64
+          r12 mask : u32
+          rax v    : i64
+          rdx d    : i64
+          rcx c    : u8
+          rdi q    : reads *u8
+          rsi n    : i64
+
+    preserve rbx, r12 {
+        mov look, mask
+        mov 24, at
+        mov number, v
+        loop {
+            idiv 10, v -> v, d
+            fit d, c
+            je { mov 0, c }             # it fit: skip
+            add '0', c
+            dec at
+            mov c, word[at]
+            cmp 0, v
+        } jg
+        lea word[at], q
+        mov 24, n
+        sub at, n
+        call put(q, n, mask)
+    }
+}
+
+function keep_place {
+    regs  rbx w    : *Look
+          r12 from : i64
+          rax q    : *u8
+          rax one  : *Place
+          rdi at   : *u8
+          rsi room : *i64
+          rdx need : i64
+
+    preserve rbx, r12 {
+        mov o, w
+        mov src, from
+        mov w.places as *u8, at
+        lea w.place_room, room
+        mov w.nplaces, need
+        inc need
+        mov more_room(at, room, need, sizeof(Place)), q
+        if q = 0 { return }
+        mov q as *Place, w.places
+        mov w.places, one
+        mov w.nplaces, need
+        lea one[need], one
+        mov from, one.src
+        mov w.shown.length, need
+        mov need, one.at
+        inc w.nplaces
+    }
+}
+
+function mark_there {
+    if (c >= '!' && c <= '/') || (c >= ':' && c <= '@') { return 1 }
+    if (c >= '[' && c <= '`') || (c >= '{' && c <= '~') { return 1 }
+    return 0
+}
+
+function keep_link {
+    regs  rbx w    : *Look
+          r11 md   : reads *Markdown
+          r12 at   : i64                # of the address
+          r13 upto : i64
+          r14 from : i64
+          rax q    : *u8
+          rax s    : *Span
+          rax one  : *Link
+          rax st   : i64
+          rdi a    : *u8
+          rdi b    : *StrBuf
+          rsi room : *i64
+          rsi t    : reads *u8
+          rdx need : i64
+          rcx c    : u8
+          rcx x    : i64
+
+    preserve rbx, r12-r14 {
+        mov o, w
+        mov since, from
+        mov m, md
+        mov md.spans, s
+        lea s[k], s
+        mov s.to, at
+        mov s.to_upto, upto
+        mov w.links as *u8, a
+        lea w.link_room, room
+        mov w.nlinks, need
+        inc need
+        mov more_room(a, room, need, sizeof(Link)), q
+        if q = 0 { return }
+        mov q as *Link, w.links
+        mov w.links, one
+        mov w.nlinks, x
+        lea one[x], one
+        mov from, one.from
+        mov w.shown.length, x
+        mov x, one.upto
+        mov w.addresses.length, x
+        mov x, one.address
+        inc w.nlinks
+        loop {
+            cmp upto, at
+            jge break
+            mov p, t
+            if t[at] = '\\' {           # a mark after it: the mark alone
+                add at, t
+                mov mark_there(t[1]), x
+                add x, at
+            }
+            mov p, t
+            add at, t
+            lea w.addresses, b
+            mov strbuf_add_bytes(b, t, 1), st
+            if st < 0 { mov 1, failed }
+            inc at
+        }
+        lea w.addresses, b
+        mov strbuf_add_bytes(b, "", 1), st
+        if st < 0 { mov 1, failed }
+    }
+}
+
+# The text of a leaf, without the marks.  The spans that are open are a
+# stack, as they are in the order they start.
+function leaf {
+    regs  rbx at    : i64
+          r11 md   : reads *Markdown
+          r12 mask  : u32
+          r13 piece : i64
+          r14 blk   : i64
+          r15 deep  : i64
+          rbp end   : i64
+          rax s     : *Span
+          rax x     : i64
+          rax w     : *Look
+          rcx bl    : *Block
+          rcx pc    : *Piece
+          rcx t     : *u8
+          rdx stop  : i64               # where the innermost ends
+          rsi run   : i64
+          rdi from  : reads *u8
+          r8  kind  : i32
+          r9  k     : i64
+          rdi masks : *u32
+          rdx one   : u32
+    stack last  : i64
+          first : i64                   # where its text starts in shown
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, blk
+        mov look, mask
+        mov o, w
+        mov w.shown.length, x
+        mov x, first
+        mov 0, deep
+        mov 0, at
+        loop {                          # those that were left out
+            mov next, k
+            mov m, md
+            if k >= md.nspans { break }
+            mov md.spans, s
+            if s[k].block >= blk { break }
+            inc next
+        }
+        mov m, md
+        mov md.blocks, bl
+        lea bl[blk], bl
+        mov bl.piece, piece
+        mov piece, x
+        add bl.pieces, x
+        mov x, last
+        loop pieces {
+            cmp last, piece
+            jge break
+            mov m, md
+            mov md.pieces, pc
+            lea pc[piece], pc
+            mov pc.upto, end
+            if at < pc.from { mov pc.from, at }
+            loop {
+                mov end, stop
+                if deep > 0 {           # does the innermost end here?
+                    mov open[deep - 1], k
+                    mov m, md
+                    mov md.spans, s
+                    lea s[k], s
+                    mov s.inner_upto, stop
+                    if s.kind = MD_MATH_SPAN { mov s.upto, stop }
+                    if at >= stop {
+                        if at < s.upto { mov s.upto, at }
+                        dec deep
+                        mov around[deep], mask
+                        mov starts[deep], run
+                        call span_close(k, run)
+                        continue
+                    }
+                }
+                cmp end, at
+                jge break
+                mov end, run
+                if stop < run { mov stop, run }
+                mov next, k
+                mov m, md
+                if k < md.nspans {
+                    mov md.spans, s
+                    lea s[k], s
+                    if s.block = blk {
+                        if at >= s.from {
+                            inc next
+                            mov s.kind, kind
+                            if kind != MD_MATH_SPAN && at < s.inner { mov s.inner, at }
+                            if deep >= MAX_OPEN { continue }
+                            mov k, open[deep]
+                            mov mask, around[deep]
+                            or looks[kind], mask
+                            mov o, w
+                            mov w.shown.length, x
+                            mov x, starts[deep]
+                            inc deep
+                            continue
+                        }
+                        if s.from < run { mov s.from, run }
+                    }
+                }
+                mov p, from
+                add at, from
+                sub at, run
+                add run, at
+                call put(from, run, mask)
+            }
+            inc piece
+            cmp last, piece
+            jge break
+            cmp end, at
+            jg continue                 # a mark went over the end of the line
+            mov 0, kind
+            if deep > 0 {
+                mov open[deep - 1], k
+                mov m, md
+                mov md.spans, s
+                mov s[k].kind, kind
+            }
+            if kind = MD_MATH_SPAN { call put("\n", 1, mask) } else {
+                if kind != MD_CODE_SPAN {       # the spaces before it are not shown
+                    mov o, w
+                    mov w.shown.p, t
+                    mov w.shown.length, run
+                    mov w.masks, masks
+                    loop {              # but those at the end of code are
+                        cmp first, run
+                        jle break
+                        cmp ' ', t[run - 1]
+                        jne break
+                        mov masks[run - 1], one
+                        and IN_CODE + IN_MATH, one
+                        cmp 0, one
+                        jne break
+                        dec run
+                    }
+                    mov run, w.shown.length
+                }
+                call put(" ", 1, mask)
+            }
+            inc at
+        }
+    }
+}
+
+function span_close {
+    regs  rax c     : i32
+          r11 md   : reads *Markdown
+          rax w     : *Look
+          rcx s     : *Span
+          rcx q     : *u8
+          rdx masks : *u32
+          r8  end   : i64
+          r9  i     : i64
+          r10 one   : u8
+          r11 x     : u32
+
+    mov m, md
+    mov md.spans, s
+    lea s[k], s
+    mov s.kind, c
+    if c = MD_LINK {
+        call keep_link(k, since)
+        return
+    }
+    if c != MD_CODE_SPAN { return }
+    # a space at both ends is no part of it, unless there is nothing else
+    mov o, w
+    mov w.shown.p, q
+    mov w.shown.length, end
+    dec end
+    if end <= since { return }
+    if q[since] != ' ' || q[end] != ' ' { return }
+    mov since, i
+    loop {
+        cmp end, i
+        jge break
+        cmp ' ', q[i]
+        jne break
+        inc i
+    }
+    if i = end { return }
+    mov w.masks, masks
+    mov since, i
+    dec end
+    loop {
+        mov q[i + 1], one
+        mov one, q[i]
+        mov masks[i + 1], x
+        mov x, masks[i]
+        inc i
+        cmp end, i
+    } jl
+    mov end, w.shown.length
+    mov 0, q[end]
+}
+
+function lines {
+    regs  rbx k    : i64
+          r11 md   : reads *Markdown
+          r12 end  : i64
+          r13 mask : u32
+          rax bl   : *Block
+          rcx pc   : *Piece
+          rdi q    : reads *u8
+          rsi n    : i64
+
+    preserve rbx, r12, r13 {
+        mov look, mask
+        mov m, md
+        mov md.blocks, bl
+        lea bl[b], bl
+        mov bl.piece, k
+        mov k, end
+        add bl.pieces, end
+        loop {
+            cmp end, k
+            jge break
+            mov m, md
+            mov md.pieces, pc
+            lea pc[k], pc
+            mov p, q
+            add pc.from, q
+            mov pc.upto, n
+            sub pc.from, n
+            call put(q, n, mask)
+            call put("\n", 1, mask)
+            inc k
+        }
+    }
+}
+
+# Exactly as it is written, but for what stands before it in a quote or an
+# item: so the lines, and the dollars where they were.
+function math {
+    regs  rbx k    : i64
+          r11 md   : reads *Markdown
+          r12 end  : i64
+          r13 mask : u32
+          r14 at   : i64
+          r15 bl   : *Block
+          rcx pc   : *Piece
+          rdi q    : reads *u8
+          rsi n    : i64
+
+    preserve rbx, r12-r15 {
+        mov look, mask
+        mov m, md
+        mov md.blocks, bl
+        lea bl[b], bl
+        mov bl.piece, k
+        mov k, end
+        add bl.pieces, end
+        mov bl.from, at
+        call put("$$", 2, mask)
+        add 2, at
+        loop {
+            cmp end, k
+            jge break
+            mov m, md
+            mov md.pieces, pc
+            lea pc[k], pc
+            mov p, q
+            add at, q
+            if pc.from > at && q[0] = '\n' {
+                call put("\n", 1, mask)
+                mov m, md
+                mov md.pieces, pc
+                lea pc[k], pc
+            }
+            mov p, q
+            add pc.from, q
+            mov pc.upto, n
+            mov n, at
+            sub pc.from, n
+            call put(q, n, mask)
+            inc k
+        }
+        mov p, q
+        add at, q
+        if q[0] = '\n' || q[0] = '\r' { call put("\n", 1, mask) }
+        call put("$$\n", 3, mask)
+    }
+}
+
+function rule {
+    regs  rbx k    : i64
+          r12 mask : u32
+
+    preserve rbx, r12 {
+        mov look, mask
+        mov 40, k
+        loop {
+            call put(dash, 3, mask)
+            dec k
+        } jnz
+        call put("\n", 1, mask)
+    }
+}
+
+# ---- a table ----------------------------------------------------------
+
+function pad {
+    regs  rbx k    : i64
+          r12 mask : u32
+
+    preserve rbx, r12 {
+        mov n, k
+        mov look, mask
+        loop {
+            cmp 0, k
+            jle break
+            call put(" ", 1, mask)
+            dec k
+        }
+    }
+}
+
+# Every cell is written, measured, and taken out again.
+function measure {
+    regs  rbx k     : i64
+          r11 md   : reads *Markdown
+          r12 end   : i64
+          r13 col   : i64
+          rax list  : *Block
+          rax n     : i64
+          rcx wide  : *i64
+
+    preserve rbx, r12, r13 {
+        mov m, md
+        mov md.blocks, list
+        mov list[b].after, end
+        mov b, k
+        loop {
+            inc k
+            cmp end, k
+            jge break
+            mov m, md
+            mov md.blocks, list
+            if list[k].kind != MD_CELL { continue }
+            mov list[k].number, col
+            mov cell_width(k), n
+            mov widths, wide
+            if n > WIDEST { mov WIDEST, n }
+            if n > wide[col] { mov n, wide[col] }
+        }
+    }
+}
+
+function cell_width {
+    regs  rbx since : i64
+          r12 w     : *Look
+          r13 links : i64
+          r14 names : i64
+          rdi q     : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov o, w
+        mov w.shown.length, since
+        mov w.nlinks, links
+        mov w.addresses.length, names
+        call leaf(b, 0)
+        mov 0, n
+        if w.shown.length > since {
+            mov w.shown.p, q
+            mov letters(q, since, w.shown.length), n
+        }
+        mov since, w.shown.length
+        mov links, w.nlinks
+        mov names, w.addresses.length
+    }
+}
+
+function cell {
+    regs  rbx blk   : i64
+          r11 md   : reads *Markdown
+          r12 mask  : u32
+          r13 left  : i64               # the spaces it needs
+          r14 side  : i64
+          r15 mine  : i64               # those before it
+          rax list  : *Block
+          rax n     : i64
+          rcx wide  : *i64
+          rdx col   : i64
+
+    preserve rbx, r12-r15 {
+        mov b, blk
+        mov look, mask
+        mov next, mine                  # its spans are read twice
+        mov cell_width(blk), n
+        mov mine, next
+        mov m, md
+        mov n, left
+        neg left
+        mov md.blocks, list
+        lea list[blk], list
+        mov list.number, col
+        mov list.flags, side
+        mov widths, wide
+        add wide[col], left
+        mov 0, mine
+        if left > 0 && side = MD_RIGHT { mov left, mine }
+        if left > 0 && side = MD_CENTER {
+            mov left, mine
+            sar 1, mine
+        }
+        sub mine, left
+        call pad(mine, mask)
+        call leaf(blk, mask)
+        call pad(left, mask)
+    }
+}
+
+function under_top {
+    regs  rbx k    : i64
+          r11 md   : reads *Markdown
+          r12 cols : i64
+          r13 mask : u32
+          r14 left : i64
+          rax list : *Block
+          rcx wide : *i64
+
+    preserve rbx, r12-r14 {
+        mov look, mask
+        or IN_MARK, mask
+        mov m, md
+        mov md.blocks, list
+        mov list[b].number, cols
+        mov 0, k
+        loop {
+            cmp cols, k
+            jge break
+            if k > 0 { call put(cross, 9, mask) }
+            mov widths, wide
+            mov wide[k], left
+            loop {
+                cmp 0, left
+                jle break
+                call put(dash, 3, mask)
+                dec left
+            }
+            inc k
+        }
+        call put("\n", 1, mask)
+    }
+}
+
+function table {
+    regs  rbx k     : i64
+          r11 md   : reads *Markdown
+          r12 end   : i64
+          r13 mask  : u32
+          r14 row   : u32               # how the row looks
+          r15 blk   : i64
+          rbp start : i64               # its first span
+          rax list  : *Block
+          rcx wide  : *i64
+          rax q     : *u8
+          rdi size  : i64
+          rdx bars  : u32
+          rax kind  : i32
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, blk
+        mov look, mask
+        mov look, row
+        mov m, md
+        mov md.blocks, list
+        lea list[blk], list
+        mov list.after, end
+        mov list.number, k
+        mov k, size
+        inc size
+        shl 3, size
+        mov heap_alloc(size), q
+        if q = 0 {
+            mov 1, failed
+            return
+        }
+        mov q as *i64, widths
+        mov widths, wide
+        loop {
+            mov 0, wide[k]
+            dec k
+            cmp 0, k
+        } jge
+        mov next, start
+        call measure(blk)
+        mov start, next
+        mov blk, k
+        inc k
+        loop {
+            cmp end, k
+            jge break
+            mov m, md
+            mov md.blocks, list
+            lea list[k], list
+            if list.kind = MD_ROW {
+                mov mask, row
+                if list.number = 0 { or IN_TOP, row }
+                call keep_place(list.from)
+            } else {
+                if list.number > 0 {
+                    mov row, bars
+                    or IN_MARK, bars
+                    call put(bar, 5, bars)
+                }
+                call cell(k, row)
+            }
+            inc k
+            mov 0, kind
+            if k < end {
+                mov m, md
+                mov md.blocks, list
+                mov list[k].kind, kind
+            }
+            if kind != MD_CELL {
+                call put("\n", 1, row)
+                and IN_TOP, row
+                if row != 0 { call under_top(blk, mask) }       # that was the first one
+            }
+        }
+        call heap_free(widths as *u8)
+        mov 0, widths
+    }
+}
+
+# ---- all of it --------------------------------------------------------
+
+function look_preview {
+    regs  rbx k    : i64
+          r11 mm   : reads *Markdown
+          r12 w    : *Look
+          r13 b    : *Block
+          r14 look : u32
+          r15 list : *Block
+          rbp sort : i32
+          rax v    : u32
+          rax kind : i32
+          rcx n    : i64
+          rdx one  : u32
+          rdi t    : *StrBuf
+
+    preserve rbx, rbp, r12-r15 {
+        mov out, w
+        mov out, o
+        mov md, m
+        mov src, p
+        mov 0, failed
+        mov 0, next
+        mov -1, before
+        mov 0, w.nlinks
+        mov 0, w.nplaces
+        lea w.shown, t
+        call strbuf_free(t)
+        lea w.shown, t
+        mov strbuf_init(t), status
+        if status < 0 { return }
+        lea w.addresses, t
+        call strbuf_free(t)
+        lea w.addresses, t
+        mov strbuf_init(t), status
+        if status < 0 { return }
+        mov 0, k
+        loop {
+            mov m, mm
+            cmp mm.nblocks, k
+            jge break
+            if failed = 1 { break }
+            mov mm.blocks, list
+            lea list[k], b
+            mov b.kind, kind
+            mov b.after, n
+            dec n
+            if kind = MD_LIST || kind = MD_QUOTE || (kind = MD_ITEM && n > k) {
+                inc k                   # it is what is in it that is written
+                continue
+            }
+            call gap(k)
+            call item_marks(k)
+            call keep_place(b.from)
+            mov around_block(k), v
+            mov v, look
+            mov b.kind, sort
+            if sort = MD_PARAGRAPH { call leaf(k, look) }
+            if sort = MD_HEADING {
+                mov b.number, n
+                dec n
+                mov 1, one
+                shl n, one
+                or one, look
+                call leaf(k, look)
+            }
+            if sort = MD_PARAGRAPH || sort = MD_HEADING || sort = MD_ITEM { call put("\n", 1, look) }
+            if sort = MD_CODE {
+                or IN_BLOCK + IN_LONG, look
+                call lines(k, look)
+            }
+            if sort = MD_MATH {
+                or IN_MATH, look
+                call math(k, look)
+            }
+            if sort = MD_RULE {
+                or IN_RULE, look
+                call rule(look)
+            }
+            mov k, before
+            inc k
+            if sort = MD_TABLE {
+                or IN_TABLE + IN_LONG, look
+                call table(before, look)
+                mov b.after, k
+                mov k, before
+                dec before
+            }
+        }
+        if failed = 1 {
+            mov NO_MEMORY, status
+            return
+        }
+    }
+    mov 0, status
+}

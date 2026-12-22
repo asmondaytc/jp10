@@ -1,0 +1,9 @@
+# A file another program has changed is written over with no question.
+file mdwindow.j10
+old
+        if yes = 1 {
+            mov ask_box(GTK_MESSAGE_WARNING, "Another program has changed this file.", "Saving puts your text in the place of what it wrote.", "Save anyway", 0), i
+new
+        if yes = 2 {
+            mov ask_box(GTK_MESSAGE_WARNING, "Another program has changed this file.", "Saving puts your text in the place of what it wrote.", "Save anyway", 0), i
+end

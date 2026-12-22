@@ -1,0 +1,302 @@
+######################################################################
+##  gen_data: the files the dupes benchmark reads
+######################################################################
+# gen_data, started in an empty folder where run.sh has made the folders,
+# writes always the same files:
+#   small/   40,000 files of 0 to 8 KiB in 400 folders, about a quarter of
+#            them from a shared pool: the cost per file
+#   large/   24 files of 64 MiB: eight contents, each with a copy, and one
+#            that differs only in its last byte: throughput
+#   mixed/   8,000 files, sizes from a few bytes to 16 MiB (log-normal,
+#            median about 24 KiB), with duplicates and look-alikes
+# A content is a number and a size: the number starts the generator that
+# makes its bytes, so nothing has to be kept to write it again.
+program gen_data
+use print
+use heap
+use files
+use strbuf
+use cmath
+
+const   MIB     = 1048576
+        BIGGEST = 64 * MIB
+        POOL    = 30000
+        NSMALL  = 40000
+        NMIXED  = 8000
+
+data    state : u64 = 20261216          # of the generator that chooses
+
+buffers pool_size  : i64[POOL]
+        mixed_size : i64[NMIXED]
+        mixed_id   : i64[NMIXED]
+        bytes      : *u8
+        name       : StrBuf
+
+functions
+    choose(rdi n: i64)                  # a whole number from 0 up to n - 1
+        returns rax r: i64
+        changes rcx, rdx, state
+    log_normal()                        # a size, e to a normal number
+        returns rax size: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, state
+    # the bytes of content id into the file NAME; its last one is changed
+    # if other is 1
+    put(rdi id: i64, rsi size: i64, rdx other: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, name
+        uses    bytes
+    path(rdi a: reads *u8, rsi i: i64)  # adds a and i to NAME
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, name
+    small()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, name, state, pool_size
+        uses    bytes
+    large()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, name
+        uses    bytes
+    mixed()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, name, state
+        changes mixed_size, mixed_id
+        uses    bytes
+
+    start()
+
+code
+function choose {
+    regs  rcx x : u64
+          rdx t : u64
+
+    mov state, x                        # xorshift64
+    mov x, t
+    shl 13, t
+    xor t, x
+    mov x, t
+    shr 7, t
+    xor t, x
+    mov x, t
+    shl 17, t
+    xor t, x
+    mov x, state
+    shr 1, x
+    mov x as i64, r
+    idiv n, r -> _, r
+}
+
+function log_normal {
+    stack sum : f64
+    regs  rbx k    : i64
+          rax c    : i64
+          xmm0 x   : f64
+          xmm1 y   : f64
+
+    preserve rbx {
+        mov 0.0, sum
+        mov 0, k
+        loop {                          # twelve even numbers: nearly normal
+            mov choose(1000000), c
+            cvtsi2sd c, y
+            divsd 1000000.0, y
+            addsd sum, y
+            mov y, sum
+            inc k
+            cmp 12, k
+        } jl
+        mov sum, x
+        subsd 6.0, x
+        mulsd 1.6, x
+        addsd 10.1, x
+        mov exp(x), x
+        mov 16 * MIB, size
+        if x < 16777216.0 {
+            fit x, size
+            je { call exit(1) }
+        }
+    }
+}
+
+function put {
+    regs  rbx n   : i64
+          r12 end : i64
+          rax x   : u64
+          rcx i   : i64
+          rdx t   : u64
+          r8  w   : *u64
+          r9  p   : *u8
+          rdi b   : *StrBuf
+          rdi q   : reads *u8
+          rax s   : i64
+
+    preserve rbx, r12 {
+        mov size, n
+        mov other, end
+        mov id as u64, x
+        imul 0x9E3779B97F4A7C15, x
+        or 1, x
+        mov bytes, p
+        mov p as *u64, w
+        mov 0, i
+        loop {                          # eight at a time, up to 7 too many
+            cmp n, i
+            jge break
+            mov x, t
+            shl 13, t
+            xor t, x
+            mov x, t
+            shr 7, t
+            xor t, x
+            mov x, t
+            shl 17, t
+            xor t, x
+            mov x, w[0]
+            add 8, w
+            add 8, i
+        }
+        if end = 1 && n > 0 { xor 1, p[n - 1] }
+        mov name.p, q
+        mov file_write_all(q, p, n), s
+        if s < 0 {
+            mov name.p, q
+            call eprint("gen_data: cannot write ", q, ": error ", s, "\n")
+            call exit(1)
+        }
+        lea name, b
+        mov name.length, n              # empty again, for the next name
+        call strbuf_remove(b, 0, n)
+    }
+}
+
+function path {
+    regs  rbx n : i64
+          rdi b : *StrBuf
+          rsi s : reads *u8
+
+    preserve rbx {
+        mov i, n
+        mov a, s
+        lea name, b
+        call strbuf_add(b, s)
+        lea name, b
+        call strbuf_add_i64(b, n)
+    }
+}
+
+function small {
+    regs  rbx i    : i64
+          r12 id   : i64
+          r13 size : i64
+          rax c    : i64
+
+    preserve rbx, r12, r13 {
+        mov 0, i
+        loop {                          # the pool: only sizes, until one is used
+            mov choose(8193), c
+            mov c, pool_size[i]
+            inc i
+            cmp POOL, i
+        } jl
+        mov 0, i
+        loop {
+            mov choose(100), c
+            if c < 25 {
+                mov choose(POOL), id
+                mov pool_size[id], size
+            } else {
+                mov choose(8192), size
+                inc size
+                mov i, id
+                add POOL, id
+            }
+            mov i, c
+            idiv 400, c -> _, c
+            call path("small/d", c)
+            call path("/f", i)
+            call put(id, size, 0)
+            inc i
+            cmp NSMALL, i
+        } jl
+    }
+}
+
+function large {
+    regs  rbx i  : i64
+          r12 id : i64
+
+    preserve rbx, r12 {
+        mov 0, i
+        loop {
+            mov 1000000, id
+            add i, id
+            call path("large/orig", i)
+            call put(id, BIGGEST, 0)
+            call path("large/copy", i)
+            call put(id, BIGGEST, 0)
+            call path("large/lookalike", i)
+            call put(id, BIGGEST, 1)
+            inc i
+            cmp 8, i
+        } jl
+    }
+}
+
+function mixed {
+    regs  rbx i     : i64
+          r12 id    : i64
+          r13 size  : i64
+          r14 other : i64
+          r15 total : i64
+          rax c     : i64
+
+    preserve rbx, r12-r15 {
+        mov 0, i
+        mov 0, total
+        loop {
+            mov 0, other
+            mov 100, c
+            if i > 0 { mov choose(100), c }
+            if c < 20 {                 # one there already, or nearly
+                mov choose(i), c
+                mov mixed_id[c], id
+                mov mixed_size[c], size
+                mov choose(100), c
+                if c < 20 { mov 1, other }
+            } else {
+                mov 2000000, id
+                add i, id
+                mov log_normal(), size
+            }
+            mov id, mixed_id[i]
+            mov size, mixed_size[i]
+            add size, total
+            mov i, c
+            idiv 97, c -> _, c
+            call path("mixed/dir", c)
+            mov i, c
+            idiv 13, c -> _, c
+            call path("/sub", c)
+            call path("/file", i)
+            call put(id, size, other)
+            inc i
+            cmp NMIXED, i
+        } jl
+        idiv MIB, total -> total, _
+        call print("small 40000 files, large 24 of 64 MiB, mixed 8000 (", total, " MiB)\n")
+    }
+}
+
+function start {
+    regs  rdi b : *StrBuf
+          rax p : *u8
+          rax s : i64
+
+    mov heap_alloc(BIGGEST + 8), p
+    if p = 0 {
+        call eprint("gen_data: no memory\n")
+        call exit(1)
+    }
+    mov p, bytes
+    lea name, b
+    mov strbuf_init(b), s
+    if s < 0 { call exit(1) }
+    call small()
+    call large()
+    call mixed()
+    call exit(0)
+}

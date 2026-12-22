@@ -1,0 +1,19 @@
+# refused: k is in rcx, which print_end on line
+program kept
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rcx k : i64
+
+    mov 3, k
+    loop {
+        call print(k, "\n")
+        dec k                   # print destroyed rcx
+        cmp 0, k
+    } jg
+    call exit(0)
+}

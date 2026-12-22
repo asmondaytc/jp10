@@ -1,0 +1,3168 @@
+######################################################################
+##  markdown.j10: reads markdown (stage 11)
+######################################################################
+# md_read finds the blocks and the spans of a text: what each is, where it
+# starts and ends, and where what is inside its marks starts and ends.  It
+# changes nothing and draws nothing: the editor, the preview and mdshow all
+# work from the same lists.
+#
+#     buffers m : Markdown
+#     ...
+#     lea m, mp
+#     mov md_read(mp, text, n), status
+#     ...                               # m.blocks[0] to m.blocks[m.nblocks - 1]
+#     call md_free(mp)
+#
+# Blocks come in the order they start, each before what is inside it.  A
+# leaf (paragraph, heading, code, math, cell) has its text as pieces, one for
+# each line, without the marks of the lists and quotes around it.  Spans are
+# the bold, italic, code, links, math and backslashes of a leaf, in the same
+# order: an outer one before what is inside it.  Every place is in bytes from
+# the start of the text.
+#
+# The rules are CommonMark's for what is in the list above and in docs/gtk.md;
+# anything else stays as the text it is.  The time grows with the size of the
+# text, whatever is in it.
+library markdown
+use heap
+use sort
+
+const   public MD_PARAGRAPH = 1
+        public MD_HEADING   = 2         # number: 1 to 6
+        public MD_CODE      = 3         # info to info_upto: the words after the fence
+        public MD_LIST      = 4         # number: the first one's, or -1 for bullets
+        public MD_ITEM      = 5         # number: its place in the list, from 0
+        public MD_QUOTE     = 6
+        public MD_RULE      = 7
+        public MD_TABLE     = 8         # number: how many columns
+        public MD_ROW       = 9         # number: 0 for the top one
+        public MD_CELL      = 10        # number: its column, from 0; flags: MD_LEFT ...
+        public MD_MATH      = 11        # $$ ... $$ on lines of its own
+
+        public MD_BOLD      = 1
+        public MD_ITALIC    = 2
+        public MD_CODE_SPAN = 3
+        public MD_LINK      = 4         # to to to_upto: the address
+        public MD_MATH_SPAN = 5
+        public MD_ESCAPE    = 6         # a backslash and the mark it makes plain
+
+        public MD_LOOSE     = 1         # flags of a list: its paragraphs stand apart
+        public MD_LEFT      = 1         # flags of a cell
+        public MD_RIGHT     = 2
+        public MD_CENTER    = 3
+
+        MARKS      = 189                # in marks, below: from and to of each
+        MD_BLANK   = 0x100              # flags: a blank line came after it (while reading)
+        NOT_BLANK  = -1 - MD_BLANK
+        MAX_LEVELS = 8                  # quote, list, item, list, item, leaf: 6 at most
+        MAX_PARENS = 32                 # in an address, one in the other
+        MAX_ITEMS  = 2                  # lists in lists
+        LINE_WORDS = 9
+        NO_MEMORY  = -12
+        BAD_SIZE   = -22
+
+struct  public Block {
+            kind: i32, depth: i32
+            from: i64, upto: i64        # all of it, its marks too
+            inner: i64, inner_upto: i64 # without its own marks
+            info: i64, info_upto: i64
+            number: i64
+            flags: i64
+            parent: i64                 # the block it is in, or -1
+            after: i64                  # the first block that is not inside it
+            piece: i64, pieces: i64     # a leaf: its first piece, and how many
+        }
+        public Span {
+            kind: i32, _pad: u32
+            block: i64                  # the leaf it is in
+            from: i64, upto: i64
+            inner: i64, inner_upto: i64
+            to: i64, to_upto: i64
+        }
+        public Piece {
+            from: i64, upto: i64
+            at: i64                     # where it starts in the leaf's text, one
+        }                               # byte between two pieces
+        public Markdown {
+            blocks: *Block, nblocks: i64, block_room: i64
+            spans:  *Span,  nspans: i64,  span_room: i64
+            pieces: *Piece, npieces: i64, piece_room: i64
+        }
+
+        # The text of a leaf is gone through once.  A run of * or _ may open or
+        # close; they are a list, and the ones used up leave it.
+        Delim {
+            c: i64, third: i64          # * or _; its length as written, by threes
+            opens: i64, closes: i64
+            pos: i64, left: i64         # what is left of it
+            prev: i64, next: i64        # or -1
+        }
+        Bracket { pos: i64, picture: i64, delims: i64 }
+        # A run of backticks; the next run of its size, and of one less (for when a
+        # backslash has made its first one plain), or -1.
+        Tick { pos: i64, size: i64, next: i64, less: i64 }
+
+        # The reader, while it goes through the text a line at a time.
+        State {
+            m: Markdown                 # the lists, until they are handed over
+            src: reads *u8, n: i64
+            failed: i64                 # no memory: everything after is skipped
+            # the line
+            pos: i64, col: i64          # how far into it, in bytes and in columns
+            start: i64, end: i64, next: i64     # and where the next one starts
+            nf: i64, nfcol: i64         # the first byte that is no space
+            indent: i64, blank: i64
+            kept: i64[LINE_WORDS]       # those nine, while start_math reads on
+            # the blocks still open, from the outside in
+            level: i64                  # how many
+            open: i64[MAX_LEVELS]       # each one's place in the list of blocks
+            need: i64[MAX_LEVELS]       # an item: the columns its text starts after
+            mark: i64[MAX_LEVELS]       # a list: its bullet, or . or )
+            last: i64[MAX_LEVELS]       # its last block so far, or -1
+            fence_size: i64, fence_indent: i64
+            fence: u8, _pad: u8[7]
+            aligns: *u8, align_room: i64     # one byte for each column of the table
+            # the text of one leaf, its lines joined
+            block: i64
+            joined: *u8, joined_room: i64, size: i64
+            delims: *Delim, delim_room: i64, ndelims: i64
+            brackets: *Bracket, bracket_room: i64, nbrackets: i64
+            floor: i64                  # the brackets below it have a link in them
+            ticks: *Tick, tick_room: i64, nticks: i64
+            heads: *i64, head_room: i64 # the first run of each size, while they are linked
+            most: i64                   # backticks in the longest run
+            no_single: i64, no_double: i64      # no $, or $$, further on
+            # code, for a $$ at the start of a line: ticks are the whole text's then
+            ticks_made: i64
+            region: i64[MAX_LEVELS + 1] # as far as math could go, for each base
+            para: i64, seen: i64        # the paragraph gone through for code, and how far
+            resume: i64                 # where math_end goes on, past code
+            dest: i64, dest_upto: i64   # the address link_end found
+        }
+# Unicode's punctuation above ASCII (category P), from and to: whether * and _
+# open or close depends on the characters beside them.
+data    marks  : i32[378] = {
+            0xA1, 0xA1, 0xA7, 0xA7, 0xAB, 0xAB, 0xB6, 0xB7, 0xBB, 0xBB,
+            0xBF, 0xBF, 0x37E, 0x37E, 0x387, 0x387, 0x55A, 0x55F, 0x589, 0x58A,
+            0x5BE, 0x5BE, 0x5C0, 0x5C0, 0x5C3, 0x5C3, 0x5C6, 0x5C6, 0x5F3, 0x5F4,
+            0x609, 0x60A, 0x60C, 0x60D, 0x61B, 0x61B, 0x61D, 0x61F, 0x66A, 0x66D,
+            0x6D4, 0x6D4, 0x700, 0x70D, 0x7F7, 0x7F9, 0x830, 0x83E, 0x85E, 0x85E,
+            0x964, 0x965, 0x970, 0x970, 0x9FD, 0x9FD, 0xA76, 0xA76, 0xAF0, 0xAF0,
+            0xC77, 0xC77, 0xC84, 0xC84, 0xDF4, 0xDF4, 0xE4F, 0xE4F, 0xE5A, 0xE5B,
+            0xF04, 0xF12, 0xF14, 0xF14, 0xF3A, 0xF3D, 0xF85, 0xF85, 0xFD0, 0xFD4,
+            0xFD9, 0xFDA, 0x104A, 0x104F, 0x10FB, 0x10FB, 0x1360, 0x1368, 0x1400, 0x1400,
+            0x166E, 0x166E, 0x169B, 0x169C, 0x16EB, 0x16ED, 0x1735, 0x1736, 0x17D4, 0x17D6,
+            0x17D8, 0x17DA, 0x1800, 0x180A, 0x1944, 0x1945, 0x1A1E, 0x1A1F, 0x1AA0, 0x1AA6,
+            0x1AA8, 0x1AAD, 0x1B4E, 0x1B4F, 0x1B5A, 0x1B60, 0x1B7D, 0x1B7F, 0x1BFC, 0x1BFF,
+            0x1C3B, 0x1C3F, 0x1C7E, 0x1C7F, 0x1CC0, 0x1CC7, 0x1CD3, 0x1CD3, 0x2010, 0x2027,
+            0x2030, 0x2043, 0x2045, 0x2051, 0x2053, 0x205E, 0x207D, 0x207E, 0x208D, 0x208E,
+            0x2308, 0x230B, 0x2329, 0x232A, 0x2768, 0x2775, 0x27C5, 0x27C6, 0x27E6, 0x27EF,
+            0x2983, 0x2998, 0x29D8, 0x29DB, 0x29FC, 0x29FD, 0x2CF9, 0x2CFC, 0x2CFE, 0x2CFF,
+            0x2D70, 0x2D70, 0x2E00, 0x2E2E, 0x2E30, 0x2E4F, 0x2E52, 0x2E5D, 0x3001, 0x3003,
+            0x3008, 0x3011, 0x3014, 0x301F, 0x3030, 0x3030, 0x303D, 0x303D, 0x30A0, 0x30A0,
+            0x30FB, 0x30FB, 0xA4FE, 0xA4FF, 0xA60D, 0xA60F, 0xA673, 0xA673, 0xA67E, 0xA67E,
+            0xA6F2, 0xA6F7, 0xA874, 0xA877, 0xA8CE, 0xA8CF, 0xA8F8, 0xA8FA, 0xA8FC, 0xA8FC,
+            0xA92E, 0xA92F, 0xA95F, 0xA95F, 0xA9C1, 0xA9CD, 0xA9DE, 0xA9DF, 0xAA5C, 0xAA5F,
+            0xAADE, 0xAADF, 0xAAF0, 0xAAF1, 0xABEB, 0xABEB, 0xFD3E, 0xFD3F, 0xFE10, 0xFE19,
+            0xFE30, 0xFE52, 0xFE54, 0xFE61, 0xFE63, 0xFE63, 0xFE68, 0xFE68, 0xFE6A, 0xFE6B,
+            0xFF01, 0xFF03, 0xFF05, 0xFF0A, 0xFF0C, 0xFF0F, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF20,
+            0xFF3B, 0xFF3D, 0xFF3F, 0xFF3F, 0xFF5B, 0xFF5B, 0xFF5D, 0xFF5D, 0xFF5F, 0xFF65,
+            0x10100, 0x10102, 0x1039F, 0x1039F, 0x103D0, 0x103D0, 0x1056F, 0x1056F, 0x10857, 0x10857,
+            0x1091F, 0x1091F, 0x1093F, 0x1093F, 0x10A50, 0x10A58, 0x10A7F, 0x10A7F, 0x10AF0, 0x10AF6,
+            0x10B39, 0x10B3F, 0x10B99, 0x10B9C, 0x10D6E, 0x10D6E, 0x10EAD, 0x10EAD, 0x10F55, 0x10F59,
+            0x10F86, 0x10F89, 0x11047, 0x1104D, 0x110BB, 0x110BC, 0x110BE, 0x110C1, 0x11140, 0x11143,
+            0x11174, 0x11175, 0x111C5, 0x111C8, 0x111CD, 0x111CD, 0x111DB, 0x111DB, 0x111DD, 0x111DF,
+            0x11238, 0x1123D, 0x112A9, 0x112A9, 0x113D4, 0x113D5, 0x113D7, 0x113D8, 0x1144B, 0x1144F,
+            0x1145A, 0x1145B, 0x1145D, 0x1145D, 0x114C6, 0x114C6, 0x115C1, 0x115D7, 0x11641, 0x11643,
+            0x11660, 0x1166C, 0x116B9, 0x116B9, 0x1173C, 0x1173E, 0x1183B, 0x1183B, 0x11944, 0x11946,
+            0x119E2, 0x119E2, 0x11A3F, 0x11A46, 0x11A9A, 0x11A9C, 0x11A9E, 0x11AA2, 0x11B00, 0x11B09,
+            0x11BE1, 0x11BE1, 0x11C41, 0x11C45, 0x11C70, 0x11C71, 0x11EF7, 0x11EF8, 0x11F43, 0x11F4F,
+            0x11FFF, 0x11FFF, 0x12470, 0x12474, 0x12FF1, 0x12FF2, 0x16A6E, 0x16A6F, 0x16AF5, 0x16AF5,
+            0x16B37, 0x16B3B, 0x16B44, 0x16B44, 0x16D6D, 0x16D6F, 0x16E97, 0x16E9A, 0x16FE2, 0x16FE2,
+            0x1BC9F, 0x1BC9F, 0x1DA87, 0x1DA8B, 0x1E5FF, 0x1E5FF, 0x1E95E, 0x1E95F }
+        by_from : i64[2] = { offsetof(Span, from), SORT_I64 }
+buffers s : State
+
+functions
+    # The blocks and spans of n bytes of text.  out's lists come from the
+    # heap: md_free gives them back, also after a failure.
+    public md_read(rdi out: *Markdown, rsi src: reads *u8, rdx n: i64)
+        returns rax i64                 # 0, -12, or -22 for n below 0
+        uses marks, by_from
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, s
+    public md_free(rdi out: *Markdown)  # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the lists ----
+    # Room for need items of size bytes: the piece at p, grown if room is too
+    # small.  s.failed when there is no memory.
+    room_for(rdi p: **u8, rsi room: *i64, rdx need: i64, rcx size: i64)
+        returns rax i64                 # 1, or 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    piece_add(rdi from: i64, rsi upto: i64)      # to the innermost open block
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+    # A block inside the innermost open one, open itself from now on.
+    block_open(rdi kind: i32, rsi from: i64, rdx inner: i64)
+        returns rax *Block              # 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    close_to(rdi level: i64)            # ends the open blocks from level on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+    top()                               # the innermost open block
+        returns rax b: *Block
+        uses s
+        changes rcx, r11
+    kind_at(rdi level: i64)             # the kind of an open block; 0: not one
+        returns rax i32
+        uses s
+        changes rcx, r11
+
+    # ---- a line ----
+    line_at(rdi at: i64)                # the line that starts at at
+        changes rax, rcx, rdx, rsi, s
+    line_keep()                         # the line as it is, for line_back
+        changes rax, rcx, rdx, rsi, s
+    line_back()
+        changes rax, rcx, rdx, rsi, s
+    look()                              # the first byte that is no space
+        changes rax, rcx, rdx, rsi, rdi, r11, s
+    advance(rdi cols: i64)              # this many columns on; a tab may be cut
+        changes rax, rcx, rdx, rsi, rdi, s
+    match(rdi levels: i64)              # how many of the first open blocks go on
+        returns rax i64                 # in this line; -1: it ended the code
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    code_goes_on(rdi level: i64)        # a line of code; 0: the line that ends it
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    to_text()                           # on to s.nf
+        changes rax, s
+    after_quote()                       # past the > at s.nf
+        changes rax, rcx, rdx, rsi, rdi, s
+    read_line()
+        changes rax, rbx, rcx, rdx, rbp, rsi, rdi, r8-r15, s
+    note_blank(rdi level: i64)          # what a list needs to know: MD_BLANK
+        uses s
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+
+    # ---- how a block starts: each looks at s.nf ----
+    run_of(rdi at: i64, rsi c: u8)      # how many of c stand at at, in the line
+        returns rax count: i64
+        uses s
+        changes rcx, rdx
+    blank_from(rdi at: i64)             # nothing but spaces from at to the end
+        returns rax i64
+        uses s
+        changes rcx, rdx, rdi
+    trim(rdi from: i64, rsi upto: i64)  # upto without the spaces before it
+        returns rax end: i64
+        uses s
+        changes rcx, rdx
+    is_rule()                           # ---, ***, ___, with spaces or not
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8
+    # A list's mark at s.nf: how many bytes, or 0.  under: it would end a
+    # paragraph, which only 1. and a mark with text after it can.
+    list_mark(rdi under: i64, rsi number: *i64, r9 mark: *i64)
+        returns rax i64
+        uses s
+        changes rcx, rdx, rdi, r8, r10, r11
+    start_heading(rdi base: i64)        # 1: it was one, and the line is done
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    start_fence(rdi base: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    start_math(rdi base: i64)           # it reads on to the line with the end
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    start_item(rdi size: i64)           # in the list that is the innermost block
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+
+    # ---- tables ----
+    next_bar(rdi at: i64, rsi upto: i64)        # the next | with no backslash, or upto
+        returns rax bar: i64
+        uses s
+        changes rcx, rdx, rdi
+    row_ends(rdi from: *i64, rsi upto: *i64)    # a row without its outer bars
+        uses s
+        changes rax, rcx, rdx, r8, r9
+    count_cells(rdi from: i64, rsi upto: i64)
+        returns rax count: i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8, r9
+    read_dashes()                       # the line under a table's top row: how many
+        returns rax i64                 # columns, their sides in s.aligns; 0: not one
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    start_table()                       # after a paragraph line; 1: it was one
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    row_add(rdi from: i64, rsi upto: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+
+    # The next $$ in the line, with no backslash before it and not in code, or
+    # -1.  Code that goes over the end of the line ends at s.resume.
+    math_end(rdi at: i64, rsi upto: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    math_region(rdi base: i64)          # where the lines math could have end: at a
+        returns rax i64                 # blank one, or outside the list or quote
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    in_code(rdi base: i64, rsi upto: i64)       # is s.nf in code that the
+        returns rax i64                 # paragraph began in a line before?
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    find_loose()                        # which lists' paragraphs stand apart
+        uses s
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    ends_blank(rdi b: i64)              # a blank line after it, or after its last
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8, r11
+
+    free_scratch()
+        uses s
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the spans of a leaf: places are in s.joined ----
+    read_spans(rdi block: i64)
+        uses marks, by_from
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, s
+    join()                              # the pieces of s.block, one text
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+    find_ticks(rdi t: reads *u8, rsi n: i64)    # the backticks of a text; 0: no
+        returns rax i64                 # memory
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    # Past the code that starts with the backticks at at, if it ends before
+    # upto; or past those backticks, which are plain then.
+    code_end(rdi at: i64, rsi upto: i64)
+        returns rax i64
+        uses s
+        changes rcx, rdx, rdi, r8-r11
+    span_add(rdi kind: i32, rsi from: i64, rdx upto: i64, rcx inner: i64, r8 inner_upto: i64)
+        returns rax *Span               # 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    is_mark(rdi c: i64)                 # ASCII punctuation
+        returns rax i64
+    kind_of(rdi c: i64)                 # a character: 1 a space, 2 punctuation, or 0
+        returns rax i64
+        uses marks
+        changes rcx, rdx, rsi, r8, r11
+    char_at(rdi at: i64)                # the character that starts there; '\n' at the end
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8
+    char_before(rdi at: i64)            # '\n' at the start
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8
+    bars(rdi at: i64, rsi upto: i64)    # each \| in code or math in a cell: a | even
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s      # there
+    # Each of these is at its first mark, and gives where to go on.
+    code_span(rdi at: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    math_span(rdi at: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    delim_add(rdi at: i64)
+        returns rax i64
+        uses marks
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    bracket_add(rdi at: i64, rsi picture: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+    bracket_end(rdi at: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    # The next $, or $$, with no backslash before it and not in code; or -1.
+    next_dollar(rdi at: i64, rsi two: i64)
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8-r11
+    link_end(rdi at: i64)               # (address) at at: after it, or -1
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    skip_space(rdi at: i64)             # spaces and at most one line end
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi
+    emphasis(rdi bottom: i64)           # pairs the runs from bottom on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, s
+    take_out(rdi d: i64)                  # a run out of the list
+        uses s
+        changes rax, rcx, rdx, r11
+    place_of(rdi at: i64)               # where a place of the leaf is in the text
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, r8, r9, r11
+    end_of(rdi upto: i64)               # the same for an end
+        returns rax i64
+        uses s
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
+
+code
+# ---- the lists --------------------------------------------------------
+
+function room_for {
+    regs  rbx keep  : **u8
+          r12 kroom : *i64
+          r13 want  : i64
+          r8  bytes : i64
+          rax q     : *u8
+          rdi old   : *u8
+
+    if need <= room[0] { return 1 }
+    preserve rbx, r12, r13 {
+        mov p, keep
+        mov room, kroom
+        mov room[0], want
+        add want, want                  # twice as many, or what is needed
+        if want < 16 { mov 16, want }
+        if want < need { mov need, want }
+        mov want, bytes
+        imul size, bytes
+        mov keep[0], old
+        if old = 0 {
+            mov heap_alloc(bytes), q
+        } else {
+            mov heap_resize(old, bytes), q
+        }
+        if q = 0 {
+            mov 1, s.failed
+            return 0
+        }
+        mov q, keep[0]
+        mov want, kroom[0]
+    }
+    return 1
+}
+
+function top {
+    regs  rcx k : i64
+
+    mov s.level, k
+    mov s.open[k - 1], k
+    mov s.m.blocks, b
+    lea b[k], b
+}
+
+function kind_at {
+    regs  rcx k    : i64
+          rax kind : i32
+          rax list : *Block
+
+    mov level, k
+    if k < 0 || k >= s.level { return 0 }
+    mov s.open[k], k
+    mov s.m.blocks, list
+    mov list[k].kind, kind
+    return kind
+}
+
+function piece_add {
+    regs  r12 a    : i64
+          r13 z    : i64
+          rax ok   : i64
+          rax b    : *Block
+          rdi list : **Piece
+          rsi room : *i64
+          rdx k    : i64
+          rcx p    : *Piece
+          r8  at   : i64
+
+    preserve r12, r13 {
+        mov from, a
+        mov upto, z
+        lea s.m.pieces, list
+        lea s.m.piece_room, room
+        mov s.m.npieces, k
+        inc k
+        mov room_for(list as **u8, room, k, sizeof(Piece)), ok
+        if ok = 0 { return }
+        mov top(), b
+        mov s.m.npieces, k
+        mov s.m.pieces, p
+        lea p[k], p
+        mov 0, at
+        if b.pieces = 0 {
+            mov k, b.piece
+        } else {                        # one byte after the piece before
+            mov p[-1].at, at
+            add p[-1].upto, at
+            sub p[-1].from, at
+            inc at
+        }
+        mov a, p.from
+        mov z, p.upto
+        mov at, p.at
+        inc b.pieces
+        inc s.m.npieces
+    }
+}
+
+function block_open {
+    regs  rbx k     : i32
+          r12 a     : i64
+          r13 in    : i64
+          rax ok    : i64
+          rax b     : *Block
+          rdi list  : **Block
+          rsi room  : *i64
+          rdx place : i64
+          rcx up    : i64
+          r8  lev   : i64
+
+    preserve rbx, r12, r13 {
+        mov kind, k
+        mov from, a
+        mov inner, in
+        lea s.m.blocks, list
+        lea s.m.block_room, room
+        mov s.m.nblocks, place
+        inc place
+        mov room_for(list as **u8, room, place, sizeof(Block)), ok
+        if ok = 0 { return 0 }
+        mov s.m.nblocks, place
+        mov s.level, lev
+        mov -1, up
+        if lev > 0 {
+            mov s.open[lev - 1], up
+            mov place, s.last[lev - 1]
+        }
+        mov place, s.open[lev]
+        mov -1, s.last[lev]
+        inc s.level
+        inc s.m.nblocks
+        mov s.m.blocks, b
+        lea b[place], b
+        mov k, b.kind
+        mov lev, place
+        fit place, b.depth
+        je { mov 0, b.depth }
+        mov a, b.from
+        mov in, b.upto
+        mov in, b.inner
+        mov in, b.inner_upto
+        mov 0, b.info
+        mov 0, b.info_upto
+        mov 0, b.number
+        mov 0, b.flags
+        mov up, b.parent
+        mov 0, b.after
+        mov 0, b.piece
+        mov 0, b.pieces
+    }
+    return b
+}
+
+function close_to {
+    regs  r12 want : i64
+          r13 b    : *Block
+          rax k    : i64
+          rcx last : i64
+          rdx kind : i32
+          r8  z    : i64
+          r9  p    : *Piece
+          r9  list : *Block
+
+    preserve r12, r13 {
+        mov level, want
+        loop {
+            cmp want, s.level
+            jle break
+            dec s.level
+            mov s.level, k
+            mov s.last[k], last
+            mov s.open[k], k
+            mov s.m.blocks, b
+            lea b[k], b
+            mov s.m.nblocks, k
+            mov k, b.after
+            mov b.kind, kind
+            if kind = MD_PARAGRAPH || kind = MD_CODE || kind = MD_MATH {
+                if b.pieces > 0 {
+                    mov b.piece, k
+                    mov s.m.pieces, p
+                    lea p[k], p
+                    mov p.from, k
+                    mov k, b.inner
+                    mov b.piece, k
+                    add b.pieces, k
+                    mov s.m.pieces, p
+                    lea p[k - 1], p
+                    mov p.upto, z
+                    if kind = MD_PARAGRAPH {
+                        mov trim(p.from, z), z
+                        mov b.piece, k
+                        add b.pieces, k
+                        mov s.m.pieces, p
+                        lea p[k - 1], p
+                        mov z, p.upto
+                    }
+                    mov z, b.inner_upto
+                    if z > b.upto { mov z, b.upto }
+                }
+            } else {
+                if last >= 0 {          # as far as its last block
+                    mov s.m.blocks, list
+                    mov list[last].upto, z
+                    if z > b.upto { mov z, b.upto }
+                    if kind != MD_ROW { mov b.upto, b.inner_upto }
+                }
+            }
+            mov b.upto, z
+            if b.inner > z {            # a mark, and then only spaces
+                mov z, b.inner
+                mov z, b.inner_upto
+            }
+        }
+    }
+}
+
+# ---- a line -----------------------------------------------------------
+
+function line_at {
+    regs  rax k : i64
+          rcx t : reads *u8
+          rdx c : u8
+          rsi n : i64
+
+    mov s.src, t
+    mov s.n, n
+    mov at, k
+    mov 0, c
+    loop {
+        cmp n, k
+        jge break
+        mov t[k], c
+        if c = '\n' || c = '\r' { break }
+        inc k
+    }
+    mov at, s.start
+    mov at, s.pos
+    mov 0, s.col
+    mov k, s.end
+    if k < n {                          # its end is one byte, or \r\n
+        inc k
+        if c = '\r' && k < n {
+            mov t[k], c
+            if c = '\n' { inc k }
+        }
+    }
+    mov k, s.next
+}
+
+function line_keep {
+    regs  rcx k : i64
+          rdx p : *i64
+          rsi q : *i64
+
+    lea s.pos, p
+    lea s.kept, q
+    mov 0, k
+    loop {
+        mov p[k], q[k] via rax
+        inc k
+        cmp LINE_WORDS, k
+    } jl
+}
+
+function line_back {
+    regs  rcx k : i64
+          rdx p : *i64
+          rsi q : *i64
+
+    lea s.pos, p
+    lea s.kept, q
+    mov 0, k
+    loop {
+        mov q[k], p[k] via rax
+        inc k
+        cmp LINE_WORDS, k
+    } jl
+}
+
+function look {
+    regs  rax k   : i64
+          rcx t   : reads *u8
+          rdx c   : u8
+          rsi col : i64
+          rdi w   : i64
+
+    mov s.src, t
+    mov s.pos, k
+    mov s.col, col
+    mov 1, s.blank
+    loop {
+        cmp s.end, k
+        jge break
+        mov t[k], c
+        if c = '\t' {
+            or 3, col                   # to the next multiple of 4
+        } else {
+            if c != ' ' {
+                mov 0, s.blank
+                break
+            }
+        }
+        inc col
+        inc k
+    }
+    mov k, s.nf
+    mov col, s.nfcol
+    mov col, w
+    sub s.col, w
+    mov w, s.indent
+}
+
+function advance {
+    regs  rax k    : i64
+          rcx t    : reads *u8
+          rdx c    : u8
+          rsi step : i64
+
+    mov s.src, t
+    mov s.pos, k
+    loop {
+        cmp 0, cols
+        jle break
+        cmp s.end, k
+        jge break
+        mov t[k], c
+        mov 1, step
+        if c = '\t' {
+            mov s.col, step
+            and 3, step
+            neg step
+            add 4, step                 # the columns left of the tab
+        }
+        if step <= cols { inc k } else { mov cols, step }
+        add step, s.col
+        sub step, cols
+    }
+    mov k, s.pos
+}
+
+function match {
+    regs  rbx i    : i64
+          r12 all  : i64
+          rax kind : i32
+          rax k    : i64
+          rcx t    : reads *u8
+          rcx b    : *Block
+          rdx c    : u8
+          rdi x    : i64
+
+    preserve rbx, r12 {
+        mov levels, all
+        mov 0, i
+        loop {
+            cmp all, i
+            jge break
+            mov kind_at(i), kind
+            if kind = MD_LIST {
+                inc i
+                continue
+            }
+            if kind = MD_CODE {
+                mov code_goes_on(i), k
+                if k = 0 { return -1 }
+                inc i
+                continue
+            }
+            if kind = MD_QUOTE {
+                call look()
+                if s.blank = 1 || s.indent > 3 { break }
+                mov s.nf, k
+                mov s.src, t
+                mov t[k], c
+                cmp '>', c
+                jne break
+                call after_quote()
+                inc i
+                continue
+            }
+            if kind = MD_ITEM {
+                call look()
+                mov s.need[i], x
+                if s.indent >= x {
+                    call advance(x)
+                } else {
+                    if s.blank = 0 || s.last[i] < 0 { break }
+                    call to_text()
+                }
+                inc i
+                continue
+            }
+            call look()                 # a paragraph or a table: up to a blank line
+            cmp 1, s.blank
+            je break
+            inc i
+        }
+        mov i, k
+    }
+    return k
+}
+
+# A line of the code that is open at a level: 0 if it is the end of it.
+function code_goes_on {
+    regs  rbx k     : i64
+          r12 lev   : i64
+          rax yes   : i64
+          rcx t     : reads *u8
+          rdx c     : u8
+          rax b     : *Block
+
+    preserve rbx, r12 {
+        mov level, lev
+        call look()
+        if s.blank = 0 && s.indent <= 3 {
+            mov run_of(s.nf, s.fence), k
+            if k >= s.fence_size {
+                add s.nf, k
+                mov blank_from(k), yes
+                if yes = 1 {
+                    mov top(), b
+                    mov k, b.upto
+                    call close_to(lev)
+                    return 0
+                }
+            }
+        }
+        mov s.fence_indent, k           # as many spaces less as the fence has
+        loop {
+            cmp 0, k
+            jle break
+            mov s.pos, lev
+            cmp s.end, lev
+            jge break
+            mov s.src, t
+            mov t[lev], c
+            if c != ' ' && c != '\t' { break }
+            call advance(1)
+            dec k
+        }
+    }
+    return 1
+}
+
+function to_text {
+    mov s.nf, s.pos via rax
+    mov s.nfcol, s.col via rax
+}
+
+function after_quote {
+    regs  rax k : i64
+          rcx t : reads *u8
+          rdx c : u8
+
+    call to_text()
+    inc s.pos
+    inc s.col
+    mov s.pos, k
+    if k < s.end {                      # one space belongs to it
+        mov s.src, t
+        mov t[k], c
+        if c = ' ' || c = '\t' { call advance(1) }
+    }
+}
+
+function note_blank {
+    regs  rcx k    : i64
+          rdx b    : *Block
+          rsi last : i64
+          rax kind : i32
+          r8  keep : i64
+
+    # only the innermost block that goes on may have the line as its last
+    mov s.level, k
+    loop {
+        dec k
+        cmp 0, k
+        jl break
+        mov s.open[k], keep
+        mov s.m.blocks, b
+        lea b[keep], b
+        and NOT_BLANK, b.flags
+    }
+    if s.blank = 0 || level = 0 { return }
+    mov level, k
+    dec k
+    mov s.last[k], last
+    if last >= 0 {
+        mov s.m.blocks, b
+        lea b[last], b
+        or MD_BLANK, b.flags
+    }
+    mov s.open[k], keep
+    mov s.m.blocks, b
+    lea b[keep], b
+    mov b.kind, kind
+    if kind = MD_QUOTE || kind = MD_CODE { return }
+    if kind = MD_ITEM && last < 0 {     # an item that starts with this line
+        mov s.start, keep
+        if b.from >= keep { return }
+    }
+    or MD_BLANK, b.flags
+}
+
+function read_line {
+    regs  rbx lv     : i64              # the open blocks this line goes on with
+          r12 base   : i64              # where a new block would go
+          r13 cont   : i32              # the innermost of them
+          r14 opened : i64
+          r15 at     : i64
+          rbp items  : i64
+          rax k      : i64
+          rax kind   : i32
+          rcx t      : reads *u8
+          rdx c      : u8
+          rax b      : *Block
+          rsi np     : *i64
+          r9  mp     : *i64
+    stack number : i64
+          mark   : i64
+          size   : i64
+
+    mov match(s.level), lv
+    if lv < 0 { return }                # the end of the code
+    mov lv, k
+    dec k
+    mov kind_at(k), cont
+    if cont = MD_CODE {
+        call piece_add(s.pos, s.end)
+        mov 0, s.blank
+        call note_blank(lv)
+        return
+    }
+    mov 0, opened
+    loop {
+        call look()
+        cmp 1, s.blank
+        je break
+        cmp 3, s.indent
+        jg break
+        mov s.nf, at
+        mov lv, base
+        if cont = MD_PARAGRAPH || cont = MD_TABLE || cont = MD_LIST { dec base }
+        mov s.src, t
+        mov t[at], c
+
+        if c = '>' && base = 0 {        # a quote, but not in anything
+            call close_to(0)
+            mov at, k
+            inc k
+            mov block_open(MD_QUOTE, at, k), b
+            if b = 0 { return }
+            call after_quote()
+            mov 1, lv
+            mov MD_QUOTE, cont
+            mov 1, opened
+            continue
+        }
+        mov 0, k
+        if c = '#' { mov start_heading(base), k }
+        mov s.src, t
+        if k = 0 {
+            mov t[at], c
+            if c = '`' || c = '~' { mov start_fence(base), k }
+        }
+        mov s.src, t
+        if k = 0 {
+            mov t[at], c
+            if c = '$' { mov start_math(base), k }
+        }
+        if k = 1 {
+            if s.failed = 0 { call note_blank(s.level) }
+            return
+        }
+        mov s.src, t
+        mov t[at], c
+        if cont = MD_PARAGRAPH && c = '-' {     # --- under a paragraph is text
+            mov run_of(at, '-'), k
+            add at, k
+            mov blank_from(k), k
+            cmp 1, k
+            je break
+        }
+        mov s.src, t
+        mov t[at], c
+        if c = '-' || c = '*' || c = '_' {
+            mov is_rule(), k
+            if k = 1 {
+                call close_to(base)
+                mov trim(at, s.end), k
+                mov block_open(MD_RULE, at, k), b
+                if b = 0 { return }
+                call close_to(base)
+                call note_blank(s.level)
+                return
+            }
+        }
+        mov 0, k
+        if cont = MD_PARAGRAPH { mov 1, k }
+        lea number, np
+        lea mark, mp
+        mov list_mark(k, np, mp), k
+        cmp 0, k
+        je break                        # nothing starts here
+        mov k, size
+        mov 0, items                    # how many lists it would be in
+        mov 0, at
+        loop {
+            cmp base, at
+            jge break
+            mov kind_at(at), kind
+            if kind = MD_ITEM { inc items }
+            inc at
+        }
+        cmp MAX_ITEMS, items
+        jge break                       # a third one is text
+        mov 0, k
+        if cont = MD_LIST {
+            mov s.mark[lv - 1], k
+            if k = mark { mov 1, k } else { mov 0, k }
+        }
+        if k = 1 {
+            call close_to(lv)           # one item more
+        } else {
+            call close_to(base)
+            mov s.nf, at
+            mov block_open(MD_LIST, at, at), b
+            if b = 0 { return }
+            mov number, at
+            mov at, b.number
+            mov s.level, lv
+            mov mark, k
+            mov k, s.mark[lv - 1]
+        }
+        call start_item(size)
+        if s.failed = 1 { return }
+        mov s.level, lv
+        mov MD_ITEM, cont
+        mov 1, opened
+    }
+
+    mov s.level, k
+    dec k
+    mov kind_at(k), kind
+    if opened = 0 && lv < s.level && s.blank = 0 && kind = MD_PARAGRAPH {
+        call piece_add(s.nf, s.end)     # a paragraph goes on without the marks
+        call note_blank(lv)
+        return
+    }
+    if opened = 0 { call close_to(lv) }
+    if s.blank = 1 {
+        call note_blank(lv)
+        return
+    }
+    if cont = MD_PARAGRAPH {
+        mov start_table(), k
+        if k = 0 { call piece_add(s.nf, s.end) }
+        call note_blank(s.level)
+        return
+    }
+    if cont = MD_TABLE {
+        call row_add(s.nf, s.end)
+        call note_blank(s.level)
+        return
+    }
+    if cont = MD_LIST {
+        dec lv
+        call close_to(lv)
+    }
+    mov block_open(MD_PARAGRAPH, s.nf, s.nf), b
+    if b = 0 { return }
+    call piece_add(s.nf, s.end)
+    call note_blank(s.level)
+}
+
+# ---- how a block starts -----------------------------------------------
+
+function run_of {
+    regs  rcx t : reads *u8
+          rdx k : i64
+
+    mov s.src, t
+    mov at, k
+    loop {
+        cmp s.end, k
+        jge break
+        cmp c, t[k]
+        jne break
+        inc k
+    }
+    sub at, k
+    mov k, count
+}
+
+function blank_from {
+    regs  rcx t : reads *u8
+          rdx c : u8
+
+    mov s.src, t
+    loop {
+        cmp s.end, at
+        jge break
+        mov t[at], c
+        if c != ' ' && c != '\t' { return 0 }
+        inc at
+    }
+    return 1
+}
+
+function trim {
+    regs  rcx t : reads *u8
+          rdx c : u8
+
+    mov s.src, t
+    mov upto, end
+    loop {
+        cmp from, end
+        jle break
+        mov t[end - 1], c
+        if c != ' ' && c != '\t' { break }
+        dec end
+    }
+}
+
+function is_rule {
+    regs  rcx t     : reads *u8
+          rdx c     : u8
+          rsi k     : i64
+          rdi mark  : u8
+          r8  count : i64
+
+    mov s.src, t
+    mov s.nf, k
+    mov t[k], mark
+    mov 0, count
+    loop {
+        cmp s.end, k
+        jge break
+        mov t[k], c
+        if c = mark {
+            inc count
+        } else {
+            if c != ' ' && c != '\t' { return 0 }
+        }
+        inc k
+    }
+    if count < 3 { return 0 }
+    return 1
+}
+
+function list_mark {
+    regs  rcx t : reads *u8
+          rdx c : u8
+          rax k : i64
+          r8  v : i64
+          r10 d : i64
+
+    mov s.src, t
+    mov s.nf, k
+    mov t[k], c
+    mov -1, v
+    if c = '-' || c = '*' || c = '+' {
+        inc k
+    } else {
+        loop {                          # up to nine digits, then . or )
+            cmp s.end, k
+            jge break
+            mov t[k], c
+            if c < '0' || c > '9' { break }
+            if v < 0 { mov 0, v }
+            mov c, d
+            sub '0', d
+            imul 10, v
+            add d, v
+            inc k
+        }
+        mov k, d
+        sub s.nf, d
+        if d = 0 || d > 9 || k >= s.end { return 0 }
+        mov t[k], c
+        if c != '.' && c != ')' { return 0 }
+        inc k
+    }
+    mov c, d
+    mov d, mark[0]
+    mov v, number[0]
+    if k < s.end {
+        mov t[k], c
+        if c != ' ' && c != '\t' { return 0 }
+    }
+    if under = 1 {
+        if v != 1 && v != -1 { return 0 }
+        mov k, d
+        mov blank_from(k), k
+        if k = 1 { return 0 }
+        mov d, k
+    }
+    sub s.nf, k
+    return k
+}
+
+function start_heading {
+    regs  rbx a     : i64
+          r12 z     : i64
+          r13 bas   : i64
+          r14 level : i64
+          rax k     : i64
+          rax b     : *Block
+          rcx t     : reads *u8
+          rdx c     : u8
+
+    preserve rbx, r12, r13, r14 {
+        mov base, bas
+        mov s.nf, a
+        mov run_of(a, '#'), level
+        if level > 6 { return 0 }
+        add level, a
+        mov s.src, t
+        if a < s.end {
+            mov t[a], c
+            if c != ' ' && c != '\t' { return 0 }
+        }
+        loop {                          # to its text
+            cmp s.end, a
+            jge break
+            mov t[a], c
+            if c != ' ' && c != '\t' { break }
+            inc a
+        }
+        mov trim(a, s.end), z
+        mov z, k
+        mov s.src, t
+        loop {                          # #s at its end are marks too, after a space
+            cmp a, k
+            jle break
+            mov t[k - 1], c
+            cmp '#', c
+            jne break
+            dec k
+        }
+        if k = a {
+            mov a, z
+        } else {
+            if k < z {
+                mov t[k - 1], c
+                if c = ' ' || c = '\t' { mov trim(a, k), z }
+            }
+        }
+        call close_to(bas)
+        mov block_open(MD_HEADING, s.nf, a), b
+        if b = 0 { return 1 }
+        mov level, b.number
+        mov z, b.inner_upto
+        mov trim(a, s.end), k
+        mov k, level
+        mov top(), b
+        mov level, b.upto
+        call piece_add(a, z)
+        call close_to(bas)
+    }
+    return 1
+}
+
+function start_fence {
+    regs  rbx a    : i64
+          r12 z    : i64
+          r13 bas  : i64
+          r14 size : i64
+          rax k    : i64
+          rax b    : *Block
+          rcx t    : reads *u8
+          rdx c    : u8
+
+    preserve rbx, r12, r13, r14 {
+        mov base, bas
+        mov s.nf, a
+        mov s.src, t
+        mov run_of(a, t[a]), size
+        if size < 3 { return 0 }
+        add size, a
+        mov s.src, t
+        loop {
+            cmp s.end, a
+            jge break
+            mov t[a], c
+            if c != ' ' && c != '\t' { break }
+            inc a
+        }
+        mov trim(a, s.end), z
+        mov s.src, t
+        mov s.nf, k
+        mov t[k], c
+        if c = '`' {                    # `code` in a line is no fence
+            mov a, k
+            loop {
+                cmp z, k
+                jge break
+                mov t[k], c
+                if c = '`' { return 0 }
+                inc k
+            }
+            mov '`', c
+        }
+        mov c, s.fence
+        mov size, s.fence_size
+        mov s.indent, s.fence_indent via rax
+        call close_to(bas)
+        mov block_open(MD_CODE, s.nf, s.end), b
+        if b = 0 { return 1 }
+        mov a, b.info
+        mov z, b.info_upto
+    }
+    return 1
+}
+
+function math_end {
+    regs  rcx t : reads *u8
+          rdx c : u8
+          r8  n : i64
+          rax k : i64
+
+    loop {
+        mov s.end, n
+        cmp n, at
+        jge break
+        mov s.src, t
+        mov t[at], c
+        if c = '`' {
+            mov code_end(at, upto), k
+            mov k, at
+            continue
+        }
+        if c = '\\' {
+            inc at
+        } else {
+            dec n
+            if c = '$' && at < n {
+                mov t[at + 1], c
+                if c = '$' { return at }
+            }
+        }
+        inc at
+    }
+    mov at, s.resume
+    return -1
+}
+
+function math_region {
+    regs  rbx bas : i64
+          r12 to  : i64
+          rax k   : i64
+
+    mov s.region[base], k
+    if k > s.nf { return k }            # still the one found before
+    preserve rbx, r12 {
+        mov base, bas
+        call line_keep()
+        loop {
+            mov s.n, to
+            mov s.next, k
+            if k >= to { break }
+            mov k, to
+            call line_at(to)
+            mov match(bas), k
+            cmp bas, k
+            jne break
+            call look()
+            cmp 1, s.blank
+            je break
+        }
+        call line_back()
+        mov to, s.region[bas]
+        mov to, k
+    }
+    return k
+}
+
+function in_code {
+    regs  rbx limit : i64
+          rdi at    : i64
+          rax k     : i64
+          rax kind  : i32
+          rcx b     : *Block
+          rcx p     : *Piece
+          rcx t     : reads *u8
+          rdx c     : u8
+
+    preserve rbx {
+        mov upto, limit
+        mov kind_at(base), kind
+        if kind != MD_PARAGRAPH { return 0 }
+        mov s.level, k
+        mov s.open[k - 1], k
+        mov s.m.blocks, b
+        mov b[k].piece, k
+        mov s.m.pieces, p
+        mov p[k].from, k
+        if k != s.para {                # another paragraph than last time
+            mov k, s.para
+            mov k, s.seen
+        }
+        mov s.seen, at
+        loop {
+            cmp s.nf, at
+            jge break
+            mov s.src, t
+            mov t[at], c
+            if c = '`' {
+                mov code_end(at, limit), k
+                mov k, at
+                continue
+            }
+            if c = '\\' { inc at }
+            inc at
+        }
+        mov at, s.seen
+    }
+    if at > s.nf { return 1 }
+    return 0
+}
+
+# $$ at the start of a line: math, if the next $$ ends its line, comes before
+# a blank line, and has something in front of it.  What is between is no
+# markdown, so the lines are gone through here.
+function start_math {
+    regs  rbx at   : i64
+          r12 end  : i64
+          r13 bas  : i64
+          r14 some : i64                # there is something in it
+          r15 upto : i64
+          rax k    : i64
+          rax b    : *Block
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov base, bas
+        mov run_of(s.nf, '$'), k
+        if k < 2 { return 0 }
+        if s.ticks_made = 0 {
+            mov 1, s.ticks_made
+            mov find_ticks(s.src, s.n), k
+            if k = 0 {
+                mov 1, s.failed
+                return 1
+            }
+        }
+        mov 0, upto
+        if s.nticks > 0 {
+            mov math_region(bas), upto
+            mov in_code(bas, upto), k
+            if k = 1 { return 0 }
+        }
+        call line_keep()
+        mov s.nf, at
+        add 2, at
+        mov 0, some
+        loop {
+            mov math_end(at, upto), end
+            cmp 0, end
+            jge break
+            mov blank_from(at), k
+            if k = 0 { mov 1, some }
+            mov s.next, k
+            if k >= s.n { break }
+            call line_at(k)
+            mov match(bas), k
+            cmp bas, k
+            jne break
+            call look()
+            cmp 1, s.blank
+            je break
+            mov s.pos, at
+            if s.resume > at { mov s.resume, at }
+        }
+        if end >= 0 {
+            mov end, k                  # something before it, and nothing after
+            add 2, k
+            mov blank_from(k), k
+            if k = 0 { mov -1, end }
+            mov trim(at, end), k
+            if end > at && k > at { mov 1, some }
+        }
+        call line_back()
+        if end < 0 || some = 0 { return 0 }
+
+        call close_to(bas)
+        mov s.nf, at
+        add 2, at
+        mov block_open(MD_MATH, s.nf, at), b
+        if b = 0 { return 1 }
+        loop {
+            mov end, upto
+            if upto > s.end { mov s.end, upto }
+            mov trim(at, upto), some
+            if some > at { call piece_add(at, upto) } else {
+                mov top(), b            # an empty line only between others
+                if b.pieces > 0 && end > s.end { call piece_add(at, upto) }
+            }
+            cmp 1, s.failed
+            je break
+            cmp s.end, end
+            jle break
+            call line_at(s.next)
+            mov match(bas), k
+            mov s.pos, at
+        }
+        if s.failed = 1 { return 1 }
+        add 2, end
+        mov top(), b
+        mov end, b.upto
+        call close_to(bas)
+        call look()
+    }
+    return 1
+}
+
+function start_item {
+    regs  rbx pad   : i64
+          r12 count : i64
+          r13 from  : i64
+          r14 posn  : i64
+          r15 coln  : i64
+          rax k     : i64
+          rcx t     : reads *u8
+          rdx c     : u8
+          rax b     : *Block
+          rcx place : i64
+          rcx list  : *Block
+          rdx num   : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov size, pad
+        mov s.nf, from
+        mov from, k
+        add pad, k
+        mov k, s.pos
+        mov k, posn
+        mov s.nfcol, k
+        add pad, k
+        mov k, s.col
+        mov k, coln
+        mov 0, count                    # the columns of space after the mark
+        loop {
+            cmp 5, count
+            jge break
+            mov s.pos, k
+            cmp s.end, k
+            jge break
+            mov s.src, t
+            mov t[k], c
+            if c != ' ' && c != '\t' { break }
+            call advance(1)
+            inc count
+        }
+        mov blank_from(s.pos), k
+        if count >= 5 || count < 1 || k = 1 {
+            mov posn, s.pos             # one belongs to the mark, the rest to the text
+            mov coln, s.col
+            inc pad
+            if count > 0 { call advance(1) }
+        } else {
+            add count, pad
+        }
+        add s.indent, pad
+        mov s.level, k
+        mov s.last[k - 1], count        # the item before it
+        mov block_open(MD_ITEM, from, posn), b
+        if b = 0 { return }
+        mov 0, num
+        if count >= 0 {
+            mov s.m.blocks, list
+            mov list[count].number, num
+            inc num
+        }
+        mov num, b.number
+        mov s.pos, num
+        mov num, b.inner
+        if num > b.inner_upto { mov num, b.inner_upto }
+        mov s.level, place
+        mov pad, s.need[place - 1]
+    }
+}
+
+# ---- tables -----------------------------------------------------------
+
+function next_bar {
+    regs  rcx t : reads *u8
+          rdx c : u8
+
+    mov s.src, t
+    loop {
+        cmp upto, at
+        jge break
+        mov t[at], c
+        cmp '|', c
+        je break
+        if c = '\\' { inc at }
+        inc at
+    }
+    if at > upto { mov upto, at }
+    mov at, bar
+}
+
+function row_ends {
+    regs  rcx t : reads *u8
+          rdx c : u8
+          rax a : i64
+          r8  z : i64
+          r9  k : i64
+
+    mov s.src, t
+    mov from[0], a
+    mov upto[0], z
+    if a < z {
+        mov t[a], c
+        if c = '|' { inc a }
+    }
+    if z > a {
+        mov t[z - 1], c
+        if c = '|' {
+            mov z, k                    # is there an odd number of \ before it?
+            dec k
+            loop {
+                cmp a, k
+                jle break
+                mov t[k - 1], c
+                cmp '\\', c
+                jne break
+                dec k
+            }
+            neg k
+            add z, k
+            and 1, k
+            if k = 1 { dec z }          # an even number: the bar is a mark
+        }
+    }
+    mov a, from[0]
+    mov z, upto[0]
+}
+
+function count_cells {
+    stack a : i64
+          z : i64
+    regs  rsi q : *i64
+          rdi p : *i64
+          r8  n : i64
+          rax k : i64
+
+    mov from, a
+    mov upto, z
+    lea a, p
+    lea z, q
+    call row_ends(p, q)
+    mov 0, n
+    mov a, k
+    loop {
+        mov next_bar(k, z), k
+        inc n
+        cmp z, k
+        jge break
+        inc k
+    }
+    mov n, count
+}
+
+function read_dashes {
+    regs  rbx a     : i64
+          r12 z     : i64
+          r13 n     : i64
+          r14 seen  : i64
+          rax k     : i64
+          rcx t     : reads *u8
+          rdx c     : u8
+          rdi p     : *i64
+          rsi q     : *i64
+          rdi list  : **u8
+          rsi room  : *i64
+          r8  sides : i64
+          r9  al    : *u8
+    stack from : i64
+          upto : i64
+          bar  : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov s.nf, a
+        mov s.end, z
+        mov trim(a, z), z
+        mov s.src, t
+        mov 0, seen
+        mov a, k
+        loop {                          # only these, and a : or | among them
+            cmp z, k
+            jge break
+            mov t[k], c
+            if c = '|' || c = ':' { mov 1, seen } else {
+                if c != '-' && c != ' ' && c != '\t' { return 0 }
+            }
+            inc k
+        }
+        if seen = 0 { return 0 }
+        mov a, from
+        mov z, upto
+        lea from, p
+        lea upto, q
+        call row_ends(p, q)
+        mov from, a
+        mov 0, n
+        loop {
+            mov next_bar(a, upto), k
+            mov k, bar
+            mov trim(a, k), z
+            mov s.src, t
+            loop {
+                cmp z, a
+                jge break
+                mov t[a], c
+                if c != ' ' && c != '\t' { break }
+                inc a
+            }
+            mov 0, sides
+            if a < z {
+                mov t[a], c
+                if c = ':' {
+                    add MD_LEFT, sides
+                    inc a
+                }
+            }
+            if a < z {
+                mov t[z - 1], c
+                if c = ':' {
+                    add MD_RIGHT, sides
+                    dec z
+                }
+            }
+            if a >= z { return 0 }
+            loop {
+                mov t[a], c
+                if c != '-' { return 0 }
+                inc a
+                cmp z, a
+            } jl
+            mov sides, seen
+            lea s.aligns, list
+            lea s.align_room, room
+            mov n, k
+            inc k
+            mov room_for(list, room, k, 1), k
+            if k = 0 { return 0 }
+            mov s.aligns, al
+            mov seen, k
+            fit k, al[n]
+            je { mov 0, al[n] }
+            inc n
+            mov bar, a
+            cmp upto, a
+            jge break
+            inc a
+        }
+        mov n, k
+    }
+    return k
+}
+
+function start_table {
+    regs  rbx cols : i64
+          r12 from : i64
+          r13 upto : i64
+          rax b    : *Block
+          rax k    : i64
+          rcx p    : *Piece
+
+    preserve rbx, r12, r13 {
+        mov read_dashes(), cols
+        if cols = 0 { return 0 }
+        mov s.m.npieces, k              # the line before is the top row
+        mov s.m.pieces, p
+        lea p[k - 1], p
+        mov p.from, from
+        mov trim(from, p.upto), upto
+        mov count_cells(from, upto), k
+        if k != cols { return 0 }
+        dec s.m.npieces
+        mov top(), b
+        dec b.pieces
+        if b.pieces = 0 {               # the whole paragraph was that line
+            dec s.level
+            dec s.m.nblocks
+        } else {
+            mov s.level, k
+            dec k
+            call close_to(k)
+        }
+        mov block_open(MD_TABLE, from, from), b
+        if b = 0 { return 1 }
+        mov cols, b.number
+        call row_add(from, upto)
+        mov trim(s.nf, s.end), k
+        mov k, cols
+        mov top(), b
+        mov cols, b.upto
+        mov cols, b.inner_upto
+    }
+    return 1
+}
+
+function row_add {
+    regs  rbx a    : i64
+          r12 z    : i64
+          r13 col  : i64
+          r14 lev  : i64
+          r15 end  : i64
+          rax b    : *Block
+          rax k    : i64
+          rcx t    : reads *u8
+          rcx list : *Block
+          rdx c    : u8
+          rdi p    : *i64
+          rsi q    : *i64
+          r9  al   : *u8
+          r8  side : i64
+    stack first : i64
+          last  : i64
+          cols  : i64
+          bar   : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov from, a
+        mov upto, z
+        mov top(), b
+        mov b.number, k
+        mov k, cols
+        mov s.level, lev
+        mov s.last[lev - 1], k
+        mov 0, col
+        if k >= 0 {
+            mov s.m.blocks, list
+            mov list[k].number, col
+            inc col
+        }
+        mov block_open(MD_ROW, a, a), b
+        if b = 0 { return }
+        mov col, b.number
+        mov trim(a, z), end
+        mov top(), b
+        mov end, b.upto
+        mov a, first
+        mov end, last
+        lea first, p
+        lea last, q
+        call row_ends(p, q)
+        mov top(), b
+        mov first, a
+        mov a, b.inner
+        mov last, b.inner_upto
+        inc lev                         # the open blocks with the row
+        mov first, a
+        mov 0, col
+        loop {
+            cmp cols, col
+            jge break                   # what is past the last column is not shown
+            mov next_bar(a, last), k
+            mov k, bar
+            mov trim(a, k), z
+            mov s.src, t
+            loop {
+                cmp z, a
+                jge break
+                mov t[a], c
+                if c != ' ' && c != '\t' { break }
+                inc a
+            }
+            mov block_open(MD_CELL, a, z), b
+            if b = 0 { return }
+            mov a, b.inner
+            mov col, b.number
+            mov s.aligns, al
+            mov al[col], c
+            mov c, side
+            mov side, b.flags
+            call piece_add(a, z)
+            call close_to(lev)
+            inc col
+            mov bar, a
+            cmp last, a
+            jge break
+            inc a
+        }
+        dec lev
+        call close_to(lev)
+    }
+}
+
+# ---- lists: which stand apart -----------------------------------------
+
+function ends_blank {
+    regs  rcx last : i64
+          rdx kind : i32
+          rsi upto : i64
+          rax f    : i64
+          r8  list : *Block
+
+    mov s.m.blocks, list
+    loop {                              # an item ends as its last block does
+        mov list[b].kind, kind
+        if kind != MD_LIST && kind != MD_ITEM { break }
+        mov list[b].after, upto
+        mov b, last
+        inc last
+        cmp upto, last
+        jge break
+        loop {
+            mov last, b
+            mov list[last].after, last
+            cmp upto, last
+        } jl
+    }
+    mov list[b].flags, f
+    and MD_BLANK, f
+    if f != 0 { return 1 }
+    return 0
+}
+
+function find_loose {
+    regs  rbp all  : *Block
+          rbx list : i64
+          r12 item : i64
+          r13 c    : i64
+          r14 more : i64                # an item comes after this one
+          r15 upto : i64
+          rax k    : i64
+          rcx kind : i32
+          rdx f    : i64
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov s.m.blocks, all
+        mov 0, list
+        loop {
+            cmp s.m.nblocks, list
+            jge break
+            mov all[list].kind, kind
+            if kind != MD_LIST {
+                inc list
+                continue
+            }
+            mov list, item
+            inc item
+            loop items {
+                mov all[list].after, k
+                cmp k, item
+                jge break
+                mov all[item].after, upto
+                mov 0, more
+                if upto < k { mov 1, more }
+                mov all[item].flags, f
+                and MD_BLANK, f
+                if f != 0 && more = 1 {
+                    or MD_LOOSE, all[list].flags
+                    break
+                }
+                mov item, c
+                inc c
+                loop {
+                    cmp upto, c
+                    jge break
+                    mov all[c].after, k
+                    if more = 1 || k < upto {
+                        mov ends_blank(c), k
+                        if k = 1 {
+                            or MD_LOOSE, all[list].flags
+                            break items
+                        }
+                    }
+                    mov all[c].after, c
+                }
+                mov upto, item
+            }
+            inc list
+        }
+        mov 0, list
+        loop {                          # the note was only for this
+            cmp s.m.nblocks, list
+            jge break
+            and NOT_BLANK, all[list].flags
+            inc list
+        }
+    }
+}
+
+# ---- the spans of a leaf ----------------------------------------------
+
+function join {
+    regs  rbx i     : i64
+          r12 count : i64
+          r13 b     : *Block
+          rax ok    : i64
+          rdi list  : **u8
+          rsi room  : *i64
+          rdx need  : i64
+          rcx p     : *Piece
+          r8  from  : i64
+          r9  upto  : i64
+          rax to    : *u8
+          rsi t     : reads *u8
+          rdx c     : u8
+          rdi k     : i64
+
+    preserve rbx, r12, r13 {
+        mov 0, s.size
+        mov s.block, i
+        mov s.m.blocks, b
+        lea b[i], b
+        mov b.pieces, count
+        if count = 0 { return }
+        mov b.piece, i
+        add i, count
+        mov s.m.pieces, p
+        lea p[count - 1], p
+        mov p.upto, need
+        sub p.from, need
+        add p.at, need
+        inc need
+        lea s.joined, list
+        lea s.joined_room, room
+        mov room_for(list, room, need, 1), ok
+        if ok = 0 { return }
+        mov s.joined, to
+        mov s.src, t
+        mov 0, k
+        loop {
+            mov s.m.pieces, p
+            lea p[i], p
+            mov p.from, from
+            mov p.upto, upto
+            loop {
+                cmp upto, from
+                jge break
+                mov t[from], c
+                mov c, to[k]
+                inc k
+                inc from
+            }
+            inc i
+            cmp count, i
+            jge break
+            mov '\n', to[k]
+            inc k
+        }
+        mov k, s.size
+    }
+}
+
+function span_add {
+    regs  rbx k    : i32
+          r12 a    : i64
+          r13 z    : i64
+          r14 ia   : i64
+          r15 iz   : i64
+          rax ok   : i64
+          rdi list : **Span
+          rsi room : *i64
+          rdx need : i64
+          rax p    : *Span
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov kind, k
+        mov from, a
+        mov upto, z
+        mov inner, ia
+        mov inner_upto, iz
+        lea s.m.spans, list
+        lea s.m.span_room, room
+        mov s.m.nspans, need
+        inc need
+        mov room_for(list as **u8, room, need, sizeof(Span)), ok
+        if ok = 0 { return 0 }
+        mov s.m.nspans, need
+        inc s.m.nspans
+        mov s.m.spans, p
+        lea p[need], p
+        mov k, p.kind
+        mov 0, p._pad
+        mov s.block, need
+        mov need, p.block
+        mov a, p.from
+        mov z, p.upto
+        mov ia, p.inner
+        mov iz, p.inner_upto
+        mov 0, p.to
+        mov 0, p.to_upto
+    }
+    return p
+}
+
+function is_mark {
+    if c < '!' || c > '~' { return 0 }
+    if c <= '/' { return 1 }
+    if c >= ':' && c <= '@' { return 1 }
+    if c >= '[' && c <= '`' { return 1 }
+    if c >= '{' { return 1 }
+    return 0
+}
+
+function kind_of {
+    regs  rcx low  : i64
+          rdx high : i64
+          rsi mid  : i64
+          rax yes  : i64
+          r8  edge : i32
+
+    if c < 0x80 {
+        if c = ' ' || (c >= '\t' && c <= '\r') { return 1 }
+        mov is_mark(c), yes
+        add yes, yes
+        return yes
+    }
+    if c = 0xA0 || c = 0x1680 || c = 0x202F || c = 0x205F || c = 0x3000 { return 1 }
+    if c >= 0x2000 && c <= 0x200A { return 1 }
+    mov 0, low
+    mov MARKS, high
+    loop {                              # the first range that ends at c or after it
+        cmp high, low
+        jge break
+        mov low, mid
+        add high, mid
+        sar 1, mid
+        mov mid, yes
+        add yes, yes
+        mov marks[yes + 1], edge
+        if edge < c {
+            mov mid, low
+            inc low
+        } else {
+            mov mid, high
+        }
+    }
+    if low >= MARKS { return 0 }
+    add low, low
+    mov marks[low], edge
+    if edge <= c { return 2 }
+    return 0
+}
+
+# UTF-8.  A byte that is none of it counts as a letter.
+function char_at {
+    regs  rcx t : reads *u8
+          rax v : i64
+          rdx c : u8
+          rsi n : i64                   # bytes still to come
+          r8  k : i64
+
+    if at >= s.size { return '\n' }
+    mov s.joined, t
+    mov t[at], c
+    mov c, v
+    if v < 0xC0 { return v }
+    mov 1, n
+    if v >= 0xE0 { mov 2, n }
+    if v >= 0xF0 { mov 3, n }
+    if n = 1 { and 0x1F, v }
+    if n = 2 { and 0x0F, v }
+    if n = 3 { and 0x07, v }
+    loop {
+        inc at
+        cmp s.size, at
+        jge break
+        mov t[at], c
+        mov c, k
+        and 0x3F, k
+        shl 6, v
+        or k, v
+        dec n
+        cmp 0, n
+    } jg
+    return v
+}
+
+function char_before {
+    regs  rcx t : reads *u8
+          rdx c : u8
+          rsi k : i64
+
+    if at <= 0 { return '\n' }
+    mov s.joined, t
+    mov at, k
+    sub 4, k
+    if k < 0 { mov 0, k }
+    dec at
+    loop {                              # back to the byte it starts with
+        cmp k, at
+        jle break
+        mov t[at], c
+        if c < 0x80 || c >= 0xC0 { break }
+        dec at
+    }
+    return char_at(at)
+}
+
+function find_ticks {
+    regs  rbx k    : i64
+          r12 n0   : i64
+          r13 text0: reads *u8
+          r14 size0: i64
+          rax ok   : i64
+          rcx d    : *Tick
+          rdx c    : u8
+          rdi list : **Tick
+          rdi hl   : **i64
+          rsi room : *i64
+          rdx need : i64
+          rsi h    : *i64
+          rdi v    : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov t, text0
+        mov n, size0
+        mov 0, s.nticks
+        mov 0, s.most
+        mov 0, k
+        loop {
+            loop {                      # to the next run
+                cmp size0, k
+                jge break
+                mov text0[k], c
+                cmp '`', c
+                je break
+                inc k
+            }
+            cmp size0, k
+            jge break
+            mov k, n0
+            loop {
+                inc k
+                cmp size0, k
+                jge break
+                mov text0[k], c
+                cmp '`', c
+            } je
+            lea s.ticks, list
+            lea s.tick_room, room
+            mov s.nticks, need
+            inc need
+            mov room_for(list as **u8, room, need, sizeof(Tick)), ok
+            if ok = 0 { return 0 }
+            mov s.nticks, ok
+            mov s.ticks, d
+            lea d[ok], d
+            mov n0, d.pos
+            sub k, n0
+            neg n0
+            mov n0, d.size
+            if n0 > s.most { mov n0, s.most }
+            inc s.nticks
+        }
+        if s.nticks = 0 { return 1 }
+        lea s.heads, hl
+        lea s.head_room, room
+        mov s.most, need
+        inc need
+        mov room_for(hl as **u8, room, need, 8), ok
+        if ok = 0 { return 0 }
+        mov s.heads, h
+        mov 0, k
+        loop {
+            mov -1, h[k]
+            inc k
+            cmp s.most, k
+        } jle
+        mov s.nticks, k
+        loop {                          # from the last, so each knows the next
+            dec k
+            cmp 0, k
+            jl break
+            mov s.ticks, d
+            lea d[k], d
+            mov d.size, n0
+            mov h[n0 - 1], v
+            mov v, d.less
+            mov h[n0], v
+            mov v, d.next
+            mov k, h[n0]
+        }
+    }
+    return 1
+}
+
+function code_end {
+    regs  rcx d    : *Tick
+          rdx low  : i64
+          r8  high : i64
+          r9  mid  : i64
+          r10 size : i64
+          rax k    : i64
+
+    mov s.ticks, d                      # the last run that starts at at or before:
+    mov 0, low                          # at is in it
+    mov s.nticks, high
+    loop {
+        mov high, mid
+        sub low, mid
+        cmp 1, mid
+        jle break
+        mov low, mid
+        add high, mid
+        sar 1, mid
+        if at < d[mid].pos { mov mid, high } else { mov mid, low }
+    }
+    lea d[low], d
+    mov d.pos, size
+    add d.size, size
+    sub at, size                        # what a backslash has left of it
+    mov d.next, k
+    if at > d.pos { mov d.less, k }
+    add size, at
+    if k < 0 || size < 1 { return at }
+    mov s.ticks, d
+    lea d[k], d
+    mov d.pos, k
+    add size, k
+    if k > upto { return at }
+    return k
+}
+
+function bars {
+    regs  rbx k : i64
+          r12 n : i64
+          rax i : i64
+          rax c : u8
+          rcx b : *Block
+          rcx t : reads *u8
+          rdx z : i64
+          r8  y : i64
+          rsi f : i64
+          rax p : *Span
+
+    mov s.block, i
+    mov s.m.blocks, b
+    lea b[i], b
+    if b.kind != MD_CELL { return }
+    preserve rbx, r12 {
+        mov at, k
+        mov upto, n
+        dec n
+        loop {
+            cmp n, k
+            jge break
+            mov s.joined, t
+            mov t[k], c
+            if c = '\\' {
+                mov t[k + 1], c
+                if c = '|' {
+                    mov k, f
+                    mov k, z
+                    add 2, z
+                    mov k, y
+                    inc y
+                    mov span_add(MD_ESCAPE, f, z, y, z), p
+                    inc k
+                }
+            }
+            inc k
+        }
+    }
+}
+
+function code_span {
+    regs  rbx a    : i64
+          r12 size : i64
+          r13 end  : i64
+          rax k    : i64
+          rcx t    : reads *u8
+          rdx c    : u8
+          rdx z    : i64
+          r8  in   : i64
+          rsi e    : i64
+          rax p    : *Span
+
+    preserve rbx, r12, r13 {
+        mov at, a
+        mov code_end(a, s.size), end
+        mov s.joined, t
+        mov a, k
+        loop {
+            inc k
+            cmp s.size, k
+            jge break
+            mov t[k], c
+            cmp '`', c
+        } je
+        if end = k { return k }         # no end: they are plain
+        mov k, in
+        mov k, size
+        sub a, size
+        mov end, z
+        mov end, e
+        sub size, e
+        mov e, size
+        mov span_add(MD_CODE_SPAN, a, z, in, e), p
+        if p = 0 { return s.size }
+        mov p.inner, a
+        call bars(a, size)
+        mov end, k
+    }
+    return k
+}
+
+function next_dollar {
+    regs  rcx t : reads *u8
+          rdx c : u8
+          rax k : i64
+
+    loop {
+        mov s.size, k
+        sub two, k
+        cmp k, at
+        jge break
+        mov s.joined, t
+        mov t[at], c
+        if c = '`' {
+            preserve rsi { mov code_end(at, s.size), k }
+            mov k, at
+            continue
+        }
+        if c = '\\' {
+            inc at
+        } else {
+            if c = '$' {
+                if two = 0 { return at }
+                mov t[at + 1], c
+                if c = '$' { return at }
+            }
+        }
+        inc at
+    }
+    return -1
+}
+
+function math_span {
+    regs  rbx a   : i64
+          r12 end : i64
+          rax k   : i64
+          rcx t   : reads *u8
+          rdx c   : u8
+          rdx z   : i64
+          rcx in  : i64
+          rax p   : *Span
+
+    preserve rbx, r12 {
+        mov at, a
+        mov s.joined, t
+        mov a, k
+        inc k
+        if k >= s.size { return k }
+        mov t[k], c
+        if c = '$' {
+            inc k
+            if s.no_double = 1 { return k }
+            mov next_dollar(k, 1), end
+            if end < 0 {
+                mov 1, s.no_double
+                mov a, k
+                add 2, k
+                return k
+            }
+            mov a, k
+            add 2, k
+            mov s.joined, t
+            loop {                      # is there something in it?
+                cmp end, k
+                jge break
+                mov t[k], c
+                if c != ' ' && c != '\t' && c != '\n' { break }
+                inc k
+            }
+            mov a, in
+            add 2, in
+            if k >= end { return in }
+            mov end, z
+            add 2, z
+            mov span_add(MD_MATH_SPAN, a, z, in, end), p
+            mov a, k
+            add 2, k
+            call bars(k, end)
+            add 2, end
+            mov end, k
+            return k
+        }
+        if s.no_single = 1 || c = ' ' || c = '\t' || c = '\n' { return k }
+        mov next_dollar(k, 0), end
+        mov a, k
+        inc k
+        if end < 0 {
+            mov 1, s.no_single
+            return k
+        }
+        mov s.joined, t
+        mov t[end - 1], c
+        if c = ' ' || c = '\t' || c = '\n' { return k }
+        mov end, z
+        inc z
+        if z < s.size {
+            mov t[z], c
+            if c >= '0' && c <= '9' { return k }
+        }
+        mov end, z
+        inc z
+        mov span_add(MD_MATH_SPAN, a, z, k, end), p
+        mov a, k
+        inc k
+        call bars(k, end)
+        mov end, k
+        inc k
+    }
+    return k
+}
+
+function delim_add {
+    regs  rbx a      : i64
+          r12 end    : i64
+          r13 before : i64
+          r14 c      : i64
+          r15 d      : *Delim
+          rax k      : i64
+          rcx t      : reads *u8
+          rcx all    : *Delim
+          rdx b      : u8
+          rdi list   : **Delim
+          rsi room   : *i64
+          rdx need   : i64
+          rcx after  : i64
+          rdx left   : i64
+          rsi right  : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov at, a
+        lea s.delims, list
+        lea s.delim_room, room
+        mov s.ndelims, need
+        inc need
+        mov room_for(list as **u8, room, need, sizeof(Delim)), k
+        if k = 0 { return s.size }
+        mov s.ndelims, k
+        mov s.delims, d
+        lea d[k], d
+        mov s.joined, t
+        mov t[a], b
+        mov b, c
+        mov a, end
+        loop {
+            inc end
+            cmp s.size, end
+            jge break
+            mov t[end], b
+            mov b, k
+            cmp c, k
+        } je
+        mov char_before(a), k
+        mov kind_of(k), before
+        mov char_at(end), k
+        mov kind_of(k), after
+
+        mov 0, left                     # does it stand at the start of a word?
+        if after = 0 || (after = 2 && before != 0) { mov 1, left }
+        mov 0, right
+        if before = 0 || (before = 2 && after != 0) { mov 1, right }
+        mov left, d.opens
+        mov right, d.closes
+        if c = '_' && left = 1 && right = 1 {   # inside a word _ is only _
+            if before != 2 { mov 0, d.opens }
+            if after != 2 { mov 0, d.closes }
+        }
+        mov c, d.c
+        mov a, d.pos
+        mov end, k
+        sub a, k
+        mov k, d.left
+        idiv 3, k -> _, need
+        mov need, d.third
+        mov s.ndelims, k
+        mov -1, d.next
+        inc s.ndelims
+        dec k
+        mov k, d.prev
+        if k >= 0 {
+            inc k
+            mov s.delims, all
+            mov k, all[k - 1].next
+        }
+        mov end, k
+    }
+    return k
+}
+
+function take_out {
+    regs  rax before : i64
+          rcx after  : i64
+          rdx all    : *Delim
+
+    mov s.delims, all
+    mov all[d].prev, before
+    mov all[d].next, after
+    if before >= 0 { mov after, all[before].next }
+    if after >= 0 { mov before, all[after].prev }
+}
+
+# CommonMark's way: each run that may close looks back for one that opens.
+# floors keeps, for each sort of run, how far back it is known to be of no use,
+# so that the time grows with the text.
+function emphasis {
+    stack floors : i64[12]
+    regs  rbx low    : i64
+          r12 closer : i64
+          r13 opener : i64
+          r14 key    : i64
+          r15 take    : i64
+          rbp found  : i64
+          rax c      : *Delim
+          rcx o      : *Delim
+          rdx x      : i64
+          rsi y      : i64
+          r8  from   : i64
+          r9  in     : i64
+          r10 z      : i64
+          rdi kind   : i32
+          rax p      : *Span
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov bottom, low
+        mov 0, x
+        loop {
+            mov low, floors[x]
+            inc x
+            cmp 12, x
+        } jl
+        mov low, closer
+        if low >= s.ndelims { return }
+        loop {
+            cmp 0, closer
+            jl break
+            mov s.delims, c
+            lea c[closer], c
+            if c.closes = 0 {
+                mov c.next, closer
+                continue
+            }
+            mov c.third, key            # its sort: its character, whether it may
+                                        # open too, and its length by threes
+            if c.opens = 1 { add 3, key }
+            if c.c = '_' { add 6, key }
+            mov 0, found
+            mov c.prev, opener
+            loop {
+                cmp floors[key], opener
+                jl break
+                mov s.delims, o
+                lea o[opener], o
+                mov o.c, x
+                if o.opens = 1 && x = c.c {
+                    mov o.third, y      # with one that may do both, lengths that
+                    add c.third, y      # come to a multiple of 3 do not pair,
+                    mov c.third, z      # unless each is one
+                    if (c.opens = 0 && o.closes = 0) || z = 0 || y != 3 {
+                        mov 1, found
+                        break
+                    }
+                }
+                mov o.prev, opener
+            }
+            if found = 0 {
+                mov closer, x
+                mov closer, floors[key]
+                mov c.next, closer
+                if c.opens = 0 { call take_out(x) }
+                continue
+            }
+            mov s.delims, o
+            lea o[opener], o
+            mov 1, take
+            mov MD_ITALIC, kind
+            if c.left >= 2 && o.left >= 2 {
+                mov 2, take
+                mov MD_BOLD, kind
+            }
+            sub take, o.left
+            mov o.pos, from
+            add o.left, from
+            mov from, in
+            add take, in
+            mov c.pos, z
+            add take, c.pos
+            sub take, c.left
+            mov closer, o.next          # what is between them is plain now
+            mov opener, c.prev
+            mov z, x
+            add take, x
+            mov span_add(kind, from, x, in, z), p
+            if p = 0 { return }
+            mov s.delims, c
+            if c[opener].left = 0 { call take_out(opener) }
+            mov s.delims, c
+            if c[closer].left = 0 {
+                mov closer, x
+                mov c[closer].next, closer
+                call take_out(x)
+            }
+        }
+        mov low, s.ndelims              # none of them pairs with what follows
+        if low > 0 {
+            mov s.delims, c
+            mov -1, c[low - 1].next
+        }
+    }
+}
+
+function bracket_add {
+    regs  rbx a    : i64
+          r12 pic  : i64
+          rax k    : i64
+          rdi list : **Bracket
+          rsi room : *i64
+          rdx need : i64
+          rcx b    : *Bracket
+
+    preserve rbx, r12 {
+        mov at, a
+        mov picture, pic
+        lea s.brackets, list
+        lea s.bracket_room, room
+        mov s.nbrackets, need
+        inc need
+        mov room_for(list as **u8, room, need, sizeof(Bracket)), k
+        if k = 0 { return }
+        mov s.nbrackets, k
+        mov s.brackets, b
+        lea b[k], b
+        mov a, b.pos
+        mov pic, b.picture
+        mov s.ndelims, k
+        mov k, b.delims
+        inc s.nbrackets
+    }
+}
+
+function bracket_end {
+    regs  rbx a      : i64
+          r12 end    : i64
+          r13 from   : i64
+          r14 bottom : i64
+          rax k      : i64
+          rcx b      : *Bracket
+          rdx pic    : i64
+          rcx in     : i64
+          rax p      : *Span
+
+    preserve rbx, r12, r13, r14 {
+        mov at, a
+        mov s.nbrackets, k
+        if k = 0 {
+            mov a, k
+            inc k
+            return k
+        }
+        dec k
+        mov k, s.nbrackets
+        mov s.brackets, b
+        lea b[k], b
+        mov b.pos, from
+        mov b.delims, bottom
+        mov b.picture, pic
+        mov 1, end
+        if pic = 0 && k < s.floor { mov 0, end }        # a link is in it already
+        if s.floor > k { mov k, s.floor }
+        inc a
+        if end = 0 { return a }
+        preserve rdx { mov link_end(a), end }
+        if end < 0 { return a }
+        if pic = 1 { return end }       # a picture stays as it is written
+        mov a, k
+        dec k
+        mov from, in
+        inc in
+        mov span_add(MD_LINK, from, end, in, k), p
+        if p = 0 { return s.size }
+        mov s.dest, in
+        mov in, p.to
+        mov s.dest_upto, in
+        mov in, p.to_upto
+        mov 0, s.no_single              # an address may hold a backtick, and then
+        mov 0, s.no_double              # other things are in code than it seemed
+        call emphasis(bottom)           # what is in the link pairs only in there
+        mov s.nbrackets, k
+        mov k, s.floor                  # and no link goes around a link
+        mov end, k
+    }
+    return k
+}
+
+function skip_space {
+    regs  rcx t     : reads *u8
+          rdx c     : u8
+          rsi lines : i64
+
+    mov s.joined, t
+    mov 0, lines
+    loop {
+        cmp s.size, at
+        jge break
+        mov t[at], c
+        if c = '\n' {
+            inc lines
+            cmp 2, lines
+            je break
+        } else {
+            if c != ' ' && c != '\t' { break }
+        }
+        inc at
+    }
+    return at
+}
+
+function link_end {
+    regs  rbx a     : i64
+          r12 depth : i64
+          rcx t     : reads *u8
+          rdx c     : u8
+          rax k     : i64
+
+    if at >= s.size { return -1 }
+    mov s.joined, t
+    mov t[at], c
+    if c != '(' { return -1 }
+    preserve rbx, r12 {
+        inc at
+        mov skip_space(at), a
+        if a >= s.size { return -1 }
+        mov s.joined, t
+        mov t[a], c
+        if c = '<' { return -1 }
+        mov a, s.dest
+        mov 0, depth
+        loop {
+            if a >= s.size { return -1 }
+            mov s.joined, t
+            mov t[a], c
+            if c <= ' ' || c = 0x7F { break }
+            if c = ')' {
+                cmp 0, depth
+                je break
+                dec depth
+            }
+            if c = '(' {
+                inc depth
+                if depth > MAX_PARENS { return -1 }
+            }
+            inc a
+            if c = '\\' && a < s.size {
+                mov t[a], c
+                mov c, k
+                mov is_mark(k), k
+                add k, a
+            }
+        }
+        if depth != 0 { return -1 }
+        mov a, s.dest_upto
+        mov skip_space(a), a
+        if a >= s.size { return -1 }
+        mov s.joined, t
+        mov t[a], c
+        if c != ')' { return -1 }
+        inc a
+        mov a, k
+    }
+    return k
+}
+
+function place_of {
+    regs  rcx b    : *Block
+          rdx low  : i64
+          rsi high : i64
+          rax mid  : i64
+          r8  p    : *Piece
+
+    mov s.block, mid
+    mov s.m.blocks, b
+    lea b[mid], b
+    mov b.piece, low
+    mov low, high
+    add b.pieces, high
+    loop {                              # the last piece that starts at at or before
+        mov high, mid
+        sub low, mid
+        cmp 1, mid
+        jle break
+        mov low, mid
+        add high, mid
+        sar 1, mid
+        mov s.m.pieces, p
+        lea p[mid], p
+        if p.at <= at { mov mid, low } else { mov mid, high }
+    }
+    mov s.m.pieces, p
+    lea p[low], p
+    mov at, mid
+    sub p.at, mid
+    add p.from, mid
+    return mid
+}
+
+function end_of {
+    regs  rax k : i64
+
+    if upto = 0 { return place_of(upto) }
+    dec upto
+    mov place_of(upto), k
+    inc k
+    return k
+}
+
+function read_spans {
+    regs  rbx k     : i64
+          r12 first : i64
+          r13 p     : *Span
+          rax next  : i64
+          r14 to    : i64
+          rcx t     : reads *u8
+          rdx c     : u8
+          rcx n     : i64
+          rdi list  : *Span
+          rsi count : i64
+          r8  keys  : reads *i64
+          rax x     : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov block, s.block
+        mov s.m.nspans, first
+        call join()
+        if s.failed = 1 || s.size = 0 { return }
+        mov find_ticks(s.joined, s.size), next
+        if next = 0 { return }
+        mov 0, s.ndelims
+        mov 0, s.nbrackets
+        mov 0, s.floor
+        mov 0, s.no_single
+        mov 0, s.no_double
+        mov 0, k
+        loop {
+            cmp s.size, k
+            jge break
+            mov s.joined, t
+            mov t[k], c
+            if (c >= 'a' && c <= 'z') || c = ' ' {
+                inc k
+                continue
+            }
+            if c = '*' || c = '_' {
+                mov delim_add(k), k
+                continue
+            }
+            if c = '`' {
+                mov code_span(k), k
+                continue
+            }
+            if c = '$' {
+                mov math_span(k), k
+                continue
+            }
+            if c = '[' {
+                call bracket_add(k, 0)
+                inc k
+                continue
+            }
+            if c = ']' {
+                mov bracket_end(k), k
+                continue
+            }
+            inc k
+            if (c != '\\' && c != '!') || k >= s.size { continue }
+            mov t[k], c
+            if t[k - 1] = '!' {
+                if c = '[' {
+                    call bracket_add(k, 1)
+                    inc k
+                }
+                continue
+            }
+            mov c, x
+            mov is_mark(x), x
+            if x = 1 {
+                mov k, x
+                dec x
+                inc k
+                mov k, n
+                dec n
+                mov span_add(MD_ESCAPE, x, k, n, k), p
+            }
+        }
+        call emphasis(0)
+        if s.failed = 1 { return }
+
+        # An outer one before what is in it, and places in the text itself.
+        mov s.m.nspans, count
+        sub first, count
+        if count > 1 {
+            mov s.m.spans, list
+            lea list[first], list
+            mov sort_records(list as *u8, count, sizeof(Span), by_from, 1), x
+            if x < 0 {
+                mov 1, s.failed
+                return
+            }
+        }
+        loop {
+            cmp s.m.nspans, first
+            jge break
+            mov s.m.spans, p
+            lea p[first], p
+            mov p.inner_upto, x
+            if x < p.upto {             # where the mark that closes it stands,
+                mov place_of(x), x      # which may be the first in a line
+            } else {
+                mov end_of(x), x
+            }
+            mov x, p.inner_upto
+            mov place_of(p.inner), x
+            mov x, p.inner
+            mov place_of(p.from), x
+            mov x, p.from
+            mov end_of(p.upto), x
+            mov x, p.upto
+            if p.kind = MD_LINK {
+                mov p.to_upto, k
+                mov p.to, x
+                mov place_of(x), x
+                mov x, to
+                if k > p.to { mov end_of(k), x }
+                mov to, p.to
+                mov x, p.to_upto
+            }
+            inc first
+        }
+    }
+}
+
+# ---- the whole text ---------------------------------------------------
+
+# The memory only the reader needs, given back.
+function free_scratch {
+    regs  rdi p : *u8
+
+    mov s.aligns, p
+    if p != 0 { call heap_free(p) }
+    mov s.joined, p
+    if p != 0 { call heap_free(p) }
+    mov s.delims as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov s.brackets as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov s.ticks as *u8, p
+    if p != 0 { call heap_free(p) }
+    mov s.heads as *u8, p
+    if p != 0 { call heap_free(p) }
+}
+
+function md_read {
+    stack to : *Markdown                # read_line keeps no register
+    regs  r12 k    : i64
+          rax kind : i32
+          rcx i    : i64
+          rdx p    : *State
+          rdx q    : *u8
+          rsi from : *i64
+          rdi goal : *i64
+          rax word : i64
+          rax mp   : *Markdown
+          rax list : *Block
+
+    mov 0, out.blocks
+    mov 0, out.nblocks
+    mov 0, out.block_room
+    mov 0, out.spans
+    mov 0, out.nspans
+    mov 0, out.span_room
+    mov 0, out.pieces
+    mov 0, out.npieces
+    mov 0, out.piece_room
+    if n < 0 { return BAD_SIZE }
+    preserve rbx, rbp, r12-r15 {
+        mov out, to
+        mov n, k
+        lea s, p
+        mov p as *u8, q
+        mov 0, i
+        loop {
+            mov 0, q[i]
+            inc i
+            cmp sizeof(State), i
+        } jl
+        mov src, s.src
+        mov k, s.n
+        mov 0, k
+        if s.n >= 3 {                   # a byte order mark is no text
+            if src[0] = 0xEF && src[1] = 0xBB && src[2] = 0xBF { mov 3, k }
+        }
+        loop {
+            cmp s.n, k
+            jge break
+            call line_at(k)
+            call read_line()
+            cmp 1, s.failed
+            je break
+            mov s.next, k
+        }
+        if s.failed = 0 {
+            call close_to(0)
+            call find_loose()
+            mov 0, k
+            loop {
+                cmp s.m.nblocks, k
+                jge break
+                mov s.m.blocks, list
+                mov list[k].kind, kind
+                if kind = MD_PARAGRAPH || kind = MD_HEADING || kind = MD_CELL {
+                    call read_spans(k)
+                    cmp 1, s.failed
+                    je break
+                }
+                inc k
+            }
+        }
+        call free_scratch()
+        lea s.m, mp                     # handed over, also after a failure
+        mov mp as *i64, from
+        mov to as *i64, goal
+        mov 0, i
+        loop {
+            mov from[i], word
+            mov word, goal[i]
+            inc i
+            cmp sizeof(Markdown) / 8, i
+        } jl
+    }
+    if s.failed = 1 { return NO_MEMORY }
+    return 0
+}
+
+function md_free {
+    regs  rbx m : *Markdown
+          rdi p : *u8
+
+    preserve rbx {
+        mov out, m
+        mov m.blocks as *u8, p
+        if p != 0 { call heap_free(p) }
+        mov m.spans as *u8, p
+        if p != 0 { call heap_free(p) }
+        mov m.pieces as *u8, p
+        if p != 0 { call heap_free(p) }
+        mov 0, m.blocks
+        mov 0, m.nblocks
+        mov 0, m.block_room
+        mov 0, m.spans
+        mov 0, m.nspans
+        mov 0, m.span_room
+        mov 0, m.pieces
+        mov 0, m.npieces
+        mov 0, m.piece_room
+    }
+}

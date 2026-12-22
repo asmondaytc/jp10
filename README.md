@@ -97,7 +97,8 @@ from JP10's designer. To learn the language, start with
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
 cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
 keys and sound, [docs/why.md](docs/why.md) says why it is the
-way it is, and [PLAN.md](PLAN.md) is the design.
+way it is, and [PLAN.md](PLAN.md) is the design. AI agents start with
+[docs/ai-start.md](docs/ai-start.md).
 
 ## What you need
 

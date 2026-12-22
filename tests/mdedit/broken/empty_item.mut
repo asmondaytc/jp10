@@ -1,0 +1,7 @@
+# The inside of an empty item starts after its end.
+file markdown.j10
+old
+            if b.inner > z {            # a mark, and then only spaces
+new
+            if b.inner < 0 {            # a mark, and then only spaces
+end

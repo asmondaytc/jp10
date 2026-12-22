@@ -1,0 +1,6 @@
+# _ inside a word opens and closes, as * does.
+file markdown.j10
+old
+            if before != 2 { mov 0, d.opens }
+new
+end

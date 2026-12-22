@@ -1,0 +1,15 @@
+# refused: sar is for signed values, and u is u64
+program kind_shift
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx u : u64
+
+    mov 100, u
+    sar 1, u
+    call exit(0)
+}

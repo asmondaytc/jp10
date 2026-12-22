@@ -1,0 +1,7 @@
+# A style goes over the marks of a block inside it.
+file mdlook.j10
+old
+        if x = 0 { or look, q[from] }
+new
+        or look, q[from]
+end

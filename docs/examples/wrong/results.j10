@@ -1,0 +1,24 @@
+# refused: only mov can keep the result of a call
+program results
+use print
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+        changes rdi
+    start()
+
+code
+function twice {
+    add n, n
+    return n
+}
+
+function start {
+    regs  rbx total : i64
+
+    mov 1, total
+    add twice(4), total
+    call print(total, "\n")
+    call exit(0)
+}

@@ -94,6 +94,7 @@ lib/files.j10	function file_info(rdi: reads *u8, rsi: *FileInfo) returns rax: i6
 lib/files.j10	function file_info_follow(rdi: reads *u8, rsi: *FileInfo) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function file_read_all(rdi: reads *u8, rsi: **u8, rdx: *i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function file_write_all(rdi: reads *u8, rsi: reads *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+lib/files.j10	function file_replace(rdi: reads *u8, rsi: reads *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function file_read_full(rdi: i32, rsi: *u8, rdx: i64) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function file_open(rdi: reads *u8, rsi: *FileInfo) returns rax: i32 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
 lib/files.j10	function file_same(rdi: i32, rsi: reads *FileInfo) returns rax: i64 changes rcx, rdx, rsi, rdi, r8, r9, r10, r11

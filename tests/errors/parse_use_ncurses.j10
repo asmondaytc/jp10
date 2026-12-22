@@ -1,0 +1,11 @@
+program bad
+use term
+use ncurses
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

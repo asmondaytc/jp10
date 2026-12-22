@@ -1,0 +1,6 @@
+# The preview does not go where the cursor is.
+file mdtext.j10
+old
+        call preview_follow(at)
+new
+end

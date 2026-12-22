@@ -1,0 +1,6 @@
+# The text GTK gave is not given back.
+file gtkshow.j10
+old
+        call g_free(t)                  # GTK's memory, given back GTK's way
+new
+end

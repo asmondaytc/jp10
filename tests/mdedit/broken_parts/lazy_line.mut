@@ -1,0 +1,6 @@
+# No blank line after a new item, so the next line becomes part of it.
+file mdtools.j10
+old
+        if after = 2 && x = 1 { call blank_line(t.ls) }
+new
+end

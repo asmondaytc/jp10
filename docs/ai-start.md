@@ -1,0 +1,189 @@
+# JP10 for AI agents: start here
+
+JP10 looks like C and is assembly: every register is named, and nothing is hidden. Below is what goes wrong when it is written from habit. `make test` builds every example: a right one runs, and a wrong one fails as it says here.
+
+**Work like this.** Run `jp10 check FILE.j10` after each function, not at the end. It stops at the first mistake, says what to write instead, and is nearly always right. The [cheat sheet](cheatsheet.md) has the whole language on one page, and the [reference](reference.md) every rule.
+
+To read the assembly, use `jp10 asm FILE.j10`.
+
+## The traps
+
+**1. Use `if`. A jump before a block skips it when true.** This one builds, and does the opposite of what it seems to:
+
+```j10 wrong jump
+mov 5, n
+cmp 0, n
+jg { call print("above 0\n") }      # true, so it is skipped: prints nothing
+```
+
+```j10
+mov 5, n
+if n > 0 { call print("above 0\n") }
+```
+
+`fit` is the one that has to have a jump. Its block runs when the value did not fit:
+
+```j10
+fit n, small                # n goes into a smaller type, if it fits
+je { call exit(1) }         # it did not fit
+```
+
+**2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`.
+
+```j10 wrong kind_divide
+idiv 7, u -> u, _           # u is a u64
+```
+
+```j10 wrong kind_shift
+sar 1, u
+```
+
+```j10 wrong kind_jump
+cmp 10, u
+jg { call print("small\n") }
+```
+
+```j10
+div 7, u -> u, _
+shr 1, u
+cmp 10, u
+ja { call print("small\n") }
+```
+
+**3. One statement a line.** There is no `;`.
+
+```j10 wrong one_line
+mov 1, a; mov 2, b
+```
+
+```j10
+mov 1, a
+mov 2, b
+```
+
+**4. `} else {` goes on one line.**
+
+```j10 wrong else_line
+}
+else {
+    call print("not zero\n")
+}
+```
+
+```j10
+} else {
+    call print("not zero\n")
+}
+```
+
+**5. Each section comes once,** in this order: `const`, `struct`, `data`, `buffers`, `text`, `functions`, `code`.
+
+```j10 wrong sections
+data    count : i64 = 0
+data    total : i64 = 0
+```
+
+```j10
+data    count  : i64 = 0
+        total  : i64 = 0
+```
+
+**6. Step a pointer with `add`, in bytes.** Not `inc`. An index counts items: `p[1]`.
+
+```j10 wrong pointers
+lea primes, p
+inc p
+```
+
+```j10
+lea primes, p
+add sizeof(i64), p
+```
+
+**7. Only `mov` keeps a call's result.** Calls do not nest, either.
+
+```j10 wrong results
+add twice(4), total
+```
+
+```j10
+mov twice(4), x
+add x, sum
+```
+
+**8. A named result is filled; an unnamed one is returned.** `returns rax r: i64` wants `mov VALUE, r` and a bare `return`. `returns rax i64` wants `return VALUE`.
+
+```j10 wrong named
+mov n, r
+add n, r
+return r
+```
+
+```j10
+mov n, r
+imul 3, r
+return
+```
+
+**9. Keep a value across a call in a register the call keeps,** such as `rbx`, `rbp` or `r12`-`r15`, or put `preserve rcx { ... }` around the call. A function that uses `rbx` has to preserve it, or list it in `changes`.
+
+```j10 wrong kept
+loop {
+    call print(k, "\n")
+    dec k                   # print destroyed rcx
+```
+
+```j10
+rbx k     : i64
+```
+
+**10. List what your calls destroy.** `print` destroys `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, and `xmm0` with a decimal. A system call destroys `rax`, `rcx`, `r11` and the argument registers it loads. The flags are gone after either.
+
+```j10 wrong lists
+show(rdi n: i64)
+    changes rax
+```
+
+```j10
+show(rdi n: i64)
+    changes rax, rcx, rdx, rsi, rdi, r8-r11
+```
+
+**11. `print` writes once per call.** In a loop, add to the line with `print_i64` and `print_text`, and write it once with `print_end`. The first one here works, but makes a system call each time round:
+
+```j10 wrong prints
+loop {
+    call print(primes[k], " ")      # a system call each time round
+```
+
+```j10
+loop {
+    call print_i64(primes[k])
+    call print_text(" ")
+    inc k
+    cmp 3, k
+} jl
+call print_text("\n")
+call print_end()
+```
+
+**12. Use a table, not a long chain.** There is no `else if` and no `switch`. The chain works; the table is one line, however long it gets.
+
+```j10 wrong chain
+if month = 0 { mov 31, long }
+if month = 1 { mov 28, long }
+if month = 2 { mov 31, long }
+if month = 3 { mov 30, long }
+```
+
+```j10
+days   : i64[4] = { 31, 28, 31, 30 }
+```
+
+```j10
+mov days[month], long
+```
+
+## Tripped on something new?
+
+Put it on this page in the same session, so that every later one gets it for free: a line that says what to do, a wrong example and a right one. The wrong one is a small program, `docs/examples/wrong/NAME.j10`, shown here in a fence that starts with `j10 wrong NAME`. Its first line says how it goes wrong: `# refused: ` and words from the message, or `# prints: ` and what it prints. The right one goes in `docs/examples/ai_start.j10`. Then run `JP10_SECTIONS=18 make check`. Keep it to one page: join two traps, or cut the weakest, before adding a long one.

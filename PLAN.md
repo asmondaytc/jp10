@@ -32,7 +32,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - It is its own project, separate from nasmkit
 - The translator is written in C and outputs GAS in AT&T format
 - Lite XL and the debugger work with it
-- It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is on the "Later, if needed" list (chapter 11): `term` does what full-screen programs need
+- It covers plain terminal, SDL (graphics, input and sound) and GTK programs. ncurses is not supported: `term` does what full-screen programs need
 - Calling C is there to reach what already exists. A library that programs use often is written in JP10 in time, and when a JP10 library replaces a C one, the C one becomes its test
 - From version 1.0 on, nothing already written may break: a program that builds and runs with one version of `jp10`, and its libraries, builds and runs the same with every later one. `jp10 --version` says which version it is
 - Something belongs in the core language only if a library could not do it. A feature goes in when a real program needed it, not before
@@ -957,7 +957,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 users [--check] NAME [FOLDER ...]` | Where a library declares the public NAME, and every line below the folders (the current one if none) that uses it; with `--check`, each file that uses it checked, and the library's Changes notes for NAME beside an error that is on, or names, a line using it (stage 9). It never edits |
 | `jp10 public LIBRARY` | Every public declaration of a library, one to a line in one form, and the notes of its Changes banner (stage 9) |
 
-- `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files are deleted afterwards, because gdb only needs the `.j10`. The name after `program` does not have to match the file name.
+- `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files go in a folder of their own in `$TMPDIR` or `/tmp`, deleted afterwards, because gdb only needs the `.j10`; when `as` or a linker fails they are kept, and the message says where. **A build never overwrites or deletes a file it did not make** (Ted, Dec 22, 2026; until then it wrote `FILE.s` and `FILE.o` beside the source, over any that were there, and deleted them): a file where the program goes is refused unless its symbol table names a `.j10` source. So a program that was stripped has to be deleted before it is built again. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
 - `jp10 run` ends with the program's exit status.
 - With `--check`, a library NAME is read from `NAME_check.j10` instead, when the built-in folder has one: `heap_check.j10` is the heap's guard mode, and `arena_check.j10` fills new pieces with junk (chapter 8). Its first line is still `library NAME`, and it declares the same public names; a test checks that.
@@ -1238,7 +1238,7 @@ use sdl2
 | Library | Gives you | Needs C? | Built from |
 | --- | --- | --- | --- |
 | `term` | Colours, cursor, single keys, window size | No | JP10 code: escape codes and system calls |
-| `ncurses` | Full-screen text, windows, menus | Yes | Later, if needed (chapter 11): a description file, which `jp10 header` can write |
+| `ncurses` | Full-screen text, windows, menus | Yes | Not supported, and not planned (Ted, Dec 22, 2026): `term` does it |
 | `sdl2` | Windows, drawing, keyboard, mouse, game controllers, sound, timers | Yes | Description file |
 | `gtk3` | Desktop windows, buttons, menus, dialogs, and Cairo drawing | Yes | Description file |
 
@@ -1364,7 +1364,7 @@ functions
 (The lines are shortened here: in the file, each `public` entry is on its own line, and each function lists what it changes, `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.)
 
 - `term_start` keeps the terminal's settings, then turns off echo, line editing and the signal keys, and switches to the terminal's other screen. A program not run in a terminal gets -25.
-- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses (later, if needed) has its own `KEY_UP`, so a program would use one of the two libraries, not both.
+- The constants are `KEY_` and `COLOR_`, not `TERM_`. ncurses has its own `KEY_UP`, and a program that brings its own description file for it would use one of the two libraries, not both.
 - **Keys.** `term_key` waits for one key. A plain byte comes back as it is: letters, digits, Ctrl+C as 3, Ctrl+Z as 26, Enter as 13, Backspace as 127. The arrows, Home, End, Insert, Delete, Page Up, Page Down and F1 to F12 come back as their `KEY_` value, with or without Shift or Ctrl held. A negative number is an error from `read` or `poll`.
 - **Escape against an arrow.** Escape alone and an arrow key both start with byte 27. After a 27, `term_key` waits up to 100 ms for more, as vim does. Once `ESC [` or `ESC O` has arrived, it waits up to 1 second for the rest, so a slow connection still gives an arrow. A sequence it does not know gives `KEY_UNKNOWN`, never stray letters. Escape followed at once by another key gives `KEY_ESCAPE`, and the other key comes next.
 - **Resizing.** No signals are needed: while it waits, `term_key` looks at the window size every 100 ms, and gives `KEY_RESIZE` when it has changed. The program then asks `term_size` and draws again.
@@ -1390,6 +1390,8 @@ A translator bug gives a wrong program that looks right, so tests start with the
 - **Debugs correctly:** a scripted gdb session that stops at set lines. This includes stepping with `next` through `if`, `else`, a nested loop and `fit`, where several labels share a line.
 
 `make test` runs `tests/run_tests.sh`. It needs only what `jp10` needs (`gcc`, `make`, `as` and `ld`) and the commands every Linux has (`sh`, `cmp`, `diff`, `grep`, `awk`, `sed`, `sort`, `tac`, `wc` and the basic file commands). Everything else is optional (see "On other computers" below). Each failing program in `tests/errors` has its exact message in a matching `.expected` file, and a `.syscalls` file when it tests the declarations file.
+
+**What tools are written in (Ted, Dec 22, 2026).** Committed tools are written in JP10, unless they judge JP10's own output: those stay in C, shell or system tools, so they cannot share JP10's bugs. No Python in the repo. Python for throwaway scratch work is fine, but delete it after, and never commit it. **The one exception:** `bench/dupes/python/dupes.py` and `bench/primes/primes.py` stay (Ted, Dec 22, 2026). They are the Python side of the speed comparisons: what is measured there is Python, so only Python can stand for it. Nothing else in the repo needs them.
 
 **A test-only build.** With the environment variable `JP10_TEST_BUILD=1`, `jp10` makes a build for the tests, and says so on stderr every time, so it can never be left on without notice. It fills with junk every register a call or system call may change, except the result, right after the call; `r11` after each line that uses it; and at a function's start, the registers the check calls empty that are in its `changes` (in `start`, every register but `rsp`). Around each call to your own functions it checks `rsp` and every register the function's contract keeps, and stops the program with status 99 if one changed. Results must be the same with and without the junk.
 
@@ -1457,9 +1459,10 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
 | 11. GTK | The gtk3 description file, and a markdown editor, `mdedit`, with it | The editor works; its styles, preview and saved file are what the markdown library says; and everything GTK gave is handed back. Cairo draws its icons |
 
+**Dropped: ncurses (Ted, Dec 22, 2026).** It is out of JP10's plans, not postponed. `term` does what full-screen programs need, in JP10 and without C. `use ncurses` says that it is not supported, and to use `term`. The tests still run `jp10 header` on `ncurses.h`, as one more large C header to read.
+
 **Later, if needed.** These are left out until a program needs them, and nothing stops them coming later:
 
-- **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
 - **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
 - **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
@@ -1540,11 +1543,11 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 `jp10 users` and the public list are in section 23: the uses of `area` and `SIDES` in `tests/users` (two libraries named `shapes`, and names that only look like uses), `--check` with `tests/users/changed-shapes.j10` in place of one, a file and a folder it cannot read, `lib/` against `tests/public.list`, and in a copy a changed constant and a removed function that fail without notes and pass with them; `make public-list` refusing a change with no note and leaving the list as it was; and a second change to the same name on the same day, refused without its own note and accepted with it (before, a second note with the same date and name was not counted).
 
-*The benchmark (done, 2026-12-19; nothing in JP10 or dupes changed, Ted decides).* `bench/dupes/run.py` is nasmkit's benchmark with JP10 added (its `gen_data.py`, `cpp/` and `python/` as they are; SHA-256 left out), launched by `bench/measure.c` (no C library, so its own memory does not count); results in `bench/dupes/RESULTS.md`. `bench/primes/run.sh` gives time, memory, start-up, size and lines; results and causes in `bench/primes/RESULTS.md`. One thread, against nasmkit: start-up 0.24 ms against 0.33; memory always less (under 0.3 to 9.8 MiB against 2.0 to 12.8); file 48 KiB against 129 (nasmkit's is the whole app); 1,368 lines of code against 1,781. JP10 is clearly slower on files: small 465 ms against 256 (C++ 294), mixed 166 against 106, large 335 against 288. Why, measured with `bench/dupes/stages.py` (a copy that times its stages) and gdb samples:
+*The benchmark (done, 2026-12-19; nothing in JP10 or dupes changed, Ted decides).* `bench/dupes/run.sh` (`run.py` until Dec 22, 2026) is nasmkit's benchmark with JP10 added (its `cpp/` and `python/` as they are, its data made again in JP10 by `gen_data.j10`; SHA-256 left out), launched by `bench/measure.c` (no C library, so its own memory does not count); results in `bench/dupes/RESULTS.md`. `bench/primes/run.sh` gives time, memory, start-up, size and lines; results and causes in `bench/primes/RESULTS.md`. One thread, against nasmkit: start-up 0.24 ms against 0.33; memory always less (under 0.3 to 9.8 MiB against 2.0 to 12.8); file 48 KiB against 129 (nasmkit's is the whole app); 1,368 lines of code against 1,781. JP10 is clearly slower on files: small 465 ms against 256 (C++ 294), mixed 166 against 106, large 335 against 288. Why, measured with `bench/dupes/stages.py` (a copy that times its stages) and gdb samples:
 
 - **Sorting** (32% of small). `sort_records` takes one key, so dupes sorts with 24 stable passes (inode 3 x 2, key 4 x 3, group 4, groups 2), each moving whole 88-byte records 8 bytes at a time through a merge sort, with new scratch from the heap each time (10,196 page faults against nasmkit's 2,756). nasmkit sorts a list of pointers 6 times, each with one compare function over all the keys. `sort_by_group`'s pass over the paths takes every file, also those in no group, which nasmkit's compare skips: 14 ms on small (3%).
 - **Hashing per file** (44% of small). `hash_file` opens, `fstat`s (`file_open`), reads, `fstat`s again (`file_same`, for `FILE_CHANGED`) and closes: two system calls more than nasmkit's open, read, close, for every one of 40,000 files.
-- **The two `fstat`s, measured (`bench/dupes/fstat.py`, results in `FSTAT.md`; nothing changed).** Without them: small 321 to 283 ms (12%), mixed 135 to 130 (3%), large 345 to 342 (1%). Leaving them out only for the first 4096 bytes, which always take one read, saves nearly all of it: small 281 ms. What that would lose, for a file read in one go: `FILE_CHANGED` for a file that changes between open and close, which now makes dupes report it and exit 1; and a file whose size changed between the walk and the read would no longer be noticed there. No wrong group could come of it: files are grouped only after the byte-by-byte compare, which reads both files again and treats a difference in length as different files. At worst two copies, one of them changing while dupes runs, are not shown, and no error says why. nasmkit does no such check at all. `hash_file` is public, so changing what it promises needs a note. **Decided with Ted: check only files that take more than one read.** `hash_file` now opens with a plain `open`; when a second read is needed it looks at the file by its path (`file_info_follow`, as `open` follows a link) and checks it with `file_same` at the end. What can be missed is said in its comment and in the docs (section 21): a change in a file read in one go, and in a longer one a change during its first 64 KiB. hash was never released, so no note. A test: a 20 MB file that grows while it is hashed gives `FILE_CHANGED`.
+- **The two `fstat`s, measured (results in `FSTAT.md`; its script is gone, as the question is settled; nothing changed).** Without them: small 321 to 283 ms (12%), mixed 135 to 130 (3%), large 345 to 342 (1%). Leaving them out only for the first 4096 bytes, which always take one read, saves nearly all of it: small 281 ms. What that would lose, for a file read in one go: `FILE_CHANGED` for a file that changes between open and close, which now makes dupes report it and exit 1; and a file whose size changed between the walk and the read would no longer be noticed there. No wrong group could come of it: files are grouped only after the byte-by-byte compare, which reads both files again and treats a difference in length as different files. At worst two copies, one of them changing while dupes runs, are not shown, and no error says why. nasmkit does no such check at all. `hash_file` is public, so changing what it promises needs a note. **Decided with Ted: check only files that take more than one read.** `hash_file` now opens with a plain `open`; when a second read is needed it looks at the file by its path (`file_info_follow`, as `open` follows a link) and checks it with `file_same` at the end. What can be missed is said in its comment and in the docs (section 21): a change in a file read in one go, and in a longer one a change during its first 64 KiB. hash was never released, so no note. A test: a 20 MB file that grows while it is hashed gives `FILE_CHANGED`.
 - **The rotates.** In memory, shifts 8.85 GB/s, `rol` 17.12 (C++ 12.62): the shift loop is held by its extra ALU work (two shifts, an `or` and a `movabsq` before each `imul` with a 64-bit constant), `rol` by `imul`. In dupes it shows only on large files: large 335 against 314 ms (6%), mixed 166 against 162, small none. So `rol` would show, a little, where files are large.
 - **primes**: JP10 38 ms, C 21, C without vectors or built-ins 25: a branch per byte in the counting loop where gcc has none (5 ms), `n` compared in memory (2 to 3 ms), the rest not measured (see its RESULTS.md).
 
@@ -1683,7 +1686,9 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
-**Notes for the next version** (after 1.2). Tests only so far.
+**Notes for the next version** (after 1.2).
+
+- New (stage 11): `file_replace` in `files`, which saves a file without ever losing the old one, and the system calls `openat`, `rename`, `fsync`, `fchmod`, `fchown` and `readlink`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed.
 
 - Fixed (tests, found by 1.2 on Ubuntu with gcc 13 and no SDL headers): `jp10 learn` on JP10's own source failed on `tests/tools/sdltimes.c`, and lost gcc's message. A file whose C header gcc cannot find is now skipped, naming the header (one of the project's own headers missing still fails); a failure shows the first lines of stderr; and one bad file no longer fails the check after it too.
 - Fixed (tests, found by the same run, as root): root can read everything, so tests of what cannot be read passed without testing it, and the broken copy "A walk that stops at the first folder it cannot read" was not caught. As root these are now skipped, each with its name and one reason (`NEED_USER`): the walk's unreadable folder and that broken copy, reading a file with no permission, `jp10 users` with a file and a folder it cannot read, and the unreadable files and folders in the `dupes` tests. Everything else in those tests still runs. Tried with `unshare -r make test`, which is root over one's own files (there the editor's AppImage cannot mount, so its three tests fail; that is `unshare`'s doing, not root's).
@@ -1703,6 +1708,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (Dec 22, 2026, Ted's answer to question 1 of stage 11; the only change to the language while it is frozen): `0` where a `c` line takes a `callback` means none, C's `NULL`, as `g_signal_connect_data` and 190 functions of GTK need. Only a plain `0`: not a constant that is 0, `0x0`, `-0`, a sum or a pointer. The register, or the slot on the stack, gets a 64-bit 0, and a function that hands over 0 has nothing to list for it. In `src/check.c` (`check_value`); the parser also keeps the sign of `-0` in the number's text, for this check and for messages. Tests: `tests/nocallback`, `check_callback_not_function`, `_named_zero`, `_hex_zero`, `_minus_zero`, `_sum_zero`, `_pointer`, and two broken copies.
 
 - Fixed (found while planning stage 11): `jp10 header` did not see that a typedef such as GTK's `gchar` is C's `char`, so `const gchar *` came out as `reads *i8`, and no text could be given to it. The compiler gives `char` the class of any whole number; it is asked by type now (`_Generic`). `signed char`, as in `gint8`, stays `*i8`. The files in `lib/` are the same as before. Tests: two functions more in the tests' own C library, with a program that gives one a text, and a broken copy.
+
+- Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
@@ -1933,11 +1940,45 @@ functions
 
 *What Ted asked for.* GTK, tested with a markdown editor for people who don't remember markdown, `mdedit`. One window: a toolbar, the text, and a preview beside it that follows as you type. The toolbar inserts or wraps the selection: headings 1 to 3, bold, italic, inline code, code block, bullet list, numbered list, quote, link, horizontal rule, table; each button's tooltip shows the markdown it writes. In the text the markdown is styled as you type, its symbols still there and editable. New, open, save, save as, with a question before unsaved work is lost; the title has the file name and a mark when changed; undo and redo; Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z. Our own name and icons. It understands headings, paragraphs, bold, italic, inline code, fenced code blocks, bullet and numbered lists two deep, quotes, links, horizontal rules and pipe tables; and math, `$...$` and `$$...$$`, in its own colour and a fixed-width font, in the text and the preview, exactly as written, with nothing inside read as markdown (drawing it as math is for later). Anything else is plain text. Six parts, each committed and then stopped: 1. on paper; 2. the markdown with no window; 3. GTK itself; 4. the editor; 5. the test that the editor does what the library says; 6. the docs.
 
-*Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 so far, all in stage 10). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
+*Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 in stage 10, 9 in part 2 of this one). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
 
 *Part 1 (on paper): done, and Ted answered the questions (Dec 22, 2026): all as suggested, at the end of this section.*
 
 *The order of work from here (Ted, Dec 22, 2026).* The test audit's fixes; then 0 where C takes a callback, alone in its commit and in main before slice 3 of the JP10 translator; then the `jp10 header` fault, the name lookup, and part 2. The language is frozen while the translator is written, in a worktree of its own: 0 for a callback is the only change to it. Both worktrees run tests on this computer, so each uses `JP10_JOBS=4`.
+
+*Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
+
+- It reads a line at a time, as CommonMark's own description does, then the text of each paragraph, heading and cell once. A megabyte of anything tried takes under 0.1 s: 26 kinds of marks are in the tests.
+- **What cmark 0.30.2 has wrong.** In about 3 random documents of 1,000 it pairs `*` and `_` as CommonMark does not, or keeps spaces at the start of a line that goes on. pandoc, which has a reader of its own, sides with mdshow in every one, so where the two differ `mdagree` asks pandoc.
+- **Decided while writing:** pictures stay text; a table's top row may be the last line of a longer paragraph, and a row needs no bars, as on GitHub (pandoc takes neither); a line of dashes needs a `|` or a `:`; a `$$` block may stand right under a paragraph; an address holds brackets 32 deep at most; `\|` is a bar in a cell even inside code and math.
+- **What the tests found:** an empty item's inside lay after its end; the inside of code whose last mark starts a line ended a line early; `\|` in math in a cell kept its backslash.
+- **A gap in `jp10 learn`, found by its test on JP10's own source, not mended:** an array inside a struct handed to a C function, such as `strcmp(x->kind, k)`. gcc turns `x` itself into the array's address, `add 8, x`, or leaves it as it is for the first field; learn writes that without the `as` or the `lea` it needs, so its own check refuses the function, with the reason. Nothing wrong is written. `mdplaces.c` is written so that it does not meet it.
+- **What the language lacked, and how often** (nothing was added): `else if` 9 times. Item sizes other than 1, 2, 4 and 8 need the list in a register before `lea list[k], item`: everywhere the library uses its structs.
+
+*Part 3, GTK itself: done (Dec 22, 2026).* `lib/gtk3.j10`, written by `jp10 header` and never by hand; `tests/gtk/gtkshow.j10`, with one of each thing the editor needs (a toolbar with an icon drawn by Cairo, a text box with styles, shortcuts, and callbacks for a signal, a key, a time and for when nothing else is to be done); section 27 of the tests.
+
+- `use gtk3` works like `use sdl2`. `hdrcheck` holds the file against GTK's headers, and `--again` must give the same bytes; with another version of GTK both are skipped, with the command that makes the file again. It is not in the public list.
+- `tests/tools/gtksee.c` is loaded in front of GTK. At a signal it writes down the title, each widget's place and tooltip, the text and each stretch of each style; at the end, what the program made and what is gone again. It does nothing by itself, so the program is as idle as without it. `jp10 learn` is given GTK's folders for it (section 24).
+- `gtkshow` is 33 KB. With nothing to do it takes under 5 % of a processor (the test's limit; a blinking cursor alone was under one tick of 10 ms in 4 s).
+- No `gtk3_extra` was needed.
+- **What GTK made awkward in JP10, and how often** (nothing was added): a widget is used as its own kind and as a `*GtkWidget`, a `*GtkContainer` or a `*u8` for `g_signal_connect_data`, so nearly every call has an `as`: 22 in `gtkshow`. A call's result comes in `rax` and is needed after the next call, so each new widget is two lines, the call and a `mov` to a register that is kept: 12 times. Each callback lists `xmm0-xmm15` and all that the functions it calls may change; the lists are long, but jp10 found every mistake in them. `else if`: none.
+
+*Part 4, the editor: done (Dec 22, 2026).* `mdedit` in `apps/mdedit/`, twelve files with the two of part 2; sections 28 (what knows no GTK) and 29 (the window) of the tests.
+
+- **Two libraries more than planned.** `mdlook.j10` says how each byte of the text and of the preview looks, as a mask with a bit for each style, and knows no GTK; `mdstyle.j10` makes the tags. So the window only compares masks, and the looks are tested with no window, against a model in C (`mdlooks`).
+- **Only what changed is styled again,** but not by comparing blocks, as planned: `on_insert` and `on_delete` keep how many letters at each end were not touched, and from there inwards the masks are compared. A style can not be left behind, as everything between the two ends is cleared first.
+- `on_idle` runs before GTK draws (`G_PRIORITY_HIGH_IDLE`), so a letter is never seen without its style.
+- **Contracts that changed:** `undo_join` (typing over what is selected is one step), and places in letters in `mdundo`; `doc_save` does not say that another program wrote the file, `doc_changed` is asked first; `text_buffer` and `text_view` for the window, which takes the `*` in the title from GTK's own "modified-changed".
+- After the last `|` of a table row there is no cell, so nine of the buttons do nothing there.
+- Letters twice as wide, as in Chinese, count as one in a table's columns, so those do not line up.
+- **Processor:** idle, 1 tick of 10 ms in 4 s. Typing 20 letters a second: 1.4 ms for each in a small file, 14 ms in one of 100 KB.
+- **What the tests found:** a list in a quote had the bullet of an inner list; spaces at the end of code before a line's end were taken for spaces of the line; the bars in a table's top row did not have its style.
+- **Found by the full test alone:** with only `http` of `http://x` selected, the link button took what came after it for part of an address. And 40,000 cases in one check build take minutes, as the heap of that build keeps every piece and looks through them at each free: it gets them in lots of 2,000.
+- **Xvfb starts afresh when its last client leaves,** and refuses one that comes just then: 2 of 574 starts of GTK while `xdotool` was asking for windows, 0 of 3,853 with `-noreset`, which every window test now has.
+- **GVfs and the session bus.** GTK's file dialog loads GVfs, which complains on standard error when there is no session bus. The test gives it none, and sets `GIO_USE_VFS=local`, so that standard error can be checked whole (Ted: stopped at the source, not filtered).
+- **What GTK made awkward in JP10, and how often** (nothing was added): an `as` for a widget that is wanted as another kind, 56 times. **The lists of a function that hands a callback to C:** it has to list all that the callback may read and change, and so does the callback that asks for another one. In `mdtext` `text_new`, `ask`, `on_changed` and `on_cursor` each repeat the ten variables of `on_idle`, most of which they never touch: 4 long lists. jp10 names one missing variable at a time. `else if`: 3 times (`mdtools`, `mdfile`, `mdwindow`), so 16 since stage 10 began.
+
+*A page for AI agents (Ted, Dec 22, 2026).* `docs/ai-start.md`: what goes wrong when JP10 is written from habit, a wrong and a right example for each. `AGENTS.md` and `CLAUDE.md` point at it, and hold Ted's standing rules. The docs test (section 18) builds every right example, and sees each wrong one, a program in `docs/examples/wrong/`, go wrong as its first line says. Whoever trips on something new adds it there in the same session.
 
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
 
@@ -1996,6 +2037,8 @@ functions
 | `apps/mdedit/mdtools.j10` (new) | What each toolbar button writes, as a change to a text |
 | `apps/mdedit/mdundo.j10` (new) | The list of changes, back and forward |
 | `apps/mdedit/mdfile.j10` (new) | The file: opened, checked, saved |
+| `apps/mdedit/mdlook.j10` (new, part 4) | How each letter of the text and the preview looks; no GTK |
+| `apps/mdedit/mdstyle.j10` (new, part 4) | The styles as GTK's tags |
 | `apps/mdedit/mdtext.j10` (new) | The text box, its styles and its callbacks |
 | `apps/mdedit/mdpreview.j10` (new) | The preview |
 | `apps/mdedit/mdicons.j10` (new) | The toolbar's icons, drawn with Cairo |
@@ -2003,7 +2046,7 @@ functions
 | `apps/mdedit/mdedit.j10` (new) | Program: `start` |
 | `tests/gtk/gtkshow.j10`, `tests/gtk/x11.sh` (new) | Part 3's small program, and its Xvfb |
 | `tests/mdedit/` (new) | Hand-made documents, lists of actions, the Xvfb script, broken copies |
-| `tests/tools/mdgen.c`, `mdref.c` (new) | Random documents from a seed; the referee for tables and math |
+| `tests/tools/mdagree.c`, `mdref.c`, `mdplaces.c` (new) | Random documents from a seed: against cmark; against the referee for tables and math; and where each block and span lies |
 | `tests/tools/gtksee.c` (new) | Loaded in front of GTK: writes down every text box's text and styles, the title, and where each button is |
 | `tests/run_tests.sh`, `Makefile`, `.gitignore` | Section 26, the new tools |
 | `docs/gtk.md` (new), `docs/reference.md`, `README.md` | The GTK chapter, the editor and the markdown rules |
@@ -2016,13 +2059,19 @@ The first five libraries, `markdown` to `mdfile`, know no GTK, so most of the ed
 library markdown
 const   MD_PARAGRAPH  MD_HEADING  MD_CODE  MD_LIST  MD_ITEM  MD_QUOTE  MD_RULE  MD_TABLE  MD_ROW  MD_CELL  MD_MATH
         MD_BOLD  MD_ITALIC  MD_CODE_SPAN  MD_LINK  MD_MATH_SPAN  MD_ESCAPE
-struct  Block { kind: i32, depth: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, number: i64, flags: i64 }
-        Span  { kind: i32, block: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, to: i64, to_upto: i64 }
-        Markdown { blocks: *Block, nblocks: i64, spans: *Span, nspans: i64, room for both }
+        MD_LOOSE  MD_LEFT  MD_RIGHT  MD_CENTER           # flags of a list, and of a cell
+struct  Block { kind: i32, depth: i32, from: i64, upto: i64, inner: i64, inner_upto: i64,
+                info: i64, info_upto: i64,               # the words after ```
+                number: i64, flags: i64,
+                parent: i64, after: i64,                 # the block it is in; the first one not inside it
+                piece: i64, pieces: i64 }                # a leaf's text, line by line
+        Span  { kind: i32, block: i64, from: i64, upto: i64, inner: i64, inner_upto: i64, to: i64, to_upto: i64 }
+        Piece { from: i64, upto: i64, at: i64 }          # at: where it starts in the leaf's text
+        Markdown { blocks: *Block, nblocks: i64, spans: *Span, nspans: i64, pieces: *Piece, npieces: i64, room for all three }
 functions
-    md_read(rdi out: *Markdown, rsi text: reads *u8, rdx n: i64)   # its lists come from the heap
+    md_read(rdi out: *Markdown, rsi src: reads *u8, rdx n: i64)    # its lists come from the heap
         returns rax status: i64                          # 0, -12, or -22 for n below 0
-        changes ALL
+        changes ALL, xmm0-xmm2
     md_free(rdi out: *Markdown)                          # safe to call twice
         changes ALL
 
@@ -2100,12 +2149,12 @@ functions
 - Lists with `-`, `*`, `+`, `1.` and `1)`, two deep; a third level is text in the second. An item may hold paragraphs, a code block and the second list. Quotes hold everything but another quote.
 - Links are `[text](address)`. Rules are three or more `-`, `*` or `_`. **`---` right under a paragraph is plain text, not a rule,** as other programs read it as a heading; the toolbar puts a blank line first.
 - A table is a row, a line of dashes with optional `:`, and more rows, as on GitHub. `\|` is a bar inside a cell.
-- Math: `$` opens before a character that is not a space, and closes after one that is not a space and not before a digit, so "$5 and $10" is text. `$$` runs to the next `$$`, over several lines, but not past a blank line; without its end it is text. Math and code go before everything else inside a paragraph, whichever starts first. `\$` is a dollar.
+- Math: `$` opens before a character that is not a space, and closes after one that is not a space and not before a digit, so "$5 and $10" is text. `$$` runs to the next `$$`, over several lines, but not past a blank line; without its end it is text. Math and code go before everything else inside a paragraph. **Code wins (Ted, Dec 22, 2026): a `$` inside backticks never opens or closes math,** nor does a `$$` line inside code that began in a line before; pandoc lets a `$` pair with one inside code, and `tests/mdedit/pandoc-math.txt` lists where that shows. `\$` is a dollar.
 - Plain text: HTML, `&amp;`, pictures, links by reference or in `<...>`, titles in links, headings underlined with `=`, code by four spaces, footnotes.
 
 *How each part is tested with no one watching.*
 
-- **Part 2.** Hand-made documents with the answer beside them, one for each rule. Random documents from `mdgen`, with a fixed seed: those with no table and no math, `mdshow --html` against cmark, byte for byte; those with them, against `mdref`, in C with rules of its own. Random bytes, cut-off documents and very long lines: no crash, every block and span inside the text and inside its parent, in the normal, junk and `--check` builds. `heap_in_use` 0. 1 MB of any document in a time that grows with its size, `*` and `[` a hundred thousand times included.
+- **Part 2.** Hand-made documents with the answer beside them, one for each rule. Random documents with a fixed seed: those with no table and no math (`mdagree`), `mdshow --html` against cmark, byte for byte; those with them, against `mdref`, in C with rules of its own. Random bytes, cut-off documents and very long lines: no crash, every block and span inside the text and inside its parent, in the normal, junk and `--check` builds. `heap_in_use` 0. 1 MB of any document in a time that grows with its size, `*` and `[` a hundred thousand times included.
 - **Part 3.** `hdrcheck` on `lib/gtk3.j10`; `gtkshow` in an Xvfb of its own, with real keys and clicks, in the three builds; with no display, one line and status 1. The test's programs get a home folder of their own and no session bus, so Ted's settings and recent files are never touched.
 - **Part 4.** `mdtools`, `mdundo` and `mdfile` by themselves: every tool on every kind of selection; 100,000 random changes, undone to the start and redone to the end, against a model in C; saving with a full disk, a folder that cannot be written, a link, a read-only file, and a process killed in the middle: the old file or the new one is there whole, always.
 - **Part 5.** Lists of actions, typed and clicked with `xdotool` at the places `gtksee` gives, hand-made and random with a seed. Then the text is the one the same actions give in a model with no GTK; the styles in the text box are the ones `mdshow` gives for that text, at every character; so is the preview; and the saved file is the text, byte for byte. Afterwards the same text is opened fresh and must look the same, which finds a style left behind. The CPU idle and while typing, with a wide limit, and memory after 1 and after 20 files.
@@ -2142,7 +2191,7 @@ functions
 
 **Stage 4 limits.** A place has at most one variable index, and at most one pointer loaded from memory (chapter 4, settled). Still refused as not supported yet, naming their stage: `use`, `print`, `strings`, division, decimals, heap guard mode and C calls.
 
-**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9 then; now later, if needed), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
+**Stage 5 limits.** `use term`, `use arena` and `use heap` are not supported yet: stage 7. So are `use ncurses` (stage 9 then; now dropped), `use sdl2` (stage 10) and `use gtk3` (stage 11), and a `c` line in a library (stage 8). Several source files and the shared declarations file have no syntax yet.
 
 **Stage 3 limits.** Functions take and return numbers only; pointers, and so `reads` on your own functions, come in stage 4. Still refused as not supported yet, naming their stage: pointers, arrays, structs, `buffers`, `stack`, `lea`, `as`, `asm` blocks, program arguments, `--check`, division, `use`, `print` and decimals.
 
@@ -2155,7 +2204,7 @@ functions
 
 **Stage 7: several files.** A program split over several files is the program and its own libraries, found by `use` in the program's folder (chapter 5). A shared declarations file is a library with public entries and no code. A single file always stays enough for a whole program.
 
-**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9 then; now later, if needed), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
+**Stage 7 limits.** Still refused as not supported yet, naming their stage: decimals (8), a `c` line in a library and C calls (8), `use ncurses` (9 then; now dropped), `use sdl2` (10) and `use gtk3` (11). Structs in `data` with starting values wait until a program needs them.
 
 Basic syntax colours and F7 can come as early as stage 1. The full editor waits until stage 6, because the syntax will still be changing.
 

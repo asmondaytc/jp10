@@ -248,59 +248,125 @@ typedef struct {
 /* Names                                                              */
 /* ------------------------------------------------------------------ */
 
+/* The slot of NAME in T, or the empty one where it belongs.  LIST is the list
+ * T is of: SIZE bytes for each entry, whose name is a char * at byte AT. */
+static int *name_slot(const NameTable *t, const char *list, size_t size, size_t at,
+                      const char *name)
+{
+    const unsigned char *c;
+    unsigned h = 2166136261u;           /* FNV-1a */
+
+    for (c = (const unsigned char *)name; *c != 0; c++)
+        h = (h ^ *c) * 16777619u;
+    for (;; h++) {
+        int *slot = &t->slots[h & (unsigned)(t->nslots - 1)];
+
+        if (*slot == 0
+            || strcmp(*(char *const *)(list + (size_t)(*slot - 1) * size + at), name) == 0)
+            return slot;
+    }
+}
+
+/* Where NAME is in a list of N entries, each SIZE bytes with its name at byte
+ * AT: the first with it, or -1. */
+int name_at(NameTable *t, const void *list, size_t size, size_t at, int n,
+                   const char *name)
+{
+    if (n > t->count) {                 /* the list has grown (it never shrinks) */
+        if (t->nslots < 2 * n) {
+            t->nslots = t->nslots == 0 ? 64 : t->nslots;
+            while (t->nslots < 2 * n)
+                t->nslots *= 2;
+            free(t->slots);
+            t->slots = xmalloc((size_t)t->nslots * sizeof *t->slots);
+            memset(t->slots, 0, (size_t)t->nslots * sizeof *t->slots);
+            t->count = 0;
+        }
+        for (; t->count < n; t->count++) {
+            int *slot = name_slot(t, list, size, at,
+                                  *(char *const *)((const char *)list
+                                                   + (size_t)t->count * size + at));
+
+            if (*slot == 0)             /* a second one of a name is not found */
+                *slot = t->count + 1;
+        }
+    }
+    return n == 0 ? -1 : *name_slot(t, list, size, at, name) - 1;
+}
+
+#define NAME_AT(table, list, n, name) \
+    name_at(&(table), (list), sizeof *(list), \
+            (size_t)((const char *)&(list)->name - (const char *)(list)), (n), (name))
+
+static int const_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->const_names, prog->consts, prog->nconsts, name);
+}
+
+static int struct_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->struct_names, prog->structs, prog->nstructs, name);
+}
+
+static int data_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->data_names, prog->datas, prog->ndatas, name);
+}
+
+static int buf_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->buf_names, prog->bufs, prog->nbufs, name);
+}
+
+static int text_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->text_names, prog->texts, prog->ntexts, name);
+}
+
+static int decl_at(Program *prog, const char *name)
+{
+    return NAME_AT(prog->decl_names, prog->decls, prog->ndecls, name);
+}
+
 static TextEntry *find_text(Program *prog, const char *name)
 {
-    int i;
+    int i = text_at(prog, name);
 
-    for (i = 0; i < prog->ntexts; i++)
-        if (strcmp(prog->texts[i].name, name) == 0)
-            return &prog->texts[i];
-    return NULL;
+    return i < 0 ? NULL : &prog->texts[i];
 }
 
 static ConstEntry *find_const(Program *prog, const char *name)
 {
-    int i;
+    int i = const_at(prog, name);
 
-    for (i = 0; i < prog->nconsts; i++)
-        if (strcmp(prog->consts[i].name, name) == 0)
-            return &prog->consts[i];
-    return NULL;
+    return i < 0 ? NULL : &prog->consts[i];
 }
 
 static DataEntry *find_data(Program *prog, const char *name)
 {
-    int i;
+    int i = data_at(prog, name);
 
-    for (i = 0; i < prog->ndatas; i++)
-        if (strcmp(prog->datas[i].name, name) == 0)
-            return &prog->datas[i];
-    return NULL;
+    return i < 0 ? NULL : &prog->datas[i];
 }
 
 /* A register name of the function being checked: a parameter, a named
  * result, or a name in regs. */
 static StructDef *find_struct(Program *prog, const char *name)
 {
-    int i;
+    int i = struct_at(prog, name);
 
-    for (i = 0; i < prog->nstructs; i++)
-        if (strcmp(prog->structs[i].name, name) == 0)
-            /* another library's public struct: its types point to the
-             * original, so both sides have the same type */
-            return prog->structs[i].origin != NULL ? prog->structs[i].origin
-                                                   : &prog->structs[i];
-    return NULL;
+    if (i < 0)
+        return NULL;
+    /* another library's public struct: its types point to the original, so
+     * both sides have the same type */
+    return prog->structs[i].origin != NULL ? prog->structs[i].origin : &prog->structs[i];
 }
 
 static BufEntry *find_buf(Program *prog, const char *name)
 {
-    int i;
+    int i = buf_at(prog, name);
 
-    for (i = 0; i < prog->nbufs; i++)
-        if (strcmp(prog->bufs[i].name, name) == 0)
-            return &prog->bufs[i];
-    return NULL;
+    return i < 0 ? NULL : &prog->bufs[i];
 }
 
 static RegEntry *find_local(Ctx *ctx, const char *name)
@@ -325,12 +391,9 @@ static Decl *find_syscall(Program *prog, const char *name)
 
 static Decl *find_func(Program *prog, const char *name)
 {
-    int i;
+    int i = decl_at(prog, name);
 
-    for (i = 0; i < prog->ndecls; i++)
-        if (strcmp(prog->decls[i].name, name) == 0)
-            return &prog->decls[i];
-    return NULL;
+    return i < 0 ? NULL : &prog->decls[i];
 }
 
 /* Where a const, data or text name, or a function, was declared; 0 if
@@ -843,11 +906,12 @@ static void check_functions(Program *prog)
                  "}");
 
     /* Each function declared once, with one body. */
-    for (i = 0; i < prog->ndecls; i++)
-        for (j = 0; j < i; j++)
-            if (strcmp(prog->decls[i].name, prog->decls[j].name) == 0)
-                error_at(path, prog->decls[i].line, "%s is already declared, on line %d\n"
-                         "Remove this line.", prog->decls[i].name, prog->decls[j].line);
+    for (i = 0; i < prog->ndecls; i++) {
+        j = decl_at(prog, prog->decls[i].name);         /* the first of the name */
+        if (j < i)
+            error_at(path, prog->decls[i].line, "%s is already declared, on line %d\n"
+                     "Remove this line.", prog->decls[i].name, prog->decls[j].line);
+    }
     for (i = 0; i < prog->nfuncs; i++) {
         FuncDef *f = &prog->funcs[i];
         Decl *d = find_func(prog, f->name);
@@ -4946,24 +5010,18 @@ static int find_global(Program *prog, const char *name, const char **file, const
     int i;
 
 #define FOUND(f, l, from) do { *file = (f); *lib = (from); return (l); } while (0)
-    for (i = 0; i < prog->nconsts; i++)
-        if (strcmp(prog->consts[i].name, name) == 0)
-            FOUND(prog->consts[i].file, prog->consts[i].line, prog->consts[i].lib);
-    for (i = 0; i < prog->nstructs; i++)
-        if (strcmp(prog->structs[i].name, name) == 0)
-            FOUND(prog->structs[i].file, prog->structs[i].line, prog->structs[i].lib);
-    for (i = 0; i < prog->ndatas; i++)
-        if (strcmp(prog->datas[i].name, name) == 0)
-            FOUND(prog->datas[i].file, prog->datas[i].line, prog->datas[i].lib);
-    for (i = 0; i < prog->nbufs; i++)
-        if (strcmp(prog->bufs[i].name, name) == 0)
-            FOUND(prog->bufs[i].path, prog->bufs[i].line, prog->bufs[i].lib);
-    for (i = 0; i < prog->ntexts; i++)
-        if (strcmp(prog->texts[i].name, name) == 0)
-            FOUND(prog->texts[i].file, prog->texts[i].line, prog->texts[i].lib);
-    for (i = 0; i < prog->ndecls; i++)
-        if (strcmp(prog->decls[i].name, name) == 0)
-            FOUND(prog->decls[i].file, prog->decls[i].line, prog->decls[i].lib);
+    if ((i = const_at(prog, name)) >= 0)
+        FOUND(prog->consts[i].file, prog->consts[i].line, prog->consts[i].lib);
+    if ((i = struct_at(prog, name)) >= 0)
+        FOUND(prog->structs[i].file, prog->structs[i].line, prog->structs[i].lib);
+    if ((i = data_at(prog, name)) >= 0)
+        FOUND(prog->datas[i].file, prog->datas[i].line, prog->datas[i].lib);
+    if ((i = buf_at(prog, name)) >= 0)
+        FOUND(prog->bufs[i].path, prog->bufs[i].line, prog->bufs[i].lib);
+    if ((i = text_at(prog, name)) >= 0)
+        FOUND(prog->texts[i].file, prog->texts[i].line, prog->texts[i].lib);
+    if ((i = decl_at(prog, name)) >= 0)
+        FOUND(prog->decls[i].file, prog->decls[i].line, prog->decls[i].lib);
 #undef FOUND
     return 0;
 }
