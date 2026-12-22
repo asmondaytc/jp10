@@ -101,3 +101,10 @@ got=$("$FILERUN" save "a b.md" none/new.md 2>&1)
 [ "$got" = "error No such file or directory
 pieces left 0" ] || wrong="$wrong $got"
 verdict "saved under another name, that is its name from then on"
+
+got=$("$FILERUN" twice "a b.md" 2>&1)
+wrong=""
+[ "$got" = "changed 0
+changed 0
+pieces left 0" ] && [ "$(cat "a b.md")" = x ] || wrong="$got"
+verdict "saved again and again, it is not taken for another program's change"

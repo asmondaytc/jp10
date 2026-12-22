@@ -309,6 +309,15 @@ chmod 640 notes.md
 xdotool key ctrl+s
 shown "saved" "$W/want" && await title "notes.md - mdedit" && cmp -s notes.md "$W/want" && [ "$(stat -c %a notes.md)" = 640 ]
 ok "Ctrl+S saves the text to the byte, keeps the file's permissions, and the * goes" || fail "Ctrl+S" "$(cmp notes.md "$W/want" 2>&1)" "$(grep ^window "$W/see")"
+xdotool key ctrl+s
+type_it '!'
+printf '!' >> "$W/want"
+xdotool key ctrl+s
+if await title "notes.md - mdedit" && await cmp -s notes.md "$W/want" && no_box; then
+    pass "Ctrl+S again, and again after a letter, saves with no question"
+else
+    fail "Ctrl+S again and again" "$(grep '^window\|^words' "$W/see")"
+fi
 
 # ---- another program, another name, another file ----
 
