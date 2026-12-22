@@ -1716,7 +1716,9 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 - Four broken copies in `tests/lightwall/same`: a list played a frame late, a key kept with the frame before, one key read in a frame, D and A changed over. The last is caught only by real keys, as `--keys` uses the same table both ways.
 - SDL takes a key released and pressed again within about 2 ms for a key held down, so the second press is lost; at 4 ms apart all arrive. No finger does that, `xdotool` can.
 
-*To carry on: part 6, the docs. It waits for Ted to say go.* `docs/reference.md`, `docs/sdl.md` (new) and `README.md`, and what Ted wants to see at the end of the stage (below). Then measure where the time of `make test` goes (Ted). Nothing since `v1.1.1` is pushed, and nothing is until Ted says. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`. Stop at the end of the part.
+*Part 6 (the docs): done, and stage 10 with it.* `docs/sdl.md` is new, the SDL chapter: a whole small program (`box`), events and keys, SDL's 2 ms between two presses, drawing, time, sound, testing without a screen, what is awkward, and lightwall. Its other pieces are lines of lightwall itself, so section 18 of the tests now looks for pieces in `games/lightwall` too, and runs a docs program that uses sdl2 with SDL's dummy drivers, telling it to end after a second. `README.md` has "Since 1.1.1, not released yet"; the reference, the cheat sheet and the guide point to the chapter.
+
+*To carry on, in Ted's order:* measure where the time of `make test` goes (15 to 17 minutes now; about 11 before stage 10); look at `return f(x)` and `else if` together (counted: 9 and 3 times in parts 3 and 4); then 1.2, and the push. Nothing since `v1.1.1` is pushed, and nothing is until Ted says. Tests by the testing rule of chapter 10; the full run is `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test`.
 
 *Rules from Ted for the whole stage:* one thread, no callback on SDL's audio thread; SDL's memory goes back through SDL's calls, never `heap_free`, and at the end JP10's heap has nothing in use; the frame wait is `SDL_Delay` or a timer, never a loop that spins; what the language lacks is told, with how often, and no syntax is invented; our own name, colours and art, no film names anywhere; `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end of the stage Ted wants to see:* the files and their line counts, a picture of a round from the Xvfb test, how much CPU the game takes, the frame times, what SDL made awkward in JP10, and a list of things to try by hand.
 
@@ -1755,7 +1757,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 | `tests/tools/sdltimes.c` (new) | Loaded in front of SDL: measures the frames, or makes the clock run by itself |
 | `tests/tools/wallsee.c` (new) | The window's picture and sound against the text game |
 | `tests/run_tests.sh`, `tests/mutants/`, `Makefile`, `.gitignore` | Section 25, broken copies, the new tools |
-| `docs/reference.md`, `docs/sdl.md` (new), `README.md` | Part 6 |
+| `docs/sdl.md` (new), `docs/reference.md`, `README.md` | The SDL chapter, and what points to it |
 
 *What goes where in SDL.* `sdl2.j10` holds everything the tool can write: the constants (scancodes, event kinds, flags), the structs (`SDL_Rect`, `SDL_AudioSpec`, `SDL_KeyboardEvent`), and the functions. Its texts, such as the hint above, are there too since part 3. `SDL_LoadWAV` (a macro) is not added: the sounds are made in code. What the tool cannot write, listed at the file's end: macros that look like functions, 10 functions with a struct passed whole (joystick ids and controller bindings), 4 that take a `va_list`, 6 structs kept closed. lightwall uses none of them.
 

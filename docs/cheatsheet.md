@@ -185,6 +185,7 @@ call print(x, " ", places(n, 3), "\n")
 ```text
 use cstd                                 # printf, qsort, strcmp, malloc ...
 use cmath                                # sqrt, sin, pow ...
+use sdl2                                 # a window, keys, sound: docs/sdl.md
 ```
 
 ```

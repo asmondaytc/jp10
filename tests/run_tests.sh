@@ -1837,8 +1837,8 @@ fi
 # libraries are read too, so a name they declare, such as KIND_FILE, is
 # no placeholder.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 lib/*.j10) \
-    | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
+    games/lightwall/*.j10 lib/*.j10) | tests/tools/doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind" in
         skip)
@@ -1872,11 +1872,22 @@ while read -r kind where what; do
             set -- $entry
             want=$1
             shift
+            # One with a window runs with SDL's dummy drivers, and is told
+            # to end after a second, as when its window is closed.
+            run=
+            if grep -q '^use sdl2' "$OUT/docs/$what.j10"; then
+                if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
+                    skip "docs: the program $what ($where) (section 18)" \
+                        "$NEED_PKG, and SDL2's development package (Debian and Ubuntu: apt install libsdl2-dev; Fedora: dnf install SDL2-devel)"
+                    continue
+                fi
+                run="env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout --preserve-status -s TERM 1"
+            fi
             if ! $JP10 build "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
                 bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
                 continue
             fi
-            "$OUT/docs/$what" "$@" > "$OUT/docs.out"
+            $run "$OUT/docs/$what" "$@" > "$OUT/docs.out"
             status=$?
             if [ "$status" -ne "$want" ]; then
                 bad "docs: the program $what ($where) exits with $want" "it exited with $status"

@@ -682,6 +682,8 @@ function start {
 
 It prints `the long side is 5.0`, then `abs gives 7`, in that order: `print` writes what `printf` still holds first.
 
+For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same way.
+
 ## When something is wrong
 
 **The translator refuses it.** Read the second line of the message as well, which says what to do. It never changes your code.

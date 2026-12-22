@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.1.1, as it stands after stage 9, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.1.1 and what has been added since (stage 10; `README.md` lists it), for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
@@ -777,6 +777,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
 
+**SDL.** `use sdl2` brings in `lib/sdl2.j10`: windows, keys and sound. [sdl.md](sdl.md) works through a small program and shows what a game needs.
+
 ## 23. Commands
 
 | Command | Does |
@@ -807,3 +809,5 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.
 - The translator trusts description files, as it trusts system calls: `reads` and the types are your word.
 - A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them.
+- Nothing checks that an event's kind and the struct it is read as belong together ([sdl.md](sdl.md), section 3).
+- A library's unused `data` and `buffers` still go into the program; its unused functions and texts do not.

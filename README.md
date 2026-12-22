@@ -72,11 +72,23 @@ which is gcc 16's, is compared only with gcc 16 (with another gcc that
 comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
+## Since 1.1.1, not released yet
+
+- `use sdl2`: windows, keys and sound, through SDL2.
+  [docs/sdl.md](docs/sdl.md) works through a small program, and
+  `games/lightwall` is a whole game, with a version that plays as text.
+- One constant with a variable index, `ways[k - 1]`, and `\r` in strings.
+- `jp10 header` writes unions, every whole-number `#define` and every one
+  that is a string; what it leaves out it lists, with the reason.
+- Only the texts a program uses go into it.
+- Fixes, listed in PLAN.md under "Notes for the next version".
+
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
 Start with [docs/getting-started.md](docs/getting-started.md). The
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
-cover the whole language, [docs/why.md](docs/why.md) says why it is the
+cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
+keys and sound, [docs/why.md](docs/why.md) says why it is the
 way it is, and [PLAN.md](PLAN.md) is the design.
 
 ## What you need
@@ -92,8 +104,8 @@ That is all `jp10` needs to build programs, and all `make test` needs.
 
 ```
 make                        # builds jp10 here; it finds its libraries in lib/
-make test                   # every test, before a push (about 9 minutes on 12 cores)
-make check                  # the quick run, for everyday work (about 3 minutes)
+make test                   # every test, before a push (15 to 17 minutes on 12 cores)
+make check                  # the quick run, for everyday work (6 to 8 minutes)
 make install DIR=~/jp10     # jp10, lib/ and the editor plugin, in a folder you choose
 export PATH="$HOME/jp10:$PATH"
 ```
@@ -114,7 +126,7 @@ after another.
 | A C library's development package | Calling that library from JP10, through a description file `jp10 header` writes. The tests check it on zlib, SDL2, ncurses and GTK 3 when they are installed | `zlib1g-dev`, `libsdl2-dev`, `libncurses-dev`, `libgtk-3-dev` |
 | Lite XL 2.1 | The editor plugin: build, run, error marks, the register panel and its lights, debugging, declaring names (`editor/lite-xl`) | from lite-xl.com, as `lite-xl` or an AppImage in PATH, or `LITE_XL` set to it |
 | xfce4-terminal or xterm | Full-screen programs (those that `use term`) run from the editor in a terminal window | `xfce4-terminal` or `xterm` |
-| Xvfb, xdotool, xwd and xmodmap | The editor's tests in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
+| Xvfb, xdotool, xwd and xmodmap | The tests of the editor, SDL and lightwall in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
 
 C's own library and its maths library (`use cstd`, `use cmath`) come with
 gcc and need nothing more.
@@ -161,7 +173,8 @@ jp10 header --again zlib.j10
 
 SDL2 comes with JP10 that way: `lib/sdl2.j10`, for `use sdl2`, is what
 `jp10 header` wrote for SDL 2.32.74. With another version installed, the
-same warning says how to make it again.
+same warning says how to make it again. [docs/sdl.md](docs/sdl.md) shows
+how to use it.
 
 A program that uses a C library that is not installed gets one message,
 at the library's link line, naming the library and saying that its
