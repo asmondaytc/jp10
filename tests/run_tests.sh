@@ -161,6 +161,12 @@ bad() {
 # counted, and listed at the end; with JP10_NO_SKIP=1 it is a failure.
 skipped=0
 skip_list=""
+
+# As root every file and folder can be read, whatever its permissions, so a
+# test of one that cannot be is skipped, with this need.
+ROOT_USER=no
+[ "$(id -u)" = 0 ] && ROOT_USER=yes
+NEED_USER="a user other than root, who can read everything"
 skip() {
     if [ "$JP10_NO_SKIP" = 1 ]; then
         bad "$1: it would be skipped, and JP10_NO_SKIP is set" "it needs $2"
@@ -1442,6 +1448,8 @@ run_mutant() {   # MUT ROOT
         # that comparison is gcc $LEARN_GCC's only
         skip "broken copy: ${what#\# } (not caught without the lessons' text, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?})" \
              "gcc $LEARN_GCC"
+    elif [ "$short" = walk_stops_at_unreadable ] && [ $ROOT_USER = yes ]; then
+        skip "broken copy: ${what#\# } (section 12)" "$NEED_USER"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -3039,14 +3047,12 @@ command_error "jp10 header with a header gcc cannot find" 1 \
 # The difficult folder (tests/dupes-scripts/make-folder.sh) holds what a
 # walk must get right: links that are not followed, a loop of links, a
 # folder that cannot be read, odd names, a path longer than Linux takes.
-# As root everything can be read, so the folder that cannot be read is not
-# missed.
+# As root everything can be read, so what cannot be read is skipped, here
+# and in the dupes tests that use the same folder.
 S9="$OUT/s9"
 mkdir -p "$S9"
 sh tests/dupes-scripts/make-folder.sh "$S9/difficult" difficult 2> "$S9/make.err" \
     || bad "make-folder.sh makes the difficult folder" "$(cat "$S9/make.err")"
-ROOT_USER=no
-[ "$(id -u)" = 0 ] && ROOT_USER=yes
 
 # files: the walk against find.  find lists what is past 4095 bytes too;
 # the walk gives "File name too long" for the folder holding each, as
@@ -3057,6 +3063,13 @@ find "$S9/difficult" -printf '%y %d %p\0' 2> /dev/null | sed -z 's/^[pscb] /o /'
 toolong=$(find "$S9/difficult" -printf '%p\0' 2> /dev/null | LC_ALL=C awk 'BEGIN { RS = "\0" }
     length($0) >= 4096 { d = $0; sub(/\/[^\/]*$/, "", d); if (length(d) < 4096) n++ }
     END { print n + 0 }')       # (each in a folder Linux can still open)
+want_locked=1
+locked_text=" the folder it cannot read and"
+if [ $ROOT_USER = yes ]; then
+    want_locked=0
+    locked_text=
+    skip "files: the walk reports a folder it cannot read, and goes on (section 23)" "$NEED_USER"
+fi
 for kind in normal junk check; do
     case $kind in
         normal) $JP10 build tests/files/walkprint.j10 2> "$S9/build.err" ;;
@@ -3067,11 +3080,9 @@ for kind in normal junk check; do
     grep -zav '^e ' "$S9/walk.bin" | sort -z > "$S9/walk.list"
     long=$(grep -zac ': File name too long$' "$S9/walk.bin")
     locked=$(grep -zac 'locked: Permission denied$' "$S9/walk.bin")
-    want_locked=1
-    [ $ROOT_USER = yes ] && want_locked=0
     if cmp -s "$S9/find.list" "$S9/walk.list" && [ "$long" = "$toolong" ] \
        && [ "$locked" = $want_locked ] && grep -qx 'pieces left: 0' "$S9/walk.err"; then
-        ok "files: the walk finds what find finds, never follows a link, reports the folder it cannot read and each path too long, and gives back its memory ($kind build)"
+        ok "files: the walk finds what find finds, never follows a link, reports$locked_text each path too long, and gives back its memory ($kind build)"
     else
         bad "files: the walk agrees with find ($kind build)" "$(grep -v '^jp10: note' "$S9/build.err")" \
             "too long: $long of $toolong; unreadable folder: $locked" "$(cat "$S9/walk.err")" \
@@ -3135,7 +3146,7 @@ if [ $ROOT_USER = no ]; then
     chmod 000 "$FO/locked"
     fo_case "reading a file with no permission" "error Permission denied" read "$FO/locked"
 else
-    skip "files: a file with no permission (as root, every file can be read)" "a user other than root"
+    skip "files: reading a file with no permission (section 23)" "$NEED_USER"
 fi
 mkdir -p "$FO/vanish"
 echo gone > "$FO/vanish/file"
@@ -3343,6 +3354,7 @@ else
 fi
 
 # the answer script on the difficult folder
+[ $ROOT_USER = no ] || skip "dupes: files and folders it cannot read, in the difficult folder and the random ones (section 23)" "$NEED_USER"
 sh tests/dupes-scripts/answer.sh "$S9/difficult" > "$DU/difficult.ans" 2> /dev/null
 for kind in normal junk check hash01; do
     "$DU/dupes-$kind" -p "$S9/difficult" > "$DU/difficult.p" 2> /dev/null
@@ -3521,7 +3533,7 @@ if [ $ROOT_USER = no ]; then
         bad "jp10 users with a file and a folder it cannot read" "status $status" "$(cat "$S9/users.out")"
     fi
 else
-    skip "jp10 users with a file it cannot read (as root, every file can be read)" "a user other than root"
+    skip "jp10 users with a file and a folder it cannot read (section 23)" "$NEED_USER"
 fi
 
 # The public list: every public declaration in lib/ is as tests/public.list
