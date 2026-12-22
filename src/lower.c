@@ -2182,6 +2182,7 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     const char *ucomi = size == 64 ? "ucomisd" : "ucomiss";
     const Place *reg_side, *other;
     Reg xr;
+    int next = 0;               /* 1: an address is in r11, until the compare */
     char buf[256];
 
     if (strcmp(rel, "=") != 0 && strcmp(rel, "!=") != 0 && strcmp(rel, "<") != 0
@@ -2189,12 +2190,9 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
         unknown_rel(rel);
     {
         Reg pool[1] = { R11 };
-        int next = 0;
 
         prepare_place(L, line, (Place *)x, pool, 1, &next);
         prepare_place(L, line, (Place *)y, pool, 1, &next);
-        if (next > 0)
-            junk(L, line, R11);
     }
     if (strcmp(rel, "<") == 0 || strcmp(rel, "<=") == 0) {
         reg_side = y;           /* y > x, y >= x */
@@ -2208,6 +2206,8 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     if (!in_xmm_reg(reg_side))
         op2(L, L_MOV, line, size, dec_op(L, line, reg_side, size), reg_op(xr, size));
     sse(L, line, ucomi, dec_op(L, line, other, size), reg_op(xr, size));
+    if (next > 0)
+        junk(L, line, R11);         /* a mov: the flags stay */
 
     if (strcmp(rel, ">") == 0 || strcmp(rel, ">=") == 0) {
         const char *yes = rel[1] == '=' ? "jae" : "ja", *no = rel[1] == '=' ? "jb" : "jbe";
@@ -2260,6 +2260,7 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
         const Place *x = &c->pleft, *y = &c->pright;
         const char *rel = c->rel;
         Reg r = st->s->nscratch ? R11 : REG_NONE;
+        int next = 0;           /* 1: an address is in r11, until the compare */
 
         /* x REL y is the flags of x - y, which is "cmp y, x".  A constant
          * must come first, so swap the sides if it is on the left. */
@@ -2274,12 +2275,9 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             /* An address that needs a register gets r11: check.c made
              * sure the compare itself then needs none. */
             Reg pool[1] = { R11 };
-            int next = 0;
 
             prepare_place(L, c->line, (Place *)x, pool, 1, &next);
             prepare_place(L, c->line, (Place *)y, pool, 1, &next);
-            if (next > 0)
-                junk(L, c->line, R11);
         }
         {
             int need = (y->kind == P_CONST && x->type->bits == 64
@@ -2290,6 +2288,8 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             lower_compare(L, L_CMP, c->line, y, x, need, r);
             if (need)
                 junk(L, c->line, r);    /* a mov: the flags stay */
+            else if (next > 0)
+                junk(L, c->line, R11);
         }
         if (t == NULL) {
             jump(L, c->line, rel_jump(rel_not(rel), c->is_signed), f);

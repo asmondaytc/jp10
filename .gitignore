@@ -10,6 +10,7 @@
 /tests/sum
 /tests/flow
 /tests/names
+/tests/ifmem
 /tests/steps
 /tests/tools/formcheck
 /tests/tools/agree
