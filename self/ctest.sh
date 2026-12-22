@@ -108,7 +108,38 @@ owns() {
         -e 'must be a decimal, such as' \
         -e 'whole number goes here' \
         -e 'is a decimal constant, and a whole number' \
-        -e 'does not fit in an item of'
+        -e 'does not fit in an item of' \
+        -e 'is not a text string, so it has no .len' \
+        -e 'start is a function, not a value' \
+        -e 'is a callback, not a value' \
+        -e 'is a function, not a value' \
+        -e 'only a constant can follow a minus sign' \
+        -e 'is a string, and instructions work on numbers' \
+        -e 'is a type, not a value' \
+        -e 'is a register, so it needs a name' \
+        -e 'a constant has no fields' \
+        -e 'a constant has no items' \
+        -e 'which has no fields' \
+        -e 'so it has no fields' \
+        -e 'so it has no items' \
+        -e 'has no field named' \
+        -e 'is outside' \
+        -e 'is too far for any address' \
+        -e 'an index must be a whole number' \
+        -e 'this place has two variable indexes' \
+        -e 'are too far for one address' \
+        -e 'a constant needs no as' \
+        -e 'as cannot read' \
+        -e 'as cannot drop reads' \
+        -e 'bytes, and' \
+        -e 'lea only works on addresses' \
+        -e 'lea cannot add bytes' \
+        -e 'lea needs its size' \
+        -e 'only one constant can go with it' \
+        -e 'too far to add to an index' \
+        -e 'so it has no fields or items' \
+        -e 'is a variable, so it cannot be in a sum' \
+        -e 'more than two scratch registers'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
