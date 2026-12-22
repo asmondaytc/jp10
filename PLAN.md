@@ -1268,6 +1268,7 @@ functions
 - the `library NAME` line, and a `link pkg-config PKG` line when PKG is given;
 - a public `const` for each `#define` whose value is a whole number, also one that is another name, a sum or a macro called (stage 10), and for each value of an enum, as the compiler gives it;
 - a public `const SIZEOF_NAME` with the size of each union, and of each struct it cannot lay out, so that a program can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`;
+- a public `text` for each `#define` that is a string written out (stage 10), also one that is another name or several strings side by side: what an array of `char` can start as, asked of the compiler, and asked again in a file of another name, so `__FILE__` is none;
 - a public struct for each union (stage 10), of C's size and alignment, that holds only numbers: `SDL_Event { bytes: u64[7] }`. So `buffers event : SDL_Event` is room for one, a pointer to it is a `*SDL_Event`, and `as *SDL_KeyboardEvent` reads what it holds;
 - a public struct for each struct whose fields all have JP10 types, and an opaque one (no braces) for the others;
 - a public `c` line for each function.
@@ -1284,7 +1285,7 @@ Some C names cannot be used in JP10 because they are instructions, keywords or s
 
 **A C library that is not installed (after 1.0).** Before a program that uses C is linked, every library its link lines name is looked for: with `pkg-config --exists`, or by linking an empty C program with `-lNAME`. A missing one gives one error at its link line, naming the library and saying that its development package is needed. If `pkg-config` itself is missing, the error says to install it.
 
-**What you write by hand survives running it again** because it lives in a second, small library that uses the generated one, such as `sdl2_extra.j10` with `use sdl2`. `jp10 header` writes only its own file, so running it again replaces nothing you wrote. A program that needs the extra lines uses both libraries, as chapter 5 asks.
+**What you write by hand survives running it again** because it lives in a second, small library that uses the generated one, such as `mysdl.j10` with `use sdl2`. `jp10 header` writes only its own file, so running it again replaces nothing you wrote. A program that needs the extra lines uses both libraries, as chapter 5 asks.
 
 **Some things need a hand-written line.** A few common calls, such as `SDL_LoadWAV` and `g_signal_connect`, are C macros and not real functions. The description file points them at the function underneath.
 
@@ -1646,7 +1647,8 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 - Fixed (`jp10 header`): a `#define` whose value is not a plain number, such as `SDL_WINDOWPOS_CENTERED` or `SDL_INIT_EVERYTHING`, was left out without a word. The compiler is asked for the value of each (what a case label takes, and the same on every line), 69 more constants for SDL, and every other `#define` is listed at the end with its text and the reason, as are inline functions.
 - Fixed (the test build only, `JP10_TEST_BUILD=1`): an `if` on memory whose address needs `r11`, such as `if grid[at] != 0` with an `i32` index, or a field of items of 24 bytes, filled `r11` with junk before the compare that used it, and the program crashed. A normal build was never wrong. Found by lightwall; `tests/ifmem.j10` holds it.
 - Fixed: a folder given to `jp10 build`, `run`, `check` or `asm`, or found where a library is looked for, was read as an empty file ("the file must start with: program NAME"). jp10 says it is a folder and stops.
-- New: `lib/sdl2.j10`, SDL2 as `jp10 header` writes it, and `lib/sdl2_extra.j10`, by hand (`use sdl2`, `use sdl2_extra`). A program with a library of its own called `sdl2` in its folder, from another version, is refused as any two libraries of one name are: use JP10's, or rename it.
+- New (`jp10 header`): a `#define` that is a string written out becomes a public `text`; before, it was only listed. Bytes above 127 go as they are; a text with a byte JP10 has no escape for, a pointer to a text (`__func__`, a cast such as GTK's `GTK_STOCK_` names, a variable) and `__FILE__` are listed with the reason. A file made again has more public names. `hdrcheck` checks each text against the header, its length and its bytes.
+- New: `lib/sdl2.j10`, SDL2 as `jp10 header` writes it (`use sdl2`). A program with a library of its own called `sdl2` in its folder, from another version, is refused as any two libraries of one name are: use JP10's, or rename it.
 - Fixed (`jp10 learn`): a struct refused for one of its fields, such as a pointer to a struct only declared, stayed at the top of the output with `(null)` for that field's type, and the last struct its other fields had brought in went instead. jp10's own check caught it, so nothing wrong was shown as right, but learn ended with "This is a bug in jp10 learn". Found on `tests/tools/sdlcount.c`.
 - New: `\r`, the byte 13, in strings and character constants, as `jp10 learn` now writes it too.
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
@@ -1680,8 +1682,8 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 
 *Part 3 (SDL itself): done.*
 
-- `lib/sdl2.j10` is what `jp10 header sdl2 SDL2/SDL.h sdl2` wrote for SDL 2.32.74, 818 functions; never edited by hand. `sdl2` and `sdl2_extra` are in the list of libraries that come with JP10, and "comes in stage 10" is gone. Where another SDL version is installed, the check of the file against the header is a skip that says so, and a build gives chapter 9's warning. The tests of `jp10 header` itself call their copy `sdl2_h`, as two different libraries of one name are refused.
-- `lib/sdl2_extra.j10` holds one thing, the text `SDL_HINT_FRAMEBUFFER_ACCELERATION`; nothing more turned up. **For Ted:** is that worth a file, or should a program write the text itself? (Another way: `jp10 header` could write each `#define` that is a text as a public `text`, 200 or so for SDL. It lists them now.)
+- `lib/sdl2.j10` is what `jp10 header sdl2 SDL2/SDL.h sdl2` wrote for SDL 2.32.74, 818 functions; never edited by hand. `sdl2` is in the list of libraries that come with JP10, and "comes in stage 10" is gone. Where another SDL version is installed, the check of the file against the header is a skip that says so, and a build gives chapter 9's warning. The tests of `jp10 header` itself call their copy `sdl2_h`, as two different libraries of one name are refused.
+- `lib/sdl2_extra.j10`, which held one text, `SDL_HINT_FRAMEBUFFER_ACCELERATION`, is gone (Ted, after part 3): `jp10 header` writes SDL's 212 texts itself, in a commit of their own, and nothing was left to write by hand. Every program that uses sdl2 carries them, 6 KB of `.rodata` and their names (16 KB of file), as a library's texts always go into the program.
 - `tests/sdl/sdlshow.j10` (375 lines): a window, a square the arrows move, a tone for Space, and everything handed back. It draws on the window's surface with the hint at `0`, sends only the two squares that changed, and tells a held key's repeats from a press.
 - Its tests, section 25, in the normal, junk and `--check` builds: with SDL's dummy and offscreen drivers, with no sound device (one line, and it goes on) and no display (one line, status 1); and in an Xvfb of its own (`tests/sdl/x11.sh`) with real keys, the picture compared on every pixel three times (at the start, after the keys, and after the window was hidden and shown), and the sound on every sample, from the file SDL's disk driver writes (`tests/sdl/tones.sh`). Five broken copies in `tests/sdl/broken`, all caught.
 - `tests/tools/sdlcount.c` counts what is opened and closed (`tests/sdl/counts.sh`). SDL keeps 4 more pieces of memory once sound was started, in a C program too, so the C program it is compared with opens a sound device as well as a window; the number itself (118 or so) changes with the environment, so both run with the same one.
@@ -1709,9 +1711,8 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 | File | What it does |
 | --- | --- |
 | `lib/sdl2.j10` (new) | Written by `jp10 header`, never by hand |
-| `lib/sdl2_extra.j10` (new) | By hand: what the header tool cannot write and lightwall needs |
 | `src/header.c` | Unions, and the constants left out (done) |
-| `src/main.c` | `sdl2` and `sdl2_extra` join the libraries that come with JP10 |
+| `src/main.c` | `sdl2` joins the libraries that come with JP10 |
 | `src/check.c`, `src/header.c` | "comes in stage 10" for a struct passed whole (done: moved to later) |
 | `games/lightwall/wallgrid.j10` (new) | The grid, the riders, one step of the rules |
 | `games/lightwall/walldrone.j10` (new) | The drones' brain and their random numbers |
@@ -1728,7 +1729,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 | `tests/run_tests.sh`, `tests/mutants/`, `Makefile`, `.gitignore` | Section 25, broken copies, the new tools |
 | `docs/reference.md`, `docs/sdl.md` (new), `README.md` | Part 6 |
 
-*What goes where in SDL.* `sdl2.j10` holds everything the tool can write: the constants (scancodes, event kinds, flags), the structs (`SDL_Rect`, `SDL_AudioSpec`, `SDL_KeyboardEvent`), and the functions. `sdl2_extra.j10` holds, by hand, only what lightwall uses: the name of the hint above, as a text (`SDL_Event` and `SDL_WINDOWPOS_CENTERED` were to be here too, and `jp10 header` writes both now). `SDL_LoadWAV` (a macro) is not added: the sounds are made in code. What the tool cannot write, listed at the file's end: macros that look like functions, 10 functions with a struct passed whole (joystick ids and controller bindings), 4 that take a `va_list`, 6 structs kept closed. lightwall uses none of them.
+*What goes where in SDL.* `sdl2.j10` holds everything the tool can write: the constants (scancodes, event kinds, flags), the structs (`SDL_Rect`, `SDL_AudioSpec`, `SDL_KeyboardEvent`), and the functions. Its texts, such as the hint above, are there too since part 3. `SDL_LoadWAV` (a macro) is not added: the sounds are made in code. What the tool cannot write, listed at the file's end: macros that look like functions, 10 functions with a struct passed whole (joystick ids and controller bindings), 4 that take a `va_list`, 6 structs kept closed. lightwall uses none of them.
 
 *The game's parts.* `ALL` below stands for `rax, rcx, rdx, rsi, rdi, r8-r11`, and `ALL + xmm` adds `xmm0-xmm15`, which every C call destroys. Bodies that need more registers use `preserve`.
 

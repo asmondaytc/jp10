@@ -11,7 +11,6 @@ program sdlshow
 use print
 use strings
 use sdl2
-use sdl2_extra
 
 const   WIDTH = 320
         HEIGHT = 240

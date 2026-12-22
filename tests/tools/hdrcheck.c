@@ -23,6 +23,9 @@
  * For every constant: its value, against the compiler's; SIZEOF_NAME
  * against sizeof.
  *
+ * For every text: that C's macro is a string written out, of that length,
+ * with those bytes.
+ *
  * The C files go in DIR.  Prints one line per difference, then a line of
  * totals; exit status 1 if anything differs.
  */
@@ -112,6 +115,41 @@ static int nstructs;
 static Const consts[20000];
 static int nconsts;
 
+typedef struct {
+    char *name;
+    unsigned char *bytes;
+    int len;
+} Text;
+
+static Text texts[20000];
+static int ntexts;
+
+/* NAME = "...", from a text section: the string's bytes. */
+static void read_text(char *s)
+{
+    char *eq = strchr(s, '='), *p;
+    Text *t = &texts[ntexts];
+
+    if (eq == NULL)
+        return;
+    *eq = '\0';
+    t->name = xstrdup(trim(s));
+    p = trim(eq + 1);
+    t->bytes = xmalloc(strlen(p) + 1);
+    t->len = 0;
+    if (*p == '"')
+        for (p++; *p && *p != '"'; p++) {
+            int c = (unsigned char)*p;
+
+            if (c == '\\') {
+                c = (unsigned char)*++p;
+                c = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == '0' ? 0 : c;
+            }
+            t->bytes[t->len++] = (unsigned char)c;
+        }
+    ntexts++;
+}
+
 static Struct *struct_named(const char *name)
 {
     int i;
@@ -125,7 +163,7 @@ static Struct *struct_named(const char *name)
 static void read_file(const char *path)
 {
     char *text = read_whole(path), *line, *next;
-    int section = 0;            /* 1 const, 2 struct, 3 functions */
+    int section = 0;            /* 1 const, 2 struct, 3 functions, 4 text */
     Struct *open = NULL;
 
     if (text == NULL) {
@@ -140,6 +178,15 @@ static void read_file(const char *path)
             *next++ = '\0';
         if (line[0] == '#')
             continue;
+        s = trim(line);
+        if (strncmp(s, "text ", 5) == 0) {
+            section = 4;
+            s = trim(s + 5);
+        }
+        if (section == 4 && strncmp(s, "public ", 7) == 0) {
+            read_text(s + 7);           /* a # may be in the string */
+            continue;
+        }
         hash = strstr(line, "  #");
         if (hash != NULL)
             *hash = '\0';
@@ -329,7 +376,7 @@ static char *run_probes(char **lines, int n, int *dropped)
 
         snprintf(path, sizeof path, "%s/probe.c", dir);
         f = fopen(path, "w");
-        fprintf(f, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n"
+        fprintf(f, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n#include <string.h>\n"
                    "int main(void)\n{\n", header);
         /* each in a block of its own: a wrong guess such as struct NAME
            for a union declares a tag that would spoil the next line */
@@ -350,7 +397,7 @@ static char *run_probes(char **lines, int n, int *dropped)
         snprintf(path, sizeof path, "%s/probe.err", dir);
         errs = read_whole(path);
         for (at = errs; at != NULL && (at = strstr(at, "probe.c:")) != NULL; at++) {
-            int line = atoi(at + 8) - 6;        /* the probes start on line 6 */
+            int line = atoi(at + 8) - 7;        /* the probes start on line 7 */
 
             if (line >= 0 && line < n && !dropped[line]) {
                 dropped[line] = 1;
@@ -705,9 +752,9 @@ static void check_structs_and_consts(void)
     char buf[3000], *out, *line, *next;
     /* per struct and field: did a probe run, and was it right */
     static int seen_size[4000], seen_field[4000][300], seen_union[4000];
-    static int seen_const[20000];
+    static int seen_const[20000], seen_text[20000];
 
-    lines = xmalloc(sizeof(char *) * (size_t)(nstructs * 3 * 303 + nconsts * 4 + 10));
+    lines = xmalloc(sizeof(char *) * (size_t)(nstructs * 3 * 303 + nconsts * 4 + ntexts + 10));
     for (i = 0; i < nstructs; i++) {
         Struct *s = &structs[i];
 
@@ -768,6 +815,16 @@ static void check_structs_and_consts(void)
             lines[n++] = xstrdup(buf);
         }
     }
+    for (i = 0; i < ntexts; i++) {      /* as an array's start: only a string written out */
+        char *probe = xmalloc((size_t)texts[i].len * 4 + 3 * strlen(texts[i].name) + 200);
+        int at = sprintf(probe, "static const char t_[] = %s; printf(\"T %d %%d %%d\\n\", "
+                         "(int)sizeof t_ - 1, memcmp(t_, \"", texts[i].name, i);
+
+        for (j = 0; j < texts[i].len; j++)
+            at += sprintf(probe + at, "\\%03o", texts[i].bytes[j]);
+        sprintf(probe + at, "\", sizeof t_) == 0);");
+        lines[n++] = probe;
+    }
     dropped = calloc((size_t)n + 1, sizeof(int));
     out = run_probes(lines, n, dropped);
     if (out == NULL) {
@@ -782,7 +839,17 @@ static void check_structs_and_consts(void)
         next = strchr(line, '\n');
         if (next != NULL)
             *next++ = '\0';
-        if (line[0] == 'S' && sscanf(line, "%c %d %d %lld %lld", &kind, &si, &fi, &a, &b) == 5
+        if (line[0] == 'T' && sscanf(line, "%c %d %lld %lld", &kind, &si, &a, &b) == 4
+            && si >= 0 && si < ntexts) {
+            char what[200];
+
+            seen_text[si] = 1;
+            if (a != texts[si].len || !b) {
+                snprintf(what, sizeof what, "C's has %lld bytes, JP10's %d%s", a, texts[si].len,
+                         a == texts[si].len ? ", not the same ones" : "");
+                problem("text %s: %s%s", texts[si].name, what, "");
+            }
+        } else if (line[0] == 'S' && sscanf(line, "%c %d %d %lld %lld", &kind, &si, &fi, &a, &b) == 5
             && si >= 0 && si < nstructs) {
             Struct *s = &structs[si];
             char what[400];
@@ -831,6 +898,9 @@ static void check_structs_and_consts(void)
     for (i = 0; i < nconsts; i++)
         if (!seen_const[i])
             problem("const %s: C has no such constant%s%s", consts[i].name, "", "");
+    for (i = 0; i < ntexts; i++)
+        if (!seen_text[i])
+            problem("text %s: C has no such text%s%s", texts[i].name, "", "");
     free(out);
 }
 
@@ -847,7 +917,7 @@ int main(int argc, char **argv)
     find_function_types();
     check_functions();
     check_structs_and_consts();
-    printf("%d functions, %d structs with %d fields, %d constants: %d differences\n", nfuncs,
-           nstructs, nfields_checked, nconsts, problems);
+    printf("%d functions, %d structs with %d fields, %d constants, %d texts: %d differences\n",
+           nfuncs, nstructs, nfields_checked, nconsts, ntexts, problems);
     return problems > 0;
 }

@@ -1074,11 +1074,14 @@ typedef struct {
     char *value;        /* as JP10 writes it, or NULL: not a whole number, or not yet known */
     char *text;         /* a #define's own text, when it is not a plain number; else NULL */
     int kind;           /* what the compiler says that text is: MAC_... */
+    char *string;       /* a text's own bytes, as JP10 writes a string; else NULL */
 } Const;
 
 enum { MAC_UNKNOWN = 0,   /* it does not compile as a value: a keyword, a type, an attribute */
        MAC_WHOLE = 1, MAC_DECIMAL = 2, MAC_TEXT = 3, MAC_OTHER = 4,
-       MAC_MOVES = 5 };  /* a whole number, not the same on every line: __LINE__ */
+       MAC_MOVES = 5,    /* a whole number, not the same on every line: __LINE__ */
+       MAC_PLACE = 6,    /* a text, not the same in every file: __FILE__ */
+       MAC_BYTES = 7 };  /* a text with a byte JP10 has no escape for */
 
 static Const *consts;
 static int nconsts;
@@ -1766,12 +1769,48 @@ static int can_probe(const char *text)
     return p != text && round == 0 && square == 0;
 }
 
+/* Bytes in hex, up to a -, as a JP10 string with its quotes; NULL if one
+ * has no escape in JP10.  Bytes above 127, such as UTF-8, go as they are. */
+static char *jp10_string(const char *hex)
+{
+    char *s = xmalloc(strlen(hex) + 3), *o = s;
+
+    *o++ = '"';
+    for (; isxdigit((unsigned char)hex[0]) && isxdigit((unsigned char)hex[1]); hex += 2) {
+        char two[3];
+        int c;
+
+        two[0] = hex[0];
+        two[1] = hex[1];
+        two[2] = '\0';
+        c = (int)strtol(two, NULL, 16);
+        if (c == 0) {
+            *o++ = '\\';
+            *o++ = '0';
+        } else if (c == '\n' || c == '\t' || c == '\r' || c == '\\' || c == '"') {
+            *o++ = '\\';
+            *o++ = c == '\n' ? 'n' : c == '\t' ? 't' : c == '\r' ? 'r' : (char)c;
+        } else if (c < 32 || c == 127) {
+            free(s);
+            return NULL;
+        } else {
+            *o++ = (char)c;
+        }
+    }
+    *o++ = '"';
+    *o = '\0';
+    return s;
+}
+
 /*
  * One question about each #define still ASKED, in one program: KIND 'k',
  * what it is; 'v', the value of a whole number that is a constant (what
  * a case label takes, so not an address, a variable or a call); 'w', the
  * value again on lines far from the first, as __LINE__ is no constant for JP10.
- * Returns how many it answered.
+ * For a text: 't', its bytes, in hex with a - at the end, which only a string
+ * written out has (what an array of char can start as, so not a variable, a
+ * call or __func__); 'f', the same in a file of another name, as __FILE__
+ * is no constant either.  Returns how many it answered.
  */
 static int ask_macros(char kind, int *asked)
 {
@@ -1780,7 +1819,8 @@ static int ask_macros(char kind, int *asked)
     int *dropped, i, answers = 0;
 
     snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n%s",
-             header_arg, kind == 'w' ? "#line 1000000\n" : "");
+             header_arg, kind == 'w' ? "#line 1000000\n"
+                         : kind == 'f' ? "#line 1000000 \"another_file.h\"\n" : "");
     for (i = 0; i < nconsts; i++) {
         const char *c = consts[i].name;
         char buf[2048];
@@ -1793,6 +1833,10 @@ static int ask_macros(char kind, int *asked)
                      "unsigned: 1, long: 1, unsigned long: 1, long long: 1, unsigned long long: 1, "
                      "float: 2, double: 2, long double: 2, char *: 3, const char *: 3, "
                      "default: 4));", i, c);
+        else if (kind == 't' || kind == 'f')
+            snprintf(buf, sizeof buf, "{ static const char t_[] = %s; size_t k_; printf(\"%d \"); "
+                     "for (k_ = 0; k_ + 1 < sizeof t_; k_++) printf(\"%%02x\", (unsigned char)t_[k_]); "
+                     "printf(\"-\\n\"); }", c, i);
         else
             snprintf(buf, sizeof buf, "{ switch (%s) { case (%s): ; } printf((%s) < 0 ? "
                      "\"%d %%lld\\n\" : \"%d %%llu\\n\", (unsigned long long)(%s)); }", c, c, c, i,
@@ -1808,7 +1852,19 @@ static int ask_macros(char kind, int *asked)
         int id;
 
         if (sscanf(line, "%d %39s", &id, v) == 2 && id >= 0 && id < nconsts && asked[id]) {
-            if (kind == 'k')
+            if (kind == 't' || kind == 'f') {
+                const char *hex = strchr(line, ' ') + 1;
+                char *string = jp10_string(hex);
+
+                if (string == NULL) {
+                    consts[id].kind = MAC_BYTES;
+                } else if (kind == 't') {
+                    consts[id].string = string;
+                } else if (strcmp(consts[id].string, string) != 0) {
+                    consts[id].string = NULL;
+                    consts[id].kind = MAC_PLACE;
+                }
+            } else if (kind == 'k')
                 consts[id].kind = atoi(v);
             else if (kind == 'v')
                 consts[id].value = xstrdup(v);
@@ -1850,15 +1906,24 @@ static void probe_macros(void)
     for (i = 0; i < nconsts; i++)
         asked[i] = consts[i].value != NULL && consts[i].kind == MAC_WHOLE;
     ask_macros('w', asked);
+    for (i = 0; i < nconsts; i++)
+        asked[i] = consts[i].value == NULL && consts[i].kind == MAC_TEXT;
+    while (ask_macros('t', asked) > 0)
+        ;
+    for (i = 0; i < nconsts; i++)
+        asked[i] = consts[i].string != NULL;
+    ask_macros('f', asked);
     free(asked);
 }
 
-/* Why a #define gives no constant, with its own text, for the list. */
+/* Why a #define gives no constant and no text, with its own text, for the list. */
 static void put_macro(Text *t, const Const *c)
 {
     const char *why = c->text[0] == '\0' ? "a macro with no value"
                       : c->kind == MAC_DECIMAL ? "a decimal"
-                      : c->kind == MAC_TEXT ? "a text"
+                      : c->kind == MAC_TEXT ? "a pointer to a text, not a text written out"
+                      : c->kind == MAC_PLACE ? "a text that depends on the file it is in"
+                      : c->kind == MAC_BYTES ? "a text with a byte JP10 has no escape for"
                       : c->kind == MAC_WHOLE ? "a whole number known only when the program runs"
                       : c->kind == MAC_MOVES ? "a number that depends on the line it is on"
                       : "a macro that is not a number";
@@ -2241,6 +2306,8 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 continue;
             }
             if (consts[i].value == NULL) {
+                if (consts[i].string != NULL)
+                    continue;       /* in the text section, below */
                 put_macro(&left, &consts[i]);
                 continue;
             }
@@ -2328,6 +2395,31 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             if (s->size > at_off)
                 printf("               _pad%d: u8[%d]\n", npad, s->size - at_off);
             printf("           }\n");
+        }
+    }
+
+    {       /* the #defines that are a text */
+        int first = 1;
+
+        for (i = 0; i < nconsts; i++) {
+            const char *why = bad_name(consts[i].name);
+            int k;
+
+            if (consts[i].value != NULL || consts[i].string == NULL)
+                continue;
+            for (k = 0; k < nfuncs; k++)
+                if (strcmp(funcs[k].name, consts[i].name) == 0 && why == NULL)
+                    why = "a function or struct has the same name";
+            if (find_struct_named(consts[i].name) != NULL && why == NULL)
+                why = "a function or struct has the same name";
+            if (why != NULL) {
+                put(&left, "#   text %s: %s\n", consts[i].name, why);
+                continue;
+            }
+            printf("%s public %s = %s\n", first ? "\ntext   " : "       ", consts[i].name,
+                   consts[i].string);
+            add_to(&used, consts[i].name);
+            first = 0;
         }
     }
 

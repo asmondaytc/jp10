@@ -57,7 +57,7 @@
  * stage 0 is the "Later, if needed" list. */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
                                          "strbuf", "hash", "cstd",
-                                         "cmath", "sdl2", "sdl2_extra", NULL };
+                                         "cmath", "sdl2", NULL };
 static const struct { const char *name; int stage; } later_libraries[] = {
     { "ncurses", 0 }, { "gtk3", 11 }, { NULL, 0 }
 };

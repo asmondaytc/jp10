@@ -1,0 +1,6 @@
+# jp10 header takes __FILE__ for a text that is always the same.
+file header.c
+old
+    ask_macros('f', asked);
+new
+end

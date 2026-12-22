@@ -68,6 +68,14 @@ struct  public my_point {
            }
         public my_thing                       # contents unknown: only pointers to it
 
+text    public MY_TEXT = "hello"
+        public MY_ESCAPES = "tab\t line\n return\r back\\ quote\" zero\0 'end'"
+        public MY_JOINED = "one hello two"
+        public MY_TITLE = "one hello two"
+        public MY_NOTHING = ""
+        public MY_HASH = "a  # b = c"
+        public MY_ACCENT = "café"
+
 functions
     public c my_more() returns i32
     public c my_open(name: reads *u8, flags: i32) returns *my_thing
@@ -84,8 +92,11 @@ functions
 
 # Left out, for a person to write by hand:
 #   MYLIB_H: a macro with no value
-#   MY_TEXT: a text: "hello"
 #   const loop: a word JP10 keeps for itself (an instruction, keyword or section name)
+#   MY_BELL: a text with a byte JP10 has no escape for: "ring\a"
+#   MY_FILE: a text that depends on the file it is in: __FILE__
+#   MY_WHERE: a pointer to a text, not a text written out: __func__
+#   MY_NAME: a pointer to a text, not a text written out: my_name
 #   MY_EMPTY: a macro with no value
 #   MY_PI: a decimal: 3.25
 #   MY_NOW: a whole number known only when the program runs: my_more()

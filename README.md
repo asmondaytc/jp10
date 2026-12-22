@@ -161,8 +161,7 @@ jp10 header --again zlib.j10
 
 SDL2 comes with JP10 that way: `lib/sdl2.j10`, for `use sdl2`, is what
 `jp10 header` wrote for SDL 2.32.74. With another version installed, the
-same warning says how to make it again. `lib/sdl2_extra.j10` has what
-`jp10 header` cannot write, by hand.
+same warning says how to make it again.
 
 A program that uses a C library that is not installed gets one message,
 at the library's link line, naming the library and saying that its

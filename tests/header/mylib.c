@@ -66,4 +66,5 @@ FILE *my_file(void) { return stdout; }
 int my_event(my_value *v) { v->d = 2.5; return ((unsigned long)v & 7) == 0; }
 int my_tag(const my_tagged *t, my_tagged **out) { *out = (my_tagged *)t; return t->s[0]; }
 void my_hold(struct my_holder *h) { h->kind = 4; h->v.l = 1234567890123L; }
+const char *my_name = "mylib";
 int my_more(void) { return MORE_VALUE; }

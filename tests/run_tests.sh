@@ -4089,16 +4089,8 @@ else
             ok "lib/sdl2.j10 is what jp10 header writes, every byte: --again gives the same file"
         else
             bad "lib/sdl2.j10 is what jp10 header writes" "$(head -3 "$SD/again.txt")" \
-                "$(diff lib/sdl2.j10 "$SD/lib/sdl2.j10" | head -6)" "Never change it by hand: that goes in lib/sdl2_extra.j10."
+                "$(diff lib/sdl2.j10 "$SD/lib/sdl2.j10" | head -6)" "Never change it by hand: that goes in a second library."
         fi
-    fi
-    # the hint sdl2_extra.j10 names is the header's own text
-    hint=$(printf '#include <SDL2/SDL.h>\nSDL_HINT_FRAMEBUFFER_ACCELERATION\n' \
-        | gcc -E -P $(pkg-config --cflags sdl2) -x c - 2> /dev/null | tail -1)
-    if [ -n "$hint" ] && grep -qF "public SDL_HINT_FRAMEBUFFER_ACCELERATION = $hint" lib/sdl2_extra.j10; then
-        ok "lib/sdl2_extra.j10 has SDL's own text for the hint: $hint"
-    else
-        bad "lib/sdl2_extra.j10 has SDL's own text for the hint" "the header has $hint"
     fi
 
     for kind in $sdl_kinds; do
@@ -4184,10 +4176,10 @@ else
     fi
 fi
 # (its lines are SDL's, and change with its version: hdrcheck holds them)
-if grep -q '^lib/sdl2_extra[.]j10' tests/public.list && ! grep -q '^lib/sdl2[.]j10' tests/public.list; then
-    ok "the public list has sdl2_extra, written by hand, and not sdl2, which jp10 header writes"
+if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/sdl2[.]j10' tests/public.list; then
+    ok "the public list leaves out lib/sdl2.j10, which jp10 header writes"
 else
-    bad "the public list has sdl2_extra and not sdl2"
+    bad "the public list leaves out lib/sdl2.j10"
 fi
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of
