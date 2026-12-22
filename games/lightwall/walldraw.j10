@@ -1,0 +1,464 @@
+######################################################################
+##  walldraw.j10: lightwall's window
+######################################################################
+# The window is a bar with the scores, and the grid under it, each square
+# of the grid SIDE pixels.  A wall is a block in its rider's colour with a
+# darker rim; the rider itself is the block with a light in the middle,
+# which goes dark when it has crashed.
+#
+# The picture is the window's own surface.  A frame draws only what
+# changed, a square or two for each rider, and sends only that; with the
+# hint below SDL then hands those pixels straight to the screen, which
+# costs next to nothing.  draw_again draws everything: at a new round, and
+# when the window was covered.
+library walldraw
+use print
+use strings
+use heap
+use files
+use strbuf
+use wallgrid
+use walldrone
+use wallgame
+use wallfont
+use sdl2
+
+const   SIDE   = 12                    # pixels of a square
+        TOP    = 48                    # and of the bar over the grid
+        WIDTH  = COLS * SIDE           # 960
+        HEIGHT = ROWS * SIDE + TOP     # 720
+        MOST   = 16                    # places changed in one frame, at most
+        # the colours, as places in red, green and blue
+        FLOOR  = 0
+        LINES  = 1
+        BAR    = 2
+        PALE   = 3
+        LIGHT  = 4
+        BURNT  = 5
+        BRIGHT = 6                     # the four riders' colours
+        RIM    = 10                    # and their darker rims
+        SHADES = 14
+
+data    window  : *SDL_Window = 0
+        canvas  : *SDL_Surface = 0     # the window's surface
+        players : i64 = 0              # riders below this are players
+        shown_pause : i64 = 0          # what the bar says now
+        failed  : i32 = 0              # below 0: SDL could not draw or send
+        nplaces : i32 = 0              # used in places
+        pen_x   : i32 = 0              # where put_char draws, and how large
+        pen_y   : i32 = 0
+        pen_dot : i32 = 0
+        #                        floor line bar pale light burnt  amber teal pink lime   rims
+        red     : u8[SHADES] = { 13, 24, 27, 190, 255, 20,  255, 32, 255, 150,  130, 12, 125, 66 }
+        green   : u8[SHADES] = { 16, 29, 32, 198, 255, 20,  176, 205, 84, 226,  84, 98, 32, 104 }
+        blue    : u8[SHADES] = { 28, 46, 52, 214, 245, 26,  32, 220, 150, 60,  10, 108, 68, 24 }
+
+buffers shades  : u32[SHADES]          # the same, as the surface has them
+        one     : SDL_Rect
+        places  : SDL_Rect[MOST]       # what changed in this frame
+        heads   : i32[RIDERS]          # where each rider was drawn last
+
+text    ten = "0123456789"
+
+functions
+    public draw_open(rdi with: i64)    # with: how many of the riders are players
+        returns rax status: i32        # 0, or -1: SDL_GetError says why
+        uses    red, green, blue
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes window, canvas, players, shades
+    public draw_again()                # the whole picture
+        returns rax status: i32        # 0, or -1: SDL_GetError says why
+        uses    window, players, shades, grid, riders, scores, round_no, paused, winner, doing
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes canvas, shown_pause, failed, nplaces, pen_x, pen_y, pen_dot, one, places, heads
+    public draw_frame(rdi did: i64)    # only what this frame changed
+        returns rax status: i32        # as draw_again
+        uses    window, players, shades, grid, riders, scores, round_no, paused, winner, doing
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes canvas, shown_pause, failed, nplaces, pen_x, pen_y, pen_dot, one, places, heads
+    public draw_close()                # safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, window, canvas
+
+    # ---- the library's own ----
+    fill(rdi x: i32, rsi y: i32, rdx w: i32, rcx h: i32, r8 shade: i64)
+        uses    canvas, shades
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed
+    changed(rdi x: i32, rsi y: i32, rdx w: i32, rcx h: i32)      # to be sent
+        changes rax, r11, places, nplaces
+    square(rdi at: i32)                # a square of the grid that is not open
+        uses    canvas, shades, grid, riders
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed, places, nplaces
+    bar()                              # the scores, and what is going on
+        uses    canvas, players, shades, riders, scores, round_no, paused, winner, doing
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes one, failed, places, nplaces, pen_x, pen_y, pen_dot, shown_pause
+    put_char(rdi c: u8, rsi shade: i64)
+        uses    canvas, shades, pen_y, pen_dot
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed, pen_x
+    put_text(rdi s: reads *u8, rsi shade: i64)
+        uses    canvas, shades, pen_y, pen_dot
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed, pen_x
+    put_number(rdi n: i64, rsi shade: i64)     # 0 or more
+        uses    canvas, shades, pen_y, pen_dot
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed, pen_x
+    put_name(rdi n: i64)               # P1 or D2, in its colour
+        uses    canvas, players, shades, pen_y, pen_dot
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, failed, pen_x
+
+code
+function draw_open {
+    regs  rbx i     : i64
+          rax w     : *SDL_Window
+          rax to    : *SDL_Surface
+          rdi shape : *SDL_PixelFormat
+          rsi r     : u8
+          rdx g     : u8
+          rcx b     : u8
+          rax color : u32
+
+    preserve rbx {
+        mov with, players
+        call SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0")
+        mov SDL_CreateWindow("lightwall", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, HEIGHT, 0), w
+        mov w, window
+        mov -1, status
+        if window = 0 { return }
+        mov SDL_GetWindowSurface(window), to
+        mov to, canvas
+        mov -1, status
+        if canvas = 0 { return }
+        mov 0, i
+        loop {
+            mov canvas, to
+            mov to.format, shape
+            mov red[i], r
+            mov green[i], g
+            mov blue[i], b
+            mov SDL_MapRGB(shape, r, g, b), color
+            mov color, shades[i]
+            inc i
+            cmp SHADES, i
+        } jl
+        mov 0, status
+    }
+}
+
+function draw_close {
+    if window != 0 { call SDL_DestroyWindow(window) }
+    mov 0, window
+    mov 0, canvas                      # it went with the window
+}
+
+function fill {
+    regs  rdx color : u32
+          rsi r     : *SDL_Rect
+          rax got   : i32
+
+    mov x, one.x
+    mov y, one.y
+    mov w, one.w
+    mov h, one.h
+    mov shades[shade], color
+    lea one, r
+    mov SDL_FillRect(canvas, r, color), got
+    if got < 0 { mov -1, failed }
+}
+
+function changed {
+    regs  rax n : i32
+
+    mov nplaces, n
+    if n >= MOST { return }            # never: a frame has far fewer
+    mov x, places[n].x
+    mov y, places[n].y
+    mov w, places[n].w
+    mov h, places[n].h
+    inc nplaces
+}
+
+function square {
+    regs  rbx x    : i32
+          r12 y    : i32
+          r13 who  : i64               # its rider's colour, from 0
+          r14 p    : i32
+          rdi u    : i32
+          rsi v    : i32
+          r8  k    : i64
+          rcx n    : i64
+
+    preserve rbx, r12-r14 {
+        mov at, p
+        idiv WIDE, p -> y, x
+        dec x
+        dec y
+        imul SIDE, x
+        imul SIDE, y
+        add TOP, y
+        mov grid[p], who
+        dec who
+        mov RIM, k
+        add who, k
+        call fill(x, y, SIDE, SIDE, k)
+        mov x, u
+        inc u
+        mov y, v
+        inc v
+        mov BRIGHT, k
+        add who, k
+        call fill(u, v, SIDE - 2, SIDE - 2, k)
+        if riders[who].at = p {        # the rider itself
+            mov LIGHT, k
+            if riders[who].moving = 0 { mov BURNT, k }
+            mov x, u
+            add 3, u
+            mov y, v
+            add 3, v
+            call fill(u, v, SIDE - 6, SIDE - 6, k)
+        }
+        call changed(x, y, SIDE, SIDE)
+    }
+}
+
+function put_char {
+    regs  rbx row   : i64
+          r12 bits  : i32
+          r13 x     : i32
+          r14 y     : i32
+          r15 color : i64
+          rbp ch    : u8
+          rdi c2    : u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov c, ch
+        mov shade, color
+        mov pen_y, y
+        mov 0, row
+        loop {
+            mov ch, c2
+            mov letter_row(c2, row), bits
+            mov pen_x, x
+            loop {
+                test 16, bits
+                jz { call fill(x, y, pen_dot, pen_dot, color) }
+                add pen_dot, x
+                add bits, bits
+                and 31, bits           # the first square has gone
+            } jnz                      # more squares in this row
+            add pen_dot, y
+            inc row
+            cmp LETTER_HIGH, row
+        } jl
+        mov pen_dot, x
+        imul LETTER_WIDE + 1, x
+        add x, pen_x
+    }
+}
+
+function put_text {
+    regs  rbx p     : reads *u8
+          r12 color : i64
+          rdi c     : u8
+
+    preserve rbx, r12 {
+        mov s, p
+        mov shade, color
+        loop {
+            mov p[0], c
+            cmp 0, c
+            je break
+            add 1, p
+            call put_char(c, color)
+        }
+    }
+}
+
+function put_number {
+    stack digits : u8[24]
+    regs  rcx p     : *u8
+          r8  tens  : i64
+          r9  digit : i64
+          r10 c     : u8
+          r11 signs : reads *u8
+
+    lea digits[23], p                  # from the last digit back
+    mov 0, p[0]
+    loop {
+        idiv 10, n -> tens, digit
+        mov tens, n
+        lea ten, signs
+        mov signs[digit], c
+        sub 1, p
+        mov c, p[0]
+        cmp 0, n
+    } jne
+    call put_text(p, shade)
+}
+
+function put_name {
+    regs  rbx who   : i64
+          r12 color : i64
+          rdi c     : u8
+
+    preserve rbx, r12 {
+        mov n, who
+        mov BRIGHT, color
+        add who, color
+        mov 'D', c                     # a drone: D1, D2 ...
+        if who < players { mov 'P', c } else { sub players, who }
+        call put_char(c, color)
+        inc who
+        call put_number(who, color)
+    }
+}
+
+function bar {
+    regs  rbx n     : i64
+          r12 color : i64
+          r13 x     : i32
+          rdi v     : i64
+
+    preserve rbx, r12, r13 {
+        call fill(0, 0, WIDTH, TOP, BAR)
+        mov 3, pen_dot
+        mov 14, pen_y
+        mov 14, x
+        mov 0, n
+        loop {
+            if riders[n].playing = 1 {
+                mov x, pen_x
+                call put_name(n)
+                add 9, pen_x
+                mov PALE, color
+                if winner = n { mov LIGHT, color }
+                mov scores[n], v
+                call put_number(v, color)
+                add 112, x
+            }
+            inc n
+            cmp RIDERS, n
+        } jl
+
+        mov 474, pen_x                 # what is going on
+        if paused = 1 {
+            call put_text("PAUSED", LIGHT)
+        } else {
+            if doing != PLAYING {
+                if winner < 0 { call put_text("NOBODY WINS", LIGHT) } else {
+                    mov winner, v
+                    call put_name(v)
+                    if doing = OVER {
+                        call put_text(" WINS THE GAME", LIGHT)
+                    } else {
+                        call put_text(" WINS", LIGHT)
+                    }
+                }
+            }
+        }
+        mov paused, v
+        mov v, shown_pause
+
+        mov 2, pen_dot                 # the round, small, at the right
+        mov 18, pen_y
+        mov 848, pen_x
+        call put_text("ROUND ", PALE)
+        mov round_no, v
+        call put_number(v, PALE)
+        call changed(0, 0, WIDTH, TOP)
+    }
+}
+
+function draw_again {
+    regs  rbx i     : i32
+          rax to    : *SDL_Surface
+          rcx n     : i64
+          rdx at    : i32
+
+    preserve rbx {
+        mov SDL_GetWindowSurface(window), to
+        mov to, canvas
+        mov -1, status
+        if canvas = 0 { return }
+        mov 0, failed
+        call fill(0, TOP, WIDTH, HEIGHT - TOP, FLOOR)
+        mov 0, i                       # the lines between the squares
+        loop {
+            call fill(i, TOP, 1, HEIGHT - TOP, LINES)
+            add SIDE, i
+            cmp WIDTH, i
+        } jl
+        mov TOP, i
+        loop {
+            call fill(0, i, WIDTH, 1, LINES)
+            add SIDE, i
+            cmp HEIGHT, i
+        } jl
+        mov 0, i
+        loop {
+            if grid[i] != OPEN && grid[i] != EDGE { call square(i) }
+            inc i
+            cmp CELLS, i
+        } jl
+        mov 0, n
+        loop {
+            mov riders[n].at, at
+            mov at, heads[n]
+            inc n
+            cmp RIDERS, n
+        } jl
+        call bar()
+        mov 0, nplaces                 # all of it is sent at once
+        mov SDL_UpdateWindowSurface(window), status
+        if failed < 0 { mov -1, status }
+    }
+}
+
+function draw_frame {
+    regs  rbx n    : i64
+          r12 d    : i64
+          rdi at   : i32
+          rsi r    : reads *SDL_Rect
+          rdx many : i32
+
+    preserve rbx, r12 {
+        mov did, d
+        test DID_START, d
+        jz {                           # a new round: everything
+            mov draw_again(), status
+            return
+        }
+        mov 0, failed
+        mov 0, nplaces
+        test DID_STEP, d
+        jz {
+            mov 0, n
+            loop {
+                if riders[n].playing = 1 {
+                    mov heads[n], at
+                    if riders[n].at != at {
+                        call square(at)                # only its wall is there now
+                        mov riders[n].at, at
+                        mov at, heads[n]
+                        call square(at)
+                    } else {
+                        test DID_CRASH, d
+                        jz { call square(at) }         # its light may be out
+                    }
+                }
+                inc n
+                cmp RIDERS, n
+            } jl
+        }
+        mov paused, n
+        test DID_WIN + DID_DRAW, d
+        jz { mov -1, n }               # the scores too
+        if n != shown_pause { call bar() }
+
+        mov 0, status
+        mov nplaces, many
+        if many > 0 {
+            lea places, r
+            mov SDL_UpdateWindowSurfaceRects(window, r, many), status
+        }
+        if failed < 0 { mov -1, status }
+    }
+}

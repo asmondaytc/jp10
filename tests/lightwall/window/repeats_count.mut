@@ -1,0 +1,6 @@
+# A held key is pressed again and again.
+file lightwall.j10
+old
+            if k.repeat != 0 { continue }       # still held down
+new
+end

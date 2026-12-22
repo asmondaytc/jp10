@@ -50,7 +50,8 @@
 #  24. jp10 learn
 #  25. Stage 10: lightwall with no window, and SDL: lib/sdl2.j10 against the
 #      real header, and tests/sdl/sdlshow.j10 with SDL's dummy drivers and
-#      in a window on an X display of its own (Xvfb, xdotool and xwd)
+#      in a window on an X display of its own (Xvfb, xdotool and xwd);
+#      then lightwall in its window, with sound, the same ways
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 
@@ -4175,7 +4176,161 @@ else
         done
     fi
 fi
-# (its lines are SDL's, and change with its version: hdrcheck holds them)
+
+# --- lightwall in its window (part 4) ----------------------------------
+# SDL's dummy drivers and a clock that goes on by itself (sdltimes.c) for
+# whole games in a moment; then a real window, real time and real keys
+# (tests/lightwall/x11.sh), every kind of build and every broken copy in an
+# X display of its own, a few at once.
+WIN="$OUT/lightwin"
+rm -rf "$WIN"
+mkdir -p "$WIN"
+wall_build() {  # DIR KIND: DIR/lightwall and DIR/walltext, with what is loaded in front
+    for p in lightwall walltext; do
+        case $2 in
+            junk)  JP10_TEST_BUILD=1 $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+            check) $JP10 build --check "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+            *)     $JP10 build "$1/$p.j10" > "$1/build.out" 2>&1 || return 1 ;;
+        esac
+    done
+    cp "$SD/sdlcount.so" "$SD/sdlwindow" "$WIN/sdltimes.so" "$1/"
+}
+# wall_run DIR VIDEO AUDIO OPTIONS...: a game with the fast clock
+wall_run() {
+    d=$1 v=$2 a=$3
+    shift 3
+    rm -f "${d:?}/count"
+    timeout 60 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER="$v" SDL_AUDIODRIVER="$a" SDLFAST=1 \
+        SDLCOUNT="$d/count" LD_PRELOAD="$ROOT/$d/sdlcount.so $ROOT/$d/sdltimes.so" "$@" > "$d/out" 2> "$d/err"
+}
+wall_kind() {   # KIND: without a screen
+    kind=$1
+    D="$WIN/$kind"
+    wall_run "$D" dummy dummy "./$D/sdlwindow"
+    cp "$D/count" "$D/c.count" 2> /dev/null
+    : > "$D/no.keys"
+    # 1 round of four drones, and 20 rounds or more (one drone, as the
+    # --check build is slow at what drones do): the same lines as the text game, everything
+    # closed, no more of SDL's memory kept, and JP10's heap empty (status 3 if not)
+    for points in 1 20; do
+        set -- --players 0 --drones 4 --speed 5 --points $points --seed 3
+        [ $points = 1 ] || set -- --players 1 --drones 1 --speed 5 --points $points --seed 3
+        "./$D/walltext" "$@" --moves --grid > "$D/want"
+        rounds=$(sed -n 's/.* wins the game in \([0-9]*\) rounds.*/\1/p' "$D/want")
+        wall_run "$D" dummy dummy "./$D/lightwall" "$@" --moves --grid --keys "$D/no.keys"
+        status=$?
+        if [ $status = 0 ] && cmp -s "$D/out" "$D/want" && [ ! -s "$D/err" ] \
+           && { [ $points = 1 ] || [ "$rounds" -ge 20 ]; } \
+           && counts=$(sh tests/sdl/counts.sh "$D/count" "$D/c.count"); then
+            ok "lightwall's window after a game of $rounds round(s), line for line the text game's: $counts ($kind build)"
+        else
+            bad "lightwall's window: a game to $points ($kind build)" "status $status, $rounds rounds" \
+                "$(diff "$D/want" "$D/out" | head -4)" "$(head -3 "$D/err")" "$counts"
+        fi
+    done
+    echo '30 end' > "$D/end.keys"
+    wall_run "$D" dummy no_such_driver "./$D/lightwall" --keys "$D/end.keys"
+    status=$?
+    if [ $status = 0 ] && [ "$(cat "$D/out")" = "stopped at frame 29" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+       && grep -q '^lightwall: no sound: ' "$D/err" && grep -qx 'audio 0 0' "$D/count"; then
+        ok "lightwall with no sound device says so in one line, and goes on ($kind build)"
+    else
+        bad "lightwall with no sound device ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+    fi
+    wall_run "$D" no_such_driver dummy "./$D/lightwall" --keys "$D/end.keys" --record "$D/kept"
+    status=$?
+    if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(wc -l < "$D/err")" = 1 ] \
+       && grep -q '^lightwall: ' "$D/err" && grep -qx 'window 0 0' "$D/count" && grep -qx 'quit 1' "$D/count"; then
+        ok "lightwall with no display says why in one line, and ends with status 1 ($kind build)"
+    else
+        bad "lightwall with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+    fi
+    # its window closed (SDL makes the same event of a signal): as Escape
+    echo '5 pause' > "$D/pause.keys"
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -s TERM 1 "./$D/lightwall" --keys "$D/pause.keys" \
+        --record "$D/kept" --seed 9 > "$D/out" 2> "$D/err"
+    if grep -q '^stopped at frame ' "$D/out" && [ ! -s "$D/err" ] \
+       && [ "$(sed 's/^[0-9]* //' "$D/kept" | tr '\n' ' ')" = "# --players 1 --drones 2 --speed 3 --points 5 --seed 9 pause end " ]; then
+        ok "lightwall told to close ends as with Escape, and the list of keys has it ($kind build)"
+    else
+        bad "lightwall told to close ends as with Escape ($kind build)" "$(cat "$D/out" "$D/err" "$D/kept")"
+    fi
+    # a list that cannot be made, and one on a full disk
+    said=""
+    for list in "$D/none/list" /dev/full; do
+        wall_run "$D" dummy dummy "./$D/lightwall" --keys "$D/end.keys" --record $list
+        said="$said$? $(cat "$D/err");"
+    done
+    if [ "$said" = "2 lightwall: $D/none/list: No such file or directory;2 lightwall: /dev/full: No space left on device;" ]; then
+        ok "lightwall --record with a list that cannot be written gives one line that says why, and status 2 ($kind build)"
+    else
+        bad "lightwall --record with a list that cannot be written ($kind build)" "$said"
+    fi
+}
+wall_broken() { # MUT
+    short=$(basename "$1" .mut)
+    D="$WIN/broken-$short"
+    mkdir -p "$D"
+    cp games/lightwall/*.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
+        return
+    fi
+    X11_TRIES=80 sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
+    if grep -q '^FAIL ' "$D/x11.out"; then
+        ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
+if [ ! -x "$SD/sdlwindow" ] || [ ! -f "$SD/sdlcount.so" ]; then
+    skip "lightwall in its window (section 25)" "$NEED_SDL"
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
+         $(pkg-config --cflags --libs sdl2) -ldl > "$WIN/gcc.err" 2>&1; then
+    bad "tests/tools/sdltimes.c builds" "$(head -5 "$WIN/gcc.err")"
+else
+    wall_kinds=""
+    for kind in $sdl_kinds; do
+        mkdir -p "$WIN/$kind"
+        cp games/lightwall/*.j10 "$WIN/$kind/"
+        if wall_build "$WIN/$kind" $kind; then
+            wall_kinds="$wall_kinds $kind"
+            wall_kind $kind > "$WIN/$kind.line" 2>&1 &
+        else
+            bad "lightwall builds ($kind build)" "$(head -4 "$WIN/$kind/build.out")"
+        fi
+    done
+    wait
+    if [ -n "$sdl_x11_missing" ]; then
+        skip "lightwall in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
+    else
+        for kind in $wall_kinds; do
+            { sh tests/lightwall/x11.sh "$WIN/$kind" $kind 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
+                > "$WIN/$kind.x11.line" &
+        done
+        wait
+        n=0
+        for mut in tests/lightwall/window/*.mut; do
+            wall_broken "$mut" > "$WIN/broken-$(basename "$mut" .mut).line" 2>&1 &
+            n=$((n + 1))
+            [ $((n % JOBS)) != 0 ] || wait
+        done
+        wait
+        for kind in $wall_kinds; do
+            [ "$(grep -c '^pass  \|^FAIL  ' "$WIN/$kind.x11.line")" -ge 7 ] || grep -q '^FAIL  ' "$WIN/$kind.x11.line" \
+                || bad "lightwall in a real window ran its tests ($kind build)" "$(tail -3 "$WIN/$kind.x11.line")"
+        done
+    fi
+    for line in "$WIN"/*.line; do
+        cat "$line"
+        pass=$((pass + $(grep -c '^pass  ' "$line")))
+        fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+    done
+fi
+
+# lib/sdl2.j10 is not in the public list: its lines are SDL's, and change
+# with its version (hdrcheck holds them).
 if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/sdl2[.]j10' tests/public.list; then
     ok "the public list leaves out lib/sdl2.j10, which jp10 header writes"
 else

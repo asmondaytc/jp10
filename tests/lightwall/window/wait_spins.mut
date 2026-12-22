@@ -1,0 +1,16 @@
+# The frame wait asks the clock again and again.
+file lightwall.j10
+old
+    if wait > 0 { call SDL_Delay(wait) }        # the rest is under a millisecond
+new
+    loop {
+        mov SDL_GetPerformanceCounter(), now
+        sub began, now
+        mov now, late
+        mov waits, due
+        imul speed, due
+        div FPS, due -> ms, _
+        cmp ms, late
+    } jb
+    call SDL_Delay(0)
+end

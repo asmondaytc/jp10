@@ -1,0 +1,7 @@
+# A window shown again is not drawn again.
+file lightwall.j10
+old
+                    mov draw_again(), got
+new
+                    mov 0, got
+end
