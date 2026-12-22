@@ -1,0 +1,7 @@
+# The keys D and A are each other's.
+file lightwall.j10
+old
+            SDLK_w, SDLK_d, SDLK_s, SDLK_a, SDLK_p, SDLK_ESCAPE }
+new
+            SDLK_w, SDLK_a, SDLK_s, SDLK_d, SDLK_p, SDLK_ESCAPE }
+end

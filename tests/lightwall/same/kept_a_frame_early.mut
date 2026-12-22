@@ -1,0 +1,8 @@
+# --record keeps each key with the frame before.
+file lightwall.j10
+old
+            inc at
+            mov record_key(at, k), err
+new
+            mov record_key(at, k), err
+end

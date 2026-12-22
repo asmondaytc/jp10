@@ -4306,6 +4306,67 @@ wall_kind() {   # KIND: without a screen
         bad "lightwall --record with a list that cannot be written ($kind build)" "$said"
     fi
 }
+# wall_same DIR FIRST LAST STEP: random games, one round to three, with a
+# list of random keys that goes through SDL's own queue; the text game must
+# print the same bytes for that list, and for the one --record kept.  A line
+# for each game: its seed, frames and presses kept; DIR/FIRST.differs if one
+# is not the same.
+wall_same() {
+    dir=$1 s=$2 last=$3 step=$4
+    k="$dir/$s"
+    while [ "$s" -le "$last" ]; do
+        tests/tools/wallcheck --keys "$s" 2 > "$k.keys"
+        if [ $((s % 4)) = 0 ]; then     # and in some of them Escape, soon
+            awk -v at=$((s * 37 % 600 + 20)) '$1 >= at { exit } { print } END { print at, "end" }' "$k.keys" > "$k.short"
+            mv "$k.short" "$k.keys"
+        fi
+        players=$((s % 7 % 3))
+        set -- --moves --grid --seed "$s" --points $((s % 6 / 5 + 1)) --players $players \
+            --drones $((4 - players - s % 2)) --speed $((s % 5 + 1))
+        timeout 60 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SDLFAST=1 \
+            LD_PRELOAD="$ROOT/$dir/sdltimes.so" "$dir/lightwall" "$@" --keys "$k.keys" --record "$k.kept" \
+            > "$k.window" 2>&1
+        status=$?
+        "$dir/walltext" "$@" --keys "$k.keys" > "$k.text" 2>&1
+        "$dir/walltext" "$@" --keys "$k.kept" > "$k.again" 2>&1
+        why=
+        if [ $status != 0 ]; then
+            why="status $status, $(tail -1 "$k.window")"
+        elif ! cmp -s "$k.window" "$k.text"; then
+            why="the window and the text differ: $(diff "$k.window" "$k.text" | sed -n 2p)"
+        elif ! cmp -s "$k.window" "$k.again"; then
+            why="the list it kept is another game: $(diff "$k.window" "$k.again" | sed -n 2p)"
+        fi
+        if [ -n "$why" ]; then
+            echo "seed $s: $why" > "$k.differs"
+            return
+        fi
+        echo "$s $(sed -n '$s/[^0-9]*\([0-9]*\)[^0-9]*$/ \1/p' "$k.text" | sed 's/.* //') $(grep -vc '^#' "$k.kept") $(cksum < "$k.text")"
+        s=$((s + step))
+    done
+}
+wall_same_broken() {    # MUT: one more mistake, for the random games and real keys
+    short=$(basename "$1" .mut)
+    D="$WIN/same-$short"
+    mkdir -p "$D"
+    cp games/lightwall/*.j10 "$D/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
+        return
+    fi
+    wall_same "$D" 1 12 1 > "$D/games"
+    if [ -s "$D/1.differs" ]; then
+        ok "broken copy of lightwall caught: ${what#\# } (random games: $(cut -c1-110 "$D/1.differs"))"
+    elif [ -z "$sdl_x11_missing" ] && sh tests/lightwall/play.sh "$D" normal 7 12 > "$D/play.out" 2>&1 \
+         && grep -q '^FAIL ' "$D/play.out"; then
+        ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/play.out" | cut -c6-))"
+    elif [ -n "$sdl_x11_missing" ]; then
+        skip "broken copy of lightwall: ${what#\# } (only real keys may show it)" "$NEED_SDL_X11"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
 wall_broken() { # MUT
     short=$(basename "$1" .mut)
     D="$WIN/broken-$short"
@@ -4341,12 +4402,45 @@ else
         fi
     done
     wait
+    # The window game is the same game (part 5): many random games, the
+    # same in every build
+    for kind in $wall_kinds; do
+        games=$(q 48 240)
+        [ $kind != check ] || games=$(q 12 36)      # 15 times slower
+        j=1
+        while [ $j -le "$JOBS" ]; do
+            wall_same "$WIN/$kind" $j "$games" "$JOBS" > "$WIN/$kind/$j.games" 2>&1 &
+            j=$((j + 1))
+        done
+        wait
+        sort -n "$WIN/$kind"/*.games > "$WIN/$kind.games"
+        head -"$games" "$WIN/normal.games" > "$WIN/want.games"
+        if cat "$WIN/$kind"/*.differs > "$WIN/differs" 2> /dev/null; then
+            bad "lightwall's window game is the text game ($kind build)" "$(head -5 "$WIN/differs")"
+        elif [ "$(wc -l < "$WIN/$kind.games")" = "$games" ] && cmp -s "$WIN/$kind.games" "$WIN/want.games"; then
+            ok "lightwall's window game is the text game: $games random games, $(awk '{ f += $2; k += $3 } END { print f " frames and " k " presses" }' "$WIN/$kind.games") through SDL's queue, line for line, and again from the list it kept ($kind build)"
+        else
+            bad "lightwall's window game is the text game ($kind build)" "$(diff "$WIN/want.games" "$WIN/$kind.games" | head -4)"
+        fi
+    done
+    for mut in tests/lightwall/same/*.mut; do
+        wall_same_broken "$mut" > "$WIN/same-$(basename "$mut" .mut).line" 2>&1 &
+    done
+    wait
     if [ -n "$sdl_x11_missing" ]; then
         skip "lightwall in a real window, on an X display of its own (section 25)" "$NEED_SDL_X11"
     else
         for kind in $wall_kinds; do
             { sh tests/lightwall/x11.sh "$WIN/$kind" $kind 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
                 > "$WIN/$kind.x11.line" &
+        done
+        wait
+        # longer games with real keys, each build with keys of its own
+        n=40
+        for kind in $wall_kinds; do
+            n=$((n + 1))
+            { sh tests/lightwall/play.sh "$WIN/$kind" $kind $n $(q 60 200) 2>&1 | sed 's/^pass /pass  /; s/^FAIL /FAIL  /'; } \
+                > "$WIN/$kind.play.line" &
         done
         wait
         n=0
