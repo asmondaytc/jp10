@@ -4827,6 +4827,10 @@ parens [a]((
 backticks `a
 backtick_lines `\n
 dollars $a\040
+dollar_backticks $`a
+dollars_in_code $`$`\040
+math_line_backticks $$`\n
+math_line_code $$a\n`$$`\n
 double_dollars $$a
 only_dollars $
 math_lines $$x\n
@@ -4884,7 +4888,7 @@ for kind in normal junk check; do
             seen=$((seen + 1))
         fi
     done
-    if [ -z "$wrong" ] && [ $seen -ge 26 ]; then
+    if [ -z "$wrong" ] && [ $seen -ge 30 ]; then
         ok "markdown: a megabyte of each of $seen kinds of marks is read in a moment ($kind build)"
     else
         bad "markdown: a megabyte of marks ($kind build)" "$seen right;$wrong"
@@ -4914,6 +4918,43 @@ for kind in normal junk check; do
         bad "markdown: with too little memory ($kind build)" "$none times none, $enough times enough;$wrong"
     fi
 done
+
+# Math in a line, one paragraph for each line of pandoc-math.txt that begins
+# with = or !: pandoc must read the first kind as mdshow does, and the second
+# kind otherwise, for the reason that stands there.
+md_pandoc() {
+    list=tests/mdedit/pandoc-math.txt
+    sed -n 's/^[=!] //p' $list | sed 's/$/\n/' > "$MD/pandoc.md"
+    "$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+    pandoc -f commonmark+tex_math_dollars -t html --mathjax --wrap=preserve "$MD/pandoc.md" 2> /dev/null \
+        | sed 's/&quot;/"/g
+               s/<span class="math inline">\\(/<span class="math">/g
+               s/<span class="math display">\\\[/<span class="math">/g
+               s/\\[])]<\/span>/<\/span>/g' > "$MD/pandoc.theirs"
+    awk '
+        FILENAME == ARGV[1] { if ($0 ~ /^[=!] /) line[++n] = $0; next }
+        FILENAME == ARGV[2] { ours[++a] = $0; next }
+        { theirs[++b] = $0 }
+        END {
+            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
+            for (i = 1; i <= n; i++)
+                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i])) {
+                    print "line " line[i] ": mdshow " ours[i] ", pandoc " theirs[i]
+                    exit
+                }
+            print "right"
+        }' $list "$MD/pandoc.ours" "$MD/pandoc.theirs"
+}
+if ! command -v pandoc > /dev/null 2>&1; then
+    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
+else
+    said=$(md_pandoc)
+    if [ "$said" = right ]; then
+        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' tests/mdedit/pandoc-math.txt) lines), but for $(grep -c '^! ' tests/mdedit/pandoc-math.txt) that must differ, for the reason in the list"
+    else
+        bad "markdown: math in a line against pandoc" "$said"
+    fi
+fi
 
 "$MD/normal/mdshow" > "$MD/usage" 2>&1; said="$? $(cat "$MD/usage")"
 "$MD/normal/mdshow" "$MD/not_there" > "$MD/usage" 2>&1; said="$said; $? $(cat "$MD/usage")"

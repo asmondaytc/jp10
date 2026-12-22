@@ -75,6 +75,37 @@ static char *find_plain(char *s, const char *mark)
     return NULL;
 }
 
+/* The backticks at s start code when as many stand by themselves further on:
+ * what follows the code, or NULL. */
+static char *after_code(char *s)
+{
+    size_t n = strspn(s, "`"), k;
+
+    for (s += n; (s = strchr(s, '`')) != NULL; s += k) {
+        k = strspn(s, "`");
+        if (k == n)
+            return s + n;
+    }
+    return NULL;
+}
+
+/* The next $ or $$ that has no backslash before it and is not in code */
+static char *find_dollar(char *s, const char *mark)
+{
+    while (*s != '\0') {
+        if (*s == '`') {
+            char *past = after_code(s);
+
+            s = past != NULL ? past : s + strspn(s, "`");
+            continue;
+        }
+        if (strncmp(s, mark, strlen(mark)) == 0)
+            return s;
+        s += s[0] == '\\' && s[1] != '\0' ? 2 : 1;
+    }
+    return NULL;
+}
+
 /* ---- the text of a paragraph or a cell ---- */
 
 static void math(char *from, char *upto, int in_cell)
@@ -93,15 +124,9 @@ static void text(char *s, int in_cell)
             put_char(s[1]);
             s += 2;
         } else if (*s == '`') {
-            size_t n = strspn(s, "`"), k = 0;
-            char *p = s + n, *end = NULL;
+            size_t n = strspn(s, "`");
+            char *p = after_code(s), *end = p == NULL ? NULL : p - n;
 
-            while ((p = strchr(p, '`')) != NULL && end == NULL) {
-                k = strspn(p, "`");
-                if (k == n)
-                    end = p;
-                p += k;
-            }
             if (end == NULL) {
                 while (n-- > 0)
                     put_char(*s++);
@@ -118,7 +143,7 @@ static void text(char *s, int in_cell)
                     put_char(*p == '\n' ? ' ' : *p);
             put("</code>");
         } else if (s[0] == '$' && s[1] == '$') {
-            char *end = find_plain(s + 2, "$$");
+            char *end = find_dollar(s + 2, "$$");
 
             if (end == NULL || strspn(s + 2, " \t\n") >= (size_t)(end - s - 2)) {
                 put("$$");
@@ -128,7 +153,7 @@ static void text(char *s, int in_cell)
                 s = end + 2;
             }
         } else if (s[0] == '$') {
-            char *end = find_plain(s + 1, "$");
+            char *end = find_dollar(s + 1, "$");
 
             if (end == NULL || is_space(s[1]) || is_space(end[-1])
                 || (end[1] >= '0' && end[1] <= '9')) {
@@ -229,8 +254,8 @@ static void end_paragraph(void)
 }
 
 /* $$ at the start of a line: math, when the next $$ ends its line, comes
- * before a blank line and has something in front of it.  What follows it, or
- * NULL. */
+ * before a blank line and has something in front of it; and when no code of
+ * the paragraph above goes on in it.  What follows it, or NULL. */
 static char *math_block(char *s)
 {
     char *part, *end, *line, *p = s + strspn(s, " \t");
@@ -250,7 +275,23 @@ static char *math_block(char *s)
         exit(3);
     memcpy(part, p, n);
     part[n] = '\0';
-    end = find_plain(part + 2, "$$");
+    if (para[0] != '\0') {
+        static char both[2 * MOST];
+        size_t above = strlen(para) + 1;
+        char *q = both;
+
+        sprintf(both, "%s\n%s", para, part);
+        while (q < both + above)
+            if (*q == '`')
+                q = after_code(q) != NULL ? after_code(q) : q + strspn(q, "`");
+            else
+                q += *q == '\\' ? 2 : 1;
+        if (q > both + above) {
+            free(part);
+            return NULL;
+        }
+    }
+    end = find_dollar(part + 2, "$$");
     if (end == NULL || strspn(part + 2, " \t\n") >= (size_t)(end - part - 2)
         || (end[2 + strspn(end + 2, " \t")] != '\n' && end[2 + strspn(end + 2, " \t")] != '\0')) {
         free(part);

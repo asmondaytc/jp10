@@ -1,0 +1,6 @@
+# A $$ line opens math inside code that began in a line before.
+file markdown.j10
+old
+    if at > s.nf { return 1 }
+new
+end

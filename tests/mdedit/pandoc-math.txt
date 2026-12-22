@@ -1,0 +1,37 @@
+# Math in a line, as mdshow and pandoc read it (section 26).  Each line is a
+# paragraph of its own.
+#
+#   = MARKDOWN     both must read it the same way
+#   ! MARKDOWN     they must differ, for the reason in the lines above it
+#
+# A line with ! that no longer differs fails too: pandoc has changed, or mdshow.
+= $x$ and $a*b*c$, $$y + 1$$ in a line, $\frac{1}{2}$ and $a\$b$
+= $5 and $10
+= $ x$ and \$x$
+= $x $
+= $x$5
+= $x$5, y$
+= *a $b* c$
+= **a $b$ c**
+= $$never closed
+= [$a](b)$
+= `$x` and $y$
+= $y$ and `$x`
+= `$x$`
+= `$` and $x$
+= $`a`$
+= $x and `y` z$
+= \`$x$\`
+#
+# Code wins (Ted, Dec 22, 2026): a $ inside backticks never opens or closes
+# math.  pandoc goes from left to right: once a $ has opened, the next $ closes
+# it, though it stands in what would have been code.
+! It costs $10, and `$HOME` is a folder
+! $5 and `$x` and $y$
+! $`a$b` and `a$b`$
+! $a `b$` c$
+! so $$a `$$` b$$
+! so "$5 and $10" is text. `$$` runs to `$$`, end
+#
+# Nothing but spaces is no math here; pandoc makes an empty formula of it.
+! $$ $$

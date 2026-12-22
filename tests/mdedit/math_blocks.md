@@ -16,3 +16,20 @@ $$
 
 no, a blank line
 $$
+
+$$
+a `
+$$
+` b
+$$
+
+Code that `starts here
+$$
+and ends` here
+
+A backtick ` alone
+$$
+x
+$$
+
+and ` later

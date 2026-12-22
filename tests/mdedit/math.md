@@ -12,6 +12,12 @@ $x$5, y$
 
 $`a$b` and `a$b`
 
+It costs $10, and `$HOME` is a folder
+
+$`a$b` and ``c$$d``$ and $$e `$$` f$$
+
+\`$x$\` and `$x` and $`y`$
+
 $$over
 two lines$$ here
 

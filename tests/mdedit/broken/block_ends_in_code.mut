@@ -1,0 +1,8 @@
+# A $$ inside backticks ends a block of math.
+file markdown.j10
+old
+            mov code_end(at, upto), k
+            mov k, at
+new
+            inc at
+end

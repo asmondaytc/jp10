@@ -2117,7 +2117,7 @@ functions
 - Lists with `-`, `*`, `+`, `1.` and `1)`, two deep; a third level is text in the second. An item may hold paragraphs, a code block and the second list. Quotes hold everything but another quote.
 - Links are `[text](address)`. Rules are three or more `-`, `*` or `_`. **`---` right under a paragraph is plain text, not a rule,** as other programs read it as a heading; the toolbar puts a blank line first.
 - A table is a row, a line of dashes with optional `:`, and more rows, as on GitHub. `\|` is a bar inside a cell.
-- Math: `$` opens before a character that is not a space, and closes after one that is not a space and not before a digit, so "$5 and $10" is text. `$$` runs to the next `$$`, over several lines, but not past a blank line; without its end it is text. Math and code go before everything else inside a paragraph, whichever starts first. `\$` is a dollar.
+- Math: `$` opens before a character that is not a space, and closes after one that is not a space and not before a digit, so "$5 and $10" is text. `$$` runs to the next `$$`, over several lines, but not past a blank line; without its end it is text. Math and code go before everything else inside a paragraph. **Code wins (Ted, Dec 22, 2026): a `$` inside backticks never opens or closes math,** nor does a `$$` line inside code that began in a line before; pandoc lets a `$` pair with one inside code, and `tests/mdedit/pandoc-math.txt` lists where that shows. `\$` is a dollar.
 - Plain text: HTML, `&amp;`, pictures, links by reference or in `<...>`, titles in links, headings underlined with `=`, code by four spaces, footnotes.
 
 *How each part is tested with no one watching.*

@@ -1,0 +1,8 @@
+# A $ inside backticks closes math.
+file markdown.j10
+old
+            preserve rsi { mov code_end(at, s.size), k }
+            mov k, at
+new
+            inc at
+end

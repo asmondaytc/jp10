@@ -98,7 +98,9 @@ struct  public Block {
             prev: i64, next: i64        # or -1
         }
         Bracket { pos: i64, picture: i64, delims: i64 }
-        Tick { pos: i64, size: i64, next: i64 }  # a run of backticks; the next of its size
+        # A run of backticks; the next run of its size, and of one less (for when a
+        # backslash has made its first one plain), or -1.
+        Tick { pos: i64, size: i64, next: i64, less: i64 }
 
         # The reader, while it goes through the text a line at a time.
         State {
@@ -127,9 +129,14 @@ struct  public Block {
             brackets: *Bracket, bracket_room: i64, nbrackets: i64
             floor: i64                  # the brackets below it have a link in them
             ticks: *Tick, tick_room: i64, nticks: i64
-            heads: *i64, head_room: i64 # the first run of each size not yet passed
+            heads: *i64, head_room: i64 # the first run of each size, while they are linked
             most: i64                   # backticks in the longest run
             no_single: i64, no_double: i64      # no $, or $$, further on
+            # code, for a $$ at the start of a line: ticks are the whole text's then
+            ticks_made: i64
+            region: i64[MAX_LEVELS + 1] # as far as math could go, for each base
+            para: i64, seen: i64        # the paragraph gone through for code, and how far
+            resume: i64                 # where math_end goes on, past code
             dest: i64, dest_upto: i64   # the address link_end found
         }
 # Unicode's punctuation above ASCII (category P), from and to: whether * and _
@@ -292,10 +299,17 @@ functions
     row_add(rdi from: i64, rsi upto: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, s
 
-    math_end(rdi at: i64)               # the next $$ in the line with no backslash
-        returns rax i64                 # before it, or -1
-        uses s
-        changes rcx, rdx, rdi, r8
+    # The next $$ in the line, with no backslash before it and not in code, or
+    # -1.  Code that goes over the end of the line ends at s.resume.
+    math_end(rdi at: i64, rsi upto: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    math_region(rdi base: i64)          # where the lines math could have end: at a
+        returns rax i64                 # blank one, or outside the list or quote
+        changes rcx, rdx, rsi, rdi, r8-r11, s
+    in_code(rdi base: i64, rsi upto: i64)       # is s.nf in code that the
+        returns rax i64                 # paragraph began in a line before?
+        changes rcx, rdx, rsi, rdi, r8-r11, s
     find_loose()                        # which lists' paragraphs stand apart
         uses s
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -314,9 +328,15 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, s
     join()                              # the pieces of s.block, one text
         changes rax, rcx, rdx, rsi, rdi, r8-r11, s
-    find_ticks()                        # 0: no memory
-        returns rax i64
+    find_ticks(rdi t: reads *u8, rsi n: i64)    # the backticks of a text; 0: no
+        returns rax i64                 # memory
         changes rcx, rdx, rsi, rdi, r8-r11, s
+    # Past the code that starts with the backticks at at, if it ends before
+    # upto; or past those backticks, which are plain then.
+    code_end(rdi at: i64, rsi upto: i64)
+        returns rax i64
+        uses s
+        changes rcx, rdx, rdi, r8-r11
     span_add(rdi kind: i32, rsi from: i64, rdx upto: i64, rcx inner: i64, r8 inner_upto: i64)
         returns rax *Span               # 0: no memory
         changes rcx, rdx, rsi, rdi, r8-r11, s
@@ -352,10 +372,11 @@ functions
     bracket_end(rdi at: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, s
-    next_dollar(rdi at: i64, rsi two: i64)       # the next $, or $$, with no backslash
-        returns rax i64                 # before it, or -1
+    # The next $, or $$, with no backslash before it and not in code; or -1.
+    next_dollar(rdi at: i64, rsi two: i64)
+        returns rax i64
         uses s
-        changes rcx, rdx, rdi, r8
+        changes rcx, rdx, rsi, rdi, r8-r11
     link_end(rdi at: i64)               # (address) at at: after it, or -1
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, s
@@ -1298,25 +1319,106 @@ function math_end {
     regs  rcx t : reads *u8
           rdx c : u8
           r8  n : i64
+          rax k : i64
 
-    mov s.src, t
     loop {
         mov s.end, n
-        dec n
         cmp n, at
         jge break
+        mov s.src, t
         mov t[at], c
+        if c = '`' {
+            mov code_end(at, upto), k
+            mov k, at
+            continue
+        }
         if c = '\\' {
             inc at
         } else {
-            if c = '$' {
+            dec n
+            if c = '$' && at < n {
                 mov t[at + 1], c
                 if c = '$' { return at }
             }
         }
         inc at
     }
+    mov at, s.resume
     return -1
+}
+
+function math_region {
+    regs  rbx bas : i64
+          r12 to  : i64
+          rax k   : i64
+
+    mov s.region[base], k
+    if k > s.nf { return k }            # still the one found before
+    preserve rbx, r12 {
+        mov base, bas
+        call line_keep()
+        loop {
+            mov s.n, to
+            mov s.next, k
+            if k >= to { break }
+            mov k, to
+            call line_at(to)
+            mov match(bas), k
+            cmp bas, k
+            jne break
+            call look()
+            cmp 1, s.blank
+            je break
+        }
+        call line_back()
+        mov to, s.region[bas]
+        mov to, k
+    }
+    return k
+}
+
+function in_code {
+    regs  rbx limit : i64
+          rdi at    : i64
+          rax k     : i64
+          rax kind  : i32
+          rcx b     : *Block
+          rcx p     : *Piece
+          rcx t     : reads *u8
+          rdx c     : u8
+
+    preserve rbx {
+        mov upto, limit
+        mov kind_at(base), kind
+        if kind != MD_PARAGRAPH { return 0 }
+        mov s.level, k
+        mov s.open[k - 1], k
+        mov s.m.blocks, b
+        mov b[k].piece, k
+        mov s.m.pieces, p
+        mov p[k].from, k
+        if k != s.para {                # another paragraph than last time
+            mov k, s.para
+            mov k, s.seen
+        }
+        mov s.seen, at
+        loop {
+            cmp s.nf, at
+            jge break
+            mov s.src, t
+            mov t[at], c
+            if c = '`' {
+                mov code_end(at, limit), k
+                mov k, at
+                continue
+            }
+            if c = '\\' { inc at }
+            inc at
+        }
+        mov at, s.seen
+    }
+    if at > s.nf { return 1 }
+    return 0
 }
 
 # $$ at the start of a line: math, if the next $$ ends its line, comes before
@@ -1335,12 +1437,26 @@ function start_math {
         mov base, bas
         mov run_of(s.nf, '$'), k
         if k < 2 { return 0 }
+        if s.ticks_made = 0 {
+            mov 1, s.ticks_made
+            mov find_ticks(s.src, s.n), k
+            if k = 0 {
+                mov 1, s.failed
+                return 1
+            }
+        }
+        mov 0, upto
+        if s.nticks > 0 {
+            mov math_region(bas), upto
+            mov in_code(bas, upto), k
+            if k = 1 { return 0 }
+        }
         call line_keep()
         mov s.nf, at
         add 2, at
         mov 0, some
         loop {
-            mov math_end(at), end
+            mov math_end(at, upto), end
             cmp 0, end
             jge break
             mov blank_from(at), k
@@ -1355,6 +1471,7 @@ function start_math {
             cmp 1, s.blank
             je break
             mov s.pos, at
+            if s.resume > at { mov s.resume, at }
         }
         if end >= 0 {
             mov end, k                  # something before it, and nothing after
@@ -2081,9 +2198,10 @@ function char_before {
 
 function find_ticks {
     regs  rbx k    : i64
-          r12 n    : i64
+          r12 n0   : i64
+          r13 text0: reads *u8
+          r14 size0: i64
           rax ok   : i64
-          rcx t    : reads *u8
           rcx d    : *Tick
           rdx c    : u8
           rdi list : **Tick
@@ -2093,28 +2211,29 @@ function find_ticks {
           rsi h    : *i64
           rdi v    : i64
 
-    preserve rbx, r12 {
+    preserve rbx, r12, r13, r14 {
+        mov t, text0
+        mov n, size0
         mov 0, s.nticks
         mov 0, s.most
         mov 0, k
         loop {
-            mov s.joined, t
             loop {                      # to the next run
-                cmp s.size, k
+                cmp size0, k
                 jge break
-                mov t[k], c
+                mov text0[k], c
                 cmp '`', c
                 je break
                 inc k
             }
-            cmp s.size, k
+            cmp size0, k
             jge break
-            mov k, n
+            mov k, n0
             loop {
                 inc k
-                cmp s.size, k
+                cmp size0, k
                 jge break
-                mov t[k], c
+                mov text0[k], c
                 cmp '`', c
             } je
             lea s.ticks, list
@@ -2126,11 +2245,11 @@ function find_ticks {
             mov s.nticks, ok
             mov s.ticks, d
             lea d[ok], d
-            mov n, d.pos
-            sub k, n
-            neg n
-            mov n, d.size
-            if n > s.most { mov n, s.most }
+            mov n0, d.pos
+            sub k, n0
+            neg n0
+            mov n0, d.size
+            if n0 > s.most { mov n0, s.most }
             inc s.nticks
         }
         if s.nticks = 0 { return 1 }
@@ -2154,13 +2273,52 @@ function find_ticks {
             jl break
             mov s.ticks, d
             lea d[k], d
-            mov d.size, n
-            mov h[n], v
+            mov d.size, n0
+            mov h[n0 - 1], v
+            mov v, d.less
+            mov h[n0], v
             mov v, d.next
-            mov k, h[n]
+            mov k, h[n0]
         }
     }
     return 1
+}
+
+function code_end {
+    regs  rcx d    : *Tick
+          rdx low  : i64
+          r8  high : i64
+          r9  mid  : i64
+          r10 size : i64
+          rax k    : i64
+
+    mov s.ticks, d                      # the last run that starts at at or before:
+    mov 0, low                          # at is in it
+    mov s.nticks, high
+    loop {
+        mov high, mid
+        sub low, mid
+        cmp 1, mid
+        jle break
+        mov low, mid
+        add high, mid
+        sar 1, mid
+        if at < d[mid].pos { mov mid, high } else { mov mid, low }
+    }
+    lea d[low], d
+    mov d.pos, size
+    add d.size, size
+    sub at, size                        # what a backslash has left of it
+    mov d.next, k
+    if at > d.pos { mov d.less, k }
+    add size, at
+    if k < 0 || size < 1 { return at }
+    mov s.ticks, d
+    lea d[k], d
+    mov d.pos, k
+    add size, k
+    if k > upto { return at }
+    return k
 }
 
 function bars {
@@ -2212,17 +2370,16 @@ function code_span {
           rax k    : i64
           rcx t    : reads *u8
           rdx c    : u8
-          rsi h    : *i64
-          rdi d    : *Tick
           rdx z    : i64
           r8  in   : i64
-          r9  b    : *Block
+          rsi e    : i64
           rax p    : *Span
 
     preserve rbx, r12, r13 {
         mov at, a
+        mov code_end(a, s.size), end
         mov s.joined, t
-        mov at, k
+        mov a, k
         loop {
             inc k
             cmp s.size, k
@@ -2230,33 +2387,18 @@ function code_span {
             mov t[k], c
             cmp '`', c
         } je
-        mov k, end
+        if end = k { return k }         # no end: they are plain
+        mov k, in
         mov k, size
         sub a, size
-        mov s.heads, h
-        mov h[size], k
-        loop {                          # the first of this size after it
-            cmp 0, k
-            jl break
-            mov s.ticks, d
-            lea d[k], d
-            cmp end, d.pos
-            jge break
-            mov d.next, k
-        }
-        mov k, h[size]
-        if k < 0 { return end }         # none: they are plain
-        mov s.ticks, d
-        lea d[k], d
-        mov end, in
-        mov d.pos, end
         mov end, z
-        add size, z
-        mov span_add(MD_CODE_SPAN, a, z, in, end), p
+        mov end, e
+        sub size, e
+        mov e, size
+        mov span_add(MD_CODE_SPAN, a, z, in, e), p
         if p = 0 { return s.size }
         mov p.inner, a
-        call bars(a, end)
-        add size, end
+        call bars(a, size)
         mov end, k
     }
     return k
@@ -2265,15 +2407,20 @@ function code_span {
 function next_dollar {
     regs  rcx t : reads *u8
           rdx c : u8
-          r8  n : i64
+          rax k : i64
 
-    mov s.joined, t
-    mov s.size, n
-    if two = 1 { dec n }
     loop {
-        cmp n, at
+        mov s.size, k
+        sub two, k
+        cmp k, at
         jge break
+        mov s.joined, t
         mov t[at], c
+        if c = '`' {
+            preserve rsi { mov code_end(at, s.size), k }
+            mov k, at
+            continue
+        }
         if c = '\\' {
             inc at
         } else {
@@ -2638,6 +2785,8 @@ function bracket_end {
         mov in, p.to
         mov s.dest_upto, in
         mov in, p.to_upto
+        mov 0, s.no_single              # an address may hold a backtick, and then
+        mov 0, s.no_double              # other things are in code than it seemed
         call emphasis(bottom)           # what is in the link pairs only in there
         mov s.nbrackets, k
         mov k, s.floor                  # and no link goes around a link
@@ -2786,7 +2935,7 @@ function read_spans {
         mov s.m.nspans, first
         call join()
         if s.failed = 1 || s.size = 0 { return }
-        mov find_ticks(), next
+        mov find_ticks(s.joined, s.size), next
         if next = 0 { return }
         mov 0, s.ndelims
         mov 0, s.nbrackets
