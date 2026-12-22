@@ -1,0 +1,8 @@
+# A style is put where the bytes are, not the characters.
+file gtkshow.j10
+old
+            and 0xC0, c
+            if c != 0x80 { inc chars }
+new
+            inc chars
+end

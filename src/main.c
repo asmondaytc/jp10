@@ -53,14 +53,12 @@
 #define JP10_SYSCALLS "lib/syscalls.j10"
 #endif
 
-/* The libraries that come with JP10, and those that come later (chapter 11):
- * stage 0 is the "Later, if needed" list. */
+/* The libraries that come with JP10, and those on the "Later, if needed"
+ * list (chapter 11). */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
                                          "strbuf", "hash", "cstd",
-                                         "cmath", "sdl2", NULL };
-static const struct { const char *name; int stage; } later_libraries[] = {
-    { "ncurses", 0 }, { "gtk3", 11 }, { NULL, 0 }
-};
+                                         "cmath", "sdl2", "gtk3", NULL };
+static const char *const later_libraries[] = { "ncurses", NULL };
 
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the
  * built-in folder has one, such as the heap's guard mode (chapter 8). */
@@ -209,16 +207,12 @@ static Program *load_library(const char *name, const char *from, int line, int t
                  "One is in the program's folder and one comes with JP10.  Rename yours, "
                  "and its library line.", name, shown_path(mine), shown_path(built));
     if (!in_mine && !in_built) {
-        for (k = 0; later_libraries[k].name != NULL; k++)
-            if (strcmp(later_libraries[k].name, name) == 0) {
-                if (later_libraries[k].stage == 0)
-                    error_at(from, line, "the %s library is not supported yet\n"
-                             "It comes later, if a program needs it: term does what "
-                             "full-screen programs need.  jp10 header can write a "
-                             "description file for it into the program's folder.", name);
+        for (k = 0; later_libraries[k] != NULL; k++)
+            if (strcmp(later_libraries[k], name) == 0)
                 error_at(from, line, "the %s library is not supported yet\n"
-                         "It comes in stage %d.", name, later_libraries[k].stage);
-            }
+                         "It comes later, if a program needs it: term does what "
+                         "full-screen programs need.  jp10 header can write a "
+                         "description file for it into the program's folder.", name);
         {
             char list[512] = "";
 

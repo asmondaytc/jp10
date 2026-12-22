@@ -1950,6 +1950,14 @@ functions
 - **A gap in `jp10 learn`, found by its test on JP10's own source, not mended:** an array inside a struct handed to a C function, such as `strcmp(x->kind, k)`. gcc turns `x` itself into the array's address, `add 8, x`, or leaves it as it is for the first field; learn writes that without the `as` or the `lea` it needs, so its own check refuses the function, with the reason. Nothing wrong is written. `mdplaces.c` is written so that it does not meet it.
 - **What the language lacked, and how often** (nothing was added): `else if` 9 times. Item sizes other than 1, 2, 4 and 8 need the list in a register before `lea list[k], item`: everywhere the library uses its structs.
 
+*Part 3, GTK itself: done (Dec 22, 2026).* `lib/gtk3.j10`, written by `jp10 header` and never by hand; `tests/gtk/gtkshow.j10`, with one of each thing the editor needs (a toolbar with an icon drawn by Cairo, a text box with styles, shortcuts, and callbacks for a signal, a key, a time and for when nothing else is to be done); section 27 of the tests.
+
+- `use gtk3` works like `use sdl2`. `hdrcheck` holds the file against GTK's headers, and `--again` must give the same bytes; with another version of GTK both are skipped, with the command that makes the file again. It is not in the public list.
+- `tests/tools/gtksee.c` is loaded in front of GTK. At a signal it writes down the title, each widget's place and tooltip, the text and each stretch of each style; at the end, what the program made and what is gone again. It does nothing by itself, so the program is as idle as without it. `jp10 learn` is given GTK's folders for it (section 24).
+- `gtkshow` is 33 KB. With nothing to do it takes under 5 % of a processor (the test's limit; a blinking cursor alone was under one tick of 10 ms in 4 s).
+- No `gtk3_extra` was needed.
+- **What GTK made awkward in JP10, and how often** (nothing was added): a widget is used as its own kind and as a `*GtkWidget`, a `*GtkContainer` or a `*u8` for `g_signal_connect_data`, so nearly every call has an `as`: 22 in `gtkshow`. A call's result comes in `rax` and is needed after the next call, so each new widget is two lines, the call and a `mov` to a register that is kept: 12 times. Each callback lists `xmm0-xmm15` and all that the functions it calls may change; the lists are long, but jp10 found every mistake in them. `else if`: none.
+
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
 
 - `jp10 header gtk3 gtk/gtk.h gtk+-3.0` takes 13 s and gives 10,935 functions, 6,510 constants, 564 structs and 364 texts, with GLib, Pango and Cairo in it: 31,996 lines, 2.3 MB (0.25 MB compressed), of which 9,160 lines are the list of what was left out. `hdrcheck` finds 0 differences, in 14 s; `make test` does not run it on GTK yet.

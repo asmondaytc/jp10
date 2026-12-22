@@ -1,5 +1,5 @@
 program bad
-use gtk3
+use ncurses
 
 functions
     start()

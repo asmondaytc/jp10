@@ -55,6 +55,8 @@
 #  26. Stage 11: the markdown library, through apps/mdedit/mdshow: documents
 #      made by hand, random ones against cmark and a referee in C, and
 #      where each block and span is in the file
+#  27. Stage 11: GTK: lib/gtk3.j10 against the real headers, and
+#      tests/gtk/gtkshow.j10 in a window on an X display of its own
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -2997,19 +2999,19 @@ fi      # gdb
 # with its development package.
 header_libs=""
 # math.h and string.h are the C library's own, with no pkg-config name.
-# (sdl2_h, not sdl2: lib/ has an sdl2 of its own, perhaps from another
-# version, and two libraries of one name are refused.)
+# (sdl2_h and gtk3_h: lib/ has an sdl2 and a gtk3 of its own, perhaps from
+# another version, and two libraries of one name are refused.)
 for spec in "cmath_h:math.h::" "string_h:string.h::" \
             "zlib:zlib.h:zlib:zlib1g-dev; Fedora: zlib-devel" \
             "sdl2_h:SDL2/SDL.h:sdl2:libsdl2-dev; Fedora: SDL2-devel" \
             "ncurses:ncurses.h:ncurses:libncurses-dev; Fedora: ncurses-devel" \
-            "gtk3:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
+            "gtk3_h:gtk/gtk.h:gtk+-3.0:libgtk-3-dev; Fedora: gtk3-devel"; do
     lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}
     dev=${rest#*:}
     if [ -n "$pkg" ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists "$pkg" 2> /dev/null; }; then
         skip "jp10 header on $h, the check of its file against the header, and the programs that use it (section 22)" \
             "$NEED_PKG, and $lib's development package (Debian and Ubuntu: $dev)" \
-            $(case $lib in gtk3) echo 0 ;; ncurses) echo 2 ;; *) echo 3 ;; esac)
+            $(case $lib in gtk3_h) echo 0 ;; ncurses) echo 2 ;; *) echo 3 ;; esac)
         continue
     fi
     mkdir -p "$OUT/header/$lib"
@@ -4082,7 +4084,9 @@ own_files=0 own_skips=0 own_written=0 own_refused=0 own_bad=
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
     case $f in tests/*) b=tools_$b ;; esac
-    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
+    own_flags=                  # GTK's headers are in folders of their own
+    grep -q '^#include <gtk/' "$f" && [ $HAVE_PKG = yes ] && own_flags=$(pkg-config --cflags gtk+-3.0 2> /dev/null)
+    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' $own_flags \
         > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
     header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
@@ -5001,6 +5005,150 @@ for mut in tests/mdedit/broken/*.mut; do
     fail=$((fail + $(grep -c '^FAIL  ' "$line")))
 done
 fi      # section 26
+
+# ----------------------------------------------------------------------
+# 27. Stage 11: GTK
+# ----------------------------------------------------------------------
+if section 27; then
+
+# lib/gtk3.j10 is what jp10 header writes, and nothing else; then
+# tests/gtk/gtkshow.j10, a small program with what the editor needs.  Never
+# on the screen in use: an X display of its own, and a home folder and
+# settings of its own (tests/gtk/x11.sh).
+GD="$OUT/gtk"
+rm -rf "$GD"
+mkdir -p "$GD/lib" "$GD/again"
+NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
+gtk_x11_missing=""
+for tool in Xvfb xdotool xwd; do
+    have $tool || gtk_x11_missing="$gtk_x11_missing $tool"
+done
+NEED_GTK_X11="${gtk_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
+gtk_build() {   # DIR KIND
+    jbuild $2 "$1/gtkshow.j10" > "$1/build.out" 2>&1 && cp "$GD/gtksee.so" "$1/"
+}
+if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
+    skip "GTK: lib/gtk3.j10 against the headers, and gtkshow (section 27)" "$NEED_GTK" $(count_of gtk)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
+        $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$GD/gcc.err" 2>&1; then
+    bad "tests/tools/gtksee.c builds" "$(head -5 "$GD/gcc.err")"
+else
+    # The two long ones, at once: every type, size and constant against what
+    # gcc makes of the headers; and the file made again.
+    gtk_made=$(sed -n 's/^# Made from: gtk+-3.0 //p' lib/gtk3.j10)
+    gtk_here=$(pkg-config --modversion gtk+-3.0)
+    if [ "$gtk_made" = "$gtk_here" ]; then
+        (tests/tools/hdrcheck lib/gtk3.j10 gtk/gtk.h "$GD/lib" "$(pkg-config --cflags gtk+-3.0)" \
+            > "$GD/hdrcheck.txt" 2>&1; echo $? > "$GD/hdrcheck.status") &
+        [ "$JOBS" -gt 1 ] || wait
+        cp lib/gtk3.j10 "$GD/again/gtk3.j10"
+        (cd "$GD/again" && "$JP10_ABS" header --again gtk3.j10; echo $? > again.status) > "$GD/again.txt" 2>&1 &
+        [ "$JOBS" -gt 1 ] || wait
+    fi
+    for kind in normal junk check; do
+        D="$GD/$kind"
+        mkdir -p "$D"
+        cp tests/gtk/gtkshow.j10 "$D/"
+        if ! gtk_build "$D" $kind; then
+            bad "gtkshow builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        # of the 364 texts of GTK and its libraries it uses none
+        sed -n 's/^ *\(text\)* *public \([A-Za-z_0-9]*\) *= *".*/\2/p' lib/gtk3.j10 | sort > "$GD/texts"
+        nm "$D/gtkshow" | sed -n 's/.* r \([A-Za-z_0-9]*\)$/\1/p' | sort | comm -12 - "$GD/texts" > "$D/texts"
+        if [ "$(wc -l < "$GD/texts")" -ge 300 ] && [ ! -s "$D/texts" ]; then
+            ok "gtkshow has none of gtk3's $(wc -l < "$GD/texts") texts in it, as it uses none: $(wc -c < "$D/gtkshow") bytes in all ($kind build)"
+        else
+            bad "gtkshow has only the texts it uses in it ($kind build)" "$(wc -l < "$GD/texts") texts, in it: $(head -5 "$D/texts" | tr '\n' ' ')"
+        fi
+        # no display: one line, status 1
+        env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 HOME="$ROOT/$D" DBUS_SESSION_BUS_ADDRESS=disabled: \
+            timeout 20 "$D/gtkshow" 200 > "$D/out" 2> "$D/err"
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(cat "$D/err")" = "gtkshow: there is no display to open a window on" ]; then
+            ok "gtkshow with no display says so in one line, and ends with status 1 ($kind build)"
+        else
+            bad "gtkshow with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+    if [ -n "$gtk_x11_missing" ]; then
+        skip "gtkshow in a real window, on an X display of its own (section 27)" "$NEED_GTK_X11" $(count_of gtk-x11)
+    else
+        # Each in an X display of its own, so they run at the same time.
+        gtk_window() {      # NAME KIND
+            [ -x "$GD/$1/gtkshow" ] || return
+            sh tests/gtk/x11.sh "$GD/$1" $2 > "$GD/$1/x11.out" 2>&1
+        }
+        gtk_broken() {      # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$GD/$short"
+            cp tests/gtk/gtkshow.j10 "$GD/$short/"
+            tests/tools/mutate "$1" "$GD/$short" 2> "$GD/$short/build.out" && gtk_build "$GD/$short" normal || return
+            gtk_window $short normal
+        }
+        # (two at once at most: they are timed a little, with wide limits)
+        n=0
+        for kind in normal junk check; do
+            gtk_window $kind $kind &
+            n=$((n + 1))
+            [ "$JOBS" -gt 1 ] && [ $((n % 2)) = 1 ] || wait
+        done
+        wait
+        for mut in tests/gtk/broken/*.mut; do
+            gtk_broken "$mut" &
+            n=$((n + 1))
+            [ "$JOBS" -gt 1 ] && [ $((n % 3)) != 0 ] || wait
+        done
+        wait
+        for kind in normal junk check; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$GD/$kind/x11.out"
+            [ $nlines -gt 0 ] || bad "gtkshow in a real window ran its tests ($kind build)" "$(tail -3 "$GD/$kind/x11.out")"
+        done
+        for mut in tests/gtk/broken/*.mut; do
+            short=$(basename "$mut" .mut)
+            read -r what < "$mut"
+            if [ ! -s "$GD/$short/x11.out" ]; then
+                bad "gtkshow's broken copy $short builds and runs" "$(head -4 "$GD/$short/build.out")"
+            elif grep -q '^FAIL ' "$GD/$short/x11.out"; then
+                ok "broken copy of gtkshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$GD/$short/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of gtkshow not caught: ${what#\# }"
+            fi
+        done
+    fi
+    wait
+    if [ "$gtk_made" != "$gtk_here" ]; then
+        skip "lib/gtk3.j10 against the headers it was made from (section 27)" \
+            "GTK $gtk_made, and GTK $gtk_here is installed; jp10 header --again lib/gtk3.j10 makes the file for that" 2
+    else
+        if [ "$(cat "$GD/hdrcheck.status")" = 0 ] && [ -s "$GD/hdrcheck.txt" ]; then
+            ok "lib/gtk3.j10 agrees with GTK's headers: $(tail -1 "$GD/hdrcheck.txt")"
+        else
+            bad "lib/gtk3.j10 agrees with GTK's headers" "$(head -12 "$GD/hdrcheck.txt")"
+        fi
+        if [ "$(cat "$GD/again/again.status")" = 0 ] && cmp -s "$GD/again/gtk3.j10" lib/gtk3.j10; then
+            ok "lib/gtk3.j10 is what jp10 header writes, every byte: --again gives the same file"
+        else
+            bad "lib/gtk3.j10 is what jp10 header writes" "$(head -3 "$GD/again.txt")" \
+                "$(diff lib/gtk3.j10 "$GD/again/gtk3.j10" | head -6)" "Never change it by hand: that goes in a second library."
+        fi
+    fi
+fi
+# Its lines are GTK's, and change with its version (hdrcheck holds them).
+if grep -q '^lib/sort[.]j10' tests/public.list && ! grep -q '^lib/gtk3[.]j10' tests/public.list; then
+    ok "the public list leaves out lib/gtk3.j10, which jp10 header writes"
+else
+    bad "the public list leaves out lib/gtk3.j10"
+fi
+fi      # section 27
 
 section_end
 

@@ -1,0 +1,6 @@
+# Old styles are left on when the text is styled again.
+file gtkshow.j10
+old
+        call gtk_text_buffer_remove_all_tags(buffer, p, q)
+new
+end

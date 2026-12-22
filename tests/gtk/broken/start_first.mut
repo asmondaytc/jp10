@@ -1,0 +1,17 @@
+# The first ** goes in before the last, which then lands two places early.
+file gtkshow.j10
+old
+        lea upto, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+        lea from, a
+        call gtk_text_buffer_get_iter_at_offset(buffer, a, f)
+        lea from, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+new
+        lea from, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+        lea upto, a
+        call gtk_text_buffer_get_iter_at_offset(buffer, a, u)
+        lea upto, a
+        call gtk_text_buffer_insert(buffer, a, "**", 2)
+end

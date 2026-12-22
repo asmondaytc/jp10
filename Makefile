@@ -77,7 +77,7 @@ clean:
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
 	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
-	      apps/mdedit/mdshow
+	      apps/mdedit/mdshow tests/gtk/gtkshow
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

@@ -1,0 +1,6 @@
+# The shortcuts are not given back.
+file gtkshow.j10
+old
+        call g_object_unref(group as *u8)       # the window has its own hold on it
+new
+end
