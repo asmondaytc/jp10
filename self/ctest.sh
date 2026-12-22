@@ -5,10 +5,10 @@
 #
 # Every .j10 file under lib/, self/ and tests/, except tests/out.  A
 # sibling NAME.syscalls is the declarations file for both.  An accepted
-# file (./jp10 check exits 0) must match on stdout, stderr and status,
-# unless its stderr is only the struct-padding warning, which is later.
-# A file ./jp10 check rejects must match when its first error is one this
-# piece owns.  Anything else it rejects is counted as later.
+# file (./jp10 check exits 0) must match on stdout, stderr and status.
+# A padding warning is part of this piece.  A file ./jp10 check rejects
+# must match when its first error is one this piece owns.  Anything else
+# it rejects is counted as later.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -32,21 +32,13 @@ first_error() {
     grep -m 1 ': error:' "$1" || true
 }
 
-# True when every warning is the struct-padding warning and there is one.
-padding_only() {
-    awk '
-        /: error:/ { bad = 1 }
-        /: warning:/ && index($0, "not a multiple of its alignment") == 0 { bad = 1 }
-        /: warning:/ && index($0, "not a multiple of its alignment") > 0 { ok = 1 }
-        END { exit (bad || !ok) ? 1 : 0 }
-    ' "$1"
-}
-
-# True when the file only warns, and none of the warnings belong to this piece.
+# True when the file only warns, and a warning belongs to a later piece.
+# Overlap and struct padding are this piece.  Any other warning is later.
 later_warnings() {
     awk '
         /: error:/ { bad = 1 }
-        /: warning:/ && index($0, "is in both the uses and the changes") > 0 { bad = 1 }
+        /: warning:/ && index($0, "is in both the uses and the changes") > 0 { next }
+        /: warning:/ && index($0, "not a multiple of its alignment") > 0 { next }
         /: warning:/ { ok = 1 }
         END { exit (bad || !ok) ? 1 : 0 }
     ' "$1"
@@ -93,7 +85,30 @@ owns() {
         -e 'rsp cannot be named in regs' \
         -e 'holds decimals, but' \
         -e 'lives in an xmm register' \
-        -e 'numbers and pointers on its stack'
+        -e 'numbers and pointers on its stack' \
+        -e 'this sum does not fit in 64 bits' \
+        -e 'this sum divides by 0' \
+        -e 'is not a constant, so it cannot be in a sum' \
+        -e 'holds itself' \
+        -e 'is worked out from itself' \
+        -e 'too small for any type' \
+        -e 'must be a constant, but' \
+        -e 'is not a struct' \
+        -e 'has no fields JP10 knows' \
+        -e 'already has a field named' \
+        -e 'more than 1 GiB' \
+        -e 'so it has one starting value, not braces' \
+        -e 'so its starting values go in braces' \
+        -e 'an array of structs, which cannot have starting' \
+        -e 'in data can only start as zeros' \
+        -e 'items but' \
+        -e 'holds numbers, so a string cannot' \
+        -e 'must be a string or a name from text' \
+        -e 'a pointer in data starts as 0' \
+        -e 'must be a decimal, such as' \
+        -e 'whole number goes here' \
+        -e 'is a decimal constant, and a whole number' \
+        -e 'does not fit in an item of'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
@@ -133,11 +148,6 @@ while IFS= read -r path; do
     fi
 
     if [ "$cs" -eq 0 ]; then
-        if padding_only "$tmp/c.err"; then
-            pad=$((pad + 1))
-            printf '%s\n' "$path" >> "$tmp/padding"
-            continue
-        fi
         if later_warnings "$tmp/c.err"; then
             later_w=$((later_w + 1))
             stem_of "$(grep -m 1 ': warning:' "$tmp/c.err" || true)" >> "$tmp/later-warn"
@@ -164,7 +174,7 @@ while IFS= read -r path; do
             fail=$((fail + 1))
             echo "FAIL $path" | tee -a "$tmp/fail"
             echo "    C status $cs, JP10 status 0" | tee -a "$tmp/fail"
-            echo "    piece 1 owns: $line" | tee -a "$tmp/fail"
+            echo "    this piece owns: $line" | tee -a "$tmp/fail"
         else
             later_a=$((later_a + 1))
             stem_of "$line" >> "$tmp/later-accept"

@@ -5,7 +5,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 ## Pieces
 
 1. Names, types, declarations, c and callback lines, locals. Done below.
-2. Constants and struct layout.
+2. Constants and struct layout. Done below.
 3. Places.
 4. Instructions.
 5. Decimals.
@@ -45,6 +45,49 @@ These are counts inside `self/check.j10`, comments left out. The one-operation l
 | `if` where C would write `else if` | 44 in 20 chains | |
 
 There is no `else if`. The C slice has 4. The checker adds no parallel arrays. The word tables stay in the parser library.
+
+## Piece 2
+
+The growth of `self/check.j10` since piece 1, against `src/check.c` from `make_num` through `check_consts_and_data` (lines 1070–1664).
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since piece 1 | 1,417 | 6,168 | 44,339 |
+| the C slice | 503 | 2,613 | 21,985 |
+
+That is 2.36 times the words. Four times this slice is about 10,500 words, so the piece is under the stop by about 4,300 words.
+
+The whole checker is 5,081 lines, 20,042 words, 148,515 characters.
+
+The parser library `self/ptree.j10` is 8,108 lines, 31,246 words, 238,122 characters. The checker fields sit at the end of the public structs, and the dump prints the same fields as before. The stop for that file is about 40,500 words or 353,000 characters. `sh self/ptest.sh` agreed on 946 files.
+
+`sh self/ctest.sh` compared 913 files with `./jp10 check`. 508 matched and none failed. 389 files the C rejects belong to later pieces. Three differ and are later: two missing libraries, and one public name that clashes with `lib/print.j10`. Thirteen accepted files are left out of the strict set. Each warns only about a later check: a use or change the body never touches, a line that cannot run, or a pointer stepped by the wrong number of bytes. Struct padding matches the C checker.
+
+### Awkward counts
+
+These are counts inside the whole `self/check.j10`, comments left out, by the same reading as piece 1. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 2,967 lines | 13,167 |
+| `regs` and `stack` | 532 lines | 1,939 |
+| `uses`, `changes`, `returns` | 209 lines | 988 |
+| `preserve` | 96 lines | 491 |
+| a call moved into a name, then tested | 127 pairs | 1,260 |
+| `if` where C would write `else if` | 85 in 41 chains | |
+
+The growth since piece 1, same reading:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 876 lines | 4,464 |
+| `regs` and `stack` | 163 lines | 576 |
+| `uses`, `changes`, `returns` | 38 lines | 159 |
+| `preserve` | 20 lines | 97 |
+| a call moved into a name, then tested | 33 pairs | 318 |
+| `if` where C would write `else if` | 41 in 21 chains | |
+
+There is no `else if`. This C slice has none. The checker adds no parallel arrays. The word tables stay in the parser library.
 
 ## Later
 

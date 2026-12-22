@@ -134,6 +134,7 @@ struct  public Expr {
             name: reads *u8
             type: *Type
             line: i64
+            offset: i64              # filled by the checker
         }
         public StructDef {
             name: reads *u8
@@ -142,12 +143,21 @@ struct  public Expr {
             nfields: i64
             opaque: i64
             is_public: i64
+            state: i64               # 0 not laid out, 1 laying out, 2 done
+            size: i64
+            align: i64
         }
         public ConstEntry {
             name: reads *u8
             line: i64
             value: Arg
             is_public: i64
+            file: *u8                # set by the checker: this file, or the syscall file
+            state: i64               # 0 not worked out, 1 working, 2 done
+            negative: i64
+            number: u64
+            is_decimal: i64
+            dtext: reads *u8
         }
         public DataEntry {
             name: reads *u8
@@ -158,12 +168,16 @@ struct  public Expr {
             nitems: i64
             has_items: i64
             is_public: i64
+            negative: i64
+            number: u64
         }
         public BufEntry {
             name: reads *u8
             line: i64
             type: *Type
             is_public: i64
+            size: i64
+            align: i64
         }
         public TextEntry {
             name: reads *u8
