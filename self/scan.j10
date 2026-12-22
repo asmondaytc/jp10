@@ -54,6 +54,8 @@ data    public toks : *Tok = 0
         got : i64 = 0                    # bytes in scratch
         num_kind : i64 = 0               # 0 a whole number, 1 a decimal
         num_value : u64 = 0
+        line_buf : *u8 = 0               # the last line_text, with a zero byte
+        line_room : i64 = 0              # bytes line_buf can hold
         # '0' is 80, 'a' and 'A' are 58, '_' is 32, '(' is 128, 'g' is 32.
         class : u8[256] = {
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -228,6 +230,15 @@ functions
         changes path, src, src_n, line_no, scratch, brace, asm_on, got
         changes num_kind, num_value, toks, ntoks, tok_room, info
         uses    class
+    # Line n of the file, starting at 1, without its newline.  The bytes
+    # stay until the next call.  parse_link reads the name from here, as
+    # parse.c reads Source.lines, because a name such as gtk+-3.0 is not
+    # one word.
+    public line_text(rdi n: i64)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes line_buf, line_room
+        uses    src, src_n
 
 code
 
@@ -1332,4 +1343,68 @@ function scan_file {
     mov heap_alloc(m), scratch
     if scratch = 0 { call oom() }
     call scan_tokens()
+}
+
+# Line n (from 1) without its newline, as source_load keeps it.  The same
+# bytes are reused on the next call.
+function line_text {
+    regs  rbx start : i64
+          r12 len : i64
+          r13 at : i64
+          r14 i : i64
+          r15 c : u8
+          rcx need : i64
+
+    preserve rbx, r12-r15 {
+        mov 1, at
+        mov 0, i
+        loop {
+            if at = n { break }
+            loop {
+                cmp src_n, i
+                jge break
+                mov src[i], c via rdx
+                inc i
+                if c = '\n' { break }
+            }
+            inc at
+            cmp src_n, i
+            jge break
+        }
+        mov i, start
+        loop {
+            cmp src_n, i
+            jge break
+            mov src[i], c via rdx
+            if c = '\n' { break }
+            inc i
+        }
+        mov i, len
+        sub start, len
+        mov len, need
+        inc need
+        if line_room < need {
+            mov need, line_room
+            if line_buf = 0 {
+                mov heap_alloc(line_room), s
+            } else {
+                mov heap_resize(line_buf, line_room), s
+            }
+            if s = 0 { call oom() }
+            mov s, line_buf
+        }
+        mov line_buf, s
+        mov 0, i
+        loop {
+            cmp len, i
+            jge break
+            mov start, at
+            add i, at
+            mov src[at], c via rdx
+            mov c, s[i]
+            inc i
+        }
+        mov 0, c
+        mov c, s[len]
+    }
 }

@@ -1,0 +1,4006 @@
+######################################################################
+##  parse.j10: step 2, the shape of one .j10 file
+######################################################################
+# The same shape as src/parse.c.  self/cparse/parse prints it from the
+# C parser; this prints it from the same words, so the two can be
+# compared byte for byte.  Only fields the parser fills are printed.
+#
+# A file that does not parse prints the same error as parse.c and
+# nothing on standard output.  Each file is parsed alone.  The
+# declarations file is parse --syscalls FILE, which is the next piece.
+# Function and code bodies are skipped until that piece too: the frame
+# records their lines and checks the sections above them.
+#
+# What kind of word this is lives in two tables, names beside kinds:
+# word_names tells a reserved word from a register, and type_names tells
+# i8 from callback.  Section names stay a short chain of tests.
+#
+# Build:  jp10 build self/parse.j10
+# Run:    self/parse FILE
+program parse
+use print
+use heap
+use files
+use strbuf
+use strings
+use scan
+
+const   NWORDS = 145
+        NTYPES = 11
+        # word_kinds: 1 keyword, 2 one operand, 3 two operands,
+        # 4 a jump, 5 a jump JP10 does not use, 100 + register number
+        K_KEY = 1
+        K_JUMP = 4
+        K_REG = 100
+        A_NUMBER = 0
+        A_STRING = 1
+        A_NAME = 2
+        A_LEN = 3
+        A_EXPR = 4
+        A_BYTES = 5
+        A_DECIMAL = 6
+        E_NUM = 0
+        E_NAME = 1
+        E_LEN = 2
+        E_SIZEOF = 3
+        E_OFFSETOF = 4
+        E_NEG = 5
+        E_ADD = 6
+        E_SUB = 7
+        E_MUL = 8
+        E_DIV = 9
+        SEC_CONST = 0
+        SEC_STRUCT = 1
+        SEC_DATA = 2
+        SEC_BUFFERS = 3
+        SEC_TEXT = 4
+        SEC_FUNCTIONS = 5
+        SEC_CODE = 6
+
+struct  Expr {
+            kind: i64
+            line: i64
+            value: u64
+            spelling: reads *u8
+            name: reads *u8
+            type: *Type
+            field: reads *u8
+            a: *Expr
+            b: *Expr
+        }
+        Type {
+            bits: i64
+            line: i64
+            to: *Type
+            count_expr: *Expr
+            sname: reads *u8
+            letter: i64
+            ro: i64
+        }
+        Access {
+            is_index: i64
+            field: reads *u8
+            index: *Arg
+            line: i64
+        }
+        Arg {
+            kind: i64
+            line: i64
+            negative: i64
+            value: u64
+            spelling: reads *u8
+            bytes: *u8
+            len: i64
+            name: reads *u8
+            path: *Access
+            npath: i64
+            expr: *Expr
+            index: *Arg
+            scale: i64
+            as_type: *Type
+            cols: *Expr
+            name_plus: i64
+            format: i64
+        }
+        Field {
+            name: reads *u8
+            type: *Type
+            line: i64
+        }
+        StructDef {
+            name: reads *u8
+            line: i64
+            fields: *Field
+            nfields: i64
+            opaque: i64
+            is_public: i64
+        }
+        ConstEntry {
+            name: reads *u8
+            line: i64
+            value: Arg
+            is_public: i64
+        }
+        DataEntry {
+            name: reads *u8
+            line: i64
+            type: *Type
+            init: Arg
+            items: *Arg
+            nitems: i64
+            has_items: i64
+            is_public: i64
+        }
+        BufEntry {
+            name: reads *u8
+            line: i64
+            type: *Type
+            is_public: i64
+        }
+        TextEntry {
+            name: reads *u8
+            line: i64
+            bytes: *u8
+            len: i64
+            is_public: i64
+        }
+
+data    file : *u8 = 0
+        pos : i64 = 0
+        is_library : i64 = 0
+        prog_name : reads *u8 = 0
+        prog_line : i64 = 0
+        public_entry : i64 = 0
+        seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
+        last_sec : i64 = -1
+        functions_line : i64 = 0
+        code_line : i64 = 0
+        uses_c : i64 = 0
+        uses_names : **u8 = 0
+        use_lines : *i64 = 0
+        nuses : i64 = 0
+        use_room : i64 = 0
+        use_line_room : i64 = 0
+        link_names : **u8 = 0
+        link_lines : *i64 = 0
+        nlinks : i64 = 0
+        link_room : i64 = 0
+        link_line_room : i64 = 0
+        consts : *ConstEntry = 0
+        nconsts : i64 = 0
+        const_room : i64 = 0
+        structs : *StructDef = 0
+        nstructs : i64 = 0
+        struct_room : i64 = 0
+        datas : *DataEntry = 0
+        ndatas : i64 = 0
+        data_room : i64 = 0
+        bufs : *BufEntry = 0
+        nbufs : i64 = 0
+        buf_room : i64 = 0
+        texts : *TextEntry = 0
+        ntexts : i64 = 0
+        text_room : i64 = 0
+        fields : *Field = 0
+        nfields : i64 = 0
+        field_room : i64 = 0
+        items : *Arg = 0
+        nitems : i64 = 0
+        item_room : i64 = 0
+        # 1 keyword, 2 one operand, 3 two, 4 jump, 5 foreign jump,
+        # 100 + n a register.  One load says which.
+        word_names : reads *u8[NWORDS] = {
+            "program", "const", "struct", "data", "buffers", "text", "functions", "code",
+            "function", "regs", "call", "loop", "if", "else", "break", "continue",
+            "via", "use", "returns", "uses", "changes", "never", "reads", "syscall",
+            "except", "_", "sizeof", "as", "return", "preserve", "restore", "stack",
+            "asm", "library", "public", "callback", "offsetof", "cvttsd2si", "cvttss2si", "cvtsd2si",
+            "cvtss2si", "inc", "dec", "neg", "not", "mov", "add", "sub",
+            "and", "or", "xor", "cmp", "test", "shl", "shr", "sar",
+            "rol", "ror", "imul", "fit", "lea", "div", "idiv", "addsd",
+            "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd", "addss", "subss", "mulss",
+            "divss", "sqrtss", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss", "je",
+            "jne", "jz", "jnz", "jl", "jle", "jg", "jge", "jb",
+            "jbe", "ja", "jae", "jo", "jno", "jp", "jnp", "jmp",
+            "js", "jns", "jc", "jnc", "jpe", "jpo", "jna", "jnae",
+            "jnb", "jnbe", "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz",
+            "jcxz", "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp",
+            "rsp", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
+            "r15", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+            "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+            "xmm15" }
+        word_kinds : u8[NWORDS] = {
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3,
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4,
+            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5,
+            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+            5, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
+            115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
+            131 }
+        # High nibble: 1 i, 2 u, 3 f, 4 callback.  Low nibble times 8 is the width.
+        type_names : reads *u8[NTYPES] = {
+            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
+            "f32", "f64", "callback" }
+        type_kinds : u8[NTYPES] = {
+            0x11, 0x12, 0x14, 0x18, 0x21, 0x22, 0x24, 0x28,
+            0x34, 0x38, 0x48 }
+
+buffers out : StrBuf
+        shown : u8[512]
+
+text    t_nl = "the end of the line"
+        t_eof = "the end of the file"
+        t_gas = "a line of GAS"
+        t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
+        t_dec_sum = "a decimal cannot be part of a sum\n    Write the value itself, such as 0.25.  Sums of decimal constants wait until a program needs them.\n"
+        t_dec_op = "sums of decimals are not supported\n    Write the value itself, such as 0.25.  Sums of decimal constants wait until a program needs them.\n"
+        t_star = "there is no *p in JP10\n    Write p[0] for what p points to, or p.field for one of its fields.\n"
+        t_index = "an index must be a number, a constant or a variable\n    Put the value in a variable of its own first.\n"
+        t_arr = "an array has one length\n    For more, use an array of structs, as in: Row[8] with struct Row { cells: u8[8] }\n"
+        t_type = "Types are i8 i16 i32 i64, u8 u16 u32 u64, a pointer such as *u8, a struct's name, or an array such as u8[64]."
+        t_sum = "A sum is made of numbers, constants, name.len, sizeof(TYPE) and offsetof(STRUCT, field)."
+        t_off = "offsetof takes a struct and one of its fields, as in: offsetof(Item, size)"
+        hexd = "0123456789abcdef"
+        arg8 = "argument"
+        t_public = "public is only for libraries\n    Everything in a program belongs to it already.  Remove public.\n"
+        t_must = "the file must start with: program NAME\n    Add a first line such as: program hello\n"
+        t_use_late = "use lines come straight after the first line\n    Move it up, before the sections.\n"
+        t_link_late = "link lines come straight after the use lines\n    Move it up, before the sections.\n"
+        t_func_where = "a function body must be in the code section\n    Add a line with code above it.\n"
+        t_c_where = "a c line belongs in the functions section\n    Move it below the line: functions\n"
+        t_link_only = "only a library may have link lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
+        w_const = "const"
+        w_struct = "struct"
+        w_data = "data"
+        w_buffers = "buffers"
+        w_text = "text"
+        w_functions = "functions"
+        w_code = "code"
+        w_pkg = "pkg-config "
+        w_lib = "-l"
+        w_config = "config"
+        w_libword = "lib"
+
+functions
+    oom()
+        returns never
+    tok_kind(rdi i: i64)
+        returns rax k: i64
+        changes rdx, r11
+        uses    toks
+    tok_line(rdi i: i64)
+        returns rax k: i64
+        changes rdx, r11
+        uses    toks
+    tok_spell(rdi i: i64)
+        returns rax s: reads *u8
+        changes rdx, r11
+        uses    toks
+    tok_value(rdi i: i64)
+        returns rax v: u64
+        changes rdx, r11
+        uses    toks
+    tok_bytes(rdi i: i64)
+        returns rax p: *u8
+        changes rdx, r11
+        uses    toks
+    tok_len(rdi i: i64)
+        returns rax n: i64
+        changes rdx, r11
+        uses    toks
+    cur_kind()
+        returns rax k: i64
+        changes rdi, rdx, r11
+        uses    pos, toks
+    cur_line()
+        returns rax k: i64
+        changes rdi, rdx, r11
+        uses    pos, toks
+    cur_spell()
+        returns rax s: reads *u8
+        changes rdi, rdx, r11
+        uses    pos, toks
+    word_kind(rdi w: reads *u8)
+        returns rax k: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds
+    type_kind(rdi w: reads *u8)
+        returns rax k: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    type_names, type_kinds
+    same(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    is_word(rdi w: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, toks
+    is_punct(rdi c: u8)
+        returns rax yes: i64
+        changes rdi, rdx, r11
+        uses    pos, toks
+    at_line_end()
+        returns rax yes: i64
+        changes rdi, rdx, r11
+        uses    pos, toks
+    bump()
+        changes rax, rdi, rdx, r11
+        changes pos
+        uses    toks
+    skip_nl()
+        changes rax, rdi, rdx, r11
+        changes pos
+        uses    toks
+    describe()
+        returns rax s: reads *u8
+        changes rdx, rdi, r11
+        changes shown
+        uses    pos, toks
+    error_msg(rdi line: i64, rsi msg: reads *u8)
+        returns never
+    error_found(rdi line: i64, rsi what: reads *u8, rdx hint: reads *u8)
+        returns never
+    bad_reads(rdi line: i64)
+        returns never
+    put(rdi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    put_i64(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    put_u64(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    put_indent(rdi d: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    heap_new(rdi n: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    grow(rdi p: *u8, rsi n: i64, rdx room: *i64, rcx elem: i64)
+        returns rax q: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    new_expr(rdi k: i64, rsi line: i64)
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+    new_type(rdi letter: i64, rsi bits: i64, rdx line: i64)
+        returns rax t: *Type
+        changes rcx, rdx, rsi, rdi, r8-r11
+    at(rdi ahead: i64)
+        returns rax idx: i64
+        uses    pos, ntoks
+    kind_at(rdi ahead: i64)
+        returns rax k: i64
+        changes rdx, rdi, r11
+        uses    pos, ntoks, toks
+    spell_at(rdi ahead: i64)
+        returns rax s: reads *u8
+        changes rdx, rdi, r11
+        uses    pos, ntoks, toks
+    punct_at(rdi ahead: i64, rsi c: u8)
+        returns rax yes: i64
+        changes rdx, rdi, r11
+        uses    pos, ntoks, toks
+    word_at(rdi ahead: i64, rsi w: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, ntoks, toks
+    zero(rdi p: *u8, rsi n: i64)
+        changes rcx, rdx
+    put_bytes(rdi s: reads *u8, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    put_ch(rdi c: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    put_hex(rdi p: *u8, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    fail_end(rdi line: i64, rsi after: reads *u8, rdx hint: reads *u8)
+        returns never
+    expect_end(rdi after: reads *u8, rsi hint: reads *u8)
+        changes rax, rdx, rdi, r11
+        changes pos
+        uses    toks
+    is_op()
+        returns rax yes: i64
+        changes rdx, rsi, rdi, r11
+        uses    pos, ntoks, toks
+    is_argument(rdi w: reads *u8)
+        returns rax yes: i64
+    parse_sizeof_expr()
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_offsetof_expr()
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks
+    take_as(rdi a: *Arg)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_term()
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_product()
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_sum()
+        returns rax e: *Expr
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    arg_from_expr(rdi e: *Expr, rsi a: *Arg)
+        changes r11
+    parse_base(rdi allow: i64)
+        returns rax t: *Type
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_type(rdi allow: i64)
+        returns rax t: *Type
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_place(rdi a: *Arg, rsi name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_operand(rdi what: reads *u8, rsi into: *Arg)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    error_expect(rdi line: i64, rsi left: reads *u8, rdx name: reads *u8, rcx hint: reads *u8)
+        returns never
+    error_expect2(rdi line: i64, rsi left: reads *u8, rdx name: reads *u8, rcx hint_l: reads *u8, r8 hint_r: reads *u8)
+        returns never
+    error_name(rdi line: i64, rsi before: reads *u8, rdx name: reads *u8, rcx after: reads *u8)
+        returns never
+    error_name2(rdi line: i64, rsi a: reads *u8, rdx n: reads *u8, rcx b: reads *u8, r8 n2: reads *u8, r9 c: reads *u8)
+        returns never
+    error_num(rdi line: i64, rsi before: reads *u8, rdx name: reads *u8, rcx middle: reads *u8, r8 num: i64, r9 after: reads *u8)
+        returns never
+    error_hint(rdi line: i64, rsi what: reads *u8, rdx prefix: reads *u8, rcx rest: reads *u8)
+        returns never
+    error_prog(rdi line: i64, rsi kind: reads *u8, rdx example: reads *u8)
+        returns never
+    error_text_val(rdi line: i64, rsi name: reads *u8)
+        returns never
+    error_dup_sec(rdi line: i64, rsi name: reads *u8, rdx earlier: i64)
+        returns never
+    error_buf_colon(rdi line: i64, rsi name: reads *u8, rdx example: reads *u8)
+        returns never
+    sec_word(rdi n: i64)
+        returns rax s: reads *u8
+    sec_which()
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, toks
+    starts_part()
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, toks
+    stop_word()
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, toks
+    at_c_part()
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, ntoks, toks
+    link_ok(rdi ch: i64)
+        returns rax yes: i64
+    find_span(rdi hay: *u8, rsi ndl: reads *u8)
+        returns rax hit: *u8
+        changes r11
+    make_link(rdi prefix: reads *u8, rsi from: *u8, rdx count: i64)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    entry_word(rdi example: reads *u8, rsi slot: *i64)
+        returns rax nm: reads *u8
+        changes rdi, rdx, r11, pos
+        uses    toks
+    take_public()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry
+        uses    toks, is_library
+    skip_body()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    toks
+    parse_const()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, consts, nconsts, const_room
+        uses    ntoks, toks, file, public_entry
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_struct()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, structs, nstructs, struct_room
+        changes fields, nfields, field_room
+        uses    ntoks, toks, public_entry
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_data()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, datas, ndatas, data_room
+        changes items, nitems, item_room
+        uses    ntoks, toks, file, public_entry
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_buffer()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, bufs, nbufs, buf_room
+        uses    ntoks, toks, public_entry
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_text()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, texts, ntexts, text_room
+        uses    ntoks, toks, public_entry
+    parse_use()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, uses_names, use_lines, nuses, use_room, use_line_room
+        uses    toks
+    parse_link()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, link_names, link_lines, nlinks, link_room, link_line_room
+        uses    ntoks, toks, is_library
+    parse_consts()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry, consts, nconsts, const_room
+        uses    ntoks, toks, file, is_library
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_structs()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry, structs, nstructs, struct_room
+        changes fields, nfields, field_room
+        uses    ntoks, toks, is_library
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_datas()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry, datas, ndatas, data_room
+        changes items, nitems, item_room
+        uses    ntoks, toks, file, is_library
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_buffers()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry, bufs, nbufs, buf_room
+        uses    ntoks, toks, is_library
+        uses    word_names, word_kinds, type_names, type_kinds
+    parse_texts()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, public_entry, texts, ntexts, text_room
+        uses    ntoks, toks, is_library
+    parse_functions()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    toks
+    parse_code()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    toks
+    parse_uses()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, uses_names, use_lines, nuses, use_room, use_line_room
+        uses    toks
+    parse_links()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, link_names, link_lines, nlinks, link_room, link_line_room
+        uses    ntoks, toks, is_library
+    parse_program()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
+        changes functions_line, code_line
+        changes uses_names, use_lines, nuses, use_room, use_line_room
+        changes link_names, link_lines, nlinks, link_room, link_line_room
+        changes consts, nconsts, const_room, structs, nstructs, struct_room
+        changes datas, ndatas, data_room, bufs, nbufs, buf_room
+        changes texts, ntexts, text_room, fields, nfields, field_room
+        changes items, nitems, item_room
+        uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds
+    dump_expr(rdi e: *Expr, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_type(rdi t: *Type, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_access(rdi a: *Access, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_tail(rdi a: *Arg, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_arg(rdi a: *Arg, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_consts()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    consts, nconsts
+    dump_structs()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    structs, nstructs
+    dump_datas()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    datas, ndatas
+    dump_bufs()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    bufs, nbufs
+    dump_texts()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    texts, ntexts
+    dump_program()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        uses    uses_names, use_lines, nuses, link_names, link_lines, nlinks
+        uses    consts, nconsts, structs, nstructs, datas, ndatas
+        uses    bufs, nbufs, texts, ntexts
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+
+function oom {
+    call eprint(t_oom)
+    call exit(1)
+}
+
+function tok_kind {
+    mov toks[i].kind, k via rdx
+}
+
+function tok_line {
+    mov toks[i].line, k via rdx
+}
+
+function tok_spell {
+    mov toks[i].spelling, s via rdx
+}
+
+function tok_value {
+    mov toks[i].value, v via rdx
+}
+
+function tok_bytes {
+    mov toks[i].bytes, p via rdx
+}
+
+function tok_len {
+    mov toks[i].len, n via rdx
+}
+
+function cur_kind {
+    mov tok_kind(pos), k
+}
+
+function cur_line {
+    mov tok_line(pos), k
+}
+
+function cur_spell {
+    mov tok_spell(pos), s
+}
+
+function word_kind {
+    regs rbx ww : reads *u8
+          r12 i : i64
+          r13 n : reads *u8
+          r15 kk : i64
+          rbp order : i32
+
+    preserve rbx, rbp, r12, r13, r15 {
+        mov w, ww
+        mov 0, kk
+        mov 0, i
+        loop {
+            cmp NWORDS, i
+            jge break
+            mov word_names[i], n
+            mov str_compare(ww, n), order
+            if order = 0 {
+                mov word_kinds[i], kk
+                break
+            }
+            inc i
+        }
+        mov kk, k
+    }
+}
+
+function type_kind {
+    regs rbx ww : reads *u8
+          r12 i : i64
+          r13 n : reads *u8
+          r15 kk : i64
+          rbp order : i32
+
+    preserve rbx, rbp, r12, r13, r15 {
+        mov w, ww
+        mov 0, kk
+        mov 0, i
+        loop {
+            cmp NTYPES, i
+            jge break
+            mov type_names[i], n
+            mov str_compare(ww, n), order
+            if order = 0 {
+                mov type_kinds[i], kk
+                break
+            }
+            inc i
+        }
+        mov kk, k
+    }
+}
+
+function same {
+    regs rbx order : i32
+
+    preserve rbx {
+        mov str_compare(a, b), order
+        mov 0, yes
+        if order = 0 { mov 1, yes }
+    }
+}
+
+function is_word {
+    regs rbx ww : reads *u8
+          r12 k : i64
+          r13 s : reads *u8
+          r14 flag : i64
+
+    preserve rbx, r12-r14 {
+        mov w, ww
+        mov cur_kind(), k
+        mov 0, flag
+        if k = T_WORD {
+            mov cur_spell(), s
+            mov same(s, ww), flag
+        }
+        mov flag, yes
+    }
+}
+
+function is_punct {
+    regs rbx s : reads *u8
+          r12 k : i64
+          r13 b0 : u8
+          r14 b1 : u8
+          r15 cc : u8
+          rbp flag : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov c, cc
+        mov cur_kind(), k
+        mov 0, flag
+        if k = T_PUNCT {
+            mov cur_spell(), s
+            mov s[0], b0
+            mov s[1], b1
+            if b0 = cc {
+                if b1 = 0 { mov 1, flag }
+            }
+        }
+        mov flag, yes
+    }
+}
+
+function at_line_end {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov cur_kind(), k
+        mov 0, yes
+        if k = T_NEWLINE { mov 1, yes }
+        if k = T_EOF { mov 1, yes }
+    }
+}
+
+function bump {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov cur_kind(), k
+        if k != T_EOF { inc pos }
+    }
+}
+
+function skip_nl {
+    regs rbx k : i64
+
+    preserve rbx {
+        loop {
+            mov cur_kind(), k
+            if k != T_NEWLINE { break }
+            inc pos
+        }
+    }
+}
+
+# The words an error uses for the token at pos.  Quotes and "the number"
+# are built in shown; the fixed ones are the text constants.
+function describe {
+    regs rbx k : i64
+          r12 sp : reads *u8
+          r13 n : i64
+          r14 i : i64
+          r15 c : u8
+          rbp p : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov cur_kind(), k
+        if k = T_NEWLINE {
+            lea t_nl, sp
+        } else {
+            if k = T_EOF {
+                lea t_eof, sp
+            } else {
+                if k = T_STRING {
+                    mov cur_spell(), sp
+                } else {
+                    if k = T_RAW {
+                        lea t_gas, sp
+                    } else {
+                        lea shown, p
+                        mov 0, i
+                        if k = T_NUMBER {
+                            mov 't', p[0]
+                            mov 'h', p[1]
+                            mov 'e', p[2]
+                            mov ' ', p[3]
+                            mov 'n', p[4]
+                            mov 'u', p[5]
+                            mov 'm', p[6]
+                            mov 'b', p[7]
+                            mov 'e', p[8]
+                            mov 'r', p[9]
+                            mov ' ', p[10]
+                            mov 11, i
+                        }
+                        if k = T_DECIMAL {
+                            mov 't', p[0]
+                            mov 'h', p[1]
+                            mov 'e', p[2]
+                            mov ' ', p[3]
+                            mov 'd', p[4]
+                            mov 'e', p[5]
+                            mov 'c', p[6]
+                            mov 'i', p[7]
+                            mov 'm', p[8]
+                            mov 'a', p[9]
+                            mov 'l', p[10]
+                            mov ' ', p[11]
+                            mov 12, i
+                        }
+                        if k = T_WORD {
+                            mov '\'', p[0]
+                            mov 1, i
+                        }
+                        if k = T_PUNCT {
+                            mov '\'', p[0]
+                            mov 1, i
+                        }
+                        mov cur_spell(), sp
+                        mov 0, n
+                        loop {
+                            mov sp[n], c
+                            if c = 0 { break }
+                            mov c, p[i]
+                            inc i
+                            inc n
+                            cmp 500, i
+                            jge break
+                        }
+                        if k = T_WORD {
+                            mov '\'', p[i]
+                            inc i
+                        }
+                        if k = T_PUNCT {
+                            mov '\'', p[i]
+                            inc i
+                        }
+                        mov 0, p[i]
+                        lea shown, sp
+                    }
+                }
+            }
+        }
+        mov sp, s
+    }
+}
+
+function error_msg {
+    call eprint(file, ":", line, ": error: ", msg)
+    call exit(1)
+}
+
+function error_found {
+    regs rbx ln : i64
+          r12 wh : reads *u8
+          r13 hi : reads *u8
+          r14 d : reads *u8
+
+    mov line, ln
+    mov what, wh
+    mov hint, hi
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected ", wh, ", found ", d, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+function bad_reads {
+    regs rbx ln : i64
+          r12 d : reads *u8
+
+    mov line, ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: reads must be followed by a pointer type, found ", d, "\n    Write it as: reads *u8\n")
+    call exit(1)
+}
+
+function put {
+    regs rbx b : *StrBuf
+          rax st : i64
+
+    preserve rbx {
+        lea out, b
+        mov strbuf_add(b, s), st
+        if st < 0 { call oom() }
+    }
+}
+
+function put_i64 {
+    regs rbx b : *StrBuf
+          rax st : i64
+
+    preserve rbx {
+        lea out, b
+        mov strbuf_add_i64(b, n), st
+        if st < 0 { call oom() }
+    }
+}
+
+function put_u64 {
+    regs rbx b : *StrBuf
+          rax st : i64
+
+    preserve rbx {
+        lea out, b
+        mov strbuf_add_u64(b, n), st
+        if st < 0 { call oom() }
+    }
+}
+
+function put_indent {
+    regs rbx i : i64
+          r12 depth : i64
+
+    preserve rbx, r12 {
+        mov d, depth
+        mov 0, i
+        loop {
+            cmp depth, i
+            jge break
+            call put("  ")
+            inc i
+        }
+    }
+}
+
+function heap_new {
+    regs rbx nn : i64
+          r12 i : i64
+          r13 z : u8
+
+    preserve rbx, r12, r13 {
+        mov n, nn
+        mov heap_alloc(nn), p
+        if p = 0 { call oom() }
+        mov 0, i
+        mov 0, z
+        loop {
+            cmp nn, i
+            jge break
+            mov z, p[i]
+            inc i
+        }
+    }
+}
+
+function grow {
+    regs rbx pp : *u8
+          r12 nn : i64
+          r13 rp : *i64
+          r14 el : i64
+          r15 bytes : i64
+          rbp have : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, pp
+        mov n, nn
+        mov room, rp
+        mov elem, el
+        mov rp[0], have
+        mov pp, q
+        if nn < have { return }
+        if have = 0 {
+            mov 8, have
+        } else {
+            add have, have
+        }
+        mov have, rp[0]
+        mov el, bytes
+        imul have, bytes
+        if pp = 0 {
+            mov heap_alloc(bytes), q
+        } else {
+            mov heap_resize(pp, bytes), q
+        }
+        if q = 0 { call oom() }
+    }
+}
+
+function new_expr {
+    regs rbx kk : i64
+          r12 ln : i64
+
+    preserve rbx, r12 {
+        mov k, kk
+        mov line, ln
+        mov heap_new(sizeof(Expr)) as *Expr, e
+        mov kk, e.kind
+        mov ln, e.line
+    }
+}
+
+function new_type {
+    regs rbx let : i64
+          r12 nb : i64
+          r13 ln : i64
+
+    preserve rbx, r12, r13 {
+        mov letter, let
+        mov bits, nb
+        mov line, ln
+        mov heap_new(sizeof(Type)) as *Type, t
+        mov let, t.letter
+        mov nb, t.bits
+        mov ln, t.line
+    }
+}
+
+function at {
+    regs rbx n : i64
+          r12 i : i64
+
+    preserve rbx, r12 {
+        mov ahead, n
+        mov pos, i
+        add n, i
+        if i >= ntoks {
+            mov ntoks, i
+            sub 1, i
+        }
+        mov i, idx
+    }
+}
+
+function kind_at {
+    regs r12 i : i64
+
+    preserve r12 {
+        mov at(ahead), i
+        mov tok_kind(i), k
+    }
+}
+
+function spell_at {
+    regs r12 i : i64
+
+    preserve r12 {
+        mov at(ahead), i
+        mov tok_spell(i), s
+    }
+}
+
+function punct_at {
+    regs rbx n : i64
+          r12 cc : u8
+          r13 k : i64
+          r14 s : reads *u8
+          r15 b0 : u8
+          rbp b1 : u8
+    stack flag : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov ahead, n
+        mov c, cc
+        mov kind_at(n), k
+        mov 0, flag
+        if k = T_PUNCT {
+            mov spell_at(n), s
+            mov s[0], b0
+            mov s[1], b1
+            if b0 = cc {
+                if b1 = 0 { mov 1, flag }
+            }
+        }
+        mov flag, yes
+    }
+}
+
+function word_at {
+    regs rbx n : i64
+          r12 ww : reads *u8
+          r13 k : i64
+          r14 s : reads *u8
+          r15 flag : i64
+
+    preserve rbx, r12-r15 {
+        mov ahead, n
+        mov w, ww
+        mov kind_at(n), k
+        mov 0, flag
+        if k = T_WORD {
+            mov spell_at(n), s
+            mov same(s, ww), flag
+        }
+        mov flag, yes
+    }
+}
+
+function zero {
+    regs rcx i : i64
+          rdx z : u8
+
+    mov 0, i
+    mov 0, z
+    loop {
+        cmp n, i
+        jge break
+        mov z, p[i]
+        inc i
+    }
+}
+
+function put_bytes {
+    regs rbx b : *StrBuf
+          rax st : i64
+
+    preserve rbx {
+        lea out, b
+        mov strbuf_add_bytes(b, s, n), st
+        if st < 0 { call oom() }
+    }
+}
+
+function put_ch {
+    regs rbx cc : i64
+          r12 ip : *i64
+          r13 b : u8
+          r14 p : *u8
+    stack wide : i64
+          pair : u8[2]
+
+    preserve rbx, r12-r14 {
+        mov c, cc
+        mov cc, wide
+        lea wide, ip
+        mov ip as *u8, p
+        mov p[0], b
+        mov b, pair[0]
+        mov 0, pair[1]
+        lea pair, p
+        call put(p)
+    }
+}
+
+function put_hex {
+    regs rbx pp : *u8
+          r12 nn : i64
+          r13 i : i64
+          r14 bits : u64
+          r15 hi : u64
+          rbp tab : reads *u8
+          r8 byte : u8
+          r10 q : *u8
+    stack pair : u8[2]
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, pp
+        mov n, nn
+        lea hexd, tab
+        mov 0, i
+        loop {
+            cmp nn, i
+            jge break
+            mov pp[i], bits
+            mov bits, hi
+            shr 4, hi
+            and 15, bits
+            mov tab[hi], byte
+            mov byte, pair[0]
+            mov tab[bits], byte
+            mov byte, pair[1]
+            lea pair, q
+            call put_bytes(q, 2)
+            inc i
+        }
+    }
+}
+
+function fail_end {
+    regs rbx ln : i64
+          r12 af : reads *u8
+          r13 hi : reads *u8
+          r14 d : reads *u8
+          r15 c : u8
+
+    mov line, ln
+    mov after, af
+    mov hint, hi
+    mov describe(), d
+    mov hi[0], c
+    if c = 0 {
+        call eprint(file, ":", ln, ": error: expected the end of the line after ", af, ", found ", d, "\n")
+        call exit(1)
+    }
+    call eprint(file, ":", ln, ": error: expected the end of the line after ", af, ", found ", d, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+function expect_end {
+    regs rbx af : reads *u8
+          r12 hi : reads *u8
+          r13 yes : i64
+          r14 ln : i64
+
+    preserve rbx, r12-r14 {
+        mov after, af
+        mov hint, hi
+        mov at_line_end(), yes
+        if yes = 1 {
+            call bump()
+            return
+        }
+        mov cur_line(), ln
+        call fail_end(ln, af, hi)
+    }
+}
+
+function is_op {
+    regs r12 y : i64
+    stack flag : i64
+
+    preserve r12 {
+        mov 0, flag
+        mov punct_at(0, '+'), y
+        if y = 1 { mov 1, flag }
+        mov punct_at(0, '-'), y
+        if y = 1 { mov 1, flag }
+        mov punct_at(0, '*'), y
+        if y = 1 { mov 1, flag }
+        mov punct_at(0, '/'), y
+        if y = 1 { mov 1, flag }
+        mov flag, yes
+    }
+}
+
+function is_argument {
+    regs rbx ww : reads *u8
+          r12 pre : reads *u8
+          r13 i : i64
+          r14 a : u8
+          r15 b : u8
+          rbp flag : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, ww
+        lea arg8, pre
+        mov 1, flag
+        mov 0, i
+        loop {
+            cmp 8, i
+            jge break
+            mov ww[i], a
+            mov pre[i], b
+            if a != b {
+                mov 0, flag
+                break
+            }
+            inc i
+        }
+        mov flag, yes
+    }
+}
+
+# sizeof(TYPE), the word still waiting.
+function parse_sizeof_expr {
+    regs rbx ln : i64
+          r12 ee : *Expr
+          r13 ty : *Type
+          r14 flag : i64
+          r15 eln : i64
+
+    preserve rbx, r12-r15 {
+        mov cur_line(), ln
+        call bump()
+        mov punct_at(0, '('), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_found(eln, "( after sizeof", "Write it as: sizeof(Item)")
+        }
+        call bump()
+        mov new_expr(E_SIZEOF, ln), ee
+        mov parse_type(0), ty
+        mov ty, ee.type
+        mov punct_at(0, ')'), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_found(eln, ") after the type", "sizeof takes a type, as in: sizeof(Item)")
+        }
+        call bump()
+        mov ee, e
+    }
+}
+
+# offsetof(Struct, field), the word still waiting.
+function parse_offsetof_expr {
+    regs rbx ln : i64
+          r12 ee : *Expr
+          r13 nm : reads *u8
+          r14 flag : i64
+          r15 eln : i64
+          rbp k : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov cur_line(), ln
+        call bump()
+        mov punct_at(0, '('), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_found(eln, "( after offsetof", "Write it as: offsetof(Item, size)")
+        }
+        call bump()
+        mov new_expr(E_OFFSETOF, ln), ee
+        mov cur_kind(), k
+        if k != T_WORD {
+            mov cur_line(), eln
+            call error_found(eln, "the name of a struct after offsetof(", t_off)
+        }
+        mov cur_spell(), nm
+        mov nm, ee.name
+        call bump()
+        mov punct_at(0, ','), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_found(eln, ", after the struct's name", t_off)
+        }
+        call bump()
+        mov cur_kind(), k
+        if k != T_WORD {
+            mov cur_line(), eln
+            call error_found(eln, "the name of a field", t_off)
+        }
+        mov cur_spell(), nm
+        mov nm, ee.field
+        call bump()
+        mov punct_at(0, ')'), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_found(eln, ") after the field", "offsetof takes one field, as in: offsetof(Item, size)")
+        }
+        call bump()
+        mov ee, e
+    }
+}
+
+function parse_term {
+    regs r14 ee : *Expr
+          r15 child : *Expr
+          rbp flag : i64
+    stack numv : u64
+          ln : i64
+          k : i64
+          sp : reads *u8
+
+    preserve rbp, r14, r15 {
+        mov cur_line(), ln
+        mov cur_kind(), k
+        mov cur_spell(), sp
+        mov punct_at(0, '-'), flag
+        if flag = 1 {
+            call bump()
+            mov new_expr(E_NEG, ln), ee
+            mov parse_term(), child
+            mov child, ee.a
+            mov ee, e
+            return
+        }
+        mov punct_at(0, '('), flag
+        if flag = 1 {
+            call bump()
+            mov parse_sum(), ee
+            mov punct_at(0, ')'), flag
+            if flag = 0 {
+                mov cur_line(), ln
+                call error_found(ln, ") to close the sum", "Each ( needs a ).")
+            }
+            call bump()
+            mov ee, e
+            return
+        }
+        if k = T_NUMBER {
+            mov tok_value(pos), numv
+            call bump()
+            mov new_expr(E_NUM, ln), ee
+            mov numv, ee.value
+            mov sp, ee.spelling
+            mov ee, e
+            return
+        }
+        if k = T_DECIMAL {
+            call error_msg(ln, t_dec_sum)
+        }
+        mov is_word("sizeof"), flag
+        if flag = 1 {
+            mov parse_sizeof_expr(), e
+            return
+        }
+        mov is_word("offsetof"), flag
+        if flag = 1 {
+            mov parse_offsetof_expr(), e
+            return
+        }
+        if k = T_WORD {
+            call bump()
+            mov punct_at(0, '.'), flag
+            if flag = 1 {
+                mov word_at(1, "len"), flag
+                if flag = 1 {
+                    call bump()
+                    call bump()
+                    mov new_expr(E_LEN, ln), ee
+                    mov sp, ee.name
+                    mov ee, e
+                    return
+                }
+            }
+            mov new_expr(E_NAME, ln), ee
+            mov sp, ee.name
+            mov ee, e
+            return
+        }
+        call error_found(ln, "a number or a constant", t_sum)
+    }
+}
+
+function parse_product {
+    regs rbx ee : *Expr
+          r12 op : *Expr
+          r13 ln : i64
+          r14 kind : i64
+          r15 flag : i64
+          rbp tmp : *Expr
+
+    preserve rbx, rbp, r12-r15 {
+        mov parse_term(), ee
+        loop {
+            mov 0, kind
+            mov punct_at(0, '*'), flag
+            if flag = 1 { mov E_MUL, kind }
+            if kind = 0 {
+                mov punct_at(0, '/'), flag
+                if flag = 1 { mov E_DIV, kind }
+            }
+            if kind = 0 { break }
+            mov cur_line(), ln
+            call bump()
+            mov new_expr(kind, ln), op
+            mov ee, op.a
+            mov parse_term(), tmp
+            mov tmp, op.b
+            mov op, ee
+        }
+        mov ee, e
+    }
+}
+
+function parse_sum {
+    regs rbx ee : *Expr
+          r12 op : *Expr
+          r13 ln : i64
+          r14 kind : i64
+          r15 flag : i64
+          rbp tmp : *Expr
+
+    preserve rbx, rbp, r12-r15 {
+        mov parse_product(), ee
+        loop {
+            mov 0, kind
+            mov punct_at(0, '+'), flag
+            if flag = 1 { mov E_ADD, kind }
+            if kind = 0 {
+                mov punct_at(0, '-'), flag
+                if flag = 1 { mov E_SUB, kind }
+            }
+            if kind = 0 { break }
+            mov cur_line(), ln
+            call bump()
+            mov new_expr(kind, ln), op
+            mov ee, op.a
+            mov parse_product(), tmp
+            mov tmp, op.b
+            mov op, ee
+        }
+        mov ee, e
+    }
+}
+
+function arg_from_expr {
+    regs rbx ee : *Expr
+          r12 aa : *Arg
+          r13 k : i64
+          r14 child : *Expr
+          r15 v : u64
+
+    preserve rbx, r12-r15 {
+        mov e, ee
+        mov a, aa
+        mov ee.line, aa.line
+        mov ee.kind, k
+        if k = E_NUM {
+            mov A_NUMBER, aa.kind
+            mov ee.value, aa.value
+            mov ee.spelling, aa.spelling
+            return
+        }
+        if k = E_NEG {
+            mov ee.a, child
+            mov child.kind, k
+            if k = E_NUM {
+                mov A_NUMBER, aa.kind
+                mov child.value, v
+                mov 0, aa.negative
+                if v != 0 { mov 1, aa.negative }
+                mov v, aa.value
+                mov child.spelling, aa.spelling
+                return
+            }
+            if k = E_NAME {
+                mov A_NAME, aa.kind
+                mov 1, aa.negative
+                mov child.name, aa.name
+                return
+            }
+        }
+        mov ee.kind, k
+        if k = E_NAME {
+            mov A_NAME, aa.kind
+            mov ee.name, aa.name
+            return
+        }
+        if k = E_LEN {
+            mov A_LEN, aa.kind
+            mov ee.name, aa.name
+            return
+        }
+        mov A_EXPR, aa.kind
+        mov ee, aa.expr
+    }
+}
+
+# A type with no [length] yet.  reads, when allow is 1, belongs to the
+# pointer it stands in front of.
+function parse_base {
+    regs rbx allow_n : i64
+          r12 ln : i64
+          r15 ty : *Type
+          rbp ro : i64
+    stack flag : i64
+          k : i64
+          sp : reads *u8
+          tk : i64
+          hi : i64
+          bits : i64
+          letter : i64
+
+    preserve rbx, rbp, r12, r15 {
+        mov allow, allow_n
+        mov cur_line(), ln
+        mov cur_kind(), k
+        mov cur_spell(), sp
+        mov 0, ro
+        if allow_n = 1 {
+            mov is_word("reads"), flag
+            if flag = 1 {
+                call bump()
+                mov punct_at(0, '*'), flag
+                if flag = 0 {
+                    mov cur_line(), ln
+                    call bad_reads(ln)
+                }
+                mov 1, ro
+                mov cur_line(), ln
+                mov cur_kind(), k
+                mov cur_spell(), sp
+            }
+        }
+        mov punct_at(0, '*'), flag
+        if flag = 1 {
+            call bump()
+            mov new_type('*', 64, ln), ty
+            mov ro, ty.ro
+            mov parse_base(1), ty.to
+            mov ty, t
+            return
+        }
+        # Leave the word in place until it is a real type, so an error
+        # describes this token and not the one after it.
+        if k != T_WORD {
+            call error_found(ln, "a type", t_type)
+        }
+        mov type_kind(sp), tk
+        if tk != 0 {
+            call bump()
+            mov tk, hi
+            sar 4, hi
+            and 15, tk
+            mov tk, bits
+            imul 8, bits
+            mov 'i', letter
+            if hi = 2 { mov 'u', letter }
+            if hi = 3 { mov 'f', letter }
+            if hi = 4 { mov 'c', letter }
+            mov new_type(letter, bits, ln), ty
+            mov ty, t
+            return
+        }
+        mov word_kind(sp), tk
+        if tk = 0 {
+            call bump()
+            mov new_type('s', 0, ln), ty
+            mov sp, ty.sname
+            mov ty, t
+            return
+        }
+        call error_found(ln, "a type", t_type)
+    }
+}
+
+function parse_type {
+    regs rbx allow_n : i64
+          r12 ty : *Type
+          r13 arr : *Type
+          r14 ex : *Expr
+          r15 flag : i64
+          rbp ln : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov allow, allow_n
+        mov parse_base(allow_n), ty
+        mov punct_at(0, '['), flag
+        if flag = 0 {
+            mov ty, t
+            return
+        }
+        call bump()
+        mov ty.line, ln
+        mov new_type('a', 0, ln), arr
+        mov ty, arr.to
+        mov parse_sum(), ex
+        mov ex, arr.count_expr
+        mov punct_at(0, ']'), flag
+        if flag = 0 {
+            mov cur_line(), ln
+            call error_found(ln, "] after the length", "Write it as: u8[64]")
+        }
+        call bump()
+        mov punct_at(0, '['), flag
+        if flag = 1 {
+            mov cur_line(), ln
+            call error_msg(ln, t_arr)
+        }
+        mov arr, t
+    }
+}
+
+function take_as {
+    regs rbx aa : *Arg
+          r12 flag : i64
+          r13 ty : *Type
+
+    preserve rbx, r12, r13 {
+        mov a, aa
+        mov is_word("as"), flag
+        if flag = 1 {
+            call bump()
+            mov parse_type(1), ty
+            mov ty, aa.as_type
+        }
+    }
+}
+
+# Name, then .field and [index], as far as they go.  The name is current.
+function parse_place {
+    regs rbx aa : *Arg
+          r12 nm : reads *u8
+          r13 slot : *Access
+          r14 idx : *Arg
+          r15 n : i64
+          rbp raw : *u8
+    stack flag : i64
+          path_p : *Access
+          path_n : i64
+          path_room : i64
+          plus : i64
+          brline : i64
+          eln : i64
+          ik : i64
+          np : i64
+          rp : *i64
+          aty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov a, aa
+        mov name, nm
+        mov A_NAME, aa.kind
+        mov nm, aa.name
+        mov 0, path_p
+        mov 0, path_n
+        mov 0, path_room
+        call bump()
+        loop {
+            mov punct_at(0, '.'), flag
+            if flag = 0 {
+                mov punct_at(0, '['), flag
+                if flag = 0 { break }
+                mov cur_line(), brline
+                call bump()
+                mov 0, plus
+                mov kind_at(0), n
+                if n = T_WORD {
+                    mov 0, flag
+                    mov punct_at(1, '+'), ik
+                    if ik = 1 { mov 1, flag }
+                    mov punct_at(1, '-'), ik
+                    if ik = 1 { mov 1, flag }
+                    if flag = 1 {
+                        mov kind_at(2), n
+                        mov 0, flag
+                        if n = T_NUMBER { mov 1, flag }
+                        if n = T_WORD { mov 1, flag }
+                        if flag = 1 {
+                            mov punct_at(3, ']'), flag
+                            if flag = 1 { mov 1, plus }
+                        }
+                    }
+                }
+                mov heap_new(sizeof(Arg)) as *Arg, idx
+                call parse_operand("an index", idx)
+                mov plus, idx.name_plus
+                mov idx.kind, ik
+                mov idx.npath, np
+                mov idx.as_type, aty
+                if ik = A_STRING {
+                    call error_msg(brline, t_index)
+                }
+                if np > 0 {
+                    call error_msg(brline, t_index)
+                }
+                if aty != 0 {
+                    call error_msg(brline, t_index)
+                }
+                mov punct_at(0, ']'), flag
+                if flag = 0 {
+                    mov cur_line(), eln
+                    call error_found(eln, "] after the index", "Write it as: buf[i]")
+                }
+                call bump()
+                mov path_p as *u8, raw
+                lea path_room, rp
+                mov sizeof(Access), n
+                mov grow(raw, path_n, rp, n), raw
+                mov raw as *Access, path_p
+                mov path_n, n
+                lea path_p[n], slot via rdx
+                mov 0, slot.field
+                mov 1, slot.is_index
+                mov idx, slot.index
+                mov brline, slot.line
+                inc path_n
+            } else {
+                call bump()
+                mov cur_kind(), n
+                if n != T_WORD {
+                    mov cur_line(), eln
+                    call error_found(eln, "a field name after .", "Write it as: p.flags")
+                }
+                mov cur_line(), brline
+                mov cur_spell(), nm
+                call bump()
+                mov path_p as *u8, raw
+                lea path_room, rp
+                mov sizeof(Access), n
+                mov grow(raw, path_n, rp, n), raw
+                mov raw as *Access, path_p
+                mov path_n, n
+                lea path_p[n], slot via rdx
+                mov 0, slot.is_index
+                mov 0, slot.index
+                mov nm, slot.field
+                mov brline, slot.line
+                inc path_n
+                mov aa.name, nm
+            }
+        }
+        mov path_p, aa.path
+        mov path_n, aa.npath
+        mov is_op(), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            mov aa.name, nm
+            call eprint(file, ":", eln, ": error: a sum can only be made of constants\n    ", nm, " is a variable.  Use add or sub on a register instead.\n")
+            call exit(1)
+        }
+    }
+}
+
+function parse_operand {
+    regs rbx aa : *Arg
+          r12 wh : reads *u8
+          r13 ln : i64
+          r14 sp : reads *u8
+          r15 k : i64
+          rbp raw : *u8
+    stack flag : i64
+          sign : i64
+          k1 : i64
+          ex : *Expr
+
+    preserve rbx, rbp, r12-r15 {
+        mov into, aa
+        mov what, wh
+        mov aa as *u8, raw
+        mov sizeof(Arg), k
+        call zero(raw, k)
+        mov cur_line(), ln
+        mov ln, aa.line
+        mov cur_kind(), k
+        if k = T_STRING {
+            mov tok_bytes(pos), raw
+            mov tok_len(pos), k
+            call bump()
+            mov A_STRING, aa.kind
+            mov raw, aa.bytes
+            mov k, aa[0].len
+            return
+        }
+        mov 0, sign
+        mov punct_at(0, '-'), flag
+        mov kind_at(1), k1
+        if k = T_DECIMAL {
+            mov 1, sign
+        }
+        if flag = 1 {
+            if k1 = T_DECIMAL { mov 1, sign }
+        }
+        if sign = 1 {
+            mov 0, sign
+            if flag = 1 {
+                call bump()
+                mov 1, sign
+            }
+            mov cur_spell(), sp
+            call bump()
+            mov A_DECIMAL, aa.kind
+            mov sign, aa.negative
+            mov sp, aa.spelling
+            mov is_op(), flag
+            if flag = 1 {
+                mov cur_line(), ln
+                call error_msg(ln, t_dec_op)
+            }
+            call take_as(aa)
+            return
+        }
+        mov punct_at(0, '*'), flag
+        if flag = 1 {
+            call error_msg(ln, t_star)
+        }
+        mov is_word("sizeof"), flag
+        mov 0, k1
+        if flag = 1 { mov 1, k1 }
+        mov is_word("offsetof"), flag
+        if flag = 1 { mov 1, k1 }
+        if k = T_WORD {
+            if k1 = 0 {
+                mov punct_at(1, '('), flag
+                if flag = 1 {
+                    mov cur_spell(), sp
+                    mov is_argument(wh), flag
+                    if flag = 1 {
+                        call eprint(file, ":", ln, ": error: ", sp, "(...) cannot be used inside another call\n    Functions cannot be nested, because the inner result would need a hidden place to wait.\n    Keep its result first: mov ", sp, "(...), x\n")
+                        call exit(1)
+                    }
+                    call eprint(file, ":", ln, ": error: only mov can keep the result of a call\n    Write: mov ", sp, "(...), x, and then use x.\n")
+                    call exit(1)
+                }
+                mov 0, flag
+                mov punct_at(1, '['), k1
+                if k1 = 1 { mov 1, flag }
+                mov punct_at(1, '.'), k1
+                if k1 = 1 {
+                    mov word_at(2, "len"), k1
+                    if k1 = 0 { mov 1, flag }
+                }
+                if flag = 1 {
+                    mov cur_spell(), sp
+                    call parse_place(aa, sp)
+                    call take_as(aa)
+                    return
+                }
+                mov parse_sum(), ex
+                call arg_from_expr(ex, aa)
+                call take_as(aa)
+                return
+            }
+        }
+        mov punct_at(0, '-'), flag
+        mov punct_at(0, '('), k1
+        mov 0, sign
+        if k = T_NUMBER { mov 1, sign }
+        if flag = 1 { mov 1, sign }
+        if k1 = 1 { mov 1, sign }
+        mov is_word("sizeof"), flag
+        if flag = 1 { mov 1, sign }
+        mov is_word("offsetof"), flag
+        if flag = 1 { mov 1, sign }
+        if sign = 0 {
+            call error_found(ln, wh, "It can be a number, a constant sum, a variable, a string in a call, or a text name's .len.")
+        }
+        mov parse_sum(), ex
+        call arg_from_expr(ex, aa)
+        call take_as(aa)
+    }
+}
+
+# expected LEFT NAME, found the current token.
+function error_expect {
+    regs rbx ln : i64
+          r12 lefts : reads *u8
+          r13 nm : reads *u8
+          r14 hi : reads *u8
+          r15 d : reads *u8
+
+    mov line, ln
+    mov left, lefts
+    mov name, nm
+    mov hint, hi
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected ", lefts, nm, ", found ", d, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+# The hint repeats the name: HINT_L NAME HINT_R.
+function error_expect2 {
+    regs rbx ln : i64
+          r12 lefts : reads *u8
+          r13 nm : reads *u8
+          r14 hl : reads *u8
+          r15 hr : reads *u8
+          rbp d : reads *u8
+
+    mov line, ln
+    mov left, lefts
+    mov name, nm
+    mov hint_l, hl
+    mov hint_r, hr
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected ", lefts, nm, ", found ", d, "\n    ", hl, nm, hr, "\n")
+    call exit(1)
+}
+
+function error_name {
+    regs rbx ln : i64
+          r12 pre : reads *u8
+          r13 nm : reads *u8
+          r14 post : reads *u8
+
+    mov line, ln
+    mov before, pre
+    mov name, nm
+    mov after, post
+    call eprint(file, ":", ln, ": error: ", pre, nm, post)
+    call exit(1)
+}
+
+function error_name2 {
+    regs rbx ln : i64
+          r12 aa : reads *u8
+          r13 n1 : reads *u8
+          r14 bb : reads *u8
+          r15 n2s : reads *u8
+          rbp cc : reads *u8
+
+    mov line, ln
+    mov a, aa
+    mov n, n1
+    mov b, bb
+    mov n2, n2s
+    mov c, cc
+    call eprint(file, ":", ln, ": error: ", aa, n1, bb, n2s, cc)
+    call exit(1)
+}
+
+function error_num {
+    regs rbx ln : i64
+          r12 pre : reads *u8
+          r13 nm : reads *u8
+          r14 mid : reads *u8
+          r15 numn : i64
+          rbp post : reads *u8
+
+    mov line, ln
+    mov before, pre
+    mov name, nm
+    mov middle, mid
+    mov num, numn
+    mov after, post
+    call eprint(file, ":", ln, ": error: ", pre, nm, mid, numn, post)
+    call exit(1)
+}
+
+function error_hint {
+    regs rbx ln : i64
+          r12 wh : reads *u8
+          r13 pre : reads *u8
+          r14 tail : reads *u8
+          r15 d : reads *u8
+
+    mov line, ln
+    mov what, wh
+    mov prefix, pre
+    mov rest, tail
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected ", wh, ", found ", d, "\n    ", pre, tail, "\n")
+    call exit(1)
+}
+
+function error_prog {
+    regs rbx ln : i64
+          r12 kd : reads *u8
+          r13 ex : reads *u8
+          r14 d : reads *u8
+
+    mov line, ln
+    mov kind, kd
+    mov example, ex
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected the ", kd, "'s name after ", kd, ", found ", d, "\n    Write it as: ", ex, "\n")
+    call exit(1)
+}
+
+function error_text_val {
+    regs rbx ln : i64
+          r12 nm : reads *u8
+          r13 d : reads *u8
+
+    mov line, ln
+    mov name, nm
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: the value of ", nm, " must be a string, but it is ", d, "\n    Write it as: ", nm, " = \"text\".  The text section holds only strings.\n")
+    call exit(1)
+}
+
+function error_dup_sec {
+    regs rbx ln : i64
+          r12 nm : reads *u8
+          r13 prev : i64
+
+    mov line, ln
+    mov name, nm
+    mov earlier, prev
+    call eprint(file, ":", ln, ": error: there is already a ", nm, " section, on line ", prev, "\n    Put everything for ", nm, " in one section.\n")
+    call exit(1)
+}
+
+function error_buf_colon {
+    regs rbx ln : i64
+          r12 nm : reads *u8
+          r13 ex : reads *u8
+          r14 d : reads *u8
+
+    mov line, ln
+    mov name, nm
+    mov example, ex
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected : after ", nm, ", found ", d, "\n    Write it as: ", ex, "\n")
+    call exit(1)
+}
+
+function sec_word {
+    if n = 0 {
+        lea w_const, s
+        return
+    }
+    if n = 1 {
+        lea w_struct, s
+        return
+    }
+    if n = 2 {
+        lea w_data, s
+        return
+    }
+    if n = 3 {
+        lea w_buffers, s
+        return
+    }
+    if n = 4 {
+        lea w_text, s
+        return
+    }
+    if n = 5 {
+        lea w_functions, s
+        return
+    }
+    lea w_code, s
+}
+
+function sec_which {
+    stack f : i64
+
+    mov is_word("const"), f
+    if f = 1 {
+        mov SEC_CONST, n
+        return
+    }
+    mov is_word("struct"), f
+    if f = 1 {
+        mov SEC_STRUCT, n
+        return
+    }
+    mov is_word("data"), f
+    if f = 1 {
+        mov SEC_DATA, n
+        return
+    }
+    mov is_word("buffers"), f
+    if f = 1 {
+        mov SEC_BUFFERS, n
+        return
+    }
+    mov is_word("text"), f
+    if f = 1 {
+        mov SEC_TEXT, n
+        return
+    }
+    mov is_word("functions"), f
+    if f = 1 {
+        mov SEC_FUNCTIONS, n
+        return
+    }
+    mov is_word("code"), f
+    if f = 1 {
+        mov SEC_CODE, n
+        return
+    }
+    mov -1, n
+}
+
+# A word that ends the section it appears in.  library and link do not.
+function starts_part {
+    stack f : i64
+          w : i64
+
+    mov sec_which(), w
+    mov 0, f
+    if w >= 0 { mov 1, f }
+    mov is_word("program"), w
+    if w = 1 { mov 1, f }
+    mov is_word("use"), w
+    if w = 1 { mov 1, f }
+    mov is_word("function"), w
+    if w = 1 { mov 1, f }
+    mov f, yes
+}
+
+# A word that ends a skipped functions or code body.  function and c do not.
+function stop_word {
+    stack f : i64
+          w : i64
+
+    mov sec_which(), w
+    mov 0, f
+    if w >= 0 { mov 1, f }
+    mov is_word("program"), w
+    if w = 1 { mov 1, f }
+    mov is_word("library"), w
+    if w = 1 { mov 1, f }
+    mov is_word("use"), w
+    if w = 1 { mov 1, f }
+    mov is_word("link"), w
+    if w = 1 { mov 1, f }
+    mov f, yes
+}
+
+function at_c_part {
+    stack f : i64
+          k : i64
+          ans : i64
+
+    mov 0, ans
+    mov word_at(0, "link"), f
+    if f = 1 {
+        mov word_at(1, "lib"), f
+        if f = 1 { mov 1, ans }
+        mov word_at(1, "pkg"), f
+        if f = 1 { mov 1, ans }
+    }
+    mov word_at(0, "c"), f
+    if f = 1 {
+        mov kind_at(1), k
+        if k = T_WORD {
+            mov punct_at(2, '('), f
+            if f = 1 { mov 1, ans }
+        }
+    }
+    mov ans, yes
+}
+
+function link_ok {
+    mov 0, yes
+    if ch >= '0' {
+        if ch <= '9' { mov 1, yes }
+    }
+    if ch >= 'A' {
+        if ch <= 'Z' { mov 1, yes }
+    }
+    if ch >= 'a' {
+        if ch <= 'z' { mov 1, yes }
+    }
+    if ch = '_' { mov 1, yes }
+    if ch = '.' { mov 1, yes }
+    if ch = '+' { mov 1, yes }
+    if ch = '-' { mov 1, yes }
+}
+
+# Where needle starts in hay, or 0.
+function find_span {
+    regs rbx hayp : *u8
+          r12 ndlp : reads *u8
+          r13 i : i64
+          r14 j : i64
+          r15 k : i64
+          rbp ok : i64
+    stack hb : u8
+          nb : u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov hay, hayp
+        mov ndl, ndlp
+        mov 0, i
+        loop {
+            mov 0, j
+            mov 1, ok
+            loop {
+                mov ndlp[j], nb
+                if nb = 0 { break }
+                mov i, k
+                add j, k
+                mov hayp[k], hb
+                if hb != nb {
+                    mov 0, ok
+                    break
+                }
+                inc j
+            }
+            if ok = 1 {
+                lea hayp[i], hit
+                return
+            }
+            mov hayp[i], hb
+            if hb = 0 {
+                mov 0, hit
+                return
+            }
+            inc i
+        }
+    }
+}
+
+# prefix plus count bytes at from, and a zero byte.
+function make_link {
+    regs rbx pre : reads *u8
+          r12 fromp : *u8
+          r13 nlen : i64
+          r14 dest : *u8
+          r15 pn : i64
+          rbp tail : *u8
+    stack total : i64
+          i : i64
+          ch : u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov prefix, pre
+        mov from, fromp
+        mov count, nlen
+        mov str_length(pre), pn
+        mov pn, total
+        add nlen, total
+        add 1, total
+        mov heap_new(total), dest
+        call str_copy(pre, dest, total)
+        mov dest, tail
+        add pn, tail
+        mov 0, i
+        loop {
+            cmp nlen, i
+            jge break
+            mov fromp[i], ch via rdx
+            mov ch, tail[i] via rdx
+            inc i
+        }
+        mov 0, tail[nlen]
+        mov dest, s
+    }
+}
+
+# The name of an entry, still the current word.  Its line goes to slot.
+function entry_word {
+    regs rbx ex : reads *u8
+          r12 sl : *i64
+          r13 spell : reads *u8
+          r14 ln : i64
+          r15 k : i64
+
+    preserve rbx, r12-r15 {
+        mov example, ex
+        mov slot, sl
+        mov cur_kind(), k
+        mov cur_line(), ln
+        mov cur_spell(), spell
+        if k != T_WORD {
+            call error_hint(ln, "a name", "Write each entry as: ", ex)
+        }
+        call bump()
+        mov ln, sl[0]
+        mov spell, nm
+    }
+}
+
+function take_public {
+    stack f : i64
+          ln : i64
+
+    mov 0, public_entry
+    mov is_word("public"), f
+    if f = 1 {
+        mov cur_line(), ln
+        call bump()
+        if is_library = 0 {
+            call error_msg(ln, t_public)
+        }
+        mov 1, public_entry
+    }
+}
+
+# Function and code bodies, until the next section.  The stop word stays.
+function skip_body {
+    stack k : i64
+          f : i64
+
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { return }
+        mov stop_word(), f
+        if f = 1 { return }
+        loop {
+            mov cur_kind(), k
+            if k = T_NEWLINE { break }
+            if k = T_EOF { return }
+            call bump()
+        }
+        call bump()
+    }
+}
+
+function parse_const {
+    regs rbx nm : reads *u8
+          r12 ent : *ConstEntry
+          r13 ap : *Arg
+          r14 i : i64
+    stack slot : i64
+          raw : *u8
+          rp : *i64
+          el : i64
+          k : i64
+          np : i64
+          aty : *Type
+          flag : i64
+          eln : i64
+
+    preserve rbx, r12-r14 {
+        lea slot, rp
+        mov entry_word("LAST = 100", rp), nm
+        mov punct_at(0, ':'), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name(eln, "a constant has no type\n    Write it as: ", nm, " = 100.  It is checked wherever it is used.\n")
+        }
+        mov punct_at(0, '='), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_expect2(eln, "= after ", nm, "Write it as: ", " = 100")
+        }
+        call bump()
+        mov nconsts, i
+        mov consts as *u8, raw
+        lea const_room, rp
+        mov sizeof(ConstEntry), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *ConstEntry, consts
+        lea consts[i], ent via rdx
+        mov ent as *u8, raw
+        mov sizeof(ConstEntry), el
+        call zero(raw, el)
+        mov nm, ent.name
+        mov slot, ent.line
+        mov public_entry, ent.is_public
+        lea ent.value, ap
+        call parse_operand("a value", ap)
+        mov ap.kind, k
+        if k = A_STRING {
+            mov ap.line, eln
+            call error_name(eln, "the value of ", nm, " must be a number, not a string\n    Strings go in the text section.\n")
+        }
+        mov ap.npath, np
+        mov ap.as_type, aty
+        mov 0, flag
+        if np > 0 { mov 1, flag }
+        if aty != 0 { mov 1, flag }
+        if flag = 1 {
+            call error_name(slot, "the value of ", nm, " must be a constant\n    A constant is made from numbers, characters, other constants and sizeof.\n")
+        }
+        call expect_end("the value", "Put each entry on a line of its own.")
+        inc nconsts
+    }
+}
+
+function parse_struct {
+    regs rbx nm : reads *u8
+          r12 ent : *StructDef
+          r13 fp : *Field
+          r14 fname : reads *u8
+          r15 ty : *Type
+          rbp i : i64
+    stack slot : i64
+          raw : *u8
+          rp : *i64
+          el : i64
+          k : i64
+          flag : i64
+          eln : i64
+          fln : i64
+          ok : i64
+
+    preserve rbx, rbp, r12-r15 {
+        lea slot, rp
+        mov entry_word("Item { id: u32, flags: u32 }", rp), nm
+        mov cur_kind(), k
+        if k = T_NEWLINE {
+            call expect_end(nm, "")
+            mov 1, ok
+        } else {
+            if k = T_EOF {
+                call expect_end(nm, "")
+                mov 1, ok
+            } else {
+                mov 0, ok
+            }
+        }
+        if ok = 1 {
+            mov nstructs, i
+            mov structs as *u8, raw
+            lea struct_room, rp
+            mov sizeof(StructDef), el
+            mov grow(raw, i, rp, el), raw
+            mov raw as *StructDef, structs
+            lea structs[i], ent via rdx
+            mov ent as *u8, raw
+            mov sizeof(StructDef), el
+            call zero(raw, el)
+            mov nm, ent.name
+            mov slot, ent.line
+            mov public_entry, ent.is_public
+            mov 1, ent.opaque
+            inc nstructs
+            return
+        }
+        mov punct_at(0, '{'), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_expect2(eln, "{ after ", nm, "Write it as: ", " { id: u32, flags: u32 }")
+        }
+        call bump()
+        mov 0, fields
+        mov 0, nfields
+        mov 0, field_room
+        loop {
+            call skip_nl()
+            mov punct_at(0, '}'), flag
+            if flag = 1 {
+                call bump()
+                break
+            }
+            mov cur_kind(), k
+            mov cur_line(), fln
+            mov cur_spell(), fname
+            if k != T_WORD {
+                call error_found(fln, "a field name", "Write each field as: name: type")
+            }
+            call bump()
+            mov punct_at(0, ':'), flag
+            if flag = 0 {
+                mov cur_line(), eln
+                call error_expect2(eln, ": after ", fname, "Write each field as: ", ": u32")
+            }
+            call bump()
+            mov parse_type(1), ty
+            mov nfields, i
+            mov fields as *u8, raw
+            lea field_room, rp
+            mov sizeof(Field), el
+            mov grow(raw, i, rp, el), raw
+            mov raw as *Field, fields
+            lea fields[i], fp via rdx
+            mov fname, fp.name
+            mov ty, fp.type
+            mov fln, fp.line
+            inc nfields
+            call skip_nl()
+            mov punct_at(0, ','), flag
+            if flag = 1 {
+                call bump()
+            } else {
+                mov punct_at(0, '}'), flag
+                mov cur_kind(), k
+                mov 0, ok
+                if flag = 1 { mov 1, ok }
+                if k = T_WORD { mov 1, ok }
+                if ok = 0 {
+                    mov cur_line(), eln
+                    call error_expect(eln, ", or } after the field ", fname, "Separate the fields with commas, or put each on a line of its own.")
+                }
+            }
+        }
+        if nfields = 0 {
+            call error_name2(slot, "the struct ", nm, " has no fields\n    Add at least one, as in: ", nm, " { id: u32 }\n")
+        }
+        call expect_end("}", "Put each struct on a line of its own.")
+        mov nstructs, i
+        mov structs as *u8, raw
+        lea struct_room, rp
+        mov sizeof(StructDef), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *StructDef, structs
+        lea structs[i], ent via rdx
+        mov ent as *u8, raw
+        mov sizeof(StructDef), el
+        call zero(raw, el)
+        mov nm, ent.name
+        mov slot, ent.line
+        mov public_entry, ent.is_public
+        mov fields, ent.fields
+        mov nfields, ent.nfields
+        inc nstructs
+        mov 0, fields
+        mov 0, nfields
+        mov 0, field_room
+    }
+}
+
+function parse_data {
+    regs rbx nm : reads *u8
+          r12 ent : *DataEntry
+          r13 ap : *Arg
+          r14 i : i64
+          r15 ty : *Type
+    stack slot : i64
+          raw : *u8
+          rp : *i64
+          el : i64
+          k : i64
+          flag : i64
+          eln : i64
+          np : i64
+          aty : *Type
+
+    preserve rbx, r12-r15 {
+        lea slot, rp
+        mov entry_word("total : i64 = 0", rp), nm
+        mov punct_at(0, ':'), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_expect2(eln, ": after ", nm, "Write it as: ", " : i64 = 0")
+        }
+        call bump()
+        mov ndatas, i
+        mov datas as *u8, raw
+        lea data_room, rp
+        mov sizeof(DataEntry), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *DataEntry, datas
+        lea datas[i], ent via rdx
+        mov ent as *u8, raw
+        mov sizeof(DataEntry), el
+        call zero(raw, el)
+        mov nm, ent.name
+        mov slot, ent.line
+        mov public_entry, ent.is_public
+        mov parse_type(1), ty
+        mov ty, ent.type
+        mov punct_at(0, '='), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_name2(eln, "", nm, " has no starting value\n    Write it as: ", nm, " : TYPE = 0.  Space without a starting value goes in buffers.\n")
+        }
+        call bump()
+        mov punct_at(0, '{'), flag
+        if flag = 1 {
+            call bump()
+            mov 1, ent.has_items
+            mov 0, items
+            mov 0, nitems
+            mov 0, item_room
+            loop {
+                call skip_nl()
+                mov punct_at(0, '}'), flag
+                if flag = 1 {
+                    if nitems = 0 {
+                        mov cur_line(), eln
+                        call error_name2(eln, "", nm, " has no values between the braces\n    Give one value for each item, or put ", nm, " in buffers, where it starts as zero.\n")
+                    }
+                }
+                mov nitems, i
+                mov items as *u8, raw
+                lea item_room, rp
+                mov sizeof(Arg), el
+                mov grow(raw, i, rp, el), raw
+                mov raw as *Arg, items
+                lea items[i], ap via rdx
+                call parse_operand("a value", ap)
+                mov ap.npath, np
+                mov ap.as_type, aty
+                mov ap.kind, k
+                mov 0, flag
+                if np > 0 { mov 1, flag }
+                if aty != 0 { mov 1, flag }
+                if k = A_BYTES { mov 1, flag }
+                if k = A_LEN { mov 1, flag }
+                if flag = 1 {
+                    mov ap.line, eln
+                    call error_name(eln, "a starting value of ", nm, " must be a number, a constant, a string or a name from text\n    The translator stores it as it is.\n")
+                }
+                inc nitems
+                mov punct_at(0, '}'), flag
+                if flag = 1 {
+                    call bump()
+                    break
+                }
+                mov punct_at(0, ','), flag
+                if flag = 0 {
+                    mov cur_line(), eln
+                    call error_expect(eln, ", or } after a value of ", nm, "Separate the values with commas, and end them with }.")
+                }
+                call bump()
+            }
+            mov items, ent.items
+            mov nitems, ent.nitems
+            mov 0, items
+            mov 0, nitems
+            mov 0, item_room
+        } else {
+            lea ent.init, ap
+            call parse_operand("a value", ap)
+            mov ap.kind, k
+            if k = A_STRING {
+                mov ap.line, eln
+                call error_name(eln, "the value of ", nm, " must be a number, not a string\n    Strings go in the text section.\n")
+            }
+        }
+        call expect_end("the value", "Put each entry on a line of its own.")
+        inc ndatas
+    }
+}
+
+function parse_buffer {
+    regs rbx nm : reads *u8
+          r12 ent : *BufEntry
+          r13 ty : *Type
+          r14 i : i64
+    stack slot : i64
+          raw : *u8
+          rp : *i64
+          el : i64
+          flag : i64
+          eln : i64
+
+    preserve rbx, r12-r14 {
+        lea slot, rp
+        mov entry_word("buf : u8[64]", rp), nm
+        mov punct_at(0, ':'), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_buf_colon(eln, nm, "buf : u8[64]")
+        }
+        call bump()
+        mov nbufs, i
+        mov bufs as *u8, raw
+        lea buf_room, rp
+        mov sizeof(BufEntry), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *BufEntry, bufs
+        lea bufs[i], ent via rdx
+        mov ent as *u8, raw
+        mov sizeof(BufEntry), el
+        call zero(raw, el)
+        mov nm, ent.name
+        mov slot, ent.line
+        mov public_entry, ent.is_public
+        mov parse_type(0), ty
+        mov ty, ent.type
+        mov punct_at(0, '='), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name2(eln, "", nm, " has a starting value, but a buffer starts as zero\n    Remove the = and the value, or put ", nm, " in data.\n")
+        }
+        call expect_end("the type", "Put each entry on a line of its own.")
+        inc nbufs
+    }
+}
+
+function parse_text {
+    regs rbx nm : reads *u8
+          r12 ent : *TextEntry
+          r13 bytes : *u8
+          r14 i : i64
+          r15 nlen : i64
+    stack raw : *u8
+          rp : *i64
+          el : i64
+          k : i64
+          flag : i64
+          eln : i64
+          tln : i64
+
+    preserve rbx, r12-r15 {
+        mov cur_kind(), k
+        mov cur_line(), tln
+        mov cur_spell(), nm
+        if k != T_WORD {
+            call error_found(tln, "a name for a text entry", "Write each entry as: name = \"text\"")
+        }
+        call bump()
+        mov punct_at(0, '='), flag
+        if flag = 0 {
+            mov cur_line(), eln
+            call error_expect2(eln, "= after ", nm, "Write the entry as: ", " = \"text\"")
+        }
+        call bump()
+        mov cur_kind(), k
+        if k != T_STRING {
+            mov cur_line(), eln
+            call error_text_val(eln, nm)
+        }
+        mov tok_bytes(pos), bytes
+        mov tok_len(pos), nlen
+        call bump()
+        mov ntexts, i
+        mov texts as *u8, raw
+        lea text_room, rp
+        mov sizeof(TextEntry), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *TextEntry, texts
+        lea texts[i], ent via rdx
+        mov ent as *u8, raw
+        mov sizeof(TextEntry), el
+        call zero(raw, el)
+        mov nm, ent.name
+        mov tln, ent.line
+        mov bytes, ent.bytes
+        mov nlen, ent[0].len
+        mov public_entry, ent.is_public
+        call expect_end("the string", "Put each text entry on a line of its own.")
+        inc ntexts
+    }
+}
+
+function parse_use {
+    regs rbx nm : reads *u8
+          r12 i : i64
+          r13 rold : reads *u8
+    stack k : i64
+          ln : i64
+          flag : i64
+          prev : i64
+          raw : *u8
+          rp : *i64
+          nlen : i64
+          copy : *u8
+
+    preserve rbx, r12, r13 {
+        call bump()
+        mov cur_kind(), k
+        mov cur_line(), ln
+        mov cur_spell(), nm
+        if k != T_WORD {
+            call error_found(ln, "a library's name after use", "Write it as: use print")
+        }
+        mov 0, i
+        loop {
+            cmp nuses, i
+            jge break
+            mov uses_names[i], rold via rdx
+            mov same(rold, nm), flag
+            if flag = 1 {
+                mov use_lines[i], prev via rdx
+                call error_num(ln, "", nm, " is already in use, on line ", prev, "\n    Remove this line.\n")
+            }
+            inc i
+        }
+        call bump()
+        mov nuses, i
+        mov uses_names as *u8, raw
+        lea use_room, rp
+        mov grow(raw, i, rp, 8), raw
+        mov raw as **u8, uses_names
+        mov use_lines as *u8, raw
+        lea use_line_room, rp
+        mov grow(raw, i, rp, 8), raw
+        mov raw as *i64, use_lines
+        mov str_length(nm), nlen
+        add 1, nlen
+        mov heap_new(nlen), copy
+        call str_copy(nm, copy, nlen)
+        mov copy, uses_names[i] via rdx
+        mov ln, use_lines[i] via rdx
+        inc nuses
+        call expect_end("the library's name", "Put each library on a use line of its own.")
+    }
+}
+
+function parse_link {
+    regs rbx ln : i64
+          r12 fromp : *u8
+          r13 what : *u8
+          r14 linep : *u8
+          r15 i : i64
+          rbp hit : *u8
+    stack f : i64
+          pkg : i64
+          nlen : i64
+          ch : u8
+          wide : i64
+          ok : i64
+          prev : i64
+          raw : *u8
+          rp : *i64
+          bad : *u8
+          old : *u8
+          rold : reads *u8
+          rwhat : reads *u8
+          order : i32
+          k : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov cur_line(), ln
+        call bump()
+        if is_library = 0 {
+            call error_msg(ln, t_link_only)
+        }
+        mov 0, pkg
+        mov word_at(0, "pkg"), f
+        if f = 1 {
+            mov punct_at(1, '-'), f
+            if f = 1 {
+                mov word_at(2, "config"), f
+                if f = 1 { mov 1, pkg }
+            }
+        }
+        if pkg = 0 {
+            mov word_at(0, "lib"), f
+            if f = 0 {
+                call error_found(ln, "pkg-config or lib after link", "Write it as: link pkg-config sdl2, or link lib m")
+            }
+        }
+        if pkg = 1 {
+            call bump()
+            call bump()
+            call bump()
+        } else {
+            call bump()
+        }
+        mov line_text(ln), linep
+        if pkg = 1 {
+            mov find_span(linep, w_config), hit
+            mov str_length(w_config), nlen
+        } else {
+            mov find_span(linep, w_libword), hit
+            mov str_length(w_libword), nlen
+        }
+        if hit = 0 {
+            mov 0, fromp
+            mov 0, nlen
+        } else {
+            add nlen, hit
+            mov hit, fromp
+            loop {
+                mov fromp[0], ch
+                if ch != ' ' {
+                    if ch != '\t' { break }
+                }
+                add 1, fromp
+            }
+            mov 0, nlen
+            loop {
+                mov fromp[nlen], ch via rdx
+                if ch = 0 { break }
+                if ch = ' ' { break }
+                if ch = '\t' { break }
+                if ch = '#' { break }
+                inc nlen
+            }
+        }
+        if nlen = 0 {
+            if pkg = 1 {
+                call error_name2(ln, "expected a name after ", "pkg-config", ", found the end of the line\n    Write it as: ", "link pkg-config sdl2", "\n")
+            }
+            call error_name2(ln, "expected a name after ", "lib", ", found the end of the line\n    Write it as: ", "link lib m", "\n")
+        }
+        mov 0, i
+        mov 1, ok
+        loop {
+            cmp nlen, i
+            jge break
+            mov fromp[i], ch
+            mov ch, wide
+            mov link_ok(wide), f
+            if f = 0 { mov 0, ok }
+            inc i
+        }
+        if ok = 0 {
+            mov nlen, wide
+            add 1, wide
+            mov heap_new(wide), bad
+            mov 0, i
+            loop {
+                cmp nlen, i
+                jge break
+                mov fromp[i], ch
+                mov ch, bad[i] via rdx
+                inc i
+            }
+            mov 0, bad[nlen] via rdx
+            call error_name(ln, "", bad, " is not a library's name\n    A name holds letters, digits, and _ . + -\n")
+        }
+        mov fromp, hit
+        add nlen, hit
+        # C measures the name after skipping these spaces, so they stay
+        # in the stored text: "link lib m # comment" keeps the space.
+        mov 0, wide
+        loop {
+            mov hit[0], ch
+            if ch != ' ' {
+                if ch != '\t' { break }
+            }
+            add 1, hit
+            inc wide
+        }
+        if ch != 0 {
+            if ch != '#' {
+                mov hit as reads *u8, rold
+                call error_name(ln, "expected the end of the line after the name, found ", rold, "\n    Put each library on a link line of its own.\n")
+            }
+        }
+        add wide, nlen
+        if pkg = 1 {
+            mov make_link(w_pkg, fromp, nlen), what
+        } else {
+            mov make_link(w_lib, fromp, nlen), what
+        }
+        mov 0, i
+        loop {
+            cmp nlinks, i
+            jge break
+            mov link_names[i], old via rdx
+            mov old as reads *u8, rold
+            mov what as reads *u8, rwhat
+            mov str_compare(rwhat, rold), order
+            if order = 0 {
+                mov link_lines[i], prev via rdx
+                mov what as reads *u8, rold
+                call error_num(ln, "", rold, " is already linked, on line ", prev, "\n    Remove this line.\n")
+            }
+            inc i
+        }
+        mov nlinks, i
+        mov link_names as *u8, raw
+        lea link_room, rp
+        mov grow(raw, i, rp, 8), raw
+        mov raw as **u8, link_names
+        mov link_lines as *u8, raw
+        lea link_line_room, rp
+        mov grow(raw, i, rp, 8), raw
+        mov raw as *i64, link_lines
+        mov what, link_names[i] via rdx
+        mov ln, link_lines[i] via rdx
+        inc nlinks
+        loop {
+            mov cur_kind(), k
+            if k = T_NEWLINE { break }
+            if k = T_EOF { break }
+            call bump()
+        }
+        call bump()
+    }
+}
+
+function parse_consts {
+    stack kw : i64
+          n : i64
+          k : i64
+          f : i64
+
+    mov cur_line(), kw
+    call bump()
+    mov 0, n
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov starts_part(), f
+        if f = 1 { break }
+        mov at_c_part(), f
+        if f = 1 { break }
+        call take_public()
+        call parse_const()
+        inc n
+    }
+    if n = 0 {
+        call error_name(kw, "the ", "const", " section is empty\n    Add an entry, or remove the line.\n")
+    }
+}
+
+function parse_structs {
+    stack kw : i64
+          n : i64
+          k : i64
+          f : i64
+
+    mov cur_line(), kw
+    call bump()
+    mov 0, n
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov starts_part(), f
+        if f = 1 { break }
+        mov at_c_part(), f
+        if f = 1 { break }
+        call take_public()
+        call parse_struct()
+        inc n
+    }
+    if n = 0 {
+        call error_name(kw, "the ", "struct", " section is empty\n    Add an entry, or remove the line.\n")
+    }
+}
+
+function parse_datas {
+    stack kw : i64
+          n : i64
+          k : i64
+          f : i64
+
+    mov cur_line(), kw
+    call bump()
+    mov 0, n
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov starts_part(), f
+        if f = 1 { break }
+        mov at_c_part(), f
+        if f = 1 { break }
+        call take_public()
+        call parse_data()
+        inc n
+    }
+    if n = 0 {
+        call error_name(kw, "the ", "data", " section is empty\n    Add an entry, or remove the line.\n")
+    }
+}
+
+function parse_buffers {
+    stack kw : i64
+          n : i64
+          k : i64
+          f : i64
+
+    mov cur_line(), kw
+    call bump()
+    mov 0, n
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov starts_part(), f
+        if f = 1 { break }
+        mov at_c_part(), f
+        if f = 1 { break }
+        call take_public()
+        call parse_buffer()
+        inc n
+    }
+    if n = 0 {
+        call error_name(kw, "the ", "buffers", " section is empty\n    Add an entry, or remove the line.\n")
+    }
+}
+
+function parse_texts {
+    stack kw : i64
+          n : i64
+          k : i64
+          f : i64
+
+    mov cur_line(), kw
+    call bump()
+    mov 0, n
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov starts_part(), f
+        if f = 1 { break }
+        mov at_c_part(), f
+        if f = 1 { break }
+        call take_public()
+        call parse_text()
+        inc n
+    }
+    if n = 0 {
+        call error_name(kw, "the ", "text", " section is empty\n    Add an entry, or remove the line.\n")
+    }
+}
+
+function parse_functions {
+    call bump()
+    call expect_end("functions", "Put each declaration on the lines below functions.")
+    call skip_body()
+}
+
+function parse_code {
+    call bump()
+    call expect_end("code", "Start the functions on the lines below code.")
+    call skip_body()
+}
+
+function parse_uses {
+    stack f : i64
+
+    loop {
+        call skip_nl()
+        mov is_word("use"), f
+        if f = 0 { return }
+        call parse_use()
+    }
+}
+
+function parse_links {
+    stack f : i64
+
+    loop {
+        call skip_nl()
+        mov is_word("link"), f
+        if f = 0 { return }
+        call parse_link()
+    }
+}
+
+function parse_program {
+    stack f : i64
+          k : i64
+          ln : i64
+          eln : i64
+          which : i64
+          prev : i64
+          nm : reads *u8
+          other : reads *u8
+
+    call skip_nl()
+    mov cur_line(), ln
+    mov is_word("library"), f
+    if f = 1 {
+        mov 1, is_library
+    } else {
+        mov is_word("program"), f
+        if f = 0 {
+            call error_msg(ln, t_must)
+        }
+    }
+    mov ln, prog_line
+    call bump()
+    mov cur_kind(), k
+    if k != T_WORD {
+        mov cur_line(), eln
+        if is_library = 1 {
+            call error_prog(eln, "library", "library print")
+        }
+        call error_prog(eln, "program", "program hello")
+    }
+    mov cur_spell(), nm
+    mov nm, prog_name
+    call bump()
+    if is_library = 1 {
+        call expect_end("the library's name", "The first line is only: library NAME")
+    } else {
+        call expect_end("the program's name", "The first line is only: program NAME")
+    }
+    call parse_uses()
+    call parse_links()
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        mov cur_line(), ln
+        mov sec_which(), which
+        if which < 0 {
+            mov is_word("use"), f
+            if f = 1 { call error_msg(ln, t_use_late) }
+            mov is_word("link"), f
+            if f = 1 { call error_msg(ln, t_link_late) }
+            mov is_word("program"), f
+            if f = 1 {
+                mov cur_spell(), nm
+                call error_name(ln, "", nm, " can only appear once, on the first line\n    Remove this line.\n")
+            }
+            mov is_word("library"), f
+            if f = 1 {
+                mov cur_spell(), nm
+                call error_name(ln, "", nm, " can only appear once, on the first line\n    Remove this line.\n")
+            }
+            mov is_word("function"), f
+            if f = 1 { call error_msg(ln, t_func_where) }
+            mov word_at(0, "c"), f
+            if f = 1 {
+                mov kind_at(1), k
+                if k = T_WORD { call error_msg(ln, t_c_where) }
+            }
+            call error_found(ln, "a section name", "Sections start with const, struct, data, buffers, text, functions or code.")
+        }
+        mov seen[which], prev via rdx
+        if prev != 0 {
+            mov sec_word(which), nm
+            call error_dup_sec(ln, nm, prev)
+        }
+        if which < last_sec {
+            mov sec_word(which), nm
+            mov sec_word(last_sec), other
+            call error_name2(ln, "the ", nm, " section must come before the ", other, " section\n    Sections go in this order: const, struct, data, buffers, text, functions, code.\n")
+        }
+        mov ln, seen[which] via rdx
+        mov which, last_sec
+        if which = SEC_CONST { call parse_consts() }
+        if which = SEC_STRUCT { call parse_structs() }
+        if which = SEC_DATA { call parse_datas() }
+        if which = SEC_BUFFERS { call parse_buffers() }
+        if which = SEC_TEXT { call parse_texts() }
+        if which = SEC_FUNCTIONS { call parse_functions() }
+        if which = SEC_CODE { call parse_code() }
+    }
+    mov seen[SEC_FUNCTIONS], functions_line
+    mov seen[SEC_CODE], code_line
+}
+
+# The locked dump.  Two spaces per level.  A flag is printed only when set.
+# A text is its length, then lowercase hex when the length is above zero.
+
+function dump_expr {
+    regs rbx ee : *Expr
+          r12 d : i64
+          r13 k : i64
+    stack v : u64
+          sp : reads *u8
+          nm : reads *u8
+          fld : reads *u8
+          child : *Expr
+          ty : *Type
+          d2 : i64
+          op : i64
+
+    preserve rbx, r12, r13 {
+        mov e, ee
+        mov depth, d
+        call put_indent(d)
+        call put("expr ")
+        mov ee.line, k
+        call put_i64(k)
+        call put(" ")
+        mov ee.kind, k
+        if k = E_NUM {
+            call put("num ")
+            mov ee.value, v
+            call put_u64(v)
+            call put(" ")
+            mov ee.spelling, sp
+            call put(sp)
+            call put("\n")
+            return
+        }
+        if k = E_NAME {
+            call put("name ")
+            mov ee.name, nm
+            call put(nm)
+            call put("\n")
+            return
+        }
+        if k = E_LEN {
+            call put("len ")
+            mov ee.name, nm
+            call put(nm)
+            call put("\n")
+            return
+        }
+        if k = E_SIZEOF {
+            call put("sizeof\n")
+            mov ee.type, ty
+            mov d, d2
+            add 1, d2
+            call dump_type(ty, d2)
+            return
+        }
+        if k = E_OFFSETOF {
+            call put("offsetof ")
+            mov ee.name, nm
+            call put(nm)
+            call put(" ")
+            mov ee.field, fld
+            call put(fld)
+            call put("\n")
+            return
+        }
+        if k = E_NEG {
+            call put("neg\n")
+            mov ee.a, child
+            mov d, d2
+            add 1, d2
+            call dump_expr(child, d2)
+            return
+        }
+        mov 0, op
+        if k = E_ADD {
+            call put("add\n")
+            mov 1, op
+        }
+        if k = E_SUB {
+            call put("sub\n")
+            mov 1, op
+        }
+        if k = E_MUL {
+            call put("mul\n")
+            mov 1, op
+        }
+        if k = E_DIV {
+            call put("div\n")
+            mov 1, op
+        }
+        if op = 1 {
+            mov d, d2
+            add 1, d2
+            mov ee.a, child
+            call dump_expr(child, d2)
+            mov ee.b, child
+            call dump_expr(child, d2)
+            return
+        }
+        call put("?\n")
+    }
+}
+
+function dump_type {
+    regs rbx ty : *Type
+          r12 d : i64
+          r13 k : i64
+    stack wide : i64
+          f : i64
+          nm : reads *u8
+          child : *Type
+          ex : *Expr
+          d2 : i64
+
+    preserve rbx, r12, r13 {
+        mov t, ty
+        mov depth, d
+        call put_indent(d)
+        call put("type ")
+        mov ty.line, k
+        call put_i64(k)
+        call put(" ")
+        mov ty.letter, k
+        call put_ch(k)
+        mov 0, wide
+        if k = 'i' { mov 1, wide }
+        if k = 'u' { mov 1, wide }
+        if k = 'f' { mov 1, wide }
+        if wide = 1 {
+            call put(" ")
+            mov ty.bits, k
+            call put_i64(k)
+            mov ty.letter, k
+        }
+        if k = '*' {
+            mov ty.ro, f
+            if f != 0 { call put(" reads") }
+        }
+        if k = 's' {
+            call put(" ")
+            mov ty.sname, nm
+            call put(nm)
+        }
+        call put("\n")
+        mov ty.letter, k
+        if k = '*' {
+            mov ty.to, child
+            mov d, d2
+            add 1, d2
+            call dump_type(child, d2)
+            return
+        }
+        if k = 'a' {
+            mov ty.count_expr, ex
+            mov d, d2
+            add 1, d2
+            call dump_expr(ex, d2)
+            mov ty.to, child
+            call dump_type(child, d2)
+        }
+    }
+}
+
+function dump_access {
+    regs rbx ac : *Access
+          r12 d : i64
+          r13 f : i64
+    stack ln : i64
+          nm : reads *u8
+          idx : *Arg
+          d2 : i64
+
+    preserve rbx, r12, r13 {
+        mov a, ac
+        mov depth, d
+        mov ac.is_index, f
+        if f != 0 {
+            call put_indent(d)
+            call put("index ")
+            mov ac.line, ln
+            call put_i64(ln)
+            call put("\n")
+            mov ac.index, idx
+            mov d, d2
+            add 1, d2
+            call dump_arg(idx, d2)
+            return
+        }
+        call put_indent(d)
+        call put("field ")
+        mov ac.line, ln
+        call put_i64(ln)
+        call put(" ")
+        mov ac.field, nm
+        call put(nm)
+        call put("\n")
+    }
+}
+
+# name + K, as TYPE, and a print format.  d is already one past the arg.
+function dump_tail {
+    regs rbx aa : *Arg
+          r12 d : i64
+          r13 f : i64
+    stack ty : *Type
+          ex : *Expr
+          ch : i64
+          d2 : i64
+
+    preserve rbx, r12, r13 {
+        mov a, aa
+        mov depth, d
+        mov aa.name_plus, f
+        if f != 0 {
+            call put_indent(d)
+            call put("name_plus\n")
+        }
+        mov aa.as_type, ty
+        if ty != 0 {
+            call put_indent(d)
+            call put("as\n")
+            mov d, d2
+            add 1, d2
+            call dump_type(ty, d2)
+        }
+        mov aa.format, ch
+        if ch != 0 {
+            call put_indent(d)
+            call put("format ")
+            call put_ch(ch)
+            call put("\n")
+            mov aa.cols, ex
+            if ex != 0 {
+                mov d, d2
+                add 1, d2
+                call dump_expr(ex, d2)
+            }
+        }
+    }
+}
+
+function dump_arg {
+    regs rbx aa : *Arg
+          r12 d : i64
+          r13 k : i64
+          r14 i : i64
+          r15 ac : *Access
+    stack f : i64
+          known : i64
+          v : u64
+          sp : reads *u8
+          nm : reads *u8
+          nlen : i64
+          bp : *u8
+          n : i64
+          path : *Access
+          ex : *Expr
+          idx : *Arg
+          d2 : i64
+          d3 : i64
+          scale : i64
+
+    preserve rbx, r12-r15 {
+        mov a, aa
+        mov depth, d
+        call put_indent(d)
+        call put("arg ")
+        mov aa.line, k
+        call put_i64(k)
+        call put(" ")
+        mov aa.kind, k
+        mov 0, known
+        if k = A_NUMBER {
+            mov 1, known
+            call put("number ")
+            mov aa.negative, f
+            if f != 0 { call put("neg ") }
+            mov aa.value, v
+            call put_u64(v)
+            call put(" ")
+            mov aa.spelling, sp
+            call put(sp)
+            call put("\n")
+        }
+        if k = A_STRING {
+            mov 1, known
+            call put("string ")
+            mov aa[0].len, nlen
+            call put_i64(nlen)
+            if nlen > 0 {
+                call put(" ")
+                mov aa.bytes, bp
+                call put_hex(bp, nlen)
+            }
+            call put("\n")
+        }
+        if k = A_NAME {
+            mov 1, known
+            call put("name ")
+            mov aa.name, nm
+            call put(nm)
+            mov aa.negative, f
+            if f != 0 { call put(" neg") }
+            call put("\n")
+            mov aa.path, path
+            mov aa.npath, n
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                lea path[i], ac via rdx
+                mov d, d2
+                add 1, d2
+                call dump_access(ac, d2)
+                inc i
+            }
+        }
+        if k = A_LEN {
+            mov 1, known
+            call put("len ")
+            mov aa.name, nm
+            call put(nm)
+            call put("\n")
+        }
+        if k = A_EXPR {
+            mov 1, known
+            call put("expr\n")
+            mov aa.expr, ex
+            mov d, d2
+            add 1, d2
+            call dump_expr(ex, d2)
+        }
+        if k = A_BYTES {
+            mov 1, known
+            call put("bytes ")
+            mov aa.name, nm
+            call put(nm)
+            call put(" ")
+            mov aa.scale, scale
+            call put_i64(scale)
+            call put("\n")
+            mov d, d2
+            add 1, d2
+            mov aa.index, idx
+            if idx != 0 {
+                call put_indent(d2)
+                call put("index\n")
+                mov d2, d3
+                add 1, d3
+                call dump_arg(idx, d3)
+            } else {
+                call put_indent(d2)
+                call put("index none\n")
+            }
+            mov aa.expr, ex
+            if ex != 0 {
+                call put_indent(d2)
+                call put("expr\n")
+                mov d2, d3
+                add 1, d3
+                call dump_expr(ex, d3)
+            } else {
+                call put_indent(d2)
+                call put("expr none\n")
+            }
+        }
+        if k = A_DECIMAL {
+            mov 1, known
+            call put("decimal ")
+            mov aa.negative, f
+            if f != 0 { call put("neg ") }
+            mov aa.spelling, sp
+            call put(sp)
+            call put("\n")
+        }
+        if known = 0 { call put("?\n") }
+        mov d, d2
+        add 1, d2
+        call dump_tail(aa, d2)
+    }
+}
+
+function dump_consts {
+    regs rbx i : i64
+          r12 c : *ConstEntry
+          r13 ap : *Arg
+          r14 f : i64
+    stack ln : i64
+          nm : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov 0, i
+        loop {
+            cmp nconsts, i
+            jge break
+            lea consts[i], c via rdx
+            call put("const ")
+            mov c.name, nm
+            call put(nm)
+            call put(" ")
+            mov c.line, ln
+            call put_i64(ln)
+            mov c.is_public, f
+            if f != 0 { call put(" public") }
+            call put("\n")
+            lea c.value, ap
+            call dump_arg(ap, 1)
+            inc i
+        }
+    }
+}
+
+function dump_structs {
+    regs rbx i : i64
+          r12 k : i64
+          r13 s : *StructDef
+          r14 fp : *Field
+          r15 one : *Field
+          rbp f : i64
+    stack ln : i64
+          nm : reads *u8
+          n : i64
+          ty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, i
+        loop {
+            cmp nstructs, i
+            jge break
+            lea structs[i], s via rdx
+            call put("struct ")
+            mov s.name, nm
+            call put(nm)
+            call put(" ")
+            mov s.line, ln
+            call put_i64(ln)
+            mov s.is_public, f
+            if f != 0 { call put(" public") }
+            mov s.opaque, f
+            if f != 0 { call put(" opaque") }
+            call put("\n")
+            mov s.fields, fp
+            mov s.nfields, n
+            mov 0, k
+            loop {
+                cmp n, k
+                jge break
+                lea fp[k], one via rdx
+                call put("  field ")
+                mov one.name, nm
+                call put(nm)
+                call put(" ")
+                mov one.line, ln
+                call put_i64(ln)
+                call put("\n")
+                mov one.type, ty
+                call dump_type(ty, 2)
+                inc k
+            }
+            inc i
+        }
+    }
+}
+
+function dump_datas {
+    regs rbx i : i64
+          r12 k : i64
+          r13 de : *DataEntry
+          r14 ap : *Arg
+          r15 vals : *Arg
+          rbp f : i64
+    stack ln : i64
+          nm : reads *u8
+          n : i64
+          ty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, i
+        loop {
+            cmp ndatas, i
+            jge break
+            lea datas[i], de via rdx
+            call put("data ")
+            mov de.name, nm
+            call put(nm)
+            call put(" ")
+            mov de.line, ln
+            call put_i64(ln)
+            mov de.is_public, f
+            if f != 0 { call put(" public") }
+            call put("\n")
+            mov de.type, ty
+            call dump_type(ty, 1)
+            mov de.has_items, f
+            if f != 0 {
+                mov de.items, vals
+                mov de.nitems, n
+                mov 0, k
+                loop {
+                    cmp n, k
+                    jge break
+                    call put("  item\n")
+                    lea vals[k], ap via rdx
+                    call dump_arg(ap, 2)
+                    inc k
+                }
+            } else {
+                call put("  init\n")
+                lea de.init, ap
+                call dump_arg(ap, 2)
+            }
+            inc i
+        }
+    }
+}
+
+function dump_bufs {
+    regs rbx i : i64
+          r12 be : *BufEntry
+          r13 f : i64
+    stack ln : i64
+          nm : reads *u8
+          ty : *Type
+
+    preserve rbx, r12, r13 {
+        mov 0, i
+        loop {
+            cmp nbufs, i
+            jge break
+            lea bufs[i], be via rdx
+            call put("buffer ")
+            mov be.name, nm
+            call put(nm)
+            call put(" ")
+            mov be.line, ln
+            call put_i64(ln)
+            mov be.is_public, f
+            if f != 0 { call put(" public") }
+            call put("\n")
+            mov be.type, ty
+            call dump_type(ty, 1)
+            inc i
+        }
+    }
+}
+
+function dump_texts {
+    regs rbx i : i64
+          r12 te : *TextEntry
+          r13 f : i64
+          r14 nlen : i64
+    stack ln : i64
+          nm : reads *u8
+          tx : *u8
+
+    preserve rbx, r12-r14 {
+        mov 0, i
+        loop {
+            cmp ntexts, i
+            jge break
+            lea texts[i], te via rdx
+            call put("text ")
+            mov te.name, nm
+            call put(nm)
+            call put(" ")
+            mov te.line, ln
+            call put_i64(ln)
+            mov te.is_public, f
+            if f != 0 { call put(" public") }
+            call put(" ")
+            mov te[0].len, nlen
+            call put_i64(nlen)
+            if nlen > 0 {
+                call put(" ")
+                mov te.bytes, tx
+                call put_hex(tx, nlen)
+            }
+            call put("\n")
+            inc i
+        }
+    }
+}
+
+function dump_program {
+    regs rbx i : i64
+    stack ln : i64
+          nm : reads *u8
+          tx : *u8
+          rt : reads *u8
+
+    preserve rbx {
+        if prog_name != 0 {
+            if is_library != 0 {
+                call put("library ")
+            } else {
+                call put("program ")
+            }
+            mov prog_name, nm
+            call put(nm)
+            call put(" ")
+            mov prog_line, ln
+            call put_i64(ln)
+            call put("\n")
+        }
+        mov 0, i
+        loop {
+            cmp nuses, i
+            jge break
+            call put("use ")
+            mov uses_names[i], rt via rdx
+            call put(rt)
+            call put(" ")
+            mov use_lines[i], ln via rdx
+            call put_i64(ln)
+            call put("\n")
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp nlinks, i
+            jge break
+            call put("link ")
+            mov link_lines[i], ln via rdx
+            call put_i64(ln)
+            call put(" ")
+            mov link_names[i], tx via rdx
+            mov tx as reads *u8, rt
+            call put(rt)
+            call put("\n")
+            inc i
+        }
+        if functions_line != 0 {
+            call put("functions ")
+            mov functions_line, ln
+            call put_i64(ln)
+            call put("\n")
+        }
+        if code_line != 0 {
+            call put("code ")
+            mov code_line, ln
+            call put_i64(ln)
+            call put("\n")
+        }
+        if uses_c != 0 { call put("uses_c\n") }
+        call dump_consts()
+        call dump_structs()
+        call dump_datas()
+        call dump_bufs()
+        call dump_texts()
+    }
+}
+function start {
+    regs rax st : i64
+          rbx b : *StrBuf
+          r12 arg : *u8
+          r13 yes : i64
+
+    if argc = 3 {
+        mov argv[1], arg
+        mov same(arg, "--syscalls"), yes
+        if yes = 1 {
+            mov argv[2], file
+            call scan_file(file)
+            call error_msg(1, "system calls are the next piece of the parser\n    consts in that file are parsed with the sections.\n")
+        }
+    }
+    if argc != 2 {
+        call eprint("jp10: error: parse needs one file\n    Write it as: parse FILE\n")
+        call exit(1)
+    }
+    mov argv[1], file
+    call scan_file(file)
+    call parse_program()
+    lea out, b
+    mov strbuf_init(b), st
+    if st < 0 { call oom() }
+    call dump_program()
+    lea out, b
+    call print_bytes(out.p, out.length)
+    mov print_end(), st
+    if st < 0 { call exit(1) }
+    lea out, b
+    call strbuf_free(b)
+    call exit(0)
+}
