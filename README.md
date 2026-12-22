@@ -91,7 +91,9 @@ The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1` and `v1.2` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
-Start with [docs/getting-started.md](docs/getting-started.md). The
+[docs/from-the-designer.md](docs/from-the-designer.md) is an introduction
+from JP10's designer. To learn the language, start with
+[docs/getting-started.md](docs/getting-started.md). The
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
 cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
 keys and sound, [docs/why.md](docs/why.md) says why it is the
