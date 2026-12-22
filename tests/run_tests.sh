@@ -1538,6 +1538,11 @@ check_learn() {     # JP10
     ld="$OUT/learn-check"
     rm -rf "$ld"
     mkdir -p "$ld"
+    # its folder in TMPDIR goes, also when gcc refuses the C: first,
+    # as a copy that leaves it would leave one in /tmp for each lesson
+    mkdir "$ld/tmp"
+    TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
+    [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
     for lesson in count pairs bits widen items largest list months clib; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
@@ -1552,10 +1557,6 @@ check_learn() {     # JP10
         (cd "$ld" && "./drive_$lesson" "$lesson.in") > "$ld/$lesson.got" 2>&1
         cmp -s "$ld/$lesson.got" "$ld/$lesson.want" || { why="$lesson differs from its C"; return 1; }
     done
-    # its folder in TMPDIR goes, also when gcc refuses the C
-    mkdir "$ld/tmp"
-    TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
-    [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
     # the random functions (section 24): 100 inputs each, the normal build
     mkdir -p "$ld/random"
     writes cgen "$ld/random" 500
