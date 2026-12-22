@@ -8,8 +8,8 @@
 # A file that does not parse prints the same error as parse.c and
 # nothing on standard output.  Each file is parsed alone.  The
 # declarations file is parse --syscalls FILE, which is the next piece.
-# Function and code bodies are skipped until that piece too: the frame
-# records their lines and checks the sections above them.
+# Code bodies are skipped until the piece after this one.  The functions
+# section is read: parameters, returns, uses, changes, and c lines.
 #
 # What kind of word this is lives in two tables, names beside kinds:
 # word_names tells a reserved word from a register, and type_names tells
@@ -56,6 +56,16 @@ const   NWORDS = 145
         SEC_TEXT = 4
         SEC_FUNCTIONS = 5
         SEC_CODE = 6
+        MAX_PARAMS = 15
+        MAX_ARGS = 32
+        REG_COUNT = 32
+        REG_NONE = -1
+        RAX = 0
+        R8 = 8
+        R15 = 15
+        XMM0 = 16
+        XMM15 = 31
+        MAX_SYSCALL_PARAMS = 6
 
 struct  Expr {
             kind: i64
@@ -144,6 +154,41 @@ struct  Expr {
             len: i64
             is_public: i64
         }
+        Listed { name: reads *u8, line: i64 }
+        Param {
+            reg: i64
+            name: reads *u8
+            type: *Type
+            line: i64
+            length_of: i64
+        }
+        Decl {
+            name: reads *u8
+            line: i64
+            is_public: i64
+            is_c: i64
+            is_callback: i64
+            is_syscall: i64
+            number: u64
+            varargs: i64
+            never_returns: i64
+            has_result: i64
+            result_reg: i64
+            result_name: reads *u8
+            result_type: *Type
+            result_line: i64
+            nparams: i64
+            params: *Param
+            nchanges: i64
+            ch_regs: i64[REG_COUNT]
+            ch_lines: i64[REG_COUNT]
+            nch_vars: i64
+            ch_vars: *Listed
+            nused: i64
+            used: *Listed
+            nreads: i64
+            read_regs: i64[REG_COUNT]
+        }
 
 data    file : *u8 = 0
         pos : i64 = 0
@@ -187,6 +232,11 @@ data    file : *u8 = 0
         items : *Arg = 0
         nitems : i64 = 0
         item_room : i64 = 0
+        decls : *Decl = 0
+        ndecls : i64 = 0
+        decl_room : i64 = 0
+        # rdi, rsi, rdx, r10, r8, r9.  A system call's arguments, in order.
+        syscall_arg : i64[MAX_SYSCALL_PARAMS] = { 5, 4, 3, 10, 8, 9 }
         # 1 keyword, 2 one operand, 3 two, 4 jump, 5 foreign jump,
         # 100 + n a register.  One load says which.
         word_names : reads *u8[NWORDS] = {
@@ -251,6 +301,19 @@ text    t_nl = "the end of the line"
         t_link_late = "link lines come straight after the use lines\n    Move it up, before the sections.\n"
         t_func_where = "a function body must be in the code section\n    Add a line with code above it.\n"
         t_c_where = "a c line belongs in the functions section\n    Move it below the line: functions\n"
+        t_public_fn = "public is only for libraries\n    Every function of a program can be called from it.  Remove public.\n"
+        t_cb_start = "start cannot be a callback\n    start is where the program begins.  Make a function of its own for C to call.\n"
+        t_start_args = "start takes at most two arguments\n    The count and the list: start(r14 argc: i64, r15 argv: **u8)\n"
+        t_none = "none"
+        t_fn = "function"
+        t_syscall = "system call"
+        w_returns = "returns"
+        w_uses = "uses"
+        w_changes = "changes"
+        w_never = "never"
+        t_c_only = "only a library may have c lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
+        t_c_res = "a c line names no registers\n    C decides where the result comes back.  Write it as: returns i32\n"
+        t_sys_arr = "a system call cannot take an array\n    Take a pointer to its items, such as *u8.\n"
         t_link_only = "only a library may have link lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
         w_const = "const"
         w_struct = "struct"
@@ -578,10 +641,92 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, texts, ntexts, text_room
         uses    ntoks, toks, is_library
-    parse_functions()
+    reg_here()
+        returns rax r: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, toks, word_names, word_kinds
+    reg_name(rdi reg: i64)
+        returns rax s: reads *u8
+        uses    word_names, word_kinds
+    error_reg(rdi what: reads *u8, rsi hint: reads *u8)
+        returns never
+    error_reg_of(rdi number: i64, rsi name: reads *u8, rdx hint: reads *u8)
+        returns never
+    error_paren(rdi name: reads *u8)
+        returns never
+    error_c_arg(rdi number: i64, rsi name: reads *u8)
+        returns never
+    error_c_sep(rdi number: i64, rsi name: reads *u8)
+        returns never
+    error_start_sep(rdi number: i64)
+        returns never
+    error_dots()
+        returns never
+    error_list_first(rdi line: i64, rsi word: reads *u8)
+        returns never
+    error_range_after(rdi reg: i64)
+        returns never
+    error_range_bad(rdi line: i64, rsi first: i64, rdx last: i64)
+        returns never
+    error_range_back(rdi line: i64, rsi first: i64, rdx last: i64)
+        returns never
+    error_sys_reg(rdi line: i64, rsi number: i64, rdx name: reads *u8, rcx want: reads *u8, r8 got: reads *u8, r9 hint: reads *u8)
+        returns never
+    error_sys_float(rdi line: i64, rsi bits: i64)
+        returns never
+    parse_reg(rdi what: reads *u8, rsi hint: reads *u8)
+        returns rax id: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    toks, word_names, word_kinds
+    reg_range(rdi reg: i64, rsi line: i64, rdx dest: *i64)
+        returns rax count: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    toks, word_names, word_kinds
+    syscall_type(rdi decl: *Decl, rsi typ: *Type)
+        changes r11
+    mark_length(rdi decl: *Decl, rsi pa: *Param)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
-        uses    toks
+        uses    ntoks, toks
+    new_decl()
+        returns rax slot: *Decl
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes decls, decl_room
+        uses    ndecls
+    parse_param(rdi decl: *Decl, rsi number: i64, rdx hint: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
+    take_params(rdi decl: *Decl, rsi limit: i64, rdx hint: reads *u8, rcx starting: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
+    contract_returns(rdi decl: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    contract_changes(rdi decl: *Decl, rsi roomp: *i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds
+    contract_uses(rdi decl: *Decl, rsi roomp: *i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds
+    parse_contract(rdi decl: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    parse_c_line(rdi pub: i64, rsi cline: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, decls, ndecls, decl_room, uses_c
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library
+    parse_functions()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, decls, ndecls, decl_room, uses_c
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, syscall_arg
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -604,7 +749,8 @@ functions
         changes datas, ndatas, data_room, bufs, nbufs, buf_room
         changes texts, ntexts, text_room, fields, nfields, field_room
         changes items, nitems, item_room
-        uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds
+        changes decls, ndecls, decl_room, uses_c
+        uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
     dump_expr(rdi e: *Expr, rsi depth: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
@@ -640,13 +786,17 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
         uses    texts, ntexts
+    dump_decls()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    decls, ndecls, word_names, word_kinds
     dump_program()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
         uses    is_library, prog_name, prog_line, functions_line, code_line, uses_c
         uses    uses_names, use_lines, nuses, link_names, link_lines, nlinks
         uses    consts, nconsts, structs, nstructs, datas, ndatas
-        uses    bufs, nbufs, texts, ntexts
+        uses    bufs, nbufs, texts, ntexts, decls, ndecls, word_names, word_kinds
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -3188,10 +3338,1136 @@ function parse_texts {
     }
 }
 
+function reg_here {
+    regs rbx k : i64
+          r12 sp : reads *u8
+          r13 wk : i64
+
+    preserve rbx, r12, r13 {
+        mov cur_kind(), k
+        mov -1, r
+        if k = T_WORD {
+            mov cur_spell(), sp
+            mov word_kind(sp), wk
+            mov -1, r
+            if wk >= K_REG {
+                mov wk, r
+                sub K_REG, r
+            }
+        }
+    }
+}
+
+function reg_name {
+    regs rbx r : i64
+          r12 i : i64
+          r13 k : i64
+          r14 want : i64
+          r15 nm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov reg, r
+        lea t_none, nm
+        if r >= 0 {
+            if r < REG_COUNT {
+                mov r, want
+                add K_REG, want
+                mov 0, i
+                loop {
+                    cmp NWORDS, i
+                    jge break
+                    mov word_kinds[i], k
+                    if k = want {
+                        mov word_names[i], nm
+                        break
+                    }
+                    inc i
+                }
+            }
+        }
+        mov nm, s
+    }
+}
+
+function error_reg {
+    regs rbx wh : reads *u8
+          r12 hi : reads *u8
+          r13 d : reads *u8
+          r14 ln : i64
+
+    mov what, wh
+    mov hint, hi
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected a register for ", wh, ", found ", d, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+function error_reg_of {
+    regs rbx num : i64
+          r12 nm : reads *u8
+          r13 hi : reads *u8
+          r14 d : reads *u8
+          r15 ln : i64
+
+    mov number, num
+    mov name, nm
+    mov hint, hi
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected a register for argument ", num, " of ", nm, ", found ", d, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+function error_paren {
+    regs rbx nm : reads *u8
+          r12 d : reads *u8
+          r13 ln : i64
+
+    mov name, nm
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected ( after ", nm, ", found ", d, "\n    Declare it as: ", nm, "(), or with arguments: ", nm, "(rdi x: i64)\n")
+    call exit(1)
+}
+
+function error_c_arg {
+    regs rbx num : i64
+          r12 nm : reads *u8
+          r13 d : reads *u8
+          r14 ln : i64
+
+    mov number, num
+    mov name, nm
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected argument ", num, " of ", nm, ", found ", d, "\n    Write each argument as a name and a type: count: i32\n")
+    call exit(1)
+}
+
+function error_c_sep {
+    regs rbx num : i64
+          r12 nm : reads *u8
+          r13 d : reads *u8
+          r14 ln : i64
+
+    mov number, num
+    mov name, nm
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected , or ) after argument ", num, " of ", nm, ", found ", d, "\n    Separate the arguments with commas and close the list with ).\n")
+    call exit(1)
+}
+
+function error_start_sep {
+    regs rbx num : i64
+          r12 d : reads *u8
+          r13 ln : i64
+
+    mov number, num
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected , or ) after argument ", num, " of start, found ", d, "\n    Write them as: start(r14 argc: i64, r15 argv: **u8)\n")
+    call exit(1)
+}
+
+function error_dots {
+    regs rbx d : reads *u8
+          r12 ln : i64
+
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: ... must be last, found ", d, " after it\n    Write it as: c printf(format: reads *u8, ...) returns i32\n")
+    call exit(1)
+}
+
+function error_list_first {
+    regs rbx ln : i64
+          r12 w : reads *u8
+
+    mov line, ln
+    mov word, w
+    call eprint(file, ":", ln, ": error: a ", w, " line must follow a function's declaration\n    Write the declaration first, as in: add_tax(rdi price: i64)\n")
+    call exit(1)
+}
+
+function error_range_after {
+    regs rbx regn : i64
+          r12 nm : reads *u8
+          r13 d : reads *u8
+          r14 ln : i64
+
+    mov reg, regn
+    mov reg_name(regn), nm
+    mov cur_line(), ln
+    mov describe(), d
+    call eprint(file, ":", ln, ": error: expected a register after ", nm, "-, found ", d, "\n    A range names its first and last register, such as: r8-r11\n")
+    call exit(1)
+}
+
+function error_range_bad {
+    regs rbx ln : i64
+          r12 a : reads *u8
+          r13 b : reads *u8
+
+    mov line, ln
+    mov reg_name(first), a
+    mov reg_name(last), b
+    call eprint(file, ":", ln, ": error: ", a, "-", b, " is not a range of numbered registers\n    A range runs from r8 to r15, or from xmm0 to xmm15, such as r8-r11.  Write the others one by one.\n")
+    call exit(1)
+}
+
+function error_range_back {
+    regs rbx ln : i64
+          r12 a : reads *u8
+          r13 b : reads *u8
+
+    mov line, ln
+    mov reg_name(first), a
+    mov reg_name(last), b
+    call eprint(file, ":", ln, ": error: ", a, "-", b, " runs backwards\n    Write the lower register first, as in: ", b, "-", a, "\n")
+    call exit(1)
+}
+
+function error_sys_reg {
+    regs rbx ln : i64
+          r12 num : i64
+          r13 nm : reads *u8
+          r14 wantn : reads *u8
+          r15 gotn : reads *u8
+          rbp hi : reads *u8
+
+    mov line, ln
+    mov number, num
+    mov name, nm
+    mov want, wantn
+    mov got, gotn
+    mov hint, hi
+    call eprint(file, ":", ln, ": error: argument ", num, " of ", nm, " must be in ", wantn, ", not ", gotn, "\n    ", hi, "\n")
+    call exit(1)
+}
+
+function error_sys_float {
+    regs rbx ln : i64
+          r12 nb : i64
+
+    mov line, ln
+    mov bits, nb
+    call eprint(file, ":", ln, ": error: a system call takes and gives whole numbers and pointers, not f", nb, "\n    Linux passes everything in whole-number registers.\n")
+    call exit(1)
+}
+
+function parse_reg {
+    regs rbx wh : reads *u8
+          r12 hi : reads *u8
+          r13 idn : i64
+
+    preserve rbx, r12, r13 {
+        mov what, wh
+        mov hint, hi
+        mov reg_here(), idn
+        if idn < 0 { call error_reg(wh, hi) }
+        call bump()
+        mov idn, id
+    }
+}
+
+function reg_range {
+    regs rbx regn : i64
+          r12 ln : i64
+          r13 lp : *i64
+          r14 last : i64
+          r15 cur : i64
+          rbp n : i64
+    stack flag : i64
+          ok : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov reg, regn
+        mov line, ln
+        mov dest, lp
+        mov is_punct('-'), flag
+        if flag = 0 {
+            mov regn, lp[0]
+            mov 1, count
+            return
+        }
+        call bump()
+        mov reg_here(), last
+        if last < 0 { call error_range_after(regn) }
+        call bump()
+        mov 0, ok
+        if regn >= R8 {
+            if regn <= R15 {
+                if last >= R8 {
+                    if last <= R15 { mov 1, ok }
+                }
+            }
+        }
+        if regn >= XMM0 {
+            if regn <= XMM15 {
+                if last >= XMM0 {
+                    if last <= XMM15 { mov 1, ok }
+                }
+            }
+        }
+        if ok = 0 { call error_range_bad(ln, regn, last) }
+        if last <= regn { call error_range_back(ln, regn, last) }
+        mov regn, cur
+        mov 0, n
+        loop {
+            cmp last, cur
+            jg break
+            mov cur, lp[n]
+            inc n
+            inc cur
+        }
+        mov n, count
+    }
+}
+
+function syscall_type {
+    regs rbx d : *Decl
+          r12 ty : *Type
+          r13 top : i64
+          r14 let : i64
+          r15 nb : i64
+          rbp ln : i64
+    stack nm : reads *u8
+          flag : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov decl, d
+        mov typ, ty
+        mov d.is_syscall, flag
+        if flag = 0 { return }
+        mov ty.letter, top
+        loop {
+            mov ty.letter, let
+            if let != '*' { break }
+            mov ty.to, ty
+        }
+        mov ty.letter, let
+        mov ty.line, ln
+        if let = 's' {
+            mov ty.sname, nm
+            call error_name(ln, "expected a type, found '", nm, "'\n    Types are i8 i16 i32 i64, u8 u16 u32 u64, or a pointer such as *u8.\n")
+        }
+        if let = 'a' { call error_msg(ln, t_sys_arr) }
+        if let = 'f' {
+            if top = 'f' {
+                mov ty.bits, nb
+                call error_sys_float(ln, nb)
+            }
+        }
+    }
+}
+
+# rdx len: i64 = buf.len, on a system call.  The mark names an earlier *u8.
+function mark_length {
+    regs rbx d : *Decl
+          r12 parm : *Param
+          r13 of : reads *u8
+          r14 j : i64
+          r15 found : i64
+          rbp one : *Param
+    stack flag : i64
+          k : i64
+          ln : i64
+          ps : *Param
+          nm : reads *u8
+          ty : *Type
+          inner : *Type
+          let : i64
+          nb : i64
+          other : reads *u8
+          n : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov decl, d
+        mov pa, parm
+        call bump()
+        mov cur_kind(), k
+        mov punct_at(1, '.'), flag
+        mov word_at(2, "len"), j
+        mov 0, found
+        if k = T_WORD {
+            if flag = 1 {
+                if j = 1 { mov 1, found }
+            }
+        }
+        if found = 0 {
+            mov cur_line(), ln
+            call error_found(ln, "NAME.len after =", "Mark a length as: rdx len: i64 = buf.len")
+        }
+        mov cur_spell(), of
+        mov cur_line(), ln
+        call bump()
+        call bump()
+        call bump()
+        mov -1, found
+        mov 0, j
+        loop {
+            mov d.nparams, n
+            cmp n, j
+            jge break
+            mov d.params, ps
+            lea ps[j], one via rdx
+            mov one.name, nm
+            mov same(nm, of), flag
+            if flag = 1 { mov j, found }
+            inc j
+        }
+        if found < 0 {
+            mov d.name, nm
+            call error_name2(ln, "", of, " is not an earlier argument of ", nm, "\n    A length can only be the .len of an argument before it.\n")
+        }
+        mov d.params, ps
+        lea ps[found], one via rdx
+        mov one.type, ty
+        mov ty.letter, let via rdx
+        mov 0, flag
+        if let = '*' {
+            mov ty.to, inner via rdx
+            mov inner.letter, let via rdx
+            mov inner.bits, nb via rdx
+            if let = 'u' {
+                if nb = 8 { mov 1, flag }
+            }
+        }
+        if flag = 0 {
+            call error_name(ln, "", of, " is not a *u8, so it has no .len\n    Only a text pointer (*u8) has a length.\n")
+        }
+        mov parm.type, ty
+        mov ty.letter, let via rdx
+        mov 0, flag
+        if let = 'i' { mov 1, flag }
+        if let = 'u' { mov 1, flag }
+        if flag = 0 {
+            mov parm.name, nm
+            call error_name(ln, "", nm, " is a pointer, so it cannot hold a length\n    Declare the length as a number, as in: rdx len: i64 = buf.len\n")
+        }
+        mov 0, j
+        loop {
+            mov d.nparams, n
+            cmp n, j
+            jge break
+            mov d.params, ps
+            lea ps[j], one via rdx
+            mov one.length_of, k
+            if k = found {
+                mov one.name, other
+                call error_name2(ln, "", of, " already has its length in ", other, "\n    Remove one of the two marks.\n")
+            }
+            inc j
+        }
+        mov found, parm.length_of
+    }
+}
+
+function new_decl {
+    regs rbx i : i64
+          r12 d : *Decl
+          r13 raw : *u8
+          r14 el : i64
+          r15 ps : *Param
+          rbp rp : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov ndecls, i
+        mov decls as *u8, raw
+        lea decl_room, rp
+        mov sizeof(Decl), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *Decl, decls
+        lea decls[i], d via rdx
+        mov d as *u8, raw
+        mov sizeof(Decl), el
+        call zero(raw, el)
+        mov REG_NONE, d.result_reg
+        mov sizeof(Param), el
+        imul MAX_ARGS, el
+        mov heap_new(el) as *Param, ps
+        mov ps, d.params
+        mov d, slot
+    }
+}
+
+function parse_param {
+    regs rbx d : *Decl
+          r12 num : i64
+          r13 hi : reads *u8
+          r14 pa : *Param
+          r15 id : i64
+          rbp n : i64
+    stack ln : i64
+          flag : i64
+          ty : *Type
+          ps : *Param
+          rk : i64
+          nm : reads *u8
+          want : reads *u8
+          got : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov decl, d
+        mov number, num
+        mov hint, hi
+        mov cur_line(), ln
+        mov d.nparams, n
+        mov d.params, ps
+        lea ps[n], pa via rdx
+        mov ln, pa.line
+        mov reg_here(), id
+        if id < 0 { call error_reg_of(num, d.name, hi) }
+        call bump()
+        mov id, pa.reg
+        mov d.is_syscall, flag
+        if flag = 1 {
+            mov syscall_arg[n], rk
+            if id != rk {
+                mov reg_name(rk), want
+                mov reg_name(id), got
+                mov d.name, nm
+                call error_sys_reg(ln, num, nm, want, got, hi)
+            }
+        }
+        mov cur_kind(), flag
+        if flag != T_WORD {
+            mov reg_name(pa.reg), nm
+            mov cur_line(), ln
+            call error_expect(ln, "a name after ", nm, "Write each argument as: rdi fd: i32")
+        }
+        mov cur_spell(), nm
+        mov nm, pa.name
+        call bump()
+        mov punct_at(0, ':'), flag
+        if flag = 0 {
+            mov cur_line(), ln
+            mov pa.name, nm
+            call error_expect(ln, ": after ", nm, "Write each argument as: rdi fd: i32")
+        }
+        call bump()
+        mov parse_type(1), ty
+        mov ty, pa.type
+        call syscall_type(d, ty)
+        mov -1, pa.length_of
+        mov d.is_syscall, flag
+        if flag = 1 {
+            mov punct_at(0, '='), flag
+            if flag = 1 { call mark_length(d, pa) }
+        }
+        mov d.nparams, n
+        inc n
+        mov n, d.nparams
+    }
+}
+
+function contract_returns {
+    regs rbx d : *Decl
+          r13 id : i64
+          r14 nm : reads *u8
+          r15 ty : *Type
+          rbp flag : i64
+    stack n : i64
+          ln : i64
+
+    preserve rbx, rbp, r13-r15 {
+        mov decl, d
+        mov cur_line(), ln
+        call bump()
+        mov d.has_result, flag
+        mov d.never_returns, id
+        mov 0, n
+        if flag != 0 { mov 1, n }
+        if id != 0 { mov 1, n }
+        if n = 1 {
+            mov d.name, nm
+            mov d.is_syscall, flag
+            if flag = 1 {
+                call error_name2(ln, "", nm, " already has a returns line\n    A ", t_syscall, " has one result.  Remove one of the lines.\n")
+            }
+            call error_name2(ln, "", nm, " already has a returns line\n    A ", t_fn, " has one result.  Remove one of the lines.\n")
+        }
+        mov is_word("never"), flag
+        if flag = 1 {
+            call bump()
+            mov 1, d.never_returns
+            call expect_end("returns never", "Write it as: returns never")
+            return
+        }
+        mov ln, d.result_line
+        mov d.is_syscall, flag
+        if flag = 1 {
+            mov parse_reg("the result", "A system call returns its result in rax, or is marked: returns never"), id
+            mov id, d.result_reg
+            if id != RAX {
+                mov reg_name(id), nm
+                call error_name(ln, "a system call returns its result in rax, not ", nm, "\n    Write it as: returns rax i64\n")
+            }
+        } else {
+            mov parse_reg("the result", "Write it as: returns rax i64, or with a name: returns rax result: i64"), id
+            mov id, d.result_reg
+        }
+        mov kind_at(0), flag
+        if flag = T_WORD {
+            mov punct_at(1, ':'), flag
+            if flag = 1 {
+                mov d.is_syscall, n
+                if n = 0 {
+                    mov cur_spell(), nm
+                    mov nm, d.result_name
+                }
+                call bump()
+                call bump()
+            }
+        }
+        mov parse_type(1), ty
+        mov ty, d.result_type
+        call syscall_type(d, ty)
+        mov 1, d.has_result
+        call expect_end("the result type", "Write it as: returns rax i64")
+    }
+}
+
+function contract_changes {
+    regs rbx d : *Decl
+          r12 slot : *Listed
+          r13 lp : *i64
+          r14 id : i64
+          r15 k : i64
+          rbp i : i64
+    stack cln : i64
+          wln : i64
+          n : i64
+          flag : i64
+          regp : i64
+          one : i64
+          nm : reads *u8
+          fn : reads *u8
+          raw : *u8
+          el : i64
+          rooms : *i64
+          vars : *Listed
+
+    preserve rbx, rbp, r12-r15 {
+        mov decl, d
+        mov roomp, rooms
+        mov cur_line(), cln
+        call bump()
+        loop {
+            mov cur_line(), wln
+            mov reg_here(), id
+            mov d.is_syscall, flag
+            mov 0, one
+            if flag = 1 { mov 1, one }
+            if id >= 0 { mov 1, one }
+            if one = 1 {
+                mov d.is_syscall, flag
+                if flag = 1 {
+                    mov parse_reg("changes", "List the registers it destroys, such as: changes rcx, r11"), id
+                } else {
+                    mov parse_reg("changes", "List registers and variables, such as: changes rcx, total"), id
+                }
+                mov heap_new(256) as *i64, lp
+                mov reg_range(id, wln, lp), n
+                mov 0, k
+                loop {
+                    mov n, one
+                    cmp one, k
+                    jge break
+                    mov lp[k], id
+                    mov 0, i
+                    loop {
+                        mov d.nchanges, one
+                        cmp one, i
+                        jge break
+                        mov d.ch_regs[i], regp
+                        if regp = id {
+                            mov reg_name(id), nm
+                            mov d.name, fn
+                            call error_name2(cln, "", nm, " is listed twice in the changes of ", fn, "\n    Remove one of them.\n")
+                        }
+                        inc i
+                    }
+                    mov wln, d.ch_lines[i]
+                    mov id, d.ch_regs[i]
+                    inc i
+                    mov i, d.nchanges
+                    inc k
+                }
+            } else {
+                mov cur_kind(), flag
+                if flag != T_WORD {
+                    mov cur_line(), wln
+                    call error_found(wln, "a register or a variable in changes", "List registers and variables, such as: changes rcx, total")
+                }
+                mov cur_spell(), nm
+                mov cur_line(), wln
+                call bump()
+                mov 0, i
+                loop {
+                    mov d.nch_vars, n
+                    cmp n, i
+                    jge break
+                    mov d.ch_vars, vars
+                    lea vars[i], slot via rdx
+                    mov slot.name, fn
+                    mov same(fn, nm), flag
+                    if flag = 1 {
+                        mov d.name, fn
+                        call error_name2(cln, "", nm, " is listed twice in the changes of ", fn, "\n    Remove one of them.\n")
+                    }
+                    inc i
+                }
+                mov d.ch_vars as *u8, raw
+                mov sizeof(Listed), el
+                mov rooms, lp
+                mov grow(raw, i, lp, el), raw
+                mov raw as *Listed, d.ch_vars
+                mov d.ch_vars, vars
+                lea vars[i], slot via rdx
+                mov nm, slot.name
+                mov wln, slot.line
+                inc i
+                mov i, d.nch_vars
+            }
+            mov punct_at(0, ','), flag
+            if flag = 0 { break }
+            call bump()
+        }
+        mov d.is_syscall, flag
+        if flag = 1 {
+            call expect_end("the registers", "Separate the registers with commas, as in: changes rcx, r11")
+        } else {
+            call expect_end("the list", "Separate them with commas, as in: changes rcx, total")
+        }
+    }
+}
+
+function contract_uses {
+    regs rbx d : *Decl
+          r13 rooms : *i64
+          r14 nm : reads *u8
+          r15 i : i64
+          rbp slot : *Listed
+    stack cln : i64
+          wln : i64
+          flag : i64
+          k : i64
+          bad : i64
+          raw : *u8
+          el : i64
+          fn : reads *u8
+          vars : *Listed
+
+    preserve rbx, rbp, r13-r15 {
+        mov decl, d
+        mov roomp, rooms
+        mov cur_line(), cln
+        call bump()
+        loop {
+            mov cur_kind(), k
+            mov reg_here(), flag
+            mov 0, bad
+            if k != T_WORD { mov 1, bad }
+            if flag >= 0 { mov 1, bad }
+            if bad = 1 {
+                mov cur_line(), wln
+                call error_found(wln, "a variable in uses", "uses lists data variables a function only reads, such as: uses rate")
+            }
+            mov cur_spell(), nm
+            mov cur_line(), wln
+            call bump()
+            mov 0, i
+            loop {
+                mov d.nused, k
+                cmp k, i
+                jge break
+                mov d.used, vars
+                lea vars[i], slot via rdx
+                mov slot.name, fn
+                mov same(fn, nm), flag
+                if flag = 1 {
+                    mov d.name, fn
+                    call error_name2(cln, "", nm, " is listed twice in the uses of ", fn, "\n    Remove one of them.\n")
+                }
+                inc i
+            }
+            mov d.used as *u8, raw
+            mov sizeof(Listed), el
+            mov grow(raw, i, rooms, el), raw
+            mov raw as *Listed, d.used
+            mov d.used, vars
+            lea vars[i], slot via rdx
+            mov nm, slot.name
+            mov wln, slot.line
+            inc i
+            mov i, d.nused
+            mov punct_at(0, ','), flag
+            if flag = 0 { break }
+            call bump()
+        }
+        call expect_end("the list", "Separate the variables with commas, as in: uses rate, total")
+    }
+}
+
+function parse_contract {
+    regs rbx d : *Decl
+          r12 flag : i64
+    stack vroom : i64
+          uroom : i64
+          rp : *i64
+          go : i64
+          sy : i64
+
+    preserve rbx, r12 {
+        mov decl, d
+        mov 0, vroom
+        mov 0, uroom
+        loop {
+            call skip_nl()
+            mov is_word("returns"), flag
+            if flag = 1 {
+                call contract_returns(d)
+            } else {
+                mov is_word("changes"), flag
+                if flag = 1 {
+                    lea vroom, rp
+                    call contract_changes(d, rp)
+                } else {
+                    mov is_word("uses"), flag
+                    mov 0, go
+                    if flag = 1 {
+                        mov d.is_syscall, sy
+                        if sy = 0 { mov 1, go }
+                    }
+                    if go = 0 { break }
+                    lea uroom, rp
+                    call contract_uses(d, rp)
+                }
+            }
+        }
+    }
+}
+
+# c NAME(arg: type, ...) returns type.  C chooses the registers.
+function parse_c_line {
+    regs rbx d : *Decl
+          r12 pa : *Param
+          r13 nm : reads *u8
+          r14 ty : *Type
+          rbp pubn : i64
+    stack ln : i64
+          eln : i64
+          n : i64
+          k : i64
+          flag : i64
+          ps : *Param
+          which : i64
+
+    preserve rbx, rbp, r12-r14 {
+        mov pub, pubn
+        mov cline, ln
+        if is_library = 0 { call error_msg(ln, t_c_only) }
+        mov 1, uses_c
+        mov new_decl(), d
+        mov 1, d.is_c
+        mov pubn, d.is_public
+        mov ln, d.line
+        mov cur_spell(), nm
+        mov nm, d.name
+        call bump()
+        call bump()
+        mov punct_at(0, ')'), flag
+        if flag = 1 {
+            call bump()
+        } else {
+            loop {
+                mov punct_at(0, '.'), flag
+                if flag = 1 {
+                    mov punct_at(1, '.'), k
+                    if k = 1 {
+                        mov punct_at(2, '.'), k
+                        if k = 1 {
+                            call bump()
+                            call bump()
+                            call bump()
+                            mov 1, d.varargs
+                            mov punct_at(0, ')'), flag
+                            if flag = 0 { call error_dots() }
+                            call bump()
+                            break
+                        }
+                    }
+                }
+                mov d.nparams, n
+                if n = MAX_ARGS {
+                    mov d.name, nm
+                    mov cur_line(), eln
+                    call error_num(eln, "", nm, " has more than ", MAX_ARGS, " arguments\n    JP10 calls C functions with at most 32.\n")
+                }
+                mov reg_here(), k
+                if k >= 0 {
+                    mov kind_at(1), k
+                    if k = T_WORD {
+                        mov cur_line(), eln
+                        mov spell_at(1), nm
+                        call error_name(eln, "a c line names no registers\n    C decides where each argument goes.  Write it as: ", nm, ": type\n")
+                    }
+                }
+                mov cur_kind(), k
+                if k != T_WORD {
+                    mov d.nparams, n
+                    add 1, n
+                    mov d.name, nm
+                    call error_c_arg(n, nm)
+                }
+                mov cur_line(), eln
+                mov cur_spell(), nm
+                mov d.nparams, n
+                mov d.params, ps
+                lea ps[n], pa via rdx
+                mov nm, pa.name
+                mov eln, pa.line
+                mov REG_NONE, pa.reg
+                mov -1, pa.length_of
+                call bump()
+                mov punct_at(0, ':'), flag
+                if flag = 0 {
+                    mov cur_line(), eln
+                    mov pa.name, nm
+                    call error_expect2(eln, ": after ", nm, "Write each argument as a name and a type: ", ": i32")
+                }
+                call bump()
+                mov parse_type(1), ty
+                mov ty, pa.type
+                mov d.nparams, n
+                inc n
+                mov n, d.nparams
+                mov punct_at(0, ')'), flag
+                if flag = 1 {
+                    call bump()
+                    break
+                }
+                mov punct_at(0, ','), flag
+                if flag = 0 {
+                    mov d.nparams, n
+                    mov d.name, nm
+                    call error_c_sep(n, nm)
+                }
+                call bump()
+            }
+        }
+        mov is_word("returns"), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call bump()
+            mov eln, d.result_line
+            mov is_word("never"), flag
+            if flag = 1 {
+                call bump()
+                mov 1, d.never_returns
+            } else {
+                mov reg_here(), k
+                if k >= 0 { call error_msg(eln, t_c_res) }
+                mov parse_type(1), ty
+                mov ty, d.result_type
+                mov 1, d.has_result
+            }
+        }
+        mov d.has_result, flag
+        mov d.never_returns, k
+        mov 0, which
+        if flag != 0 { mov 1, which }
+        if k != 0 { mov 1, which }
+        if which = 1 {
+            call expect_end("the result", "Write it on one line, as: c abs(n: i32) returns i32")
+        } else {
+            call expect_end("the arguments", "Write it on one line, as: c abs(n: i32) returns i32")
+        }
+        call skip_nl()
+        mov is_word("returns"), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name(eln, "a c line has no ", w_returns, " line below it\n    Put the result on the c line itself: c abs(n: i32) returns i32\n")
+        }
+        mov is_word("uses"), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name(eln, "a c line has no ", w_uses, " line below it\n    C fixes what a C function changes (chapter 9).  Remove the line.\n")
+        }
+        mov is_word("changes"), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name(eln, "a c line has no ", w_changes, " line below it\n    C fixes what a C function changes (chapter 9).  Remove the line.\n")
+        }
+        mov ndecls, n
+        inc n
+        mov n, ndecls
+    }
+}
+
+function take_params {
+    regs rbx d : *Decl
+          r12 lim : i64
+          r13 hi : reads *u8
+          r14 startp : i64
+          r15 nm : reads *u8
+    stack flag : i64
+          n : i64
+          ln : i64
+
+    preserve rbx, r12-r15 {
+        mov decl, d
+        mov limit, lim
+        mov hint, hi
+        mov starting, startp
+        mov punct_at(0, ')'), flag
+        if flag = 1 {
+            call bump()
+            return
+        }
+        loop {
+            mov d.nparams, n
+            if n = lim {
+                mov cur_line(), ln
+                if startp = 1 { call error_msg(ln, t_start_args) }
+                mov d.name, nm
+                call error_num(ln, "", nm, " has more than ", lim, " arguments\n    There is one register for each, except rsp.\n")
+            }
+            mov d.nparams, n
+            add 1, n
+            call parse_param(d, n, hi)
+            mov punct_at(0, ')'), flag
+            if flag = 1 {
+                call bump()
+                break
+            }
+            mov punct_at(0, ','), flag
+            if flag = 0 {
+                mov d.nparams, n
+                if startp = 1 { call error_start_sep(n) }
+                mov d.name, nm
+                call error_c_sep(n, nm)
+            }
+            call bump()
+        }
+    }
+}
+
 function parse_functions {
-    call bump()
-    call expect_end("functions", "Put each declaration on the lines below functions.")
-    call skip_body()
+    regs rbx d : *Decl
+          r12 nm : reads *u8
+          r13 ln : i64
+          r14 pub : i64
+          r15 flag : i64
+    stack k : i64
+          cb : i64
+
+    preserve rbx, r12-r15 {
+        call bump()
+        call expect_end("functions", "Put each declaration on the lines below functions.")
+        loop {
+            call skip_nl()
+            mov cur_kind(), k
+            if k = T_EOF { break }
+            mov starts_part(), flag
+            if flag = 1 { break }
+            mov at_c_part(), flag
+            if flag = 1 {
+                mov is_word("link"), flag
+                if flag = 1 { break }
+            }
+            mov cur_kind(), k
+            mov cur_line(), ln
+            if k != T_WORD {
+                call error_found(ln, "a function declaration", "Write it as: name(rdi x: i64), or start()")
+            }
+            mov 0, pub
+            mov is_word("public"), flag
+            if flag = 1 {
+                if is_library = 0 { call error_msg(ln, t_public_fn) }
+                mov 1, pub
+                call bump()
+                mov cur_kind(), k
+                mov cur_line(), ln
+                if k != T_WORD {
+                    call error_found(ln, "a function declaration", "Write it as: name(rdi x: i64), or start()")
+                }
+            }
+            mov is_word("returns"), flag
+            if flag = 1 { call error_list_first(ln, w_returns) }
+            mov is_word("uses"), flag
+            if flag = 1 { call error_list_first(ln, w_uses) }
+            mov is_word("changes"), flag
+            if flag = 1 { call error_list_first(ln, w_changes) }
+            mov is_word("c"), flag
+            if flag = 1 {
+                mov kind_at(1), k
+                if k = T_WORD {
+                    mov punct_at(2, '('), flag
+                    if flag = 1 {
+                        call bump()
+                        call parse_c_line(pub, ln)
+                        continue
+                    }
+                }
+            }
+            mov 0, cb
+            mov cur_spell(), nm
+            mov cur_line(), ln
+            mov is_word("callback"), flag
+            if flag = 1 {
+                mov kind_at(1), k
+                if k = T_WORD {
+                    mov 1, cb
+                    call bump()
+                    mov cur_spell(), nm
+                    mov cur_line(), ln
+                    mov is_word("start"), flag
+                    if flag = 1 { call error_msg(ln, t_cb_start) }
+                }
+            }
+            call bump()
+            mov new_decl(), d
+            mov nm, d.name
+            mov ln, d.line
+            mov pub, d.is_public
+            mov cb, d.is_callback
+            mov punct_at(0, '('), flag
+            if flag = 0 { call error_paren(nm) }
+            call bump()
+            mov same(nm, "start"), flag
+            if flag = 1 {
+                call take_params(d, 2, "Write them as: start(r14 argc: i64, r15 argv: **u8)", 1)
+                call expect_end("start()", "Put each declaration on a line of its own.")
+                call skip_nl()
+                mov is_word("returns"), flag
+                if flag = 1 {
+                    mov cur_line(), ln
+                    call error_name(ln, "start has no ", w_returns, " line\n    start never returns, and may read and write any variable.  Remove the line.\n")
+                }
+                mov is_word("uses"), flag
+                if flag = 1 {
+                    mov cur_line(), ln
+                    call error_name(ln, "start has no ", w_uses, " line\n    start never returns, and may read and write any variable.  Remove the line.\n")
+                }
+                mov is_word("changes"), flag
+                if flag = 1 {
+                    mov cur_line(), ln
+                    call error_name(ln, "start has no ", w_changes, " line\n    start never returns, and may read and write any variable.  Remove the line.\n")
+                }
+            } else {
+                call take_params(d, MAX_PARAMS, "Write each argument as a register, a name and a type: rdi price: i64", 0)
+                call expect_end("the arguments", "Put returns, uses and changes on lines of their own.")
+                call parse_contract(d)
+            }
+            mov ndecls, k
+            inc k
+            mov k, ndecls
+        }
+    }
 }
 
 function parse_code {
@@ -3902,6 +5178,167 @@ function dump_texts {
     }
 }
 
+function dump_decls {
+    regs rbx i : i64
+          r12 d : *Decl
+          r13 j : i64
+          r14 pa : *Param
+          r15 slot : *Listed
+    stack ln : i64
+          nm : reads *u8
+          ty : *Type
+          n : i64
+          f : i64
+          ps : *Param
+          vars : *Listed
+          regn : i64
+          num : u64
+
+    preserve rbx, r12-r15 {
+        mov 0, i
+        loop {
+            cmp ndecls, i
+            jge break
+            lea decls[i], d via rdx
+            call put("decl ")
+            mov d.name, nm
+            call put(nm)
+            call put(" ")
+            mov d.line, ln
+            call put_i64(ln)
+            mov d.is_public, f
+            if f != 0 { call put(" public") }
+            mov d.is_c, f
+            if f != 0 { call put(" c") }
+            mov d.is_callback, f
+            if f != 0 { call put(" callback") }
+            mov d.is_syscall, f
+            if f != 0 {
+                call put(" syscall ")
+                mov d.number, num
+                call put_u64(num)
+            }
+            mov d.varargs, f
+            if f != 0 { call put(" varargs") }
+            mov d.never_returns, f
+            if f != 0 { call put(" never") }
+            call put("\n")
+            mov 0, j
+            loop {
+                mov d.nparams, n
+                cmp n, j
+                jge break
+                mov d.params, ps
+                lea ps[j], pa via rdx
+                call put_indent(1)
+                call put("param ")
+                mov pa.reg, regn
+                mov reg_name(regn), nm
+                call put(nm)
+                call put(" ")
+                mov pa.name, nm
+                call put(nm)
+                call put(" ")
+                mov pa.line, ln
+                call put_i64(ln)
+                mov pa.length_of, ln
+                if ln >= 0 {
+                    call put(" len_of ")
+                    call put_i64(ln)
+                }
+                call put("\n")
+                mov pa.type, ty
+                call dump_type(ty, 2)
+                inc j
+            }
+            mov d.has_result, f
+            if f != 0 {
+                call put_indent(1)
+                call put("returns ")
+                mov d.result_reg, regn
+                mov reg_name(regn), nm
+                call put(nm)
+                mov d.result_name, nm
+                if nm != 0 {
+                    call put(" ")
+                    mov d.result_name, nm
+                    call put(nm)
+                }
+                call put(" ")
+                mov d.result_line, ln
+                call put_i64(ln)
+                call put("\n")
+                mov d.result_type, ty
+                if ty != 0 { call dump_type(ty, 2) }
+            }
+            mov 0, j
+            loop {
+                mov d.nused, n
+                cmp n, j
+                jge break
+                mov d.used, vars
+                lea vars[j], slot via rdx
+                call put_indent(1)
+                call put("uses ")
+                mov slot.name, nm
+                call put(nm)
+                call put(" ")
+                mov slot.line, ln
+                call put_i64(ln)
+                call put("\n")
+                inc j
+            }
+            mov 0, j
+            loop {
+                mov d.nchanges, n
+                cmp n, j
+                jge break
+                call put_indent(1)
+                call put("changes ")
+                mov d.ch_regs[j], regn
+                mov reg_name(regn), nm
+                call put(nm)
+                call put(" ")
+                mov d.ch_lines[j], ln
+                call put_i64(ln)
+                call put("\n")
+                inc j
+            }
+            mov 0, j
+            loop {
+                mov d.nch_vars, n
+                cmp n, j
+                jge break
+                mov d.ch_vars, vars
+                lea vars[j], slot via rdx
+                call put_indent(1)
+                call put("changes_var ")
+                mov slot.name, nm
+                call put(nm)
+                call put(" ")
+                mov slot.line, ln
+                call put_i64(ln)
+                call put("\n")
+                inc j
+            }
+            mov 0, j
+            loop {
+                mov d.nreads, n
+                cmp n, j
+                jge break
+                call put_indent(1)
+                call put("reads ")
+                mov d.read_regs[j], regn
+                mov reg_name(regn), nm
+                call put(nm)
+                call put("\n")
+                inc j
+            }
+            inc i
+        }
+    }
+}
+
 function dump_program {
     regs rbx i : i64
     stack ln : i64
@@ -3968,6 +5405,7 @@ function dump_program {
         call dump_datas()
         call dump_bufs()
         call dump_texts()
+        call dump_decls()
     }
 }
 function start {
