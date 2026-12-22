@@ -2037,10 +2037,38 @@ if section 18; then
 # libraries are read too, so a name they declare, such as KIND_FILE, is
 # no placeholder.
 mkdir -p "$OUT/docs"
-(ls docs/*.md; echo --; ls docs/examples/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
+(ls docs/*.md; echo --; ls docs/examples/*.j10 docs/examples/wrong/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
     games/lightwall/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
+    case "$kind $where" in
+        "skip docs/ai-start.md"*|"other docs/ai-start.md"*)
+            bad "docs: $where is checked, as every example of that page is" "doccheck took it for a form, or not for JP10"
+            continue ;;
+    esac
     case "$kind" in
+        wrong)
+            # its first line says how it goes wrong
+            cp "$what" "$OUT/docs/wrong.j10"
+            how=$(sed -n '1s/^# //p' "$what")
+            jbuild normal "$OUT/docs/wrong.j10" > "$OUT/docs.err" 2>&1
+            status=$?
+            case $how in
+                "refused: "?*)
+                    if [ $status = 1 ] && grep -q 'error: ' "$OUT/docs.err" && grep -qF -- "${how#refused: }" "$OUT/docs.err"; then
+                        ok "docs: $where is refused, as it says: ${how#refused: }"
+                    else
+                        bad "docs: $where is refused ($what)" "wanted: ${how#refused: }" "status $status: $(head -3 "$OUT/docs.err")"
+                    fi ;;
+                "prints: "*)
+                    if [ $status = 0 ] && said=$("$OUT/docs/wrong") && [ "$said" = "${how#prints: }" ]; then
+                        ok "docs: $where builds, and prints '$said', as it says"
+                    else
+                        bad "docs: $where builds and prints '${how#prints: }' ($what)" "status $status: $(head -3 "$OUT/docs.err")" "it printed '$said'"
+                    fi ;;
+                *) bad "docs: $what says in its first line how it goes wrong" "$how" ;;
+            esac
+            rm -f "$OUT/docs/wrong"
+            ;;
         skip)
             ok "docs: $where only shows a form, so it is skipped"
             ;;
@@ -2107,6 +2135,33 @@ for src in docs/examples/*.j10; do
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
 done
+# docs/ai-start.md: its right examples do what they should, each wrong one
+# is on the page, and the build does to FILE.s and FILE.o what it says
+docs/examples/ai_start > "$OUT/docs.out" 2>&1
+status=$?
+if [ $status = 0 ] && cmp -s "$OUT/docs.out" docs/examples/ai_start.out; then
+    ok "docs: the right examples of ai-start.md print what docs/examples/ai_start.out says"
+else
+    bad "docs: the right examples of ai-start.md" "status $status" "$(diff docs/examples/ai_start.out "$OUT/docs.out")"
+fi
+unseen=
+for src in docs/examples/wrong/*.j10; do
+    grep -q "^wrong docs/ai-start.md:.* $src$" "$OUT/docs.list" || unseen="$unseen $src"
+done
+if [ -z "$unseen" ]; then
+    ok "docs: each of the $(ls docs/examples/wrong/*.j10 | wc -l) wrong programs is shown in ai-start.md"
+else
+    bad "docs: each wrong program is shown in ai-start.md" "not:$unseen"
+fi
+cp docs/examples/ai_start.j10 "$OUT/docs/mine.j10"
+echo mine > "$OUT/docs/mine.s"
+echo mine > "$OUT/docs/mine.o"
+if jbuild normal "$OUT/docs/mine.j10" 2> "$OUT/docs.err" && [ -x "$OUT/docs/mine" ] \
+   && [ ! -e "$OUT/docs/mine.s" ] && [ ! -e "$OUT/docs/mine.o" ]; then
+    ok "docs: a build writes FILE.s and FILE.o over what is there, and deletes them, as ai-start.md warns"
+else
+    bad "docs: what ai-start.md says a build does to FILE.s and FILE.o" "$(ls "$OUT/docs/" | grep '^mine')" "$(cat "$OUT/docs.err")"
+fi
 fi      # section 18
 
 # ------------------------------------------------------------------

@@ -24,6 +24,11 @@
  *             ignoring spaces at the start and end of each line.  Prints
  *             "piece DOC:LINE EXAMPLE", or "missing DOC:LINE" and exits 1
  *             at the end.
+ *   wrong     a fence "```j10 wrong NAME" (docs/ai-start.md): lines that do
+ *             not work, which must appear in the same way in the example
+ *             .../wrong/NAME.j10 and in no other.  Prints "wrong DOC:LINE
+ *             PATH", for the tests to see that it goes wrong as it says.
+ *             Nothing else is ever looked for in those files.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -95,6 +100,8 @@ static void drop_blank_lines(File *f)
     f->n = k;
 }
 
+static int is_wrong(const File *e) { return strstr(e->path, "/wrong/") != NULL; }
+
 /* Does the word appear as a whole word in any example? */
 static int known_word(const char *w)
 {
@@ -103,7 +110,7 @@ static int known_word(const char *w)
 
     for (i = 0; i < nexamples; i++)
         for (j = 0; j < examples[i].n; j++) {
-            const char *p = examples[i].lines[j];
+            const char *p = is_wrong(&examples[i]) ? "" : examples[i].lines[j];
 
             while ((p = strstr(p, w)) != NULL) {
                 int before = p > examples[i].lines[j] && (isalnum((unsigned char)p[-1]) || p[-1] == '_');
@@ -234,6 +241,7 @@ int main(int argc, char **argv)
         load(&doc, docs[d]);
         while (l < doc.n) {
             static char *block[MAX_LINES];
+            char wrong[200] = "";
             int n = 0, first, form = 0, is_program = 0, is_library = 0;
 
             if (strncmp(doc.lines[l], "```", 3) != 0) {
@@ -253,6 +261,12 @@ int main(int argc, char **argv)
                         ;
                     l++;
                     continue;
+                }
+                {
+                    char name[128];
+
+                    if (sscanf(lang, "j10 wrong %127s", name) == 1)
+                        snprintf(wrong, sizeof wrong, "/wrong/%s.j10", name);
                 }
             }
             first = ++l + 1;        /* the block's first line, counted from 1 */
@@ -279,7 +293,7 @@ int main(int argc, char **argv)
                     form = 1;
             if (n == 0)
                 continue;
-            if (form) {
+            if (form && *wrong == '\0') {
                 printf("skip %s:%d\n", docs[d], first);
             } else if (is_program || is_library) {
                 char name[128], path[1024];
@@ -301,10 +315,11 @@ int main(int argc, char **argv)
                        name);
             } else {
                 for (i = 0; i < nexamples; i++)
-                    if (found_in(block, n, &examples[i]))
+                    if ((*wrong != '\0' ? strstr(examples[i].path, wrong) != NULL : !is_wrong(&examples[i]))
+                        && found_in(block, n, &examples[i]))
                         break;
                 if (i < nexamples) {
-                    printf("piece %s:%d %s\n", docs[d], first, examples[i].path);
+                    printf("%s %s:%d %s\n", *wrong != '\0' ? "wrong" : "piece", docs[d], first, examples[i].path);
                 } else {
                     printf("missing %s:%d\n", docs[d], first);
                     missing++;

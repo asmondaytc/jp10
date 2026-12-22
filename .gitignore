@@ -74,6 +74,9 @@
 !/docs/examples/*.j10
 !/docs/examples/*.out
 !/docs/examples/run.txt
+!/docs/examples/wrong/
+/docs/examples/wrong/*
+!/docs/examples/wrong/*.j10
 
 # Left behind if as or ld ever fails
 *.s

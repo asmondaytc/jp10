@@ -1,0 +1,20 @@
+# refused: else must follow the } of a jump block or an if
+program else_line
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    if n = 0 {
+        call print("zero\n")
+    }
+    else {
+        call print("not zero\n")
+    }
+    call exit(0)
+}

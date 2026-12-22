@@ -1,0 +1,21 @@
+# prints: 31
+program chain
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx month : i64
+          r12 long  : i64
+
+    mov 2, month
+    mov 0, long
+    if month = 0 { mov 31, long }
+    if month = 1 { mov 28, long }
+    if month = 2 { mov 31, long }
+    if month = 3 { mov 30, long }
+    call print(long, "\n")
+    call exit(0)
+}

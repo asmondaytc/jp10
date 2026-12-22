@@ -1,0 +1,15 @@
+# refused: idiv is for signed values, and u is u64
+program kind_divide
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx u : u64
+
+    mov 100, u
+    idiv 7, u -> u, _           # u is a u64
+    call exit(0)
+}

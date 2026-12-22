@@ -1,0 +1,114 @@
+# The right examples of docs/ai-start.md, in a program that runs.
+program ai_start
+use print
+
+data    count  : i64 = 0
+        total  : i64 = 0
+        primes : i64[3] = { 2, 3, 5 }
+        days   : i64[4] = { 31, 28, 31, 30 }
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+        changes rdi
+    thrice(rdi n: i64)
+        returns rax r: i64
+    show(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+    start()
+
+code
+function twice {
+    add n, n
+    return n
+}
+
+function thrice {
+    mov n, r
+    imul 3, r
+    return
+}
+
+function show {
+    call print(n, "\n")
+}
+
+function start {
+    regs  rbx n     : i64
+          rbx u     : u64
+          rbx a     : i64
+          rbx p     : reads *i64
+          rbx sum   : i64
+          rbx k     : i64
+          rbx month : i64
+          r12 b     : i64
+          r12 long  : i64
+          r12 small : i32
+          rax x     : i64
+
+    mov 5, n
+    if n > 0 { call print("above 0\n") }
+
+    mov 5, n
+    cmp 0, n
+    jle { call print("above 0\n") }
+
+    mov 100, u
+    div 7, u -> u, _
+    shr 1, u
+    cmp 10, u
+    ja { call print("small\n") }
+
+    mov 1, a
+    mov 2, b
+    call print(a, b, "\n")
+
+    mov 1, n
+    if n = 0 {
+        call print("zero\n")
+    } else {
+        call print("not zero\n")
+    }
+
+    lea primes, p
+    add sizeof(i64), p
+    call print(p[0], "\n")
+
+    mov 1, sum
+    mov twice(4), x
+    add x, sum
+    call print(sum, "\n")
+
+    mov thrice(4), x
+    call print(x, "\n")
+
+    mov 3, k
+    loop {
+        call print(k, "\n")
+        dec k
+        cmp 0, k
+    } jg
+
+    call show(3)
+
+    mov 0, k
+    loop {
+        call print_i64(primes[k])
+        call print_text(" ")
+        inc k
+        cmp 3, k
+    } jl
+    call print_text("\n")
+    call print_end()
+
+    mov 2, month
+    mov days[month], long
+    call print(long, "\n")
+
+    mov 7, n
+    fit n, small                # n goes into a smaller type, if it fits
+    je { call exit(1) }         # it did not fit
+    call print(small, "\n")
+    call exit(0)
+}

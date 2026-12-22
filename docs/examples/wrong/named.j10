@@ -1,0 +1,20 @@
+# refused: twice has a named result, r, so return takes no value
+program named
+use print
+
+functions
+    twice(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function twice {
+    mov n, r
+    add n, r
+    return r
+}
+
+function start {
+    call twice(4)
+    call exit(0)
+}
