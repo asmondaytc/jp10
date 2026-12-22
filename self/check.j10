@@ -1,12 +1,12 @@
 ######################################################################
-##  check.j10: names, types, constants, layout, places and instructions
+##  check.j10: names, types, layout, places, instructions, decimals
 ######################################################################
-# Pieces 1, 2, 3 and 4 of the checks.  The same errors, warnings and
+# Pieces 1, 2, 3, 4 and 5 of the checks.  The same errors, warnings and
 # exit code as ./jp10 check for this part: global names, functions, c
 # lines, callbacks, the register and stack names of each body, constant
 # values, struct layout, where a place lives, and the instruction that
-# uses it.  A place is resolved before the instruction is checked.
-# Decimals come later.  The first error wins, as in src/check.c.  A
+# uses it, including a decimal.  A place is resolved before the
+# instruction is checked.  The first error wins, as in src/check.c.  A
 # warning is printed and the check goes on.
 #
 # Run:  self/check FILE
@@ -230,6 +230,34 @@ text    t_dotj = ".j10"
         t_result = "the result"
         t_quot = "the quotient"
         t_rem = "the remainder"
+        t_sd = "sd"
+        t_ss = "ss"
+        t_an = "an"
+        t_aw = "a"
+        t_movw = "mov"
+        t_fitw = "fit"
+        t_f64 = "f64"
+        t_f32 = "f32"
+        t_ss2sd = "cvtss2sd"
+        t_sd2ss = "cvtsd2ss"
+        t_compared = "compared"
+        t_written = "written"
+        t_uturn = ", and turn the jump round: ja for jb, jae for jbe."
+        t_dot = "."
+        t_adec = "a decimal"
+        t_cvth64 = "Convert it with cvtss2sd first."
+        t_cvth32 = "Convert it with cvtsd2ss first."
+        t_cvthi = "Turn a whole number into a decimal with cvtsi2sd first."
+        t_already = "It is already that size: use mov."
+        t_turnw = "Turn a whole number into a decimal with cvtsi2sd."
+        t_chgdec = "To change a decimal's size, use cvtss2sd or cvtsd2ss."
+        t_nptr = "A pointer is not a number to turn."
+        t_use32 = "Use cvtsi2ss for an f32."
+        t_use64 = "Use cvtsi2sd for an f64."
+        t_anf64 = "an f64"
+        t_anf32 = "an f32"
+        t_back32 = "cvtsd2ss for an f32"
+        t_back64 = "cvtss2sd for an f64"
 
 functions
     stop()
@@ -611,11 +639,25 @@ functions
     indent_pair(rdi s: *u8)
         returns rax out: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    is_sse_op(rdi nm: reads *u8)
-        returns rax yes: i64
+    sse_size(rdi nm: reads *u8)
+        returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
     is_cvt_op(rdi nm: reads *u8)
         returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    place_is_decimal(rdi pl: *Place)
+        returns rax yes: i64
+        changes rdi
+    in_xmm(rdi pl: *Place)
+        returns rax yes: i64
+        changes rdi
+    shown(rdi pl: *Place)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    round_constant(rdi path: *u8, rsi ln: i64, rdx pl: *Place, rcx wide: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    decimal_hint(rdi nm: reads *u8, rsi bits: i64)
+        returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     is_signed(rdi ty: *Type)
         returns rax yes: i64
@@ -654,9 +696,10 @@ functions
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    line_is_decimal(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
+    check_decimal_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds
     check_div(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -4043,7 +4086,7 @@ function check_globals {
           found : i64
           cross : i64
           dc : *Decl
-          shown : reads *u8
+          where : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -4085,8 +4128,8 @@ function check_globals {
                     if i >= own { mov 1, cross }
                 }
                 if cross = 1 {
-                    mov shown_sys(), shown
-                    call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", shown, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
+                    mov shown_sys(), where
+                    call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", where, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
                     call exit(1)
                 }
                 call already_line(path0, line, nm, first)
@@ -7707,7 +7750,8 @@ function indent_pair {
     }
 }
 
-function is_sse_op {
+# 64 for an sd instruction, 32 for an ss one, 0 for anything else.
+function sse_size {
     regs rbx w : reads *u8
           r12 ans : i64
           r13 y : i64
@@ -7716,30 +7760,240 @@ function is_sse_op {
         mov nm, w
         mov 0, ans
         mov eq(w, "addsd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "subsd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "mulsd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "divsd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "sqrtsd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "ucomisd"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 64, ans }
         mov eq(w, "addss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
         mov eq(w, "subss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
         mov eq(w, "mulss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
         mov eq(w, "divss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
         mov eq(w, "sqrtss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
         mov eq(w, "ucomiss"), y
-        if y != 0 { mov 1, ans }
+        if y != 0 { mov 32, ans }
+        mov ans, n
+    }
+}
+
+# A decimal constant, or a place whose type is f32 or f64.
+function place_is_decimal {
+    regs rbx p0 : *Place
+          r12 ans : i64
+          r13 k : i64
+          r14 ty : *Type
+
+    preserve rbx, r12-r14 {
+        mov pl, p0
+        mov 0, ans
+        mov p0.kind, k
+        if k = P_CONST {
+            mov p0.is_decimal, ans
+            mov ans, yes
+            return
+        }
+        mov p0.ty, ty
+        mov is_decimal(ty), ans
         mov ans, yes
+    }
+}
+
+# The place is a register, and that register is xmm0 to xmm15.
+function in_xmm {
+    regs rbx p0 : *Place
+          r12 ans : i64
+          r13 k : i64
+          r14 regn : i64
+
+    preserve rbx, r12-r14 {
+        mov pl, p0
+        mov 0, ans
+        mov p0.kind, k
+        if k = P_REG {
+            mov p0.reg, regn
+            mov is_xmm(regn), ans
+        }
+        mov ans, yes
+    }
+}
+
+# The place's name, or the constant as it was written.
+function shown {
+    regs rbx p0 : *Place
+          r12 raw : reads *u8
+          r13 k : i64
+          r14 mut : *u8
+    stack neg0 : i64
+          val0 : u64
+          spell : reads *u8
+          b : StrBuf
+          bp : *StrBuf
+          st : i64
+
+    preserve rbx, r12-r14 {
+        mov pl, p0
+        mov p0.kind, k
+        if k != P_CONST {
+            mov name_of(p0), raw
+            mov raw, s
+            return
+        }
+        mov p0.is_decimal, k
+        if k != 0 {
+            mov p0.negative, neg0
+            mov p0.dtext, spell
+            if spell = 0 { lea t_empty, spell }
+            lea b, bp
+            mov strbuf_init(bp), st
+            if st != 0 { call stop() }
+            if neg0 != 0 { call buf_add(bp, t_dash) }
+            call buf_add(bp, spell)
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        mov p0.negative, neg0
+        mov p0.value, val0
+        mov number_text(neg0, val0), mut
+        mov mut as reads *u8, raw
+        mov raw, s
+    }
+}
+
+# Round a decimal constant to the width it is stored at.  Too large is an error.
+function round_constant {
+    regs rbx path0 : *u8
+          r12 ln0 : i64
+          r13 p0 : *Place
+          r14 wide0 : i64
+    stack neg0 : i64
+          spell : reads *u8
+          got : u64
+
+    preserve rbx, r12-r14 {
+        mov path, path0
+        mov ln, ln0
+        mov pl, p0
+        mov wide, wide0
+        mov p0.negative, neg0
+        mov p0.dtext, spell
+        if spell = 0 { lea t_empty, spell }
+        mov decimal_bits(path0, ln0, neg0, spell, wide0), got
+    }
+}
+
+# The decimal instruction to use instead of a whole-number one.
+function decimal_hint {
+    regs rbx op0 : reads *u8
+          r12 bits0 : i64
+          r13 raw : reads *u8
+          r14 y : i64
+          r15 mut : *u8
+    stack sfx : reads *u8
+          b : StrBuf
+          bp : *StrBuf
+          st : i64
+          hit : i64
+
+    preserve rbx, r12-r15 {
+        mov nm, op0
+        mov bits, bits0
+        lea t_sd, sfx
+        if bits0 = 32 { lea t_ss, sfx }
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        mov 0, hit
+        mov eq(op0, "add"), y
+        if y != 0 { mov 1, hit }
+        mov eq(op0, "sub"), y
+        if y != 0 { mov 1, hit }
+        if hit != 0 {
+            call buf_add(bp, "For decimals, use ")
+            call buf_add(bp, op0)
+            call buf_add(bp, sfx)
+            call buf_add(bp, ".")
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        mov eq(op0, "imul"), y
+        if y != 0 {
+            call buf_add(bp, "For decimals, use mul")
+            call buf_add(bp, sfx)
+            call buf_add(bp, ".")
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        mov 0, hit
+        mov eq(op0, "div"), y
+        if y != 0 { mov 1, hit }
+        mov eq(op0, "idiv"), y
+        if y != 0 { mov 1, hit }
+        if hit != 0 {
+            call buf_add(bp, "For decimals, use div")
+            call buf_add(bp, sfx)
+            call buf_add(bp, ".")
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        mov 0, hit
+        mov eq(op0, "cmp"), y
+        if y != 0 { mov 1, hit }
+        mov eq(op0, "test"), y
+        if y != 0 { mov 1, hit }
+        if hit != 0 {
+            call buf_add(bp, "For decimals, use ucomi")
+            call buf_add(bp, sfx)
+            call buf_add(bp, ", then ja or jae (chapter 4).")
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        mov eq(op0, "neg"), y
+        if y != 0 {
+            call buf_add(bp, "To change a decimal's sign, write: mul")
+            call buf_add(bp, sfx)
+            call buf_add(bp, " -1.0, x")
+            mov b.p, mut
+            mov mut as reads *u8, raw
+            mov raw, s
+            return
+        }
+        call buf_add(bp, "Decimals take add")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", sub")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", mul")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", div")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", sqrt")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", ucomi")
+        call buf_add(bp, sfx)
+        call buf_add(bp, ", mov and fit.")
+        mov b.p, mut
+        mov mut as reads *u8, raw
+        mov raw, s
     }
 }
 
@@ -9023,103 +9277,6 @@ function same_place {
     }
 }
 
-# 1 when the decimal checker owns this line.  lea is never that line.
-function line_is_decimal {
-    regs rbx s0 : *Stmt
-          r12 a0 : *Place
-          r13 b0 : *Place
-          r14 ans : i64
-          r15 y : i64
-    stack nops : i64
-          any : i64
-          sse : i64
-          cvt : i64
-          k : i64
-          onm : reads *u8
-          cur : *Place
-          ty : *Type
-
-    preserve rbx, r12-r15 {
-        mov s, s0
-        mov a, a0
-        mov b, b0
-        mov 0, ans
-        mov s0.op, onm
-        if onm = 0 { lea t_empty, onm }
-        mov is_op(s0, "lea"), y
-        if y != 0 {
-            mov ans, yes
-            return
-        }
-        mov 0, any
-        mov s0.nops, nops
-        mov a0, cur
-        mov cur.kind, k via rax
-        if k = P_CONST {
-            mov cur.is_decimal, y
-            if y != 0 { mov 1, any }
-        }
-        if k != P_CONST {
-            mov 0, y
-            mov cur.ty, ty via rax
-            if ty != 0 { mov is_decimal(ty), y }
-            if y != 0 { mov 1, any }
-        }
-        if k = P_REG {
-            mov cur.reg, y
-            mov is_xmm(y), k
-            if k != 0 { mov 1, any }
-        }
-        if nops = 2 {
-            mov b0, cur
-            mov cur.kind, k via rax
-            if k = P_CONST {
-                mov cur.is_decimal, y
-                if y != 0 { mov 1, any }
-            }
-            if k != P_CONST {
-                mov 0, y
-                mov cur.ty, ty via rax
-                if ty != 0 { mov is_decimal(ty), y }
-                if y != 0 { mov 1, any }
-            }
-            if k = P_REG {
-                mov cur.reg, y
-                mov is_xmm(y), k
-                if k != 0 { mov 1, any }
-            }
-        }
-        mov is_sse_op(onm), sse
-        mov is_cvt_op(onm), cvt
-        if sse = 0 {
-            if cvt = 0 {
-                if any = 0 {
-                    mov ans, yes
-                    return
-                }
-            }
-        }
-        mov is_op(s0, "fit"), y
-        if y != 0 {
-            mov a0.kind, k
-            if k = P_CONST {
-                mov 1, ans
-                mov ans, yes
-                return
-            }
-            mov 0, y
-            mov a0.ty, ty
-            if ty != 0 { mov is_decimal(ty), y }
-            if y = 0 {
-                mov ans, yes
-                return
-            }
-        }
-        mov 1, ans
-        mov ans, yes
-    }
-}
-
 function check_div {
     regs rbx prog : *Prog
           r12 d0 : *Decl
@@ -9651,6 +9808,635 @@ function assign_scratch {
     }
 }
 
+# 1 when this line is a decimal instruction, or a decimal was given to a
+# whole-number one.  0 leaves the whole-number checks to run.
+function check_decimal_op {
+    regs rbx s0 : *Stmt
+          r12 a0 : *Place
+          r13 b0 : *Place
+          r14 onm : reads *u8
+          r15 buse : *Place
+          rbp path0 : *u8
+    stack line : i64
+          nops : i64
+          i : i64
+          y : i64
+          k : i64
+          k2 : i64
+          any : i64
+          size0 : i64
+          cvt : i64
+          ismov : i64
+          ans : i64
+          gs : i64
+          xs : i64
+          xscratch : i64
+          vr : i64
+          xmmvia : i64
+          bits : i64
+          bits2 : i64
+          ad : i64
+          bd : i64
+          regn : i64
+          arm : i64
+          ro : i64
+          fromb : i64
+          tob : i64
+          bad : i64
+          sn : reads *u8
+          sn2 : reads *u8
+          an : reads *u8
+          bn : reads *u8
+          pn : reads *u8
+          spell : reads *u8
+          which : reads *u8
+          hint : reads *u8
+          rnm : reads *u8
+          art : reads *u8
+          how : reads *u8
+          tail : reads *u8
+          wantn : reads *u8
+          cur : *Place
+          dp : *Place
+          ty : *Type
+          ta : *Type
+          tb : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov p.path, path0
+        mov s, s0
+        mov a, a0
+        mov b, b0
+        mov s0.line, line
+        mov s0.op, onm
+        if onm = 0 { lea t_empty, onm }
+        mov s0.nops, nops
+        mov a0, buse
+        if nops = 2 { mov b0, buse }
+        mov 0, ans
+        mov 0, gs
+        mov 0, xs
+        mov REG_NONE, xscratch
+        mov is_op(s0, "lea"), y
+        if y != 0 {
+            mov ans, yes
+            return
+        }
+        mov 0, any
+        mov 0, i
+        loop {
+            cmp nops, i
+            jge break
+            mov a0, cur
+            if i = 1 { mov b0, cur }
+            mov place_is_decimal(cur), y
+            if y != 0 { mov 1, any }
+            mov in_xmm(cur), y
+            if y != 0 { mov 1, any }
+            inc i
+        }
+        mov sse_size(onm), size0
+        mov is_cvt_op(onm), cvt
+        if size0 = 0 {
+            if cvt = 0 {
+                if any = 0 {
+                    mov ans, yes
+                    return
+                }
+            }
+        }
+        mov is_op(s0, "mov"), ismov
+        if ismov = 0 {
+            mov 0, i
+            loop {
+                cmp nops, i
+                jge break
+                mov a0, cur
+                if i = 1 { mov b0, cur }
+                mov in_xmm(cur), y
+                if y != 0 {
+                    mov cur.ty, ty via rax
+                    mov is_decimal(ty), k
+                    if k = 0 {
+                        mov name_of(cur), pn
+                        mov cur.reg, regn via rax
+                        mov reg_name(regn), rnm
+                        call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", pn, " as u64, n.\n")
+                        call exit(1)
+                    }
+                }
+                inc i
+            }
+        }
+        if size0 = 0 {
+            if cvt = 0 {
+                if ismov = 0 {
+                    mov is_op(s0, "fit"), y
+                    if y = 0 {
+                        mov place_is_decimal(a0), y
+                        mov buse, dp
+                        if y != 0 { mov a0, dp }
+                        mov shown(dp), sn
+                        mov dp.kind, k via rax
+                        lea t_adec, spell
+                        mov 64, bits
+                        if k != P_CONST {
+                            mov dp.ty, ty via rax
+                            mov type_text(ty), spell
+                            mov ty.bits, bits via rax
+                        }
+                        mov decimal_hint(onm, bits), hint
+                        call eprint(path0, ":", line, ": error: ", onm, " works on whole numbers, and ", sn, " is ", spell, "\n    ", hint, "\n")
+                        call exit(1)
+                    }
+                }
+            }
+        }
+        mov 0, i
+        loop {
+            cmp nops, i
+            jge break
+            mov a0, cur
+            if i = 1 { mov b0, cur }
+            mov cur.kind, k via rax
+            if k != P_CONST {
+                mov cur.ty, ty via rax
+                mov 0, y
+                if ty != 0 { mov is_aggregate(ty), y }
+                if y != 0 {
+                    mov name_of(cur), an
+                    mov type_text(ty), spell
+                    call eprint(path0, ":", line, ": error: ", an, " is ", spell, ", which cannot be used whole\n    Work on its fields or items, one at a time.\n")
+                    call exit(1)
+                }
+            }
+            inc i
+        }
+        mov buse.kind, k
+        if k = P_MEM {
+            mov buse.reads_flag, ro
+            if ro != 0 {
+                mov 0, bad
+                mov is_op(s0, "ucomisd"), y
+                if y != 0 { mov 1, bad }
+                mov is_op(s0, "ucomiss"), y
+                if y != 0 { mov 1, bad }
+                if bad = 0 {
+                    mov name_of(buse), pn
+                    call eprint(path0, ":", line, ": error: ", pn, " is reached through a reads pointer, so nothing can be written there\n    Only read through it.\n")
+                    call exit(1)
+                }
+            }
+        }
+        if ismov = 0 {
+            mov 0, i
+            loop {
+                cmp nops, i
+                jge break
+                mov a0, cur
+                if i = 1 { mov b0, cur }
+                mov in_xmm(cur), y
+                if y != 0 {
+                    mov cur.ty, ty via rax
+                    mov is_decimal(ty), k
+                    if k = 0 {
+                        mov name_of(cur), pn
+                        mov cur.reg, regn via rax
+                        mov reg_name(regn), rnm
+                        call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", pn, " as u64, n.\n")
+                        call exit(1)
+                    }
+                }
+                mov cur.kind, k via rax
+                if k = P_REG {
+                    mov in_xmm(cur), y
+                    if y = 0 {
+                        mov cur.ty, ty via rax
+                        mov is_decimal(ty), k
+                        if k != 0 {
+                            mov name_of(cur), pn
+                            mov cur.reg, regn via rax
+                            mov reg_name(regn), rnm
+                            call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds whole numbers\n    Its bits read as a decimal can only be moved: mov ", pn, " as f64, x.\n")
+                            call exit(1)
+                        }
+                    }
+                }
+                inc i
+            }
+        }
+        mov 0, arm
+        if ismov != 0 { mov 1, arm }
+        if arm = 0 {
+            mov is_op(s0, "fit"), y
+            if y != 0 { mov 2, arm }
+        }
+        if arm = 0 {
+            if size0 != 0 { mov 3, arm }
+        }
+        if arm = 0 {
+            mov eq(onm, "cvtsi2sd"), y
+            if y = 0 { mov eq(onm, "cvtsi2ss"), y }
+            if y != 0 { mov 4, arm }
+        }
+        if arm = 1 {
+            mov a0.kind, k
+            mov a0.is_decimal, y
+            if k = P_CONST {
+                if y != 0 {
+                    mov 0, ad
+                    mov buse.ty, ty
+                    mov is_decimal(ty), ad
+                    if ad = 0 {
+                        mov shown(a0), sn
+                        mov name_of(buse), bn
+                        mov type_text(ty), spell
+                        call eprint(path0, ":", line, ": error: ", sn, " is a decimal, and ", bn, " is ", spell, "\n    To turn a decimal into a whole number, use fit.\n")
+                        call exit(1)
+                    }
+                    mov ty.bits, bits via rax
+                    call round_constant(path0, line, a0, bits)
+                    mov 0, gs
+                    mov buse.kind, k2
+                    if k2 = P_MEM {
+                        if bits = 64 { mov 1, gs }
+                    }
+                }
+            }
+            mov a0.kind, k
+            mov a0.is_decimal, y
+            if k = P_CONST {
+                if y = 0 {
+                    mov shown(a0), sn
+                    mov name_of(buse), bn
+                    mov buse.ty, ty
+                    mov type_text(ty), spell
+                    call eprint(path0, ":", line, ": error: ", sn, " is a whole number, and ", bn, " is ", spell, "\n    Write a decimal, such as ", sn, ".0.\n")
+                    call exit(1)
+                }
+            }
+            mov a0.kind, k
+            if k != P_CONST {
+                mov a0.ty, ta
+                mov buse.ty, tb
+                mov is_decimal(ta), ad
+                mov is_decimal(tb), bd
+                if ad != bd {
+                    mov name_of(a0), an
+                    mov name_of(buse), bn
+                    mov type_text(ta), spell
+                    mov type_text(tb), which
+                    call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, ": one is a decimal and the other is not\n    Whole number to decimal: cvtsi2sd.  Decimal to whole number: fit.  The same bits read another way: as.\n")
+                    call exit(1)
+                }
+                mov ta.bits, bits via rax
+                mov tb.bits, bits2 via rax
+                if bits != bits2 {
+                    mov in_xmm(a0), y
+                    if ad = 0 {
+                        if y != 0 {
+                            mov name_of(a0), an
+                            mov name_of(buse), bn
+                            mov type_text(ta), spell
+                            mov type_text(tb), which
+                            lea t_aw, art
+                            mov ta.letter, k via rax
+                            if k = 'i' { lea t_an, art }
+                            lea t_fitw, how
+                            if bits < bits2 { lea t_movw, how }
+                            call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Bits in an xmm register move only at their own size.  Move them into ", art, " ", spell, " first, then ", how, " it into ", bn, ".\n")
+                            call exit(1)
+                        }
+                    }
+                }
+                if bits != bits2 {
+                    if ad = 0 {
+                        mov name_of(a0), an
+                        mov name_of(buse), bn
+                        mov type_text(ta), spell
+                        mov type_text(tb), which
+                        lea t_aw, art
+                        mov tb.letter, k via rax
+                        if k = 'i' { lea t_an, art }
+                        lea t_fitw, how
+                        if bits < bits2 { lea t_movw, how }
+                        call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Bits go into an xmm register only at their own size.  First ", how, " ", an, " into ", art, " ", which, ".\n")
+                        call exit(1)
+                    }
+                }
+                if bits != bits2 {
+                    mov name_of(a0), an
+                    mov name_of(buse), bn
+                    mov type_text(ta), spell
+                    mov type_text(tb), which
+                    lea t_sd2ss, how
+                    if bits = 32 { lea t_ss2sd, how }
+                    call eprint(path0, ":", line, ": error: ", an, " is ", spell, " and ", bn, " is ", which, "\n    Change the size with ", how, ".\n")
+                    call exit(1)
+                }
+                mov 0, gs
+                mov a0.kind, k
+                mov buse.kind, k2
+                if k = P_MEM {
+                    if k2 = P_MEM { mov 1, gs }
+                }
+            }
+        }
+        if arm = 2 {
+            mov a0.kind, k
+            if k = P_CONST {
+                call eprint(path0, ":", line, ": error: fit needs a variable, not a constant\n    The translator already knows whether a constant fits: use mov.\n")
+                call exit(1)
+            }
+            mov 0, ad
+            mov a0.ty, ty
+            if ty != 0 { mov is_decimal(ty), ad }
+            if ad = 0 {
+                mov ans, yes
+                return
+            }
+            mov 0, bad
+            mov buse.ty, tb
+            mov is_decimal(tb), y
+            if y != 0 { mov 1, bad }
+            mov 0, y
+            if tb != 0 { mov is_pointer(tb), y }
+            if y != 0 { mov 1, bad }
+            if bad != 0 {
+                mov name_of(buse), bn
+                mov type_text(tb), spell
+                call eprint(path0, ":", line, ": error: fit turns a decimal into a whole number, and ", bn, " is ", spell, "\n    To change a decimal's size, use cvtss2sd or cvtsd2ss.\n")
+                call exit(1)
+            }
+            mov 0, bad
+            if tb != 0 {
+                mov tb.letter, k via rax
+                if k = 'u' {
+                    mov tb.bits, bits via rax
+                    if bits = 64 { mov 1, bad }
+                }
+            }
+            if bad != 0 {
+                call eprint(path0, ":", line, ": error: fit from a decimal into a u64 is not supported\n    Use an i64, or a u32.  It waits until a program needs it.\n")
+                call exit(1)
+            }
+            mov 1, gs
+            mov 1, xs
+            mov in_xmm(a0), y
+            if y != 0 { mov 0, xs }
+        }
+        if arm = 3 {
+            lea t_f64, wantn
+            if size0 = 32 { lea t_f32, wantn }
+            mov 0, i
+            loop {
+                cmp nops, i
+                jge break
+                mov a0, cur
+                if i = 1 { mov b0, cur }
+                mov cur.kind, k via rax
+                mov cur.is_decimal, y via rax
+                mov 0, bad
+                if k = P_CONST {
+                    if y = 0 { mov 1, bad }
+                }
+                if bad != 0 {
+                    mov shown(cur), sn
+                    call eprint(path0, ":", line, ": error: ", sn, " is a whole number, and ", onm, " works on ", wantn, "\n    Write a decimal, such as ", sn, ".0.\n")
+                    call exit(1)
+                }
+                if k != P_CONST {
+                    mov cur.ty, ty via rax
+                    mov 0, ad
+                    mov is_decimal(ty), bd
+                    if bd != 0 {
+                        mov ty.bits, bits via rax
+                        if bits = size0 { mov 1, ad }
+                    }
+                    if ad = 0 {
+                        mov name_of(cur), pn
+                        mov type_text(ty), spell
+                        lea t_cvthi, hint
+                        if bd != 0 {
+                            lea t_cvth32, hint
+                            if size0 = 64 { lea t_cvth64, hint }
+                        }
+                        call eprint(path0, ":", line, ": error: ", onm, " works on ", wantn, ", and ", pn, " is ", spell, "\n    ", hint, "\n")
+                        call exit(1)
+                    }
+                }
+                inc i
+            }
+            mov buse.kind, k
+            if k = P_CONST {
+                mov shown(buse), sn
+                mov shown(a0), sn2
+                mov 0, ad
+                mov eq(onm, "ucomisd"), y
+                if y != 0 { mov 1, ad }
+                mov eq(onm, "ucomiss"), y
+                if y != 0 { mov 1, ad }
+                lea t_written, how
+                lea t_dot, tail
+                if ad != 0 {
+                    lea t_compared, how
+                    lea t_uturn, tail
+                }
+                call eprint(path0, ":", line, ": error: a constant cannot come second in ", onm, "\n    The second is the one ", how, ".  Write ", onm, " ", sn, ", ", sn2, tail, "\n")
+                call exit(1)
+            }
+            mov a0.kind, k
+            if k = P_CONST { call round_constant(path0, line, a0, size0) }
+            mov 0, xs
+            mov buse.kind, k
+            if k = P_MEM { mov 1, xs }
+        }
+        if arm = 4 {
+            mov 32, bits
+            mov eq(onm, "cvtsi2sd"), y
+            if y != 0 { mov 64, bits }
+            mov a0.kind, k
+            mov a0.is_decimal, y
+            if k = P_CONST {
+                if y != 0 {
+                    mov shown(a0), sn
+                    call eprint(path0, ":", line, ": error: ", onm, " turns a whole number into a decimal, and ", sn, " is a decimal\n    Use mov.\n")
+                    call exit(1)
+                }
+            }
+            if k != P_CONST {
+                mov a0.ty, ty
+                mov 0, ad
+                mov 0, bad
+                mov is_decimal(ty), bd
+                if bd != 0 {
+                    mov 1, ad
+                    mov 1, bad
+                }
+                mov 0, y
+                if ty != 0 { mov is_pointer(ty), y }
+                if y != 0 { mov 1, bad }
+                if bad != 0 {
+                    mov name_of(a0), an
+                    mov type_text(ty), spell
+                    lea t_nptr, hint
+                    if ad != 0 { lea t_chgdec, hint }
+                    call eprint(path0, ":", line, ": error: ", onm, " turns a whole number into a decimal, and ", an, " is ", spell, "\n    ", hint, "\n")
+                    call exit(1)
+                }
+                mov 0, bad
+                if ty != 0 {
+                    mov ty.letter, k2 via rax
+                    if k2 = 'u' {
+                        mov ty.bits, bits2 via rax
+                        if bits2 = 64 { mov 1, bad }
+                    }
+                }
+                if bad != 0 {
+                    call eprint(path0, ":", line, ": error: ", onm, " from a u64 is not supported\n    Use an i64 if the value fits one.  It waits until a program needs it.\n")
+                    call exit(1)
+                }
+            }
+            mov 0, ad
+            mov buse.ty, ty
+            mov is_decimal(ty), y
+            if y != 0 {
+                mov ty.bits, bits2 via rax
+                if bits2 = bits { mov 1, ad }
+            }
+            if ad = 0 {
+                mov name_of(buse), bn
+                mov type_text(ty), spell
+                lea t_anf64, which
+                lea t_use32, hint
+                if bits = 32 {
+                    lea t_anf32, which
+                    lea t_use64, hint
+                }
+                call eprint(path0, ":", line, ": error: ", onm, " makes ", which, ", and ", bn, " is ", spell, "\n    ", hint, "\n")
+                call exit(1)
+            }
+            mov 1, gs
+            mov a0.kind, k
+            if k != P_CONST {
+                mov 0, y
+                mov a0.ty, ty
+                if ty != 0 {
+                    mov ty.letter, k2 via rax
+                    if k2 = 'i' {
+                        mov ty.bits, bits2 via rax
+                        if bits2 >= 32 { mov 1, y }
+                    }
+                }
+                if y != 0 { mov 0, gs }
+            }
+            mov 0, xs
+            mov buse.kind, k
+            if k = P_MEM { mov 1, xs }
+        }
+        if arm = 0 {
+            mov 64, fromb
+            mov 32, tob
+            mov eq(onm, "cvtss2sd"), y
+            if y != 0 {
+                mov 32, fromb
+                mov 64, tob
+            }
+            mov a0.kind, k
+            if k = P_CONST {
+                mov a0.is_decimal, y
+                if y = 0 {
+                    mov shown(a0), sn
+                    call eprint(path0, ":", line, ": error: ", sn, " is a whole number\n    Write a decimal, such as ", sn, ".0.\n")
+                    call exit(1)
+                }
+                call round_constant(path0, line, a0, fromb)
+            }
+            if k != P_CONST {
+                mov a0.ty, ty
+                mov 0, ad
+                mov is_decimal(ty), bd
+                if bd != 0 {
+                    mov ty.bits, bits via rax
+                    if bits = fromb { mov 1, ad }
+                }
+                if ad = 0 {
+                    mov name_of(a0), an
+                    mov type_text(ty), spell
+                    lea t_turnw, hint
+                    if bd != 0 { lea t_already, hint }
+                    call eprint(path0, ":", line, ": error: ", onm, " changes an f", fromb, " into an f", tob, ", and ", an, " is ", spell, "\n    ", hint, "\n")
+                    call exit(1)
+                }
+            }
+            mov 0, ad
+            mov buse.ty, ty
+            mov is_decimal(ty), y
+            if y != 0 {
+                mov ty.bits, bits via rax
+                if bits = tob { mov 1, ad }
+            }
+            if ad = 0 {
+                mov name_of(buse), bn
+                mov type_text(ty), spell
+                lea t_back32, which
+                if tob = 32 { lea t_back64, which }
+                call eprint(path0, ":", line, ": error: ", onm, " makes an f", tob, ", and ", bn, " is ", spell, "\n    Use ", which, ".\n")
+                call exit(1)
+            }
+            mov 0, xs
+            mov buse.kind, k
+            if k = P_MEM { mov 1, xs }
+        }
+        mov s0.via_reg, vr
+        mov 0, xmmvia
+        if vr != REG_NONE {
+            mov is_xmm(vr), y
+            if y != 0 { mov 1, xmmvia }
+        }
+        if xmmvia != 0 {
+            if xs = 0 {
+                mov reg_name(vr), rnm
+                call eprint(path0, ":", line, ": error: this line needs no scratch register for decimals\n    Remove via ", rnm, ".\n")
+                call exit(1)
+            }
+            if vr = XMM15 {
+                call eprint(path0, ":", line, ": error: via xmm15 is not needed\n    xmm15 is already the scratch register for decimals.  Remove via, or name another one.\n")
+                call exit(1)
+            }
+            mov vr, xscratch
+            mov REG_NONE, s0.via_reg
+        }
+        if xmmvia = 0 {
+            if xs != 0 { mov XMM15, xscratch }
+        }
+        call assign_scratch(s0, a0, b0, gs, path0)
+        if xscratch != REG_NONE {
+            if xmmvia != 0 { mov vr, s0.via_reg }
+            mov 0, i
+            loop {
+                cmp nops, i
+                jge break
+                mov a0, cur
+                if i = 1 { mov b0, cur }
+                mov cur.kind, k via rax
+                if k = P_REG {
+                    mov cur.reg, regn via rax
+                    if regn = xscratch {
+                        mov name_of(cur), pn
+                        mov reg_name(xscratch), rnm
+                        call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", the scratch register this line uses for decimals\n    Name another with via, as in: ", onm, " a, b via xmm14\n")
+                        call exit(1)
+                    }
+                }
+                inc i
+            }
+        }
+        mov 1, ans
+        mov ans, yes
+    }
+}
+
 function check_op {
     regs rbx prog : *Prog
           r12 d0 : *Decl
@@ -9670,7 +10456,7 @@ function check_op {
         mov a, a0
         mov b, b0
         mov prog.path, path0
-        mov line_is_decimal(s0, a0, b0), y
+        mov check_decimal_op(prog, s0, a0, b0), y
         if y != 0 { return }
         call check_op_types(prog, d0, f0, s0, a0, b0)
         mov scratch_needed(s0, a0, b0), own0

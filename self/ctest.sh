@@ -178,7 +178,26 @@ owns() {
         -e 'is a register this line reads' \
         -e 'is the register of' \
         -e 'a register the address of' \
-        -e 'cannot be shifted by a count'
+        -e 'cannot be shifted by a count' \
+        -e 'which holds decimals' \
+        -e 'which holds whole numbers' \
+        -e 'works on whole numbers, and' \
+        -e 'is a decimal, and' \
+        -e 'Bits in an xmm register' \
+        -e 'Bits go into an xmm register' \
+        -e 'Change the size with' \
+        -e 'fit needs a variable, not a constant' \
+        -e 'fit turns a decimal into a whole number' \
+        -e 'fit from a decimal into a u64' \
+        -e 'turns a whole number into a decimal' \
+        -e 'from a u64 is not supported' \
+        -e 'makes an f' \
+        -e 'changes an f' \
+        -e 'works on an f' \
+        -e 'this line needs no scratch register for decimals' \
+        -e 'via xmm15 is not needed' \
+        -e 'the scratch register this line uses for decimals' \
+        -e 'which cannot be used whole'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
