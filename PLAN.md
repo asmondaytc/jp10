@@ -667,7 +667,7 @@ mov 0, sent                  # count is now destroyed
 add 1, count                 # error: count was destroyed by sent, one line up
 ```
 
-**You write the declaration, and the translator holds you to it.** If the code touches something that is not listed, it names it and stops. It never adds it for you. Something listed but never touched gives a warning. The result register is not listed under changes, because returns already names it. A library’s own private variables are not listed either.
+**You write the declaration, and the translator holds you to it.** If the code touches something that is not listed, it names it and stops. It never adds it for you. Something listed but never touched gives a warning. The result register is not listed under changes, because returns already names it. A caller of a library does not list the library’s private variables; the library’s own functions do.
 
 - Reading a variable needs it in `uses` or in `changes`; writing it needs it in `changes`. A variable in both gets a warning, because `changes` is enough. This holds through the functions it runs: what they use or change must be in its own lists.
 - Listing the result register in `changes` is an error.
@@ -1288,7 +1288,7 @@ Some C names cannot be used in JP10 because they are instructions, keywords or s
 
 **What you write by hand survives running it again** because it lives in a second, small library that uses the generated one, such as `mysdl.j10` with `use sdl2`. `jp10 header` writes only its own file, so running it again replaces nothing you wrote. A program that needs the extra lines uses both libraries, as chapter 5 asks.
 
-**Some things need a hand-written line.** A few common calls, such as `SDL_LoadWAV` and `g_signal_connect`, are C macros and not real functions. The description file points them at the function underneath.
+**Some things need a hand-written line.** A few common calls, such as `SDL_LoadWAV` and `g_signal_connect`, are C macros and not real functions. Call the function under the macro, as its header shows: a `c` line cannot name another function than its own.
 
 ### What the translator must handle
 
@@ -1445,7 +1445,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 | 9. Everyday libraries | Libraries written in JP10: files and folders, sorting, text that grows, and hashing | `dupes` finds duplicate files, as nasmkit's does. Ted writes `dupes` |
 | learn | `jp10 learn FILE.c [NAME]`: each C function as gcc compiled it, in JP10, with its C beside it. A tool for reading, not a C compiler; nothing it prints is used by the translator. In four parts (see "jp10 learn: where it stands") | The lessons' output builds with no edits and agrees with the C on 10,000 inputs each, in the three builds; so do 500 random functions; it never crashes or hangs on JP10's own source |
 | 10. SDL | The sdl2 description file: graphics, input and sound | A small game runs with sound effects |
-| 11. GTK | The gtk3 description file, with Cairo drawing | A window with a menu, a text box and a drawing area works |
+| 11. GTK | The gtk3 description file, and a markdown editor, `mdedit`, with it | The editor works; its styles, preview and saved file are what the markdown library says; and everything GTK gave is handed back. Cairo draws its icons |
 
 **Later, if needed.** These are left out until a program needs them, and nothing stops them coming later:
 
@@ -1905,11 +1905,13 @@ functions
 
 **Stage 11: where it stands** (kept up to date during the stage; enough to carry on from).
 
-*What Ted asked for.* GTK, tested with a markdown editor for people who don't remember markdown (`mdedit` until Ted chooses a name). One window: a toolbar, the text, and a preview beside it that follows as you type. The toolbar inserts or wraps the selection: headings 1 to 3, bold, italic, inline code, code block, bullet list, numbered list, quote, link, horizontal rule, table; each button's tooltip shows the markdown it writes. In the text the markdown is styled as you type, its symbols still there and editable. New, open, save, save as, with a question before unsaved work is lost; the title has the file name and a mark when changed; undo and redo; Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z. Our own name and icons. It understands headings, paragraphs, bold, italic, inline code, fenced code blocks, bullet and numbered lists two deep, quotes, links, horizontal rules and pipe tables; and math, `$...$` and `$$...$$`, in its own colour and a fixed-width font, in the text and the preview, exactly as written, with nothing inside read as markdown (drawing it as math is for later). Anything else is plain text. Six parts, each committed and then stopped: 1. on paper; 2. the markdown with no window; 3. GTK itself; 4. the editor; 5. the test that the editor does what the library says; 6. the docs.
+*What Ted asked for.* GTK, tested with a markdown editor for people who don't remember markdown, `mdedit`. One window: a toolbar, the text, and a preview beside it that follows as you type. The toolbar inserts or wraps the selection: headings 1 to 3, bold, italic, inline code, code block, bullet list, numbered list, quote, link, horizontal rule, table; each button's tooltip shows the markdown it writes. In the text the markdown is styled as you type, its symbols still there and editable. New, open, save, save as, with a question before unsaved work is lost; the title has the file name and a mark when changed; undo and redo; Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z. Our own name and icons. It understands headings, paragraphs, bold, italic, inline code, fenced code blocks, bullet and numbered lists two deep, quotes, links, horizontal rules and pipe tables; and math, `$...$` and `$$...$$`, in its own colour and a fixed-width font, in the text and the preview, exactly as written, with nothing inside read as markdown (drawing it as math is for later). Anything else is plain text. Six parts, each committed and then stopped: 1. on paper; 2. the markdown with no window; 3. GTK itself; 4. the editor; 5. the test that the editor does what the library says; 6. the docs.
 
 *Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 so far, all in stage 10). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
 
-*Part 1 (on paper): done; waiting for Ted's answers to the questions at the end of this section.*
+*Part 1 (on paper): done, and Ted answered the questions (Dec 22, 2026): all as suggested, at the end of this section.*
+
+*The order of work from here (Ted, Dec 22, 2026).* The test audit's fixes; then 0 where C takes a callback, alone in its commit and in main before slice 3 of the JP10 translator; then the `jp10 header` fault, the name lookup, and part 2. The language is frozen while the translator is written, in a worktree of its own: 0 for a callback is the only change to it. Both worktrees run tests on this computer, so each uses `JP10_JOBS=4`.
 
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
 
@@ -1924,15 +1926,15 @@ functions
 
 *Where Ted's prompt and this file disagree.*
 
-1. Chapter 11 says stage 11 is finished when "a window with a menu, a text box and a drawing area works", with Cairo drawing. The prompt has a toolbar, and no menu and no drawing area (question 5).
+1. Chapter 11 said stage 11 is finished when "a window with a menu, a text box and a drawing area works", with Cairo drawing. The prompt has a toolbar, and no menu and no drawing area (question 5; chapter 11 now says what was agreed).
 2. The prompt wants cmark's HTML to match for the whole subset; cmark knows no tables and no math, and reads `$a*b*c$` as emphasis (question 9).
 3. Both speak of a hand-written library for macros such as `g_signal_connect`. JP10 cannot write that one: `callback` is a type only for a `c` line's argument, so no JP10 function can be handed a callback to pass on (questions 1 and 2).
 
-*Unclear, missing or contradicting in this file.*
+*Unclear, missing or contradicting in this file* (chapters 5 and 9 are now put right).
 
-- Chapter 9 says "the description file points them at the function underneath", but a `c` line has no way to name another function: its name is C's.
+- Chapter 9 said "the description file points them at the function underneath", but a `c` line has no way to name another function: its name is C's.
 - Nothing says whether 0 may go where C takes a callback. It may not today: "takes a callback, but the argument is not a function". 190 functions in GTK take a function that hands data back, which C programs nearly always leave as NULL. (A struct's field is a `*u8`, so SDL's `mov 0, wanted.callback_` works.)
-- Chapter 5 says "A library's own private variables are not listed either". That is so for its callers; its own functions must list them, and jp10 holds them to it.
+- Chapter 5 said "A library's own private variables are not listed either". That is so for its callers; its own functions must list them, and jp10 holds them to it.
 - Chapter 2 says a kept callback is not covered. What it does not say is that a function cannot even list such a change honestly: `dirty is in the changes of g, but g never changes it` is a warning (question 3).
 
 *How callbacks work with the contracts.*
@@ -1960,7 +1962,7 @@ functions
 | --- | --- |
 | `lib/gtk3.j10` (new) | Written by `jp10 header`, never by hand |
 | `src/header.c` | A pointer to a typedef of `char` is a text, `*u8` |
-| `src/check.c` | Names found through a table instead of one by one; 0 for a callback, if question 1 is a yes |
+| `src/check.c` | Names found through a table instead of one by one; 0 for a callback |
 | `src/main.c` | `gtk3` joins the libraries that come with JP10; "comes in stage 11" goes |
 | `lib/syscalls.j10`, `lib/files.j10` | `rename`, `fsync`, `fchmod`, `readlink`, and `file_replace` over them (question 7) |
 | `apps/mdedit/markdown.j10` (new) | Reads markdown: the blocks and the spans |
@@ -2083,7 +2085,13 @@ functions
 - **Part 5.** Lists of actions, typed and clicked with `xdotool` at the places `gtksee` gives, hand-made and random with a seed. Then the text is the one the same actions give in a model with no GTK; the styles in the text box are the ones `mdshow` gives for that text, at every character; so is the preview; and the saved file is the text, byte for byte. Afterwards the same text is opened fresh and must look the same, which finds a style left behind. The CPU idle and while typing, with a wide limit, and memory after 1 and after 20 files.
 - **Broken copies:** a style left on text no longer bold, a place counted in bytes given as characters, math read as markdown, an undo one change short, a save written over the old file, `g_free` left out, a callback that keeps no `rbx`.
 
-*Questions for Ted, each with a suggested answer.*
+*The questions, each with the answer suggested. Ted took every one as suggested (Dec 22, 2026), with these notes:*
+
+- 1: yes, and it is the only change to the language during the freeze. As small as possible: 0 only, nothing else in a callback's place. Its own commit, with tests, and a note under "Notes for the next version" (not in `tests/public.list`, which holds `lib/` only).
+- 2 and 3: no, as suggested.
+- 6: yes, `lib/gtk3.j10` is kept the same way as `lib/sdl2.j10`. The `gchar` fault and the slow lookup are faults of the tool, each fixed in a commit of its own.
+- 16: the name is `mdedit`, in `apps/mdedit/`.
+
 
 1. LANGUAGE. **0 where C takes a callback.** `g_signal_connect` is `g_signal_connect_data` with 0 for one of its two functions, and jp10 refuses that. Suggested: yes, 0 may go to a `c` line's `callback` argument and means none, as with a pointer. It was an error before, so nothing written changes. Without it, each such call needs a callback of ours that does nothing.
 2. LANGUAGE. **A JP10 function that takes a callback,** or a `c` line that names another function than its own, so that `g_signal_connect` could be written by hand. Suggested: neither. With question 1 the call is one line; I count how often it hurts. Chapter 9's sentence about pointing a macro at a function is then changed to say: call the function under it.
@@ -2100,7 +2108,7 @@ functions
 13. **The preview.** Suggested: a second text box that cannot be edited, which scrolls to the block the cursor is in. Tables in a fixed-width font with their columns lined up. A link shows its address as a tooltip and does not open a browser.
 14. **What it opens.** Suggested: UTF-8 text only, up to 64 MB; anything else is refused with a message and not touched. Line ends and a missing last newline are saved as they were.
 15. **More shortcuts.** Suggested: Ctrl+N, Ctrl+O, Ctrl+Shift+S, Ctrl+Q, Ctrl+K for a link, and Ctrl+Shift+Z and Ctrl+Y for redo.
-16. **Where it lives.** Suggested: `apps/mdedit/`, beside `games/`. Its libraries start with `md`, so the name Ted chooses changes one file and one text.
+16. **Where it lives.** Suggested: `apps/mdedit/`, beside `games/`. Its libraries start with `md`, so another name would change one file and one text.
 
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1". **1.2** adds SDL and `return f(x)`; `jp10 --version` prints `JP10 1.2`. Its notes are "Notes for version 1.2".
 
