@@ -1,2 +1,2 @@
 tests/errors/read_char_at_line_end.j10:3: error: this character constant has no closing '
-    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \0 \\ \" \'.
+    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \n \t \r \0 \\ \" \'.

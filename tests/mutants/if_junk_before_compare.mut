@@ -1,0 +1,13 @@
+# In the test build, an if on indexed memory fills r11 with junk before it compares.
+file lower.c
+old
+            prepare_place(L, c->line, (Place *)y, pool, 1, &next);
+        }
+        {
+new
+            prepare_place(L, c->line, (Place *)y, pool, 1, &next);
+            if (next > 0)
+                junk(L, c->line, R11);
+        }
+        {
+end

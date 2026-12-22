@@ -1,0 +1,310 @@
+######################################################################
+##  wallgame.j10: lightwall's frames, turns, rounds and scores
+######################################################################
+# The game counts frames, 60 to a second, and never looks at a clock: the
+# program that runs it says when a frame has passed.  The riders move
+# every so many frames (Setup's frames).  So the same settings and the
+# same presses at the same frames are the same game, in a window or not.
+#
+# Riders are counted from 0, the players first and then the drones.
+library wallgame
+use wallgrid
+use walldrone
+
+const   # what happened in a frame: the bits of game_frame's answer
+        public DID_STEP  = 1           # the riders moved
+        public DID_TURN  = 2           # a player turned
+        public DID_CRASH = 4
+        public DID_WIN   = 8           # the round is won: by winner
+        public DID_DRAW  = 16          # the round is over and nobody won it
+        public DID_START = 32          # a new round: everything is new
+        public DID_END   = 64          # and winner has won the game
+        # what the game is doing: a step number, as a drone has
+        public PLAYING   = 0
+        public BETWEEN   = 1           # a round is over: the next comes by itself
+        public OVER      = 2           # someone has won the game
+        public REST      = 90          # frames between two rounds
+        public WAITING   = 3           # a player's turns waiting, at most
+
+struct  public Setup {
+            seed:    u64               # the drones' random numbers
+            players: i64               # 0 to 2
+            drones:  i64               # 0 to 4; 2 to 4 riders in all
+            frames:  i64               # frames from one step to the next, 1 to 60
+            points:  i64               # rounds to win, 1 to 99
+        }
+        Queue {
+            n:    i32
+            ways: i32[WAITING]
+        }
+
+data    public round_no : i64 = 0      # from 1
+        public frame    : i64 = 0      # frames since game_start, pauses too
+        public paused   : i64 = 0      # 1: nothing moves
+        public winner   : i64 = -1     # of the last round; -1: nobody, or not over
+        public doing    : i64 = OVER
+        public steps    : i64 = 0      # steps in this round
+        public crashes  : i64 = 0      # who crashed in the last step: riders_step's bits
+        tick     : i64 = 0             # frames since the last step, or the round's end
+        # where the riders start, and which way: no two face each other
+        first_x  : i32[RIDERS] = { 10, 69, 45, 34 }
+        first_y  : i32[RIDERS] = { 24, 31, 7, 48 }
+        first_w  : i32[RIDERS] = { RIGHT, LEFT, DOWN, UP }
+
+buffers public scores : i64[RIDERS]
+        rules   : Setup
+        queues  : Queue[RIDERS]
+        turns   : i32[RIDERS]          # what each drone decided
+
+functions
+    public game_start(rdi setup: reads *Setup)
+        returns rax status: i64        # 0, or -22: settings that are not allowed,
+                                       # and nothing is changed
+        uses    first_x, first_y, first_w
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes grid, riders, scores, crashes, rules, queues
+        changes round_no, frame, paused, winner, doing, steps, tick
+    # a player wants to go this way: at the next step, or after the turns
+    # already waiting.  The way it goes already, straight back, a fourth
+    # turn, and a press between rounds do nothing.
+    public game_press(rdi n: i64, rsi way: i32)
+        uses    riders, rules, doing
+        changes rax, rcx, rdx, rsi, rdi, r11, queues
+    public game_pause()                # on, or off again
+        changes rax, paused
+    public game_frame()                # one frame
+        returns rax did: i64           # the DID_ bits
+        uses    ahead, rules, first_x, first_y, first_w
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes grid, riders, scores, crashes, queues, turns
+        changes round_no, frame, winner, doing, steps, tick
+        uses    paused
+
+    # ---- the library's own ----
+    round_start()
+        uses    rules, first_x, first_y, first_w
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes grid, riders, queues, crashes, round_no, winner, doing, steps, tick
+    take_turns()                       # every rider's way for this step
+        returns rax did: i64           # DID_TURN, or 0
+        uses    ahead, rules
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    grid
+        changes riders, queues, turns
+    round_judge()                      # after a step: is the round over?
+        returns rax did: i64           # DID_WIN, DID_DRAW, DID_END, or 0
+        uses    riders, rules
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes scores, winner, doing, tick
+
+code
+function game_start {
+    regs  rcx n : i64
+          rdx m : i64
+
+    mov -22, status
+    mov setup.players, n
+    mov setup.drones, m
+    if n < 0 || n > 2 || m < 0 || m > RIDERS { return }
+    add n, m
+    if m < 2 || m > RIDERS { return }
+    if setup.frames < 1 || setup.frames > 60 { return }
+    if setup.points < 1 || setup.points > 99 { return }
+
+    mov setup.seed, rules.seed
+    mov setup.players, rules.players
+    mov setup.drones, rules.drones
+    mov setup.frames, rules.frames
+    mov setup.points, rules.points
+    mov 0, n
+    loop {
+        mov 0, scores[n]
+        inc n
+        cmp RIDERS, n
+    } jl
+    mov 0, round_no
+    mov 0, frame
+    mov 0, paused
+    call round_start()
+    mov 0, status
+}
+
+function round_start {
+    regs  rbx n  : i64
+          r12 m  : i64
+          rax at : i32
+          rdi x  : i32
+          rsi y  : i32
+          rdx w  : i32
+
+    inc round_no
+    mov -1, winner
+    mov PLAYING, doing
+    mov 0, steps
+    mov 0, tick
+    mov 0, crashes
+    call grid_clear()
+    call drones_start(rules.seed, round_no)
+    preserve rbx, r12 {
+        mov rules.players, m
+        add rules.drones, m
+        mov 0, n
+        loop {
+            mov 0, queues[n].n
+            mov first_x[n], x
+            mov first_y[n], y
+            mov place_of(x, y), at
+            mov first_w[n], w
+            call rider_place(n, at, w)
+            inc n
+            cmp m, n
+        } jl
+    }
+}
+
+function game_press {
+    regs  rax last : i32
+          rcx q    : *Queue
+          rdx k    : i32
+
+    if doing != PLAYING || n < 0 || n >= rules.players || way < UP || way > LEFT { return }
+    if riders[n].moving = 0 { return }
+    lea queues[n], q
+    mov q.n, k
+    if k >= WAITING { return }
+    mov riders[n].way, last            # the way it will be going by then
+    if k > 0 { mov q.ways[k - 1], last }
+    xor way, last                      # the same way: 0; straight back: 2
+    test 1, last
+    jnz { return }                     # a turn left or right: skip
+    mov way, q.ways[k]
+    inc q.n
+}
+
+function game_pause {
+    regs  rax now : i64
+
+    mov 1, now
+    sub paused, now
+    mov now, paused
+}
+
+# The drones decide first, all of them before any rider turns, so a drone
+# knows no more than what can be seen on the grid.
+function take_turns {
+    regs  rbx n    : i64
+          r12 m    : i64
+          r13 any  : i64
+          rax turn : i32
+          rcx q    : *Queue
+          rdx w    : i32
+
+    preserve rbx, r12, r13 {
+        mov 0, any
+        mov rules.players, m
+        add rules.drones, m
+        mov rules.players, n
+        loop {
+            cmp m, n
+            jge break
+            mov 0, turn
+            if riders[n].moving = 1 { mov drone_turn(n), turn }
+            mov turn, turns[n]
+            inc n
+        }
+
+        mov 0, n
+        loop {
+            if n < rules.players {
+                lea queues[n], q
+                if q.n > 0 && riders[n].moving = 1 {
+                    mov q.ways[0], w
+                    mov w, riders[n].way
+                    mov q.ways[1], w   # the others move up
+                    mov w, q.ways[0]
+                    mov q.ways[2], w
+                    mov w, q.ways[1]
+                    dec q.n
+                    mov DID_TURN, any
+                }
+            } else {
+                mov riders[n].way, w
+                add turns[n], w
+                and 3, w               # round from LEFT to UP, and back
+                mov w, riders[n].way
+            }
+            inc n
+            cmp m, n
+        } jl
+        mov any, did
+    }
+}
+
+function round_judge {
+    regs  rcx n    : i64
+          rdx left : i64               # riders still moving
+          rsi last : i64               # one of them
+
+    mov 0, left
+    mov 0, last
+    mov 0, n
+    loop {
+        if riders[n].moving = 1 {
+            inc left
+            mov n, last
+        }
+        inc n
+        cmp RIDERS, n
+    } jl
+    mov 0, did
+    if left > 1 { return }
+
+    mov 0, tick
+    mov BETWEEN, doing
+    mov DID_DRAW, did
+    if left = 0 { return }
+    mov last, winner
+    mov DID_WIN, did
+    inc scores[last]
+    mov scores[last], n
+    if n >= rules.points {
+        mov OVER, doing
+        or DID_END, did
+    }
+}
+
+function game_frame {
+    regs  rbx all : i64
+          rax v   : i64
+
+    inc frame
+    mov 0, did
+    if paused != 0 || doing = OVER { return }
+    inc tick
+    if doing = BETWEEN {
+        if tick >= REST {
+            call round_start()
+            mov DID_START, did
+        }
+        return
+    }
+    mov tick, v
+    if v < rules.frames {
+        mov 0, did
+        return
+    }
+    preserve rbx {
+        mov 0, tick
+        inc steps
+        mov take_turns(), all
+        or DID_STEP, all
+        mov riders_step(), v
+        mov v, crashes
+        if v != 0 {
+            or DID_CRASH, all
+            mov round_judge(), v
+            or v, all
+        }
+        mov all, did
+    }
+}

@@ -203,13 +203,24 @@ local function count(img, x1, y1, x2, y2, c, tol)
 end
 local function rgb(c) return string.format("%d,%d,%d", math.floor(c[1] + 0.5), math.floor(c[2] + 0.5), math.floor(c[3] + 0.5)) end
 
--- The processes whose name (/proc/PID/comm) is NAME: { pid, tty_nr }.
+-- The processes of this test whose name (/proc/PID/comm) is NAME: { pid,
+-- tty_nr }.  Another copy of the project may be running the same tests, so
+-- only programs in this run's own folder count (/proc/PID/exe; one that has
+-- ended has none).  x11.sh keeps a menu and a notty of another folder
+-- running all the time, to hold this.
+local OWN = WORK:gsub("/work$", "") .. "/"
 local function processes(name)
   local list = {}
   for _, pid in ipairs(system.list_dir("/proc") or {}) do
     if pid:match("^%d+$") then
       local comm = read_file("/proc/" .. pid .. "/comm")
+      local exe = ""
       if comm and comm:gsub("\n$", "") == name then
+        local p = io.popen("readlink /proc/" .. pid .. "/exe 2>/dev/null")
+        exe = p:read("*a")
+        p:close()
+      end
+      if exe:sub(1, #OWN) == OWN then
         local stat = read_file("/proc/" .. pid .. "/stat") or ""
         -- after the name in brackets: state, ppid, pgrp, session, tty_nr
         local tty = stat:match("%) %S+ %d+ %d+ %d+ (%-?%d+)")
@@ -532,11 +543,15 @@ local function tests()
     do
       -- the program has the window's terminal as its controlling terminal:
       -- gdb could set it, so it gave no warning in the window
+      -- (the menu run before under F5 may still be ending)
+      wait(function() return #processes("menu") == 1 end, 10)
       local menus = processes("menu")
       check("under F9 the program's controlling terminal is the window's, so gdb gives no warning there",
             #menus == 1 and menus[1].tty ~= 0,
             #menus .. " processes named menu" .. (menus[1] and (", tty " .. menus[1].tty) or ""))
     end
+    check("the window's own notty is running, and is the only one counted", #processes("notty") == 1,
+          #processes("notty") .. " running")
     check("the register panel works as always: it shows start's line",
           J.reg_panel().rows[1] ~= nil and sess().snap.line ~= nil)
     step("F9")

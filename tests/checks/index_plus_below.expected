@@ -1,0 +1,1 @@
+tests/checks/index_plus_below.j10:21: check: index -3 + 2 is outside buf, which has 16 items

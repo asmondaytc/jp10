@@ -1,0 +1,7 @@
+# Only one turn waits, so the second of two quick ones is lost.
+file wallgame.j10
+old
+    if k >= WAITING { return }
+new
+    if k >= 1 { return }
+end

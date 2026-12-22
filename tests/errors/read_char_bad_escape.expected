@@ -1,2 +1,2 @@
 tests/errors/read_char_bad_escape.j10:18: error: \q is not an escape JP10 knows
-    Use one of \n \t \0 \\ \" \'.  To write a backslash itself, use '\\'.
+    Use one of \n \t \r \0 \\ \" \'.  To write a backslash itself, use '\\'.

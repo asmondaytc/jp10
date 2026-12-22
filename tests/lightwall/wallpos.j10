@@ -1,0 +1,323 @@
+######################################################################
+##  wallpos.j10: lightwall's rules on positions made by hand
+######################################################################
+# Each case says where up to four riders start, the way each goes at every
+# step (a letter for each step: u r d l; none: no such rider), and, worked out by hand, in
+# which step the first crash comes and who is in it.  Each case is played
+# with the riders in all 24 orders: the order must make no difference.
+program wallpos
+use print
+use wallgrid
+use walldrone
+
+const   CASES = 21
+
+data    # a line for each case, the riders side by side; JP10 has no table of
+        # structs with values, so each part is an array of its own
+        names : reads *u8[CASES] = {
+            "head-on, side by side",
+            "head-on, 1 square between",
+            "head-on, 2 squares between",
+            "head-on, up and down",
+            "two reach a corner square",
+            "three reach one square",
+            "four reach one square",
+            "two meet, two drive on",
+            "into the square another leaves",
+            "across another's wall",
+            "just in front of another",
+            "side by side, no crash",
+            "the top edge",
+            "the right edge",
+            "the bottom edge",
+            "the left edge",
+            "its own wall",
+            "boxed in, then up",
+            "boxed in, then right",
+            "boxed in, then down",
+            "two walls in one step" }
+        xs    : i32[CASES * 4] = {
+             10, 11,  0,  0,
+             10, 12,  0,  0,
+             10, 13,  0,  0,
+             10, 10,  0,  0,
+             10, 11,  0,  0,
+             10, 12, 11,  0,
+             10, 12, 11, 11,
+             10, 12, 40, 50,
+             10, 11,  0,  0,
+             10, 12,  0,  0,
+             10, 12,  0,  0,
+             10, 10,  0,  0,
+              5, 40,  0,  0,
+             77, 40,  0,  0,
+              5, 40,  0,  0,
+              2, 40,  0,  0,
+             10, 40,  0,  0,
+             10, 40,  0,  0,
+             10, 40,  0,  0,
+             10, 40,  0,  0,
+             10, 40, 30, 60 }
+        ys    : i32[CASES * 4] = {
+              5,  5,  0,  0,
+              5,  5,  0,  0,
+              5,  5,  0,  0,
+              5,  7,  0,  0,
+              5,  6,  0,  0,
+              5,  5,  4,  0,
+              5,  5,  4,  6,
+              5,  5, 20, 20,
+              5,  5,  0,  0,
+              5,  3,  0,  0,
+              5,  4,  0,  0,
+              5,  6,  0,  0,
+              2, 30,  0,  0,
+              9, 30,  0,  0,
+             53, 30,  0,  0,
+              9, 30,  0,  0,
+              5, 30,  0,  0,
+              5, 30,  0,  0,
+              5, 30,  0,  0,
+              5, 30,  0,  0,
+              0, 55, 20, 20 }
+        moves : reads *u8[CASES * 4] = {        # "": no such rider
+            "r", "l", "", "",
+            "rr", "ll", "", "",
+            "rr", "ll", "", "",
+            "d", "u", "", "",
+            "r", "u", "", "",
+            "r", "l", "d", "",
+            "r", "l", "d", "u",
+            "r", "l", "u", "d",
+            "r", "r", "", "",
+            "rrrr", "lddd", "", "",
+            "rrr", "ddd", "", "",
+            "rrrrr", "rrrrr", "", "",
+            "uuu", "rrr", "", "",
+            "rrr", "uuu", "", "",
+            "ddd", "rrr", "", "",
+            "lll", "rrr", "", "",
+            "rdlu", "uuuu", "", "",
+            "rrddlluru", "uuuuuuuuu", "", "",
+            "rrddllurr", "uuuuuuuuu", "", "",
+            "rrddllurd", "uuuuuuuuu", "", "",
+            "u", "d", "u", "u" }
+        first : i64[CASES] = {                  # the step of the first crash; 0: none
+            1, 1, 2, 1, 1, 1, 1, 1, 1, 3, 2, 0, 3, 3, 3, 3, 4, 9, 9, 9, 1 }
+        who   : i64[CASES] = {                  # 1, 2, 4, 8 added up: who crashes in it
+            3, 3, 3, 3, 3, 7, 15, 3, 1, 2, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 3 }
+        letters : u8[4] = { 'u', 'r', 'd', 'l' }
+        orders  : u8[96] = { 0,1,2,3, 0,1,3,2, 0,2,1,3, 0,2,3,1, 0,3,1,2, 0,3,2,1,
+                             1,0,2,3, 1,0,3,2, 1,2,0,3, 1,2,3,0, 1,3,0,2, 1,3,2,0,
+                             2,0,1,3, 2,0,3,1, 2,1,0,3, 2,1,3,0, 2,3,0,1, 2,3,1,0,
+                             3,0,1,2, 3,0,2,1, 3,1,0,2, 3,1,2,0, 3,2,0,1, 3,2,1,0 }
+buffers place : i64[4]                 # which rider number each of a case's riders is
+
+functions
+    set_way(rdi c: i64, rsi step: i64)              # every rider's way for a step
+        returns rax left: i64          # 0: the case has no more steps
+        uses    letters, place, moves
+        changes rcx, rdx, rdi, r8-r11, riders
+    play(rdi c: i64, rsi order: i64)
+        returns rax ok: i64            # 1: as worked out by hand
+        uses    letters, orders, ahead, xs, ys, moves, first, who
+        changes rcx, rdx, rsi, rdi, r8-r11, place, grid, riders
+    one_way_out()                      # a drone with one open square beside it takes it
+        returns rax ok: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+        uses    ahead
+    start()
+
+code
+function set_way {
+    regs  rcx n   : i64
+          rdx s   : reads *u8
+          r8  w   : i32
+          r9  ch  : u8
+          r10 m   : i64
+
+    mov 0, left
+    mov 0, n
+    shl 2, c                           # the case's first rider
+    loop {
+        mov c, m
+        add n, m
+        mov moves[m], s
+        if s[0] != 0 {
+            mov s[step], ch            # all the riders of a case have as many steps
+            if ch != 0 {
+                mov 1, left
+                mov 0, w
+                loop {
+                    cmp letters[w], ch
+                    je break
+                    inc w
+                    cmp LEFT, w
+                } jle
+                mov place[n], m
+                mov w, riders[m].way
+            }
+        }
+        inc n
+        cmp RIDERS, n
+    } jl
+}
+
+function play {
+    regs  rbx k    : i64
+          r12 cc   : i64
+          r15 row  : i64               # the case's first rider, then each
+          r13 base : i64
+          r14 step : i64
+          rax v    : i64
+          rax at   : i32
+          rcx n    : i64
+          rdx s    : reads *u8
+          rdi x    : i32
+          rsi y    : i32
+          rdx seen : i64
+          rdi bit  : i64
+
+    preserve rbx, r12-r15 {
+        mov c, cc
+        mov c, row
+        shl 2, row
+        mov order, base
+        shl 2, base
+        call grid_clear()
+        mov 0, k
+        loop {
+            mov orders[base], v
+            mov v, place[k]
+            mov moves[row], s
+            if s[0] != 0 {
+                mov xs[row], x
+                mov ys[row], y
+                mov place_of(x, y), at
+                call rider_place(place[k], at, UP)
+            }
+            inc base
+            inc row
+            inc k
+            cmp RIDERS, k
+        } jl
+
+        mov 0, step
+        loop {
+            mov set_way(cc, step), v
+            inc step
+            cmp 0, v
+            jne {                      # there are steps left: skip
+                mov 0, ok
+                if first[cc] = 0 { mov 1, ok }
+                return
+            }
+            mov riders_step(), v
+            cmp 0, v
+        } je
+
+        # who crashed, as the case numbers them
+        mov 0, seen
+        mov 1, bit
+        mov 0, k
+        loop {
+            mov place[k], n
+            mov v, base
+            sar n, base
+            test 1, base
+            jz { or bit, seen }
+            add bit, bit
+            inc k
+            cmp RIDERS, k
+        } jl
+        mov 0, ok
+        if seen = who[cc] && step = first[cc] { mov 1, ok }
+    }
+}
+
+function one_way_out {
+    regs  rbx way  : i32
+          r12 side : i32               # the open one: 0 left, 1 ahead, 2 right
+          r13 at   : i32
+          r14 to   : i32
+          rax v    : i32
+          rcx w    : i32
+          rdx k    : i32
+
+    preserve rbx, r12-r14 {
+        mov UP, way
+        loop {
+            mov 0, side
+            loop {
+                call grid_clear()
+                call drones_start(1, 1)
+                mov place_of(40, 30), at
+                call rider_place(0, at, way)
+                mov 0, k               # a wall on all four sides
+                loop {
+                    mov at, to
+                    add ahead[k], to
+                    mov 9, grid[to]
+                    inc k
+                    cmp 4, k
+                } jl
+                mov drone_turn(0), v   # boxed in: any answer, but an answer
+                mov side, w
+                add way, w
+                add 3, w
+                and 3, w
+                mov at, to
+                add ahead[w], to
+                mov OPEN, grid[to]
+                mov drone_turn(0), v
+                inc v
+                cmp side, v
+                je {                   # it took the way out: skip
+                    mov 0, ok
+                    return
+                }
+                inc side
+                cmp 3, side
+            } jl
+            inc way
+            cmp 4, way
+        } jl
+        mov 1, ok
+    }
+}
+
+function start {
+    regs  rbx n     : i64
+          r12 order : i64
+          r13 good  : i64
+          r14 bad   : i32
+          rax v     : i64
+
+    mov 0, n
+    mov 0, bad
+    loop {
+        mov 0, good
+        mov 0, order
+        loop {
+            mov play(n, order), v
+            add v, good
+            inc order
+            cmp 24, order
+        } jl
+        if good = 24 { call print("right   ") } else {
+            call print("WRONG   ")
+            mov 1, bad
+        }
+        call print(names[n], "\n")
+        inc n
+        cmp CASES, n
+    } jl
+    mov one_way_out(), v
+    if v = 1 { call print("right   ") } else {
+        call print("WRONG   ")
+        mov 1, bad
+    }
+    call print("a drone with one way out takes it\n")
+    call print_end()
+    call exit(bad)
+}

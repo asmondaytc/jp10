@@ -1,0 +1,19 @@
+# --check: an unsigned index and a constant past the end: always outside.
+program check
+
+const   K = 3
+
+buffers buf : u8[16]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : u64
+          r12 c : u8
+
+    mov 0, i
+    mov buf[i + 16], c
+    call exit(0)
+}

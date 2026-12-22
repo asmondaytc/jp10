@@ -1,0 +1,447 @@
+######################################################################
+##  wallopts.j10: lightwall's options, and its lists of key presses
+######################################################################
+# Both programs read their options here.  A list of key presses is a text
+# file, a press on each line: the frame, counted from 1, and the key.
+#
+#     120 up          player 1: up right down left
+#     131 w           player 2: w d s a
+#     200 pause
+#     900 end
+#
+# The press comes just before that frame.  The frames never go down; empty
+# lines and lines that start with # are skipped.
+library wallopts
+use print
+use strings
+use heap
+use files
+use wallgrid
+use wallgame
+
+const   KEYS    = 10
+        PAUSE   = 8                    # 0 to 3 player 1's ways, 4 to 7 player 2's
+        END     = 9
+        SPEEDS  = 5
+        TOPICS  = 10                   # lines of help
+        # the options that take a number, as in number_names
+        N_SEED    = 0
+        N_DRONES  = 1
+        N_PLAYERS = 2
+        N_SPEED   = 3
+        N_POINTS  = 4
+        NUMBERS   = 5
+
+struct  Press {
+            frame: i64
+            key:   i64
+        }
+
+data    public keys_path  : *u8 = 0    # --keys: the list to play, or 0
+        public want_moves : i64 = 0    # --moves
+        public want_grid  : i64 = 0    # --grid
+        key_names : reads *u8[KEYS] = { "up", "right", "down", "left",
+            "w", "d", "s", "a", "pause", "end" }
+        frames_of : i64[SPEEDS] = { 8, 6, 5, 4, 3 }     # frames in a step
+        number_names : reads *u8[NUMBERS] = { "--seed", "--drones", "--players",
+            "--speed", "--points" }
+        most      : u64[NUMBERS] = { 0xFFFFFFFFFFFFFFFF, 4, 2, SPEEDS, 99 }
+        least     : u64[NUMBERS] = { 0, 0, 0, 1, 1 }
+        help      : reads *u8[TOPICS] = {
+            "  --drones N    0 to 4 drones; 2 to 4 riders in all",
+            "  --two         two players, and no drones unless --drones says so",
+            "  --players N   0 to 2 players, for lists of key presses",
+            "  --speed N     1 (slow) to 5 (fast); default 3",
+            "  --points N    rounds to win; default 5",
+            "  --seed N      the drones' random numbers: the same seed is the same game",
+            "  --keys FILE   play the key presses in FILE: a frame and a key on each line",
+            "  --moves       print every step (the text program)",
+            "  --grid        print the grid after every round (the text program)",
+            "  --help" }
+        presses   : *Press = 0         # from the heap
+        npresses  : i64 = 0
+        next      : i64 = 0            # the first one not played yet
+
+functions
+    # what the options say, over what is in setup already
+    public options_read(rdi argc: i64, rsi argv: **u8, rdx setup: *Setup)
+        returns rax status: i64        # 0; 1: help was printed; 2: a bad option,
+                                       # and standard error says which
+        uses    number_names, most, least, help, frames_of
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes keys_path, want_moves, want_grid
+    # read the list; a mistake in it is told on standard error
+    public keys_open(rdi path: reads *u8)
+        returns rax status: i64        # 0, or -1
+        uses    key_names
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes presses, npresses, next
+    # every press the list has for this frame, given to the game
+    public keys_play(rdi at: i64)
+        returns rax done: i64          # 1: the list says end
+        uses    presses, npresses, riders, doing
+        changes rcx, rdx, rsi, rdi, r8-r11, next, paused
+    public keys_left()                 # presses not played yet
+        returns rax n: i64
+        uses    npresses, next
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public keys_close()                # its memory given back; safe to call twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes presses, npresses, next
+
+    # ---- the library's own ----
+    number(rdi which: i64, rsi word: reads *u8, rdx setup: *Setup)
+        returns rax status: i64        # 0, or 2 after a message
+        uses    number_names, most, least, frames_of
+        changes rcx, rdx, rsi, rdi, r8-r11
+    read_press(rdi line: *u8, rsi out: *Press)      # the line is cut in two
+        returns rax status: i64        # 1: a press; 0: nothing on it; -1: a mistake
+        uses    key_names
+        changes rcx, rdx, rsi, rdi, r8-r11
+    line_end(rdi p: *u8)               # the end of the line becomes a zero byte
+        returns rax after: *u8         # the next line, or 0 after the last
+        changes rcx, rdi
+
+code
+function number {
+    stack value : u64
+    regs  rbx n    : i64
+          r12 typed: reads *u8
+          r13 s    : *Setup
+          r14 low  : u64
+          r15 high : u64
+          rax got  : i32
+          rsi out  : *u64
+          rcx v    : i64
+
+    preserve rbx, r12-r15 {
+        mov which, n
+        mov word, typed
+        mov setup, s
+        mov least[n], low
+        mov most[n], high
+        if typed = 0 {
+            call eprint("lightwall: ", number_names[n], " needs a number\n")
+            mov 2, status
+            return
+        }
+        mov 0, value
+        lea value, out
+        mov str_to_u64(typed, out), got
+        if got != 0 || value < low || value > high {
+            call eprint("lightwall: ", number_names[n], " ", typed, ": ")
+            if n = N_SEED { call eprint("not a number\n") } else {
+                call eprint("not a number from ", low, " to ", high, "\n")
+            }
+            mov 2, status
+            return
+        }
+        mov value as i64, v
+        if n = N_SEED    { mov v as u64, s.seed }
+        if n = N_DRONES  { mov v, s.drones }
+        if n = N_PLAYERS { mov v, s.players }
+        if n = N_POINTS  { mov v, s.points }
+        if n = N_SPEED   { mov frames_of[v - 1], v
+                           mov v, s.frames }
+        mov 0, status
+    }
+}
+
+function options_read {
+    stack which : i64
+    regs  rbx i     : i64
+          r12 n     : i64
+          r13 args  : **u8
+          r14 s     : *Setup
+          r15 fixed : i64              # 1: --drones was given
+          rbp word  : *u8
+          rax same  : i32
+          rcx k     : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov argc, n
+        mov argv, args
+        mov setup, s
+        mov 0, fixed
+        mov 1, i
+        loop each {
+            cmp n, i
+            jge break
+            mov args[i], word
+            inc i
+
+            mov str_compare(word, "--help"), same
+            if same = 0 {
+                mov 0, i
+                loop {
+                    call print(help[i], "\n")
+                    inc i
+                    cmp TOPICS, i
+                } jl
+                mov 1, status
+                return
+            }
+            mov str_compare(word, "--two"), same
+            if same = 0 {
+                mov 2, s.players
+                if fixed = 0 { mov 0, s.drones }
+                continue
+            }
+            mov str_compare(word, "--moves"), same
+            if same = 0 {
+                mov 1, want_moves
+                continue
+            }
+            mov str_compare(word, "--grid"), same
+            if same = 0 {
+                mov 1, want_grid
+                continue
+            }
+            mov str_compare(word, "--keys"), same
+            if same = 0 {
+                if i >= n {
+                    call eprint("lightwall: --keys needs a file\n")
+                    mov 2, status
+                    return
+                }
+                mov args[i], word
+                mov word, keys_path
+                inc i
+                continue
+            }
+            # the five that take a number
+            mov 0, k
+            loop {
+                mov k, which
+                mov str_compare(word, number_names[k]), same
+                cmp 0, same
+                je break
+                mov which, k
+                inc k
+                cmp NUMBERS, k
+            } jl
+            mov which, k
+            if same != 0 {
+                call eprint("lightwall: no option ", word, "; --help lists them\n")
+                mov 2, status
+                return
+            }
+            mov 0, word                # nothing after it
+            if i < n { mov args[i], word }
+            inc i
+            if k = N_DRONES { mov 1, fixed }
+            mov number(k, word, s), status
+            if status != 0 { return }
+        }
+        mov 0, status
+    }
+}
+
+function line_end {
+    regs  rcx c : u8
+
+    loop {
+        mov p[0], c
+        cmp 0, c
+        je break
+        add 1, p
+        cmp '\n', c
+        je {                           # not its end: skip
+            continue
+        }
+        mov 0, p[-1]
+        mov p, after
+        return
+    }
+    mov 0, after
+}
+
+function read_press {
+    regs  rbx p     : *u8
+          r12 o     : *Press
+          r13 word  : *u8
+          r14 k     : i64
+          rax same  : i32
+          rcx c     : u8
+          rdi first : *u8
+          rsi to    : *i64
+
+    preserve rbx, r12-r14 {
+        mov line, p
+        mov out, o
+        mov p[0], c
+        mov 0, status
+        if c = 0 || c = '#' { return }
+        # the frame, up to the space
+        mov p, first
+        loop {
+            mov p[0], c
+            mov -1, status
+            if c = 0 { return }        # one word only
+            add 1, p
+            cmp ' ', c
+        } jne
+        mov 0, p[-1]
+        mov p, word
+        lea o.frame, to
+        mov str_to_i64(first, to), same
+        if same != 0 || o.frame < 1 {
+            mov -1, status
+            return
+        }
+        # the key: the rest of the line
+        mov 0, k
+        loop {
+            mov str_compare(word, key_names[k]), same
+            if same = 0 {
+                mov k, o.key
+                mov 1, status
+                return
+            }
+            inc k
+            cmp KEYS, k
+        } jl
+        mov -1, status
+    }
+}
+
+function keys_open {
+    stack bytes : *u8                  # the file, cut into lines and words
+          size  : i64
+          after : *u8                  # the line after this one, or 0
+    regs  rbx p     : *u8
+          r13 line  : i64
+          r14 name  : reads *u8
+          r15 last  : i64              # the frame of the press before
+          rax err   : i64
+          rax got   : *u8
+          rax why   : reads *u8
+          rcx c     : u8
+          rdx count : *i64
+          rsi out   : **u8
+          rdi n     : i64
+          rsi to    : *Press
+
+    preserve rbx, r13-r15 {
+        mov path, name
+        mov 0, npresses
+        mov 0, next
+        mov 0, bytes
+        lea bytes, out
+        lea size, count
+        mov file_read_all(name, out, count), err
+        if err != 0 {
+            mov err, n
+            mov error_text(n), why
+            call eprint("lightwall: ", name, ": ", why, "\n")
+            mov -1, status
+            return
+        }
+
+        # room for a press on every line
+        mov bytes, p
+        mov 1, n
+        loop {
+            mov p[0], c
+            cmp 0, c
+            je break
+            if c = '\n' { inc n }
+            add 1, p
+        }
+        imul sizeof(Press), n
+        mov heap_alloc(n), got
+        mov got as *Press, presses
+        if got = 0 {
+            call heap_free(bytes)
+            call eprint("lightwall: out of memory\n")
+            mov -1, status
+            return
+        }
+
+        mov bytes, p
+        mov 0, line
+        mov 0, last
+        loop {
+            inc line
+            mov line_end(p), after
+            mov npresses, n
+            imul sizeof(Press), n
+            mov presses, to
+            add n, to
+            mov read_press(p, to), err
+            if err > 0 {
+                mov npresses, n
+                imul sizeof(Press), n
+                mov presses, to
+                add n, to
+                mov to.frame, n
+                inc npresses
+                if n < last { mov -1, err }
+                mov n, last
+            }
+            if err < 0 {
+                call heap_free(bytes)
+                call keys_close()
+                call eprint("lightwall: ", name, ": line ", line)
+                call eprint(" is not a frame and a key, or its frame is before the last\n")
+                mov -1, status
+                return
+            }
+            mov after, p
+            cmp 0, p
+        } jne
+        call heap_free(bytes)
+        mov 0, status
+    }
+}
+
+function keys_play {
+    regs  rbx when : i64
+          r12 key  : i64
+          rcx p    : *Press
+          rdi n    : i64
+          rsi way  : i32
+
+    preserve rbx, r12 {
+        mov at, when
+        loop {
+            mov next, n
+            cmp npresses, n
+            jge break                  # the list is at its end
+            imul sizeof(Press), n
+            mov presses, p
+            add n, p
+            cmp when, p.frame
+            jg break                   # for a later frame
+            mov p.key, key
+            inc next
+            if key = END {
+                mov 1, done
+                return
+            }
+            if key = PAUSE { call game_pause() } else {
+                mov key, n
+                sar 2, n               # 0 to 3: player 1; 4 to 7: player 2
+                and 3, key
+                fit key, way
+                je { mov UP, way }     # it always fits
+                call game_press(n, way)
+            }
+        }
+        mov 0, done
+    }
+}
+
+function keys_left {
+    mov npresses, n
+    sub next, n
+}
+
+function keys_close {
+    if presses != 0 {
+        call heap_free(presses as *u8)
+        mov 0, presses
+    }
+    mov 0, npresses
+    mov 0, next
+}

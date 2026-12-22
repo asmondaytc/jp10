@@ -1,0 +1,10 @@
+# The left edge is not closed, so a rider leaves the grid there.
+file wallgrid.j10
+old
+        mov EDGE, grid[i]
+        mov EDGE, grid[j]
+        add WIDE, i
+new
+        mov EDGE, grid[j]
+        add WIDE, i
+end

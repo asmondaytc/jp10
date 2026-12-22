@@ -211,7 +211,7 @@ text    grape  = "Grape"
 
 **Numbers** are written in decimal or in hex: `0xFF` or `0XFF`, with hex digits in either case. There is no binary form.
 
-**Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the six escapes strings use. `''`, `'ab'` and `'é'` are errors.
+**Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the seven escapes strings use. `''`, `'ab'` and `'é'` are errors.
 
 **Constants** can be worked out from others, as in `100 * sizeof(Item)`. The translator does the sum, so the program only sees the answer.
 
@@ -234,7 +234,7 @@ text    grape  = "Grape"
 **Strings**
 
 - Every string is stored with a zero byte after it, which `usage.len` does not count. Linux and C need that byte: without it, opening a named file fails.
-- Escapes are `\n`, `\t`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
+- Escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
 - Bytes outside plain ASCII, such as UTF-8 letters, are stored as they are. Outside strings and comments they are an error.
 - Where a function takes a text pointer followed by its length, one string fills both: `call write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
 - If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `call write(1, usage, 5)`. Leaving it out for anything else is an error.
@@ -485,6 +485,7 @@ Decimals use the processor’s own instruction names, because these behave diffe
 - **Indexing:** `argv[1]` and `at[n]` count items. Any item size works; sizes other than 1, 2, 4 and 8 use r11.
 - **Pointer steps:** `add` on a pointer adds exactly the number written. A constant that is not a multiple of the item size gives a warning, which catches a forgotten `sizeof`.
 - **An index of any integer type** works. One smaller than 64 bits is extended first, because the top half of its register may hold junk: a signed index is sign-extended and an unsigned one zero-extended, into `r11`, the way mixed sizes are. A 64-bit index already in a register needs no `r11`, unless the item size is odd.
+- **One constant can go with a variable index** (stage 10): `ways[k - 1]`, `files[n + 2].size`, `row[x + WIDE]`. A number or a name from `const`, after the variable, added or taken away, and nothing else: no second variable, no second constant, no `*`, no constant first. It goes into the address itself (`small-1(,%rbx,1)`), so it takes no instruction and no register, and the variable keeps its value. The sum is worked out in 64 bits, after a smaller index is extended: with a `u8` of 0, `p[b - 1]` is the item before `p`. The constant is at most 1,073,741,823, and so are the bytes it stands for. `--check` tests the sum, and says it as written: `index 14 + 2 is outside buf, which has 16 items`.
 - **`lea`** has two forms. `lea PLACE, dst` gives the address of any place: `lea buf, at`, `lea items[i].flags, p`. `lea p + n*S + K, dst`, with `S` being 1, 2, 4 or 8 and `+ K` optional, is plain byte arithmetic on a pointer and gives the same pointer type. `lea` into memory goes through `r11`.
 - **At most one variable index, and one pointer loaded from memory, in each place.** To reach `a[i].b[j]`, make a pointer to `a[i]` first with `lea`.
 - **Two scratch registers:** when the address needs one and the line's own work needs one, the address uses the `via` register and the line's own work uses `r11`.
@@ -1265,8 +1266,9 @@ functions
 **`jp10 header NAME HEADER [PKG]`** (stage 8) writes a whole description file to standard output, such as `jp10 header sdl2 SDL2/SDL.h sdl2 > sdl2.j10`:
 
 - the `library NAME` line, and a `link pkg-config PKG` line when PKG is given;
-- a public `const` for each `#define` of a plain whole number, and for each value of an enum, as the compiler gives it;
+- a public `const` for each `#define` whose value is a whole number, also one that is another name, a sum or a macro called (stage 10), and for each value of an enum, as the compiler gives it;
 - a public `const SIZEOF_NAME` with the size of each union, and of each struct it cannot lay out, so that a program can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`;
+- a public struct for each union (stage 10), of C's size and alignment, that holds only numbers: `SDL_Event { bytes: u64[7] }`. So `buffers event : SDL_Event` is room for one, a pointer to it is a `*SDL_Event`, and `as *SDL_KeyboardEvent` reads what it holds;
 - a public struct for each struct whose fields all have JP10 types, and an opaque one (no braces) for the others;
 - a public `c` line for each function.
 
@@ -1274,7 +1276,7 @@ Only what belongs to the library itself comes out. `SDL.h` pulls in the standard
 
 Names the C implementation keeps for itself, starting with `__` or with `_` and a capital, are left out of the constants and functions, and counted at the end. A parameter's name loses its leading `_`s (`__dest` is `dest`), as it is only a name.
 
-Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union, a bitfield, a macro that looks like a function) is listed at the end too, for a person to write by hand.
+Some C names cannot be used in JP10 because they are instructions, keywords or section names, such as C's own `div`. Those functions, constants and structs are left out and listed at the end with the reason. A parameter with such a name gets a safe one instead, with `_` after it, such as `loop_`. Everything else it cannot turn into a line (a struct passed whole, `long double`, a union passed whole, a bitfield, an inline function, a macro that looks like a function, and each `#define` that is no whole number, with its text) is listed at the end too, for a person to write by hand.
 
 **Versions (after 1.0).** A file `jp10 header` writes says which version of the library it was made from (`# Made from: zlib 1.3.2`, from `pkg-config --modversion`, or `# Made from: glibc 2.43`, from `getconf`, for a header with no pkg-config name), and how (`# Made by: jp10 header zlib zlib.h zlib`). `jp10 header --again FILE` makes the file again, the same way, for the version installed. When a program is built and the version installed is not the one a file was made from, a warning at that line says so, with that command. `lib/cstd.j10` and `lib/cmath.j10` are written by hand: they say the glibc they were written for, and `make test` checks them against the headers installed with `tests/tools/hdrcheck`.
 
@@ -1298,7 +1300,7 @@ Some C names cannot be used in JP10 because they are instructions, keywords or s
 
 ### Settled for stage 8 (the second half)
 
-- **`c` lines:** `c NAME(arg: TYPE, …) returns TYPE`; `, ...)` for a variable number of arguments; `returns never`. A parameter that takes a function has the type `callback`. A `c` line with a struct passed or returned whole is an error naming stage 10: SDL2 has a few (SDL_ttf's colours), GTK 3 and Cairo almost none, and `jp10 header` lists them.
+- **`c` lines:** `c NAME(arg: TYPE, …) returns TYPE`; `, ...)` for a variable number of arguments; `returns never`. A parameter that takes a function has the type `callback`. A `c` line with a struct passed or returned whole is an error (it moved to "Later, if needed", chapter 11): SDL2 has a few (SDL_ttf's colours), GTK 3 and Cairo almost none, and `jp10 header` lists them.
 - **`link` lines:** `link pkg-config NAME`, or `link lib NAME` for `-lNAME`.
 - **Types C uses:** `int` is `i32`, `unsigned` `u32`, `long` and `long long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, another `const T *` `reads *T`, `void *` `*u8`, a function pointer `callback`. `jp10 header` works out typedefs by compiling a small C file that asks the compiler (`sizeof`, the sign, `_Generic`), never by guessing. `long double`, `__int128`, complex numbers, structs passed whole, bitfields and unions are not turned into `c` lines: they are listed for a person to write by hand.
 - **Structs with unknown contents:** `struct SDL_Window` with no braces. Only pointers to one are allowed, and two different ones never mix.
@@ -1372,7 +1374,7 @@ functions
 - **One way out.** A full-screen program says it once: `start` calls `term_start`, then one function that runs the whole screen and returns a status, then `term_end`, and only then prints any message and exits. Every way out the program controls goes through that one line. The docs teach this, and `menu` is written this way.
 - **From deep inside,** `term_exit(status)` and `term_fail(message, status)` put the terminal back first, then exit; `term_fail` prints the message on standard error after the screen is normal again.
 - **Ctrl+C:** `term` turns off the signal, so it arrives as an ordinary key, byte 3. Your loop sees it, cleans up and exits; by custom with status 130, the shell's own value for Ctrl+C. In ncurses, calling `raw` does the same.
-- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals are on the "Later, if needed" list (chapter 11): `term` needs none. Threads come in stage 10, with SDL's sound callback. Until then no syntax reaches either.
+- **Later:** Linux can deliver signals through a file you read, called `signalfd`. Signals are on the "Later, if needed" list (chapter 11): `term` needs none. Threads were to come in stage 10, with SDL's sound callback; stage 10 uses queued sound only, in one thread, so both are moved to later (Ted, Dec 21, 2026), and are on that list too. Until then no syntax reaches either.
 - **Not covered:** a crash or `kill`. Typing `reset` repairs the shell.
 
 ## 10. Testing
@@ -1445,7 +1447,10 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 
 - **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
-- **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it.
+- **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
+- **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
+- **Starting values for structs in `data`, and for arrays of them** (after stage 10, Ted, Dec 21, 2026). Two programs asked: `dupes`, whose lists of sort keys (`by_key` and the others) are pairs of numbers in an `i64` array, as `sort_records` could not take a list of structs; and lightwall's `tests/lightwall/wallpos.j10`, whose 21 positions are six arrays side by side.
+- **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 
 **What "nothing already written may break" does not cover.** A new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A bug fix that refuses something that was never safe can also stop a program from building. Both are listed in the notes for each version.
@@ -1476,6 +1481,18 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
   - `sort`: `SORT_I32`, `SORT_U32`, `SORT_I64`, `SORT_U64`, `SORT_F64`, `SORT_TEXT`, `SORT_DOWN`, `sort_i64`, `sort_u64`, `sort_f64`, `sort_text`, `sort_text_reads`, `sort_records`;
   - `strbuf`: `StrBuf`, `strbuf_init`, `strbuf_add`, `strbuf_add_bytes`, `strbuf_add_i64`, `strbuf_add_u64`, `strbuf_insert`, `strbuf_remove`, `strbuf_find`, `strbuf_replace`, `strbuf_compare`, `strbuf_free`;
   - `hash`: `Hash`, `hash_bytes`, `hash_start`, `hash_add`, `hash_end`, `hash_file`.
+
+**Notes for version 1.1.1 (released Dec 21, 2026, tagged `v1.1.1`; `jp10 --version` prints `JP10 1.1.1`).** What running 1.1 on Ubuntu 24.04 with gcc 13 found (1,269 passed, 4 failed, all jp10 learn). Nothing in the language changes.
+
+- Fixed (jp10 learn): a lea that writes the register it reads, where the register goes in under one name and comes out under another (gcc 13's `leaq (%rdx,%rdx,4), %rdx`, `v4` in and `x1` out), was written as `mov v4, x1`, `shl`, then `add v4, x1`, reading `v4` after `x1` had destroyed it; jp10 check refused it, so it was never printed. It is now written by the register: `mov v4, x1` then `imul 5, x1`; with a shift and another register (`leaq (%rdx,%rsi,4), %rdx`) learn refuses it itself, with its reason. gcc 16 does the same in `tests/learn/inplace.c` (new), which section 24 runs as a lesson.
+- Tests: the lessons' text (`tests/learn/*.expected`) is gcc 16's, and `LEARN_GCC` in `run_tests.sh` says so. With another gcc major version, each such comparison is skipped with a line naming both; the agreement with the C, in the three builds, and jp10 check still run. gcc 13 writes `months`, `fib` and `primes` differently, and they agree with their C. Three learn broken copies are caught only by that text (`%f` in the wrong register, the switch mask's comment one bit off, `r11` left out of `changes`); with another gcc they are skipped the same way, and the skips of the broken copies, which run in shells of their own, are now counted and listed.
+- Tests: a pass line of more than one line has every line after the first indented, as a failure's already had: a broken copy's caught message with a line starting `FAIL` looked like a failure, and the count of failures after the broken copies counted it as one.
+- Tried with gcc 16.2 (1,682 passed, 0 failed) and gcc 13.5 (Debian's, unpacked: 1,663 passed, 21 skipped, and 1 failed, the editor's "2 processes named menu", which passed in the run before it: see below).
+
+*Later (Ted, Dec 21, 2026; not now):*
+
+1. The three learn broken copies that only the lessons' text catches: give each a check that does not depend on gcc where one is possible, starting with `r11` left out of `changes`.
+2. The editor test "2 processes named menu" (editor in a real window, under F9): make it wait for the earlier process to exit instead of counting while it closes. (Done in stage 10: it waits, and it counts only programs in its own run's folder, by `/proc/PID/exe`, so another copy of the project running its tests cannot make it fail. A `menu` and a `notty` of another folder run beside it all the time, to hold this.)
 
 **Stage 9: where it stands** (kept up to date during the stage; enough to carry on from).
 
@@ -1589,9 +1606,9 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 - **The flags.** gcc's last flag-setting instruction before a jump must be the last one in the JP10 too; JP10 written for gcc's `lea` or `xor` changes them, and a jump after that is refused.
 - **The contract.** `changes`: what the function's lines write, what JP10's own steps write (`idiv`: `rax`, `rdx`), an argument register only where a call loads it, and the callees' changes, round again until nothing changes; less the result register and what `preserve` puts back. In a library jp10 check does not warn of a register listed and never changed, so this must be exact on its own (found on `lcm`: `rdi` was listed).
 - **Refused in part 2, with the reason:** decimals, structs, arrays of structs, a `switch` (its C line), calls to functions not in the file (the C library), globals, variables on the stack, `main` (it becomes `start` in part 3), a jump out of the function, C's silent cut (decision 1: gcc reads part of a register written whole), an instruction it does not know, and whatever jp10 check refuses (its message, and every caller is refused too).
-- **The tests (section 24).** Each lesson: the output is `tests/learn/LESSON.expected` (the tool's own output; see the differences below), it builds and checks with nothing to say, and `tests/tools/learnagree` runs each function on 10,000 random inputs and the difficult ones through its C and its JP10, in the normal, junk and `--check` builds; results and the memory left behind must be the same. Inputs where C has no defined answer are left out (a division by 0, `INT64_MIN / -1`, `-k` for `k = INT_MIN`, `%` of `INT64_MIN`, overflowing `lcm`), and so are those that take too long (`fib` above 25, `sum_primes` above 300). `tests/learn/widen.c` holds three widenings gcc does each way. `bits` exits with 1: `parity` is refused (decision 1), and a test checks its C line, gcc's instruction and the reason. C that does not compile shows gcc's message, status 1; `jp10 learn FILE.c NAME` shows one function; a name the file does not have is an error. Broken copies (`tests/mutants/learn_*.mut`, caught by `check_learn`): a jump turned round, the compare written one line early (a flag-changing instruction between it and its jump), a missing widening (`as u8` left out), `rdx` left out of every `changes`, a refusal that does not stop.
+- **The tests (section 24).** Each lesson: the output is `tests/learn/LESSON.expected` (the tool's own output; see the differences below), it builds and checks with nothing to say, and `tests/tools/learnagree` runs each function on 10,000 random inputs and the difficult ones through its C and its JP10, in the normal, junk and `--check` builds; results and the memory left behind must be the same. Inputs where C has no defined answer are left out (a division by 0, `INT64_MIN / -1`, `-k` for `k = INT_MIN`, `%` of `INT64_MIN`, overflowing `lcm`), and so are those that take too long (`fib` above 25, `sum_primes` above 300). `tests/learn/widen.c` holds three widenings gcc does each way; `tests/learn/inplace.c` a lea that writes the register it reads under a new name (written by the new name, or with a shift refused by learn: found with gcc 13, where a random function had `v4 and x1 are two names for rdx` from jp10 check). `bits` exits with 1: `parity` is refused (decision 1), and a test checks its C line, gcc's instruction and the reason. C that does not compile shows gcc's message, status 1; `jp10 learn FILE.c NAME` shows one function; a name the file does not have is an error. Broken copies (`tests/mutants/learn_*.mut`, caught by `check_learn`): a jump turned round, the compare written one line early (a flag-changing instruction between it and its jump), a missing widening (`as u8` left out), `rdx` left out of every `changes`, a refusal that does not stop.
 - **Differences from the hand-written lessons**, to show Ted (decision 8; the tool is not bent to match): no lesson title or prose at the top; "no name in the C" where the hand version says what the value is (`d * d`); "n, here too" where it says why, now only where the code does not show why (`to2` in `copy`, `j2` in `pairs`); a new `v` name for each value where the hand version reused one; the C line beside gcc's first instruction for it, where the hand version sometimes moved it to the line that reads better; "gcc: jne back" on the jump, not on the compare; the constant of a 128-bit multiply inside the `asm` block (hand: a `mov` before it). `gcd`'s remainder is `t`, as in the hand version, since the rule above. The JP10 instructions are the same in every lesson but these: `copy`, `reverse` and others have the same lines; `lcm`'s `changes` matched once `rdi` was taken out.
-- **Tried with** gcc 16.2.0 and GNU objdump 2.47.50 (Debian). Other versions: not tried; an option the gcc lacks would stop gcc with its own message (part 4 leaves out the optional ones and says so).
+- **Tried with** gcc 16.2.0 and GNU objdump 2.47.50 (Debian), and in 1.1 with gcc 13 (Ubuntu 24.04). The `.expected` texts are gcc 16's: `LEARN_GCC` in `run_tests.sh` names it, and with another gcc major version that comparison is skipped with a line naming both (gcc 13 writes `months`, `fib` and `primes` differently, and they still agree with their C); everything else runs. Other versions: an option the gcc lacks would stop gcc with its own message (part 4 leaves out the optional ones and says so).
 
 *Part 3: where it stands* (decimals, structs, `switch`, the C library; lessons 7, 3, 8, 6, then `use cstd`/`use cmath`, in Ted's order, each committed and then stopped). Each lesson: the output is `tests/learn/LESSON.expected`, the lesson is in the three loops of section 24 and in `check_learn` (section 12), learnagree has its functions, and broken copies that fit it.
 
@@ -1623,9 +1640,213 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 3. **Variables on the stack**: JP10's `stack` section for gcc's frame, arrays inside a function included. Today 123 on the source, 67 in the 500. Learn's gap, not JP10's.
 4. **Structs by value**: given or taken as a value, which a JP10 function does as a pointer (54 results and 32 parameters on the source, 10 variables; 0 in the 500).
 
+**Notes for the next version** (after 1.1.1; stage 10).
+
+- Fixed (`jp10 header`): a pointer to a union came out as `**u8`, a pointer to a pointer: `SDL_PollEvent(event: **u8)`. Each union is now a struct of C's size and alignment, and a pointer to it says so: `event: *SDL_Event`. `SIZEOF_SDL_Event` stays. A description file already made works as before; one made again asks for the union's own pointer where a program wrote `as **u8`. A union that has a typedef is named by it (`GdkEvent`, where it was `_GdkEvent`), and a struct that holds a union now has its fields.
+- Fixed (`jp10 header`): a `#define` whose value is not a plain number, such as `SDL_WINDOWPOS_CENTERED` or `SDL_INIT_EVERYTHING`, was left out without a word. The compiler is asked for the value of each (what a case label takes, and the same on every line), 69 more constants for SDL, and every other `#define` is listed at the end with its text and the reason, as are inline functions.
+- Fixed (the test build only, `JP10_TEST_BUILD=1`): an `if` on memory whose address needs `r11`, such as `if grid[at] != 0` with an `i32` index, or a field of items of 24 bytes, filled `r11` with junk before the compare that used it, and the program crashed. A normal build was never wrong. Found by lightwall; `tests/ifmem.j10` holds it.
+- Fixed: a folder given to `jp10 build`, `run`, `check` or `asm`, or found where a library is looked for, was read as an empty file ("the file must start with: program NAME"). jp10 says it is a folder and stops.
+- New: `\r`, the byte 13, in strings and character constants, as `jp10 learn` now writes it too.
+- New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
+- `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
-**Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1".
+**Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
+
+*What Ted asked for.* SDL, tested with a game called lightwall: each rider drives across a grid and leaves a wall behind; running into any wall or the edge ends its run; the last one still moving wins the round. One player against 1 to 3 drones, or two players on one keyboard; a steady speed set at the start; 90 degree turns only; rounds, a score for each rider, a pause key; a short sound for a turn, a crash and a round won; our own name, colours and art. Six parts, each committed and then stopped: 1. on paper; 2. the game with no window; 3. SDL itself; 4. the game in the window, with sound; 5. the test that the window game is the same game; 6. the docs. `make check` between steps, `make test` before each commit, nothing pushed until Ted says. One thread and no callback on SDL's audio thread; SDL's memory goes back through SDL's calls; the wait uses `SDL_Delay` or a timer; what the language lacks is reported with how often it came up, and no syntax is invented.
+
+*Part 1 (on paper): done, and Ted answered every question as suggested (the end of this section).*
+
+*The `jp10 header` faults part 1 found: fixed, in a commit of their own* ("Notes for the next version").
+
+*Part 2 (the game with no window): done.* `games/lightwall/walltext` plays drones against each other, or players from a list of key presses, and prints each round; `--moves` prints every step and `--grid` the grid. `tests/tools/wallcheck` has rules of its own and plays the game again from the moves. What is not as the contracts below had it:
+
+- In three games of four drones, 26 of 61 rounds were draws, as two of them went for the same square. A drone now avoids a square another rider can reach in the same step when it has a choice nearly as good: 10 of 290 rounds, with two, three and four drones.
+- `wallgame`'s data is `round_no`, `frame`, `paused`, `winner`, `doing`, `steps` and `crashes`; `wallgrid` has `place_of(x, y)`; `walldrone` has `drone_drawn(n)`, the last random number, for the tests; `wallopts` has `keys_open`, `keys_left` and `keys_close`. `--record` comes with the window (part 4). A press between two rounds does nothing.
+- `walltext` stops when its list of keys ends in a pause, as nobody is there to end it.
+- The 1,000 seeds run in the normal and the junk build; the `--check` build, 15 times slower, plays 200.
+
+*What the language lacked in part 2, and how often* (nothing was added):
+
+- A table of structs in `data` cannot have starting values: once (the 21 positions, written as six arrays side by side). On the list for after stage 10 ("Later, if needed").
+- An index could not be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more. Added since (Ted): see "Notes for the next version".
+- "This line needs two scratch registers" for a text from a table of names as an argument of `print`: 3 times, each a `mov` into a register first.
+- A drone's `if` with four ways to go on nests, as there is no `else if`: once.
+
+*Between parts 2 and 3 (Ted, Dec 21, 2026): done, a commit each:* a folder given to `jp10` is refused as one; `\r`; the editor tests count only their own processes; an index with a constant (`ways[k - 1]`). Each is in "Notes for the next version".
+
+*To carry on: part 3, SDL itself. It waits for Ted to say go.* Nothing of it is written yet. Nothing since `v1.1.1` is pushed, and nothing is until Ted says.
+
+1. `./jp10 header sdl2 SDL2/SDL.h sdl2 > lib/sdl2.j10`, never edited by hand; check it with `tests/tools/hdrcheck` as section 22 does for a copy of it, and that `jp10 header --again` gives the same file while SDL's version is the same. It stays out of `tests/public.list` (decided), so `tests/public-list.sh` must pass over files that say `# Made by: jp10 header`.
+2. `src/main.c`: `sdl2` and `sdl2_extra` join the libraries that come with JP10, and `sdl2` leaves `later_libraries`; `tests/errors/parse_use_sdl2.*` goes (gtk3 has its own case).
+3. `lib/sdl2_extra.j10`: by hand, and only what lightwall needs and the tool cannot write. With the header faults fixed, that is the name of the hint `SDL_FRAMEBUFFER_ACCELERATION`, as a text. If nothing more turns up, ask whether it is worth a file.
+4. `tests/sdl/sdlshow.j10`: opens a window, draws with the window's surface and the hint set to `0`, reads keys, plays a sound with `SDL_QueueAudio`, hands everything back. `event : SDL_Event` in `buffers`; `lea event, e`, `SDL_PollEvent(e)`, then `e as *SDL_KeyboardEvent`; a held key has `repeat` 1.
+5. Its tests, a new part of section 25, never on Ted's screen: `SDL_VIDEODRIVER=dummy` or `offscreen` and `SDL_AUDIODRIVER=dummy`, in the normal, junk and `--check` builds; and an Xvfb of its own, as `tests/editor/x11.sh` starts one (`-displayfd`, `env -u WAYLAND_DISPLAY`), with `xdotool` keys, an `xwd` picture whose pixels are compared, and `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` for the sound. `tests/tools/sdlcount.c`, loaded in front of SDL, counts what is opened and closed; SDL itself leaves 111 pieces after `SDL_Quit`, so the count is compared with that of a C program that only opens a window. Without SDL's development files or Xvfb, each is a skip that says what it needs.
+6. `make check` between steps, then `JP10_NO_SKIP=1 NASMKIT_DUPES=$HOME/development/nasmkit/apps/dupes/build/dupes make test` (about 11 minutes), one commit, and stop.
+
+*Rules from Ted for the whole stage:* one thread, no callback on SDL's audio thread; SDL's memory goes back through SDL's calls, never `heap_free`, and at the end JP10's heap has nothing in use; the frame wait is `SDL_Delay` or a timer, never a loop that spins; what the language lacks is told, with how often, and no syntax is invented; our own name, colours and art, no film names anywhere; `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end of the stage Ted wants to see:* the files and their line counts, a picture of a round from the Xvfb test, how much CPU the game takes, the frame times, what SDL made awkward in JP10, and a list of things to try by hand.
+
+*Measured for part 1* (SDL 2.32.74, which on this computer is a wrapper over SDL 3.4; small programs outside the project, one of them in JP10):
+
+- `jp10 header sdl2 SDL2/SDL.h sdl2` gives 818 functions in 2,787 lines, `jp10 check` takes 0.02 s over it, and none of its public names clashes with a library in `lib/`. A JP10 program opened a window, drew, queued sound, read real keys sent by `xdotool` under Xvfb, and closed everything, in the normal, junk and `--check` builds.
+- (fixed) **A pointer to a union comes out as `**u8`:** `SDL_PollEvent(event: **u8)`, 8 functions in SDL (5 for events, 3 for haptics). It should not look like a list of texts.
+- (fixed) **69 whole-number constants are left out and not listed at the end**, against chapter 9's promise that everything left out is: a `#define` whose value is another name or a sum, such as `SDL_WINDOWPOS_CENTERED`, `AUDIO_S16SYS`, `SDL_INIT_EVERYTHING`. Text ones (`SDL_HINT_...`) are not listed either.
+- (solved by the union's own struct) `u8[SIZEOF_SDL_Event]` in `buffers` can start at any address (tried: an odd one), and C wants a multiple of 8.
+- **Drawing.** 960 x 720, four squares drawn 15 times a second under Xvfb, 60 frames a second: the window's surface with only the changed rectangles sent, 0.3% of a core, worst frame 0.2 ms, but only with the hint `SDL_FRAMEBUFFER_ACCELERATION` set to `0`; without it SDL goes through OpenGL, 13%. A renderer with a texture that keeps the picture: 10% (OpenGL) and 14% (software). Xvfb has no graphics card, so a real screen will differ.
+- `SDL_GetNumAllocations` gives -1 with this SDL. Counted through `SDL_SetMemoryFunctions`, SDL itself leaves 111 pieces after `SDL_Quit`, the same for the probe and for a C program that only opens a window.
+- A held key repeats (`repeat` is 1). Several keys can arrive in one frame: six did.
+- `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` writes what was played to a file.
+
+*The files.*
+
+| File | What it does |
+| --- | --- |
+| `lib/sdl2.j10` (new) | Written by `jp10 header`, never by hand |
+| `lib/sdl2_extra.j10` (new) | By hand: what the header tool cannot write and lightwall needs |
+| `src/header.c` | Unions, and the constants left out (done) |
+| `src/main.c` | `sdl2` and `sdl2_extra` join the libraries that come with JP10 |
+| `src/check.c`, `src/header.c` | "comes in stage 10" for a struct passed whole (done: moved to later) |
+| `games/lightwall/wallgrid.j10` (new) | The grid, the riders, one step of the rules |
+| `games/lightwall/walldrone.j10` (new) | The drones' brain and their random numbers |
+| `games/lightwall/wallgame.j10` (new) | Frames, the queue of turns, pause, rounds, scores |
+| `games/lightwall/wallopts.j10` (new) | The options, and the list of key presses read and written |
+| `games/lightwall/walltext.j10` (new) | Program: the game as text |
+| `games/lightwall/walldraw.j10`, `wallfont.j10` (new) | The window's picture; our own 5 x 7 letters |
+| `games/lightwall/wallsound.j10` (new) | The three sounds, made in code, and queued |
+| `games/lightwall/lightwall.j10` (new) | Program: the window, the keys, the frame wait |
+| `tests/lightwall/` (new) | Hand-made positions, key lists, the Xvfb script |
+| `tests/sdl/sdlshow.j10` (new) | Part 3's small program |
+| `tests/tools/wallcheck.c` (new) | A referee in C with its own rules |
+| `tests/tools/sdlcount.c` (new) | Loaded in front of SDL: counts what is opened and closed |
+| `tests/run_tests.sh`, `tests/mutants/`, `Makefile`, `.gitignore` | Section 25, broken copies, the new tools |
+| `docs/reference.md`, `docs/sdl.md` (new), `README.md` | Part 6 |
+
+*What goes where in SDL.* `sdl2.j10` holds everything the tool can write: the constants (scancodes, event kinds, flags), the structs (`SDL_Rect`, `SDL_AudioSpec`, `SDL_KeyboardEvent`), and the functions. `sdl2_extra.j10` holds, by hand, only what lightwall uses: the name of the hint above, as a text (`SDL_Event` and `SDL_WINDOWPOS_CENTERED` were to be here too, and `jp10 header` writes both now). `SDL_LoadWAV` (a macro) is not added: the sounds are made in code. What the tool cannot write, listed at the file's end: macros that look like functions, 10 functions with a struct passed whole (joystick ids and controller bindings), 4 that take a `va_list`, 6 structs kept closed. lightwall uses none of them.
+
+*The game's parts.* `ALL` below stands for `rax, rcx, rdx, rsi, rdi, r8-r11`, and `ALL + xmm` adds `xmm0-xmm15`, which every C call destroys. Bodies that need more registers use `preserve`.
+
+```
+library wallgrid
+const   COLS = 80   ROWS = 56   WIDE = COLS + 2   CELLS = WIDE * (ROWS + 2)   RIDERS = 4
+        OPEN = 0    (1 to 4: that rider's wall)    EDGE = 255
+        UP = 0  RIGHT = 1  DOWN = 2  LEFT = 3
+struct  Rider { at: i32, way: i32, playing: i32, moving: i32 }
+data    ahead   : i32[4] = { 0 - WIDE, 1, WIDE, -1 }     # what one square adds to a place
+buffers grid    : u8[CELLS]        riders : Rider[RIDERS]
+functions
+    grid_clear()                                         # every square open, the edge all round, nobody playing
+        changes ALL, grid, riders
+    rider_place(rdi n: i64, rsi at: i32, rdx way: i32)   # playing, moving, its first square a wall
+        returns rax status: i64                          # 0, or -22: not a rider, or the square is taken
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    riders_step()                                        # every moving rider one square, all at once
+        returns rax crashed: i64                         # one bit for each rider that crashed in this step
+        uses ahead
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    free_ahead(rdi at: i32, rsi way: i32, rdx most: i64) # open squares in a line, at most `most`
+        returns rax n: i64
+        uses grid, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+library walldrone
+functions
+    drones_start(rdi seed: u64, rsi round: i64)          # each drone's random numbers and its step, for a round
+        changes ALL
+    drone_turn(rdi n: i64)                               # what drone n does in this step
+        returns rax turn: i32                            # -1 left, 0 straight on, 1 right
+        uses grid, riders, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+    drone_step(rdi n: i64)  returns rax step: i32        # for the text program and the tests
+
+library wallgame
+struct  Setup { seed: u64, players: i64, drones: i64, frames: i64, points: i64 }   # frames in a step
+const   DID_STEP = 1  DID_TURN = 2  DID_CRASH = 4  DID_WIN = 8  DID_DRAW = 16  DID_START = 32  DID_END = 64
+data    round, frame, paused, winner : i64
+buffers scores : i64[RIDERS]
+functions
+    game_start(rdi setup: reads *Setup)
+        returns rax status: i64                          # 0, or -22 for settings that are not allowed
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders, scores, round, frame, paused, winner
+    game_press(rdi n: i64, rsi way: i32)                 # a player's key: queued, at most 3 waiting
+        changes rax, rcx, rdx, rsi, rdi
+    game_pause()                                         # on, or off again
+        changes paused
+    game_frame()                                         # one frame of 1/60 s
+        returns rax did: i64                             # the DID_ bits
+        uses ahead
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders, scores, round, frame, paused, winner
+
+library wallopts
+functions
+    options_read(rdi argc: i64, rsi argv: **u8, rdx setup: *Setup)
+        returns rax status: i64                          # 0, or 2 after a message on standard error
+        changes rcx, rdx, rsi, rdi, r8-r11
+    keys_play(rdi frame: i64)                            # every press the list has for this frame
+        returns rax status: i64                          # 0, or -22: a line that is not FRAME KEY
+        changes rcx, rdx, rsi, rdi, r8-r11, paused
+    keys_note(rdi frame: i64, rsi key: i64)              # a real press, added to the list (--record)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+library walldraw
+functions
+    draw_open()                                          # the window and its surface
+        returns rax status: i64                          # 0, or -1: SDL_GetError says why
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    draw_frame(rdi did: i64)                             # only the squares and texts this frame changed
+        returns rax status: i64
+        uses grid, riders, scores, round, paused, winner
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    draw_again()                                         # everything: a new round, or the window uncovered
+        (as draw_frame)
+    draw_close()                                         # safe to call twice
+        changes ALL + xmm
+
+library wallsound
+functions
+    sound_open()                                         # makes the three sounds, opens the device
+        returns rax status: i64                          # 0, or -1: the game goes on without sound
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    sound_play(rdi did: i64)                             # the one sound this frame calls for, if any
+        changes ALL + xmm
+    sound_close()                                        # safe to call twice
+        changes ALL + xmm
+```
+
+`lightwall.j10` has `start` and one function that runs the window and returns a status, as `menu` does with `term`: `start` opens, runs, closes everything, checks `heap_in_use`, and only then prints and exits. `run_window(rdi setup: reads *Setup)` returns `rax status: i64`; `read_keys()` empties SDL's events into `game_press` and `game_pause`, and returns 1 to stop; `wait_frame()` waits.
+
+*One step of the rules.* The place each moving rider goes to is worked out for all of them first; a rider crashes if that square is not open, or if another moving rider goes to the same one; only then are the squares of the others marked. So the order of the riders never matters. Two riders face to face, side by side, each run into the other's wall and both crash; with one square between them they reach it at once and both crash. The edge is a ring of squares that are never open, so nothing tests for it. A round ends when at most one rider moves; with none left nobody scores.
+
+*Frames.* The game counts frames and never looks at a clock: 60 a second, and a step of the grid every 3 to 8 frames, by the speed. `game_frame` takes one waiting turn for each player at a step. The window's loop: read every event, `game_frame`, draw what changed, play a sound, wait. Frame n is due at the start plus n/60 of a second, by `SDL_GetPerformanceCounter`, so rounding never adds up; the wait is one `SDL_Delay` of the whole milliseconds left. More than 100 ms late (the computer slept, the window was moved): the start is moved and the game goes on from there, slower and never in a jump. No vsync: on a 144 Hz screen it would change the speed. Pause keeps counting frames, so a list of keys means the same in both programs.
+
+*The drones.* Each has a step, as in a PLC: a number that says what it is doing now, one function for each, which acts and says which step is next. CRUISE: straight on, now and then a turn. AVOID: something is near ahead: turn to the side with more room. CUT: another rider is near: go for the square in front of it. FILL: no other rider can be reached: stay alive as long as possible, along the walls. In every step the last word is the same: never into a wall while an open square is beside it. It looks at the grid; the open squares ahead, left and right, up to 12; the open squares that can be reached from each of the three, counted by flooding; and where the other riders are and which way they go. It never sees the presses waiting in a queue, and all drones decide before anyone moves. Its random numbers come from the seed, the round and its own number, one drawn at every step whether it is used or not.
+
+*How each part is tested with no one watching.*
+
+- **Part 2.** Hand-made positions, each a small program with the grid afterwards as text: head-on with 0, 1 and 2 squares between, three reaching one square, a rider boxed in, the edge on each side, its own wall, all orders of the riders. The same seed twice gives the same bytes; 1,000 seeds in the normal, junk and `--check` builds. `walltext --moves` prints every step, and `wallcheck`, in C with rules of its own, plays the moves again and must agree on every crash, winner and score, and that no drone hit a wall with an open square beside it. A player's presses in the list never change which random numbers a drone gets.
+- **Part 3.** `hdrcheck` on `lib/sdl2.j10`; `jp10 header --again` gives the same file when the version is the same; `sdlshow` with the dummy drivers in the three builds, and in an Xvfb display of its own with real keys (`xdotool`), a picture (`xwd`) whose pixels are compared, and the sound read back from the disk driver's file.
+- **Part 4.** The picture against the grid the text program prints, square by square, after a round; two turns pressed in one frame both happen; no window, no sound device and no display each give one message or go on without sound; `sdlcount`: everything opened is closed, and SDL's own leftover is that of a program that only starts and stops SDL, after 1 round and after 20; `heap_in_use` is 0. CPU use and frame times measured, with a wide limit.
+- **Part 5.** The same seed and list of keys through both programs, the presses going into SDL's own event queue with `SDL_PushEvent`; and a game played in Xvfb with real keys and `--record`, whose list the text program then plays: the rounds must be the same.
+- **Broken copies:** riders moved one after another instead of at once, the same square not noticed, a queue of one, a random number drawn only when used, a surface never sent, a device not closed, a frame wait that spins.
+
+*Found while planning: a test program in `tests/` cannot `use` a library in `games/lightwall/`, as `use` looks only in the program's folder and `lib/`.* The tests copy the game's folder into `tests/out` and build there, as other tests do. No change is asked for.
+
+*Decided by Ted (Dec 21, 2026): all as suggested.* For the keys, one for each direction; and a crashed rider's wall stays for now, as it makes the game our own. The questions as they were asked:
+
+1. LANGUAGE. **A struct passed whole to C** is promised for stage 10 (chapter 9, the reference, two messages). SDL needs it for 10 functions, lightwall for none. Suggested: not now; it moves to "Later, if needed", and the words change.
+2. LANGUAGE (what `jp10 header` writes; no new syntax). **Unions.** Suggested: each union comes out as a struct of C's size and alignment that holds only bytes, `SDL_Event { bytes: u64[7] }`; so `buffers event : SDL_Event`, `SDL_PollEvent(event: *SDL_Event)`, and `as *SDL_KeyboardEvent` to read a key. `SIZEOF_SDL_Event` stays. A description file already made keeps working; one made again asks for `*SDL_Event` where it took `**u8`.
+3. **The constants left out without a word.** Suggested: `jp10 header` asks the compiler for the value of every macro that is a whole number, and lists the others.
+4. **`lib/sdl2.j10` and the public list.** It has 2,136 public lines against 263 for all of `lib/` today, and changes whenever SDL does. Suggested: it lives in `lib/`, and files written by `jp10 header` stay out of `tests/public.list`; `hdrcheck` holds them instead. With another SDL version every build that uses it gives chapter 9's warning, as designed.
+5. **Drawing.** Suggested: the window's surface with the hint above, not a renderer. A renderer can come when a game needs turned or scaled pictures, as the tanks may.
+6. **Keys.** Suggested: a key for each direction, arrows for player 1 and W A S D for player 2; a press for the way you are going, or straight back, does nothing. The other reading is two keys each, turn left and turn right. P pauses, Escape ends.
+7. **"A player's presses never change what a drone does."** A drone looks at the player's wall, so what it does must change. Suggested meaning: presses never change the random numbers a drone gets.
+8. **Rounds.** Suggested: a crashed rider's wall stays; everyone crashed is a draw and nobody scores; the first to 5 points wins the match (`--points`); the next round starts by itself after a second and a half.
+9. **Settings.** Suggested: options (`--drones 3`, `--two`, `--speed 1..5`, `--seed N`), with no start screen; one can come later.
+10. **Sound.** Suggested: a turn sounds only for players, and a crash or a win cuts off what is playing, as one queue plays one sound after another.
+11. **Chapter 11's "finished when" for stage 10** says only that a small game runs with sound effects. Suggested: also that the window game's rounds are the text version's, and that everything SDL gave is handed back.
+
+**Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1".
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
 

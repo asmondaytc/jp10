@@ -75,6 +75,11 @@ DEC_PRINT_VALUES=$(q 10000 100000)
 LEARN_INPUTS=$(q 300 10000)
 RANDOM_INPUTS=$(q 100 1000)     # jp10 learn's random functions: inputs for each
 REGS_EVERY=$(q 20 1)            # the jp10 regs comparison: every Nth line
+# tests/learn/*.expected are jp10 learn's text from this gcc's major version;
+# with another gcc the code differs, so that comparison is skipped (the
+# agreement with the C and jp10 check still run).  Change it with the files.
+LEARN_GCC=16
+GCC_MAJOR=$(gcc -dumpversion 2> /dev/null | cut -d. -f1)
 OUT=tests/out
 pass=0
 fail=0
@@ -130,7 +135,11 @@ wc_same() {
 
 ok() {
     pass=$((pass + 1))
-    echo "pass  $1"
+    case $1 in
+        *"
+"*) printf '%s\n' "pass  $1" | sed '2,$s/^/      /' ;;   # every line after the first indented
+        *) echo "pass  $1" ;;
+    esac
 }
 
 bad() {
@@ -874,7 +883,7 @@ done
 # otherwise sets $why to what went wrong first.
 # ------------------------------------------------------------------
 
-RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0"
+RUN_PROGRAMS="hello:0 text:7 escapes:255 sum:0 flow:0 names:0 calls:0 system:0 preserve:0 restores:0 asm_block:35 pointers:0 libnames:0 never:3 arrays:0 printbytes:0 readslists:0 fitedge:0 stackkeep:0 ifmem:0 indexplus:0"
 TEST_ENV="env JP10_TEST_BUILD=1"
 
 # The programs that run, in the normal build and in the test build: the
@@ -982,6 +991,9 @@ check_c() {   # JP10
     done
     # mylib is found through pkg-config: without it, this part cannot run
     if [ $HAVE_PKG = yes ]; then
+        PKG_CONFIG_PATH=tests/header $1 header mylib mylib/mylib.h mylib > "$OUT/header/mylib.got" 2> /dev/null
+        cmp -s "$OUT/header/mylib.got" tests/header/mylib.expected \
+            || { why="jp10 header on mylib: $(diff tests/header/mylib.expected "$OUT/header/mylib.got" | sed -n 2,3p | tr '\n' ' ')"; return 1; }
         PKG_CONFIG_PATH=tests/header $1 build "$OUT/header/use.j10" 2> /dev/null \
             || { why="the mylib program does not build"; return 1; }
         LD_LIBRARY_PATH="$OUT/header" "$OUT/header/use" > "$OUT/header/use.got" 2> /dev/null
@@ -1286,8 +1298,9 @@ fi
 # ------------------------------------------------------------------
 
 # jp10 learn (after stage 9), quickly, for the broken copies: what it writes
-# for eight lessons and the C library calls, and 300 inputs of each against the C;
-# then the 500 random functions, 100 inputs each
+# for eight lessons and the C library calls (only with gcc $LEARN_GCC, which
+# made the .expected files), and 300 inputs of each against the C; then the
+# 500 random functions, 100 inputs each
 check_learn() {     # JP10
     case $1 in /*) lj=$1 ;; *) lj=$PWD/$1 ;; esac
     ld="$OUT/learn-check"
@@ -1298,7 +1311,7 @@ check_learn() {     # JP10
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
-        cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
+        [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
         tests/tools/learnagree $lesson "$ld" 300 > /dev/null 2>&1 \
             || { why="learnagree $lesson failed"; return 1; }
@@ -1376,6 +1389,11 @@ run_mutant() {   # MUT ROOT
     done
     if [ -n "$caught" ]; then
         ok "broken copy caught: ${what#\# } ($caught)"
+    elif [ "$(mutant_tests "$mut" | head -1)" = learn ] && [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
+        # one only the lessons' text shows (a comment, a changes list):
+        # that comparison is gcc $LEARN_GCC's only
+        skip "broken copy: ${what#\# } (not caught without the lessons' text, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?})" \
+             "gcc $LEARN_GCC"
     else
         bad "broken copy not caught: ${what#\# }"
     fi
@@ -1442,6 +1460,11 @@ for mut in $mutants; do
     cat "$OUT/mutres/$k.out"
     pass=$((pass + $(grep -c '^pass  ' "$OUT/mutres/$k.out")))
     fail=$((fail + $(grep -c '^FAIL  ' "$OUT/mutres/$k.out")))
+    # a skip in the copy's own shell: counted and listed here
+    skipped=$((skipped + $(grep -c '^skip  ' "$OUT/mutres/$k.out")))
+    skip_list="$skip_list$(sed -n 's/^skip  \(.*\) (it needs \(.*\))$/\
+  - \1\
+      it needs \2/p' "$OUT/mutres/$k.out")"
 done
 rm -rf "$OUT/work"
 
@@ -1473,6 +1496,21 @@ command_error "a file that does not end in .j10" 1 \
 
 mkdir -p "$OUT/folder/hello"
 cp tests/hello.j10 "$OUT/folder/hello.j10"
+# A folder opens as a file does; it was read as an empty one, "the file
+# must start with: program NAME" (found in stage 10).
+mkdir -p "$OUT/folder/game.j10" "$OUT/folder/uses/box.j10"
+for spec in "build $OUT/folder/hello" "run $OUT/folder/game.j10" "check $OUT/folder/game.j10" "asm $OUT/folder"; do
+    command_error "jp10 ${spec%% *} on a folder" 1 \
+"jp10: error: ${spec#* } is a folder, not a file
+    Name the .j10 file to use, such as ${spec#* }/NAME.j10." \
+        -- $JP10 $spec
+done
+printf 'program p\nuse box\n' > "$OUT/folder/uses/p.j10"
+command_error "a library that is a folder" 1 \
+"jp10: error: $OUT/folder/uses/box.j10 is a folder, not a file
+    Name the .j10 file to use, such as $OUT/folder/uses/box.j10/NAME.j10." \
+    -- $JP10 check "$OUT/folder/uses/p.j10"
+
 command_error "a program whose name is taken by a folder" 1 \
 "jp10: error: cannot make the program $OUT/folder/hello: there is a folder of that name
     The program goes beside $OUT/folder/hello.j10, named after it.  Rename the folder, or the .j10 file." \
@@ -1514,10 +1552,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.1" ]; then
-    ok "jp10 --version prints JP10 1.1"
+if [ "$($JP10 --version)" = "JP10 1.1.1" ]; then
+    ok "jp10 --version prints JP10 1.1.1"
 else
-    bad "jp10 --version prints JP10 1.1" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.1.1" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -2743,6 +2781,28 @@ for spec in "cmath_h:math.h:" "string_h:string.h:" "zlib:zlib.h:zlib" "sdl2:SDL2
         bad "jp10 header's file for $h agrees with the header" "$(head -12 "$OUT/header/$lib/check.txt")"
     fi
 done
+# Nothing is left out without a word: every #define in the library's own
+# files, as gcc's preprocessor lists them, is a name in the file jp10
+# header wrote, as a constant or in the list at its end (names C keeps for
+# itself are only counted there).
+for spec in "zlib:zlib.h:zlib:/zlib[.]h" "sdl2:SDL2/SDL.h:sdl2:/SDL2/" "ncurses:ncurses.h:ncurses:/n?curses[.]h"; do
+    lib=${spec%%:*}; rest=${spec#*:}; h=${rest%%:*}; rest=${rest#*:}; pkg=${rest%%:*}; own=${rest#*:}
+    [ -s "$OUT/header/$lib/$lib.j10" ] || continue
+    echo "#include <$h>" | gcc -w $(pkg-config --cflags "$pkg") -E -dD -x c - 2> /dev/null | awk -v own="$own" '
+        /^# [0-9]/ { file = $3; next }
+        $1 == "#define" && file ~ own { n = $2; sub(/[(].*/, "", n); if (n !~ /^_[_A-Z]/) have[n] = 1 }
+        $1 == "#undef" { delete have[$2] }
+        END { for (n in have) print n }' | sort > "$OUT/header/$lib/defines"
+    tr -c 'A-Za-z0-9_' '\n' < "$OUT/header/$lib/$lib.j10" | sort -u > "$OUT/header/$lib/words"
+    comm -23 "$OUT/header/$lib/defines" "$OUT/header/$lib/words" > "$OUT/header/$lib/silent"
+    ndefines=$(wc -l < "$OUT/header/$lib/defines")
+    if [ "$ndefines" -gt 30 ] && [ ! -s "$OUT/header/$lib/silent" ]; then
+        ok "jp10 header's file for $h has every one of its $ndefines #defines, as a constant or listed"
+    else
+        bad "jp10 header's file for $h has every #define, as a constant or listed" \
+            "of $ndefines, missing: $(head -8 "$OUT/header/$lib/silent" | tr '\n' ' ')"
+    fi
+done
 # gcc before 14 (Ubuntu 24.04 has gcc 13) does not take a type in
 # __builtin_classify_type: there a probe written that way does not compile,
 # and a callback became *u8.  Neither jp10 header nor hdrcheck asks so;
@@ -3478,8 +3538,11 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
         bad "jp10 learn $src exits with ${3:-0}" "status $status" "$(cat "$LE/$1.err")"
         return
     fi
-    if cmp -s "$LE/$1.j10" "tests/learn/$1.expected"; then
-        ok "jp10 learn $src writes what tests/learn/$1.expected says"
+    if [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
+        skip "jp10 learn $src against tests/learn/$1.expected, which is gcc $LEARN_GCC's; this is gcc ${GCC_MAJOR:-?}" \
+             "gcc $LEARN_GCC"
+    elif cmp -s "$LE/$1.j10" "tests/learn/$1.expected"; then
+        ok "jp10 learn $src writes what tests/learn/$1.expected says (gcc $LEARN_GCC)"
     else
         bad "jp10 learn $src" "$(diff "tests/learn/$1.expected" "$LE/$1.j10" | head -20)"
     fi
@@ -3510,6 +3573,17 @@ for lesson in count length largest reverse pairs months fib divide primes items 
 done
 learn_lesson bits learn 1               # parity is refused: decision 1
 learn_lesson widen tests/learn          # widenings gcc does each way
+learn_lesson inplace tests/learn 1      # a lea in place, its register renamed: plus9 needs a second place
+# a lea that writes the register it reads, under a new name (gcc's
+# leaq (%rax,%rax,4), %rax from five to t25): written by its new name, and
+# with a shift, refused by learn before jp10 check sees it
+if grep -q '^    mov v1, t25 .*gcc: leaq (%rax,%rax,4), %rax$' "$LE/inplace.j10" \
+   && grep -q '^    imul 5, t25$' "$LE/inplace.j10" \
+   && grep -q '^#   why:  gcc: leaq (%rdx,%rsi,4), %rdx needs a second place to work in$' "$LE/inplace.j10"; then
+    ok "learn: a lea in place that renames its register is written by the new name, or refused by learn"
+else
+    bad "learn: a lea in place that renames its register" "$(grep -n 'lea\|why' "$LE/inplace.j10")"
+fi
 learn_lesson clib tests/learn 1         # the C library: complain calls perror, which cstd lacks
 # C's own functions: use cstd and use cmath at the top, and one that neither
 # declares refused, naming it
@@ -3533,7 +3607,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen items list clib; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
@@ -3738,6 +3812,200 @@ if [ -z "$own_bad" ]; then
 else
     bad "learn: what it writes for JP10's own source checks" "$own_bad" "$(head -3 "$LO/check.out")"
 fi
+
+# ------------------------------------------------------------------
+# 25. Stage 10: lightwall, a game with SDL
+# ------------------------------------------------------------------
+
+# The game with no window: games/lightwall/walltext.  A test program is not
+# in the game's folder, where its libraries are found, so both are copied
+# into one folder and built there, once for each kind of build.
+LW="$OUT/lightwall"
+rm -rf "$LW"
+mkdir -p "$LW"
+lightwall_build() {     # JP10 KIND: $LW/KIND with the game built that way
+    mkdir -p "$LW/$2"
+    [ -f "$LW/$2/walltext.j10" ] || cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$LW/$2/"
+    for p in walltext wallpos; do
+        case $2 in
+            junk)  JP10_TEST_BUILD=1 $1 build "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+            check) $1 build --check "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+            *)     $1 build "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+        esac
+    done
+}
+# Games of one round with every mix of riders, every speed, and random key
+# presses for the players: the referee (tests/tools/wallcheck.c, with rules
+# of its own) must agree with every step.  One line for each game: its sum.
+lightwall_seeds() {     # FOLDER FIRST LAST STEP [SECONDS]
+    s=$2
+    while [ "$s" -le "$3" ]; do
+        tests/tools/wallcheck --keys "$s" 2 > "$1/$2.keys"
+        timeout "${5:-60}" "$1/walltext" --moves --points 1 --seed "$s" --players $((s % 3)) \
+            --drones $((4 - s % 3 - s % 2)) --speed $((s % 5 + 1)) --keys "$1/$2.keys" \
+            > "$1/$2.moves" 2>&1
+        status=$?
+        if [ $status != 0 ] || ! tests/tools/wallcheck "$1/$2.keys" < "$1/$2.moves" > "$1/$2.said"; then
+            echo "seed $s: status $status, $(head -2 "$1/$2.said" 2> /dev/null | tr '\n' ' ')" > "$1/$2.wrong"
+            return
+        fi
+        echo "$s $(cksum < "$1/$2.moves")"
+        s=$((s + $4))
+    done
+}
+
+if [ $QUICK = 1 ]; then LW_SEEDS=100 LW_CHECKED=12; else LW_SEEDS=1000 LW_CHECKED=200; fi
+for kind in normal junk check; do
+    if ! lightwall_build "$JP10" $kind; then
+        bad "lightwall's text game builds ($kind build)" "$(head -4 "$LW/$kind/build.out")"
+        continue
+    fi
+    if "$LW/$kind/wallpos" > "$LW/$kind/pos.out" 2>&1 && [ "$(grep -c '^right' "$LW/$kind/pos.out")" = 22 ]; then
+        ok "lightwall: 21 positions made by hand, the riders in all 24 orders, and a drone's one way out ($kind build)"
+    else
+        bad "lightwall: the positions made by hand ($kind build)" "$(grep -v '^right' "$LW/$kind/pos.out" | head -5)"
+    fi
+    n=$LW_SEEDS
+    [ $kind = check ] && n=$LW_CHECKED      # every call checked: 15 times slower
+    j=1
+    while [ $j -le "$JOBS" ]; do
+        lightwall_seeds "$LW/$kind" $j "$n" "$JOBS" > "$LW/$kind/$j.sums" &
+        j=$((j + 1))
+    done
+    wait
+    cat "$LW/$kind"/*.sums | sort -n > "$LW/$kind/sums"
+    head -"$n" "$LW/normal/sums" > "$LW/$kind/want"
+    if cat "$LW/$kind"/*.wrong > "$LW/$kind/wrong" 2> /dev/null; then
+        bad "lightwall: the referee agrees with every game ($kind build)" "$(head -5 "$LW/$kind/wrong")"
+    elif [ "$(wc -l < "$LW/$kind/sums")" = "$n" ] && cmp -s "$LW/$kind/sums" "$LW/$kind/want"; then
+        ok "lightwall: $n games, seeds 1 to $n, and the referee agrees with every step and random number; the same games in every build ($kind build)"
+    else
+        bad "lightwall: the same $n games in every build ($kind build)" "$(diff "$LW/normal/sums" "$LW/$kind/sums" | head -4)"
+    fi
+done
+
+if [ -x "$LW/normal/walltext" ]; then
+    lw="$LW/normal/walltext"
+    # a whole game, twice, and another seed
+    $lw --seed 7 --drones 4 --moves > "$LW/a.out" 2>&1
+    $lw --seed 7 --drones 4 --moves > "$LW/b.out" 2>&1
+    $lw --seed 8 --drones 4 --moves > "$LW/c.out" 2>&1
+    if grep -q 'wins the game' "$LW/a.out" && cmp -s "$LW/a.out" "$LW/b.out" && ! cmp -s "$LW/a.out" "$LW/c.out" \
+        && tests/tools/wallcheck < "$LW/a.out" > "$LW/said"; then
+        ok "lightwall: four drones play to 5 points, the same game for the same seed, another for another ($(cat "$LW/said"))"
+    else
+        bad "lightwall: the same game for the same seed" "$(cat "$LW/said")" "$(diff "$LW/a.out" "$LW/b.out" | head -4)"
+    fi
+    # every step of the drones' is used
+    used=$(awk '/^  /{ print $3 }' "$LW/a.out" | sort -u | tr '\n' ' ')
+    if [ "$used" = "avoid cruise cut fill " ]; then
+        ok "lightwall: the drones use each of their steps in one game: $used"
+    else
+        bad "lightwall: the drones use each of their steps" "used: $used"
+    fi
+
+    # Two turns pressed in one frame both happen, one at each step; the way
+    # it goes, straight back, and a fourth one waiting do nothing.
+    printf '# quick turns\n\n3 right\n3 left\n3 up\n3 left\n3 down\n3 right\n30 end\n' > "$LW/quick.keys"
+    got=$($lw --players 1 --drones 1 --moves --keys "$LW/quick.keys" | awk '/^  1/{ printf "%s ", $2 }')
+    if [ "$got" = "up left down down down " ]; then
+        ok "lightwall: turns pressed in one frame wait for their steps, three at most: $got"
+    else
+        bad "lightwall: turns pressed in one frame wait for their steps" "went: $got"
+    fi
+
+    # A list that ends in a pause ends the text game: nobody is there.
+    printf '20 pause\n' > "$LW/paused.keys"
+    got=$(timeout 10 $lw --players 1 --drones 1 --keys "$LW/paused.keys")
+    if [ "$got" = "stopped at frame 19" ]; then
+        ok "lightwall: a key list that ends in a pause stops the text game"
+    else
+        bad "lightwall: a key list that ends in a pause stops the text game" "$got"
+    fi
+
+    # What a player presses never changes the numbers a drone draws.
+    printf '40 up\n41 right\n90 down\n' > "$LW/one.keys"
+    printf '20 down\n60 right\n61 up\n100 pause\n130 pause\n' > "$LW/two.keys"
+    for k in one two; do
+        $lw --players 1 --drones 2 --points 1 --seed 3 --moves --keys "$LW/$k.keys" \
+            | awk '/^start/{ r = $2 } /^step/{ s = $2 } /^  [23]/{ print r, s, $1, $4 }' | sort > "$LW/$k.drawn"
+    done
+    awk 'NR == FNR { have[$1 " " $2 " " $3] = $4; next }
+         ($1 " " $2 " " $3) in have { n++; if (have[$1 " " $2 " " $3] != $4) bad++ }
+         END { print n + 0, bad + 0 }' "$LW/one.drawn" "$LW/two.drawn" > "$LW/drawn"
+    read -r n differ < "$LW/drawn"
+    if [ "$n" -gt 40 ] && [ "$differ" = 0 ]; then
+        ok "lightwall: other presses, the same random numbers for the drones ($n compared)"
+    else
+        bad "lightwall: other presses, the same random numbers for the drones" "$n compared, $differ differ"
+    fi
+
+    # Options and lists that are wrong: status 2, one line that says why.
+    printf '10 up\n9 left\n' > "$LW/back.keys"
+    printf '10 up\n12 sideways\n' > "$LW/word.keys"
+    printf 'up\n' > "$LW/none.keys"
+    wrong=""
+    while IFS='|' read -r args want; do
+        got=$($lw $args 2>&1 > /dev/null)
+        status=$?
+        case $got in *"$want"*) ;; *) status="$status: $got" ;; esac
+        [ "$status" = 2 ] && [ "$(printf '%s\n' "$got" | wc -l)" = 1 ] || wrong="$wrong[$args] gives $status; "
+    done <<LIST
+--drones 5|--drones 5: not a number from 0 to 4
+--speed 0|--speed 0: not a number from 1 to 5
+--points x|--points x: not a number
+--seed 99999999999999999999|--seed 99999999999999999999: not a number
+--seed|--seed needs a number
+--keys|--keys needs a file
+--fast|no option --fast
+--drones 1|there must be 2 to 4 riders
+--two --drones 3|there must be 2 to 4 riders
+--keys $LW/missing|No such file
+--keys $LW/back.keys|line 2 is not
+--keys $LW/word.keys|line 2 is not
+--keys $LW/none.keys|line 1 is not
+LIST
+    if [ -z "$wrong" ]; then
+        ok "lightwall: 13 wrong options and key lists each get one line that says why, and status 2"
+    else
+        bad "lightwall: wrong options and key lists" "$wrong"
+    fi
+fi
+
+# Broken copies of the game: each tests/lightwall/broken/NAME.mut is one
+# mistake, which the positions or the referee must notice in a few games.
+lightwall_broken() {    # MUT
+    short=$(basename "$1" .mut)
+    d="$LW/broken-$short"
+    mkdir -p "$d"
+    cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$d/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$d" 2> "$d/err" \
+        || ! $JP10 build "$d/walltext.j10" 2> "$d/err" || ! $JP10 build "$d/wallpos.j10" 2> "$d/err"; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$d/err")"
+        return
+    fi
+    if ! timeout 10 "$d/wallpos" > "$d/pos.out" 2>&1; then
+        ok "broken copy of lightwall caught: ${what#\# } (positions: $(grep -m1 WRONG "$d/pos.out" | cut -c9-))"
+        return
+    fi
+    lightwall_seeds "$d" 1 24 1 10 > "$d/sums"
+    if [ -s "$d/1.wrong" ]; then
+        ok "broken copy of lightwall caught: ${what#\# } (referee: $(cut -c1-90 "$d/1.wrong"))"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
+for mut in tests/lightwall/broken/*.mut; do
+    lightwall_broken "$mut" > "$LW/$(basename "$mut" .mut).line" 2>&1 &
+done
+wait
+for mut in tests/lightwall/broken/*.mut; do
+    line="$LW/$(basename "$mut" .mut).line"
+    cat "$line"
+    pass=$((pass + $(grep -c '^pass  ' "$line")))
+    fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+done
 
 # A copy of the project, with the times kept (cp -p), has the jp10 of
 # the first folder, which reads that folder's lib/: make must build it

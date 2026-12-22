@@ -1,0 +1,7 @@
+# The riders move one after another: the first to reach a square gets it.
+file wallgrid.j10
+old
+                if m != n && goal[m] = to { or bit, crashed }   # to the same square
+new
+                if m < n && goal[m] = to { or bit, crashed }
+end

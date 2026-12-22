@@ -1,0 +1,27 @@
+######################################################################
+##  inplace.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn inplace.c, from gcc's -Og code
+######################################################################
+library inplace
+
+functions
+    public times25(rdi a: u64)
+        returns rax u64
+
+code
+function times25 {
+    regs  rax v1  : u64                 # no name in the C
+          rax t25 : u64
+
+    mov a, v1                           # unsigned long t25 = five * 5;    gcc: leaq (%rdi,%rdi,4), %rax
+    shl 2, v1
+    add a, v1
+    mov v1, t25                         # gcc: leaq (%rax,%rax,4), %rax
+    imul 5, t25
+    return t25                          # return t25;
+}
+
+# plus9: not written in JP10
+#   inplace.c:13:  unsigned long more = nine + b * 4;
+#   gcc:  leaq (%rdx,%rsi,4), %rdx
+#   why:  gcc: leaq (%rdx,%rsi,4), %rdx needs a second place to work in

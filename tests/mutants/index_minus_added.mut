@@ -1,0 +1,7 @@
+# buf[n - 1] reads buf[n + 1].
+file check.c
+old
+    *plus = e->kind == E_ADD ? (long long)n.value : -(long long)n.value;
+new
+    *plus = (long long)n.value;
+end

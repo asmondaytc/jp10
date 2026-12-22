@@ -1,0 +1,23 @@
+# --check: buf[i + 2] before the start: i is below -2.
+program check
+
+const   K = 3
+
+buffers buf : u8[16]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i32
+          r12 c : u8
+
+    mov 13, i
+    mov buf[i + 2], c
+    mov -2, i
+    mov buf[i + 2], c
+    mov -3, i
+    mov buf[i + 2], c
+    call exit(0)
+}

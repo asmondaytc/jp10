@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.1, as it stands after stage 9, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.1.1, as it stands after stage 9, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
@@ -61,7 +61,7 @@ More entries go on the lines below, without repeating the section’s name.
 - A decimal has a point and digits on both sides: `0.5`, `3.0`, `-2.0`, `1.5e-9`. No `.5`, `5.` or `1e5`. It is rounded once, to the type it goes into. Sums of decimals are not supported.
 - Characters are numbers: `'a'`, `'\n'`.
 - Sums use `+ - * /` and parentheses. `sizeof(Type)`, `offsetof(Struct, field)` and `NAME.len` can appear in them. They work anywhere a number goes. `offsetof` is where the field starts, in bytes; the struct must be written with its fields.
-- Escapes are `\n` `\t` `\0` `\\` `\"` `\'`.
+- Escapes are `\n` `\t` `\r` (back to the start of the line) `\0` `\\` `\"` `\'`.
 - Every string has a zero byte after it, which `.len` does not count.
 - `lea usage, p` gives the address of a text entry, a `reads *u8`, since text cannot be changed. `p` must be `reads *u8`.
 
@@ -279,6 +279,7 @@ Both go at the top of the function, before any code, in either order.
 
 - A name means the value. `lea` gives the address.
 - `p[0]` is what `p` points to. There is no `*p`.
+- One constant can go with a variable index, after it, added or taken away: `ways[k - 1]`, `files[n + 2].size`, `row[x + WIDE]`. It goes into the address itself, so it takes no instruction and no register, and `k` keeps its value. Nothing else goes in an index with a variable. The sum is worked out in 64 bits: with a `u8` of 0, `p[b - 1]` is the item before `p`.
 - Indexes count items. `add` and `sub` on a pointer count bytes. A constant that is not a whole number of items gives a warning.
 - `lea p + n*8, q` is plain byte arithmetic. The factor is 1, 2, 4 or 8.
 - 0 is the only number a pointer can hold or be compared with.
@@ -763,7 +764,7 @@ functions
 | `callback` | The type of an argument that takes a function C will call |
 | `struct public NAME` with no braces | A struct whose contents only C knows; only pointers to it |
 
-C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused until stage 10.
+C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused: only pointers to structs go to C.
 
 **Calling.** A C function is called like any function. Whole numbers below 32 bits are widened to 32, as C wants, and arguments past six whole numbers or eight decimals go on the stack. After `...`, a whole-number constant is an `i32` (an `i64` if it does not fit), a decimal constant an `f64`, and an `f32` is refused: convert it with `cvtss2sd`.
 
@@ -771,7 +772,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **A program that uses C** (one that ends up with a `c` line): `start` is C's `main`, `exit` is C's `exit`, `use print` reads `lib/print_c.j10`, which empties C's buffers before it writes, and `gcc -no-pie` links it. A function named `main` is an error there. The program's own names stay local, so they never meet C's.
 
-**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one: `buffers event : u8[SIZEOF_SDL_Event]`. What it cannot turn into a line (a macro that looks like a function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
+**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one. A union is a struct with C's size and alignment that holds only numbers: `buffers event : SDL_Event` is room for one, and `p as *SDL_KeyboardEvent` reads what it holds. A `#define` becomes a constant when its value is a whole number the compiler knows. What it cannot turn into a line (a macro that looks like a function, a text or a decimal, an inline function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
 
 **Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
 
@@ -789,7 +790,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
-| `jp10 --version` | Prints the version, such as `JP10 1.1` |
+| `jp10 --version` | Prints the version, such as `JP10 1.1.1` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 

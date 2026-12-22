@@ -1,0 +1,9 @@
+# A press straight back is taken.
+file wallgame.j10
+old
+    test 1, last
+    jnz { return }                     # a turn left or right: skip
+new
+    test 3, last
+    jnz { return }                     # a turn left or right: skip
+end

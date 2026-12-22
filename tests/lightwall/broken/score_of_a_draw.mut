@@ -1,0 +1,6 @@
+# When everyone has crashed, the first rider gets the point.
+file wallgame.j10
+old
+    if left = 0 { return }
+new
+end

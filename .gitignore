@@ -10,6 +10,8 @@
 /tests/sum
 /tests/flow
 /tests/names
+/tests/ifmem
+/tests/indexplus
 /tests/steps
 /tests/tools/formcheck
 /tests/tools/agree
@@ -112,3 +114,5 @@
 /tests/tools/learnagree
 /tests/xmmbits/xmmbits
 /.jp10-folder
+/tests/tools/wallcheck
+/games/lightwall/walltext

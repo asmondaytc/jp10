@@ -214,4 +214,4 @@ use cmath                                # sqrt, sin, pow ...
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.1`. From 1.0 on, nothing already written breaks |
+| `jp10 --version` | `JP10 1.1.1`. From 1.0 on, nothing already written breaks |

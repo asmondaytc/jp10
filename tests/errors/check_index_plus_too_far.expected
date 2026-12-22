@@ -1,0 +1,2 @@
+tests/errors/check_index_plus_too_far.j10:17: error: 2000000000 is too far to add to an index
+    It can be 0 to 1073741823.

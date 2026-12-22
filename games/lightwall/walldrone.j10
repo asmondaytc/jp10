@@ -1,0 +1,543 @@
+######################################################################
+##  walldrone.j10: the drones, lightwall's computer riders
+######################################################################
+# A drone has a step, as a PLC program has: a number that says what it is
+# doing now.  Each step is one function, which says where to turn, and
+# which step is next:
+#
+#   CRUISE   straight on, now and then a turn
+#   AVOID    something is near ahead: to the side with the most room
+#   CUT      another rider is near: for the squares in front of it
+#   FILL     no other rider can be reached: use up the room, wall by wall
+#
+# Whatever the step says, the last word is the same: never into a wall
+# while an open square is beside it, not into a much smaller room, and not
+# to a square another rider can reach in the same step if there is a choice.
+#
+# What a drone looks at (look): the open squares ahead, left and right,
+# up to FAR; the squares it could still reach from each of the three,
+# counted by flooding; and where the other riders are and which way they
+# go.  It never sees a key waiting in a player's queue.
+#
+# Its random numbers come from the seed, the round and its own number,
+# and it draws one at every turn, used or not.  So the n-th number of a
+# drone in a round is always the same, whatever the players press.
+library walldrone
+use wallgrid
+
+const   public CRUISE = 0
+        public AVOID  = 1
+        public CUT    = 2
+        public FILL   = 3
+        FAR    = 12                    # how far it looks along a line
+        CLOSE  = 4                     # fewer open squares ahead than this: AVOID
+        NEAR   = 16                    # another rider this near: CUT
+        AWAY   = 22                    # and this far away again: CRUISE
+        FRONT  = 5                     # CUT goes for the square this far in front of it
+        SOME   = 24                    # CRUISE turns once in about this many squares
+        NEVER  = 1000000
+        # the three ways it can go; less 1, the answer of drone_turn
+        L      = 0
+        A      = 1
+        R      = 2
+        CHOICES = 3
+
+struct  Drone {
+            random: u64                # where its random numbers are
+            drawn:  u64                # the last one
+            step:   i64                # CRUISE, AVOID, CUT or FILL
+        }
+
+data    # what look found, for the drone whose turn it is
+        me       : i64 = 0             # its number
+        best     : i64 = 0             # the choice with the most room
+        reach    : i32 = 0             # 1: some other rider can still be reached
+        enemy    : i64 = -1            # the nearest rider still moving, or -1
+        distance : i32 = 0             # to it, in squares along the grid
+        # flood's
+        stamp    : u32 = 0             # squares seen by this flood hold it
+        met      : i32 = 0             # 1: this flood came to another rider
+
+buffers drones  : Drone[RIDERS]
+        square  : i32[CHOICES]         # the square each choice goes to
+        line    : i64[CHOICES]         # open squares that way, up to FAR
+        space   : i64[CHOICES]         # squares that can be reached that way
+        risk    : i32[CHOICES]         # 1: another rider can go there in this step
+        seen    : u32[CELLS]
+        waiting : i32[CELLS]           # squares flood has still to look round
+
+functions
+    # every drone's random numbers and first step, for a round
+    public drones_start(rdi seed: u64, rsi round_no: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, drones
+    # where drone n goes next; it must be moving
+    public drone_turn(rdi n: i64)
+        returns rax turn: i32          # -1 left, 0 straight on, 1 right
+        uses    grid, riders, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes drones, me, best, reach, enemy, distance, stamp, met
+        changes square, line, space, risk, seen, waiting
+    # what drone n is doing, and the last number it drew: for the tests
+    public drone_step(rdi n: i64)
+        returns rax step: i64
+        uses    drones
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public drone_drawn(rdi n: i64)
+        returns rax drawn: u64
+        uses    drones
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    # ---- the library's own ----
+    mix(rdi x: u64)                    # splitmix64's last lines: every bit of
+        returns rax y: u64             # the answer hangs on every bit of x
+        changes rcx, rdi, r11
+    draw(rdi n: i64)                   # drone n's next random number
+        returns rax value: u64
+        changes rcx, rdx, rsi, rdi, r8-r11, drones
+    flood(rdi from: i32)               # how many open squares can be reached
+        returns rax count: i64         # from an open square, itself too; and met
+        uses    grid, riders, ahead, me
+        changes rcx, rdx, rsi, rdi, r8-r11, seen, waiting, stamp, met
+    apart(rdi a: i32, rsi b: i32)      # squares from one place to another,
+        returns rax n: i32             # along and across, through any wall
+        changes rcx, rdx, rsi, rdi, r8-r11
+    look(rdi n: i64)                   # fill in all that a drone sees
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    grid, riders, ahead
+        changes me, best, reach, enemy, distance, stamp, met
+        changes square, line, space, risk, seen, waiting
+    risks(rdi m: i64)                  # mark the squares rider m can take too
+        uses    riders, square
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, risk
+    safer(rdi c: i64)                  # choice c, or one as good without the risk
+        returns rax choice: i64
+        uses    line, space, risk, best
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # one function for each step: which choice, and the step after it
+    cruise(rdi d: *Drone)
+        returns rax choice: i64
+        uses    line, reach, enemy, distance
+        changes rcx, rdx, rsi, rdi, r8-r11
+    avoid(rdi d: *Drone)
+        returns rax choice: i64
+        uses    line, best, reach
+        changes rcx, rdx, rsi, rdi, r8-r11
+    cut(rdi d: *Drone)
+        returns rax choice: i64
+        uses    riders, grid, ahead, square, line, reach, enemy, distance
+        changes rcx, rdx, rsi, rdi, r8-r11
+    fill(rdi d: *Drone)
+        returns rax choice: i64
+        uses    grid, ahead, square, space, best, line, reach
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+# ---- random numbers: splitmix64 ----
+function mix {
+    regs  rcx t : u64
+
+    mov x, y
+    shr 30, x
+    xor x, y
+    imul 0xBF58476D1CE4E5B9, y
+    mov y, t
+    shr 27, t
+    xor t, y
+    imul 0x94D049BB133111EB, y
+    mov y, t
+    shr 31, t
+    xor t, y
+}
+
+function draw {
+    regs  rsi d : *Drone
+          rdi v : u64
+
+    lea drones[n], d
+    mov 0x9E3779B97F4A7C15, v
+    add d.random, v
+    mov v, d.random
+    mov mix(v), value
+    mov value, d.drawn
+}
+
+function drones_start {
+    regs  r8  n : i64
+          r9  v : u64
+          r10 d : *Drone
+          rax r : u64
+          rdi x : u64
+
+    # each drone starts far from the others and from its other rounds
+    mov round_no as u64, r
+    imul 0xD1342543DE82EF95, r
+    add seed, r
+    mov r, v
+    mov 0, n
+    loop {
+        add 0x632BE59BD9B4E019, v
+        mov v, x
+        lea drones[n], d
+        mov mix(x), r
+        mov r, d.random
+        mov 0, d.drawn
+        mov CRUISE, d.step
+        inc n
+        cmp RIDERS, n
+    } jl
+}
+
+function drone_step {
+    mov drones[n].step, step
+}
+
+function drone_drawn {
+    mov drones[n].drawn, drawn
+}
+
+# ---- what a drone sees ----
+function flood {
+    regs  rcx head : i64
+          rdx at   : i32
+          rsi way  : i64
+          rdi to   : i32
+          r8  s    : u32
+          r9  m    : i64
+
+    inc stamp
+    mov stamp, s
+    mov s, seen[from]
+    mov from, waiting[0]
+    mov 0, head
+    mov 1, count
+    loop {
+        mov waiting[head], at
+        inc head
+        mov 0, way
+        loop {
+            mov at, to
+            add ahead[way], to
+            if grid[to] = OPEN && seen[to] != s {
+                mov s, seen[to]
+                mov to, waiting[count]
+                inc count
+            }
+            inc way
+            cmp 4, way
+        } jl
+        cmp count, head
+    } jl
+
+    # another rider was reached if a square beside its head was
+    mov 0, met
+    mov 0, m
+    loop {
+        if m != me && riders[m].moving = 1 {
+            mov 0, way
+            loop {
+                mov riders[m].at, to
+                add ahead[way], to
+                if seen[to] = s { mov 1, met }
+                inc way
+                cmp 4, way
+            } jl
+        }
+        inc m
+        cmp RIDERS, m
+    } jl
+}
+
+function apart {
+    regs  r8  ya : i32
+          r9  xa : i32
+          r10 yb : i32
+          rcx xb : i32
+
+    idiv WIDE, a -> ya, xa
+    idiv WIDE, b -> yb, xb
+    sub yb, ya
+    jge { neg ya }
+    sub xb, xa
+    jge { neg xa }
+    mov ya, n
+    add xa, n
+}
+
+function look {
+    regs  rbx c     : i64
+          r12 to    : i32
+          r13 at    : i32
+          r14 way   : i32
+          rax found : i64
+          rax far   : i32
+          rcx b     : i64
+          rdx open  : i64
+
+    mov n, me
+    mov 0, reach
+    preserve rbx, r12-r14 {
+        # the three ways it can go: left, ahead, right
+        mov riders[n].at, at
+        mov 0, c
+        loop {
+            mov me, n
+            mov riders[n].way, way
+            add 3, way                 # one less, and round again
+            fit c, to
+            je { return }              # 0 to 2: it fits
+            add to, way
+            and 3, way
+            mov at, to
+            add ahead[way], to
+            mov to, square[c]
+            mov free_ahead(at, way, FAR), found
+            mov found, line[c]
+            mov 0, space[c]
+            mov 0, risk[c]
+            if found > 0 {
+                mov flood(to), found
+                mov found, space[c]
+                if met = 1 { mov 1, reach }
+            }
+            inc c
+            cmp CHOICES, c
+        } jl
+
+        # the best: the most room, and between equals the longest line;
+        # ahead if nothing beats it
+        mov A, best
+        mov 0, c
+        loop {
+            mov best, b
+            mov space[c], open
+            cmp space[b], open
+            jl { jg { mov line[c], found
+                      cmp line[b], found
+                      jle { mov c, best } } else { mov c, best } }
+            inc c
+            cmp CHOICES, c
+        } jl
+
+        # the nearest rider still moving, and the squares it can take
+        mov -1, enemy
+        mov NEVER, distance
+        mov 0, c
+        loop {
+            if c != me && riders[c].moving = 1 {
+                mov riders[c].at, to
+                mov apart(at, to), far
+                if far < distance {
+                    mov far, distance
+                    mov c, enemy
+                }
+                if far <= 2 { call risks(c) }      # near enough for both to reach
+            }
+            inc c
+            cmp RIDERS, c
+        } jl
+    }
+}
+
+# ---- the steps ----
+function cruise {
+    regs  rcx next : i64
+          rdx side : u64
+          rsi r    : u64
+          rdi c    : i64
+
+    mov CRUISE, next
+    if enemy >= 0 && distance < NEAR { mov CUT, next }
+    if line[A] < CLOSE { mov AVOID, next }
+    if reach = 0 { mov FILL, next }
+    mov d.drawn, r
+    mov next, d.step
+
+    mov A, c
+    div SOME, r -> r, side
+    if side = 0 {                      # time for a turn: which side is the
+        mov L, c                       # lowest bit of what is left
+        test 1, r
+        jz { mov R, c }
+        if line[c] < CLOSE { mov A, c }
+    }
+    mov c, choice
+}
+
+function avoid {
+    regs  rcx next : i64
+
+    mov best, choice
+    mov AVOID, next
+    if line[choice] >= CLOSE { mov CRUISE, next }
+    if reach = 0 { mov FILL, next }
+    mov next, d.step
+}
+
+function cut {
+    regs  rbx e    : i64
+          r12 to   : i32
+          r13 c    : i64
+          r14 near : i32
+          r15 keep : i64
+          rax n    : i64
+          rax far  : i32
+          rcx next : i64
+          rdx by   : i32
+          rsi k    : i32
+
+    mov CUT, next
+    if enemy < 0 || distance > AWAY { mov CRUISE, next }
+    if line[A] < CLOSE { mov AVOID, next }
+    if reach = 0 { mov FILL, next }
+    mov next, d.step
+    mov A, choice
+    if enemy < 0 { return }
+
+    preserve rbx, r12-r15 {
+        # the square it goes for: as far in front of the enemy as is open
+        mov enemy, e
+        mov riders[e].at, to
+        mov riders[e].way, k
+        mov free_ahead(to, k, FRONT), n
+        mov riders[e].way, k
+        mov ahead[k], by
+        loop {
+            cmp 0, n
+            jle break
+            add by, to
+            dec n
+        }
+        # the choice that ends nearest to it, straight on between equals
+        mov A, keep
+        mov NEVER, near
+        if line[A] > 0 { mov apart(square[A], to), near }
+        mov L, c
+        loop {
+            if line[c] > 0 {
+                mov apart(square[c], to), far
+                if far < near {
+                    mov far, near
+                    mov c, keep
+                }
+            }
+            add R - L, c
+            cmp R, c
+        } jle
+        mov keep, choice
+    }
+}
+
+function fill {
+    regs  rcx c     : i64
+          rdx walls : i32              # how many of a square's sides are closed
+          rsi most  : i32
+          rdi at    : i32
+          r8  way   : i64
+          r9  b     : i64
+          r10 room  : i64
+
+    mov FILL, room
+    if reach = 1 { mov CRUISE, room }
+    mov room, d.step
+    mov best, b
+    mov b, choice
+    mov space[b], room
+    mov -1, most
+    mov 0, c
+    loop {
+        if line[c] > 0 && space[c] = room {
+            mov 0, walls
+            mov 0, way
+            loop {
+                mov square[c], at
+                add ahead[way], at
+                if grid[at] != OPEN { inc walls }
+                inc way
+                cmp 4, way
+            } jl
+            if walls > most {
+                mov walls, most
+                mov c, choice
+            }
+        }
+        inc c
+        cmp CHOICES, c
+    } jl
+}
+
+function risks {
+    regs  rbx c   : i64
+          r12 at  : i32
+          r13 to  : i32
+          rax far : i32
+
+    preserve rbx, r12, r13 {
+        mov riders[m].at, at
+        mov 0, c
+        loop {
+            mov square[c], to
+            mov apart(at, to), far
+            if far = 1 { mov 1, risk[c] }
+            inc c
+            cmp CHOICES, c
+        } jl
+    }
+}
+
+function safer {
+    regs  rcx i    : i64
+          rdx most : i64
+          rsi x    : i64
+          r8  b    : i64
+
+    mov c, choice
+    if risk[c] = 0 { return }
+    mov best, b
+    mov 0, most
+    mov 0, i
+    loop {
+        mov space[i], x
+        if line[i] > 0 && risk[i] = 0 && x > most {
+            mov x, most
+            add x, x
+            if x >= space[b] { mov i, choice }
+        }
+        inc i
+        cmp CHOICES, i
+    } jl
+}
+
+function drone_turn {
+    regs  rbx d : *Drone
+          r12 c : i64
+          rax v : i64
+          rax u : u64
+          rcx b : i64
+          rdx x : i64
+
+    preserve rbx, r12 {
+        lea drones[n], d
+        mov n, c
+        mov draw(c), u                 # one at every turn, used or not
+        call look(c)
+        mov A, c
+        if d.step = CRUISE { mov cruise(d), v
+                             mov v, c } else {
+        if d.step = AVOID  { mov avoid(d), v
+                             mov v, c } else {
+        if d.step = CUT    { mov cut(d), v
+                             mov v, c } else {
+                             mov fill(d), v
+                             mov v, c } } }
+        # the last word
+        mov best, b
+        mov space[c], x
+        add x, x
+        if line[c] = 0 || x < space[b] { mov b, c }
+        mov safer(c), v
+        mov v, c
+        dec c
+        fit c, turn                    # -1, 0 or 1: it fits
+        je { mov 0, turn }
+    }
+}

@@ -1,0 +1,2 @@
+tests/errors/check_index_constant_first.j10:17: error: n is a variable, and only one constant can go with it in an index
+    Write it after the variable, added or taken away, as in buf[n + 1].  Work out anything else first.

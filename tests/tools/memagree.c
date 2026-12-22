@@ -167,7 +167,8 @@ static void make_place(FILE *f, char *text, size_t size, int where, int item, in
         kind = 2;
     int t = (int)rnd(8);
     const char *base;
-    char index[32];
+    char index[48];
+    size_t n;
     int odd = !(item_size == 1 || item_size == 2 || item_size == 4 || item_size == 8);
 
     *needs = 0;
@@ -199,7 +200,20 @@ static void make_place(FILE *f, char *text, size_t size, int where, int item, in
          * an extended index finds the right item. */
         if (kind == 1 && t != 3 && t != 7 && rnd(2))
             fprintf(f, "    mov -1, ix_i64\n");
-        fprintf(f, "    mov %d, %s\n", item, index);
+        /* Half of the time a constant goes with the index (stage 10):
+         * index + k or index - k, where the variable holds the rest.  An
+         * unsigned index starts at 0; i8 ends at 127. */
+        if (rnd(2)) {
+            int k = 1 + (int)rnd(5), add = (int)rnd(2);
+
+            if (add && t >= 4 && k > item)
+                add = 0;
+            fprintf(f, "    mov %d, %s\n", add ? item - k : item + k, index);
+            n = strlen(index);
+            snprintf(index + n, sizeof index - n, " %c %d", add ? '+' : '-', k);
+        } else {
+            fprintf(f, "    mov %d, %s\n", item, index);
+        }
         if (!(kind == 1 && (t == 3 || t == 7) && !odd))
             (*needs)++;
     }

@@ -498,24 +498,40 @@ static void check_prefix(Lower *L, char *buf, size_t size, int line, const char 
     snprintf(buf, size, "%s:%d: check: %s", L->prog->src->path, line, rest);
 }
 
-/* The index, now 64 bits in r, must be 0 to the array's length - 1.
- * Compared unsigned, a negative index is a very large one. */
+/*
+ * The index, now 64 bits in r, must be 0 to the array's length - 1.
+ * Compared unsigned, a negative index is a very large one.  With a
+ * constant K added (buf[n + 2]), r is n, which must be -K to length-1-K:
+ * n itself is never changed, as the line still needs it.
+ */
 static void check_index(Lower *L, int line, const Place *p, Reg r)
 {
     const Addr *a = &p->addr;
-    char before[600], after[600];
+    char before[600], after[600], plus[40] = "";
+    long long k = a->index_plus;
+    int sign = type_signed(a->index);
     char *fail;
 
     if (!check_build || a->index_length < 0)
         return;
+    if (k != 0)
+        snprintf(plus, sizeof plus, " %c %lld", k < 0 ? '-' : '+', k < 0 ? -k : k);
     check_prefix(L, before, sizeof before, line, "index ");
-    snprintf(after, sizeof after, " is outside %s, which has %lld items\n",
+    snprintf(after, sizeof after, "%s is outside %s, which has %lld items\n", plus,
              a->index_array != NULL ? a->index_array : p->name, a->index_length);
     push_flags(L, line);
-    /* Every length fits in the instruction: check.c keeps arrays to 1 GiB. */
-    op2(L, L_CMP, line, 64, imm_op(0, (unsigned long long)a->index_length, 64), reg_op(r, 64));
-    fail = check_fail(L, line, before, after, reg_op(r, 64), 64, type_signed(a->index));
-    jump(L, line, "jae", fail);
+    /* Every length fits in the instruction: check.c keeps arrays to 1 GiB,
+     * and K below that. */
+    fail = check_fail(L, line, before, after, reg_op(r, 64), 64, sign);
+    if (k != 0 && (sign || k < 0)) {
+        op2(L, L_CMP, line, 64, imm_op(k > 0, (unsigned long long)(k < 0 ? -k : k), 64),
+            reg_op(r, 64));
+        jump(L, line, sign ? "jl" : "jb", fail);
+    }
+    k = a->index_length - k;
+    op2(L, L_CMP, line, 64, imm_op(k < 0, (unsigned long long)(k < 0 ? -k : k), 64), reg_op(r, 64));
+    /* an unsigned index and K past the end: every one is outside */
+    jump(L, line, a->index_plus == 0 ? "jae" : sign ? "jge" : k <= 0 ? "jmp" : "jae", fail);
     free(fail);
     pop_flags(L, line);
 }
@@ -2182,6 +2198,7 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     const char *ucomi = size == 64 ? "ucomisd" : "ucomiss";
     const Place *reg_side, *other;
     Reg xr;
+    int next = 0;               /* 1: an address is in r11, until the compare */
     char buf[256];
 
     if (strcmp(rel, "=") != 0 && strcmp(rel, "!=") != 0 && strcmp(rel, "<") != 0
@@ -2189,12 +2206,9 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
         unknown_rel(rel);
     {
         Reg pool[1] = { R11 };
-        int next = 0;
 
         prepare_place(L, line, (Place *)x, pool, 1, &next);
         prepare_place(L, line, (Place *)y, pool, 1, &next);
-        if (next > 0)
-            junk(L, line, R11);
     }
     if (strcmp(rel, "<") == 0 || strcmp(rel, "<=") == 0) {
         reg_side = y;           /* y > x, y >= x */
@@ -2208,6 +2222,8 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
     if (!in_xmm_reg(reg_side))
         op2(L, L_MOV, line, size, dec_op(L, line, reg_side, size), reg_op(xr, size));
     sse(L, line, ucomi, dec_op(L, line, other, size), reg_op(xr, size));
+    if (next > 0)
+        junk(L, line, R11);         /* a mov: the flags stay */
 
     if (strcmp(rel, ">") == 0 || strcmp(rel, ">=") == 0) {
         const char *yes = rel[1] == '=' ? "jae" : "ja", *no = rel[1] == '=' ? "jb" : "jbe";
@@ -2260,6 +2276,7 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
         const Place *x = &c->pleft, *y = &c->pright;
         const char *rel = c->rel;
         Reg r = st->s->nscratch ? R11 : REG_NONE;
+        int next = 0;           /* 1: an address is in r11, until the compare */
 
         /* x REL y is the flags of x - y, which is "cmp y, x".  A constant
          * must come first, so swap the sides if it is on the left. */
@@ -2274,12 +2291,9 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             /* An address that needs a register gets r11: check.c made
              * sure the compare itself then needs none. */
             Reg pool[1] = { R11 };
-            int next = 0;
 
             prepare_place(L, c->line, (Place *)x, pool, 1, &next);
             prepare_place(L, c->line, (Place *)y, pool, 1, &next);
-            if (next > 0)
-                junk(L, c->line, R11);
         }
         {
             int need = (y->kind == P_CONST && x->type->bits == 64
@@ -2290,6 +2304,8 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
             lower_compare(L, L_CMP, c->line, y, x, need, r);
             if (need)
                 junk(L, c->line, r);    /* a mov: the flags stay */
+            else if (next > 0)
+                junk(L, c->line, R11);
         }
         if (t == NULL) {
             jump(L, c->line, rel_jump(rel_not(rel), c->is_signed), f);

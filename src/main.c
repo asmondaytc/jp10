@@ -428,6 +428,7 @@ static char *output_name(const char *path)
 {
     size_t n = strlen(path);
 
+    refuse_folder(path);
     if (n <= 4 || strcmp(path + n - 4, ".j10") != 0)
         error_plain("%s does not end in .j10\nJP10 source files end in .j10.", path);
     if (strchr(path, '\'') != NULL)
@@ -770,7 +771,7 @@ int main(int argc, char **argv)
 
     /* From 1.0 on, nothing already written may break (chapter 11). */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("JP10 1.1");
+        puts("JP10 1.1.1");
         return 0;
     }
 

@@ -1,0 +1,13 @@
+# jp10 header writes a pointer to a union as a pointer to a pointer.
+file header.c
+old
+    case K_UNION:
+        if (stars == 0) {
+new
+    case K_UNION:
+        if (stars > 0 && pr->cls == K_UNION) {
+            snprintf(o, 600, "%.*s*u8", stars, "***************");
+            return o;
+        }
+        if (stars == 0) {
+end

@@ -16,6 +16,24 @@
 #define MY_TEXT "hello"
 #define MY_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define loop    7
+/* values that are not a plain number: another name, a sum, a macro called */
+#define MY_AT(x)   (0x1000u | (x))
+#define MY_AGAIN   MY_ONE
+#define MY_SUM     (MY_HEX | MY_GREEN)
+#define MY_CENTER  MY_AT(2)
+#define MY_LAST    (~0ULL - 1)
+#define MY_LOW     (-MY_ONE - 1)
+#define SIZEOF_MY_WORD ((int)sizeof(long))
+/* and those that give no constant: each is listed, with the reason */
+#define MY_EMPTY
+#define MY_PI      3.25
+#define MY_NOW     my_more()
+#define MY_LINE    __LINE__
+#define MY_ALIAS   my_more
+#define MY_INLINE  static inline
+#define MY_HALF    (1 +
+#define MY_GONE    5
+#undef MY_GONE
 
 typedef struct my_point { int x; int y; } my_point;
 typedef struct my_thing my_thing;
@@ -26,6 +44,8 @@ union my_union { int i; float f; };
 /* enum values, given, counted on and worked out; a union with only a typedef */
 enum my_colour { MY_RED, MY_GREEN = 5, MY_BLUE, MY_DARK = -1, MY_MASK = 1 << 4 };
 typedef union { long l; double d; char c[12]; } my_value;
+typedef union my_tagged { int i; short s[3]; } my_tagged;
+struct my_holder { int kind; my_value v; };
 typedef int (*my_compare)(const void *, const void *);
 typedef my_thing *my_handle;
 
@@ -42,6 +62,9 @@ int write(int fd);
 int my_text(const char *text);
 void my_fill(struct my_nested *n, my_padded *p);
 FILE *my_file(void);
+int my_event(my_value *v);
+int my_tag(const my_tagged *t, my_tagged **out);
+void my_hold(struct my_holder *h);
 static inline int my_inline(int x) { return x; }
 
 #endif

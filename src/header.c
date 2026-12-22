@@ -2,10 +2,10 @@
  * header.c - jp10 header NAME HEADER [PKG] (stage 8, chapter 9).
  *
  * Writes a description file for a C library to standard output: the
- * library line, a link line, a public const for each #define of a plain
- * whole number, a public struct for each struct whose fields all have
- * JP10 types (an opaque one for the others), and a public c line for
- * each function.  At the end it lists what it could not turn into lines,
+ * library line, a link line, a public const for each #define whose value
+ * is a whole number, a public struct for each struct whose fields all
+ * have JP10 types (an opaque one for the others) and for each union (its
+ * size and alignment, no fields), and a public c line for each function.  At the end it lists what it could not turn into lines,
  * with the reason, for a person to write by hand.
  *
  * Only what belongs to the library itself comes out: what HEADER itself
@@ -19,8 +19,9 @@
  *                     come from gcc -v
  *   gcc -aux-info     every function declared, with its file and line
  *   gcc -E -dD        every #define, with its file, and every struct
- *   small programs    the class, size and sign of each type, and each
- *                     struct field's place (offsetof), compiled and run;
+ *   small programs    the class, size and sign of each type, each struct
+ *                     field's place (offsetof), and the value of each
+ *                     #define that is not a plain number, compiled and run;
  *                     a probe that does not compile names a type whose
  *                     contents C does not show (an opaque struct)
  *
@@ -689,24 +690,19 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
     if (strncmp(base, "struct ", 7) == 0 || strncmp(base, "union ", 6) == 0) {
         int is_union = base[0] == 'u';
         const char *tag = strchr(base, ' ') + 1;
-        const char *alias = is_union ? NULL : lookup(&alias_tag, &alias_name, tag);
+        const char *alias = lookup(&alias_tag, &alias_name, tag);   /* one set of tags in C */
 
         if (alias != NULL)
             tag = alias;
-        if (!is_union && stars > 0 && !own_struct(tag)) {
+        if (stars > 0 && !own_struct(tag)) {
             snprintf(o, 600, "%s%.*s*u8", is_const && stars == 1 ? "reads " : "", stars - 1,
                      "***************");
             return o;
         }
 
         if (stars == 0) {
-            *why = is_union ? "a union passed whole" : "a struct passed whole (stage 10)";
+            *why = is_union ? "a union passed whole" : "a struct passed whole";
             return NULL;
-        }
-        if (is_union) {
-            snprintf(o, 600, "%s%.*s*u8", is_const && stars == 1 ? "reads " : "", stars - 1,
-                     "***************");
-            return o;
         }
         if (!in(&structs_named, tag))
             add_to(&structs_named, tag);
@@ -780,8 +776,10 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
         snprintf(o, 600, "%.*s*u8", stars, "***************");
         return o;
     case K_RECORD:
+    case K_UNION:
         if (stars == 0) {
-            *why = "a struct passed whole (stage 10)";
+            *why = pr->cls == K_UNION ? "a union passed whole"
+                                      : "a struct passed whole";
             return NULL;
         }
         if (!own_struct(base)) {
@@ -793,13 +791,6 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
             add_to(&structs_named, base);
         snprintf(o, 600, "%s%.*s%s", is_const && stars == 1 ? "reads " : "", stars,
                  "***************", base);
-        return o;
-    case K_UNION:
-        if (stars == 0) {
-            *why = "a union passed whole";
-            return NULL;
-        }
-        snprintf(o, 600, "%.*s*u8", stars, "***************");
         return o;
     case K_COMPLEX:
         *why = "a complex number";
@@ -825,6 +816,7 @@ typedef struct {
 
 static Func *funcs;
 static int nfuncs;
+static List inline_functions;   /* no symbol to call: listed */
 
 /* Split "a, b (c, d), e" at the commas outside parentheses. */
 static int split_commas(char *s, char **parts, int most)
@@ -855,12 +847,12 @@ static int split_commas(char *s, char **parts, int most)
 /*
  * One aux-info line:  / * FILE:LINE:NC * / extern RET NAME (PARAMS);
  * Definitions (an F in place of the C) are static inline functions with
- * no symbol in the library, so they are skipped.
+ * no symbol in the library: only their names are kept, to list.
  */
 static void read_aux_line(char *line)
 {
     char *end, *file, *decl, *open, *close, *name_end, *name_start, *colon;
-    int lineno, depth;
+    int lineno, depth, defined;
     Func f;
 
     if (strncmp(line, "/* ", 3) != 0)
@@ -871,8 +863,9 @@ static void read_aux_line(char *line)
     *end = '\0';
     file = line + 3;
     colon = strrchr(file, ':');             /* :NC */
-    if (colon == NULL || colon[1] == '\0' || colon[2] != 'C')
+    if (colon == NULL || colon[1] == '\0' || (colon[2] != 'C' && colon[2] != 'F'))
         return;
+    defined = colon[2] == 'F';
     *colon = '\0';
     colon = strrchr(file, ':');
     if (colon == NULL)
@@ -883,7 +876,9 @@ static void read_aux_line(char *line)
         return;
     decl = trim(end + 3);
     if (strncmp(decl, "static ", 7) == 0)
-        return;     /* static inline: no symbol in the library */
+        defined = 1;
+    if (defined && (end = strstr(decl, "/*")) != NULL)
+        *end = '\0';            /* a definition's line ends with its arguments in a comment */
     if (strncmp(decl, "extern ", 7) == 0)
         decl += 7;
 
@@ -914,6 +909,11 @@ static void read_aux_line(char *line)
     if (name_start == name_end)
         return;
     f.name = xstrndup(name_start, (size_t)(name_end - name_start));
+    if (defined) {              /* inline: no symbol in the library */
+        if (!in(&inline_functions, f.name))
+            add_to(&inline_functions, f.name);
+        return;
+    }
     f.ret = trim(xstrndup(decl, (size_t)(name_start - decl)));
     if (strchr(f.ret, '(') != NULL || strchr(f.ret, ')') != NULL) {
         f.why = "it returns a function pointer";
@@ -1070,8 +1070,15 @@ static void find_names(Func *f)
 /* ------------------------------------------------------------------ */
 
 typedef struct {
-    char *name, *value;
+    char *name;
+    char *value;        /* as JP10 writes it, or NULL: not a whole number, or not yet known */
+    char *text;         /* a #define's own text, when it is not a plain number; else NULL */
+    int kind;           /* what the compiler says that text is: MAC_... */
 } Const;
+
+enum { MAC_UNKNOWN = 0,   /* it does not compile as a value: a keyword, a type, an attribute */
+       MAC_WHOLE = 1, MAC_DECIMAL = 2, MAC_TEXT = 3, MAC_OTHER = 4,
+       MAC_MOVES = 5 };  /* a whole number, not the same on every line: __LINE__ */
 
 static Const *consts;
 static int nconsts;
@@ -1118,6 +1125,27 @@ static char *whole_number(const char *v)
     return out;
 }
 
+/* A name #defined again, or #undef'd: what was kept of it goes. */
+static void forget_macro(const char *name)
+{
+    int i, k;
+
+    for (i = 0; i < nconsts; i++)
+        if (strcmp(consts[i].name, name) == 0) {
+            for (k = i + 1; k < nconsts; k++)
+                consts[k - 1] = consts[k];
+            nconsts--;
+            break;
+        }
+    for (i = 0; i < macro_functions.n; i++)
+        if (strcmp(macro_functions.s[i], name) == 0) {
+            for (k = i + 1; k < macro_functions.n; k++)
+                macro_functions.s[k - 1] = macro_functions.s[k];
+            macro_functions.n--;
+            break;
+        }
+}
+
 /* A token of the preprocessed text, and the file it came from. */
 typedef struct {
     char *text;
@@ -1162,24 +1190,25 @@ static void read_preprocessed(const char *text)
                 while (ne < end && is_ident((unsigned char)*ne))
                     ne++;
                 nm = xstrndup(name, (size_t)(ne - name));
+                forget_macro(nm);
                 if (ne < end && *ne == '(') {
-                    if (!in(&macro_functions, nm))
-                        add_to(&macro_functions, nm);
-                } else if ((v = whole_number(xstrndup(ne, (size_t)(end - ne)))) != NULL) {
-                    int i, dup = 0;
-
-                    for (i = 0; i < nconsts; i++)
-                        if (strcmp(consts[i].name, nm) == 0) {
-                            consts[i].value = v;       /* the last one counts */
-                            dup = 1;
-                        }
-                    if (!dup) {
-                        consts = grow_one(consts, (size_t)nconsts, sizeof *consts);
-                        consts[nconsts].name = nm;
-                        consts[nconsts].value = v;
-                        nconsts++;
-                    }
+                    add_to(&macro_functions, nm);
+                } else {
+                    v = whole_number(xstrndup(ne, (size_t)(end - ne)));
+                    consts = grow_one(consts, (size_t)nconsts, sizeof *consts);
+                    memset(&consts[nconsts], 0, sizeof *consts);
+                    consts[nconsts].name = nm;
+                    consts[nconsts].value = v;
+                    if (v == NULL)
+                        consts[nconsts].text = xstrdup(trim(xstrndup(ne, (size_t)(end - ne))));
+                    nconsts++;
                 }
+            } else if (strncmp(p, "#undef ", 7) == 0) {
+                const char *name = p + 7, *ne = name;
+
+                while (ne < end && is_ident((unsigned char)*ne))
+                    ne++;
+                forget_macro(xstrndup(name, (size_t)(ne - name)));
             }
             p = end + (eol != NULL);
             continue;
@@ -1230,11 +1259,14 @@ typedef struct {
     int foffset[256], fsize[256], fitem[256], falign[256];
     int size, has_layout;
     int complete;       /* its contents are known */
+    int is_union;       /* written as numbers of its alignment that fill its size */
+    int align;          /* a union's */
+    int holds_union;    /* laid out only since unions are: keeps its SIZEOF_ constant */
 } Struct;
 
 static Struct *structs;
 static int nstructs;
-static List unions;             /* unions the library defines: listed */
+static List unions;             /* unions the library defines, each also in structs */
 static List union_ctype;        /* each one as C writes it: "union TAG" or its typedef */
 static List enum_names;         /* the values of the library's enums */
 
@@ -1291,7 +1323,8 @@ static void find_typedefs(void)
         if (depth != 0)
             continue;
         /* struct TAG {: where TAG is declared */
-        if (strcmp(t, "struct") == 0 && i + 2 < ntoks && strcmp(toks[i + 2].text, "{") == 0
+        if ((strcmp(t, "struct") == 0 || strcmp(t, "union") == 0) && i + 2 < ntoks
+            && strcmp(toks[i + 2].text, "{") == 0
             && lookup(&decl_name, &decl_file, toks[i + 1].text) == NULL) {
             add_to(&decl_name, toks[i + 1].text);
             add_to(&decl_file, toks[i].file);
@@ -1319,7 +1352,8 @@ static void find_typedefs(void)
                 add_to(&decl_file, toks[i].file);
             }
             /* typedef struct TAG NAME;  typedef struct TAG { ... } NAME; */
-            if (strcmp(toks[i + 1].text, "struct") == 0 && i + 2 < e
+            if ((strcmp(toks[i + 1].text, "struct") == 0 || strcmp(toks[i + 1].text, "union") == 0)
+                && i + 2 < e
                 && is_ident_start((unsigned char)toks[i + 2].text[0])
                 && (i + 4 == e || strcmp(toks[i + 3].text, "{") == 0)
                 && strcmp(toks[e - 2].text, "*") != 0) {
@@ -1386,14 +1420,20 @@ static void find_structs(void)
                     if (!in(&unions, toks[uc + 1].text)) {
                         add_to(&unions, toks[uc + 1].text);
                         add_to(&union_ctype, toks[uc + 1].text);
+                        new_struct(toks[uc + 1].text, toks[uc + 1].text)->is_union = 1;
                     }
-                } else if (utag != NULL && !in(&unions, utag)) {
+                } else if (utag != NULL) {
                     char ct[300];
                     const char *alias = lookup(&alias_tag, &alias_name, utag);
 
                     snprintf(ct, sizeof ct, "union %s", utag);
-                    add_to(&unions, alias != NULL ? alias : utag);
-                    add_to(&union_ctype, ct);
+                    if (alias == NULL)
+                        alias = utag;
+                    if (!in(&unions, alias)) {
+                        add_to(&unions, alias);
+                        add_to(&union_ctype, ct);
+                        new_struct(alias, ct)->is_union = 1;
+                    }
                 }
             }
         }
@@ -1598,6 +1638,13 @@ static void probe_structs(void)
         Struct *s = &structs[i];
         char buf[2048];
 
+        if (s->is_union) {
+            snprintf(buf, sizeof buf, "printf(\"%d -2 %%d %%d 0 0\\n\", (int)sizeof(%s), "
+                     "(int)_Alignof(%s));", i, s->ctype, s->ctype);
+            add_to(&lines, buf);
+            n++;
+            continue;
+        }
         if (s->body == NULL || s->why != NULL)
             continue;
         snprintf(buf, sizeof buf, "printf(\"%d -1 %%d 0 0 0\\n\", (int)sizeof(%s));", i, s->ctype);
@@ -1632,7 +1679,10 @@ static void probe_structs(void)
             && si < nstructs) {
             Struct *s = &structs[si];
 
-            if (fi < 0) {
+            if (fi == -2) {
+                s->size = a;
+                s->align = b;
+            } else if (fi < 0) {
                 s->size = a;
             } else if (fi < s->nfields) {
                 s->foffset[fi] = a;
@@ -1650,6 +1700,9 @@ static void probe_structs(void)
     for (i = 0; i < nstructs; i++) {
         Struct *s = &structs[i];
 
+        if (s->is_union && (s->size <= 0 || s->align > 8))
+            s->why = s->size <= 0 ? "its size could not be found"
+                                  : "it is lined up to more than 8 bytes";
         if (s->body == NULL || s->why != NULL)
             continue;
         if (s->size < 0)
@@ -1666,18 +1719,154 @@ static void probe_structs(void)
 }
 
 /* A constant to write: its name and value, unless a #define already
- * gave the name one. */
+ * gave the name one.  (Some headers have #define X X beside an enum's X.) */
 static void add_const(const char *name, const char *value)
 {
     int i;
 
     for (i = 0; i < nconsts; i++)
-        if (strcmp(consts[i].name, name) == 0)
+        if (strcmp(consts[i].name, name) == 0) {
+            if (consts[i].value == NULL)
+                consts[i].value = xstrdup(value);
             return;
+        }
     consts = grow_one(consts, (size_t)nconsts, sizeof *consts);
+    memset(&consts[nconsts], 0, sizeof *consts);
     consts[nconsts].name = xstrdup(name);
     consts[nconsts].value = xstrdup(value);
     nconsts++;
+}
+
+/* Can a macro's text stand in a probe?  Not one that is empty, or holds
+ * half of a pair, a brace, a ; or a comment: it would spoil the lines
+ * after it. */
+static int can_probe(const char *text)
+{
+    int round = 0, square = 0;
+    const char *p;
+
+    for (p = text; *p; p++) {
+        if (*p == '"' || *p == '\'') {
+            char c = *p++;
+
+            while (*p && *p != c)
+                p += *p == '\\' && p[1] != '\0' ? 2 : 1;
+            if (*p == '\0')
+                return 0;
+        } else if (*p == '(' || *p == ')') {
+            round += *p == '(' ? 1 : -1;
+        } else if (*p == '[' || *p == ']') {
+            square += *p == '[' ? 1 : -1;
+        } else if (*p == '{' || *p == '}' || *p == ';' || *p == '#') {
+            return 0;
+        }
+        if (round < 0 || square < 0)
+            return 0;
+    }
+    return p != text && round == 0 && square == 0;
+}
+
+/*
+ * One question about each #define still ASKED, in one program: KIND 'k',
+ * what it is; 'v', the value of a whole number that is a constant (what
+ * a case label takes, so not an address, a variable or a call); 'w', the
+ * value again on lines far from the first, as __LINE__ is no constant for JP10.
+ * Returns how many it answered.
+ */
+static int ask_macros(char kind, int *asked)
+{
+    char head[1200], *out, *line;
+    List lines = { 0 };
+    int *dropped, i, answers = 0;
+
+    snprintf(head, sizeof head, "#include <%s>\n#include <stdio.h>\n#include <stddef.h>\n%s",
+             header_arg, kind == 'w' ? "#line 1000000\n" : "");
+    for (i = 0; i < nconsts; i++) {
+        const char *c = consts[i].name;
+        char buf[2048];
+
+        if (!asked[i])
+            continue;
+        if (kind == 'k')
+            snprintf(buf, sizeof buf, "printf(\"%d %%d\\n\", _Generic((%s), _Bool: 1, char: 1, "
+                     "signed char: 1, unsigned char: 1, short: 1, unsigned short: 1, int: 1, "
+                     "unsigned: 1, long: 1, unsigned long: 1, long long: 1, unsigned long long: 1, "
+                     "float: 2, double: 2, long double: 2, char *: 3, const char *: 3, "
+                     "default: 4));", i, c);
+        else
+            snprintf(buf, sizeof buf, "{ switch (%s) { case (%s): ; } printf((%s) < 0 ? "
+                     "\"%d %%lld\\n\" : \"%d %%llu\\n\", (unsigned long long)(%s)); }", c, c, c, i,
+                     i, c);
+        add_to(&lines, buf);
+    }
+    if (lines.n == 0)
+        return 0;
+    dropped = xmalloc(sizeof(int) * (size_t)lines.n);
+    out = run_probes(head, &lines, dropped);
+    for (line = out; line != NULL && *line; ) {
+        char v[40];
+        int id;
+
+        if (sscanf(line, "%d %39s", &id, v) == 2 && id >= 0 && id < nconsts && asked[id]) {
+            if (kind == 'k')
+                consts[id].kind = atoi(v);
+            else if (kind == 'v')
+                consts[id].value = xstrdup(v);
+            else if (strcmp(consts[id].value, v) != 0) {
+                consts[id].value = NULL;
+                consts[id].kind = MAC_MOVES;
+            }
+            asked[id] = 0;
+            answers++;
+        }
+        line = strchr(line, '\n');
+        if (line != NULL)
+            line++;
+    }
+    free(out);
+    free(dropped);
+    return answers;
+}
+
+/*
+ * The #defines that are not a plain number: another name, a sum, a cast,
+ * a macro called.  The compiler says what each is, and the value of each
+ * whole number.  One that does not compile can spoil the lines after it,
+ * so those not answered are asked again, as long as that answers any.
+ */
+static void probe_macros(void)
+{
+    int *asked = xmalloc(sizeof(int) * (size_t)(nconsts + 1)), i;
+
+    for (i = 0; i < nconsts; i++)
+        asked[i] = consts[i].value == NULL && !implementation_name(consts[i].name)
+                   && strlen(consts[i].name) < 200 && can_probe(consts[i].text);
+    while (ask_macros('k', asked) > 0)
+        ;
+    for (i = 0; i < nconsts; i++)
+        asked[i] = consts[i].value == NULL && consts[i].kind == MAC_WHOLE;
+    while (ask_macros('v', asked) > 0)
+        ;
+    for (i = 0; i < nconsts; i++)
+        asked[i] = consts[i].value != NULL && consts[i].kind == MAC_WHOLE;
+    ask_macros('w', asked);
+    free(asked);
+}
+
+/* Why a #define gives no constant, with its own text, for the list. */
+static void put_macro(Text *t, const Const *c)
+{
+    const char *why = c->text[0] == '\0' ? "a macro with no value"
+                      : c->kind == MAC_DECIMAL ? "a decimal"
+                      : c->kind == MAC_TEXT ? "a text"
+                      : c->kind == MAC_WHOLE ? "a whole number known only when the program runs"
+                      : c->kind == MAC_MOVES ? "a number that depends on the line it is on"
+                      : "a macro that is not a number";
+
+    put(t, "#   %s: %s", c->name, why);
+    if (c->text[0] != '\0')
+        put(t, ": %.70s%s", c->text, strlen(c->text) > 70 ? " ..." : "");
+    put(t, "\n");
 }
 
 /*
@@ -1705,7 +1894,7 @@ static void probe_values(void)
         add_to(&lines, buf);
     }
     for (i = 0; i < nstructs; i++) {
-        if (structs[i].body == NULL || structs[i].has_layout)
+        if (structs[i].body == NULL || (structs[i].has_layout && !structs[i].holds_union))
             continue;
         snprintf(buf, sizeof buf, "printf(\"s %d %%lld\\n\", (long long)sizeof(%s));", i,
                  structs[i].ctype);
@@ -1960,6 +2149,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             ask_probes();
     }
     probe_structs();
+    probe_macros();
 
     /* A struct a pointer names, with no definition here: opaque. */
     for (i = 0; i < structs_named.n; i++)
@@ -1969,8 +2159,9 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     /* Which structs can be laid out: every field has a JP10 type of the
      * same size, a struct field only of a struct laid out itself. */
     for (i = 0; i < nstructs; i++)
-        structs[i].has_layout = structs[i].body != NULL && structs[i].why == NULL
-                                && structs[i].nfields > 0;
+        structs[i].has_layout = structs[i].why == NULL
+                                && (structs[i].is_union
+                                    || (structs[i].body != NULL && structs[i].nfields > 0));
     for (pass = 0; pass < 2 * nstructs + 1; pass++) {
         int changed = 0;
 
@@ -1991,6 +2182,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                     snprintf(base, sizeof base, "%s", s->fdecl[j]);
                     drop_word(base, "const");
                     drop_word(base, "struct");
+                    drop_word(base, "union");
                     inner = find_struct_named(trim(base));
                     if (inner == NULL || !inner->has_layout) {
                         s->has_layout = 0;
@@ -1999,6 +2191,8 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                         changed = 1;
                         break;
                     }
+                    if (inner->is_union || inner->holds_union)
+                        s->holds_union = 1;
                 }
             }
         }
@@ -2046,6 +2240,10 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                 kept_by_c++;
                 continue;
             }
+            if (consts[i].value == NULL) {
+                put_macro(&left, &consts[i]);
+                continue;
+            }
             for (k = 0; k < nfuncs; k++)
                 if (strcmp(funcs[k].name, consts[i].name) == 0)
                     clash = 1;
@@ -2080,14 +2278,22 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
             printf("%s public %s", first ? "\nstruct " : "       ", s->name);
             first = 0;
             if (!s->has_layout) {
-                if (s->body != NULL && s->size > 0)
+                if ((s->body != NULL || s->is_union) && s->size > 0)
                     printf("%*s# contents unknown: only pointers to it; SIZEOF_%s bytes\n",
                            (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "", s->name);
                 else
                     printf("%*s# contents unknown: only pointers to it\n",
                            (int)(strlen(s->name) < 30 ? 31 - strlen(s->name) : 1), "");
-                if (s->body != NULL && s->why != NULL)
-                    put(&left, "#   struct %s: opaque, because %s\n", s->name, s->why);
+                if ((s->body != NULL || s->is_union) && s->why != NULL)
+                    put(&left, s->is_union ? "#   union %s: opaque, because %s\n"
+                                           : "#   struct %s: opaque, because %s\n",
+                        s->name, s->why);
+                continue;
+            }
+            if (s->is_union) {
+                printf(" {  # a C union: read what it holds with as\n"
+                       "               bytes: u%d[%d]\n           }\n", 8 * s->align,
+                       s->size / s->align);
                 continue;
             }
             printf(" {\n");
@@ -2100,6 +2306,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
                     snprintf(base, sizeof base, "%s", s->fdecl[j]);
                     drop_word(base, "const");
                     drop_word(base, "struct");
+                    drop_word(base, "union");
                     t = trim(base);
                 }
                 if (strcmp(t, "callback") == 0)
@@ -2185,9 +2392,12 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         printf("\n");
     }
 
-    for (i = 0; i < unions.n; i++)
-        put(&left, "#   union %s: a union, which JP10 has no type for (SIZEOF_%s is its size)\n",
-            unions.s[i], unions.s[i]);
+    for (i = 0; i < inline_functions.n; i++)
+        if (implementation_name(inline_functions.s[i]))
+            kept_by_c++;
+        else
+            put(&left, "#   %s: an inline function, which the library has no code to call for\n",
+                inline_functions.s[i]);
     for (i = 0; i < macro_functions.n; i++)
         if (implementation_name(macro_functions.s[i]))
             kept_by_c++;

@@ -1,0 +1,86 @@
+######################################################################
+##  ifmem: if on indexed memory, whose address needs a scratch register
+######################################################################
+# In the test build the junk for r11 must come after the compare that uses
+# r11, not before it (found in stage 10).
+program ifmem
+use print
+
+struct  Item {
+            a: i64
+            b: i32
+            c: i32
+            d: f64
+        }
+
+data    bytes : u8[4]  = { 5, 0, 7, 255 }
+        words : i32[4] = { 5, -1, 7, 70000 }
+        longs : i64[4] = { 5, -1, 7, 0x123456789AB }
+        reals : f64[4] = { 0.5, 1.5, 2.5, 3.5 }
+buffers items : Item[3]
+
+functions
+    count(rdi at: i32, rsi n: i64)     # how many of the ifs are true
+        returns rax hits: i64
+        uses    bytes, words, longs, reals, items
+        changes rcx, rdx, r11, xmm0, xmm15
+    start()
+
+code
+function count {
+    regs  rcx w : i32
+          rdx l : i64
+          xmm0 d : f64
+
+    mov 7, w
+    mov 7, l
+    mov 2.5, d
+    mov 0, hits
+    if bytes[at] = 7           { add 1, hits }         # against a constant
+    if bytes[at] != 7          { add 2, hits }
+    if words[at] > 6           { add 4, hits }
+    if 6 > words[at]           { add 8, hits }         # the constant first
+    if longs[at] = l           { add 16, hits }        # against a register
+    if w >= words[at]          { add 32, hits }
+    if items[n].b = 21         { add 64, hits }        # items of 24 bytes
+    if items[n].a < l          { add 128, hits }
+    if reals[at] = d           { add 256, hits }       # decimals
+    if reals[at] < d           { add 512, hits }
+    if items[n].d >= d         { add 1024, hits }
+    if bytes[at] = 7 && words[at] = 7 && reals[at] > 2.0 { add 2048, hits }
+    if bytes[at] = 5 || longs[at] = -1                   { add 4096, hits }
+}
+
+function start {
+    regs  rbx n  : i64
+          r12 at : i32
+          rax v  : i64
+          xmm0 d : f64
+
+    mov 0, n
+    mov 2.5, d
+    loop {
+        mov n, v
+        imul 7, v
+        mov v, items[n].a
+        mov 20, items[n].b
+        mov 0, items[n].c
+        mov d, items[n].d
+        inc n
+        cmp 3, n
+    } jl
+    mov 21, items[1].b
+    mov 1.5, d
+    mov d, items[2].d
+    mov 0, n
+    mov 0, at
+    loop {
+        mov count(at, n), v
+        call print(v, "\n")
+        inc at
+        inc n
+        cmp 3, n
+    } jl
+    call print_end()
+    call exit(0)
+}

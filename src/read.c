@@ -13,6 +13,7 @@
  * reads as a character.
  */
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,24 @@ void source_use_text(const char *path, const char *text)
     given_text = text;
 }
 
+/* Linux opens a folder for reading as it does a file, and only the first
+ * read fails.  Stop if path is one; anything else is left to the caller. */
+void refuse_folder(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    int folder;
+
+    if (f == NULL)
+        return;
+    errno = 0;
+    folder = fgetc(f) == EOF && ferror(f) && errno == EISDIR;
+    fclose(f);
+    if (folder)
+        error_plain("%s is a folder, not a file\n"
+                    "Name the .j10 file to use, such as %s%sNAME.j10.", path, path,
+                    path[strlen(path) - 1] == '/' ? "" : "/");
+}
+
 Source *source_load(const char *path)
 {
     FILE *f;
@@ -58,6 +77,8 @@ Source *source_load(const char *path)
 
     int given = given_path != NULL && strcmp(given_path, path) == 0;
 
+    if (!given && !from_stdin)
+        refuse_folder(path);
     f = given ? NULL : from_stdin ? stdin : fopen(path, "rb");
     if (f == NULL && !given)
         error_plain("cannot open %s\nCheck the file name and that you can read it.",
@@ -164,6 +185,7 @@ static Token read_string(const char *path, const char **pp, int line)
             switch (e) {
             case 'n':  bytes[len++] = '\n'; break;
             case 't':  bytes[len++] = '\t'; break;
+            case 'r':  bytes[len++] = '\r'; break;
             case '0':  bytes[len++] = '\0'; break;
             case '\\': bytes[len++] = '\\'; break;
             case '"':  bytes[len++] = '"';  break;
@@ -174,7 +196,7 @@ static Token read_string(const char *path, const char **pp, int line)
                              "Add a \" at the end of the string, on the same line.\n"
                              "To put a line break inside a string, write \\n.");
                 error_at(path, line, "\\%c is not an escape JP10 knows\n"
-                         "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                         "Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  "
                          "To write a backslash itself, use \\\\.", e);
             }
             p += 2;
@@ -299,7 +321,7 @@ static Token read_char(const char *path, const char **pp, int line)
     Token t = new_token(T_NUMBER, line);
     static const char hint[] =
         "A character constant holds one plain ASCII character, such as 'a', "
-        "or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.";
+        "or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.";
     unsigned char c = (unsigned char)*p;
 
     if (c == '\'')
@@ -311,6 +333,7 @@ static Token read_char(const char *path, const char **pp, int line)
         switch (p[1]) {
         case 'n':  t.value = '\n'; break;
         case 't':  t.value = '\t'; break;
+        case 'r':  t.value = '\r'; break;
         case '0':  t.value = 0;    break;
         case '\\': t.value = '\\'; break;
         case '"':  t.value = '"';  break;
@@ -319,7 +342,7 @@ static Token read_char(const char *path, const char **pp, int line)
             if (p[1] == '\n' || p[1] == '\0')
                 error_at(path, line, "this character constant has no closing '\n%s", hint);
             error_at(path, line, "\\%c is not an escape JP10 knows\n"
-                     "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                     "Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  "
                      "To write a backslash itself, use '\\\\'.", p[1]);
         }
         p += 2;
