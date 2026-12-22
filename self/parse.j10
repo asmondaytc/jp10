@@ -653,7 +653,7 @@ functions
         changes pos
         uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
     arg_from_expr(rdi e: *Expr, rsi a: *Arg)
-        changes r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     parse_base(rdi allow: i64)
         returns rax t: *Type
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2067,8 +2067,12 @@ function arg_from_expr {
           r13 k : i64
           r14 child : *Expr
           r15 v : u64
+          rbp copy : *u8
+    stack nlen : i64
+          sp : reads *u8
+          one : i64
 
-    preserve rbx, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
         mov e, ee
         mov a, aa
         mov ee.line, aa.line
@@ -2089,6 +2093,18 @@ function arg_from_expr {
                 if v != 0 { mov 1, aa.negative }
                 mov v, aa.value
                 mov child.spelling, aa.spelling
+                # -0 is 0, but the text keeps the sign, so it is not a plain 0.
+                mov aa.negative, k
+                if k = 0 {
+                    mov child.spelling, sp
+                    mov str_length(sp), nlen
+                    add 2, nlen
+                    mov heap_new(nlen), copy
+                    mov '-', copy[0]
+                    mov 1, one
+                    mov copy_lit(sp, copy, one), nlen
+                    mov copy as reads *u8, aa.spelling
+                }
                 return
             }
             if k = E_NAME {
