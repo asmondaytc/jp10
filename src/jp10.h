@@ -838,6 +838,7 @@ typedef struct {
     int len;
     int file;           /* which source file: 1 the program, then libraries */
     int elsewhere;      /* another library's public text: only its name */
+    int unused;         /* a text entry nothing in the program names: left out */
     int is_bits;        /* a decimal constant (stage 8): 'size' bytes of
                            'bits', under the label .LfN, N in number */
     int size;

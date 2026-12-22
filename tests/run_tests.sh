@@ -940,6 +940,24 @@ check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
 # Stage 9: the libraries written in JP10, quickly: the walk against find
 # on the difficult folder, and the sorts against C.  The full tests are in
 # section 23; this is what broken copies must fail.
+# Only the texts a program uses go into it, each once: the strings of
+# tests/libs7/texts say which those are.
+check_texts() {     # JP10 [KIND]
+    set -- "$1" "${2:-normal}" tests/libs7/texts/texts
+    case $2 in
+        junk)  $TEST_ENV $1 build $3.j10 2> "$OUT/texts.err" ;;
+        check) $1 build --check $3.j10 2> "$OUT/texts.err" ;;
+        *)     $1 build $3.j10 2> "$OUT/texts.err" ;;
+    esac || { why="tests/libs7/texts does not build: $(tail -1 "$OUT/texts.err")"; return 1; }
+    $3 > "$OUT/texts.got" 2>&1
+    cmp -s "$OUT/texts.got" $3.out || { why="tests/libs7/texts prints something else"; return 1; }
+    cat $3.j10 tests/libs7/texts/words.j10 | grep -v '^#' | grep -o '"in: [^"]*"' | tr -d '"' | sort > "$OUT/texts.want"
+    tr '\0' '\n' < $3 | grep -a '^in: \|^out: ' | sort > "$OUT/texts.has"
+    cmp -s "$OUT/texts.has" "$OUT/texts.want" \
+        || { why="tests/libs7/texts has other texts in it: $(diff "$OUT/texts.want" "$OUT/texts.has" | sed -n 2,3p | tr '\n' ' ')"; return 1; }
+    return 0
+}
+
 check_libs() {   # JP10
     j10=$1
     L9="$OUT/libs"
@@ -956,6 +974,7 @@ check_libs() {   # JP10
             tests/tools/sortagree "$L9/$1-$2-$3" "$1" "$2" "$3" 5
         done
     fi
+    check_texts "$j10" || return 1
     $j10 build tests/files/walkprint.j10 2> /dev/null || { why="walkprint does not build"; return 1; }
     tests/files/walkprint "$L9/difficult" > "$L9/walk.bin" 2> /dev/null
     grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
@@ -2145,6 +2164,20 @@ for src in tests/libs7/*/*.j10; do
         done
     fi
 done
+
+# Of the texts of a program and its libraries, only those it uses go in.
+for kind in normal junk check; do
+    if check_texts "$JP10" $kind; then
+        ok "only the texts a program uses go into it, once each, $(wc -l < "$OUT/texts.has") of $(cat tests/libs7/texts/*.j10 | grep -v '^#' | grep -c '"in: \|"out: ') ($kind build)"
+    else
+        bad "only the texts a program uses go into it ($kind build)" "$why"
+    fi
+done
+if [ "$($JP10 asm tests/libs7/texts/words.j10 | grep -c '\.asciz')" = "$(grep -v '^#' tests/libs7/texts/words.j10 | grep -c '"in: \|"out: ')" ]; then
+    ok "jp10 asm on a library on its own lists all of its texts"
+else
+    bad "jp10 asm on a library on its own lists all of its texts"
+fi
 
 # A library a library uses, named by the program: mid reaches low.
 $JP10 build tests/libs7/missing/named.j10 2> "$OUT/libs7.err"
@@ -4118,6 +4151,12 @@ else
                     "$(tail -3 "$D/err")" "$tones" "$counts"
             fi
         done
+        # of SDL's 212 texts it uses one
+        if [ "$(nm "$D/sdlshow" | sed -n 's/.* r SDL_/SDL_/p')" = SDL_HINT_FRAMEBUFFER_ACCELERATION ]; then
+            ok "sdlshow has one of SDL's texts in it, the one it uses, $(wc -c < "$D/sdlshow") bytes in all ($kind build)"
+        else
+            bad "sdlshow has only the SDL text it uses in it ($kind build)" "$(nm "$D/sdlshow" | grep -c ' r SDL_') texts"
+        fi
         # no sound device: one line that says so, and it goes on
         sdl_run "$D" dummy no_such_driver "./$D/sdlshow" 3
         status=$?

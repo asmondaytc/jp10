@@ -20,6 +20,7 @@
  *
  * This file knows registers and sizes, but not how GAS spells anything.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2863,7 +2864,8 @@ static void lower_function(Lower *L, const FuncDef *fd)
 /* ------------------------------------------------------------------ */
 
 /* One program or library: its text, data, buffers and functions.  A
- * library gives only the functions a program reaches. */
+ * library gives only the functions a program reaches; leave_out_texts
+ * then drops the text entries nothing uses. */
 static void lower_one(Lowered *low, const Program *prog, int file)
 {
     int *text_index = xmalloc((size_t)prog->ntexts * sizeof *text_index + 1);
@@ -2988,6 +2990,63 @@ static void lower_one(Lowered *low, const Program *prog, int file)
     free(text_index);
 }
 
+/* Does a line of an asm block, or a comment on it, have this name? */
+static int line_names(const char *line, const char *name)
+{
+    size_t n = strlen(name);
+    const char *at;
+
+    for (at = line; (at = strstr(at, name)) != NULL; at++)
+        if ((at == line || !(isalnum((unsigned char)at[-1]) || at[-1] == '_'))
+            && !(isalnum((unsigned char)at[n]) || at[n] == '_'))
+            return 1;
+    return 0;
+}
+
+/* The text entry of this name is used, in the file that names it and in
+ * the library it is in. */
+static void use_text(Lowered *low, const char *name)
+{
+    int i;
+
+    for (i = 0; name != NULL && i < low->ndata; i++)
+        if (low->data[i].unused && strcmp(low->data[i].name, name) == 0)
+            low->data[i].unused = 0;
+}
+
+/*
+ * Only the text entries a program uses go into it, as only the functions
+ * it reaches do: a description file such as sdl2 has hundreds.  An entry
+ * is used when the code that goes out has its address, when an array in
+ * data holds it, or when an asm block names it; NAME.len is a number by
+ * now and needs no text.  A library shown on its own keeps all of its
+ * entries: whoever uses it may name any of them.
+ */
+static void leave_out_texts(Lowered *low, int is_library)
+{
+    int i, j, k;
+
+    for (i = 0; i < low->ndata; i++)
+        low->data[i].unused = low->data[i].name != NULL && !(is_library && low->data[i].file == 1);
+    for (i = 0; i < low->nfuncs; i++)
+        for (j = 0; j < low->funcs[i].nsteps; j++) {
+            const Step *s = &low->funcs[i].steps[j];
+
+            if (s->kind == L_LOAD_ADDRESS)
+                use_text(low, low->data[s->data].name);
+            if (s->kind == L_RAW)
+                for (k = 0; k < low->ndata; k++)
+                    if (low->data[k].unused && line_names(s->text, low->data[k].name))
+                        use_text(low, low->data[k].name);
+            use_text(low, s->src.name);
+            use_text(low, s->src2.name);
+            use_text(low, s->dst.name);
+        }
+    for (i = 0; i < low->nvars; i++)
+        for (j = 0; j < low->vars[i].count; j++)
+            use_text(low, low->vars[i].item_label[j]);
+}
+
 Lowered *lower_program(const Program *prog)
 {
     Lowered *low = xmalloc(sizeof *low);
@@ -3030,5 +3089,6 @@ Lowered *lower_program(const Program *prog)
     lower_one(low, prog, 1);
     for (k = 0; k < prog->nlibs; k++)
         lower_one(low, prog->libs[k], k + 2);
+    leave_out_texts(low, prog->is_library);
     return low;
 }

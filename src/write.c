@@ -635,7 +635,7 @@ static Output build_output(const Lowered *low)
     for (i = 0; i < low->ndata; i++) {
         const DataItem *d = &low->data[i];
 
-        if ((d->name == NULL && !d->in_data && !d->is_bits) || d->elsewhere)
+        if ((d->name == NULL && !d->in_data && !d->is_bits) || d->elsewhere || d->unused)
             continue;
         cur_file = d->file;
         if (first)

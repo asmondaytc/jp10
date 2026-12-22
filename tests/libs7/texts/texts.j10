@@ -1,0 +1,37 @@
+######################################################################
+##  texts.j10: only the texts a program uses go into it
+######################################################################
+program texts
+use print
+use words
+
+text    mine     = "in: the program's own"
+        not_mine = "out: the program's own, not used"
+
+functions
+    start()
+
+code
+function start {
+    regs  rax p : reads *u8
+          rax q : *u8
+          rcx t : reads *u8
+          rdx n : i64
+
+    call print(mine, "\n")
+    call print(BY_CALL, "\n", BY_CALL, "\n")
+    lea BY_LEA, t
+    call print(t, "\n")
+    call print(BY_BOTH, "\n")
+    mov called(0), p
+    call print(p, "\n")
+    mov called(1), p
+    call print(p, "\n")
+    mov by_asm(), q
+    call print(q, "\n")
+    call print(table[0], "\n")
+    call print(table[1], "\n")
+    mov ONLY_LEN.len, n
+    call print(n, "\n")
+    call exit(0)
+}

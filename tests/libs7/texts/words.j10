@@ -1,0 +1,44 @@
+######################################################################
+##  words.j10: a library with texts of every kind of use
+######################################################################
+# The tests (section 21) look for each text's own words in the program:
+# "in ..." must be there once, "out ..." not at all.
+library words
+
+data    public table : reads *u8[2] = { IN_ARRAY, "in: a string in an array" }
+
+text    public IN_ARRAY  = "in: held by an array in data"
+        public BY_CALL   = "in: an argument of a call"
+        public BY_LEA    = "in: its address taken"
+        public BY_BOTH   = "in: used by the program and here"
+        public BY_ASM    = "in: named in an asm block"
+        public ONLY_LEN  = "out: only its length is used"
+        public NOBODY    = "out: nobody uses it"
+        public NEVER_RUN = "out: used in a function nothing calls"
+        private_in  = "in: private, in a function that is called"
+        private_out = "out: private, in a function nothing calls"
+
+functions
+    public called(rdi n: i64)
+        returns rax p: reads *u8       # one of two texts
+    public by_asm()
+        returns rax p: *u8
+    public not_called()
+        returns rax p: reads *u8
+
+code
+function called {
+    lea private_in, p
+    if n = 1 { lea BY_BOTH, p }
+}
+
+function by_asm {
+    asm returns rax {
+        leaq BY_ASM(%rip), %rax
+    }
+}
+
+function not_called {
+    lea private_out, p
+    if p = 0 { lea NEVER_RUN, p }
+}

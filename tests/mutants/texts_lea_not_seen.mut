@@ -1,0 +1,6 @@
+# A text whose address lea takes is left out.
+file lower.c
+old
+            use_text(low, s->src.name);
+new
+end

@@ -16,7 +16,7 @@ A program is a file ending in `.j10`, together with the libraries it uses (secti
 | `struct` | Struct types | Nothing |
 | `data` | Numbers and pointers with a starting value, and arrays of them with values in braces | `.data` |
 | `buffers` | Anything that starts as zeros, such as arrays and structs | `.bss` |
-| `text` | Named strings | `.rodata` |
+| `text` | Named strings | `.rodata`, those the program uses |
 | `functions` | The declaration of every function | Nothing |
 | `code` | The function bodies | `.text` |
 
@@ -391,6 +391,7 @@ A library is a file that starts with `library NAME` instead of `program NAME`. I
 - The program names every library it ends up with, including those its libraries use. A missing one is an error that says which library needs it. Libraries that use each other are an error.
 - A shared declarations file is a library with public entries and no code.
 - Every function of every library is checked. Only those the program reaches go into it, and only those give warnings. `jp10 check` and `jp10 asm` take a library on its own, and then check and list all of it.
+- Only the texts a program uses go into it, once each, its own as well as a library's: `lib/sdl2.j10` has 212, and a program that names one hint carries one. A text is used when code that goes into the program has its address, when an array in `data` holds it, or when an `asm` block names it. `NAME.len` alone is only a number and brings no text.
 - In the output a public name keeps its own name; a private one gets the library's name in front, such as `print.buf`.
 
 ## 16. Memory: use arena, use heap
@@ -772,7 +773,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **A program that uses C** (one that ends up with a `c` line): `start` is C's `main`, `exit` is C's `exit`, `use print` reads `lib/print_c.j10`, which empties C's buffers before it writes, and `gcc -no-pie` links it. A function named `main` is an error there. The program's own names stay local, so they never meet C's.
 
-**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one. A union is a struct with C's size and alignment that holds only numbers: `buffers event : SDL_Event` is room for one, and `p as *SDL_KeyboardEvent` reads what it holds. A `#define` becomes a constant when its value is a whole number the compiler knows, and an entry in `text` when it is a string written out, so `SDL_HINT_RENDER_DRIVER` is a name like any other. What it cannot turn into a line (a macro that looks like a function, a decimal, an inline function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
+**`jp10 header NAME HEADER [PKG]`** writes a description file to standard output: `jp10 header zlib zlib.h zlib > zlib.j10`. Only what belongs to the library comes out. Enum values become constants, with the values the compiler gives them, and each union, and each struct it cannot lay out, gets a constant `SIZEOF_NAME` with its size, so you can set aside room for one. A union is a struct with C's size and alignment that holds only numbers: `buffers event : SDL_Event` is room for one, and `p as *SDL_KeyboardEvent` reads what it holds. A `#define` becomes a constant when its value is a whole number the compiler knows, and an entry in `text` when it is a string written out, so `SDL_HINT_RENDER_DRIVER` is a name like any other; however many a library has, a program carries only those it uses. What it cannot turn into a line (a macro that looks like a function, a decimal, an inline function, a struct passed whole, a `va_list`, a name JP10 keeps for itself) is listed at the end. Lines you write by hand go in a second library that uses the generated one, so running it again replaces nothing of yours.
 
 **Versions.** The file says which version of the library it was made from, and how (`# Made from:` and `# Made by:` near its top). `jp10 header --again FILE` makes it again for the version installed, and a program built with a file made from another version gets a warning with that command. A program that uses a C library that is not installed gets one error, at the link line, naming the library and saying that its development package is needed.
 
