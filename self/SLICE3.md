@@ -130,6 +130,10 @@ The growth since piece 2, same reading:
 
 There is no `else if`. This C slice has 4. The checker adds no parallel arrays. The word tables stay in the parser library.
 
+## From main
+
+`jp10 build` must never overwrite or delete a file it did not make (`0fec239` on main). The JP10 translator needs the same when it reaches the build driver.
+
 ## Later
 
 On gtk3.j10 (2.3 MB) the JP10 parser is slower than the C (0.093 s against 0.067 s), while on a 20,000-line library it is 7 times faster.
