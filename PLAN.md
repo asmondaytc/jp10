@@ -1432,6 +1432,7 @@ A translator bug gives a wrong program that looks right, so tests start with the
 - `jbuild` removes a program before building it. `jp10 build` leaves the old program when it fails, and in 28 places the tests never looked whether it had, and ran whatever was there.
 - The broken copies start with one that has no mistake, which must pass every check. Without it, a check that failed for another reason, such as a file missing from a job's folder, "caught" all of them.
 - `make sabotage` (`tests/sabotage.sh`) replaces each tool in turn by one that fails, and by one that says nothing with status 0, and runs the section that uses it, which must fail. It is for when the tests themselves change, not part of `make test`; a new tool gets a line in it.
+- **No test hangs the run.** `tests/tools/timelimit` watches every program the tests start. One that has gone on for 300 seconds by itself (180 in `make check`; `JP10_TIME_LIMIT` changes it) is stopped, and the test it was in fails, with the program's command under its FAIL line. A shell or tool that keeps running others is never stopped. After three the run ends, as what hangs once usually hangs in every test. A broken copy that hangs is caught, as before.
 - `JP10_SECTIONS="11 18"` runs only those sections, with the ones they need.
 
 `make sanitize` runs every test with a copy of `jp10` built with the address and undefined-behaviour sanitizers. Leak reports are turned off: `jp10` runs once and exits, so it never frees its memory, on purpose.
@@ -1690,6 +1691,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - Fixed (tests, found by the audit of Dec 22, 2026): hollow passes. Sections 11, 18 and 20 passed when their tool failed or said nothing. The same pattern was in others: section 8 built only as many of the agreement programs as there are decimal programs, 25 of 108; in 28 places a test ran the program of an earlier build when its own failed; the sorts and `strbuf` could be compared with the files of the round before; and nothing showed that a broken copy was caught for its mistake. What holds it now is in chapter 10.
 
 - Tests (the same audit): a division with `via`. `&&` made `||` in its check (`src/check.c`, "a register this line reads") was not caught, because no program that builds had `via` on a division; what jp10 writes for one had never been run. `tests/divvia.j10` now runs it, with one and two scratch registers and answers in registers and memory; `check_div_via_answer` refuses a `via` that an answer's address uses; and the audit's change is a broken copy.
+
+- Tests (the same audit): a program that hung stopped the whole run for good. Now it fails its test in minutes (chapter 10).
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 

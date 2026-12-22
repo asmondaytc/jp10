@@ -117,6 +117,18 @@ ls -la --time-style=+%s lib > "$OUT/lib.before"
 # that an old one never runs in its place.
 HELPERS="$PWD/$OUT/helpers"
 : > "$HELPERS"
+
+# No program in a test runs for ever: one that has gone on for TIME_LIMIT
+# seconds, itself and not what it started, is stopped (tests/tools/
+# timelimit), and the test it was in fails, with the program's command.  The
+# longest take under a minute here.  JP10_TIME_LIMIT changes it, for a slower
+# computer.  A broken copy (JP10_BROKEN) may hang: that is a way to be caught.
+TIME_LIMIT=${JP10_TIME_LIMIT:-$(q 180 300)}
+HUNG="$PWD/$OUT/hung"
+HUNG_ENOUGH=3
+# (started so that it is no child of this shell: wait must not wait for it)
+(tests/tools/timelimit $$ "$TIME_LIMIT" "$HUNG" > /dev/null 2> "$HUNG.err" &)
+
 stands=0                    # checks that skips stood for, beyond one each
 section_now=""
 section_new=""
@@ -177,9 +189,16 @@ section() {
 section_end() {
     [ -n "$section_now" ] || return 0
     section_ran=$((pass + fail + skipped + stands - section_from))
+    [ -f "$HUNG.watched" ] || echo "tests/tools/timelimit did not start $(cat "$HUNG.err")" >> "$HELPERS"
     if [ -s "$HELPERS" ]; then
         bad "section $section_now: every tool of the tests did its work" "$(sort -u "$HELPERS" | head -8 | cut -c1-300)"
         : > "$HELPERS"
+    fi
+    if [ -s "$HUNG" ]; then
+        bad "section $section_now: every program in it ended"
+    fi
+    if [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ]; then
+        gave_up             # it came from a subshell
     fi
     if [ -z "$section_want" ] || [ "$section_ran" -lt "$section_want" ]; then
         bad "section $section_now ran all of its checks" \
@@ -238,6 +257,10 @@ wc_same() {
 
 
 ok() {
+    if [ -s "$HUNG" ]; then
+        bad "$1"            # something in it was stopped: the reason is added there
+        return 0
+    fi
     pass=$((pass + 1))
     case $1 in
         *"
@@ -253,6 +276,24 @@ bad() {
     for line in "$@"; do
         printf '%s\n' "$line" | sed 's/^/      /'     # every line of it indented
     done
+    if [ -s "$HUNG" ]; then
+        mv "$HUNG" "$HUNG.now"
+        sed 's/^/      /' "$HUNG.now"
+        cat "$HUNG.now" >> "$HUNG.all"
+    fi
+    [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ] && gave_up
+    return 0
+}
+
+# After a few, whatever hangs is likely to hang every test after it: the run
+# ends there.  (In a subshell only that ends, and then the run at the end of
+# the section.)
+gave_up() {
+    echo
+    echo "$HUNG_ENOUGH programs hung, so the tests stop here:"
+    cat "$HUNG.all"
+    echo "$pass passed, $fail failed, $skipped skipped, and the rest did not run"
+    exit 1
 }
 
 # skip WHAT NEEDS: a part that cannot run here, and what it needs.  It is
@@ -1547,6 +1588,7 @@ run_mutant() {   # MUT ROOT
     cp src/*.c src/*.h "$dir/"
     mkdir -p "$dir/lib"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
+    if [ $mut = unbroken ]; then unset JP10_BROKEN; else export JP10_BROKEN=1; fi
     if [ $mut != unbroken ] && ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
@@ -4181,6 +4223,7 @@ fi
 # Broken copies of the game: each tests/lightwall/broken/NAME.mut is one
 # mistake, which the positions or the referee must notice in a few games.
 lightwall_broken() {    # MUT
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     d="$LW/broken-$short"
     mkdir -p "$d"
@@ -4352,7 +4395,7 @@ else
                 bad "sdlshow's broken copy $short builds" "$(head -4 "$D/build.out")"
                 continue
             fi
-            sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
+            JP10_BROKEN=1 sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
             if grep -q '^FAIL ' "$D/x11.out"; then
                 ok "broken copy of sdlshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
             else
@@ -4488,6 +4531,7 @@ wall_same() {
     done
 }
 wall_same_broken() {    # MUT: one more mistake, for the random games and real keys
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/same-$short"
     mkdir -p "$D"
@@ -4510,6 +4554,7 @@ wall_same_broken() {    # MUT: one more mistake, for the random games and real k
     fi
 }
 wall_broken() { # MUT
+    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/broken-$short"
     mkdir -p "$D"

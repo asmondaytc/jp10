@@ -28,6 +28,7 @@ cases() {
         done
     done <<LIST
 1 tools/bytes
+2 tools/timelimit
 4 tools/formcheck
 5 tools/agree tools/decagree tools/cagree tools/layout tools/memagree tools/ptragree tools/divagree
 9 tools/pathcheck
@@ -48,6 +49,8 @@ cases() {
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
+    echo "6 one-check hangs"        # one jp10 that never ends, and then all
+    echo "6 every-check hangs"
     echo "12 copy missing"          # a file every broken copy's checks read
     for n in 1 21 22; do
         echo "$n junk-build fails"  # the program of the build before is there
@@ -73,6 +76,13 @@ one_case() {    # N SECTION WHAT HOW
             printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$JP10_TEST_BUILD" = 1 ] && [ "$1" = build ] && exit 1\nexec %s/jp10 "$@"\n' "$d" "$d" > jp10-junk
             chmod +x jp10-junk
             jp10=./jp10-junk ;;
+        *"-check hangs")        # stopped after 5 s here
+            only=
+            [ "$3" = every-check ] || only=tests/errors/check_via_rsp.j10
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\ncase "$1 $2" in "check %s"*) while :; do :; done ;; esac\nexec %s/jp10 "$@"\n' "$d" "$only" "$d" > jp10-hangs
+            chmod +x jp10-hangs
+            jp10=./jp10-hangs
+            export JP10_TIME_LIMIT=5 ;;
         *" fails")  rm -f "tests/$3"; printf '#!/bin/sh\necho poisoned >&2\nexit 1\n' > "tests/$3"; chmod +x "tests/$3" ;;
         *" silent") rm -f "tests/$3"; printf '#!/bin/sh\nexit 0\n' > "tests/$3"; chmod +x "tests/$3" ;;
     esac
