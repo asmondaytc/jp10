@@ -46,6 +46,8 @@ while IFS= read -r path; do
 done < "$tmp/files"
 
 one "/no/such/jp10-read-file.j10"
+one "lib"
+one "lib/"
 
 ./self/cread/read > "$tmp/c.out" 2> "$tmp/c.err"
 cs=$?

@@ -40,6 +40,7 @@ data    path : *u8 = 0                   # the path as it was given
         num_value : u64 = 0
 
 buffers out : StrBuf
+        info : FileInfo                  # file_info_follow, to refuse a folder
 
 text    hexd = "0123456789abcdef"
         hexu = "0123456789ABCDEF"
@@ -50,13 +51,13 @@ text    hexd = "0123456789abcdef"
         t_bin = ": JP10 has no binary numbers\n    Write the number in decimal, or in hex such as 0xFF.\n"
         t_num = " is not a number or a name\n    A name must start with a letter or _.  A number holds only digits, or 0x and hex digits.\n"
         t_big = " is too large for any type\n    The largest number JP10 holds is 18446744073709551615 (0xFFFFFFFFFFFFFFFF), in a u64.\n"
-        t_multi = " holds more than one character\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.\n"
-        t_esc_str = " is not an escape JP10 knows\n    Use one of \\n \\t \\0 \\\\ \\\" \\'.  To write a backslash itself, use \\\\.\n"
-        t_esc_ch = " is not an escape JP10 knows\n    Use one of \\n \\t \\0 \\\\ \\\" \\'.  To write a backslash itself, use '\\\\'.\n"
+        t_multi = " holds more than one character\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        t_esc_str = " is not an escape JP10 knows\n    Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  To write a backslash itself, use \\\\.\n"
+        t_esc_ch = " is not an escape JP10 knows\n    Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  To write a backslash itself, use '\\\\'.\n"
         m_unclosed_str = "this string has no closing \"\n    Add a \" at the end of the string, on the same line.\n    To put a line break inside a string, write \\n.\n"
-        m_empty_ch = "'' is an empty character constant\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.\n"
-        m_unclosed_ch = "this character constant has no closing '\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.\n"
-        m_ascii_ch = "a character constant holds only plain ASCII\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.\n"
+        m_empty_ch = "'' is an empty character constant\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        m_unclosed_ch = "this character constant has no closing '\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
+        m_ascii_ch = "a character constant holds only plain ASCII\n    A character constant holds one plain ASCII character, such as 'a', or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.\n"
 
 functions
     word_start(rdi c: u8)
@@ -87,6 +88,8 @@ functions
     err_char(rdi c: u8)
         returns never
     err_byte(rdi c: u8)
+        returns never
+    err_folder()
         returns never
 
     put(rdi s: reads *u8)
@@ -354,6 +357,28 @@ function err_byte {
     mov byte, scratch[3]
     mov 0, scratch[4]
     call eprint(path, ":", line_no, ": error: a byte ", scratch, " that is not plain text was found outside a string\n    Remove it.  Letters outside plain ASCII may only appear inside \"...\" or a # comment.\n")
+    call exit(1)
+}
+
+# A folder was opened.  A path that already ends in / gets no second one.
+function err_folder {
+    regs  r12 p : *u8
+          rbx c : u8
+          rbp last : u8
+
+    mov path, p
+    mov 0, last
+    loop {
+        mov p[0], c
+        if c = 0 { break }
+        mov c, last
+        add 1, p
+    }
+    if last = '/' {
+        call eprint("jp10: error: ", path, " is a folder, not a file\n    Name the .j10 file to use, such as ", path, "NAME.j10.\n")
+    } else {
+        call eprint("jp10: error: ", path, " is a folder, not a file\n    Name the .j10 file to use, such as ", path, "/NAME.j10.\n")
+    }
     call exit(1)
 }
 
@@ -760,6 +785,10 @@ function read_string {
                     mov '\t', scratch[k]
                     mov 1, c
                 }
+                if c = 0 && e = 'r' {
+                    mov 13, scratch[k]
+                    mov 1, c
+                }
                 if c = 0 && e = '0' {
                     mov 0, scratch[k]
                     mov 1, c
@@ -818,6 +847,10 @@ function read_char {
             }
             if c = 0 && e = 't' {
                 mov '\t', num_value
+                mov 1, c
+            }
+            if c = 0 && e = 'r' {
+                mov 13, num_value
                 mov 1, c
             }
             if c = 0 && e = '0' {
@@ -1176,12 +1209,18 @@ function start {
           rcx op : **u8
           rdx np : *i64
           r8 m : i64
+          r9 ip : *FileInfo
 
     if argc != 2 {
         call eprint("jp10: error: read needs one file\n    Write it as: read FILE\n")
         call exit(1)
     }
     mov argv[1], path
+    lea info, ip
+    mov file_info_follow(path, ip), st
+    if st = 0 {
+        if info.kind = KIND_FOLDER { call err_folder() }
+    }
     lea src, op
     lea src_n, np
     mov file_read_all(path, op, np), st
