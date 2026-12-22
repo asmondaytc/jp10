@@ -75,8 +75,14 @@ echo "files $n"
 echo "C reader    $csec seconds"
 echo "JP10 reader $jsec seconds"
 
+rstatus=0
 if [ "$fail" -ne 0 ]; then
     echo "failed"
-    exit 1
+    rstatus=1
+else
+    echo "ok"
 fi
-echo "ok"
+
+# The parser, against the C parser.  One command checks both slices.
+sh self/ptest.sh || rstatus=1
+exit "$rstatus"

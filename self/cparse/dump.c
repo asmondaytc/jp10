@@ -200,6 +200,8 @@ static void dump_arg(const Arg *a, int d)
             indent(d + 1);
             printf("expr none\n");
         }
+    } else if (a->kind == A_RESULT) {
+        printf("result\n");
     } else if (a->kind == A_DECIMAL) {
         printf("decimal ");
         if (a->negative)

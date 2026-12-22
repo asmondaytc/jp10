@@ -1,0 +1,95 @@
+#!/bin/sh
+# self/ptest.sh - the JP10 parser against the C parser.
+#
+#   sh self/ptest.sh
+#
+# Every .j10 file under lib/, self/ and tests/, except tests/out.  Every
+# failing program in tests/errors whose source is a declarations file
+# (*.syscalls), and lib/syscalls.j10 again with --syscalls.  The dump, the
+# error text and the exit code must match, or the run fails and names the
+# file.  At the end, the time each parser takes to do that same work.
+
+cd "$(dirname "$0")/.." || exit 2
+
+echo "building the C parser"
+gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cparse -o self/cparse/parse \
+    self/cparse/dump.c self/cparse/parse.c self/cparse/read.c self/cparse/common.c || exit 2
+
+echo "building the JP10 parser"
+./jp10 build self/parse.j10 || exit 2
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+find lib self tests -path tests/out -prune -o -name '*.j10' -print \
+    | sort > "$tmp/files"
+find tests/errors -name '*.syscalls' -print | sort > "$tmp/sys"
+
+: > "$tmp/work"
+while IFS= read -r path; do
+    printf '%s\n' "$path" >> "$tmp/work"
+done < "$tmp/files"
+while IFS= read -r path; do
+    printf '%s\n' "--syscalls $path" >> "$tmp/work"
+done < "$tmp/sys"
+printf '%s\n' "--syscalls lib/syscalls.j10" >> "$tmp/work"
+
+fail=0
+n=0
+
+one() {
+    line=$1
+    set -- $line
+    if [ "$1" = "--syscalls" ]; then
+        label="--syscalls $2"
+        ./self/cparse/parse --syscalls "$2" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/parse --syscalls "$2" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    else
+        label=$1
+        ./self/cparse/parse "$1" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/parse "$1" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    fi
+    if [ "$cs" != "$js" ] || ! cmp -s "$tmp/c.out" "$tmp/j.out" || ! cmp -s "$tmp/c.err" "$tmp/j.err"; then
+        echo "differ: $label"
+        echo "    C status $cs, JP10 status $js"
+        fail=1
+    fi
+}
+
+while IFS= read -r line; do
+    one "$line"
+    n=$((n + 1))
+done < "$tmp/work"
+
+# The time to parse every file, with the printing thrown away.
+seconds() {
+    prog=$1
+    start=$(date +%s%N)
+    while IFS= read -r line; do
+        set -- $line
+        if [ "$1" = "--syscalls" ]; then
+            "$prog" --syscalls "$2" > /dev/null 2>&1 || true
+        else
+            "$prog" "$1" > /dev/null 2>&1 || true
+        fi
+    done < "$tmp/work"
+    end=$(date +%s%N)
+    awk -v s="$start" -v e="$end" 'BEGIN { printf "%.3f\n", (e - s) / 1000000000 }'
+}
+
+csec=$(seconds ./self/cparse/parse)
+jsec=$(seconds ./self/parse)
+
+echo "files $n"
+echo "C parser    $csec seconds"
+echo "JP10 parser $jsec seconds"
+
+if [ "$fail" -ne 0 ]; then
+    echo "failed"
+    exit 1
+fi
+echo "ok"

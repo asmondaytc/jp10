@@ -11,7 +11,8 @@
 # group, then its system calls, in the order the C parser stores them.
 # The functions section is read: parameters, returns, uses, changes, and
 # c lines.  Code bodies are read: instructions, calls, jumps, loops, if,
-# asm, preserve and restore.
+# asm, preserve and restore.  return f() is a call into the function's
+# result, then a return of that result.
 #
 # What kind of word this is lives in three tables, names beside kinds:
 # word_names tells a reserved word from a register, type_names tells i8
@@ -41,7 +42,8 @@ const   NWORDS = 145
         A_LEN = 3
         A_EXPR = 4
         A_BYTES = 5
-        A_DECIMAL = 6
+        A_RESULT = 6
+        A_DECIMAL = 7
         E_NUM = 0
         E_NAME = 1
         E_LEN = 2
@@ -993,9 +995,9 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    toks, word_names, word_kinds
-    parse_return_stmt(rdi st: *Stmt)
+    parse_return_stmt(rdi st: *Stmt, rsi blk: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, arg_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
     parse_restore(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -6108,13 +6110,52 @@ function parse_return_stmt {
     regs rbx slot : *Stmt
           r12 ap : *Arg
           r13 y : i64
-          r14 k : i64
+          r14 callst : *Stmt
           r15 ln : i64
+    stack bb : *Block
+          k : i64
+          ty : *Type
+          flag : i64
 
     preserve rbx, r12-r15 {
         mov st, slot
+        mov blk, bb
         call bump()
         mov S_RETURN, slot.kind
+        mov 0, flag
+        mov cur_kind(), k
+        if k = T_WORD {
+            mov is_word("sizeof"), y
+            if y = 0 {
+                mov is_word("offsetof"), y
+                if y = 0 {
+                    mov punct_at(1, '('), y
+                    if y = 1 { mov 1, flag }
+                }
+            }
+        }
+        if flag = 1 {
+            mov slot.line, ln
+            mov new_stmt(S_CALL, ln), callst
+            call parse_call(callst)
+            mov is_word("as"), y
+            if y = 1 {
+                call bump()
+                mov parse_type(1), ty
+                mov ty, callst.result_as
+            }
+            mov 1, callst.has_dest
+            lea callst.dest, ap
+            mov A_RESULT, ap.kind
+            mov ln, ap.line
+            mov 1, slot.has_value
+            lea slot.value, ap
+            mov A_RESULT, ap.kind
+            mov ln, ap.line
+            call expect_stmt_end("the call")
+            call add_stmt(bb, callst)
+            return
+        }
         mov at_line_end(), y
         mov 0, k
         if y = 1 { mov 1, k }
@@ -6750,7 +6791,7 @@ function parse_statement {
         if done = 0 {
             mov is_word("return"), y
             if y = 1 {
-                call parse_return_stmt(st)
+                call parse_return_stmt(st, bb)
                 mov 1, done
             }
         }
@@ -7407,6 +7448,10 @@ function dump_arg {
                 call put_indent(d2)
                 call put("expr none\n")
             }
+        }
+        if k = A_RESULT {
+            mov 1, known
+            call put("result\n")
         }
         if k = A_DECIMAL {
             mov 1, known
