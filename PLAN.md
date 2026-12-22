@@ -1903,6 +1903,205 @@ functions
 10. **Sound.** Suggested: a turn sounds only for players, and a crash or a win cuts off what is playing, as one queue plays one sound after another.
 11. **Chapter 11's "finished when" for stage 10** says only that a small game runs with sound effects. Suggested: also that the window game's rounds are the text version's, and that everything SDL gave is handed back.
 
+**Stage 11: where it stands** (kept up to date during the stage; enough to carry on from).
+
+*What Ted asked for.* GTK, tested with a markdown editor for people who don't remember markdown (`mdedit` until Ted chooses a name). One window: a toolbar, the text, and a preview beside it that follows as you type. The toolbar inserts or wraps the selection: headings 1 to 3, bold, italic, inline code, code block, bullet list, numbered list, quote, link, horizontal rule, table; each button's tooltip shows the markdown it writes. In the text the markdown is styled as you type, its symbols still there and editable. New, open, save, save as, with a question before unsaved work is lost; the title has the file name and a mark when changed; undo and redo; Ctrl+B, Ctrl+I, Ctrl+S, Ctrl+Z. Our own name and icons. It understands headings, paragraphs, bold, italic, inline code, fenced code blocks, bullet and numbered lists two deep, quotes, links, horizontal rules and pipe tables; and math, `$...$` and `$$...$$`, in its own colour and a fixed-width font, in the text and the preview, exactly as written, with nothing inside read as markdown (drawing it as math is for later). Anything else is plain text. Six parts, each committed and then stopped: 1. on paper; 2. the markdown with no window; 3. GTK itself; 4. the editor; 5. the test that the editor does what the library says; 6. the docs.
+
+*Rules from Ted for the whole stage.* One thread, everything in GTK's main loop. GTK memory goes back through GTK's calls, never `heap_free`; at the end JP10's heap has nothing in use. Saving writes a new file beside the old one and renames it over. Only the texts a program uses go into it. What the language lacks is told, with how often, and no syntax is invented; `else if` is still counted (4 so far, all in stage 10). The testing rule of chapter 10; nothing is pushed until Ted says. `bits`, `bits.j10`, `later.md` and `surprise.md` are left alone. *At the end Ted wants to see:* the files and their line counts, a screenshot from the Xvfb test, the CPU it takes idle and while typing, what GTK made awkward in JP10, and things to try by hand.
+
+*Part 1 (on paper): done; waiting for Ted's answers to the questions at the end of this section.*
+
+*Measured for part 1* (GTK 3.24.52, small programs outside the project):
+
+- `jp10 header gtk3 gtk/gtk.h gtk+-3.0` takes 13 s and gives 10,935 functions, 6,510 constants, 564 structs and 364 texts, with GLib, Pango and Cairo in it: 31,996 lines, 2.3 MB (0.25 MB compressed), of which 9,160 lines are the list of what was left out. `hdrcheck` finds 0 differences, in 14 s; `make test` does not run it on GTK yet.
+- **A fault in `jp10 header`: no text can be given to GTK.** GTK writes `gchar`, a typedef of `char`, and `const gchar *` comes out as `reads *i8`, where chapter 9 says `reads *u8`. `gtk_label_new("hi")` is refused, and `as` cannot follow a string. 1,351 lines have it. The cause: `__builtin_classify_type` never answers "char", so `K_CHAR` is never met. GTK's headers have no pointer to a true `gint8`.
+- **Any program with `use gtk3` takes 1.4 to 2 s to check,** even an empty one, against 0.02 s with sdl2: half of it is `find_global`, which goes through the list of names one by one. The editor plugin asks `jp10 regs` after each change, so this would be felt.
+- With the texts put right by hand in a copy, a JP10 program opened a window under Xvfb with a toolbar, a text box, four kinds of callback, a tag with a decimal after `...`, real keys and a real click, and ended up at 19 KB. No window manager was needed.
+- An idle window with a blinking cursor used less than one tick (10 ms) of CPU in 4 s.
+- **Styling everything again at each key is too slow.** 1,000 lines (62 KB): 5 ms for the tags and 51 ms for GTK's work after them; 10,000 lines: 56 and 430 ms. One line again: 0.02 and 0.1 ms at any size. So only what changed may be styled again.
+- The 0 that ends GTK's `...` lists is a whole 8 bytes when it goes on the stack, as C needs.
+- cmark 0.30.2 is here. It has no tables and no math. pandoc 3.11 is here too, and reads both.
+
+*Where Ted's prompt and this file disagree.*
+
+1. Chapter 11 says stage 11 is finished when "a window with a menu, a text box and a drawing area works", with Cairo drawing. The prompt has a toolbar, and no menu and no drawing area (question 5).
+2. The prompt wants cmark's HTML to match for the whole subset; cmark knows no tables and no math, and reads `$a*b*c$` as emphasis (question 9).
+3. Both speak of a hand-written library for macros such as `g_signal_connect`. JP10 cannot write that one: `callback` is a type only for a `c` line's argument, so no JP10 function can be handed a callback to pass on (questions 1 and 2).
+
+*Unclear, missing or contradicting in this file.*
+
+- Chapter 9 says "the description file points them at the function underneath", but a `c` line has no way to name another function: its name is C's.
+- Nothing says whether 0 may go where C takes a callback. It may not today: "takes a callback, but the argument is not a function". 190 functions in GTK take a function that hands data back, which C programs nearly always leave as NULL. (A struct's field is a `*u8`, so SDL's `mov 0, wanted.callback_` works.)
+- Chapter 5 says "A library's own private variables are not listed either". That is so for its callers; its own functions must list them, and jp10 holds them to it.
+- Chapter 2 says a kept callback is not covered. What it does not say is that a function cannot even list such a change honestly: `dirty is in the changes of g, but g never changes it` is a warning (question 3).
+
+*How callbacks work with the contracts.*
+
+- **What jp10 checks.** A callback's arguments are in C's registers, and it may not change `rbx`, `rbp` or `r12`-`r15` unless `preserve` puts them back. Every variable it touches is in its own `uses` and `changes`. The function that hands it to C lists all of that too, as if it called it.
+- **What jp10 cannot check.** GTK keeps the function. It runs later from `gtk_main`, from `gtk_dialog_run`, or in the middle of a call of ours: `gtk_text_buffer_insert` sends "changed" before it comes back. The function making that call does not list what the callback changes.
+- **How the editor lives with it.** Each callback is in the library that holds the data it changes, and that data is private, so no caller's list is wrong. The ones GTK may run in the middle of our own calls ("changed", "insert-text", "delete-range") only note what happened and ask for the real work with `g_idle_add`, once until it is done; that work runs from the main loop, never inside another function. A comment at each such call names the callback it sets off.
+- **How a callback reaches the program's data.** Through named variables, in `data` and `buffers`, as any function does. A library cannot see the program's names, so the data is in libraries and the program is only `start`. The pointer GTK hands to a callback is used for a small number only: which toolbar button it was.
+
+*GTK's memory.* A text from `gtk_text_buffer_get_text` or a file chooser goes back with `g_free`, a `GError` with `g_error_free`, a pixbuf or a surface with `g_object_unref` or `cairo_surface_destroy`, a dialog with `gtk_widget_destroy`; widgets go with their window. What the editor keeps (blocks, spans, undo) is copied into JP10's heap, and `start` checks `heap_in_use` at the end.
+
+*What goes where in GTK.* `gtk3.j10` holds everything the tool can write: 10,935 functions, the constants (`GDK_KEY_b`, `GTK_RESPONSE_ACCEPT`), and the structs whose fields C shows, `GtkTextIter` among them. What it cannot write, and what the editor does about it:
+
+| C has | The editor |
+| --- | --- |
+| `g_signal_connect`, a macro | Calls the function under it, `g_signal_connect_data`, with two more zeros |
+| `GTK_WINDOW(w)` and the other casts | `w as *GtkWindow`: the bits as they are, without GTK's check while running |
+| `GTK_TYPE_...`, known only when running | Calls `gtk_..._get_type()`; not needed so far |
+| `GdkEventKey`, closed because of a bitfield | `gdk_event_get_keyval` and `gdk_event_get_state`; most keys go through an accelerator group and need neither |
+| `PANGO_SCALE_X_LARGE` and other decimals, `GTK_STOCK_...` | Numbers of our own; our own icons |
+
+*The files.*
+
+| File | What it does |
+| --- | --- |
+| `lib/gtk3.j10` (new) | Written by `jp10 header`, never by hand |
+| `src/header.c` | A pointer to a typedef of `char` is a text, `*u8` |
+| `src/check.c` | Names found through a table instead of one by one; 0 for a callback, if question 1 is a yes |
+| `src/main.c` | `gtk3` joins the libraries that come with JP10; "comes in stage 11" goes |
+| `lib/syscalls.j10`, `lib/files.j10` | `rename`, `fsync`, `fchmod`, `readlink`, and `file_replace` over them (question 7) |
+| `apps/mdedit/markdown.j10` (new) | Reads markdown: the blocks and the spans |
+| `apps/mdedit/mdshow.j10` (new) | Program: what was found, as text, or as HTML (`--html`) for the comparison |
+| `apps/mdedit/mdtools.j10` (new) | What each toolbar button writes, as a change to a text |
+| `apps/mdedit/mdundo.j10` (new) | The list of changes, back and forward |
+| `apps/mdedit/mdfile.j10` (new) | The file: opened, checked, saved |
+| `apps/mdedit/mdtext.j10` (new) | The text box, its styles and its callbacks |
+| `apps/mdedit/mdpreview.j10` (new) | The preview |
+| `apps/mdedit/mdicons.j10` (new) | The toolbar's icons, drawn with Cairo |
+| `apps/mdedit/mdwindow.j10` (new) | The window, toolbar, shortcuts, title and dialogs |
+| `apps/mdedit/mdedit.j10` (new) | Program: `start` |
+| `tests/gtk/gtkshow.j10`, `tests/gtk/x11.sh` (new) | Part 3's small program, and its Xvfb |
+| `tests/mdedit/` (new) | Hand-made documents, lists of actions, the Xvfb script, broken copies |
+| `tests/tools/mdgen.c`, `mdref.c` (new) | Random documents from a seed; the referee for tables and math |
+| `tests/tools/gtksee.c` (new) | Loaded in front of GTK: writes down every text box's text and styles, the title, and where each button is |
+| `tests/run_tests.sh`, `Makefile`, `.gitignore` | Section 26, the new tools |
+| `docs/gtk.md` (new), `docs/reference.md`, `README.md` | The GTK chapter, the editor and the markdown rules |
+
+The first five libraries, `markdown` to `mdfile`, know no GTK, so most of the editor is tested with no window.
+
+*The parts and their contracts.* `ALL` stands for `rax, rcx, rdx, rsi, rdi, r8-r11`, and `ALL + xmm` adds `xmm0-xmm15`, which every C call destroys; a function with a result leaves `rax` out. Private variables are not shown. Positions are bytes from the start of the text.
+
+```
+library markdown
+const   MD_PARAGRAPH  MD_HEADING  MD_CODE  MD_LIST  MD_ITEM  MD_QUOTE  MD_RULE  MD_TABLE  MD_ROW  MD_CELL  MD_MATH
+        MD_BOLD  MD_ITALIC  MD_CODE_SPAN  MD_LINK  MD_MATH_SPAN  MD_ESCAPE
+struct  Block { kind: i32, depth: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, number: i64, flags: i64 }
+        Span  { kind: i32, block: i32, from: i64, upto: i64, inner: i64, inner_upto: i64, to: i64, to_upto: i64 }
+        Markdown { blocks: *Block, nblocks: i64, spans: *Span, nspans: i64, room for both }
+functions
+    md_read(rdi out: *Markdown, rsi text: reads *u8, rdx n: i64)   # its lists come from the heap
+        returns rax status: i64                          # 0, -12, or -22 for n below 0
+        changes ALL
+    md_free(rdi out: *Markdown)                          # safe to call twice
+        changes ALL
+
+library mdtools
+struct  Edit { at: i64, remove: i64, add: StrBuf, select: i64, select_upto: i64 }
+functions
+    tool_edit(rdi tool: i64, rsi text: reads *u8, rdx n: i64, rcx from: i64, r8 upto: i64, r9 out: *Edit)
+        returns rax status: i64                          # 0, -12, or -22: no such tool
+        changes ALL
+    tool_tip(rdi tool: i64)  returns rax tip: reads *u8  # the markdown it writes
+
+library mdundo
+functions
+    undo_note(rdi at: i64, rsi bytes: reads *u8, rdx n: i64, rcx added: i32)   # one change, copied
+        returns rax status: i64
+        changes ALL
+    undo_group(rdi open: i32)                            # what lies between is one step
+    undo_back(rdi out: *Change)   returns rax more: i64  # the next change to take back; 0: none left
+    undo_forward(rdi out: *Change)  returns rax more: i64
+    undo_saved()   undo_changed() returns rax yes: i64   # different from the saved text?
+    undo_free()
+
+library mdfile
+functions
+    doc_open(rdi path: reads *u8, rsi out: **u8, rdx size: *i64)
+        returns rax status: i64                          # 0, -errno, or DOC_NOT_TEXT
+        changes ALL
+    doc_save(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
+        returns rax status: i64                          # 0, -errno, or FILE_CHANGED: another program wrote it
+        changes ALL
+    doc_name()  returns rax name: reads *u8
+
+library mdtext
+functions
+    callback on_insert(rdi b: *GtkTextBuffer, rsi at: *GtkTextIter, rdx s: reads *u8, rcx n: i32, r8 data: *u8)
+    callback on_delete(rdi b: *GtkTextBuffer, rsi from: *GtkTextIter, rdx upto: *GtkTextIter, rcx data: *u8)
+    callback on_changed(rdi b: *GtkTextBuffer, rsi data: *u8)              # asks for on_idle, once
+    callback on_idle(rdi data: *u8)  returns rax more: i32                 # reads, styles, shows; 0: not again
+    text_new()                 returns rax w: *GtkWidget
+    text_set(rdi p: reads *u8, rsi n: i64)                                 # another file; undo starts empty
+    text_get(rdi n: *i64)      returns rax p: *u8                          # g_free it
+    text_tool(rdi tool: i64)   text_undo()   text_redo()   text_close()
+        (each: changes ALL + xmm)
+
+library mdpreview
+functions
+    preview_new()              returns rax w: *GtkWidget
+    preview_show(rdi m: reads *Markdown, rsi text: reads *u8, rdx first: i64, rcx last: i64, r8 cursor: i64)
+    preview_close()
+        (each: changes ALL + xmm)
+
+library mdicons
+functions
+    icon_new(rdi tool: i64)    returns rax w: *GtkWidget                   # changes ALL + xmm
+
+library mdwindow
+functions
+    callback on_tool(rdi w: *GtkWidget, rsi tool: *u8)
+    callback on_key(rdi g: *GtkAccelGroup, rsi w: *u8, rdx key: u32, rcx mods: u32, r8 data: *u8)  returns rax done: i32
+    callback on_close(rdi w: *GtkWidget, rsi e: *GdkEvent, rdx data: *u8)  returns rax stay: i32
+    window_open(rdi path: reads *u8)  returns rax status: i64              # 0, or -1: no display
+    window_close()
+        (each: changes ALL + xmm)
+```
+
+`start` reads the one argument, a file to open, then `window_open`, `gtk_main`, `window_close`, and only then checks `heap_in_use`, prints and exits.
+
+*One change in the text.* GTK runs `on_insert` or `on_delete`, which give the change to `mdundo`, then `on_changed`, which asks for `on_idle`. When the keys are dealt with, `on_idle` reads the whole text with `md_read`, compares the blocks with the last ones from both ends, styles again only the blocks between, and gives the same range to the preview. So ten keys at once are one piece of work. GTK counts characters and the library bytes, and GTK ends lines at some characters that markdown does not, so places go to GTK as characters from the start, never as lines.
+
+*The markdown rules.* CommonMark's, for what is on the list; anything else stays as the text it is.
+
+- Headings are 1 to 6 `#` and a space. A paragraph runs until a blank line or the start of another block.
+- Bold and italic with `*` and with `_`, one inside the other, by CommonMark's rules for which marks open and close. Inline code with any number of backticks. A backslash before a mark makes it plain.
+- Code blocks between lines of three or more backticks or `~`; one that is never closed runs to the end.
+- Lists with `-`, `*`, `+`, `1.` and `1)`, two deep; a third level is text in the second. An item may hold paragraphs, a code block and the second list. Quotes hold everything but another quote.
+- Links are `[text](address)`. Rules are three or more `-`, `*` or `_`. **`---` right under a paragraph is plain text, not a rule,** as other programs read it as a heading; the toolbar puts a blank line first.
+- A table is a row, a line of dashes with optional `:`, and more rows, as on GitHub. `\|` is a bar inside a cell.
+- Math: `$` opens before a character that is not a space, and closes after one that is not a space and not before a digit, so "$5 and $10" is text. `$$` runs to the next `$$`, over several lines, but not past a blank line; without its end it is text. Math and code go before everything else inside a paragraph, whichever starts first. `\$` is a dollar.
+- Plain text: HTML, `&amp;`, pictures, links by reference or in `<...>`, titles in links, headings underlined with `=`, code by four spaces, footnotes.
+
+*How each part is tested with no one watching.*
+
+- **Part 2.** Hand-made documents with the answer beside them, one for each rule. Random documents from `mdgen`, with a fixed seed: those with no table and no math, `mdshow --html` against cmark, byte for byte; those with them, against `mdref`, in C with rules of its own. Random bytes, cut-off documents and very long lines: no crash, every block and span inside the text and inside its parent, in the normal, junk and `--check` builds. `heap_in_use` 0. 1 MB of any document in a time that grows with its size, `*` and `[` a hundred thousand times included.
+- **Part 3.** `hdrcheck` on `lib/gtk3.j10`; `gtkshow` in an Xvfb of its own, with real keys and clicks, in the three builds; with no display, one line and status 1. The test's programs get a home folder of their own and no session bus, so Ted's settings and recent files are never touched.
+- **Part 4.** `mdtools`, `mdundo` and `mdfile` by themselves: every tool on every kind of selection; 100,000 random changes, undone to the start and redone to the end, against a model in C; saving with a full disk, a folder that cannot be written, a link, a read-only file, and a process killed in the middle: the old file or the new one is there whole, always.
+- **Part 5.** Lists of actions, typed and clicked with `xdotool` at the places `gtksee` gives, hand-made and random with a seed. Then the text is the one the same actions give in a model with no GTK; the styles in the text box are the ones `mdshow` gives for that text, at every character; so is the preview; and the saved file is the text, byte for byte. Afterwards the same text is opened fresh and must look the same, which finds a style left behind. The CPU idle and while typing, with a wide limit, and memory after 1 and after 20 files.
+- **Broken copies:** a style left on text no longer bold, a place counted in bytes given as characters, math read as markdown, an undo one change short, a save written over the old file, `g_free` left out, a callback that keeps no `rbx`.
+
+*Questions for Ted, each with a suggested answer.*
+
+1. LANGUAGE. **0 where C takes a callback.** `g_signal_connect` is `g_signal_connect_data` with 0 for one of its two functions, and jp10 refuses that. Suggested: yes, 0 may go to a `c` line's `callback` argument and means none, as with a pointer. It was an error before, so nothing written changes. Without it, each such call needs a callback of ours that does nothing.
+2. LANGUAGE. **A JP10 function that takes a callback,** or a `c` line that names another function than its own, so that `g_signal_connect` could be written by hand. Suggested: neither. With question 1 the call is one line; I count how often it hurts. Chapter 9's sentence about pointing a macro at a function is then changed to say: call the function under it.
+3. LANGUAGE. **What a kept callback changes during our own calls.** Suggested: no new rule. Private data in the callback's library, as above, keeps every list true for its callers, and chapter 2 and the docs say how. The other way would be to let a function that calls C list a variable some callback changes, without the warning.
+4. **The hand-written library.** I have found nothing yet that must go in one, once question 1 is a yes: all that is left is a few decimal constants. Suggested: `gtk3_extra.j10` only if part 3 finds something for it, as `sdl2_extra` ended up empty.
+5. **Chapter 11's "finished when".** Suggested: "the markdown editor works, its styles, preview and saved file are what the markdown library says, and everything GTK gave is handed back". No menu. Cairo is used for the icons, so drawing is tested.
+6. **`lib/gtk3.j10` in the project.** Suggested: yes, as for SDL: 2.3 MB, held by `hdrcheck`, not in the public list. And first the slow lookup is fixed, in a commit of its own, as is the `gchar` fault.
+7. **Saving.** Suggested: a new function in `files`, `file_replace(path, p, n)`, for any program: a new file in the same folder, written, `fsync`, given the old one's permissions, renamed over it. A link is followed, so it stays a link. A file you may not write is refused, though a rename would work. A file with two names (a hard link) loses the tie: said in the docs. The four new system calls are new names, which can clash with a program's own function: in the notes for the version.
+8. **A file another program changed since it was opened.** The prompt does not say. Suggested: ask before saving over it.
+9. **The reference.** Suggested: cmark for everything it knows; `mdref`, in C, for tables and math; and pandoc on the hand-made tables and math as a third opinion, skipped where it is not installed.
+10. **Math.** Suggested: the rules above, the dollars shown in the preview too ("exactly as written"), and no toolbar button, as none is asked for.
+11. **More than the list, because people type it.** Suggested: headings 4 to 6, `_` for bold and italic, and the backslash; else a document from elsewhere looks wrong, and nobody could write a plain `*`.
+12. **Pressing a button again.** Suggested: it takes the mark off; another heading replaces the first. With nothing selected, bold writes `**text**` with "text" selected, so typing replaces it.
+13. **The preview.** Suggested: a second text box that cannot be edited, which scrolls to the block the cursor is in. Tables in a fixed-width font with their columns lined up. A link shows its address as a tooltip and does not open a browser.
+14. **What it opens.** Suggested: UTF-8 text only, up to 64 MB; anything else is refused with a message and not touched. Line ends and a missing last newline are saved as they were.
+15. **More shortcuts.** Suggested: Ctrl+N, Ctrl+O, Ctrl+Shift+S, Ctrl+Q, Ctrl+K for a link, and Ctrl+Shift+Z and Ctrl+Y for redo.
+16. **Where it lives.** Suggested: `apps/mdedit/`, beside `games/`. Its libraries start with `md`, so the name Ted chooses changes one file and one text.
+
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1". **1.2** adds SDL and `return f(x)`; `jp10 --version` prints `JP10 1.2`. Its notes are "Notes for version 1.2".
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
