@@ -3921,20 +3921,6 @@ static void takeover(LFn *F, int indent, int i, int reg)
     add_note(l, "gcc: none; %s takes over %s's register", b->name, a->name);
 }
 
-/* A decimal's type from the instruction: ...sd is f64, ...ss f32 */
-static const char *sse_type(const CInsn *in)
-{
-    size_t n = strlen(in->mn);
-
-    if (strncmp(in->mn, "cvtsi2s", 7) == 0)
-        return in->mn[7] == 'd' ? "f64" : "f32";
-    if (n >= 2 && strcmp(in->mn + n - 2, "ss") == 0)
-        return "f32";
-    if (n >= 2 && strcmp(in->mn + n - 2, "ps") == 0)
-        return "f32";
-    return "f64";
-}
-
 /* The instructions on decimals; 0 if i is not one */
 static int emit_decimal(LFn *F, int indent, int i)
 {
@@ -4036,7 +4022,6 @@ static int emit_decimal(LFn *F, int indent, int i)
         gcc_setter = jp10_setter = i;
         return 1;
     }
-    (void)sse_type;
     return 0;
 }
 

@@ -2126,13 +2126,9 @@ static void lower_call(Lower *L, const Stmt *s)
 /* if                                                                 */
 /* ------------------------------------------------------------------ */
 
-/* An if compares with one of six relations; the parser allows no other.
- * Anything else stops jp10 rather than becoming some other test. */
-static void unknown_rel(const char *rel)
-{
-    error_plain("internal error: an if with the relation %s\n"
-                "This is a bug in jp10.", rel);
-}
+/* An if compares with one of six relations, and the parser allows no other.
+ * A new one must be added here too: until then it stops jp10, rather than
+ * becoming some other test. */
 
 /* The jump for a test that is true, by its sign. */
 static const char *rel_jump(const char *rel, int is_signed)
@@ -2143,7 +2139,7 @@ static const char *rel_jump(const char *rel, int is_signed)
     if (strcmp(rel, "<=") == 0) return is_signed ? "jle" : "jbe";
     if (strcmp(rel, ">") == 0)  return is_signed ? "jg" : "ja";
     if (strcmp(rel, ">=") == 0) return is_signed ? "jge" : "jae";
-    unknown_rel(rel);
+    error_plain("internal error: an if with the relation %s", rel);
     return NULL;
 }
 
@@ -2156,7 +2152,7 @@ static const char *rel_not(const char *rel)
     if (strcmp(rel, "<=") == 0) return ">";
     if (strcmp(rel, ">") == 0)  return "<=";
     if (strcmp(rel, ">=") == 0) return "<";
-    unknown_rel(rel);
+    error_plain("internal error: an if with the relation %s", rel);
     return NULL;
 }
 
@@ -2168,7 +2164,7 @@ static const char *rel_swap(const char *rel)
     if (strcmp(rel, ">") == 0)  return "<";
     if (strcmp(rel, ">=") == 0) return "<=";
     if (strcmp(rel, "=") == 0 || strcmp(rel, "!=") == 0) return rel;
-    unknown_rel(rel);
+    error_plain("internal error: an if with the relation %s", rel);
     return NULL;
 }
 
@@ -2204,7 +2200,7 @@ static void lower_dec_test(Lower *L, IfState *st, const Cond *c, const char *t, 
 
     if (strcmp(rel, "=") != 0 && strcmp(rel, "!=") != 0 && strcmp(rel, "<") != 0
         && strcmp(rel, "<=") != 0 && strcmp(rel, ">") != 0 && strcmp(rel, ">=") != 0)
-        unknown_rel(rel);
+        error_plain("internal error: an if with the relation %s", rel);
     {
         Reg pool[1] = { R11 };
 

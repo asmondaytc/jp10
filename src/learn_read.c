@@ -31,13 +31,6 @@ const char *const learn_gcc_options =
     "-mno-red-zone -ffixed-r11 -ffixed-xmm15 -fno-pie -fno-builtin -fno-inline "
     "-fno-shrink-wrap -fno-stack-clash-protection -U_FORTIFY_SOURCE";
 
-static char versions[300];
-
-const char *learn_tool_versions(void)
-{
-    return versions;
-}
-
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                      */
 /* ------------------------------------------------------------------ */
@@ -784,19 +777,6 @@ CFile *learn_read(const char *cpath, const char *tmpdir)
         error_plain("jp10 learn: gcc could not compile %s\nThe messages above are gcc's own.",
                     cpath);
     }
-    {
-        char *g = run_capture("gcc -dumpfullversion", path, &status);
-        char *o;
-
-        if (g != NULL && strchr(g, '\n') != NULL)
-            *strchr(g, '\n') = '\0';
-        o = run_capture("objdump --version", path, &status);
-        if (o != NULL && strchr(o, '\n') != NULL)
-            *strchr(o, '\n') = '\0';
-        snprintf(versions, sizeof versions, "gcc %s, %s", g != NULL ? g : "?",
-                 o != NULL ? o : "objdump");
-    }
-
     /* the debugging information */
     snprintf(cmd, sizeof cmd, "objdump --dwarf=info '%s'", obj);
     text = run_capture(cmd, path, &status);
