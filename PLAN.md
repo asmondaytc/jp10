@@ -1704,6 +1704,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Fixed (found while planning stage 11): `jp10 header` did not see that a typedef such as GTK's `gchar` is C's `char`, so `const gchar *` came out as `reads *i8`, and no text could be given to it. The compiler gives `char` the class of any whole number; it is asked by type now (`_Generic`). `signed char`, as in `gint8`, stays `*i8`. The files in `lib/` are the same as before. Tests: two functions more in the tests' own C library, with a program that gives one a text, and a broken copy.
 
+- Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

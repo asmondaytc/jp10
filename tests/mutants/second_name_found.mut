@@ -1,0 +1,8 @@
+# Of two things with one name, the second is found, so neither is reported.
+file check.c
+old
+            if (*slot == 0)             /* a second one of a name is not found */
+                *slot = t->count + 1;
+new
+            *slot = t->count + 1;
+end

@@ -41,7 +41,7 @@ lightwall-window  58   58
 lightwall-x11     33   33
 
 # The least there must be of the files some checks go through.
-broken-copies   87    87
+broken-copies   88    88
 wc-files       1690  1690
 tac-files      1770  1770
 regs-files     141   141

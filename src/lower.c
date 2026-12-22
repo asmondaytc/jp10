@@ -170,6 +170,7 @@ static const Program *current_prog;
 static int uses_c;
 static const char **c_names;
 static int nc_names;
+static NameTable c_name_table;
 
 /* In a program that uses C, a call to exit is C's exit (chapter 9). */
 static int c_exit(const Decl *d)
@@ -179,12 +180,7 @@ static int c_exit(const Decl *d)
 
 static int is_c_name(const char *name)
 {
-    int i;
-
-    for (i = 0; i < nc_names; i++)
-        if (strcmp(c_names[i], name) == 0)
-            return 1;
-    return 0;
+    return name_at(&c_name_table, c_names, sizeof *c_names, 0, nc_names, name) >= 0;
 }
 
 /* NAME as program.NAME or LIB.NAME: OWNER is the library it belongs to,
@@ -3072,6 +3068,8 @@ Lowered *lower_program(const Program *prog)
     /* The names C owns, in a program that uses C (stage 8). */
     uses_c = prog->uses_c;
     nc_names = 0;
+    free(c_name_table.slots);
+    memset(&c_name_table, 0, sizeof c_name_table);
     low->uses_c = uses_c;
     if (uses_c) {
         int i;
