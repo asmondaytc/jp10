@@ -7,10 +7,11 @@
 #
 # A file that does not parse prints the same error as parse.c and
 # nothing on standard output.  Each file is parsed alone.  The
-# declarations file is parse --syscalls FILE, which is the next piece.
+# declarations file is parse --syscalls FILE.  Its constants print as a
+# group, then its system calls, in the order the C parser stores them.
 # The functions section is read: parameters, returns, uses, changes, and
 # c lines.  Code bodies are read: instructions, calls, jumps, loops, if,
-# asm, preserve and restore.  The declarations file is the next piece.
+# asm, preserve and restore.
 #
 # What kind of word this is lives in three tables, names beside kinds:
 # word_names tells a reserved word from a register, type_names tells i8
@@ -328,6 +329,9 @@ data    file : *u8 = 0
         decls : *Decl = 0
         ndecls : i64 = 0
         decl_room : i64 = 0
+        sys : *Decl = 0
+        nsys : i64 = 0
+        sys_room : i64 = 0
         # rdi, rsi, rdx, r10, r8, r9.  A system call's arguments, in order.
         syscall_arg : i64[MAX_SYSCALL_PARAMS] = { 5, 4, 3, 10, 8, 9 }
         funcs : **FuncDef = 0
@@ -454,6 +458,9 @@ text    t_nl = "the end of the line"
         t_c_only = "only a library may have c lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
         t_c_res = "a c line names no registers\n    C decides where the result comes back.  Write it as: returns i32\n"
         t_sys_arr = "a system call cannot take an array\n    Take a pointer to its items, such as *u8.\n"
+        t_sys_order = "System call arguments go in rdi, rsi, rdx, r10, r8 and r9, in that order."
+        t_sys_head = "Each declaration in this file starts with: syscall NUMBER name(...), or const NAME = value"
+        t_sys_form = "Write it as: syscall 1 write(...)"
         t_link_only = "only a library may have link lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
         w_const = "const"
         w_struct = "struct"
@@ -763,7 +770,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry
         uses    toks, is_library
-    parse_const()
+    parse_const(rdi example: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, consts, nconsts, const_room
         uses    ntoks, toks, file, public_entry
@@ -901,6 +908,27 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+    error_sys_paren(rdi decl: *Decl)
+        returns never
+    new_sys()
+        returns rax slot: *Decl
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes sys, sys_room
+        uses    nsys
+    parse_syscall_params(rdi decl: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
+    parse_syscall()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, sys, nsys, sys_room, consts, nconsts, const_room
+        uses    ntoks, toks, file, public_entry, word_names, word_kinds
+        uses    type_names, type_kinds, syscall_arg
+    parse_syscalls()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, sys, nsys, sys_room, consts, nconsts, const_room
+        uses    ntoks, toks, file, public_entry, word_names, word_kinds
+        uses    type_names, type_kinds, syscall_arg
     parse_c_line(rdi pub: i64, rsi cline: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, decls, ndecls, decl_room, uses_c
@@ -1118,6 +1146,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
         uses    funcs, nfuncs, word_names, word_kinds
+    dump_sys()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+        uses    sys, nsys, word_names, word_kinds
     dump_program()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
@@ -1125,7 +1157,7 @@ functions
         uses    uses_names, use_lines, nuses, link_names, link_lines, nlinks
         uses    consts, nconsts, structs, nstructs, datas, ndatas
         uses    bufs, nbufs, texts, ntexts, decls, ndecls, word_names, word_kinds
-        uses    funcs, nfuncs
+        uses    funcs, nfuncs, sys, nsys
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -2873,7 +2905,7 @@ function parse_const {
 
     preserve rbx, r12-r14 {
         lea slot, rp
-        mov entry_word("LAST = 100", rp), nm
+        mov entry_word(example, rp), nm
         mov punct_at(0, ':'), flag
         if flag = 1 {
             mov cur_line(), eln
@@ -3515,7 +3547,7 @@ function parse_consts {
         mov at_c_part(), f
         if f = 1 { break }
         call take_public()
-        call parse_const()
+        call parse_const("LAST = 100")
         mov 0, public_entry
         inc n
     }
@@ -4442,6 +4474,182 @@ function parse_contract {
                 }
             }
         }
+    }
+}
+
+# expected ( after the system call's name.  The hint repeats its number.
+function error_sys_paren {
+    regs rbx d : *Decl
+          r12 nm : reads *u8
+          r13 got : reads *u8
+          r14 ln : i64
+    stack num : u64
+
+    mov decl, d
+    mov d.name, nm
+    mov d.number, num
+    mov cur_line(), ln
+    mov describe(), got
+    call eprint(file, ":", ln, ": error: expected ( after ", nm, ", found ", got, "\n    Write it as: syscall ", num, " ", nm, "(rdi name: type, ...)\n")
+    call exit(1)
+}
+
+function new_sys {
+    regs rbx i : i64
+          r12 d : *Decl
+          r13 raw : *u8
+          r14 el : i64
+          r15 ps : *Param
+          rbp rp : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov nsys, i
+        mov sys as *u8, raw
+        lea sys_room, rp
+        mov sizeof(Decl), el
+        mov grow(raw, i, rp, el), raw
+        mov raw as *Decl, sys
+        lea sys[i], d via rdx
+        mov d as *u8, raw
+        mov sizeof(Decl), el
+        call zero(raw, el)
+        mov REG_NONE, d.result_reg
+        mov sizeof(Param), el
+        imul MAX_ARGS, el
+        mov heap_new(el) as *Param, ps
+        mov ps, d.params
+        mov d, slot
+    }
+}
+
+function parse_syscall_params {
+    regs rbx d : *Decl
+          r12 n : i64
+          r13 nm : reads *u8
+    stack flag : i64
+          ln : i64
+          lim : i64
+
+    preserve rbx, r12, r13 {
+        mov decl, d
+        mov punct_at(0, ')'), flag
+        if flag = 1 {
+            call bump()
+            return
+        }
+        loop {
+            mov d.nparams, n
+            if n = MAX_SYSCALL_PARAMS {
+                mov cur_line(), ln
+                mov d.name, nm
+                mov MAX_SYSCALL_PARAMS, lim
+                call eprint(file, ":", ln, ": error: ", nm, " has more than ", lim, " arguments\n    A system call takes at most ", lim, ".\n")
+                call exit(1)
+            }
+            mov d.nparams, n
+            add 1, n
+            call parse_param(d, n, t_sys_order)
+            mov punct_at(0, ')'), flag
+            if flag = 1 {
+                call bump()
+                break
+            }
+            mov punct_at(0, ','), flag
+            if flag = 0 {
+                mov d.nparams, n
+                mov d.name, nm
+                call error_c_sep(n, nm)
+            }
+            call bump()
+        }
+    }
+}
+
+# syscall NUMBER name(...), or const NAME = value, one declaration.
+function parse_syscall {
+    regs rbx d : *Decl
+          r12 nm : reads *u8
+          r13 k : i64
+          r14 i : i64
+          r15 one : *Decl
+          rbp flag : i64
+    stack ln : i64
+          eln : i64
+          num : u64
+          prev : i64
+          other : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov cur_kind(), k
+        mov cur_line(), ln
+        if k != T_WORD {
+            call error_found(ln, "syscall or const", t_sys_head)
+        }
+        mov is_word("const"), flag
+        if flag = 1 {
+            call bump()
+            call parse_const("const O_RDONLY = 0")
+            return
+        }
+        mov is_word("syscall"), flag
+        if flag = 0 {
+            call error_found(ln, "syscall or const", t_sys_head)
+        }
+        call bump()
+        mov new_sys(), d
+        mov 1, d.is_syscall
+        mov ln, d.line
+        mov cur_kind(), k
+        if k != T_NUMBER {
+            mov cur_line(), eln
+            call error_found(eln, "the system call number after syscall", t_sys_form)
+        }
+        mov tok_value(pos), num
+        mov num, d.number
+        call bump()
+        mov cur_kind(), k
+        if k != T_WORD {
+            mov cur_line(), eln
+            call error_found(eln, "a name after the system call number", t_sys_form)
+        }
+        mov cur_spell(), nm
+        mov cur_line(), eln
+        mov nm, d.name
+        call bump()
+        mov 0, i
+        loop {
+            cmp nsys, i
+            jge break
+            lea sys[i], one via rdx
+            mov one.name, other
+            mov same(other, nm), flag
+            if flag = 1 {
+                mov one.line, prev
+                call error_num(eln, "", nm, " is already declared, on line ", prev, "\n    Remove one of the two declarations.\n")
+            }
+            inc i
+        }
+        mov punct_at(0, '('), flag
+        if flag = 0 { call error_sys_paren(d) }
+        call bump()
+        call parse_syscall_params(d)
+        call expect_end("the arguments", "Put returns and changes on lines of their own.")
+        call parse_contract(d)
+        mov nsys, i
+        inc i
+        mov i, nsys
+    }
+}
+
+function parse_syscalls {
+    stack k : i64
+
+    mov 0, pos
+    loop {
+        call skip_nl()
+        mov cur_kind(), k
+        if k = T_EOF { break }
+        call parse_syscall()
     }
 }
 
@@ -8051,6 +8259,46 @@ function dump_funcs {
     }
 }
 
+function dump_sys {
+    regs rbx i : i64
+          r12 d : *Decl
+    stack ln : i64
+          nm : reads *u8
+          f : i64
+          num : u64
+
+    preserve rbx, r12 {
+        mov 0, i
+        loop {
+            cmp nsys, i
+            jge break
+            lea sys[i], d via rdx
+            call put("syscall ")
+            mov d.name, nm
+            call put(nm)
+            call put(" ")
+            mov d.line, ln
+            call put_i64(ln)
+            call put(" ")
+            mov d.number, num
+            call put_u64(num)
+            mov d.is_public, f
+            if f != 0 { call put(" public") }
+            mov d.is_c, f
+            if f != 0 { call put(" c") }
+            mov d.is_callback, f
+            if f != 0 { call put(" callback") }
+            mov d.varargs, f
+            if f != 0 { call put(" varargs") }
+            mov d.never_returns, f
+            if f != 0 { call put(" never") }
+            call put("\n")
+            call dump_decl_body(d, 1)
+            inc i
+        }
+    }
+}
+
 function dump_program {
     regs rbx i : i64
     stack ln : i64
@@ -8119,6 +8367,7 @@ function dump_program {
         call dump_texts()
         call dump_decls()
         call dump_funcs()
+        call dump_sys()
     }
 }
 function start {
@@ -8127,22 +8376,25 @@ function start {
           r12 arg : *u8
           r13 yes : i64
 
+    mov 0, yes
     if argc = 3 {
         mov argv[1], arg
         mov same(arg, "--syscalls"), yes
         if yes = 1 {
             mov argv[2], file
             call scan_file(file)
-            call error_msg(1, "system calls are the next piece of the parser\n    consts in that file are parsed with the sections.\n")
+            call parse_syscalls()
         }
     }
-    if argc != 2 {
-        call eprint("jp10: error: parse needs one file\n    Write it as: parse FILE\n")
-        call exit(1)
+    if yes = 0 {
+        if argc != 2 {
+            call eprint("jp10: error: parse needs one file\n    Write it as: parse FILE\n")
+            call exit(1)
+        }
+        mov argv[1], file
+        call scan_file(file)
+        call parse_program()
     }
-    mov argv[1], file
-    call scan_file(file)
-    call parse_program()
     lea out, b
     mov strbuf_init(b), st
     if st < 0 { call oom() }
