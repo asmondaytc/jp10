@@ -211,7 +211,7 @@ text    grape  = "Grape"
 
 **Numbers** are written in decimal or in hex: `0xFF` or `0XFF`, with hex digits in either case. There is no binary form.
 
-**Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the six escapes strings use. `''`, `'ab'` and `'é'` are errors.
+**Character constants** such as `'\n'` are numbers and fit any integer type. Each holds one plain ASCII character or one of the seven escapes strings use. `''`, `'ab'` and `'é'` are errors.
 
 **Constants** can be worked out from others, as in `100 * sizeof(Item)`. The translator does the sum, so the program only sees the answer.
 
@@ -234,7 +234,7 @@ text    grape  = "Grape"
 **Strings**
 
 - Every string is stored with a zero byte after it, which `usage.len` does not count. Linux and C need that byte: without it, opening a named file fails.
-- Escapes are `\n`, `\t`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
+- Escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
 - Bytes outside plain ASCII, such as UTF-8 letters, are stored as they are. Outside strings and comments they are an error.
 - Where a function takes a text pointer followed by its length, one string fills both: `call write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
 - If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `call write(1, usage, 5)`. Leaving it out for anything else is an error.
@@ -1644,6 +1644,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 - Fixed (`jp10 header`): a `#define` whose value is not a plain number, such as `SDL_WINDOWPOS_CENTERED` or `SDL_INIT_EVERYTHING`, was left out without a word. The compiler is asked for the value of each (what a case label takes, and the same on every line), 69 more constants for SDL, and every other `#define` is listed at the end with its text and the reason, as are inline functions.
 - Fixed (the test build only, `JP10_TEST_BUILD=1`): an `if` on memory whose address needs `r11`, such as `if grid[at] != 0` with an `i32` index, or a field of items of 24 bytes, filled `r11` with junk before the compare that used it, and the program crashed. A normal build was never wrong. Found by lightwall; `tests/ifmem.j10` holds it.
 - Fixed: a folder given to `jp10 build`, `run`, `check` or `asm`, or found where a library is looked for, was read as an empty file ("the file must start with: program NAME"). jp10 says it is a folder and stops.
+- New: `\r`, the byte 13, in strings and character constants, as `jp10 learn` now writes it too.
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.

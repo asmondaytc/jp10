@@ -1112,6 +1112,8 @@ static char *text_const(LFn *F, int i, const char *sym, long long off, char **ra
                 bput(&b, "\\n");
             else if (c == '\t')
                 bput(&b, "\\t");
+            else if (c == '\r')
+                bput(&b, "\\r");
             else if (c == '\\' || c == '"')
                 bput(&b, "\\%c", c);
             else if (c < 0x20 || c == 0x7F)

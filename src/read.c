@@ -185,6 +185,7 @@ static Token read_string(const char *path, const char **pp, int line)
             switch (e) {
             case 'n':  bytes[len++] = '\n'; break;
             case 't':  bytes[len++] = '\t'; break;
+            case 'r':  bytes[len++] = '\r'; break;
             case '0':  bytes[len++] = '\0'; break;
             case '\\': bytes[len++] = '\\'; break;
             case '"':  bytes[len++] = '"';  break;
@@ -195,7 +196,7 @@ static Token read_string(const char *path, const char **pp, int line)
                              "Add a \" at the end of the string, on the same line.\n"
                              "To put a line break inside a string, write \\n.");
                 error_at(path, line, "\\%c is not an escape JP10 knows\n"
-                         "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                         "Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  "
                          "To write a backslash itself, use \\\\.", e);
             }
             p += 2;
@@ -320,7 +321,7 @@ static Token read_char(const char *path, const char **pp, int line)
     Token t = new_token(T_NUMBER, line);
     static const char hint[] =
         "A character constant holds one plain ASCII character, such as 'a', "
-        "or one of the escapes \\n \\t \\0 \\\\ \\\" \\'.";
+        "or one of the escapes \\n \\t \\r \\0 \\\\ \\\" \\'.";
     unsigned char c = (unsigned char)*p;
 
     if (c == '\'')
@@ -332,6 +333,7 @@ static Token read_char(const char *path, const char **pp, int line)
         switch (p[1]) {
         case 'n':  t.value = '\n'; break;
         case 't':  t.value = '\t'; break;
+        case 'r':  t.value = '\r'; break;
         case '0':  t.value = 0;    break;
         case '\\': t.value = '\\'; break;
         case '"':  t.value = '"';  break;
@@ -340,7 +342,7 @@ static Token read_char(const char *path, const char **pp, int line)
             if (p[1] == '\n' || p[1] == '\0')
                 error_at(path, line, "this character constant has no closing '\n%s", hint);
             error_at(path, line, "\\%c is not an escape JP10 knows\n"
-                     "Use one of \\n \\t \\0 \\\\ \\\" \\'.  "
+                     "Use one of \\n \\t \\r \\0 \\\\ \\\" \\'.  "
                      "To write a backslash itself, use '\\\\'.", p[1]);
         }
         p += 2;
