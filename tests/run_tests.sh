@@ -5041,39 +5041,73 @@ done
 
 # Math in a line, one paragraph for each line of pandoc-math.txt that begins
 # with = or !: pandoc must read the first kind as mdshow does, and the second
-# kind otherwise, for the reason that stands there.
-md_pandoc() {
-    list=tests/mdedit/pandoc-math.txt
-    sed -n 's/^[=!] //p' $list | sed 's/$/\n/' > "$MD/pandoc.md"
-    "$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+# kind otherwise, for the reason that stands there.  A line with < has what an
+# older pandoc may make of the one above it.
+MATHS=tests/mdedit/pandoc-math.txt
+md_maths_agree() {  # VERSION OURS THEIRS: "right", or the first that is not
+    awk -v HAVE="$1" '
+        function older(a, b,    x, y, i, n, m) {        # is version a before b?
+            n = split(a, x, "."); m = split(b, y, ".")
+            for (i = 1; i <= n || i <= m; i++)
+                if (x[i] + 0 != y[i] + 0) return x[i] + 0 < y[i] + 0
+            return 0
+        }
+        FILENAME == ARGV[1] && /^[=!] / { line[++n] = $0 }
+        FILENAME == ARGV[1] && /^< / {
+            if (older(HAVE, $2)) { html = $0; sub(/^< [^ ]* /, "", html); once[n] = html }
+        }
+        FILENAME == ARGV[1] { next }
+        FILENAME == ARGV[2] { ours[++a] = $0; next }
+        { theirs[++b] = $0 }
+        END {
+            if (HAVE !~ /^[0-9]+[.][0-9.]*$/) { print "pandoc does not say its version: " HAVE; exit }
+            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
+            for (i = 1; i <= n; i++)
+                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i]) && !(i in once && once[i] == theirs[i])) {
+                    print "line " line[i] ": mdshow " ours[i] ", pandoc " HAVE " " theirs[i]
+                    exit
+                }
+            print "right"
+        }' $MATHS "$2" "$3"
+}
+sed -n 's/^[=!] //p' $MATHS | sed 's/$/\n/' > "$MD/pandoc.md"
+"$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+if ! command -v pandoc > /dev/null 2>&1; then
+    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
+else
     pandoc -f commonmark+tex_math_dollars -t html --mathjax --wrap=preserve "$MD/pandoc.md" 2> /dev/null \
         | sed 's/&quot;/"/g
                s/<span class="math inline">\\(/<span class="math">/g
                s/<span class="math display">\\\[/<span class="math">/g
                s/\\[])]<\/span>/<\/span>/g' > "$MD/pandoc.theirs"
-    awk '
-        FILENAME == ARGV[1] { if ($0 ~ /^[=!] /) line[++n] = $0; next }
-        FILENAME == ARGV[2] { ours[++a] = $0; next }
-        { theirs[++b] = $0 }
-        END {
-            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
-            for (i = 1; i <= n; i++)
-                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i])) {
-                    print "line " line[i] ": mdshow " ours[i] ", pandoc " theirs[i]
-                    exit
-                }
-            print "right"
-        }' $list "$MD/pandoc.ours" "$MD/pandoc.theirs"
-}
-if ! command -v pandoc > /dev/null 2>&1; then
-    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
-else
-    said=$(md_pandoc)
+    version=$(pandoc --version | sed -n '1s/^pandoc[^ ]* //p')
+    said=$(md_maths_agree "$version" "$MD/pandoc.ours" "$MD/pandoc.theirs")
     if [ "$said" = right ]; then
-        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' tests/mdedit/pandoc-math.txt) lines), but for $(grep -c '^! ' tests/mdedit/pandoc-math.txt) that must differ, for the reason in the list"
+        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' $MATHS) lines), but for $(grep -c '^! ' $MATHS) that must differ, for the reason in the list"
     else
         bad "markdown: math in a line against pandoc" "$said"
     fi
+fi
+# The comparison itself, with no pandoc: an answer of an older one is taken
+# from an older one only, and only where the list has it.
+awk 'FNR == NR { ours[FNR] = $0; next } /^= / { print ours[++n] } /^! / { n++; print "otherwise" }' \
+    "$MD/pandoc.ours" $MATHS > "$MD/pandoc.new"
+awk 'FNR == NR { theirs[FNR] = $0; m = FNR; next } /^[=!] / { n++ } /^< / { sub(/^< [^ ]* /, ""); theirs[n] = $0 }
+    END { for (i = 1; i <= m; i++) print theirs[i] }' "$MD/pandoc.new" $MATHS > "$MD/pandoc.old"
+sed '1s/.*/something else/' "$MD/pandoc.old" > "$MD/pandoc.odd"
+said=
+for try in "3.1.3 old right" "3.9.0.2 old right" "2.9.2 old right" "3.1.3 new right" "3.10 new right" "3.11 new right" \
+           "3.10 old line" "3.10.1 old line" "3.11 old line" "4.0 old line" "3.1.3 odd line"; do
+    set -- $try
+    case $(md_maths_agree $1 "$MD/pandoc.ours" "$MD/pandoc.$2") in
+        $3*) ;;
+        *) said="$said $1 with the $2 answers;" ;;
+    esac
+done
+if [ -z "$said" ] && ! cmp -s "$MD/pandoc.new" "$MD/pandoc.old"; then
+    ok "markdown: what only pandoc before 3.10 makes of math is let pass there, and is a failure from 3.10 on"
+else
+    bad "markdown: the known differences of an older pandoc" "$said"
 fi
 
 "$MD/normal/mdshow" > "$MD/usage" 2>&1; said="$? $(cat "$MD/usage")"
