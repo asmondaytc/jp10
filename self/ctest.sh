@@ -8,7 +8,8 @@
 # file (./jp10 check exits 0) must match on stdout, stderr and status.
 # A padding warning is part of this piece.  A file ./jp10 check rejects
 # must match when its first error is one this piece owns.  Anything else
-# it rejects is counted as later.
+# it rejects is counted as later.  A pointer stepped by the wrong number
+# of bytes warns, and that warning is part of this piece.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -33,12 +34,14 @@ first_error() {
 }
 
 # True when the file only warns, and a warning belongs to a later piece.
-# Overlap and struct padding are this piece.  Any other warning is later.
+# Overlap, struct padding and a pointer stepped by the wrong number of
+# bytes are this piece.  Any other warning is later.
 later_warnings() {
     awk '
         /: error:/ { bad = 1 }
         /: warning:/ && index($0, "is in both the uses and the changes") > 0 { next }
         /: warning:/ && index($0, "not a multiple of its alignment") > 0 { next }
+        /: warning:/ && index($0, "bytes, but it points to") > 0 { next }
         /: warning:/ { ok = 1 }
         END { exit (bad || !ok) ? 1 : 0 }
     ' "$1"
@@ -139,7 +142,43 @@ owns() {
         -e 'too far to add to an index' \
         -e 'so it has no fields or items' \
         -e 'is a variable, so it cannot be in a sum' \
-        -e 'more than two scratch registers'
+        -e 'more than two scratch registers' \
+        -e 'so the answer would always be the same' \
+        -e 'this line needs r11 as its scratch register, but' \
+        -e 'lea needs a place, not a constant' \
+        -e 'so it has no address' \
+        -e 'the address goes into a pointer' \
+        -e 'holds reads pointers, so its address' \
+        -e 'nothing may change' \
+        -e 'this address is' \
+        -e 'does not work on pointers' \
+        -e 'a pointer can only be compared with 0' \
+        -e 'the second operand of' \
+        -e 'is a pointer, and' \
+        -e 'is refused for now' \
+        -e 'a pointer takes only the constant 0' \
+        -e 'has two constants' \
+        -e 'the count must be 0 to' \
+        -e 'shr is for unsigned' \
+        -e 'sar is for signed' \
+        -e 'fit needs a variable to check, not a constant' \
+        -e 'always fits in' \
+        -e 'cannot be divided' \
+        -e 'idiv is for signed' \
+        -e 'div is for unsigned' \
+        -e 'dividing by 0' \
+        -e 'is a register the division uses' \
+        -e 'which the division destroys' \
+        -e 'the quotient and the remainder both go into' \
+        -e 'this line needs two scratch registers' \
+        -e 'via rsp is not allowed' \
+        -e 'via r11 is not needed' \
+        -e 'the count goes through' \
+        -e 'is not allowed here' \
+        -e 'is a register this line reads' \
+        -e 'is the register of' \
+        -e 'a register the address of' \
+        -e 'cannot be shifted by a count'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
