@@ -128,6 +128,7 @@ typedef struct {
 } TokenList;
 
 Source *source_load(const char *path);
+void refuse_folder(const char *path);     /* stops if path is a folder */
 
 /* --text (stage 6): the file at PATH is read from standard input. */
 void source_use_stdin(const char *path);

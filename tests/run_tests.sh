@@ -1496,6 +1496,21 @@ command_error "a file that does not end in .j10" 1 \
 
 mkdir -p "$OUT/folder/hello"
 cp tests/hello.j10 "$OUT/folder/hello.j10"
+# A folder opens as a file does; it was read as an empty one, "the file
+# must start with: program NAME" (found in stage 10).
+mkdir -p "$OUT/folder/game.j10" "$OUT/folder/uses/box.j10"
+for spec in "build $OUT/folder/hello" "run $OUT/folder/game.j10" "check $OUT/folder/game.j10" "asm $OUT/folder"; do
+    command_error "jp10 ${spec%% *} on a folder" 1 \
+"jp10: error: ${spec#* } is a folder, not a file
+    Name the .j10 file to use, such as ${spec#* }/NAME.j10." \
+        -- $JP10 $spec
+done
+printf 'program p\nuse box\n' > "$OUT/folder/uses/p.j10"
+command_error "a library that is a folder" 1 \
+"jp10: error: $OUT/folder/uses/box.j10 is a folder, not a file
+    Name the .j10 file to use, such as $OUT/folder/uses/box.j10/NAME.j10." \
+    -- $JP10 check "$OUT/folder/uses/p.j10"
+
 command_error "a program whose name is taken by a folder" 1 \
 "jp10: error: cannot make the program $OUT/folder/hello: there is a folder of that name
     The program goes beside $OUT/folder/hello.j10, named after it.  Rename the folder, or the .j10 file." \

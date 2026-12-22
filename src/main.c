@@ -428,6 +428,7 @@ static char *output_name(const char *path)
 {
     size_t n = strlen(path);
 
+    refuse_folder(path);
     if (n <= 4 || strcmp(path + n - 4, ".j10") != 0)
         error_plain("%s does not end in .j10\nJP10 source files end in .j10.", path);
     if (strchr(path, '\'') != NULL)

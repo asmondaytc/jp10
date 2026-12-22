@@ -13,6 +13,7 @@
  * reads as a character.
  */
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,24 @@ void source_use_text(const char *path, const char *text)
     given_text = text;
 }
 
+/* Linux opens a folder for reading as it does a file, and only the first
+ * read fails.  Stop if path is one; anything else is left to the caller. */
+void refuse_folder(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    int folder;
+
+    if (f == NULL)
+        return;
+    errno = 0;
+    folder = fgetc(f) == EOF && ferror(f) && errno == EISDIR;
+    fclose(f);
+    if (folder)
+        error_plain("%s is a folder, not a file\n"
+                    "Name the .j10 file to use, such as %s%sNAME.j10.", path, path,
+                    path[strlen(path) - 1] == '/' ? "" : "/");
+}
+
 Source *source_load(const char *path)
 {
     FILE *f;
@@ -58,6 +77,8 @@ Source *source_load(const char *path)
 
     int given = given_path != NULL && strcmp(given_path, path) == 0;
 
+    if (!given && !from_stdin)
+        refuse_folder(path);
     f = given ? NULL : from_stdin ? stdin : fopen(path, "rb");
     if (f == NULL && !given)
         error_plain("cannot open %s\nCheck the file name and that you can read it.",
