@@ -44,6 +44,9 @@ struct  # The bytes before at, a gap, and those from after to room.
             put_from: i64, put_upto: i64
             put: reads *u8, put_masks: reads *u32
         }
+        # A stretch of the text, and the one of the preview that shows it: from
+        # where a block or a row of a table starts to where the next one does.
+        public Pair { from: i64, upto: i64, shown: i64, shown_upto: i64 }
 data    parts    : *Part = 0            # with a gap too: from part_at to part_after
         room     : i64 = 0
         part_at  : i64 = 0
@@ -58,7 +61,8 @@ data    parts    : *Part = 0            # with a gap too: from part_at to part_a
         held     : i64 = 0              # 0: it is not so any more
         held_at  : i64 = 0
         held_n   : i64 = 0
-        held_shown : i64 = 0            # where it starts in the preview, in letters
+        held_letters : i64 = 0          # how many letters are before it
+        held_shown : i64 = 0            # and where it starts in the preview, in letters
         # what live_refresh read: that many of the old parts, their bytes, and
         # how much of the preview they were
         read_parts : i64 = 0
@@ -83,18 +87,26 @@ functions
     public live_refresh(rdi out: *Fresh)
         returns rax i64                 # 0 or -12: call live_free then
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, parts, room, part_at, part_after, count, low, high, cuts, cut_room, ncuts
-        changes held, held_at, held_n, held_shown, sum, words, shown, doc, looks, view, read_parts, read_n, read_shown
+        changes held, held_at, held_n, held_letters, held_shown, sum, words, shown, doc, looks, view, read_parts, read_n, read_shown
     # The letter of the preview where the block starts that letter at of the
     # text is in; -1: none.  After live_refresh.
     public live_block(rdi at: i64)
         returns rax i64
         uses parts, count, low
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, part_at, part_after, held, held_at, held_n, held_shown, sum, words, doc, view
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, part_at, part_after, held, held_at, held_n, held_letters, held_shown, sum, words, doc, view
     # The address of the link letter at of the preview is in; 0: none.
     public live_link(rdi at: i64)
         returns rax *u8
         uses parts, count, low
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, part_at, part_after, held, held_at, held_n, held_shown, sum, words, doc, view
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, part_at, part_after, held, held_at, held_n, held_letters, held_shown, sum, words, doc, view
+    # The stretch that letter at lies in, of the text (side 0) or of the
+    # preview (1).  Before the first block and after the last one it goes to
+    # the start and the end.  Rightly placed for the end of a line: a list's
+    # mark may stand before its block starts.
+    public live_pair(rdi at: i64, rsi side: i64, rdx out: *Pair)
+        returns rax i64                 # 0: none, or it is not read yet
+        uses parts, count, low
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, part_at, part_after, held, held_at, held_n, held_letters, held_shown, sum, words, doc, view
     public live_free()                  # an empty text again
         changes rax, rcx, rdx, rsi, rdi, r8-r11, parts, room, part_at, part_after, count, low, high, cuts, cut_room, ncuts
         changes held, sum, words, shown, doc, looks, view
@@ -165,10 +177,17 @@ functions
         returns rax ok: i64
         uses cuts, ncuts, read_n, read_parts, view
         changes rcx, rdx, rsi, rdi, r8-r11, parts, room, part_at, part_after, count, sum
+    held_text()                         # where the text of what is held lies
+        returns rax p: *u8
+        uses words, held_at
+        changes r11
+    byte_in(rdi s: reads *u8, rsi n: i64, rdx k: i64)   # of letter k; n: there is none
+        returns rax i: i64
+        changes rcx, rdx
     hold()                              # the part after the gap is in view
         returns rax ok: i64
         uses parts, part_after, part_at, sum
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, words, doc, view, held, held_at, held_n, held_shown
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm2, words, doc, view, held, held_at, held_n, held_letters, held_shown
 
 code
 # ---- a text with a gap ------------------------------------------------
@@ -1202,6 +1221,7 @@ function live_refresh {
         if x = 0 { return NO_MEMORY }
         mov sum.n, held_at via rax
         mov read_n, held_n via rax
+        mov sum.letters, held_letters via rax
         mov sum.shown_letters, held_shown via rax
         mov src, t1
         mov new_parts(t1), x
@@ -1258,6 +1278,7 @@ function hold {
         }
         mov sum.n, held_at via rax
         mov n, held_n
+        mov sum.letters, held_letters via rax
         mov sum.shown_letters, held_shown via rax
         mov 1, held
     }
@@ -1359,6 +1380,151 @@ function live_link {
         }
     }
     return 0
+}
+
+function held_text {
+    mov words.p, p
+    add held_at, p
+    if held_at >= words.at {            # it is behind the gap
+        add words.after, p
+        sub words.at, p
+    }
+}
+
+function byte_in {
+    regs  rcx c : u8
+
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        mov s[i], c
+        and 0xC0, c
+        if c != 0x80 {
+            if k <= 0 { break }
+            dec k
+        }
+        inc i
+    }
+}
+
+function live_pair {
+    regs  rbx k    : i64
+          r12 o    : *Pair
+          r13 side_ : i64
+          r14 i    : i64                # the block it is in, or -1
+          rax x    : i64
+          rax q    : *u8
+          rcx pl   : *Place
+          rcx p    : *Part
+          rdx key  : i64
+          rdi t    : reads *u8
+          rsi size : i64
+          rdx left : i64
+
+    if count = 0 || low >= 0 { return 0 }
+    preserve rbx, r12-r14 {
+        mov at, k
+        mov side, side_
+        mov out, o
+        if side_ = 0 { call go_letter(k) } else { call go_shown(k) }
+        mov hold(), x
+        if x = 0 { return 0 }
+        if side_ = 0 {
+            sub held_letters, k
+            mov held_text(), q
+            mov q, t
+            mov held_n, size
+        } else {
+            sub held_shown, k
+            mov view.shown.p, t
+            mov view.shown.length, size
+        }
+        mov k, left
+        mov byte_in(t, size, left), k
+        mov -1, i
+        loop {                          # the last that starts there, or before
+            mov i, x
+            inc x
+            cmp view.nplaces, x
+            jge break
+            mov view.places, pl
+            lea pl[x], pl
+            mov pl.src, key
+            if side_ = 1 { mov pl.at, key }
+            cmp k, key
+            jg break
+            inc i
+        }
+        loop {                          # none: it is in a part before this one
+            if i >= 0 || part_at = 0 { break }
+            call step(-1)
+            mov 0, held
+            mov hold(), x
+            if x = 0 { return 0 }
+            mov view.nplaces, i
+            dec i
+        }
+        mov 0, o.from
+        mov 0, o.shown
+        if i >= 0 {
+            mov held_text(), q
+            mov q, t
+            mov view.places, pl
+            lea pl[i], pl
+            mov pl.src, key
+            mov letters(t, 0, key), x
+            add held_letters, x
+            mov x, o.from
+            mov view.places, pl
+            lea pl[i], pl
+            mov pl.at, key
+            mov view.shown.p, t
+            mov letters(t, 0, key), x
+            add held_shown, x
+            mov x, o.shown
+        }
+        inc i
+        if i < view.nplaces {
+            mov held_text(), q
+            mov q, t
+            mov view.places, pl
+            lea pl[i], pl
+            mov pl.src, key
+            mov letters(t, 0, key), x
+            add held_letters, x
+            mov x, o.upto
+            mov view.places, pl
+            lea pl[i], pl
+            mov pl.at, key
+            mov view.shown.p, t
+            mov letters(t, 0, key), x
+            add held_shown, x
+            mov x, o.shown_upto
+            return 1
+        }
+        # The next one is the first of the part behind what is held, and
+        # starts with it: in the preview after the blank line between them.
+        mov held_at, k
+        add held_n, k
+        mov 0, i
+        loop {
+            if part_at >= count { break }
+            mov 0, i
+            mov parts, p
+            lea p[part_after], p
+            if p.shown_letters > 0 { mov 1, i }
+            if sum.n >= k && i = 1 { break }
+            mov 0, i
+            call step(1)
+        }
+        mov sum.letters, x
+        mov x, o.upto
+        mov sum.shown_letters, x
+        add i, x
+        mov x, o.shown_upto
+    }
+    return 1
 }
 
 function live_free {

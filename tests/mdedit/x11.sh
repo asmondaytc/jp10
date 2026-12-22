@@ -227,7 +227,7 @@ fi
 
 k=0
 while [ $k -lt 300 ]; do k=$((k + 1)); printf '## Part %d\n\nSome words.\n\n' $k; done > long.md
-down() { see && awk -v N="$1" '/^widget GtkTextView / { n++ } n == 2 && /^scroll / { exit !(N == "end" ? $2 + $3 >= $4 - 60 : $2 <= 5) }' "$W/see"; }
+down() { see && awk -v N="$1" '/^widget GtkTextView / { n++ } n == 2 && /^scroll / { exit !(N == "end" ? $2 + $3 >= $4 - 60 : $2 <= 12) }' "$W/see"; }
 if open_editor long.md && shown "a long text" long.md && await down 0 && xdotool key ctrl+End && await down end \
    && xdotool key ctrl+Home && await down 0; then
     pass "the preview shows the part of a long text the cursor is in: at its end, and at its start"
@@ -237,6 +237,87 @@ fi
 xdotool key ctrl+q
 # (nothing was typed, so it never had to ask GTK for the text)
 ended "with nothing changed it closes without a question" text
+
+# ---- the two scroll together ----
+
+# Every code block has two lines less in the preview, and all of them stand
+# before the link.  So where the link is on each side says whether the two are
+# level, or only as far down in proportion.
+{
+    k=0
+    while [ $k -lt 60 ]; do k=$((k + 1)); printf 'Part %d\n\n```\ncode\n```\n\n' $k; done
+    printf 'Here is [the link](http://x/y).\n\n'
+    while [ $k -lt 200 ]; do k=$((k + 1)); printf 'Part %d\n\n' $k; done
+} > level.md
+# sides: of the text and then of the preview, how far down it is (0 top, 2 end,
+# or 1; the cursor leaves the margin of 12 dots out, and there is some
+# rounding) and how far below the top of the box the link is
+sides() {
+    see && awk '/^widget GtkTextView / { y = $4 }
+        /^scroll / { printf "%d ", $2 <= 14 ? 0 : $2 + $3 >= $4 - 14 ? 2 : 1 }
+        /^link / { printf "%d ", $3 - y }' "$W/see"
+}
+at_ends() { [ "$(sides | cut -d' ' -f1,3)" = "$1 $1" ]; }
+# level SIDE: turned there, the wheel brings the link to the middle of SIDE (2:
+# the text, 4: the preview), and it is as high on the other one
+level() {
+    turns=0
+    while y=$(sides | cut -d' ' -f$1); [ "$y" -gt 330 ] || [ "$y" -lt 230 ]; do
+        turns=$((turns + 1))
+        [ $turns -lt 120 ] || return 1
+        way=5; [ "$y" -gt 330 ] || way=4
+        many=1; [ "$y" -lt 1200 ] && [ "$y" -gt -600 ] || many=8
+        xdotool click --repeat $many --delay 5 $way
+    done
+    await even
+}
+even() { set -- $(sides); [ $1$3 = 11 ] && [ $(($2 - $4)) -le 60 ] && [ $(($4 - $2)) -le 60 ]; }
+turn() { xdotool click --repeat $2 --delay 2 $1; }
+if open_editor level.md && shown "a text to scroll" level.md && await at_ends 0; then
+    xdotool mousemove 250 400
+    level 2 && turn 5 300 && await at_ends 2 && turn 4 300 && await at_ends 0
+    ok "the wheel over the text takes the preview along: level at a link, and to both ends" \
+        || fail "the wheel over the text takes the preview along" "$(sides)"
+    xdotool mousemove 750 400
+    level 4 && turn 5 300 && await at_ends 2 && turn 4 300 && await at_ends 0
+    ok "the wheel over the preview takes the text along, in the same way" \
+        || fail "the wheel over the preview takes the text along" "$(sides)"
+    # Empty lines high up in the window: the preview does not get them, so one
+    # of the two has to move, and it is not the one that is written in.
+    turn 5 60
+    text_at() { see && sed -n 's/^scroll \([0-9]*\) .*/\1/p' "$W/see" | head -1; }
+    sleep 0.3
+    stood=$(text_at)
+    y=$(awk '/^widget GtkTextView / { print $4; exit }' "$W/see")
+    xdotool mousemove 250 $((y + 60)) click 1 key End Return Return Return Return Return
+    sleep 0.5
+    now=$(text_at)
+    [ "$stood" -gt 1000 ] && [ "$now" = "$stood" ]
+    ok "the text stays where it is while something is typed in it" || fail "the text stays while it is typed in" "$stood, then $now"
+    xdotool mousemove 750 400
+    # the preview led last; what is typed leads again, and nothing pulls it back
+    turn 5 40
+    xdotool key ctrl+End Return Return
+    type_it 'the last line'
+    await at_ends 2 && sleep 0.3 && at_ends 2
+    ok "typing leads, though the preview was scrolled last" || fail "typing leads" "$(sides)"
+else
+    fail "a text to scroll" "$(sides)"
+fi
+xdotool key ctrl+q
+asks "Save the changes first?" && answer "Do not save"
+ended "scrolled, it closes, and gives everything back" text
+
+# All of the text is in the window, and not all of the preview, which has a
+# line between two headings: it goes where the cursor is.
+k=0
+while [ $k -lt 20 ]; do k=$((k + 1)); printf '## Part %d\n' $k; done > short.md
+open_editor short.md && shown "a text that is shorter than its preview" short.md && await down 0 && xdotool key ctrl+End && await down end \
+    && xdotool key ctrl+Home && await down 0
+ok "the preview shows what the cursor is in, though the text does not have to scroll" \
+    || fail "the preview shows what the cursor is in" "$(grep '^scroll ' "$W/see")"
+xdotool key ctrl+q
+ended "and that one closes too" text
 
 # ---- a file that is not there yet, and nothing to do ----
 

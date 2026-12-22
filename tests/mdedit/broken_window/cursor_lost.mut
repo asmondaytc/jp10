@@ -1,0 +1,8 @@
+# What the cursor is in is not brought into view in the preview.
+file mdscroll.j10
+old
+    call fit_sides()
+    call show_cursor()
+new
+    call fit_sides()
+end

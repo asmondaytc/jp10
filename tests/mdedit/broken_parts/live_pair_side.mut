@@ -1,0 +1,6 @@
+# A letter of the preview is looked for among the places of the text.
+file mdlive.j10
+old
+            if side_ = 1 { mov pl.at, key }
+new
+end

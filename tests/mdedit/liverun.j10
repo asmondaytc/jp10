@@ -13,6 +13,7 @@
 #     u           live_refresh, and nothing printed: how long that takes is seen
 #     b AT        live_block
 #     l AT        live_link
+#     p AT SIDE   live_pair
 #     n           live_free: the next text
 program liverun
 use print
@@ -30,6 +31,7 @@ data    p     : *u8 = 0
 buffers m     : Markdown
         look  : Look
         fresh : Fresh
+        pair  : Pair
 
 functions
     number()                            # the next one of the line
@@ -209,6 +211,7 @@ function start {
           rdi lp   : *Look
           rsi t    : reads *u8
           rdi t1   : *u8
+          rdx pr   : *Pair
 
     if argc != 2 {
         call eprint("usage: liverun FILE\n")
@@ -258,6 +261,12 @@ function start {
         if what = 'l' {
             mov live_link(at), q
             if q = 0 { call print("no link\n") } else { call print("link ", q, "\n") }
+        }
+        if what = 'p' {
+            mov number(), x
+            lea pair, pr
+            mov live_pair(at, x, pr), s
+            if s = 0 { call print("no pair\n") } else { call print("pair ", pair.from, " ", pair.upto, " ", pair.shown, " ", pair.shown_upto, "\n") }
         }
         if what = 'n' { call live_free() }
     }

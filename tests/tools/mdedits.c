@@ -54,7 +54,7 @@ static long link_from[MOST], link_upto[MOST];
 static char link_to[2000][300];
 static FILE *f;
 static int checking, nplaces, nlinks, text_no;
-static long nrefresh, nblocks, nfound, restyled, total;
+static long npairs, nrefresh, nblocks, nfound, restyled, total;
 
 static const char *const pieces[] = {
     "word", "two words", "é", "a ü b", " ", "  ", "    ", "\t", "\n", "\n", "\n\n", "\n\n", "\n\n",
@@ -225,6 +225,69 @@ static void same(const Shown *a, const Shown *b, const char *what)
         }
 }
 
+static int line_of(const Shown *t, long letter)
+{
+    int i, n = 0, upto = byte_of(t, letter);
+
+    for (i = 0; i < upto; i++)
+        n += t->s[i] == '\n';
+    return n;
+}
+
+/* The end of the line some letter is in. */
+static long line_end(const Shown *t, long letter)
+{
+    int k = byte_of(t, letter);
+
+    while (k < t->n && t->s[k] != '\n')
+        k++;
+    return letters(t->s, 0, k);
+}
+
+/* live_pair against the places of the whole text.  What counts is the line:
+ * the first block of a part is given from the start of its line, or from the
+ * empty lines, empty quotes and marks of a list before it. */
+static void see_pair(int side)
+{
+    long letter, is[4], a = 0, b = 0, c = 0, d = 0;
+    char buf[200];
+    int k, i;
+
+    /* what the preview is, the writing side does not know */
+    letter = side ? (long)rnd(rnd(2) ? 60 : 600) : line_end(&text, rnd((unsigned)letters(text.s, 0, text.n) + 1));
+    if (!checking) {
+        fprintf(f, "p %ld %d\n", letter, side);
+        return;
+    }
+    if (fgets(buf, sizeof buf, f) == NULL)
+        die("the output ends");
+    if (sscanf(buf, "pair %ld %ld %ld %ld", &a, &b, &c, &d) != 4) {
+        if (text.n > 0 || strcmp(buf, "no pair\n") != 0)
+            die("live_pair finds none");
+        return;
+    }
+    i = byte_of(side ? &preview : &text, letter);
+    for (k = 0; k < nplaces && (side ? place_at[k] : place_src[k]) <= i; k++)
+        ;
+    if (side && k < nplaces && line_of(&preview, letters(preview.s, 0, (int)place_at[k])) == line_of(&preview, letter))
+        return;                 /* on the mark of a list, before its block */
+    is[0] = k == 0 ? 0 : letters(text.s, 0, (int)place_src[k - 1]);
+    is[2] = k == 0 ? 0 : letters(preview.s, 0, (int)place_at[k - 1]);
+    is[1] = letters(text.s, 0, k < nplaces ? (int)place_src[k] : text.n);
+    is[3] = letters(preview.s, 0, k < nplaces ? (int)place_at[k] : preview.n);
+    npairs++;
+    for (i = byte_of(&text, b); i < byte_of(&text, is[1]) && strchr(" \t\r\n>-+*0123456789.)", text.s[i]) != NULL; i++)
+        ;
+    if (b > a && b < is[1] && line_of(&text, letters(text.s, 0, i)) == line_of(&text, is[1]))
+        b = is[1];
+    if (a > b || c > d || line_of(&text, a) != line_of(&text, is[0]) || line_of(&text, b) != line_of(&text, is[1])
+        || line_of(&preview, c) != line_of(&preview, is[2]) || line_of(&preview, d) != line_of(&preview, is[3])) {
+        printf("letter %ld of the %s: %s    is in %ld %ld, shown at %ld %ld\n", letter, side ? "preview" : "text",
+               buf, is[0], is[1], is[2], is[3]);
+        die("live_pair is wrong");
+    }
+}
+
 static void refresh(void)
 {
     long a, b, c;
@@ -239,6 +302,8 @@ static void refresh(void)
             fprintf(f, "b %u\n", rnd((unsigned)letters(text.s, 0, text.n) + 1));
         for (i = 0; i < 3; i++)
             fprintf(f, "l %u\n", rnd(rnd(2) ? 60 : 600));
+        for (i = 0; i < 4; i++)
+            see_pair(i % 2);
         return;
     }
     line("text %ld %ld", &a, &b, NULL);
@@ -323,6 +388,8 @@ static void refresh(void)
             die("live_link is wrong");
         }
     }
+    for (i = 0; i < 4; i++)
+        see_pair(i % 2);
 }
 
 /* The processor's time of liverun, in seconds, with so many bytes of text and
@@ -421,8 +488,8 @@ int main(int argc, char **argv)
     if (checking) {
         if (getc(f) != EOF)
             die("there is more output");
-        printf("%d texts, read again %ld times, 0 wrong: %ld%% of the bytes were given a look, %ld blocks and %ld links found\n",
-               texts, nrefresh, total > 0 ? 100 * restyled / total : 0, nblocks, nfound);
+        printf("%d texts, read again %ld times, 0 wrong: %ld%% of the bytes were given a look, %ld blocks, %ld links and %ld pairs found\n",
+               texts, nrefresh, total > 0 ? 100 * restyled / total : 0, nblocks, nfound, npairs);
     }
     return fclose(f) != 0;
 }

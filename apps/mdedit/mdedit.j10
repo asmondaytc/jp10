@@ -10,9 +10,9 @@
 #     markdown   reads the text             mdstyle    the styles as GTK's tags
 #     mdlook     how each letter looks      mdtext     the text box
 #     mdlive     what a change changes      mdpreview  the preview
-#     mdtools    what each button writes    mdicons    the icons
-#     mdundo     undo and redo              mdwindow   the window
-#     mdfile     the file
+#     mdtools    what each button writes    mdscroll   the two scroll together
+#     mdundo     undo and redo              mdicons    the icons
+#     mdfile     the file                   mdwindow   the window
 #
 # The six on the left know no GTK.
 program mdedit
@@ -33,6 +33,7 @@ use mdicons
 use mdlive
 use mdtext
 use mdpreview
+use mdscroll
 use mdwindow
 
 functions

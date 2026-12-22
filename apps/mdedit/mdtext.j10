@@ -22,6 +22,7 @@ use mdlook
 use mdlive
 use mdstyle
 use mdpreview
+use mdscroll
 
 data    view    : *GtkWidget     = 0
         buffer  : *GtkTextBuffer = 0
@@ -291,7 +292,7 @@ function on_idle {
     lea a, i
     mov gtk_text_iter_get_offset(i), k
     mov k, at
-    call preview_follow(at)             # it goes where the cursor is
+    call scroll_cursor(at)              # the preview goes along
     mov 0, more
 }
 

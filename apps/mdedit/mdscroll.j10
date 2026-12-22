@@ -1,0 +1,401 @@
+######################################################################
+##  mdscroll.j10: the text and the preview scroll together (stage 11)
+######################################################################
+# Whichever of the two is scrolled leads, and the other follows: what is at
+# one height in the leader is at that height in the follower.  Blocks are not
+# as tall on both sides, so only one height can fit: at the top of the text
+# it is the top of the window, at the end the bottom, and in between in
+# proportion.  So both reach their start and their end together.  live_pair
+# says which stretch of the one is which of the other.
+#
+# GTK also moves a text by itself, when its lines turn out to be taller than
+# it took them for, or are fewer than they were.  That must not lead: see
+# on_scroll.  The work is on_idle's, before the window is drawn, so the two
+# move in one picture.
+library mdscroll
+use gtk3
+use mdlive
+use mdstyle
+
+const   TEXT    = 0                     # the two sides
+        PREVIEW = 1
+        NOWHERE = -0x40000000
+data    leader  : i64 = 0               # TEXT or PREVIEW
+        asked   : i32 = 0               # on_idle is on its way
+        ours    : i32 = 0               # it is this library that scrolls
+        cursor  : i64 = -1              # the letter it is at, if it moved last
+buffers views   : *GtkTextView[2]
+        bars    : *GtkAdjustment[2]     # how far down each is
+        tall    : f64[2]                # how tall each was when they last fitted
+        pair    : Pair
+
+functions
+    public scroll_new(rdi text_: *GtkWidget, rsi preview: *GtkWidget)   # both in a scrolled window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, views, bars, tall, pair
+    # The text was changed, or its cursor went to letter at: the preview
+    # follows the text, and what the cursor is in can be seen in it.
+    public scroll_cursor(rdi at: i64)
+        uses views, bars
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, tall, pair
+
+    connect(rdi side: i64, rsi view: *GtkWidget)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, views, bars, tall, pair
+    ask()                               # for on_idle, once
+        uses views, bars, leader, cursor
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, ours, tall, pair
+    whole(xmm0 x: f64)                  # in dots, without the rest
+        returns rax n: i64
+        changes r11
+    at_height(rdi side: i64, rsi h: i64)        # which dot of all is h from the
+        returns rax y: i64                      # top of the window
+        uses views
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    top_of(rdi side: i64, rsi letter: i64)      # of the line it is in; the
+        returns rax y: i64              # bottom of the last one for the end
+        uses views
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    opposite(rdi side: i64, rsi y: i64)         # the dot of the other side that
+        returns rax i64                 # shows what dot y of this one does; or NOWHERE
+        uses views
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, pair
+    move(rdi side: i64, rsi by: i64)    # that many dots down
+        uses bars
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, ours
+    fit_sides()                         # the follower goes where the leader is
+        uses views, bars, leader
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, ours, pair
+    show_cursor()                       # its block, when the preview does not
+        uses views, bars, cursor
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, ours
+
+    callback on_scroll(rdi bar: *GtkAdjustment, rsi side: i64)
+        uses views, bars
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, tall, pair
+    callback on_size(rdi bar: *GtkAdjustment, rsi side: i64)
+        uses views, bars, leader, cursor
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, ours, tall, pair
+    callback on_idle(rdi data_: *u8)
+        returns rax more: i32           # 0: not again
+        uses views, bars, leader, cursor
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, asked, ours, tall, pair
+
+code
+function scroll_new {
+    regs  rbx second : *GtkWidget
+
+    preserve rbx {
+        mov preview, second
+        mov TEXT, leader
+        mov 0, asked
+        mov 0, ours
+        mov -1, cursor
+        call connect(TEXT, text_)
+        call connect(PREVIEW, second)
+    }
+}
+
+function connect {
+    regs  rbx k   : i64
+          r12 bar : *GtkAdjustment
+
+    preserve rbx, r12 {
+        mov side, k
+        mov view as *GtkTextView, views[k]
+        mov gtk_scrollable_get_vadjustment(view as *GtkScrollable), bar
+        mov bar, bars[k]
+        mov 0.0, tall[k]
+        call g_signal_connect_data(bar as *u8, "value-changed", on_scroll, k as *u8, 0, 0)
+        call g_signal_connect_data(bar as *u8, "changed", on_size, k as *u8, 0, 0)
+    }
+}
+
+function scroll_cursor {
+    mov at, cursor
+    mov TEXT, leader
+    call ask()
+}
+
+function ask {
+    if asked = 1 { return }
+    mov 1, asked
+    call g_idle_add_full(G_PRIORITY_HIGH_IDLE, on_idle, 0, 0)
+}
+
+# ---- the callbacks ----------------------------------------------------
+
+# Someone scrolls: there is a key, a wheel or a mouse GTK is dealing with; or
+# there is none, as when a push on a touchpad runs out, but then the text is
+# as tall as it was.
+function on_scroll {
+    regs  rbx k    : i64
+          r12 b    : *GtkAdjustment
+          rax when : u32
+          xmm0 now : f64
+
+    if ours = 1 { return }
+    preserve rbx, r12 {
+        mov side, k
+        mov bar, b
+        mov gtk_get_current_event_time(), when
+        if when != 0 {
+            mov k, leader
+            mov -1, cursor
+        } else {
+            mov gtk_adjustment_get_upper(b), now
+            ucomisd tall[k], now
+            jp {
+                jne { mov k, leader }
+            }
+        }
+        call ask()
+    }
+}
+
+function on_size {
+    call ask()
+}
+
+function on_idle {
+    regs  xmm0 now : f64
+
+    mov 0, asked
+    call fit_sides()
+    call show_cursor()
+    mov gtk_adjustment_get_upper(bars[TEXT]), now
+    mov now, tall[TEXT]
+    mov gtk_adjustment_get_upper(bars[PREVIEW]), now
+    mov now, tall[PREVIEW]
+    mov 0, more
+}
+
+# ---- where things are -------------------------------------------------
+
+function whole {
+    fit x, n
+    je { mov 0, n }                     # no text is that tall
+}
+
+function at_height {
+    stack bx : i32
+          by : i32
+    regs  r8  px : *i32
+          r9  py : *i32
+          rcx hh : i32
+
+    fit h, hh
+    je { mov 0, hh }
+    lea bx, px
+    lea by, py
+    call gtk_text_view_window_to_buffer_coords(views[side], GTK_TEXT_WINDOW_WIDGET, 0, hh, px, py)
+    mov by, y
+}
+
+function top_of {
+    stack a  : GtkTextIter
+          ty : i32
+          th : i32
+    regs  rbx view : *GtkTextView
+          r12 at   : i64
+          rax b    : *GtkTextBuffer
+          rdi b1   : *GtkTextBuffer
+          rsi i    : *GtkTextIter
+          rsi i1   : reads *GtkTextIter
+          rdx p    : *i32
+          rcx q    : *i32
+          r12 all  : i32
+          rax n    : i32
+          rdx to   : i64
+
+    preserve rbx, r12 {
+        mov views[side], view
+        mov letter, at
+        mov gtk_text_view_get_buffer(view), b
+        mov b, b1
+        lea a, i
+        mov at, to
+        call iter_at(b1, i, to)
+        lea a, i1
+        lea ty, p
+        lea th, q
+        call gtk_text_view_get_line_yrange(view, i1, p, q)
+        mov gtk_text_view_get_buffer(view), b
+        mov gtk_text_buffer_get_char_count(b), n
+        mov n, to
+        mov ty, y
+        if at >= to {
+            add th, ty
+            mov ty, y
+        }
+    }
+}
+
+function opposite {
+    stack a : GtkTextIter
+    regs  rbx k    : i64
+          r12 dot  : i64
+          r13 from : i64                # the stretch of this side, in dots
+          r14 size : i64
+          r15 from2 : i64               # and of the other one
+          rax x    : i64
+          rax n    : i32
+          rdx line : i32
+          rsi i    : *GtkTextIter
+          rdi i1   : reads *GtkTextIter
+          rdi i2   : *GtkTextIter
+          rdi at   : i64
+          rsi to   : i64
+          rdx pr   : *Pair
+
+    preserve rbx, r12-r15 {
+        mov side, k
+        mov y, dot
+        fit y, line
+        je { mov 0, line }
+        lea a, i
+        call gtk_text_view_get_line_at_y(views[k], i, line, 0)
+        lea a, i1
+        mov gtk_text_iter_ends_line(i1), n
+        if n = 0 {
+            lea a, i2
+            call gtk_text_iter_forward_to_line_end(i2)
+        }
+        lea a, i1
+        mov gtk_text_iter_get_offset(i1), n
+        mov n, at
+        lea pair, pr
+        mov live_pair(at, k, pr), x
+        if x = 0 { return NOWHERE }
+        mov pair.from, to
+        if k = PREVIEW { mov pair.shown, to }
+        mov top_of(k, to), from
+        mov pair.upto, to
+        if k = PREVIEW { mov pair.shown_upto, to }
+        mov top_of(k, to), size
+        sub from, size
+        sub from, dot                   # how far into the stretch it is
+        xor 1, k
+        mov pair.from, to
+        if k = PREVIEW { mov pair.shown, to }
+        mov top_of(k, to), from2
+        mov pair.upto, to
+        if k = PREVIEW { mov pair.shown_upto, to }
+        mov top_of(k, to), x
+        sub from2, x
+        if dot < 0 || dot >= size {     # above the first line, or below the last
+            if dot > 0 {
+                sub size, dot
+                add x, dot
+            }
+            add from2, dot
+            return dot
+        }
+        imul dot, x
+        idiv size, x -> x, _
+        add from2, x
+        return x
+    }
+}
+
+# ---- what moves -------------------------------------------------------
+
+function move {
+    regs  rbx bar  : *GtkAdjustment
+          xmm0 x   : f64
+          xmm1 d   : f64
+          rax n    : i64
+
+    if by = 0 { return }
+    preserve rbx {
+        mov bars[side], bar
+        mov by, n
+        preserve rax { mov gtk_adjustment_get_value(bar), x }
+        cvtsi2sd n, d
+        addsd d, x
+        mov 1, ours
+        call gtk_adjustment_set_value(bar, x)    # it stays between the ends
+        mov 0, ours
+    }
+}
+
+function fit_sides {
+    regs  rbx k    : i64
+          r12 h    : i64                # the height that fits
+          r13 page : i64
+          r14 far  : i64                # how far down the leader can go
+          r15 bar  : *GtkAdjustment
+          rax x    : i64
+          xmm0 v   : f64
+
+    preserve rbx, r12-r15 {
+        mov leader, k
+        mov bars[k], bar
+        mov gtk_adjustment_get_page_size(bar), v
+        mov whole(v), page
+        mov gtk_adjustment_get_upper(bar), v
+        mov whole(v), far
+        sub page, far
+        if far <= 0 { return }          # all of it is in the window
+        mov gtk_adjustment_get_value(bar), v
+        mov whole(v), h
+        imul page, h
+        mov h, x
+        idiv far, x -> x, _
+        mov x, h
+        mov at_height(k, h), x
+        mov opposite(k, x), x
+        if x = NOWHERE { return }
+        xor 1, k
+        mov x, page
+        mov at_height(k, h), x
+        sub x, page
+        call move(k, page)
+    }
+}
+
+# After the text was changed or the cursor moved.  The blocks at the height
+# that fits are level, but one far from it may be outside of the preview.
+function show_cursor {
+    stack a : GtkTextIter
+          r : cairo_rectangle_int_t
+    regs  rbx down : i64                # of the cursor, from the top of the window
+          r12 page : i64
+          r13 dot  : i64
+          rax x    : i64
+          rax n    : i32
+          rax b    : *GtkTextBuffer
+          rdi b1   : *GtkTextBuffer
+          rsi i    : *GtkTextIter
+          rsi i1   : reads *GtkTextIter
+          rdx q    : *cairo_rectangle_int_t
+          rdx at   : i64
+          rsi to   : i64
+          xmm0 v   : f64
+
+    if cursor < 0 { return }
+    preserve rbx, r12, r13 {
+        mov gtk_adjustment_get_page_size(bars[TEXT]), v
+        mov whole(v), page
+        mov gtk_text_view_get_buffer(views[TEXT]), b
+        mov b, b1
+        lea a, i
+        mov cursor, at
+        call iter_at(b1, i, at)
+        lea a, i1
+        lea r, q
+        call gtk_text_view_get_iter_location(views[TEXT], i1, q as *GdkRectangle)
+        mov r.y, down
+        mov at_height(TEXT, 0), x
+        sub x, down
+        if down < 0 || down >= page { return }
+        mov live_block(cursor), x
+        if x < 0 { return }
+        mov x, to
+        mov top_of(PREVIEW, to), dot
+        mov at_height(PREVIEW, 0), x
+        sub x, dot
+        sub 24, page                    # a line of it at least
+        if dot >= 0 && dot <= page { return }
+        sub down, dot
+        call move(PREVIEW, dot)
+    }
+}

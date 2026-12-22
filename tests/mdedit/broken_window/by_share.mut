@@ -1,0 +1,11 @@
+# The two are as far down in proportion, whatever is there.
+file mdscroll.j10
+old
+        if x = 0 { return NOWHERE }
+new
+        if x = 0 { return NOWHERE }
+        mov 0, pair.from
+        mov 0, pair.shown
+        mov 0x3FFFFFFF, pair.upto
+        mov 0x3FFFFFFF, pair.shown_upto
+end

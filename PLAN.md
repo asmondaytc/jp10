@@ -2004,6 +2004,14 @@ functions
 - **A new widget needs one line, not two:** `mov gtk_label_new("x"), w` with `w` in a register the call keeps. `gtkshow` writes it as two; mdedit and `words` as one.
 - **Processor, at the end:** idle, 1 tick of 10 ms in 10 s; 20 letters a second in a small file, 1 ms for each.
 
+*After stage 11: the text and the preview scroll together (Ted, Dec 22, 2026).* Scroll one, with the wheel, the bar or the keys, and the other goes along.
+
+- **Level by blocks, not by share.** `live_pair` in `mdlive` says which stretch of the text is which of the preview, from one block or table row to the next, for a letter of either. Inside a stretch it is by proportion.
+- **At which height they are level:** at the top of the window when the leader is at its start, at the bottom at its end, and in between in proportion. So both ends meet, with no jump on the way.
+- **`mdscroll.j10`, new,** does it for both ways, from `on_idle`, before the window is drawn. It takes the place of `preview_follow`: writing makes the text lead, and what the cursor is in is still brought into view when it is not.
+- **GTK scrolls by itself too,** when lines turn out taller than it took them for, or are gone. That must not lead, or the preview would pull the text away under the one who writes: a scroll counts as someone's when GTK is dealing with an event, or when the text is as tall as it was.
+- **Tests:** `mdedits` holds `live_pair` against the whole text read afresh; `x11.sh` turns the wheel over both, writes, and measures where a link is on both sides. Two broken copies were not caught at first, as a key that scrolls makes the text lead anyway; the tests now also write where nothing scrolls.
+
 *A page for AI agents (Ted, Dec 22, 2026).* `docs/ai-start.md`: what goes wrong when JP10 is written from habit, a wrong and a right example for each. `AGENTS.md` and `CLAUDE.md` point at it, and hold Ted's standing rules. The docs test (section 18) builds every right example, and sees each wrong one, a program in `docs/examples/wrong/`, go wrong as its first line says. Whoever trips on something new adds it there in the same session.
 
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
@@ -2067,6 +2075,7 @@ functions
 | `apps/mdedit/mdstyle.j10` (new, part 4) | The styles as GTK's tags |
 | `apps/mdedit/mdtext.j10` (new) | The text box, its styles and its callbacks |
 | `apps/mdedit/mdpreview.j10` (new) | The preview |
+| `apps/mdedit/mdscroll.j10` (new, after part 6) | The two scroll together |
 | `apps/mdedit/mdicons.j10` (new) | The toolbar's icons, drawn with Cairo |
 | `apps/mdedit/mdwindow.j10` (new) | The window, toolbar, shortcuts, title and dialogs |
 | `apps/mdedit/mdedit.j10` (new) | Program: `start` |

@@ -3,9 +3,8 @@
 ######################################################################
 # A second text box, that cannot be written in.  mdlive makes its text; the
 # part that is not as it was is taken out and put in again, and the rest
-# stays, so it does not jump while someone types.  preview_follow brings the
-# block the cursor is in into view.  A link shows its address when the mouse
-# is on it.
+# stays, so it does not jump while someone types.  mdscroll scrolls it.  A
+# link shows its address when the mouse is on it.
 library mdpreview
 use gtk3
 use mdlive
@@ -13,22 +12,20 @@ use mdstyle
 
 data    view   : *GtkWidget     = 0
         buffer : *GtkTextBuffer = 0
-        seen   : *GtkTextMark   = 0     # what preview_follow brings into view
-        shown  : i64   = -1             # the letter that was brought into view last
 
 functions
     public preview_new(rdi tags: *GtkTextTagTable)
         returns rax box: *GtkWidget     # to put in the window
-        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer, seen, shown
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, view, buffer
     public preview_show(rdi f: reads *Fresh)    # f: what live_refresh found
         uses buffer
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, shown
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     public preview_clear()              # nothing is shown
         uses buffer
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, shown
-    public preview_follow(rdi at: i64)          # a letter of the text
-        uses view, buffer, seen
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, shown
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public preview_view()
+        returns rax w: *GtkWidget
+        uses view
     public preview_close()              # when the window is gone
         changes view, buffer
 
@@ -38,22 +35,18 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 
 code
+function preview_view {
+    mov view, w
+}
+
 function preview_new {
     regs  rbx scroll : *GtkWidget
           rbx tv     : *GtkTextView
           r12 table  : *GtkTextTagTable
-          rdx a      : *GtkTextIter
-          rsi i      : *GtkTextIter
-    stack first : GtkTextIter
 
     preserve rbx, r12 {
         mov tags, table
-        mov -1, shown
         mov gtk_text_buffer_new(table), buffer
-        lea first, i
-        call gtk_text_buffer_get_start_iter(buffer, i)
-        lea first, a
-        mov gtk_text_buffer_create_mark(buffer, "seen", a, 1), seen
         mov gtk_text_view_new_with_buffer(buffer), view
         call g_object_unref(buffer as *u8)      # the view has its own hold on it
         mov view as *GtkTextView, tv
@@ -85,7 +78,6 @@ function preview_show {
     if f.gone = 0 && f.put_upto = f.put_from { return }
     preserve rbx {
         mov f, w
-        mov -1, shown
         if w.gone > 0 {
             lea a, p
             call iter_at(buffer, p, w.at)
@@ -115,23 +107,6 @@ function preview_show {
 
 function preview_clear {
     call gtk_text_buffer_set_text(buffer, "", 0)
-    mov -1, shown
-}
-
-function preview_follow {
-    stack a : GtkTextIter
-    regs  rax n : i64
-          rsi p : *GtkTextIter
-          rdx q : *GtkTextIter
-
-    mov live_block(at), n
-    if n < 0 || n = shown { return }
-    mov n, shown
-    lea a, p
-    call iter_at(buffer, p, n)
-    lea a, q
-    call gtk_text_buffer_move_mark(buffer, seen, q)
-    call gtk_text_view_scroll_to_mark(view as *GtkTextView, seen, 0.1, 0, 0.0, 0.0)
 }
 
 function on_tip {

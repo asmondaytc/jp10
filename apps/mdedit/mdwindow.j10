@@ -24,6 +24,7 @@ use mdstyle
 use mdicons
 use mdtext
 use mdpreview
+use mdscroll
 
 const   QUIT      = ICONS               # after every button
         KEYS      = 11
@@ -518,6 +519,8 @@ function window_open {
           rax i     : i32
           rax w     : *GtkWidget
           rax b     : *GtkTextBuffer
+          rdi w1    : *GtkWidget
+          rsi w2    : *GtkWidget
 
     preserve rbx, r12-r14 {
         mov path, name
@@ -542,6 +545,11 @@ function window_open {
         mov preview_new(table), w
         call gtk_paned_pack2(panes as *GtkPaned, w, 1, 0)
         call gtk_paned_set_position(panes as *GtkPaned, 500)
+        mov preview_view(), w
+        mov w, w2
+        mov text_view(), w
+        mov w, w1
+        call scroll_new(w1, w2)
         mov text_buffer(), b
         call g_signal_connect_data(b as *u8, "modified-changed", on_modified, 0, 0, 0)
         call add_keys()

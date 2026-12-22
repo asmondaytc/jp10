@@ -296,7 +296,7 @@ GTK has no driver that shows nothing, so the tests start an X display of their o
 
 - Start `Xvfb` with `-noreset`. Without it the display starts afresh when its last program leaves, and turns away one that comes just then.
 - `tests/tools/gtksee.c` is loaded in front of GTK. At a signal it writes down what the window shows: the title, every widget's place and tooltip, the text and its styles. At the end it says what the program made and gave back.
-- Put what you can in libraries that know no GTK, and test those with no window. Six of mdedit's eleven libraries are like that.
+- Put what you can in libraries that know no GTK, and test those with no window. Six of mdedit's twelve libraries are like that.
 
 ## 8. What is awkward
 
@@ -307,7 +307,7 @@ GTK has no driver that shows nothing, so the tests start an X display of their o
 
 ## 9. mdedit
 
-A markdown editor for people who do not remember markdown. The toolbar writes it, the text shows what it means as you type, and the preview beside it shows it without the marks.
+A markdown editor for people who do not remember markdown. The toolbar writes it, the text shows what it means as you type, and the preview beside it shows it without the marks. Scroll either one and the other goes along, level block by block, so both reach their start and their end together.
 
 ```text
 jp10 build apps/mdedit/mdedit.j10
@@ -365,6 +365,7 @@ Everything else stays the text it is: HTML, pictures, headings underlined with `
 | `mdstyle.j10` | The styles, as GTK's tags |
 | `mdicons.j10` | The icons, drawn with Cairo |
 | `mdtext.j10`, `mdpreview.j10` | The text box, and the preview |
+| `mdscroll.j10` | The two scroll together |
 | `mdwindow.j10` | The window, its toolbar, keys and questions |
 | `mdedit.j10`, `mdshow.j10` | The two programs |
 
