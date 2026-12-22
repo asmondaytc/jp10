@@ -1,0 +1,8 @@
+# A file cut short takes the old one's place.
+file lib/files.j10
+old
+            if err = 0 { mov rename(made, target), err }
+new
+            mov rename(made, target), s
+            if err = 0 { mov s, err }
+end

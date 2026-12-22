@@ -1684,7 +1684,9 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
-**Notes for the next version** (after 1.2). Tests only so far.
+**Notes for the next version** (after 1.2).
+
+- New (stage 11): `file_replace` in `files`, which saves a file without ever losing the old one, and the system calls `openat`, `rename`, `fsync`, `fchmod`, `fchown` and `readlink`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed.
 
 - Fixed (tests, found by 1.2 on Ubuntu with gcc 13 and no SDL headers): `jp10 learn` on JP10's own source failed on `tests/tools/sdltimes.c`, and lost gcc's message. A file whose C header gcc cannot find is now skipped, naming the header (one of the project's own headers missing still fails); a failure shows the first lines of stderr; and one bad file no longer fails the check after it too.
 - Fixed (tests, found by the same run, as root): root can read everything, so tests of what cannot be read passed without testing it, and the broken copy "A walk that stops at the first folder it cannot read" was not caught. As root these are now skipped, each with its name and one reason (`NEED_USER`): the walk's unreadable folder and that broken copy, reading a file with no permission, `jp10 users` with a file and a folder it cannot read, and the unreadable files and folders in the `dupes` tests. Everything else in those tests still runs. Tried with `unshare -r make test`, which is root over one's own files (there the editor's AppImage cannot mount, so its three tests fail; that is `unshare`'s doing, not root's).

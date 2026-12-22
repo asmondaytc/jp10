@@ -3356,6 +3356,46 @@ else
     bad "files: a count below 0" "got: $got" "the file: $(cat "$FO/neg")"
 fi
 
+# files: file_replace, killed and failed at each of its system calls; then
+# broken copies of it, each in a library folder of its own
+sh tests/files/replace.sh "$S9/replace" "$ROOT/tests/files/fileops" "$ROOT/tests/tools/stopat" > "$S9/replace.out" 2>&1
+nlines=0
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+        "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+        skip) skip "files: file_replace on a read-only file and folder (section 23)" "$NEED_USER" ;;
+        *) echo "$line" ;;
+    esac
+done < "$S9/replace.out"
+[ $nlines -gt 0 ] || bad "file_replace's tests ran" "$(tail -3 "$S9/replace.out")"
+RB="$S9/replace-broken"
+rm -rf "$RB"
+mkdir -p "$RB/lib"
+if gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$ROOT/$RB/lib/syscalls.j10\"" -o "$RB/jp10" src/*.c 2> "$RB/gcc.err"; then
+    for mut in tests/files/broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        cp lib/*.j10 "$RB/lib/"
+        cp tests/files/fileops.j10 "$RB/"
+        rm -f "$RB/fileops"
+        if [ $short = read_only_replaced ] && [ $ROOT_USER = yes ]; then
+            skip "broken copy of file_replace: ${what#\# } (section 23)" "$NEED_USER"
+        elif ! tests/tools/mutate "$mut" "$RB" 2> "$RB/err" || ! "$RB/jp10" build "$RB/fileops.j10" 2> "$RB/err"; then
+            bad "broken copy of file_replace $short builds" "$(head -3 "$RB/err")"
+        else
+            sh tests/files/replace.sh "$RB/$short" "$ROOT/$RB/fileops" "$ROOT/tests/tools/stopat" > "$RB/out" 2>&1
+            if grep -q '^FAIL ' "$RB/out"; then
+                ok "broken copy of file_replace caught: ${what#\# }"
+            else
+                bad "broken copy of file_replace not caught: ${what#\# }" "$(tail -3 "$RB/out")"
+            fi
+        fi
+    done
+else
+    bad "a jp10 for the broken copies of file_replace builds" "$(head -5 "$RB/gcc.err")"
+fi
+
 # files: path_match against fnmatch, on 100,000 random patterns and names
 jbuild normal tests/files/globcheck.j10 2> "$S9/build.err"
 writes globagree "$S9" $(q 10000 100000)

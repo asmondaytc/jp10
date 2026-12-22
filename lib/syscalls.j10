@@ -132,3 +132,31 @@ syscall 262 newfstatat(rdi dirfd: i32, rsi path: reads *u8, rdx buf: *u8, r10 fl
 syscall 5 fstat(rdi fd: i32, rsi buf: *u8)
     returns rax i64
     changes rcx, r11
+
+# Saving a file safely (stage 11, for the files library).  openat makes a
+# new file with mode, when flags say so; rename puts it in the place of an
+# old one in one step; fsync waits until it is on the disk.  readlink fills
+# buf with what a link says, with no zero byte, and returns how long it is.
+syscall 257 openat(rdi dirfd: i32, rsi path: reads *u8, rdx flags: i32, r10 mode: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 82 rename(rdi from: reads *u8, rsi to: reads *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 74 fsync(rdi fd: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 91 fchmod(rdi fd: i32, rsi mode: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 93 fchown(rdi fd: i32, rsi uid: u32, rdx gid: u32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 89 readlink(rdi path: reads *u8, rsi buf: *u8, rdx count: i64)
+    returns rax i64
+    changes rcx, r11

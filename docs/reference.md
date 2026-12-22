@@ -368,6 +368,7 @@ Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is l
 
 | `creat(path, mode)` | `i32`: a new, empty file, open for writing. `mode` holds the permission bits, such as `0x1A4` for rw-r--r-- |
 | `unlink(path)` | `i32`: the file deleted |
+| `rename(from, to)` | `i32`: `from` takes the name `to`, in one step, in the place of a file that was there |
 | `lseek(fd, offset, whence)` | `i64`: the new position. `whence` is `SEEK_SET`, `SEEK_CUR` or `SEEK_END` |
 | `mmap(addr, len, prot, flags, fd, offset)` | `i64`: the address, or below 0. Read it with `as *u8` after the test |
 | `munmap(addr, len)`, `mprotect(addr, len, prot)` | `i32` |
@@ -449,6 +450,7 @@ What a file is, a whole file read or written at once, a folder walked a step at 
 | `file_info_follow(path, info)` | The same for what a link points to |
 | `file_read_all(path, out, size)` | `i64`: 0, and in `*out` a piece from the heap holding the file and a zero byte after it, its size in `*size`; or -errno, or `FILE_CHANGED`. `heap_free` the piece |
 | `file_write_all(path, p, n)` | `i64`: 0, or -errno. Makes the file, or replaces it. -22 for `n` below 0, and the file is left as it was |
+| `file_replace(path, p, n)` | The same, and the old file is never lost: see below |
 | `file_open(path, info)`, `file_read_full(fd, p, n)`, `file_same(fd, info)` | A file read in pieces: open it, read as often as needed (`n` bytes each time, fewer only at the end; -22 for `n` below 0), then ask whether it changed meanwhile, then `close` |
 | `walk_start(w, root)`, `walk_next(w)`, `walk_skip(w)`, `walk_end(w)` | A folder and everything below it, one entry at a time: `walk_next` gives the entry's `KIND_`, 0 at the end, or -errno for a folder it could not read (`w.path` says which), and the walk goes on. `w` is a `*Walk` made with `lea`; `w.path`, `w.name` and `w.depth` describe the entry |
 | `path_join(dir, name)` | `*u8`: `dir/name`, a piece from the heap, or 0 |
@@ -457,6 +459,7 @@ What a file is, a whole file read or written at once, a folder walked a step at 
 | `error_text(err)` | `reads *u8`: the words for a -errno, such as "Permission denied", or "File changed while being read" |
 
 - The walk goes depth first, each folder's entries in the folder's own order, and never follows a symbolic link, so a loop of links cannot trap it. A path may be any length Linux takes; folders more than 512 deep are not entered (-40). `walk_next` reuses `w.path`: copy what you keep.
+- **`file_replace`** is for a file someone would miss. `file_write_all` empties the old file first, so a full disk or a power cut in the middle loses it. `file_replace` writes a new file beside the old one (`.jp10-` and a number), waits until it is on the disk, and renames it over the old one; if anything goes wrong, the old one is as it was and the new one is gone. A program stopped in the middle can leave the new one behind. The permissions stay, and a link stays a link: the file it leads to is replaced. A read-only file is refused, though a rename would work, and so is anything but a regular file (-22). Another name of the same file (a hard link) keeps the old text, and extra attributes (ACLs) are not copied.
 - **`FILE_CHANGED`** (-5000) means the size, the modification or change time, or the number of names was different at the end of reading than at the start. The times come from the file system's clock, which moves in ticks, often of a few milliseconds: a change within one tick of the first look can be missed. A smaller change that leaves the size, times and names alone cannot be seen at all.
 - All of them destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
 

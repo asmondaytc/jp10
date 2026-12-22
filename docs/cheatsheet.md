@@ -175,6 +175,7 @@ call print(x, " ", places(n, 3), "\n")
 | `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |
 | `print_bytes(p, n)` | `n` bytes into the line, zero bytes too |
 | `file_info(path, info)`, `file_read_all(path, out, size)`, `file_write_all(path, p, n)` | `use files`: what a file is; a whole file at once |
+| `file_replace(path, p, n)` | Saves a file without ever losing the old one |
 | `walk_start(w, root)`, `walk_next(w)`, `walk_end(w)` | Every entry below a folder, one at a time; links not followed |
 | `sort_i64(p, n)`, `sort_text(p, n)`, `sort_records(p, n, bytes, keys, nkeys)` | `use sort`: stable; `keys` is pairs of `offsetof` and `SORT_` kind, the first deciding |
 | `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf`: text that grows; `b.p` is ready to print |

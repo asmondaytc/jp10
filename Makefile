@@ -39,7 +39,8 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/strbufagree tests/tools/hashagree tests/tools/argmix \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
-        tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces
+        tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
+        tests/tools/stopat
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<

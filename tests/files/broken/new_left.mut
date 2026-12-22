@@ -1,0 +1,7 @@
+# The new file is left behind when it cannot be used.
+file lib/files.j10
+old
+                call unlink(made)
+new
+                mov 0, old
+end
