@@ -1,6 +1,6 @@
 # dupes: JP10, nasmkit, C++ and Python
 
-AMD Ryzen 5 5600X 6-Core Processor, Linux 7.3.6+deb14-amd64; JP10 1.0.1; g++ (Debian 16.2.0-8) 16.2.0; Python 3.14.11. Written by bench/dupes/run.py.
+AMD Ryzen 5 5600X 6-Core Processor, Linux 7.3.6+deb14-amd64; JP10 1.0.1; g++ (Debian 16.2.0-8) 16.2.0; Python 3.14.11. Written by bench/dupes/run.py, now run.sh, which makes other data of the same kind.
 
 Data in /dev/shm (memory), so the disk is not measured. Each program was checked to print exactly what JP10's dupes prints before it was timed. Median of the measured runs after one warm-up run; the range is the fastest and slowest. Peak memory is the kernel's (wait4), counted in steps of 64 pages, so a very small program shows as under 0.3 MiB. One thread each; nasmkit on all its threads (12 here) is an extra column. Python hashes with hashlib's SHA-256 (C code), as nasmkit's benchmark does: xxh64 in plain Python takes minutes.
 
@@ -50,7 +50,7 @@ Start-up is the empty folder: everything a run costs before it has a file to loo
 
 ## Where JP10's dupes spends its time
 
-A copy of dupes.j10 that reads the clock between its stages (bench/dupes/stages.py) and prints the same; median of 10 runs for each stage. Sorting by group is shown on its own, as it takes every file, also those in no group, which nasmkit's compare skips.
+A copy of dupes.j10 that reads the clock between its stages (bench/dupes/stages.py, now stages.sh) and prints the same; median of 10 runs for each stage. Sorting by group is shown on its own, as it takes every file, also those in no group, which nasmkit's compare skips.
 
 | Stage | small | mixed | large |
 |---|---|---|---|

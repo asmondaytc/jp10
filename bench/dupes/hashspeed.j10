@@ -7,7 +7,7 @@
 #     xxh64_16M HASH
 #     xxh64 HASH MBPS
 # JP10 declares no clock, so the time comes from clock_gettime in an asm
-# block, as in bench/dupes/stages.py.
+# block, as in bench/dupes/stages.sh.
 program hashspeed
 use print
 use heap
