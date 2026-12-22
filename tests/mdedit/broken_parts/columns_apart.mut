@@ -1,0 +1,7 @@
+# The columns of a table are not as wide as their widest cell.
+file mdlook.j10
+old
+            if n > wide[col] { mov n, wide[col] }
+new
+            mov n, wide[col]
+end

@@ -58,7 +58,8 @@
 #  27. Stage 11: GTK: lib/gtk3.j10 against the real headers, and
 #      tests/gtk/gtkshow.j10 in a window on an X display of its own
 #  28. Stage 11: the editor's parts that know no GTK: what each button
-#      writes, undo, and the file
+#      writes, undo, the file, and how the text and the preview look
+#  29. Stage 11: the editor in a window on an X display of its own
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -5255,11 +5256,25 @@ if section 28; then
 ED="$OUT/mdparts"
 rm -rf "$ED"
 mkdir -p "$ED"
-md_parts="markdown mdtools mdundo mdfile"
+md_parts="markdown mdtools mdundo mdfile mdlook"
 md_part_copy() {    # DIR: the libraries, and the programs that try them
     mkdir -p "$1"
     for part in $md_parts; do cp "apps/mdedit/$part.j10" "$1/"; done
-    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 "$1/"
+    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 "$1/"
+}
+# mdshow says where the blocks are; it is not the one that is tried here
+cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$ED/"
+jbuild normal "$ED/mdshow.j10" > "$ED/build.out" 2>&1 || bad "mdshow builds, for the looks" "$(head -4 "$ED/build.out")"
+md_by_looks() {     # DIR COUNT SEED: mdlook against the model
+    looks=0
+    for doc in tests/mdedit/*.md tests/mdedit/window.txt; do
+        tests/tools/mdlooks "$ED/mdshow" "$1/lookrun" "$doc" > "$1/looks.out" || { head -c 600 "$1/looks.out"; return; }
+        looks=$((looks + 1))
+    done
+    echo $looks > "$1/looks.count"
+    mkdir -p "$1/looks"
+    tests/tools/mdlooks "$ED/mdshow" "$1/lookrun" "$1/looks" $2 $3 > "$1/looks.out" || head -c 600 "$1/looks.out"
+    grep -q "^$2 documents, 0 wrong$" "$1/looks.out" || echo "mdlooks did not go through all $2"
 }
 # The three tests, each in DIR: what is wrong on standard output, nothing if
 # all is right.
@@ -5275,6 +5290,15 @@ md_by_press() {     # DIR COUNT SEED: random texts and selections
     tests/tools/mdpress check "$1/press.cases" "$1/press.out" > "$1/press.said" || head -c 900 "$1/press.said"
     grep -q "^$2 cases: .*; 0 wrong$" "$1/press.said" || echo "mdpress did not go through all $2"
 }
+# The check build's heap keeps every piece it ever gave, and looks through
+# them at each free: 40,000 cases in one go take minutes, 2,000 at a time not.
+md_by_press_lots() {    # DIR COUNT SEED: the same, in lots of 2,000
+    lots=0
+    while [ $((lots * 2000)) -lt $2 ]; do
+        md_by_press "$1" 2000 $(($3 + lots))
+        lots=$((lots + 1))
+    done
+}
 md_by_steps() {     # DIR COUNT SEED: mdundo against the model
     tests/tools/mdsteps "$1/steps.ops" "$1/steps.want" $3 $2 || { echo "no changes"; return; }
     timeout 100 "$1/undorun" "$1/steps.ops" > "$1/steps.out" 2> "$1/steps.err" || { echo "undorun ended with $?"; return; }
@@ -5285,16 +5309,26 @@ for kind in normal junk check; do
     D="$ED/$kind"
     md_part_copy "$D"
     built=yes
-    for p in toolrun undorun filerun; do
+    for p in toolrun undorun filerun lookrun; do
         jbuild $kind "$D/$p.j10" > "$D/build.out" 2>&1 || { bad "$p builds ($kind build)" "$(head -4 "$D/build.out")"; built=no; }
     done
     [ $built = yes ] || continue
     n=$(q 4000 40000)
     md_by_button "$D" > "$D/by_button" &
-    md_by_press "$D" $n 11 > "$D/by_press" &
+    by_press=md_by_press
+    [ $kind != check ] || by_press=md_by_press_lots
+    $by_press "$D" $n 11 > "$D/by_press" &
     [ "$JOBS" -gt 1 ] || wait
     md_by_steps "$D" $(q 20000 100000) 12 > "$D/by_steps" &
+    [ "$JOBS" -gt 1 ] || wait
+    nl=$(q 1000 10000)
+    md_by_looks "$D" $nl 13 > "$D/by_looks" &
     wait
+    if [ ! -s "$D/by_looks" ]; then
+        ok "mdlook: $(cat "$D/looks.count") documents made by hand and $nl random ones look as the model says, each letter of the text and of the preview ($kind build)"
+    else
+        bad "mdlook: against the model ($kind build)" "$(cat "$D/by_looks")"
+    fi
     if [ ! -s "$D/by_button" ]; then
         ok "mdtools: $(sed -n 's/ cases by hand.*//p' "$D/hand.said") cases written by hand, for every button ($kind build)"
     else
@@ -5358,6 +5392,9 @@ md_part_broken() {  # MUT
         mdundo.j10)
             jbuild normal "$D/undorun.j10" > "$D/build.out" 2>&1 || return
             md_by_steps "$D" 20000 12 > "$D/said" ;;
+        mdlook.j10)
+            jbuild normal "$D/lookrun.j10" > "$D/build.out" 2>&1 || return
+            md_by_looks "$D" 1000 13 > "$D/said" ;;
         *)
             jbuild normal "$D/filerun.j10" > "$D/build.out" 2>&1 || return
             sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" 2>&1 \
@@ -5384,6 +5421,98 @@ for mut in tests/mdedit/broken_parts/*.mut; do
     fi
 done
 fi      # section 28
+
+# ----------------------------------------------------------------------
+# 29. Stage 11: the editor in a window
+# ----------------------------------------------------------------------
+if section 29; then
+
+# Never on the screen in use: tests/mdedit/x11.sh gives each its own X
+# display, home folder and settings.
+EW="$OUT/mdwindow"
+rm -rf "$EW"
+mkdir -p "$EW"
+NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
+NEED_GTK_X11="Xvfb and xdotool (Debian and Ubuntu: apt install xvfb xdotool)"
+ed_build() {        # DIR KIND
+    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    for p in mdedit lookrun toolrun; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+}
+if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
+    skip "mdedit in a window (section 29)" "$NEED_GTK" $(count_of mdedit)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
+        $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$EW/gcc.err" 2>&1; then
+    bad "tests/tools/gtksee.c builds" "$(head -5 "$EW/gcc.err")"
+else
+    for kind in normal junk check; do
+        D="$EW/$kind"
+        mkdir -p "$D"
+        if ! ed_build "$D" $kind; then
+            bad "mdedit builds ($kind build)" "$(head -4 "$D/build.out")"
+            continue
+        fi
+        env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 HOME="$ROOT/$D" DBUS_SESSION_BUS_ADDRESS=disabled: \
+            timeout 20 "$D/mdedit" > "$D/out" 2> "$D/err"
+        status=$?
+        if [ $status = 1 ] && [ ! -s "$D/out" ] && [ "$(cat "$D/err")" = "mdedit: there is no display to open a window on" ]; then
+            ok "mdedit with no display says so in one line, and ends with status 1 ($kind build)"
+        else
+            bad "mdedit with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
+        fi
+    done
+    if ! have Xvfb || ! have xdotool; then
+        skip "mdedit in a real window, on an X display of its own (section 29)" "$NEED_GTK_X11" $(count_of mdedit-x11)
+    else
+        ed_window() {       # NAME KIND
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/x11.sh "$EW/$1" $2 > "$EW/$1/x11.out" 2>&1
+        }
+        ed_broken() {       # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$EW/$short"
+            ed_build "$EW/$short" normal "$1" && ed_window $short normal
+        }
+        # (each waits for its window most of the time)
+        [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
+        n=0
+        for one in normal junk check tests/mdedit/broken_window/*.mut; do
+            case $one in
+                *.mut) ed_broken "$one" & ;;
+                *) ed_window $one $one & ;;
+            esac
+            n=$((n + 1))
+            [ $((n % at_once)) != 0 ] || wait
+        done
+        wait
+        for kind in normal junk check; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$EW/$kind/x11.out"
+            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($kind build)" "$(tail -3 "$EW/$kind/x11.out")"
+        done
+        for mut in tests/mdedit/broken_window/*.mut; do
+            short=$(basename "$mut" .mut)
+            read -r what < "$mut"
+            if [ ! -s "$EW/$short/x11.out" ]; then
+                bad "mdedit's broken copy $short builds and runs" "$(head -4 "$EW/$short/build.out")"
+            elif grep -q '^FAIL ' "$EW/$short/x11.out"; then
+                ok "broken copy of mdedit caught: ${what#\# } ($(grep -m1 '^FAIL ' "$EW/$short/x11.out" | cut -c6-))"
+            else
+                bad "broken copy of mdedit not caught: ${what#\# }"
+            fi
+        done
+    fi
+fi
+fi      # section 29
 
 section_end
 

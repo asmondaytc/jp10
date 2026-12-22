@@ -24,7 +24,7 @@ fail() {
     printf '%s\n' "$@" | sed 's/^/      /'
 }
 
-Xvfb -displayfd 3 -screen 0 640x480x24 -nolisten tcp 3> "$W/display" > "$W/xvfb.log" 2>&1 &
+Xvfb -noreset -displayfd 3 -screen 0 640x480x24 -nolisten tcp 3> "$W/display" > "$W/xvfb.log" 2>&1 &
 xvfb=$!
 show=
 trap 'kill $xvfb $show 2> /dev/null' EXIT

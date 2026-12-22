@@ -1963,6 +1963,23 @@ functions
 - No `gtk3_extra` was needed.
 - **What GTK made awkward in JP10, and how often** (nothing was added): a widget is used as its own kind and as a `*GtkWidget`, a `*GtkContainer` or a `*u8` for `g_signal_connect_data`, so nearly every call has an `as`: 22 in `gtkshow`. A call's result comes in `rax` and is needed after the next call, so each new widget is two lines, the call and a `mov` to a register that is kept: 12 times. Each callback lists `xmm0-xmm15` and all that the functions it calls may change; the lists are long, but jp10 found every mistake in them. `else if`: none.
 
+*Part 4, the editor: done (Dec 22, 2026).* `mdedit` in `apps/mdedit/`, twelve files with the two of part 2; sections 28 (what knows no GTK) and 29 (the window) of the tests.
+
+- **Two libraries more than planned.** `mdlook.j10` says how each byte of the text and of the preview looks, as a mask with a bit for each style, and knows no GTK; `mdstyle.j10` makes the tags. So the window only compares masks, and the looks are tested with no window, against a model in C (`mdlooks`).
+- **Only what changed is styled again,** but not by comparing blocks, as planned: `on_insert` and `on_delete` keep how many letters at each end were not touched, and from there inwards the masks are compared. A style can not be left behind, as everything between the two ends is cleared first.
+- `on_idle` runs before GTK draws (`G_PRIORITY_HIGH_IDLE`), so a letter is never seen without its style.
+- **Contracts that changed:** `undo_join` (typing over what is selected is one step), and places in letters in `mdundo`; `doc_save` does not say that another program wrote the file, `doc_changed` is asked first; `text_buffer` and `text_view` for the window, which takes the `*` in the title from GTK's own "modified-changed".
+- After the last `|` of a table row there is no cell, so nine of the buttons do nothing there.
+- Letters twice as wide, as in Chinese, count as one in a table's columns, so those do not line up.
+- **Processor:** idle, 1 tick of 10 ms in 4 s. Typing 20 letters a second: 1.4 ms for each in a small file, 14 ms in one of 100 KB.
+- **What the tests found:** a list in a quote had the bullet of an inner list; spaces at the end of code before a line's end were taken for spaces of the line; the bars in a table's top row did not have its style.
+- **Found by the full test alone:** with only `http` of `http://x` selected, the link button took what came after it for part of an address. And 40,000 cases in one check build take minutes, as the heap of that build keeps every piece and looks through them at each free: it gets them in lots of 2,000.
+- **Xvfb starts afresh when its last client leaves,** and refuses one that comes just then: 2 of 574 starts of GTK while `xdotool` was asking for windows, 0 of 3,853 with `-noreset`, which every window test now has.
+- **GVfs and the session bus.** GTK's file dialog loads GVfs, which complains on standard error when there is no session bus. The test gives it none, and sets `GIO_USE_VFS=local`, so that standard error can be checked whole (Ted: stopped at the source, not filtered).
+- **What GTK made awkward in JP10, and how often** (nothing was added): an `as` for a widget that is wanted as another kind, 56 times. **The lists of a function that hands a callback to C:** it has to list all that the callback may read and change, and so does the callback that asks for another one. In `mdtext` `text_new`, `ask`, `on_changed` and `on_cursor` each repeat the ten variables of `on_idle`, most of which they never touch: 4 long lists. jp10 names one missing variable at a time. `else if`: 3 times (`mdtools`, `mdfile`, `mdwindow`), so 16 since stage 10 began.
+
+*A page for AI agents (Ted, Dec 22, 2026).* `docs/ai-start.md`: what goes wrong when JP10 is written from habit, a wrong and a right example for each. `AGENTS.md` and `CLAUDE.md` point at it, and hold Ted's standing rules. The docs test (section 18) builds every right example, and sees each wrong one, a program in `docs/examples/wrong/`, go wrong as its first line says. Whoever trips on something new adds it there in the same session.
+
 *Measured for part 1* (GTK 3.24.52, small programs outside the project):
 
 - `jp10 header gtk3 gtk/gtk.h gtk+-3.0` takes 13 s and gives 10,935 functions, 6,510 constants, 564 structs and 364 texts, with GLib, Pango and Cairo in it: 31,996 lines, 2.3 MB (0.25 MB compressed), of which 9,160 lines are the list of what was left out. `hdrcheck` finds 0 differences, in 14 s; `make test` does not run it on GTK yet.
@@ -2020,6 +2037,8 @@ functions
 | `apps/mdedit/mdtools.j10` (new) | What each toolbar button writes, as a change to a text |
 | `apps/mdedit/mdundo.j10` (new) | The list of changes, back and forward |
 | `apps/mdedit/mdfile.j10` (new) | The file: opened, checked, saved |
+| `apps/mdedit/mdlook.j10` (new, part 4) | How each letter of the text and the preview looks; no GTK |
+| `apps/mdedit/mdstyle.j10` (new, part 4) | The styles as GTK's tags |
 | `apps/mdedit/mdtext.j10` (new) | The text box, its styles and its callbacks |
 | `apps/mdedit/mdpreview.j10` (new) | The preview |
 | `apps/mdedit/mdicons.j10` (new) | The toolbar's icons, drawn with Cairo |

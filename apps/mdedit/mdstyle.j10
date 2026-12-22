@@ -1,0 +1,235 @@
+######################################################################
+##  mdstyle.j10: the styles of mdlook, as GTK's tags (stage 11)
+######################################################################
+# One table of tags, for the text and for the preview.  A tag that comes
+# later in the table wins over the ones before it where both say something.
+# The colours are seen on a light window and on a dark one.
+#
+# GTK counts places in letters, and mdlook in bytes: style_range goes from
+# the one to the other, and gives GTK each stretch of a style whole.
+library mdstyle
+use gtk3
+use mdlook
+
+const   BOLD_WEIGHT = 700
+data    table  : *GtkTextTagTable = 0
+        names  : reads *u8[STYLES] = {
+            "heading1", "heading2", "heading3", "heading4", "heading5", "heading6",
+            "quote", "table", "top", "block", "item", "bold", "italic", "link", "code",
+            "math", "rule", "mark", "in1", "in2", "in3", "in4", "long" }
+        sizes  : f64[6] = { 1.8, 1.5, 1.25, 1.1, 1.0, 1.0 }
+buffers tags   : *GtkTextTag[STYLES]
+        since  : i64[STYLES]            # where the stretch began, in letters
+
+functions
+    public styles_new()                 # the table; styles_free gives it back
+        returns rax made: *GtkTextTagTable
+        uses names, sizes
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, table, tags
+    public styles_free()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, table
+    # The bytes from to upto of a text look as masks says, and no other way.
+    # from is letter number first of the buffer.
+    public style_range(rdi b: *GtkTextBuffer, rsi masks: reads *u32, rdx src: reads *u8, rcx from: i64, r8 upto: i64, r9 first: i64)
+        uses tags
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, since
+    public iter_at(rdi b: *GtkTextBuffer, rsi it: *GtkTextIter, rdx letter: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public byte_of(rdi src: reads *u8, rsi n: i64, rdx letter: i64)
+        returns rax k: i64              # where it starts; n when there are not so many
+        changes rcx, rdx
+    put_tag(rdi b: *GtkTextBuffer, rsi style: i64, rdx from: i64, rcx upto: i64)
+        uses tags
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    clear(rdi b: *GtkTextBuffer, rdx from: i64, rcx upto: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+code
+function byte_of {
+    regs  rcx c : u8
+
+    mov 0, k
+    loop {
+        cmp n, k
+        jge break
+        mov src[k], c
+        and 0xC0, c
+        if c != 0x80 {
+            if letter = 0 { return }
+            dec letter
+        }
+        inc k
+    }
+}
+
+function iter_at {
+    regs  rcx k : i32
+
+    fit letter, k                       # 64 MB at most, so it does
+    je { mov 0, k }
+    call gtk_text_buffer_get_iter_at_offset(b, it, k)
+}
+
+function put_tag {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx buffer : *GtkTextBuffer
+          r12 kind   : i64
+          r13 end    : i64
+          rsi p      : *GtkTextIter
+          rsi tag    : *GtkTextTag
+          rdx q      : *GtkTextIter
+          rcx r      : *GtkTextIter
+
+    preserve rbx, r12, r13 {
+        mov b, buffer
+        mov style, kind
+        mov upto, end
+        lea a, p
+        call iter_at(buffer, p, from)
+        lea z, p
+        call iter_at(buffer, p, end)
+        lea a, q
+        lea z, r
+        mov tags[kind], tag
+        call gtk_text_buffer_apply_tag(buffer, tag, q, r)
+    }
+}
+
+function clear {
+    stack a : GtkTextIter
+          z : GtkTextIter
+    regs  rbx buffer : *GtkTextBuffer
+          r12 end    : i64
+          rsi p      : *GtkTextIter
+          rdx q      : *GtkTextIter
+
+    preserve rbx, r12 {
+        mov b, buffer
+        mov upto, end
+        lea a, p
+        call iter_at(buffer, p, from)
+        lea z, p
+        call iter_at(buffer, p, end)
+        lea a, p
+        lea z, q
+        call gtk_text_buffer_remove_all_tags(buffer, p, q)
+    }
+}
+
+function style_range {
+    regs  rbx k      : i64
+          r12 letter : i64
+          r13 now    : u32              # the styles that are on
+          r14 bit    : i64
+          r15 words  : reads *u8
+          rbp list   : reads *u32
+          rax c      : u8
+          rax x      : u32
+          rdx more   : i64
+          rcx fresh  : u32
+    stack buffer : *GtkTextBuffer
+          end    : i64
+          new    : u32
+          turns  : u32
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, buffer
+        mov upto, end
+        mov from, k
+        mov first, letter
+        mov src, words
+        mov masks, list
+        mov letters(words, k, end), more
+        add letter, more
+        call clear(buffer, letter, more)
+        mov 0, now
+        loop {
+            mov 0, fresh                # after the last one every style ends
+            if k < end { mov list[k], fresh }
+            if fresh != now {
+                mov fresh, new
+                xor now, fresh          # those that begin or end here
+                mov fresh, turns
+                mov 0, bit
+                loop {
+                    mov turns, x
+                    and 1, x
+                    if x != 0 {
+                        mov now, x
+                        and 1, x
+                        if x != 0 { call put_tag(buffer, bit, since[bit], letter) } else { mov letter, since[bit] }
+                    }
+                    shr 1, turns
+                    shr 1, now
+                    inc bit
+                    cmp STYLES, bit
+                } jl
+                mov new, now
+            }
+            cmp end, k
+            jge break
+            mov words[k], c
+            inc k
+            and 0xC0, c
+            if c != 0x80 { inc letter }
+        }
+    }
+}
+
+function styles_new {
+    regs  rbx k     : i64
+          r12 tag   : *GtkTextTag
+          r13 o     : *u8
+          rsi name  : reads *u8
+          rdi first : reads *u8
+          rcx n     : i64
+          rdx margin : i32
+          rdx weight : i32
+          xmm0 size : f64
+
+    preserve rbx, r12, r13 {
+        mov gtk_text_tag_table_new(), table
+        mov 0, k
+        loop {
+            mov names[k], first
+            mov gtk_text_tag_new(first), tag
+            mov tag, tags[k]
+            mov tag as *u8, o
+            if k < STYLE_QUOTE {
+                mov sizes[k], size
+                call g_object_set(o, "weight", BOLD_WEIGHT, "scale", size, 0)
+            }
+            if k = STYLE_QUOTE { call g_object_set(o, "foreground", "#5a8f7b", 0) }
+            if k = STYLE_TABLE { call g_object_set(o, "family", "Monospace", 0) }
+            if k = STYLE_TOP || k = STYLE_BOLD { call g_object_set(o, "weight", BOLD_WEIGHT, 0) }
+            if k = STYLE_BLOCK { call g_object_set(o, "family", "Monospace", "foreground", "#b5651d", 0) }
+            if k = STYLE_ITEM { call g_object_set(o, "weight", BOLD_WEIGHT, "foreground", "#3584e4", 0) }
+            if k = STYLE_ITALIC { call g_object_set(o, "style", PANGO_STYLE_ITALIC, 0) }
+            if k = STYLE_LINK { call g_object_set(o, "underline", PANGO_UNDERLINE_SINGLE, "foreground", "#3584e4", 0) }
+            if k = STYLE_CODE { call g_object_set(o, "family", "Monospace", "foreground", "#b5651d", 0) }
+            if k = STYLE_MATH { call g_object_set(o, "family", "Monospace", "foreground", "#b04fc4", 0) }
+            if k = STYLE_RULE || k = STYLE_MARK { call g_object_set(o, "foreground", "#8c8c8c", 0) }
+            if k = STYLE_LONG { call g_object_set(o, "wrap-mode", GTK_WRAP_NONE, 0) }
+            if k >= STYLE_IN && k < STYLE_LONG {
+                mov k, n                # 24 dots for each, from the edge at 16
+                sub STYLE_IN - 1, n
+                imul 24, n
+                add 16, n
+                fit n, margin
+                je { mov 0, margin }    # it fit: skip
+                call g_object_set(o, "left-margin", margin, 0)
+            }
+            call gtk_text_tag_table_add(table, tag)
+            call g_object_unref(tag as *u8)     # the table has its own hold on it
+            inc k
+            cmp STYLES, k
+        } jl
+        mov table, made
+    }
+}
+
+function styles_free {
+    if table != 0 { call g_object_unref(table as *u8) }
+    mov 0, table
+}

@@ -1,0 +1,30 @@
+# Title *here*
+
+A **bold *both* word** and `` ` `` and `code`,
+second line   
+[link **b**](http://a.b/\_c) $x*y*$ end\*.
+
+- one
+- two
+  - inner
+
+    more
+1. first
+2. second
+
+> $$
+> a^2
+> $$
+>
+> quoted
+
+| Name | é\|x |
+|:-:|--:|
+| **a** | 1 |
+| longer | 22 |
+
+```c
+int *x;
+```
+
+---

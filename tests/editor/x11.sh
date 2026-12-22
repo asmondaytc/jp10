@@ -38,7 +38,7 @@ mkdir -p "$OUT/user/plugins" "$OUT/work" "$OUT/pictures" "$OUT/config" "$OUT/cac
 OUT=$(cd "$OUT" && pwd)
 
 # The display: Xvfb writes the number it chose to the file.
-Xvfb -displayfd 3 -screen 0 1280x860x24 -nolisten tcp 3> "$OUT/display" > "$OUT/xvfb.log" 2>&1 &
+Xvfb -noreset -displayfd 3 -screen 0 1280x860x24 -nolisten tcp 3> "$OUT/display" > "$OUT/xvfb.log" 2>&1 &
 xvfb=$!
 waited=0
 while [ ! -s "$OUT/display" ] && kill -0 $xvfb 2> /dev/null && [ $waited -lt 100 ]; do

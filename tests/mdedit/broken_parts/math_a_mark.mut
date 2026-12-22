@@ -1,0 +1,8 @@
+# The dollars around math look like marks.
+file mdlook.j10
+old
+                call unmark(from, upto)
+                mov b.upto, from
+new
+                mov b.upto, from
+end

@@ -1,0 +1,6 @@
+# An empty line between the items of every list.
+file mdlook.j10
+old
+            if flags = 0 { return }
+new
+end

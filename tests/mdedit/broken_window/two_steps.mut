@@ -1,0 +1,6 @@
+# Typing over what is selected is two steps to undo.
+file mdtext.j10
+old
+        call undo_join(1)
+new
+end

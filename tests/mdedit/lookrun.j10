@@ -1,0 +1,263 @@
+######################################################################
+##  lookrun: what the text and the preview of a file look like
+######################################################################
+#     lookrun [--seen] FILE
+#
+# For the tests (stage 11): "text", and then the file as a line for each
+# stretch that looks the same, its styles in front; "preview", and that the
+# same way; the links, with their addresses; and the places.  With --seen, the
+# same as tests/tools/gtksee.c writes about a window that shows it: "text" and
+# "preview", each with "style NAME FROM UPTO" for every stretch of a style, in
+# letters, and "line TEXT" for every line.
+program lookrun
+use print
+use strings
+use strbuf
+use sort
+use heap
+use files
+use markdown
+use mdlook
+
+data    names : reads *u8[STYLES] = {
+            "h1 ", "h2 ", "h3 ", "h4 ", "h5 ", "h6 ", "quote ", "table ", "top ", "block ",
+            "item ", "bold ", "italic ", "link ", "code ", "math ", "rule ", "mark ",
+            "in1 ", "in2 ", "in3 ", "in4 ", "long " }
+        tags  : reads *u8[STYLES] = {   # as mdstyle calls them
+            "heading1", "heading2", "heading3", "heading4", "heading5", "heading6",
+            "quote", "table", "top", "block", "item", "bold", "italic", "link", "code",
+            "math", "rule", "mark", "in1", "in2", "in3", "in4", "long" }
+        p     : *u8 = 0
+        n     : i64 = 0
+buffers m     : Markdown
+        look  : Look
+
+functions
+    show(rdi t: reads *u8, rsi size: i64)
+        uses look, names
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    seen(rdi t: reads *u8, rsi size: i64)
+        uses look, tags
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    check(rdi status: i64)              # not 0 ends it
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function check {
+    if status < 0 {
+        call eprint("lookrun: no memory\n")
+        call exit(1)
+    }
+}
+
+# A line's end and a backslash inside a stretch are written \n and \\.
+function show {
+    regs  rbx k     : i64
+          r12 bit   : i64
+          r13 mask  : u32
+          r14 text_ : reads *u8
+          r15 end   : i64
+          rax list  : *u32
+          rcx x     : u32
+          rdi c     : u8
+          rdi name  : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov t, text_
+        mov size, end
+        mov 0, k
+        loop {
+            cmp end, k
+            jge break
+            mov look.masks, list
+            mov list[k], mask
+            mov mask, x
+            mov 0, bit
+            loop {
+                mov mask, x
+                and 1, x
+                if x != 0 {
+                    mov names[bit], name
+                    call print(name)
+                }
+                shr 1, mask
+                inc bit
+                cmp STYLES, bit
+            } jl
+            call print("|")
+            loop {
+                mov text_[k], c
+                if c = '\n' { call print("\\n") } else {
+                    if c = '\\' { call print("\\\\") } else { call print(char(c)) }
+                }
+                inc k
+                cmp end, k
+                jge break
+                mov look.masks, list
+                mov list[k], x
+                cmp x, list[k - 1]
+            } je
+            call print("\n")
+        }
+    }
+}
+
+function seen {
+    regs  rbx k     : i64
+          r12 bit   : i64
+          r13 since : i64               # -1: the style is not on
+          r14 text_ : reads *u8
+          r15 end   : i64
+          rbp chars : i64
+          rax list  : *u32
+          rcx on    : u32
+          rdi c     : u8
+          rdi name  : reads *u8
+    stack one : u32
+
+    preserve rbx, rbp, r12-r15 {
+        mov t, text_
+        mov size, end
+        mov 0, bit
+        mov 1, one
+        loop {
+            mov 0, k
+            mov 0, chars
+            mov -1, since
+            loop {
+                mov 0, on
+                if k < end {
+                    mov look.masks, list
+                    mov list[k], on
+                    and one, on
+                }
+                if on != 0 && since < 0 { mov chars, since }
+                if on = 0 && since >= 0 {
+                    mov tags[bit], name
+                    call print("style ", name, " ", since, " ", chars, "\n")
+                    mov -1, since
+                }
+                cmp end, k
+                jge break
+                mov text_[k], c
+                inc k
+                and 0xC0, c
+                if c != 0x80 { inc chars }
+            }
+            add one, one
+            inc bit
+            cmp STYLES, bit
+        } jl
+        call print("line ")
+        mov 0, k
+        loop {
+            cmp end, k
+            jge break
+            mov text_[k], c
+            inc k
+            if c = '\n' { call print("\nline ") } else { call print(char(c)) }
+        }
+        call print("\n")
+    }
+}
+
+function start {
+    regs  rbx k    : i64
+          r12 path : *u8
+          r13 as_seen : i64
+          rax c    : i32
+          rax s    : i64
+          rdi mp   : *Markdown
+          rdi lp   : *Look
+          rsi mp2  : *Markdown
+          rsi pp   : **u8
+          rsi q    : *u8
+          rdx np   : *i64
+          rdx src  : *u8
+          rax one  : *Link
+          rax pl   : *Place
+          rcx a    : *u8
+          rdi t    : *u8
+
+    mov 0, as_seen
+    mov argv[1], path
+    if argc = 3 {
+        mov str_compare(path, "--seen"), c
+        if c = 0 {
+            mov 1, as_seen
+            mov argv[2], path
+            mov 2, argc
+        }
+    }
+    if argc != 2 {
+        call eprint("usage: lookrun [--seen] FILE\n")
+        call exit(2)
+    }
+    lea p, pp
+    lea n, np
+    mov file_read_all(path, pp, np), s
+    if s < 0 {
+        call eprint("lookrun: cannot read ", path, "\n")
+        call exit(1)
+    }
+    lea m, mp
+    mov p, q
+    mov md_read(mp, q, n), s
+    call check(s)
+    lea look, lp
+    lea m, mp2
+    mov p, src
+    mov look_text(lp, mp2, src, n), s
+    call check(s)
+    call print("text\n")
+    mov p, t
+    if as_seen = 1 { call seen(t, n) } else { call show(t, n) }
+    lea look, lp
+    lea m, mp2
+    mov p, src
+    mov look_preview(lp, mp2, src), s
+    call check(s)
+    call print("preview\n")
+    mov look.shown.p, t
+    if as_seen = 1 {
+        call seen(t, look.shown.length)
+        mov 0, look.nlinks
+        mov 0, look.nplaces
+    } else {
+        call show(t, look.shown.length)
+        call print("links\n")
+    }
+    mov 0, k
+    loop {
+        cmp look.nlinks, k
+        jge break
+        mov look.links, one
+        lea one[k], one
+        mov look.addresses.p, a
+        add one.address, a
+        call print(one.from, " ", one.upto, " ", a, "\n")
+        inc k
+    }
+    if as_seen = 0 { call print("places\n") }
+    mov 0, k
+    loop {
+        cmp look.nplaces, k
+        jge break
+        mov look.places, pl
+        lea pl[k], pl
+        call print(pl.src, " ", pl.at, "\n")
+        inc k
+    }
+    lea look, lp
+    call look_free(lp)
+    lea m, mp
+    call md_free(mp)
+    call heap_free(p)
+    call print_end()
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("lookrun: ", s, " pieces of the heap are still in use\n")
+        call exit(3)
+    }
+    call exit(0)
+}

@@ -133,6 +133,9 @@
 /tests/tools/mdpress
 /tests/tools/mdsteps
 /tests/tools/utf8agree
+/tests/tools/mdlooks
+/tests/mdedit/lookrun
+/apps/mdedit/mdedit
 /tests/mdedit/filerun
 /tests/mdedit/toolrun
 /tests/mdedit/undorun

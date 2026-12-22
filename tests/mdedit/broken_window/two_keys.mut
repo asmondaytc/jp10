@@ -1,0 +1,9 @@
+# Ctrl+Z does what Ctrl+Y does.
+file mdwindow.j10
+old
+            ICON_NEW, ICON_OPEN, ICON_SAVE, ICON_SAVEAS, ICON_UNDO, ICON_REDO,
+            ICON_REDO, TOOL_BOLD, TOOL_ITALIC, TOOL_LINK, QUIT }
+new
+            ICON_NEW, ICON_OPEN, ICON_SAVE, ICON_SAVEAS, ICON_REDO, ICON_REDO,
+            ICON_REDO, TOOL_BOLD, TOOL_ITALIC, TOOL_LINK, QUIT }
+end

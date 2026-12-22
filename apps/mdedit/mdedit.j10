@@ -1,0 +1,63 @@
+######################################################################
+##  mdedit: a markdown editor (stage 11)
+######################################################################
+#     mdedit [FILE]
+#
+# For people who do not remember markdown: the toolbar writes it, the text
+# shows what it means while it is typed, and the preview beside it shows it
+# without the marks.  docs/gtk.md says which markdown it knows.
+#
+#     markdown   reads the text             mdstyle    the styles as GTK's tags
+#     mdlook     how each letter looks      mdtext     the text box
+#     mdtools    what each button writes    mdpreview  the preview
+#     mdundo     undo and redo              mdicons    the icons
+#     mdfile     the file                   mdwindow   the window
+#
+# The first five know no GTK.
+program mdedit
+use print
+use strings
+use strbuf
+use heap
+use sort
+use files
+use markdown
+use gtk3
+use mdtools
+use mdundo
+use mdfile
+use mdlook
+use mdstyle
+use mdicons
+use mdtext
+use mdpreview
+use mdwindow
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    regs  rdi path : reads *u8
+          rax s    : i64
+
+    if argc > 2 {
+        call eprint("usage: mdedit [FILE]\n")
+        call exit(2)
+    }
+    mov 0, path
+    if argc = 2 { mov argv[1], path }
+    mov window_open(path), s
+    if s < 0 {
+        call eprint("mdedit: there is no display to open a window on\n")
+        call exit(1)
+    }
+    call gtk_main()
+    call window_close()
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("mdedit: ", s, " pieces of the heap are still in use\n")
+        call exit(3)
+    }
+    call exit(0)
+}

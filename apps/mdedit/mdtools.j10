@@ -150,10 +150,10 @@ functions
         returns rax most: i64
         uses t
         changes rcx, rdx, rdi, r11
-    address(rdi at: i64)                # is it the address of a page, up to its
-        returns rax i64                 # closing mark?
+    address(rdi at: i64, rsi upto: i64) # is all of it the address of a page?
+        returns rax i64
         uses t
-        changes rcx, rdx, rdi, r11
+        changes rcx, rdi, r11
 
     # ---- whole lines ----
     line_at(rdi at: i64)                # the line that starts at at; each one after
@@ -652,21 +652,18 @@ function ticks {
 
 function address {
     regs  rcx p   : reads *u8
-          rdx map : *u8
-          rax c   : u8
 
     mov t.src, p
-    mov t.map, map
     if p[at] != 'h' || p[at + 1] != 't' || p[at + 2] != 't' || p[at + 3] != 'p' { return 0 }
     add 4, at
     if p[at] = 's' { inc at }
     if p[at] != ':' || p[at + 1] != '/' || p[at + 2] != '/' { return 0 }
+    add 3, at
+    if at > upto { return 0 }           # only its first letters are selected
     loop {
-        mov map[at], c
-        and IS_CLOSE, c
-        cmp 0, c
-        jne break
-        if at >= t.n || p[at] <= ' ' || p[at] = '(' || p[at] = ')' || p[at] = '<' { return 0 }
+        cmp upto, at
+        jge break
+        if p[at] <= ' ' || p[at] = '(' || p[at] = ')' || p[at] = '<' { return 0 }
         inc at
     }
     return 1
@@ -757,7 +754,8 @@ function write_marks {
                     call put_same(k, ' ', pad)
                 }
                 if kt = TOOL_LINK {
-                    mov address(k), x
+                    mov ends(k), x
+                    mov address(k, x), x
                     mov x, page
                     loop {              # the first link that starts in it
                         cmp t.m.nspans, span

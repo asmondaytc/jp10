@@ -235,6 +235,10 @@ see [[this page]] now
 =>
 see [this page]([[address]]) now
 = link
+see [[http]]://a.b/c now
+=>
+see [http]([[address]])://a.b/c now
+= link
 see [[https://a.b/c]] now
 =>
 see [[[text]]](https://a.b/c) now
