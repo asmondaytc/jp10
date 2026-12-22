@@ -1,0 +1,120 @@
+#!/bin/sh
+# sabotage.sh - do the tests notice when their own tools do nothing?
+#
+#   make sabotage          every case
+#   sh tests/sabotage.sh NAME...   those whose name begins with a NAME
+#
+# Each case is a copy of the project with one tool of the tests replaced by
+# a script that fails (status 1), or by one that says nothing and ends with
+# status 0; or with something else a test leans on broken.  The section that
+# uses it runs there, in the quick run's sizes, and must give a FAIL line.
+# A case that gives none is a hollow pass: "NOT NOTICED", and status 1.
+#
+# JP10_JOBS cases run at once (4 if not set).  Not part of make test: it is
+# for when the tests themselves change.  A new tool gets a line in "cases".
+cd "$(dirname "$0")/.." || exit 1
+ROOT=$(pwd -P)
+JOBS=${JP10_JOBS:-4}
+WORK=$(mktemp -d) || exit 1
+trap 'chmod -R u+rwx "$WORK" 2> /dev/null; rm -rf "$WORK"' EXIT
+trap 'kill $(jobs -p) 2> /dev/null; exit 1' HUP INT TERM
+[ -x ./jp10 ] || { echo "sabotage.sh: run make test first: there is no jp10"; exit 1; }
+
+# SECTION  the tools and scripts it uses, under tests/
+cases() {
+    while read -r section files; do
+        for f in $files; do
+            for how in fails silent; do echo "$section $f $how"; done
+        done
+    done <<LIST
+1 tools/bytes
+4 tools/formcheck
+5 tools/agree tools/decagree tools/cagree tools/layout tools/memagree tools/ptragree tools/divagree
+9 tools/pathcheck
+10 tools/contract
+11 tools/argorder tools/argmix tools/jumpagree
+12 tools/mutate
+15 tools/words
+16 tools/printagree tools/stragree
+18 tools/doccheck
+19 tools/regsagree tools/pathcheck
+20 tools/xwdpng tools/ptyrun editor/run.sh editor/x11.sh
+21 tools/heapagree tools/ptyrun
+22 tools/statsc tools/hdrcheck
+23 tools/sortagree tools/strbufagree tools/hashagree tools/globagree tools/dupesfolder tools/mutate
+23 dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
+24 tools/learnagree tools/cgen
+25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
+25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
+LIST
+    echo "3 gdb silent"             # a gdb that prints nothing
+    echo "12 copy missing"          # a file every broken copy's checks read
+    for n in 1 21 22; do
+        echo "$n junk-build fails"  # the program of the build before is there
+    done
+}
+
+one_case() {    # N SECTION WHAT HOW
+    d=$WORK/$1
+    mkdir "$d"
+    tar -cf - --exclude=./.git --exclude=./tests/out --exclude=./jp10 --exclude=./.jp10-folder . | (cd "$d" && tar -xf -)
+    cd "$d" || return
+    make jp10 > /dev/null 2>&1
+    jp10=./jp10
+    case "$3 $4" in
+        "gdb silent")
+            mkdir bin
+            printf '#!/bin/sh\nexit 0\n' > bin/gdb
+            chmod +x bin/gdb
+            PATH=$d/bin:$PATH ;;
+        "copy missing")
+            rm tests/items.j10 ;;
+        "junk-build fails")
+            printf '#!/bin/sh\n# %s/lib/syscalls.j10\n[ "$JP10_TEST_BUILD" = 1 ] && [ "$1" = build ] && exit 1\nexec %s/jp10 "$@"\n' "$d" "$d" > jp10-junk
+            chmod +x jp10-junk
+            jp10=./jp10-junk ;;
+        *" fails")  rm -f "tests/$3"; printf '#!/bin/sh\necho poisoned >&2\nexit 1\n' > "tests/$3"; chmod +x "tests/$3" ;;
+        *" silent") rm -f "tests/$3"; printf '#!/bin/sh\nexit 0\n' > "tests/$3"; chmod +x "tests/$3" ;;
+    esac
+    if [ "$2" = 12 ]; then      # two broken copies are enough
+        ls tests/mutants/*.mut | sed '1,2d' | xargs rm -f
+        sed -i 's/^broken-copies .*/broken-copies 2 2/' tests/checks.count
+    fi
+    JP10=$jp10 JP10_QUICK=1 JP10_JOBS=1 JP10_SECTIONS=$2 sh tests/run_tests.sh > log 2>&1
+    status=$?
+    n=$(grep -ac '^FAIL  ' log)
+    if [ "$n" -gt 0 ] && [ $status != 0 ]; then
+        echo "noticed      section $2, $3 $4: $n FAIL, first: $(grep -am1 '^FAIL  ' log | cut -c7-110)"
+    elif grep -aq '^skip  ' log; then      # what uses it may not have run
+        echo "cannot tell  section $2, $3 $4: $(grep -am1 '^skip  ' log | cut -c7-160)"
+    else
+        echo "NOT NOTICED  section $2, $3 $4: status $status, $(grep -a ' passed, ' log)"
+    fi > "$WORK/$1.said"
+    cd "$ROOT" || return
+    chmod -R u+rwx "$d" 2> /dev/null
+    rm -rf "$d"
+}
+
+cases > "$WORK/list"
+if [ $# -gt 0 ]; then
+    for name in "$@"; do awk -v n="$name" 'index($2, n) == 1 || $1 == n' "$WORK/list"; done > "$WORK/some"
+    mv "$WORK/some" "$WORK/list"
+fi
+total=$(wc -l < "$WORK/list")
+j=1
+while [ $j -le "$JOBS" ]; do
+    (
+        k=0
+        while read -r section what how; do
+            k=$((k + 1))
+            mkdir "$WORK/$k.taken" 2> /dev/null || continue
+            one_case $k "$section" "$what" "$how" < /dev/null
+            cat "$WORK/$k.said"
+        done < "$WORK/list"
+    ) &
+    j=$((j + 1))
+done
+wait
+missed=$(cat "$WORK"/*.said | grep -c '^NOT NOTICED')
+echo "$total cases, $missed not noticed"
+[ "$missed" = 0 ]

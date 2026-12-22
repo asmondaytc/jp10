@@ -1,0 +1,49 @@
+# How many checks each section of tests/run_tests.sh runs: in make check,
+# and in make test.  A section that ran fewer fails, as one whose list came
+# out empty would otherwise pass without testing anything.  A skip counts as
+# the checks it stands for.  New tests make the number larger; the end of
+# the run says which lines to raise.  Section 12 has no line: it must give
+# one for each broken copy it tries.
+#
+# section  check  test
+1    31    31
+2    5     5
+3    29    29
+4    8     8
+5    14    14
+6    712   712
+7    13    13
+8    2     2
+9    1     1
+10   1     1
+11   2     2
+13   16    16
+14   38    38
+15   8     8
+16   15    15
+17   6     6
+18   73    73
+19   20    20
+20   406   406
+21   84    84
+22   44    44
+23   47    47
+24   93    93
+25   122   122
+
+# How many a skip there stands for: the editor's tests alone, beside nasmkit
+# and pascalkit, and in a real window; lightwall with a window, and those of
+# them that need an X display.
+editor-alone      178  178
+editor-kits       184  184
+editor-x11        43   43
+lightwall-window  58   58
+lightwall-x11     33   33
+
+# The least there must be of the files some checks go through.
+broken-copies  83    83
+wc-files       1690  1690
+tac-files      1770  1770
+regs-files     141   141
+stats-files    10    10
+learn-own      48    48
