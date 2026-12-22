@@ -31,14 +31,18 @@
  * runs (chapter 6).
  *
  * The five steps run in order: read, parse, check, lower, write.  Then
- * "as" and "ld" turn the .s file into a program.
+ * "as" and "ld" turn the .s file into a program.  The .s and the .o are in
+ * a temporary folder, and the program never takes the place of a file that
+ * jp10 did not make.
  *
  * The system calls are declared in one file that comes with JP10.  Its
  * path is built in by the Makefile (JP10_SYSCALLS), and the environment
  * variable of the same name can point somewhere else; the tests use
  * that to try broken declaration files.
  */
-#define _POSIX_C_SOURCE 200809L    /* fork, pipe, waitpid: jp10 regs --probes */
+#define _POSIX_C_SOURCE 200809L    /* fork, pipe, waitpid: jp10 regs --probes; mkdtemp */
+#include <elf.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -487,9 +491,9 @@ static char *made_from(const char *path, int *at)
  * version than the one installed gets a warning, with the command that
  * makes it again (stage 8, after 1.0).
  */
-static void check_c_libraries(Program *prog, const char *base)
+static void check_c_libraries(Program *prog, const char *scratch)
 {
-    char *scratch = join(base, "", ".jp10-check"), *cmd;
+    char *cmd;
     int i, k, have_pkg_config = -1;
 
     for (k = 0; k < prog->nlibs; k++) {
@@ -540,7 +544,6 @@ static void check_c_libraries(Program *prog, const char *base)
                        "Make it again for the version installed: jp10 header --again %s",
                        from, now, lib->src->path);
     }
-    free(scratch);
 }
 
 /* Is there a folder at this path?  Standard C has no stat: a folder opens
@@ -557,6 +560,131 @@ static int is_folder(const char *path)
     return folder;
 }
 
+/*
+ * Did jp10 make the program at this path?  Its symbol table then names a
+ * source file that ends in .j10, from the .file line at the top of the .s:
+ * so not a script, a text, or what another compiler made.
+ */
+static int made_by_jp10(const char *path)
+{
+    long n;
+    char *p = read_file(path, &n);
+    size_t size = (size_t)n, i, k;
+    Elf64_Ehdr eh;
+    int made = 0;
+
+    if (p == NULL || n < (long)sizeof eh || memcmp(p, ELFMAG, SELFMAG) != 0
+        || p[EI_CLASS] != ELFCLASS64) {
+        free(p);
+        return 0;
+    }
+    memcpy(&eh, p, sizeof eh);
+    for (i = 0; i < eh.e_shnum && !made; i++) {
+        Elf64_Shdr sym, str;
+        size_t at = eh.e_shoff + i * sizeof sym;
+
+        if (eh.e_shoff > size || at + sizeof sym > size)
+            break;
+        memcpy(&sym, p + at, sizeof sym);
+        if (sym.sh_type != SHT_SYMTAB || sym.sh_link >= eh.e_shnum)
+            continue;
+        at = eh.e_shoff + sym.sh_link * sizeof str;
+        if (at + sizeof str > size)
+            break;
+        memcpy(&str, p + at, sizeof str);
+        if (sym.sh_offset > size || sym.sh_size > size - sym.sh_offset
+            || str.sh_offset > size || str.sh_size > size - str.sh_offset)
+            break;
+        for (k = 0; k + sizeof(Elf64_Sym) <= sym.sh_size && !made; k += sizeof(Elf64_Sym)) {
+            Elf64_Sym one;
+            const char *name, *end;
+
+            memcpy(&one, p + sym.sh_offset + k, sizeof one);
+            if (ELF64_ST_TYPE(one.st_info) != STT_FILE || one.st_name >= str.sh_size)
+                continue;
+            name = p + str.sh_offset + one.st_name;
+            end = memchr(name, '\0', str.sh_size - one.st_name);
+            made = end != NULL && end - name > 4 && memcmp(end - 4, ".j10", 4) == 0;
+        }
+    }
+    free(p);
+    return made;
+}
+
+/* The program may go to base: nothing is there, or a program jp10 made. */
+static void check_output(const char *base, const char *path)
+{
+    const char *slash = strrchr(base, '/');
+    char *folder = xstrdup(base);
+    FILE *f;
+
+    if (is_folder(base))
+        error_plain("cannot make the program %s: there is a folder of that name\n"
+                    "The program goes beside %s, named after it.  Rename the folder, or the "
+                    ".j10 file.", shown_path(base), shown_path(path));
+    if (slash == NULL)
+        strcpy(folder, ".");
+    else
+        folder[slash == base ? 1 : slash - base] = '\0';
+    if (access(folder, W_OK | X_OK) != 0)
+        error_plain("cannot write %s\nCheck that you can write to that folder.",
+                    shown_path(base));
+    free(folder);
+
+    f = fopen(base, "r");
+    if (f == NULL && errno == ENOENT)
+        return;
+    if (f != NULL)
+        fclose(f);
+    if (f == NULL || !made_by_jp10(base))
+        error_plain("cannot make the program %s: there is a file of that name, and jp10 did not "
+                    "make it\nThe program goes beside %s, named after it.  Rename that file, or "
+                    "delete it if you do not need it.", shown_path(base), shown_path(path));
+}
+
+/* The build's own folder, for the .s and the .o, so they are never written
+ * over a file beside the source.  It goes when jp10 ends, also at an error;
+ * keep_work leaves it, for a look at what as or ld could not read. */
+static char *work_folder, *work_s, *work_o, *work_check;
+
+static void clear_work(void)
+{
+    if (work_folder == NULL)
+        return;
+    remove(work_s);
+    remove(work_o);
+    remove(work_check);
+    rmdir(work_folder);
+    work_folder = NULL;
+}
+
+static void keep_work(void)
+{
+    work_folder = NULL;
+}
+
+static void make_work(const char *base)
+{
+    const char *tmp = getenv("TMPDIR"), *slash = strrchr(base, '/');
+    const char *name = slash != NULL ? slash + 1 : base;
+    char *folder;
+
+    if (tmp == NULL || tmp[0] == '\0')
+        tmp = "/tmp";
+    folder = join(tmp, "/jp10-build-XXXXXX", "");
+    if (strchr(folder, '\'') != NULL || mkdtemp(folder) == NULL)
+        error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR "
+                    "to another folder, without a ' in its name.", tmp);
+    work_s = xmalloc(strlen(folder) + strlen(name) + 4);
+    sprintf(work_s, "%s/%s.s", folder, name);
+    work_o = xmalloc(strlen(folder) + strlen(name) + 4);
+    sprintf(work_o, "%s/%s.o", folder, name);
+    work_check = xmalloc(strlen(folder) + 10);
+    sprintf(work_check, "%s/check", folder);
+    work_folder = folder;
+    atexit(clear_work);
+}
+
 /* Translate, assemble and link.  Returns the program's path. */
 static char *build(const char *path)
 {
@@ -564,20 +692,19 @@ static char *build(const char *path)
     Lowered *low;
     char *base = output_name(path);
     size_t n = strlen(base);
-    char *s_file = xmalloc(n + 3), *o_file = xmalloc(n + 3);
-    char *cmd = xmalloc(3 * n + 100);
+    char *s_file, *o_file, *cmd;
     FILE *f;
 
     check_program(prog);                /* step 3 */
-    if (is_folder(base))
-        error_plain("cannot make the program %s: there is a folder of that name\n"
-                    "The program goes beside %s, named after it.  Rename the folder, or the "
-                    ".j10 file.", shown_path(base), shown_path(path));
+    check_output(base, path);
     low = lower_program(prog);          /* step 4 */
+    make_work(base);
     if (low->uses_c)
-        check_c_libraries(prog, base);
-    sprintf(s_file, "%s.s", base);
-    sprintf(o_file, "%s.o", base);
+        check_c_libraries(prog, work_check);
+    s_file = work_s;
+    o_file = work_o;
+    n += strlen(s_file) + strlen(o_file);
+    cmd = xmalloc(n + 100);
 
     f = fopen(s_file, "w");
     if (f == NULL)
@@ -591,20 +718,24 @@ static char *build(const char *path)
      * instruction came from, and -g would point gdb at the .s file.
      */
     sprintf(cmd, "as --64 -o '%s' '%s'", o_file, s_file);
-    if (run_command(cmd) != 0)
+    if (run_command(cmd) != 0) {
+        keep_work();
         error_plain("as could not assemble %s\nThis is a bug in jp10.  "
                     "The file has been kept, so you can look at it.", s_file);
+    }
 
     if (!low->uses_c) {
         sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
-        if (run_command(cmd) != 0)
+        if (run_command(cmd) != 0) {
+            keep_work();
             error_plain("ld could not link %s\nThis is a bug in jp10.  "
                         "The files have been kept, so you can look at them.", o_file);
+        }
     } else {
         /* A program that uses C (chapter 9): gcc links it with the C
          * library and the libraries its link lines name.  -no-pie keeps
          * the program at its fixed low addresses. */
-        size_t size = 3 * n + 100;
+        size_t size = n + 100;
         int i;
 
         for (i = 0; i < low->nlinks; i++)
@@ -618,16 +749,15 @@ static char *build(const char *path)
                 sprintf(cmd + strlen(cmd), " '%s'", low->links[i]);
             }
         }
-        if (run_command(cmd) != 0)
+        if (run_command(cmd) != 0) {
+            keep_work();
             error_plain("gcc could not link %s\nCheck that the C libraries the link lines name "
                         "are installed.  The files have been kept, so you can look at them.",
                         o_file);
+        }
     }
 
-    remove(s_file);
-    remove(o_file);
-    free(s_file);
-    free(o_file);
+    clear_work();
     free(cmd);
     return base;
 }

@@ -1572,6 +1572,13 @@ check_learn() {     # JP10
     return 0
 }
 
+# what jp10 build does to the files beside a source (section 13)
+check_files() {     # JP10
+    sh tests/build-files.sh "$1" "$OUT/build-files" > "$OUT/build-files.out" 2>&1
+    why=$(sed -n 's/^FAIL //p' "$OUT/build-files.out" | head -1)
+    [ -z "$why" ] && grep -q '^pass a TMPDIR' "$OUT/build-files.out"
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -1579,9 +1586,10 @@ check_learn() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps learn"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
+        main.c) first=files ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
@@ -1745,6 +1753,16 @@ command_error "a program whose name is taken by a folder" 1 \
 "jp10: error: cannot make the program $OUT/folder/hello: there is a folder of that name
     The program goes beside $OUT/folder/hello.j10, named after it.  Rename the folder, or the .j10 file." \
     -- $JP10 build "$OUT/folder/hello.j10"
+
+# jp10 build writes over no file it did not make, and deletes none
+sh tests/build-files.sh "$JP10_ABS" "$OUT/build-files" > "$OUT/build-files.out" 2>&1
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "build: ${line#pass }" ;;
+        "skip "*) skip "build: ${line#skip 2 }" "$NEED_USER" 2 ;;
+        "FAIL "*) bad "build: ${line#FAIL }" "$(sed -n '/^FAIL /,$p' "$OUT/build-files.out" | head -20)" ;;
+    esac
+done < "$OUT/build-files.out"
 
 command_error "a file that does not exist" 1 \
 "jp10: error: cannot open tests/nothing.j10
@@ -2137,7 +2155,7 @@ for src in docs/examples/*.j10; do
     fi
 done
 # docs/ai-start.md: its right examples do what they should, each wrong one
-# is on the page, and the build does to FILE.s and FILE.o what it says
+# is on the page
 docs/examples/ai_start > "$OUT/docs.out" 2>&1
 status=$?
 if [ $status = 0 ] && cmp -s "$OUT/docs.out" docs/examples/ai_start.out; then
@@ -2153,15 +2171,6 @@ if [ -z "$unseen" ]; then
     ok "docs: each of the $(ls docs/examples/wrong/*.j10 | wc -l) wrong programs is shown in ai-start.md"
 else
     bad "docs: each wrong program is shown in ai-start.md" "not:$unseen"
-fi
-cp docs/examples/ai_start.j10 "$OUT/docs/mine.j10"
-echo mine > "$OUT/docs/mine.s"
-echo mine > "$OUT/docs/mine.o"
-if jbuild normal "$OUT/docs/mine.j10" 2> "$OUT/docs.err" && [ -x "$OUT/docs/mine" ] \
-   && [ ! -e "$OUT/docs/mine.s" ] && [ ! -e "$OUT/docs/mine.o" ]; then
-    ok "docs: a build writes FILE.s and FILE.o over what is there, and deletes them, as ai-start.md warns"
-else
-    bad "docs: what ai-start.md says a build does to FILE.s and FILE.o" "$(ls "$OUT/docs/" | grep '^mine')" "$(cat "$OUT/docs.err")"
 fi
 fi      # section 18
 

@@ -35,6 +35,7 @@ cases() {
 10 tools/contract
 11 tools/argorder tools/argmix tools/jumpagree
 12 tools/mutate
+13 build-files.sh
 15 tools/words
 16 tools/printagree tools/stragree
 18 tools/doccheck

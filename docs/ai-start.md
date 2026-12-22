@@ -4,7 +4,7 @@ JP10 looks like C and is assembly: every register is named, and nothing is hidde
 
 **Work like this.** Run `jp10 check FILE.j10` after each function, not at the end. It stops at the first mistake, says what to write instead, and is nearly always right. The [cheat sheet](cheatsheet.md) has the whole language on one page, and the [reference](reference.md) every rule.
 
-**The build writes `FILE.s`, `FILE.o` and `FILE` beside `FILE.j10`,** over whatever is there, and then deletes the `.s` and the `.o`. Never keep your own assembly under that name. To read the assembly, use `jp10 asm FILE.j10`.
+To read the assembly, use `jp10 asm FILE.j10`.
 
 ## The traps
 

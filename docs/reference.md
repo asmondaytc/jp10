@@ -787,7 +787,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 | Command | Does |
 | --- | --- |
-| `jp10 build FILE` | Makes the program beside the source, without the `.j10` |
+| `jp10 build FILE` | Makes the program beside the source, without the `.j10`. A file of that name that jp10 did not make is refused, never written over; so is a program whose symbols `strip` removed, as nothing says any more who made it |
 | `jp10 build --check FILE` | Adds tests that stop the program, name the line, and exit with status 101 |
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |

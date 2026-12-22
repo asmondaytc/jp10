@@ -1,0 +1,9 @@
+# The .s and the .o are written beside the source, over what is there.
+file main.c
+old
+    s_file = work_s;
+    o_file = work_o;
+new
+    s_file = work_s = join(base, ".s", "");
+    o_file = work_o = join(base, ".o", "");
+end

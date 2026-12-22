@@ -1,0 +1,7 @@
+# The folder of the .s and the .o is left behind.
+file main.c
+old
+    rmdir(work_folder);
+new
+    (void)rmdir;
+end

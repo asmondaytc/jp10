@@ -1,0 +1,7 @@
+# A program takes the place of a file jp10 did not make.
+file main.c
+old
+    if (f == NULL || !made_by_jp10(base))
+new
+    if (f == NULL)
+end
