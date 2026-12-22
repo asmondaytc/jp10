@@ -712,9 +712,9 @@ static void c_type(Program *prog, Decl *d, Type *t, int line, const char *what, 
     }
     resolve_type(prog, t, 0, path);
     if (t->letter == 's')
-        error_at(path, line, "%s of %s is the struct %s, passed whole, which comes in "
-                 "stage 10\n"
-                 "Only pointers to structs can be passed to C for now, such as *%s.",
+        error_at(path, line, "%s of %s is the struct %s, passed whole, which JP10 "
+                 "does not do\n"
+                 "Only pointers to structs can be passed to C, such as *%s.",
                  what, d->name, t->sname, t->sname);
     if (t->letter == 'a')
         error_at(path, line, "%s of %s is an array, which C never passes whole\n"

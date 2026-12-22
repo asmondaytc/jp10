@@ -1,0 +1,11 @@
+# The frames stop counting during a pause, so a list of keys stops too.
+file wallgame.j10
+old
+    inc frame
+    mov 0, did
+    if paused != 0 || doing = OVER { return }
+new
+    mov 0, did
+    if paused != 0 || doing = OVER { return }
+    inc frame
+end

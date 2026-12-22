@@ -1,0 +1,8 @@
+# A drone drives straight on, whatever is there.
+file walldrone.j10
+old
+        mov safer(c), v
+        mov v, c
+new
+        mov A, c
+end

@@ -1,4 +1,4 @@
-# A struct passed whole to C comes in stage 10.
+# A struct passed whole to C is refused.
 library sdlish
 
 struct  public SDL_Color { r: u8, g: u8, b: u8, a: u8 }

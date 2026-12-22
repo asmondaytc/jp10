@@ -763,7 +763,7 @@ functions
 | `callback` | The type of an argument that takes a function C will call |
 | `struct public NAME` with no braces | A struct whose contents only C knows; only pointers to it |
 
-C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused until stage 10.
+C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, `void *` `*u8`. A struct passed whole is refused: only pointers to structs go to C.
 
 **Calling.** A C function is called like any function. Whole numbers below 32 bits are widened to 32, as C wants, and arguments past six whole numbers or eight decimals go on the stack. After `...`, a whole-number constant is an `i32` (an `i64` if it does not fit), a decimal constant an `f64`, and an `f32` is refused: convert it with `cvtss2sd`.
 

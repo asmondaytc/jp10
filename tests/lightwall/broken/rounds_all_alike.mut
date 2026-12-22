@@ -1,0 +1,7 @@
+# The rounds of a game all have the same random numbers.
+file walldrone.j10
+old
+    imul 0xD1342543DE82EF95, r
+new
+    imul 0, r
+end

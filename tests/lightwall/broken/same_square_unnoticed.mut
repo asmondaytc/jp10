@@ -1,0 +1,6 @@
+# Two riders that reach the same square at once both drive on.
+file wallgrid.j10
+old
+                if m != n && goal[m] = to { or bit, crashed }   # to the same square
+new
+end

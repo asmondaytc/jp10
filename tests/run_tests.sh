@@ -3798,6 +3798,200 @@ else
     bad "learn: what it writes for JP10's own source checks" "$own_bad" "$(head -3 "$LO/check.out")"
 fi
 
+# ------------------------------------------------------------------
+# 25. Stage 10: lightwall, a game with SDL
+# ------------------------------------------------------------------
+
+# The game with no window: games/lightwall/walltext.  A test program is not
+# in the game's folder, where its libraries are found, so both are copied
+# into one folder and built there, once for each kind of build.
+LW="$OUT/lightwall"
+rm -rf "$LW"
+mkdir -p "$LW"
+lightwall_build() {     # JP10 KIND: $LW/KIND with the game built that way
+    mkdir -p "$LW/$2"
+    [ -f "$LW/$2/walltext.j10" ] || cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$LW/$2/"
+    for p in walltext wallpos; do
+        case $2 in
+            junk)  JP10_TEST_BUILD=1 $1 build "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+            check) $1 build --check "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+            *)     $1 build "$LW/$2/$p.j10" > "$LW/$2/build.out" 2>&1 || return 1 ;;
+        esac
+    done
+}
+# Games of one round with every mix of riders, every speed, and random key
+# presses for the players: the referee (tests/tools/wallcheck.c, with rules
+# of its own) must agree with every step.  One line for each game: its sum.
+lightwall_seeds() {     # FOLDER FIRST LAST STEP [SECONDS]
+    s=$2
+    while [ "$s" -le "$3" ]; do
+        tests/tools/wallcheck --keys "$s" 2 > "$1/$2.keys"
+        timeout "${5:-60}" "$1/walltext" --moves --points 1 --seed "$s" --players $((s % 3)) \
+            --drones $((4 - s % 3 - s % 2)) --speed $((s % 5 + 1)) --keys "$1/$2.keys" \
+            > "$1/$2.moves" 2>&1
+        status=$?
+        if [ $status != 0 ] || ! tests/tools/wallcheck "$1/$2.keys" < "$1/$2.moves" > "$1/$2.said"; then
+            echo "seed $s: status $status, $(head -2 "$1/$2.said" 2> /dev/null | tr '\n' ' ')" > "$1/$2.wrong"
+            return
+        fi
+        echo "$s $(cksum < "$1/$2.moves")"
+        s=$((s + $4))
+    done
+}
+
+if [ $QUICK = 1 ]; then LW_SEEDS=100 LW_CHECKED=12; else LW_SEEDS=1000 LW_CHECKED=200; fi
+for kind in normal junk check; do
+    if ! lightwall_build "$JP10" $kind; then
+        bad "lightwall's text game builds ($kind build)" "$(head -4 "$LW/$kind/build.out")"
+        continue
+    fi
+    if "$LW/$kind/wallpos" > "$LW/$kind/pos.out" 2>&1 && [ "$(grep -c '^right' "$LW/$kind/pos.out")" = 22 ]; then
+        ok "lightwall: 21 positions made by hand, the riders in all 24 orders, and a drone's one way out ($kind build)"
+    else
+        bad "lightwall: the positions made by hand ($kind build)" "$(grep -v '^right' "$LW/$kind/pos.out" | head -5)"
+    fi
+    n=$LW_SEEDS
+    [ $kind = check ] && n=$LW_CHECKED      # every call checked: 15 times slower
+    j=1
+    while [ $j -le "$JOBS" ]; do
+        lightwall_seeds "$LW/$kind" $j "$n" "$JOBS" > "$LW/$kind/$j.sums" &
+        j=$((j + 1))
+    done
+    wait
+    cat "$LW/$kind"/*.sums | sort -n > "$LW/$kind/sums"
+    head -"$n" "$LW/normal/sums" > "$LW/$kind/want"
+    if cat "$LW/$kind"/*.wrong > "$LW/$kind/wrong" 2> /dev/null; then
+        bad "lightwall: the referee agrees with every game ($kind build)" "$(head -5 "$LW/$kind/wrong")"
+    elif [ "$(wc -l < "$LW/$kind/sums")" = "$n" ] && cmp -s "$LW/$kind/sums" "$LW/$kind/want"; then
+        ok "lightwall: $n games, seeds 1 to $n, and the referee agrees with every step and random number; the same games in every build ($kind build)"
+    else
+        bad "lightwall: the same $n games in every build ($kind build)" "$(diff "$LW/normal/sums" "$LW/$kind/sums" | head -4)"
+    fi
+done
+
+if [ -x "$LW/normal/walltext" ]; then
+    lw="$LW/normal/walltext"
+    # a whole game, twice, and another seed
+    $lw --seed 7 --drones 4 --moves > "$LW/a.out" 2>&1
+    $lw --seed 7 --drones 4 --moves > "$LW/b.out" 2>&1
+    $lw --seed 8 --drones 4 --moves > "$LW/c.out" 2>&1
+    if grep -q 'wins the game' "$LW/a.out" && cmp -s "$LW/a.out" "$LW/b.out" && ! cmp -s "$LW/a.out" "$LW/c.out" \
+        && tests/tools/wallcheck < "$LW/a.out" > "$LW/said"; then
+        ok "lightwall: four drones play to 5 points, the same game for the same seed, another for another ($(cat "$LW/said"))"
+    else
+        bad "lightwall: the same game for the same seed" "$(cat "$LW/said")" "$(diff "$LW/a.out" "$LW/b.out" | head -4)"
+    fi
+    # every step of the drones' is used
+    used=$(awk '/^  /{ print $3 }' "$LW/a.out" | sort -u | tr '\n' ' ')
+    if [ "$used" = "avoid cruise cut fill " ]; then
+        ok "lightwall: the drones use each of their steps in one game: $used"
+    else
+        bad "lightwall: the drones use each of their steps" "used: $used"
+    fi
+
+    # Two turns pressed in one frame both happen, one at each step; the way
+    # it goes, straight back, and a fourth one waiting do nothing.
+    printf '# quick turns\n\n3 right\n3 left\n3 up\n3 left\n3 down\n3 right\n30 end\n' > "$LW/quick.keys"
+    got=$($lw --players 1 --drones 1 --moves --keys "$LW/quick.keys" | awk '/^  1/{ printf "%s ", $2 }')
+    if [ "$got" = "up left down down down " ]; then
+        ok "lightwall: turns pressed in one frame wait for their steps, three at most: $got"
+    else
+        bad "lightwall: turns pressed in one frame wait for their steps" "went: $got"
+    fi
+
+    # A list that ends in a pause ends the text game: nobody is there.
+    printf '20 pause\n' > "$LW/paused.keys"
+    got=$(timeout 10 $lw --players 1 --drones 1 --keys "$LW/paused.keys")
+    if [ "$got" = "stopped at frame 19" ]; then
+        ok "lightwall: a key list that ends in a pause stops the text game"
+    else
+        bad "lightwall: a key list that ends in a pause stops the text game" "$got"
+    fi
+
+    # What a player presses never changes the numbers a drone draws.
+    printf '40 up\n41 right\n90 down\n' > "$LW/one.keys"
+    printf '20 down\n60 right\n61 up\n100 pause\n130 pause\n' > "$LW/two.keys"
+    for k in one two; do
+        $lw --players 1 --drones 2 --points 1 --seed 3 --moves --keys "$LW/$k.keys" \
+            | awk '/^start/{ r = $2 } /^step/{ s = $2 } /^  [23]/{ print r, s, $1, $4 }' | sort > "$LW/$k.drawn"
+    done
+    awk 'NR == FNR { have[$1 " " $2 " " $3] = $4; next }
+         ($1 " " $2 " " $3) in have { n++; if (have[$1 " " $2 " " $3] != $4) bad++ }
+         END { print n + 0, bad + 0 }' "$LW/one.drawn" "$LW/two.drawn" > "$LW/drawn"
+    read -r n differ < "$LW/drawn"
+    if [ "$n" -gt 40 ] && [ "$differ" = 0 ]; then
+        ok "lightwall: other presses, the same random numbers for the drones ($n compared)"
+    else
+        bad "lightwall: other presses, the same random numbers for the drones" "$n compared, $differ differ"
+    fi
+
+    # Options and lists that are wrong: status 2, one line that says why.
+    printf '10 up\n9 left\n' > "$LW/back.keys"
+    printf '10 up\n12 sideways\n' > "$LW/word.keys"
+    printf 'up\n' > "$LW/none.keys"
+    wrong=""
+    while IFS='|' read -r args want; do
+        got=$($lw $args 2>&1 > /dev/null)
+        status=$?
+        case $got in *"$want"*) ;; *) status="$status: $got" ;; esac
+        [ "$status" = 2 ] && [ "$(printf '%s\n' "$got" | wc -l)" = 1 ] || wrong="$wrong[$args] gives $status; "
+    done <<LIST
+--drones 5|--drones 5: not a number from 0 to 4
+--speed 0|--speed 0: not a number from 1 to 5
+--points x|--points x: not a number
+--seed 99999999999999999999|--seed 99999999999999999999: not a number
+--seed|--seed needs a number
+--keys|--keys needs a file
+--fast|no option --fast
+--drones 1|there must be 2 to 4 riders
+--two --drones 3|there must be 2 to 4 riders
+--keys $LW/missing|No such file
+--keys $LW/back.keys|line 2 is not
+--keys $LW/word.keys|line 2 is not
+--keys $LW/none.keys|line 1 is not
+LIST
+    if [ -z "$wrong" ]; then
+        ok "lightwall: 13 wrong options and key lists each get one line that says why, and status 2"
+    else
+        bad "lightwall: wrong options and key lists" "$wrong"
+    fi
+fi
+
+# Broken copies of the game: each tests/lightwall/broken/NAME.mut is one
+# mistake, which the positions or the referee must notice in a few games.
+lightwall_broken() {    # MUT
+    short=$(basename "$1" .mut)
+    d="$LW/broken-$short"
+    mkdir -p "$d"
+    cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$d/"
+    read -r what < "$1"
+    if ! tests/tools/mutate "$1" "$d" 2> "$d/err" \
+        || ! $JP10 build "$d/walltext.j10" 2> "$d/err" || ! $JP10 build "$d/wallpos.j10" 2> "$d/err"; then
+        bad "lightwall's broken copy $short builds" "$(head -4 "$d/err")"
+        return
+    fi
+    if ! timeout 10 "$d/wallpos" > "$d/pos.out" 2>&1; then
+        ok "broken copy of lightwall caught: ${what#\# } (positions: $(grep -m1 WRONG "$d/pos.out" | cut -c9-))"
+        return
+    fi
+    lightwall_seeds "$d" 1 24 1 10 > "$d/sums"
+    if [ -s "$d/1.wrong" ]; then
+        ok "broken copy of lightwall caught: ${what#\# } (referee: $(cut -c1-90 "$d/1.wrong"))"
+    else
+        bad "broken copy of lightwall not caught: ${what#\# }"
+    fi
+}
+for mut in tests/lightwall/broken/*.mut; do
+    lightwall_broken "$mut" > "$LW/$(basename "$mut" .mut).line" 2>&1 &
+done
+wait
+for mut in tests/lightwall/broken/*.mut; do
+    line="$LW/$(basename "$mut" .mut).line"
+    cat "$line"
+    pass=$((pass + $(grep -c '^pass  ' "$line")))
+    fail=$((fail + $(grep -c '^FAIL  ' "$line")))
+done
+
 # A copy of the project, with the times kept (cp -p), has the jp10 of
 # the first folder, which reads that folder's lib/: make must build it
 # again, for the copy, and only once.

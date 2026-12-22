@@ -1,0 +1,7 @@
+# A drone draws a random number only when it is cruising.
+file walldrone.j10
+old
+        mov draw(c), u                 # one at every turn, used or not
+new
+        if d.step = CRUISE { mov draw(c), u }
+end

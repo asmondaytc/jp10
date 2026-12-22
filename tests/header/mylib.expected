@@ -95,7 +95,7 @@ functions
 #   MY_HALF: a macro that is not a number: (1 +
 #   struct my_bits: opaque, because it has a bitfield
 #   my_vprintf: it takes a va_list
-#   my_whole: a struct passed whole (stage 10)
+#   my_whole: a struct passed whole
 #   my_long: long double
 #   call: a word JP10 keeps for itself (an instruction, keyword or section name)
 #   write: the name of a system call

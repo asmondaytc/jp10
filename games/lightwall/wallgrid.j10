@@ -1,0 +1,203 @@
+######################################################################
+##  wallgrid.j10: lightwall's grid, its riders, and one step of the rules
+######################################################################
+# The grid is COLS by ROWS squares, kept in one row of bytes with a ring
+# of EDGE squares all round, so running off the grid is running into a
+# square that is not open, and nothing tests for it.  A square's place is
+# (y + 1) * WIDE + x + 1; one square up, right, down or left is ahead[WAY]
+# further.  Each square is OPEN, EDGE, or the number (1 to RIDERS) of the
+# rider whose wall it is.  A crashed rider's wall stays.
+library wallgrid
+
+const   public COLS   = 80
+        public ROWS   = 56
+        public WIDE   = COLS + 2       # with the edge on both sides
+        public CELLS  = WIDE * (ROWS + 2)
+        public RIDERS = 4              # at most
+        public OPEN   = 0
+        public EDGE   = 255
+        # the ways, clockwise: one more is a turn right, one less left
+        public UP     = 0
+        public RIGHT  = 1
+        public DOWN   = 2
+        public LEFT   = 3
+
+struct  public Rider {
+            at:      i32               # its place in grid
+            way:     i32               # UP, RIGHT, DOWN or LEFT
+            playing: i32               # 1: it is in this round
+            moving:  i32               # 1: and has not crashed
+        }
+
+data    public ahead : i32[4] = { 0 - WIDE, 1, WIDE, -1 }
+
+buffers public grid   : u8[CELLS]
+        public riders : Rider[RIDERS]
+        goal : i32[RIDERS]             # riders_step: where each goes, or -1
+
+functions
+    # every square open, the edge all round, and nobody playing
+    public grid_clear()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    # rider n (from 0) starts at a place: it is moving, and stands on wall
+    public rider_place(rdi n: i64, rsi at: i32, rdx way: i32)
+        returns rax status: i64        # 0; -22: no such rider or way, or the
+                                       # square is not open: nothing changed
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders
+    # every moving rider goes one square, all at once
+    public riders_step()
+        returns rax crashed: i64       # 1 for rider 0, 2 for 1, 4 for 2, 8 for 3
+        uses    ahead
+        changes rcx, rdx, rsi, rdi, r8-r11, grid, riders, goal
+    # the open squares in a line from a place, not counting it, at most most
+    public free_ahead(rdi at: i32, rsi way: i32, rdx most: i64)
+        returns rax n: i64
+        uses    grid, ahead
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # the place of column x and row y, from 0
+    public place_of(rdi x: i32, rsi y: i32)
+        returns rax at: i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+function grid_clear {
+    regs  rcx i : i64
+          rdx j : i64
+
+    mov 0, i
+    loop {
+        mov OPEN, grid[i]
+        inc i
+        cmp CELLS, i
+    } jl
+    mov 0, i                           # the top and bottom edge
+    mov WIDE * (ROWS + 1), j
+    loop {
+        mov EDGE, grid[i]
+        mov EDGE, grid[j]
+        inc i
+        inc j
+        cmp WIDE, i
+    } jl
+    mov 0, i                           # the left and right edge
+    mov WIDE - 1, j
+    loop {
+        mov EDGE, grid[i]
+        mov EDGE, grid[j]
+        add WIDE, i
+        add WIDE, j
+        cmp CELLS, i
+    } jl
+    mov 0, i
+    loop {
+        mov 0, riders[i].at
+        mov 0, riders[i].way
+        mov 0, riders[i].playing
+        mov 0, riders[i].moving
+        inc i
+        cmp RIDERS, i
+    } jl
+}
+
+function rider_place {
+    regs  rcx c : u8
+
+    mov -22, status
+    if n < 0 || n >= RIDERS || at < 0 || at >= CELLS || way < UP || way > LEFT { return }
+    if grid[at] != OPEN { return }
+    mov at, riders[n].at
+    mov way, riders[n].way
+    mov 1, riders[n].playing
+    mov 1, riders[n].moving
+    fit n, c                           # 0 to 3: it fits
+    je { return }
+    inc c
+    mov c, grid[at]
+    mov 0, status
+}
+
+# First where every rider goes; then who crashes, looking at the grid as it
+# was before anyone moved; then the moves.  So the order of the riders
+# makes no difference.
+function riders_step {
+    regs  rcx n   : i64
+          rdx to  : i32
+          rsi bit : i64                # rider n's bit in crashed
+          rdi m   : i64
+          r8  w   : i32
+          r9  c   : u8
+
+    mov 0, n
+    loop {
+        mov -1, to
+        if riders[n].moving = 1 {
+            mov riders[n].way, w
+            mov riders[n].at, to
+            add ahead[w], to
+        }
+        mov to, goal[n]
+        inc n
+        cmp RIDERS, n
+    } jl
+
+    mov 0, crashed
+    mov 0, n
+    mov 1, bit
+    loop {
+        mov goal[n], to
+        if to >= 0 {
+            if grid[to] != OPEN { or bit, crashed }     # into a wall, or the edge
+            mov 0, m
+            loop {
+                if m != n && goal[m] = to { or bit, crashed }   # to the same square
+                inc m
+                cmp RIDERS, m
+            } jl
+        }
+        add bit, bit
+        inc n
+        cmp RIDERS, n
+    } jl
+
+    mov 0, n
+    mov 1, bit
+    mov 1, c
+    loop {
+        mov goal[n], to
+        if to >= 0 {
+            test bit, crashed
+            jnz {                      # it crashed: skip the move
+                mov to, riders[n].at
+                mov c, grid[to]
+            } else {
+                mov 0, riders[n].moving
+            }
+        }
+        add bit, bit
+        inc c
+        inc n
+        cmp RIDERS, n
+    } jl
+}
+
+function free_ahead {
+    regs  rcx by : i32
+
+    mov ahead[way], by
+    mov 0, n
+    loop {
+        cmp most, n
+        jge break
+        add by, at
+        if grid[at] != OPEN { break }
+        inc n
+    }
+}
+
+function place_of {
+    mov y, at
+    inc at
+    imul WIDE, at
+    add x, at
+    inc at
+}

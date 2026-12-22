@@ -701,7 +701,7 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
         }
 
         if (stars == 0) {
-            *why = is_union ? "a union passed whole" : "a struct passed whole (stage 10)";
+            *why = is_union ? "a union passed whole" : "a struct passed whole";
             return NULL;
         }
         if (!in(&structs_named, tag))
@@ -779,7 +779,7 @@ static const char *jp_type(const char *ctext, const char **why, int ask)
     case K_UNION:
         if (stars == 0) {
             *why = pr->cls == K_UNION ? "a union passed whole"
-                                      : "a struct passed whole (stage 10)";
+                                      : "a struct passed whole";
             return NULL;
         }
         if (!own_struct(base)) {

@@ -1299,7 +1299,7 @@ Some C names cannot be used in JP10 because they are instructions, keywords or s
 
 ### Settled for stage 8 (the second half)
 
-- **`c` lines:** `c NAME(arg: TYPE, …) returns TYPE`; `, ...)` for a variable number of arguments; `returns never`. A parameter that takes a function has the type `callback`. A `c` line with a struct passed or returned whole is an error naming stage 10: SDL2 has a few (SDL_ttf's colours), GTK 3 and Cairo almost none, and `jp10 header` lists them.
+- **`c` lines:** `c NAME(arg: TYPE, …) returns TYPE`; `, ...)` for a variable number of arguments; `returns never`. A parameter that takes a function has the type `callback`. A `c` line with a struct passed or returned whole is an error (it moved to "Later, if needed", chapter 11): SDL2 has a few (SDL_ttf's colours), GTK 3 and Cairo almost none, and `jp10 header` lists them.
 - **`link` lines:** `link pkg-config NAME`, or `link lib NAME` for `-lNAME`.
 - **Types C uses:** `int` is `i32`, `unsigned` `u32`, `long` and `long long` `i64`, `size_t` `u64`, `char` `i8`, `_Bool` `u8`, an enum `i32`, `float` `f32`, `double` `f64`, `const char *` `reads *u8`, another `const T *` `reads *T`, `void *` `*u8`, a function pointer `callback`. `jp10 header` works out typedefs by compiling a small C file that asks the compiler (`sizeof`, the sign, `_Generic`), never by guessing. `long double`, `__int128`, complex numbers, structs passed whole, bitfields and unions are not turned into `c` lines: they are listed for a person to write by hand.
 - **Structs with unknown contents:** `struct SDL_Window` with no braces. Only pointers to one are allowed, and two different ones never mix.
@@ -1447,7 +1447,8 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **ncurses.** `term` already does what full-screen programs need, in JP10 and without C. If a program ever needs ncurses, a description file can be added: `jp10 header ncurses ncurses.h ncurses` writes one today, and the tests check it against the real header. `use ncurses` says so.
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
 - **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
-- **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it.
+- **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
+- **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 
 **What "nothing already written may break" does not cover.** A new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A bug fix that refuses something that was never safe can also stop a program from building. Both are listed in the notes for each version.
@@ -1650,14 +1651,30 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 
 *What Ted asked for.* SDL, tested with a game called lightwall: each rider drives across a grid and leaves a wall behind; running into any wall or the edge ends its run; the last one still moving wins the round. One player against 1 to 3 drones, or two players on one keyboard; a steady speed set at the start; 90 degree turns only; rounds, a score for each rider, a pause key; a short sound for a turn, a crash and a round won; our own name, colours and art. Six parts, each committed and then stopped: 1. on paper; 2. the game with no window; 3. SDL itself; 4. the game in the window, with sound; 5. the test that the window game is the same game; 6. the docs. `make check` between steps, `make test` before each commit, nothing pushed until Ted says. One thread and no callback on SDL's audio thread; SDL's memory goes back through SDL's calls; the wait uses `SDL_Delay` or a timer; what the language lacks is reported with how often it came up, and no syntax is invented.
 
-*Part 1 (on paper): done; Ted's answers awaited.* Everything below marked "suggested" waits for them.
+*Part 1 (on paper): done, and Ted answered every question as suggested (the end of this section).*
+
+*The `jp10 header` faults part 1 found: fixed, in a commit of their own* ("Notes for the next version").
+
+*Part 2 (the game with no window): done.* `games/lightwall/walltext` plays drones against each other, or players from a list of key presses, and prints each round; `--moves` prints every step and `--grid` the grid. `tests/tools/wallcheck` has rules of its own and plays the game again from the moves. What is not as the contracts below had it:
+
+- In three games of four drones, 26 of 61 rounds were draws, as two of them went for the same square. A drone now avoids a square another rider can reach in the same step when it has a choice nearly as good: 10 of 290 rounds, with two, three and four drones.
+- `wallgame`'s data is `round_no`, `frame`, `paused`, `winner`, `doing`, `steps` and `crashes`; `wallgrid` has `place_of(x, y)`; `walldrone` has `drone_drawn(n)`, the last random number, for the tests; `wallopts` has `keys_open`, `keys_left` and `keys_close`. `--record` comes with the window (part 4). A press between two rounds does nothing.
+- `walltext` stops when its list of keys ends in a pause, as nobody is there to end it.
+- The 1,000 seeds run in the normal and the junk build; the `--check` build, 15 times slower, plays 200.
+
+*What the language lacked in part 2, and how often* (nothing was added):
+
+- A table of structs in `data` cannot have starting values: once (the 21 positions, written as six arrays side by side).
+- An index cannot be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more.
+- "This line needs two scratch registers" for a text from a table of names as an argument of `print`: 3 times, each a `mov` into a register first.
+- A drone's `if` with four ways to go on nests, as there is no `else if`: once.
 
 *Measured for part 1* (SDL 2.32.74, which on this computer is a wrapper over SDL 3.4; small programs outside the project, one of them in JP10):
 
 - `jp10 header sdl2 SDL2/SDL.h sdl2` gives 818 functions in 2,787 lines, `jp10 check` takes 0.02 s over it, and none of its public names clashes with a library in `lib/`. A JP10 program opened a window, drew, queued sound, read real keys sent by `xdotool` under Xvfb, and closed everything, in the normal, junk and `--check` builds.
-- **A pointer to a union comes out as `**u8`:** `SDL_PollEvent(event: **u8)`, 8 functions in SDL (5 for events, 3 for haptics). It should not look like a list of texts.
-- **69 whole-number constants are left out and not listed at the end**, against chapter 9's promise that everything left out is: a `#define` whose value is another name or a sum, such as `SDL_WINDOWPOS_CENTERED`, `AUDIO_S16SYS`, `SDL_INIT_EVERYTHING`. Text ones (`SDL_HINT_...`) are not listed either.
-- `u8[SIZEOF_SDL_Event]` in `buffers` can start at any address (tried: an odd one), and C wants a multiple of 8.
+- (fixed) **A pointer to a union comes out as `**u8`:** `SDL_PollEvent(event: **u8)`, 8 functions in SDL (5 for events, 3 for haptics). It should not look like a list of texts.
+- (fixed) **69 whole-number constants are left out and not listed at the end**, against chapter 9's promise that everything left out is: a `#define` whose value is another name or a sum, such as `SDL_WINDOWPOS_CENTERED`, `AUDIO_S16SYS`, `SDL_INIT_EVERYTHING`. Text ones (`SDL_HINT_...`) are not listed either.
+- (solved by the union's own struct) `u8[SIZEOF_SDL_Event]` in `buffers` can start at any address (tried: an odd one), and C wants a multiple of 8.
 - **Drawing.** 960 x 720, four squares drawn 15 times a second under Xvfb, 60 frames a second: the window's surface with only the changed rectangles sent, 0.3% of a core, worst frame 0.2 ms, but only with the hint `SDL_FRAMEBUFFER_ACCELERATION` set to `0`; without it SDL goes through OpenGL, 13%. A renderer with a texture that keeps the picture: 10% (OpenGL) and 14% (software). Xvfb has no graphics card, so a real screen will differ.
 - `SDL_GetNumAllocations` gives -1 with this SDL. Counted through `SDL_SetMemoryFunctions`, SDL itself leaves 111 pieces after `SDL_Quit`, the same for the probe and for a C program that only opens a window.
 - A held key repeats (`repeat` is 1). Several keys can arrive in one frame: six did.
@@ -1669,9 +1686,9 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 | --- | --- |
 | `lib/sdl2.j10` (new) | Written by `jp10 header`, never by hand |
 | `lib/sdl2_extra.j10` (new) | By hand: what the header tool cannot write and lightwall needs |
-| `src/header.c` | Unions, and the constants left out (suggested, questions 2 and 3) |
+| `src/header.c` | Unions, and the constants left out (done) |
 | `src/main.c` | `sdl2` and `sdl2_extra` join the libraries that come with JP10 |
-| `src/check.c`, `src/header.c` | "comes in stage 10" for a struct passed whole (question 1) |
+| `src/check.c`, `src/header.c` | "comes in stage 10" for a struct passed whole (done: moved to later) |
 | `games/lightwall/wallgrid.j10` (new) | The grid, the riders, one step of the rules |
 | `games/lightwall/walldrone.j10` (new) | The drones' brain and their random numbers |
 | `games/lightwall/wallgame.j10` (new) | Frames, the queue of turns, pause, rounds, scores |
@@ -1797,7 +1814,7 @@ functions
 
 *Found while planning: a test program in `tests/` cannot `use` a library in `games/lightwall/`, as `use` looks only in the program's folder and `lib/`.* The tests copy the game's folder into `tests/out` and build there, as other tests do. No change is asked for.
 
-*Questions for Ted, each with a suggested answer.*
+*Decided by Ted (Dec 21, 2026): all as suggested.* For the keys, one for each direction; and a crashed rider's wall stays for now, as it makes the game our own. The questions as they were asked:
 
 1. LANGUAGE. **A struct passed whole to C** is promised for stage 10 (chapter 9, the reference, two messages). SDL needs it for 10 functions, lightwall for none. Suggested: not now; it moves to "Later, if needed", and the words change.
 2. LANGUAGE (what `jp10 header` writes; no new syntax). **Unions.** Suggested: each union comes out as a struct of C's size and alignment that holds only bytes, `SDL_Event { bytes: u64[7] }`; so `buffers event : SDL_Event`, `SDL_PollEvent(event: *SDL_Event)`, and `as *SDL_KeyboardEvent` to read a key. `SIZEOF_SDL_Event` stays. A description file already made keeps working; one made again asks for `*SDL_Event` where it took `**u8`.
