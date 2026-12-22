@@ -1673,6 +1673,10 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
+**Notes for the next version** (after 1.2). Tests only so far.
+
+- Fixed (tests, found by 1.2 on Ubuntu with gcc 13 and no SDL headers): `jp10 learn` on JP10's own source failed on `tests/tools/sdltimes.c`, and lost gcc's message. A file whose C header gcc cannot find is now skipped, naming the header (one of the project's own headers missing still fails); a failure shows the first lines of stderr; and one bad file no longer fails the check after it too.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

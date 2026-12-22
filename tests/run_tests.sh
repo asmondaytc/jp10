@@ -3851,21 +3851,28 @@ fi
 # hangs (60 s a file), and every function is written and checked, or refused
 # with a reason; jp10 check refuses none of what it writes.  Each file is
 # compiled as the Makefile compiles it, through -- (-std=c99, and for
-# src/learn.c the JP10_SYSCALLS it gives).  The reasons, counted beside the
-# random functions', are in tests/out/learn/own/reasons.
+# src/learn.c the JP10_SYSCALLS it gives).  A file whose header is not
+# installed, such as SDL's, is skipped, naming the header; one of the
+# project's own headers missing is a failure.  The reasons, counted beside
+# the random functions', are in tests/out/learn/own/reasons.
 LO="$LE/own"
 rm -rf "$LO"
 mkdir -p "$LO"
 own_files=0 own_written=0 own_refused=0 own_bad=
+: > "$LO/bad.txt"
 for f in src/*.c tests/tools/*.c; do
     b=$(basename "$f" .c)
-    if [ "$b" = sdlcount ] && { [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; }; then
-        continue        # it includes SDL's header: section 25 skips it too
-    fi
     case $f in tests/*) b=tools_$b ;; esac
-    timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
+    LC_ALL=C timeout 60 $JP10 learn "$f" -- -std=c99 '-DJP10_SYSCALLS="syscalls.j10"' \
         > "$LO/$b.j10" 2> "$LO/$b.err"
     st=$?
+    header=$(sed -n 's/^.*: fatal error: \(.*\): No such file or directory$/\1/p' "$LO/$b.err" | head -1)
+    if [ $st = 1 ] && [ -n "$header" ] && ! grep -qF "\"$header\"" src/*.[ch] tests/tools/*.c; then
+        skip "learn: $f, one of JP10's own files (section 24)" "the C header $header, which gcc cannot find"
+        rm -f "$LO/$b.j10"          # empty: nothing for the check below
+        continue
+    fi
+    own_was=$own_bad
     w=$(grep -c '^function ' "$LO/$b.j10")
     r=$(grep -c '^# [A-Za-z_0-9]*: not written in JP10$' "$LO/$b.j10")
     y=$(grep -c '^#   why:  ' "$LO/$b.j10")
@@ -3875,7 +3882,10 @@ for f in src/*.c tests/tools/*.c; do
         own_bad="$own_bad $f (status $st$( [ $st = 124 ] && echo ', 60 s'))"
     elif grep -q 'This is a bug in jp10 learn' "$LO/$b.err" || [ "$y" != "$r" ] \
          || { [ $st = 1 ] && [ "$m" != "$r $((w + r))" ]; } || { [ $st = 0 ] && [ $r != 0 ]; }; then
-        own_bad="$own_bad $f ($w written, $r refused, $y reasons, stderr: $m)"
+        own_bad="$own_bad $f (status $st, $w written, $r refused, $y reasons)"
+    fi
+    if [ "$own_bad" != "$own_was" ]; then
+        { echo "stderr for $f:"; head -8 "$LO/$b.err" | cut -c1-200; } >> "$LO/bad.txt"
     fi
     own_written=$((own_written + w))
     own_refused=$((own_refused + r))
@@ -3886,14 +3896,17 @@ own_bycheck=$(awk '/jp10 check refused what learn wrote/ { print $1 }' "$LO/reas
 if [ -z "$own_bad" ] && [ -z "$own_bycheck" ]; then
     ok "learn: JP10's own source, $own_files files: $own_written functions written and checked, $own_refused refused with a reason (${own_stack:-0} for variables on the stack); no crash or hang"
 else
-    bad "learn on JP10's own source" "${own_bad:-jp10 check refused $own_bycheck functions learn wrote}"
+    bad "learn on JP10's own source" "${own_bad:-jp10 check refused $own_bycheck functions learn wrote}" \
+        "$(cat "$LO/bad.txt")"
 fi
 # the table: each reason, its count on JP10's source and in the 500
 { printf '%6s %6s  %s\n' source random reason
   awk 'FNR == 1 { f++ } { n = $1; $1 = ""; sub(/^ /, ""); c[f, $0] = n; all[$0] = 1 }
        END { for (r in all) printf "%6d %6d  %s\n", c[1, r], c[2, r], r }' \
       "$LO/reasons.own" "$LR/reasons" | sort -k1,1nr -k2,2nr; } > "$LO/reasons"
+own_bad=                    # only what this check finds
 for f in "$LO"/*.j10; do
+    [ -s "$f" ] || continue     # learn wrote nothing: reported above
     (cd "$LO" && $JP10_ABS check "$(basename "$f")") > "$LO/check.out" 2>&1 && [ ! -s "$LO/check.out" ] \
         || { own_bad="$own_bad $f"; break; }
 done
