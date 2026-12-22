@@ -11,3 +11,5 @@ held 4 1234567890123
 tagged 7 65543
 values 1 37 4098 18446744073709551614 -2 8 16 24
 texts 13 one hello two||a  # b = c|café 43 hello
+a text to a name for char
+from 4: ed

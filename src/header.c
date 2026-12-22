@@ -468,7 +468,9 @@ static void ask_probes(void)
     free(out);
     free(dropped);
 
-    /* round 2: the sign of whole numbers, and what pointers point to */
+    /* round 2: the sign of whole numbers, and whether they are C's char (its
+     * class is that of any whole number, so gchar and the like are asked by
+     * type), and what pointers point to */
     lines.n = 0;
     n = 0;
     for (i = 0; i < nprobes; i++) {
@@ -478,8 +480,9 @@ static void ask_probes(void)
         if (!probes[i].complete || probes[i].sgn != 0 || probes[i].pointee != 0)
             continue;
         if (c == K_INT || c == K_CHAR || c == K_ENUM || c == K_BOOL)
-            snprintf(buf, sizeof buf, "printf(\"%d s %%d\\n\", (int)((__typeof__(%s))-1 < "
-                     "(__typeof__(%s))0));", i, probes[i].name, probes[i].name);
+            snprintf(buf, sizeof buf, "printf(\"%d %%c %%d\\n\", _Generic((__typeof__(%s))0, "
+                     "char: 'c', default: 's'), (int)((__typeof__(%s))-1 < (__typeof__(%s))0));",
+                     i, probes[i].name, probes[i].name, probes[i].name);
         else if (c == K_POINTER)
             /* Does it point to a function?  A function designator becomes a
              * pointer to itself in _Generic's first operand; anything else
@@ -501,7 +504,9 @@ static void ask_probes(void)
             char what;
 
             if (sscanf(line, "%d %c %d", &id, &what, &v) == 3 && id >= 0 && id < nprobes) {
-                if (what == 's')
+                if (what == 'c')
+                    probes[id].cls = K_CHAR;
+                if (what == 's' || what == 'c')
                     probes[id].sgn = v ? 1 : 2;     /* 1 signed, 2 unsigned */
                 else
                     probes[id].pointee = v ? K_FUNCTION : -1;

@@ -1702,6 +1702,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - New (Dec 22, 2026, Ted's answer to question 1 of stage 11; the only change to the language while it is frozen): `0` where a `c` line takes a `callback` means none, C's `NULL`, as `g_signal_connect_data` and 190 functions of GTK need. Only a plain `0`: not a constant that is 0, `0x0`, `-0`, a sum or a pointer. The register, or the slot on the stack, gets a 64-bit 0, and a function that hands over 0 has nothing to list for it. In `src/check.c` (`check_value`); the parser also keeps the sign of `-0` in the number's text, for this check and for messages. Tests: `tests/nocallback`, `check_callback_not_function`, `_named_zero`, `_hex_zero`, `_minus_zero`, `_sum_zero`, `_pointer`, and two broken copies.
 
+- Fixed (found while planning stage 11): `jp10 header` did not see that a typedef such as GTK's `gchar` is C's `char`, so `const gchar *` came out as `reads *i8`, and no text could be given to it. The compiler gives `char` the class of any whole number; it is asked by type now (`_Generic`). `signed char`, as in `gint8`, stays `*i8`. The files in `lib/` are the same as before. Tests: two functions more in the tests' own C library, with a program that gives one a text, and a broken copy.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
