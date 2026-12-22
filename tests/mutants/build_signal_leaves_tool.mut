@@ -1,0 +1,8 @@
+# A signal stops jp10 build, but not the as it runs.
+file common.c
+old
+    kill(-pid, SIGTERM);
+    waitpid(pid, NULL, 0);
+new
+    (void)pid;
+end

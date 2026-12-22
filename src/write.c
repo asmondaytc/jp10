@@ -34,6 +34,7 @@ typedef struct {
     int file;       /* the source file of that line: 1 the program, then
                        each library */
     int hidden;     /* left out of the listing: .file and .loc */
+    int asm_line;   /* a line of an asm block: the block's own line, or 0 */
     int is_label;   /* "name:" rather than an instruction or directive */
     char *op;       /* the label, or the instruction or directive name */
     char *args;     /* what follows the name; may be empty */
@@ -68,6 +69,7 @@ static void emit(Output *out, int tag, int hidden, const char *op, const char *f
     l->tag = tag;
     l->file = cur_file;
     l->hidden = hidden;
+    l->asm_line = 0;
     l->is_label = 0;
     l->op = xstrdup(op);
     l->args = args;
@@ -397,6 +399,7 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         while (*text == ' ' || *text == '\t')
             text++;
         emit(out, s->line, 0, text, "");
+        out->lines[out->count - 1].asm_line = s->amount;
         break;
     }
     case L_PUSHF:
@@ -717,6 +720,54 @@ void write_gas(FILE *f, const Lowered *low)
         else
             fprintf(f, "\t%s\t%s\n", l->op, l->args);
     }
+}
+
+GasPlace gas_place(const Lowered *low, int n)
+{
+    Output out = build_output(low);     /* each of its lines is one of the file */
+    GasPlace at = { NULL, 0, 0, NULL };
+    int first = n - 1, last = n - 1, i, k;
+    size_t size;
+
+    if (n < 1 || n > out.count)
+        return at;
+    if (out.lines[n - 1].tag > 0) {
+        at.path = low->files[out.lines[n - 1].file - 1];
+        at.line = out.lines[n - 1].tag;
+        at.asm_line = out.lines[n - 1].asm_line;
+    }
+
+    /* Two lines before it and two after; .file and .loc do not count. */
+    for (k = 0, i = first - 1; i >= 0 && k < 2; i--)
+        if (!out.lines[i].hidden) {
+            first = i;
+            k++;
+        }
+    for (k = 0, i = last + 1; i < out.count && k < 2; i++)
+        if (!out.lines[i].hidden) {
+            last = i;
+            k++;
+        }
+    size = (size_t)(last - first + 1) * 140 + 1;
+    at.around = xmalloc(size);
+    at.around[0] = '\0';
+    for (i = first; i <= last; i++) {
+        const OutLine *l = &out.lines[i];
+        size_t used = strlen(at.around);
+        char text[121];
+
+        if (l->hidden && i != n - 1)
+            continue;
+        if (l->is_label)
+            snprintf(text, sizeof text, "%s:", l->op);
+        else if (l->args[0] == '\0')
+            snprintf(text, sizeof text, "    %s", l->op);
+        else
+            snprintf(text, sizeof text, "    %-8s %s", l->op, l->args);
+        snprintf(at.around + used, size - used, "%s%s%s", used > 0 ? "\n" : "",
+                 i == n - 1 ? "  > " : "    ", text);
+    }
+    return at;
 }
 
 void write_listing(FILE *f, const Lowered *low, const Source *src)

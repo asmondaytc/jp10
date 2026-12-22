@@ -43,6 +43,7 @@
 #define _POSIX_C_SOURCE 200809L    /* fork, pipe, waitpid: jp10 regs --probes; mkdtemp */
 #include <elf.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -507,14 +508,14 @@ static void check_c_libraries(Program *prog, const char *scratch)
             cmd = xmalloc(strlen(link) + strlen(scratch) + 200);
             if (strncmp(link, "pkg-config ", 11) == 0) {
                 if (have_pkg_config < 0)
-                    have_pkg_config = run_command("pkg-config --version > /dev/null 2>&1") == 0;
+                    have_pkg_config = run_stoppable("pkg-config --version > /dev/null 2>&1") == 0;
                 if (!have_pkg_config)
                     error_at(lib->src->path, lib->link_lines[i],
                              "pkg-config is not installed, and this line needs it to find the C "
                              "library %s\nInstall pkg-config, and the development package of %s.",
                              link + 11, link + 11);
                 sprintf(cmd, "pkg-config --exists '%s'", link + 11);
-                if (run_command(cmd) != 0)
+                if (run_stoppable(cmd) != 0)
                     error_at(lib->src->path, lib->link_lines[i],
                              "the C library %s is not installed\nInstall its development package "
                              "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
@@ -523,7 +524,7 @@ static void check_c_libraries(Program *prog, const char *scratch)
                 /* link lib NAME: can gcc link a program with it? */
                 sprintf(cmd, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '%s' %s "
                         "> /dev/null 2>&1", scratch, link);
-                if (run_command(cmd) != 0)
+                if (run_stoppable(cmd) != 0)
                     error_at(lib->src->path, lib->link_lines[i],
                              "the C library %s is not installed\nInstall its development package "
                              "(usually named after it, with -dev on Debian and Ubuntu, -devel on "
@@ -643,24 +644,53 @@ static void check_output(const char *base, const char *path)
 }
 
 /* The build's own folder, for the .s and the .o, so they are never written
- * over a file beside the source.  It goes when jp10 ends, also at an error;
- * keep_work leaves it, for a look at what as or ld could not read. */
+ * over a file beside the source.  It goes on every way out: at the end, at
+ * an error (atexit), and when a signal stops jp10. */
 static char *work_folder, *work_s, *work_o, *work_check;
+static const char *half_program;    /* the program, while ld writes it */
+
+/* Only what a signal handler may call. */
+static void remove_work(void)
+{
+    unlink(work_s);
+    unlink(work_o);
+    unlink(work_check);
+    rmdir(work_folder);
+}
 
 static void clear_work(void)
 {
     if (work_folder == NULL)
         return;
-    remove(work_s);
-    remove(work_o);
-    remove(work_check);
-    rmdir(work_folder);
+    remove_work();
     work_folder = NULL;
 }
 
-static void keep_work(void)
+/* Stopped: as, ld or gcc first, or it could write into the folder again. */
+static void stopped(int sig)
 {
-    work_folder = NULL;
+    stop_running();
+    if (half_program != NULL)
+        unlink(half_program);
+    if (work_folder != NULL)
+        remove_work();
+    signal(sig, SIG_DFL);
+    raise(sig);                 /* held back until this returns */
+}
+
+static void catch_signals(void)
+{
+    struct sigaction catch, old;
+    int i;
+
+    memset(&catch, 0, sizeof catch);
+    catch.sa_handler = stopped;
+    sigemptyset(&catch.sa_mask);
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&catch.sa_mask, stop_signals[i]);
+    for (i = 0; i < NSTOP_SIGNALS; i++)     /* one ignored, as by nohup, stays so */
+        if (sigaction(stop_signals[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN)
+            sigaction(stop_signals[i], &catch, NULL);
 }
 
 static void make_work(const char *base)
@@ -672,6 +702,7 @@ static void make_work(const char *base)
     if (tmp == NULL || tmp[0] == '\0')
         tmp = "/tmp";
     folder = join(tmp, "/jp10-build-XXXXXX", "");
+    hold_stop_signals(1);
     if (strchr(folder, '\'') != NULL || mkdtemp(folder) == NULL)
         error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR "
                     "to another folder, without a ' in its name.", tmp);
@@ -683,6 +714,93 @@ static void make_work(const char *base)
     sprintf(work_check, "%s/check", folder);
     work_folder = folder;
     atexit(clear_work);
+    catch_signals();
+    hold_stop_signals(0);
+}
+
+/* A tool that is not there, or that a signal ended, is no mistake in the
+ * program or in jp10. */
+static void check_tool_ran(const char *tool, int status)
+{
+    if (status == 127)
+        error_plain("%s is not installed\nInstall it: %s", tool,
+                    strcmp(tool, "gcc") == 0 ? "a program that uses C is linked by it."
+                                             : "it is part of binutils.");
+    if (status < 0 || status > 128)
+        error_plain("%s was stopped before it was done (signal %d)\nBuild the program again.",
+                    tool, status < 0 ? 0 : status - 128);
+}
+
+/* Does the program, or a library of its own, have an asm block?  as or ld
+ * may then stop at a line far from the mistake. */
+static int has_asm(const Lowered *low)
+{
+    char *lib = folder_of(JP10_SYSCALLS);
+    int i, k;
+
+    for (i = 0; i < low->nfuncs; i++) {
+        const LFunc *f = &low->funcs[i];
+
+        if (strncmp(low->files[f->file - 1], lib, strlen(lib)) == 0)
+            continue;
+        for (k = 0; k < f->nsteps; k++)
+            if (f->steps[k].kind == L_RAW)
+                return 1;
+    }
+    return 0;
+}
+
+/* as refused the .s file: said is what it wrote.  The line it names, or
+ * the first of an asm block's, with those around it and where it came from. */
+static void as_refused(const Lowered *low, char *said)
+{
+    const char *see = check_build ? "jp10 asm --check" : "jp10 asm";
+    size_t n = strlen(work_s);
+    char *at = said, *why = NULL;
+    GasPlace place = { NULL, 0, 0, NULL };
+    Source *src;
+    const char *text;
+
+    while (at != NULL && *at != '\0') {
+        char *next = strchr(at, '\n'), *end, *error;
+        long line;
+
+        if (next != NULL)
+            *next++ = '\0';
+        if (strncmp(at, work_s, n) == 0 && at[n] == ':'
+            && (line = strtol(at + n + 1, &end, 10)) > 0
+            && (error = strstr(end, "Error: ")) != NULL) {
+            GasPlace p = gas_place(low, (int)line);
+
+            if (p.around != NULL && (why == NULL || (p.asm_line > 0 && place.asm_line == 0))) {
+                place = p;
+                why = error + 7;
+            }
+        }
+        at = next;
+    }
+    if (why == NULL)
+        error_plain("as could not assemble the program: %.900s\nThis is a bug in jp10%s; "
+                    "%s %s shows all of it.", said,
+                    has_asm(low) ? ", unless an asm block led to it" : "", see,
+                    shown_path(low->path));
+    if (place.asm_line > 0)
+        error_at(place.path, place.line, "as could not assemble this line: %.300s\n%s\n"
+                 "The mistake is in the asm block on line %d.", why, place.around,
+                 place.asm_line);
+    if (place.path == NULL)
+        error_plain("as could not assemble this line: %.300s\n%s\n"
+                    "This is a bug in jp10%s; %s %s shows all of it.", why, place.around,
+                    has_asm(low) ? ", unless an asm block led to it" : "", see,
+                    shown_path(low->path));
+    src = source_load(place.path);
+    text = place.line <= src->nlines ? src->lines[place.line - 1] : "";
+    text += strspn(text, " \t");
+    error_plain("as could not assemble this line: %.300s\n%s\nIt came from %s:%d: %.200s\n"
+                "This is a bug in jp10%s; %s %s shows all of it.", why, place.around,
+                shown_path(place.path), place.line, text,
+                has_asm(low) ? ", unless an asm block led to it" : "", see,
+                shown_path(place.path));
 }
 
 /* Translate, assemble and link.  Returns the program's path. */
@@ -693,6 +811,7 @@ static char *build(const char *path)
     char *base = output_name(path);
     size_t n = strlen(base);
     char *s_file, *o_file, *cmd;
+    int status;
     FILE *f;
 
     check_program(prog);                /* step 3 */
@@ -703,7 +822,7 @@ static char *build(const char *path)
         check_c_libraries(prog, work_check);
     s_file = work_s;
     o_file = work_o;
-    n += strlen(s_file) + strlen(o_file);
+    n += strlen(s_file) + strlen(o_file) + strlen(work_check);
     cmd = xmalloc(n + 100);
 
     f = fopen(s_file, "w");
@@ -716,21 +835,34 @@ static char *build(const char *path)
     /*
      * No -g for as: the .loc lines already say which source line each
      * instruction came from, and -g would point gdb at the .s file.
+     * LC_ALL: its messages are read below.
      */
-    sprintf(cmd, "as --64 -o '%s' '%s'", o_file, s_file);
-    if (run_command(cmd) != 0) {
-        keep_work();
-        error_plain("as could not assemble %s\nThis is a bug in jp10.  "
-                    "The file has been kept, so you can look at it.", s_file);
+    sprintf(cmd, "LC_ALL=C as --64 -o '%s' '%s' 2> '%s'", o_file, s_file, work_check);
+    status = run_stoppable(cmd);
+    {
+        long size;
+        char *said = read_file(work_check, &size);
+
+        check_tool_ran("as", status);
+        if (status != 0)
+            as_refused(low, said != NULL ? said : xstrdup(""));
+        if (said != NULL)
+            fputs(said, stderr);        /* its warnings */
+        free(said);
     }
 
+    half_program = base;
     if (!low->uses_c) {
         sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
-        if (run_command(cmd) != 0) {
-            keep_work();
-            error_plain("ld could not link %s\nThis is a bug in jp10.  "
-                        "The files have been kept, so you can look at them.", o_file);
-        }
+        status = run_stoppable(cmd);
+        check_tool_ran("ld", status);
+        if (status != 0)
+            error_plain(has_asm(low)
+                        ? "ld could not link the program\nIts message above names what is missing.  "
+                          "If an asm block uses that, the mistake is there; if not, this is a bug "
+                          "in jp10.  jp10 asm %s shows all of it."
+                        : "ld could not link the program\nThis is a bug in jp10; jp10 asm %s shows "
+                          "all of it.", shown_path(path));
     } else {
         /* A program that uses C (chapter 9): gcc links it with the C
          * library and the libraries its link lines name.  -no-pie keeps
@@ -749,13 +881,13 @@ static char *build(const char *path)
                 sprintf(cmd + strlen(cmd), " '%s'", low->links[i]);
             }
         }
-        if (run_command(cmd) != 0) {
-            keep_work();
-            error_plain("gcc could not link %s\nCheck that the C libraries the link lines name "
-                        "are installed.  The files have been kept, so you can look at them.",
-                        o_file);
-        }
+        status = run_stoppable(cmd);
+        check_tool_ran("gcc", status);
+        if (status != 0)
+            error_plain("gcc could not link the program\nCheck that the C libraries the link "
+                        "lines name are installed.");
     }
+    half_program = NULL;
 
     clear_work();
     free(cmd);

@@ -56,6 +56,17 @@ void error_plain(const char *fmt, ...);
 
 /* A path as messages show it: relative to the folder jp10 runs in. */
 const char *shown_path(const char *path);
+
+/* Run a shell command; its exit status, 128 and more if a signal ended it,
+ * or -1 if it did not run.  It is a process group of its own, which
+ * stop_running, for a signal handler, stops and waits for. */
+int run_stoppable(const char *cmd);
+void stop_running(void);
+
+/* Hold back the signals that stop jp10, or let them come again. */
+#define NSTOP_SIGNALS 5
+extern const int stop_signals[NSTOP_SIGNALS];
+void hold_stop_signals(int hold);
 void set_builtin_dir(const char *dir);   /* main.c: where the libraries are */
 
 /* malloc, realloc and strdup that stop the program if memory runs out. */
@@ -839,7 +850,7 @@ typedef struct {
     const char *cond;           /* L_JUMP: je, jl ... or jmp */
     char *label;                /* L_JUMP, L_LABEL: such as start_loop1;
                                    L_CALL: the function */
-    int amount;                 /* L_STACK: bytes */
+    int amount;                 /* L_STACK: bytes; L_RAW: its asm block's line */
     const char *text;           /* L_RAW */
     int data2;                  /* L_CHECK_FAIL */
 } Step;
@@ -932,6 +943,16 @@ void lower_set_check(int on);
 
 /* The whole .s file. */
 void write_gas(FILE *out, const Lowered *low);
+
+/* What line N of that file is, for a message when as refuses it. */
+typedef struct {
+    const char *path;   /* the source file it came from, or NULL: none */
+    int line;           /* and the line there */
+    int asm_line;       /* the asm block it is a line of, or 0: jp10's own */
+    char *around;       /* the line, marked, with those next to it */
+} GasPlace;
+
+GasPlace gas_place(const Lowered *low, int n);
 
 /* Each source line followed by the assembly it became ("jp10 asm"). */
 void write_listing(FILE *out, const Lowered *low, const Source *src);

@@ -297,7 +297,7 @@ asm reads rdi returns rax changes rcx {
 }
 ```
 
-The lines inside are plain GAS. The clauses come in the order `reads`, `returns`, `uses`, `changes`, and each is optional. JP10 trusts what they say. The `returns` register needs exactly one name in `regs`, and that name then holds the value.
+The lines inside are plain GAS. The clauses come in the order `reads`, `returns`, `uses`, `changes`, and each is optional. JP10 trusts what they say. The `returns` register needs exactly one name in `regs`, and that name then holds the value. If GAS cannot read one of them, `jp10 build` shows it, with the lines around it and the line of its `asm`.
 
 ## 12. Printing: use print
 

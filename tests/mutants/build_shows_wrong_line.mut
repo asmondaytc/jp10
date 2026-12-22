@@ -1,0 +1,7 @@
+# The line shown for what as refused is the one before it.
+file main.c
+old
+            GasPlace p = gas_place(low, (int)line);
+new
+            GasPlace p = gas_place(low, (int)line - 1);
+end

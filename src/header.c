@@ -104,7 +104,7 @@ char *jp10_library_version(const char *pkg, const char *scratch)
                  scratch);
     else
         snprintf(cmd, sizeof cmd, "getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
-    if (shell(cmd) != 0) {
+    if (run_stoppable(cmd) != 0) {
         remove(scratch);
         return NULL;
     }

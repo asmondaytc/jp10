@@ -2,10 +2,16 @@
  * common.c - helpers used by every step: errors and warnings, memory and
  * the table of register names.
  */
+#define _POSIX_C_SOURCE 200809L    /* fork, waitpid, sigprocmask: run_stoppable */
+#include <errno.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "jp10.h"
 
@@ -191,4 +197,65 @@ Reg reg_lookup(const char *name)
         if (strcmp(reg_names[i], name) == 0)
             return (Reg)i;
     return REG_NONE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Commands that stop when jp10 is stopped                            */
+/* ------------------------------------------------------------------ */
+
+const int stop_signals[NSTOP_SIGNALS] = { SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM };
+
+static volatile sig_atomic_t running;       /* the command's process, or 0 */
+
+void hold_stop_signals(int hold)
+{
+    sigset_t set;
+    int i;
+
+    sigemptyset(&set);
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&set, stop_signals[i]);
+    sigprocmask(hold ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
+}
+
+int run_stoppable(const char *cmd)
+{
+    int status = 0;
+    pid_t pid;
+
+    fflush(stdout);
+    fflush(stderr);
+    hold_stop_signals(1);
+    pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        signal(SIGTTOU, SIG_IGN);   /* it may write to the terminal */
+        hold_stop_signals(0);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        setpgid(pid, pid);          /* whichever of the two is first */
+        running = (sig_atomic_t)pid;
+    }
+    hold_stop_signals(0);
+    if (pid < 0)
+        return -1;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) {
+            running = 0;
+            return -1;
+        }
+    running = 0;
+    return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+void stop_running(void)
+{
+    pid_t pid = (pid_t)running;
+
+    if (pid == 0)
+        return;
+    kill(-pid, SIGTERM);
+    waitpid(pid, NULL, 0);
 }
