@@ -559,7 +559,16 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
                     next(p);
                     acc.is_index = 1;
                     acc.index = xmalloc(sizeof *acc.index);
-                    parse_operand(p, acc.index, "an index");
+                    {
+                        const Token *k = peek_at(p, 2);
+                        int plus = peek(p)->kind == T_WORD
+                                   && (is_punct(peek_at(p, 1), '+') || is_punct(peek_at(p, 1), '-'))
+                                   && (k->kind == T_NUMBER || k->kind == T_WORD)
+                                   && is_punct(peek_at(p, 3), ']');
+
+                        parse_operand(p, acc.index, "an index");
+                        acc.index->name_plus = plus;
+                    }
                     if (acc.index->kind == A_STRING || acc.index->npath > 0
                         || acc.index->as_type != NULL)
                         error_at(p->path, u->line, "an index must be a number, a constant or "

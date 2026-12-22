@@ -163,8 +163,7 @@ function print_grid {
                 cmp COLS, x
             } jl
             mov '\n', row[x]
-            inc x
-            mov 0, row[x]
+            mov 0, row[x + 1]
             lea row, out
             call print_text(out)
             add 2, at                  # over both edges

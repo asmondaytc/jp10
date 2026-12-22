@@ -498,24 +498,40 @@ static void check_prefix(Lower *L, char *buf, size_t size, int line, const char 
     snprintf(buf, size, "%s:%d: check: %s", L->prog->src->path, line, rest);
 }
 
-/* The index, now 64 bits in r, must be 0 to the array's length - 1.
- * Compared unsigned, a negative index is a very large one. */
+/*
+ * The index, now 64 bits in r, must be 0 to the array's length - 1.
+ * Compared unsigned, a negative index is a very large one.  With a
+ * constant K added (buf[n + 2]), r is n, which must be -K to length-1-K:
+ * n itself is never changed, as the line still needs it.
+ */
 static void check_index(Lower *L, int line, const Place *p, Reg r)
 {
     const Addr *a = &p->addr;
-    char before[600], after[600];
+    char before[600], after[600], plus[40] = "";
+    long long k = a->index_plus;
+    int sign = type_signed(a->index);
     char *fail;
 
     if (!check_build || a->index_length < 0)
         return;
+    if (k != 0)
+        snprintf(plus, sizeof plus, " %c %lld", k < 0 ? '-' : '+', k < 0 ? -k : k);
     check_prefix(L, before, sizeof before, line, "index ");
-    snprintf(after, sizeof after, " is outside %s, which has %lld items\n",
+    snprintf(after, sizeof after, "%s is outside %s, which has %lld items\n", plus,
              a->index_array != NULL ? a->index_array : p->name, a->index_length);
     push_flags(L, line);
-    /* Every length fits in the instruction: check.c keeps arrays to 1 GiB. */
-    op2(L, L_CMP, line, 64, imm_op(0, (unsigned long long)a->index_length, 64), reg_op(r, 64));
-    fail = check_fail(L, line, before, after, reg_op(r, 64), 64, type_signed(a->index));
-    jump(L, line, "jae", fail);
+    /* Every length fits in the instruction: check.c keeps arrays to 1 GiB,
+     * and K below that. */
+    fail = check_fail(L, line, before, after, reg_op(r, 64), 64, sign);
+    if (k != 0 && (sign || k < 0)) {
+        op2(L, L_CMP, line, 64, imm_op(k > 0, (unsigned long long)(k < 0 ? -k : k), 64),
+            reg_op(r, 64));
+        jump(L, line, sign ? "jl" : "jb", fail);
+    }
+    k = a->index_length - k;
+    op2(L, L_CMP, line, 64, imm_op(k < 0, (unsigned long long)(k < 0 ? -k : k), 64), reg_op(r, 64));
+    /* an unsigned index and K past the end: every one is outside */
+    jump(L, line, a->index_plus == 0 ? "jae" : sign ? "jge" : k <= 0 ? "jmp" : "jae", fail);
     free(fail);
     pop_flags(L, line);
 }

@@ -1,0 +1,2 @@
+tests/errors/check_index_plus_too_far_items.j10:17: error: 500000000 items of 8 bytes are too far for one address
+    Make a pointer nearer to it with lea first.

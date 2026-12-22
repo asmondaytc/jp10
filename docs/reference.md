@@ -279,6 +279,7 @@ Both go at the top of the function, before any code, in either order.
 
 - A name means the value. `lea` gives the address.
 - `p[0]` is what `p` points to. There is no `*p`.
+- One constant can go with a variable index, after it, added or taken away: `ways[k - 1]`, `files[n + 2].size`, `row[x + WIDE]`. It goes into the address itself, so it takes no instruction and no register, and `k` keeps its value. Nothing else goes in an index with a variable. The sum is worked out in 64 bits: with a `u8` of 0, `p[b - 1]` is the item before `p`.
 - Indexes count items. `add` and `sub` on a pointer count bytes. A constant that is not a whole number of items gives a warning.
 - `lea p + n*8, q` is plain byte arithmetic. The factor is 1, 2, 4 or 8.
 - 0 is the only number a pointer can hold or be compared with.

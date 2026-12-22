@@ -141,8 +141,7 @@ function number {
         if n = N_DRONES  { mov v, s.drones }
         if n = N_PLAYERS { mov v, s.players }
         if n = N_POINTS  { mov v, s.points }
-        if n = N_SPEED   { dec v
-                           mov frames_of[v], v
+        if n = N_SPEED   { mov frames_of[v - 1], v
                            mov v, s.frames }
         mov 0, status
     }

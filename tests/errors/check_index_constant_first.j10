@@ -1,0 +1,19 @@
+# The constant of an index goes after the variable.
+program bad
+
+buffers buf : u8[9]
+        big : i64[9]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 m : i64
+
+    mov 1, n
+    mov 2, m
+    mov big[1 + n], m
+    call exit(0)
+}

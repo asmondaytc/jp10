@@ -1,0 +1,23 @@
+# --check: buf[i - K] before the start, with an unsigned index.
+program check
+
+const   K = 3
+
+buffers buf : u8[16]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : u8
+          r12 c : u8
+
+    mov 3, i
+    mov buf[i - K], c
+    mov 18, i
+    mov buf[i - K], c
+    mov 2, i
+    mov buf[i - K], c
+    call exit(0)
+}

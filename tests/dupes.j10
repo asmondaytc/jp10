@@ -422,8 +422,7 @@ function parse_size {
     if c = 't' || c = 'T' { mov 40, shift }
     if c != 0 {
         if shift = 0 && c != 'c' { return -1 }
-        inc at
-        if s[at] != 0 { return -1 }    # something after the suffix
+        if s[at + 1] != 0 { return -1 }    # something after the suffix
     }
     mov 0xFFFFFFFFFFFFFFFF, limit
     shr shift, limit
@@ -1217,9 +1216,7 @@ function folder_info {
     loop {
         cmp 0, r
         je break
-        mov r, i
-        dec i
-        if path[i] != '/' { break }    # no more slashes at its end
+        if path[r - 1] != '/' { break }    # no more slashes at its end
         dec r
     }
     if r = 0 { mov k, r }              # only slashes ("/"), or no / at all

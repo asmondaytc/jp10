@@ -1,0 +1,23 @@
+# --check: buf[i - K] past the end.
+program check
+
+const   K = 3
+
+buffers buf : u8[16]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx i : i16
+          r12 c : u8
+
+    mov 18, i
+    mov buf[i - K], c
+    mov 3, i
+    mov buf[i - K], c
+    mov 19, i
+    mov buf[i - K], c
+    call exit(0)
+}

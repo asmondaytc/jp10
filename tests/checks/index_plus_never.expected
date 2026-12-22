@@ -1,0 +1,1 @@
+tests/checks/index_plus_never.j10:17: check: index 0 + 16 is outside buf, which has 16 items

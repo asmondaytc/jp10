@@ -352,6 +352,9 @@ typedef struct Arg {
     char format;                /* inside print: 'c' char(x), 'w' width(x, n),
                                    'h' hex(x), or 0 */
     Expr *cols;                 /* width(x, n): the n */
+    int name_plus;              /* an index written NAME + K or NAME - K, K a
+                                   number or a constant's name: NAME may be a
+                                   variable (stage 10) */
 } Arg;
 
 /*
@@ -383,6 +386,9 @@ typedef struct {
     struct Place *load;         /* AB_LOAD: where the pointer is */
     long long disp;             /* bytes added */
     struct Place *index;        /* a variable index, or NULL */
+    long long index_plus;       /* the constant added to the variable index, as
+                                   in buf[n - 1]: it is in disp already
+                                   (--check) */
     long long index_length;     /* the length of the array the variable index
                                    counts in, or -1 if not known (--check) */
     const char *index_array;    /* its name, for --check's message */

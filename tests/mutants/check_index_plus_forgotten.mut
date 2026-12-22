@@ -1,0 +1,7 @@
+# --check tests the variable of buf[n + 2], not n + 2.
+file lower.c
+old
+    k = a->index_length - k;
+new
+    k = a->index_length;
+end

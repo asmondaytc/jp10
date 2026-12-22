@@ -1,0 +1,87 @@
+######################################################################
+##  indexplus: an index with a constant added or taken away
+######################################################################
+# buf[n - 1] and items[k + 2].b: the constant goes in the address, so no
+# register is needed for it and the index keeps its value.
+program indexplus
+use print
+
+const   K = 2
+
+struct  Item {
+            a: i64
+            b: i32
+            next: i32[5]
+        }
+
+data    small : u8[6]  = { 10, 11, 12, 13, 14, 15 }
+        longs : i64[6] = { 100, 101, 102, 103, 104, 105 }
+        names : reads *u8[4] = { "zero", "one", "two", "three" }
+        at    : i32 = 3
+        place : *i64 = 0
+buffers items : Item[4]
+
+functions
+    start()
+
+code
+function start {
+    stack here : i32[4]
+          from : u8
+    regs  rbx n  : i64
+          r12 w  : i32
+          r13 b  : u8
+          r14 p  : *i64
+          rbp q  : *Item
+          rax v  : i64
+          rcx c  : u8
+          rsi m  : i64
+          rdx x  : i32
+
+    mov 0, n
+    loop {
+        mov n, items[n].a
+        mov 7, items[n].b
+        inc n
+        cmp 4, n
+    } jl
+
+    mov 3, n
+    mov small[n - 1], c                # a 64-bit register: nothing else needed
+    call print(c, " ", small[n + 2], " ", small[n + K], " ", small[n - K], "\n")
+    mov longs[n - 3], v
+    call print(v, " ", longs[n + 1], "\n")
+    mov -1, w                          # a narrow index is widened, then added to
+    mov longs[w + 1], v
+    mov small[w + 6], c
+    call print(v, " ", c, "\n")
+    mov 0, b                           # 0 to 255, so b - 1 of a u8 is -1, not 255
+    lea longs[2], p
+    mov p[b - 1], v
+    mov p[b + 3], m
+    call print(v, " ", m, "\n")
+    mov longs[at - 1], v               # the index in memory
+    call print(names[n - 1], " ", v, "\n")
+    mov p, place
+    mov place[n - 4], v
+    call print(v, "\n")                # through a pointer kept in memory
+
+    mov 1, n
+    mov 40, items[n + 1].b             # items of 32 bytes: not 1, 2, 4 or 8
+    add 2, items[n + 1].b
+    lea items[n - 1], q
+    mov 5, q[n + 1].next[3]
+    mov 6, items[2].next[n - 1]
+    call print(items[2].a, " ", items[2].b, " ", items[2].next[3], " ", items[2].next[0], "\n")
+    mov 1, from
+    mov 9, here[from + 2]
+    mov 8, here[from - 1]
+    mov here[3], x
+    if here[from + 2] = 9 && here[from - 1] < x { call print("if ", x, "\n") }
+    mov n, v
+    cmp longs[n - 1], v
+    jl { call print("jl skips this\n") }
+    call print("n is still ", n, "\n")
+    call print_end()
+    call exit(0)
+}

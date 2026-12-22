@@ -1865,6 +1865,60 @@ static Place through_pointer(const Place *ptr)
     return m;
 }
 
+/* Is this name a variable: of the function, or in data or buffers? */
+static int is_variable(Ctx *ctx, const char *name)
+{
+    int si;
+
+    return find_local(ctx, name) != NULL || find_stack(ctx, name, &si) != NULL
+        || (find_const(ctx->prog, name) == NULL && global_line(ctx->prog, name) != 0);
+}
+
+/* The first variable in a sum, or NULL. */
+static const char *sum_variable(Ctx *ctx, const Expr *e)
+{
+    const char *v;
+
+    if (e == NULL)
+        return NULL;
+    if (e->kind == E_NAME && is_variable(ctx, e->name))
+        return e->name;
+    v = sum_variable(ctx, e->a);
+    return v != NULL ? v : sum_variable(ctx, e->b);
+}
+
+/*
+ * An index.  A variable may have one constant added or taken away, as in
+ * ways[k - 1] (stage 10): the constant goes in *plus, and the variable is
+ * the answer.  Nothing else goes with a variable in an index.
+ */
+static Place resolve_index(Ctx *ctx, const Arg *a, int line, long long *plus)
+{
+    const Expr *e = a->kind == A_EXPR ? a->expr : NULL;
+    const char *v = sum_variable(ctx, e);
+    Arg name;
+    Num n;
+
+    *plus = 0;
+    if (v == NULL)
+        return resolve(ctx, a, line);
+    if (!a->name_plus || !is_variable(ctx, e->a->name) || sum_variable(ctx, e->b) != NULL)
+        error_at(ctx->path, line, "%s is a variable, and only one constant can go with it in an "
+                 "index\n"
+                 "Write it after the variable, added or taken away, as in buf[n + 1].  "
+                 "Work out anything else first.", v);
+    n = eval_expr(ctx->prog, e->b, ctx->path);
+    if (n.negative || n.value > 0x3FFFFFFFULL)
+        error_at(ctx->path, line, "%s is too far to add to an index\n"
+                 "It can be 0 to 1073741823.", number_text(n.negative, n.value));
+    *plus = e->kind == E_ADD ? (long long)n.value : -(long long)n.value;
+    memset(&name, 0, sizeof name);
+    name.kind = A_NAME;
+    name.name = e->a->name;
+    name.line = a->line;
+    return resolve(ctx, &name, line);
+}
+
 /* One step along a place: .field or [index]. */
 static void step(Ctx *ctx, Place *p, const Access *acc)
 {
@@ -1933,7 +1987,8 @@ static void step(Ctx *ctx, Place *p, const Access *acc)
     p->whole = 0;
 
 index_item: {
-        Place idx = resolve(ctx, acc->index, acc->line);
+        long long plus;
+        Place idx = resolve_index(ctx, acc->index, acc->line, &plus);
         long long size = type_size(p->type);
 
         if (idx.kind == P_CONST) {
@@ -1953,7 +2008,13 @@ index_item: {
             if (p->addr.index != NULL)
                 error_at(path, acc->line, "this place has two variable indexes\n"
                          "Make a pointer to the first part with lea, then index that.");
+            if (plus * size > 0x3FFFFFFFLL || plus * size < -0x3FFFFFFFLL)
+                error_at(path, acc->line, "%s items of %lld bytes are too far for one address\n"
+                         "Make a pointer nearer to it with lea first.",
+                         number_text(0, (unsigned long long)(plus < 0 ? -plus : plus)), size);
+            p->addr.disp += plus * size;
             p->addr.index = copy_place(&idx);
+            p->addr.index_plus = plus;
             p->addr.index_length = p->addr.length;
             p->addr.index_array = p->addr.array;
             p->addr.scale = size;
@@ -2124,6 +2185,12 @@ static char *place_text(const Arg *a, int upto)
 
             snprintf(buf + n, sizeof buf - n, "[%s]", inner);
             free(inner);
+        } else if (acc->index->name_plus) {
+            const Expr *e = acc->index->expr;
+
+            snprintf(buf + n, sizeof buf - n, "[%s %c %s]", e->a->name,
+                     e->kind == E_ADD ? '+' : '-',
+                     e->b->kind == E_NUM ? e->b->text : e->b->name);
         } else {
             snprintf(buf + n, sizeof buf - n, "[...]");
         }

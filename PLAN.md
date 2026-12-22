@@ -485,6 +485,7 @@ Decimals use the processor’s own instruction names, because these behave diffe
 - **Indexing:** `argv[1]` and `at[n]` count items. Any item size works; sizes other than 1, 2, 4 and 8 use r11.
 - **Pointer steps:** `add` on a pointer adds exactly the number written. A constant that is not a multiple of the item size gives a warning, which catches a forgotten `sizeof`.
 - **An index of any integer type** works. One smaller than 64 bits is extended first, because the top half of its register may hold junk: a signed index is sign-extended and an unsigned one zero-extended, into `r11`, the way mixed sizes are. A 64-bit index already in a register needs no `r11`, unless the item size is odd.
+- **One constant can go with a variable index** (stage 10): `ways[k - 1]`, `files[n + 2].size`, `row[x + WIDE]`. A number or a name from `const`, after the variable, added or taken away, and nothing else: no second variable, no second constant, no `*`, no constant first. It goes into the address itself (`small-1(,%rbx,1)`), so it takes no instruction and no register, and the variable keeps its value. The sum is worked out in 64 bits, after a smaller index is extended: with a `u8` of 0, `p[b - 1]` is the item before `p`. The constant is at most 1,073,741,823, and so are the bytes it stands for. `--check` tests the sum, and says it as written: `index 14 + 2 is outside buf, which has 16 items`.
 - **`lea`** has two forms. `lea PLACE, dst` gives the address of any place: `lea buf, at`, `lea items[i].flags, p`. `lea p + n*S + K, dst`, with `S` being 1, 2, 4 or 8 and `+ K` optional, is plain byte arithmetic on a pointer and gives the same pointer type. `lea` into memory goes through `r11`.
 - **At most one variable index, and one pointer loaded from memory, in each place.** To reach `a[i].b[j]`, make a pointer to `a[i]` first with `lea`.
 - **Two scratch registers:** when the address needs one and the line's own work needs one, the address uses the `via` register and the line's own work uses `r11`.
@@ -1645,6 +1646,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 - Fixed (the test build only, `JP10_TEST_BUILD=1`): an `if` on memory whose address needs `r11`, such as `if grid[at] != 0` with an `i32` index, or a field of items of 24 bytes, filled `r11` with junk before the compare that used it, and the program crashed. A normal build was never wrong. Found by lightwall; `tests/ifmem.j10` holds it.
 - Fixed: a folder given to `jp10 build`, `run`, `check` or `asm`, or found where a library is looked for, was read as an empty file ("the file must start with: program NAME"). jp10 says it is a folder and stops.
 - New: `\r`, the byte 13, in strings and character constants, as `jp10 learn` now writes it too.
+- New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
@@ -1667,7 +1669,7 @@ The hand-written lessons have these changes since part 1: `if` where it gives gc
 *What the language lacked in part 2, and how often* (nothing was added):
 
 - A table of structs in `data` cannot have starting values: once (the 21 positions, written as six arrays side by side).
-- An index cannot be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more.
+- An index could not be a variable and a constant, `ways[k - 1]`: 3 times, each a line or two more. Added since (Ted): see "Notes for the next version".
 - "This line needs two scratch registers" for a text from a table of names as an argument of `print`: 3 times, each a `mov` into a register first.
 - A drone's `if` with four ways to go on nests, as there is no `else if`: once.
 
