@@ -1552,6 +1552,10 @@ check_learn() {     # JP10
         (cd "$ld" && "./drive_$lesson" "$lesson.in") > "$ld/$lesson.got" 2>&1
         cmp -s "$ld/$lesson.got" "$ld/$lesson.want" || { why="$lesson differs from its C"; return 1; }
     done
+    # its folder in TMPDIR goes, also when gcc refuses the C
+    mkdir "$ld/tmp"
+    TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
+    [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
     # the random functions (section 24): 100 inputs each, the normal build
     mkdir -p "$ld/random"
     writes cgen "$ld/random" 500
@@ -3923,6 +3927,32 @@ if section 24; then
 # memory left behind must be the same.
 LE="$OUT/learn"
 mkdir -p "$LE"
+
+# Its folder in TMPDIR is gone after every way out: C it can write, gcc
+# refusing the C or an option, a function that is not there, a name JP10
+# cannot have, and a function it refuses.
+LT=$OUT/learn/tmp         # said in full: it is removed
+rm -rf "$LT"
+mkdir -p "$LT"
+cp learn/count.c "$LE/2count.c"
+cp learn/count.c "$LE/loop.c"
+left=
+for try in "0 learn/count.c" "1 tests/learn/broken.c" "1 learn/count.c -- -fno-such-option" "1 learn/count.c nothing" \
+           "1 $LE/2count.c" "1 $LE/loop.c" "1 learn/bits.c"; do
+    TMPDIR=$PWD/$LT $JP10 learn ${try#* } > "$LE/left.out" 2>&1
+    status=$?
+    if [ $status != "${try%% *}" ] || [ -n "$(ls -A "$LT")" ]; then
+        left="$left jp10 learn ${try#* }: status $status, left $(ls -A "$LT");"
+        rm -rf "$LT"
+        mkdir "$LT"
+    fi
+done
+if [ -z "$left" ]; then
+    ok "learn: nothing is left in TMPDIR, whether it works or not (gcc refusing the C, and five more)"
+else
+    bad "learn: nothing is left in TMPDIR" "$left"
+fi
+
 learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
     src="${2:-learn}/$1.c"
     $JP10 learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"

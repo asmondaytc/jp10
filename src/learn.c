@@ -4889,6 +4889,16 @@ static void write_function(LFn *F)
 static char tmpdir[600];
 static char self_path[1024];
 
+/* The folder goes when jp10 ends, also at an error (atexit). */
+static void remove_tmpdir(void)
+{
+    char cmd[800];
+
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmpdir);
+    if (system(cmd) != 0)
+        return;
+}
+
 static void make_tmpdir(void)
 {
     const char *base = getenv("TMPDIR");
@@ -4902,19 +4912,12 @@ static void make_tmpdir(void)
 
         snprintf(tmpdir, sizeof tmpdir, "%s/jp10-learn-%lx-%d", base, stamp, tries);
         snprintf(cmd, sizeof cmd, "mkdir -m 700 '%s' 2> /dev/null", tmpdir);
-        if (system(cmd) == 0)
+        if (system(cmd) == 0) {
+            atexit(remove_tmpdir);
             return;
+        }
     }
     error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR.", base);
-}
-
-static void remove_tmpdir(void)
-{
-    char cmd[800];
-
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmpdir);
-    if (system(cmd) != 0)
-        return;
 }
 
 typedef struct {
@@ -5318,13 +5321,11 @@ int learn_main(int argc, char **argv)
         for (i = 0; f->base[i]; i++)
             if (!(isalnum((unsigned char)f->base[i]) || f->base[i] == '_')
                 || isdigit((unsigned char)f->base[0])) {
-                remove_tmpdir();
                 error_plain("%s.c: a library's name is the file's, and %s is not a JP10 name\n"
                             "Name the file with letters, digits and _, starting with a letter.",
                             f->base, f->base);
             }
         if (is_reserved_word(f->base)) {
-            remove_tmpdir();
             error_plain("%s is a JP10 word, so it cannot be the library's name\n"
                         "Give the C file another name.", f->base);
         }
@@ -5360,7 +5361,6 @@ int learn_main(int argc, char **argv)
             fns[i].index = i;
     }
     if (only != NULL && find_fn(only) == NULL) {
-        remove_tmpdir();
         error_plain("%s has no function %s\nThe functions are named as in the C.", cpath, only);
     }
     for (k = 0; k < nfns; k++) {
@@ -5388,7 +5388,6 @@ int learn_main(int argc, char **argv)
             break;
         if (bad == -2) {
             fputs(text, stdout);
-            remove_tmpdir();
             error_plain("jp10 learn: jp10 check refused what it wrote, outside any function:\n"
                         "    %s\nThis is a bug in jp10 learn.", msg != NULL ? msg : "");
         }
@@ -5402,7 +5401,6 @@ int learn_main(int argc, char **argv)
     for (k = 0; k < nfns; k++)
         if (fns[k].refused && (only == NULL || strcmp(only, fns[k].c->name) == 0))
             refused++;
-    remove_tmpdir();
     if (refused > 0) {
         fprintf(stderr, "jp10 learn: %d of %d function%s not written in JP10:", refused,
                 only != NULL ? 1 : nfns, (only != NULL ? 1 : nfns) == 1 ? "" : "s");
