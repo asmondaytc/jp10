@@ -11,7 +11,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 5. Decimals. Done below.
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
-8. uses, changes, library and reached warnings. Library names and the uses walk are below. A reached warning waits.
+8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
 9. jp10 names, where, places and public.
 10. The register walk.
 11. The register report.
@@ -403,6 +403,45 @@ The growth since piece 7, adding this walk's delta to the `fd1d1dd` growth:
 | `preserve` | 39 lines | 185 |
 | a call moved into a name, then tested | 45 pairs | 484 |
 | `if` where C would write `else if` | the walk reads 274 in 190 chains | |
+
+### Reached warnings
+
+This piece is `mark_reached` (`src/check.c` lines 5202–5225) and the reach driver in `check_program` (lines 5254–5304). `hold_warnings` is already what `note_warn` does, and it is not in this count.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `141693e` | 233 | 832 | 6,359 |
+| the C slice | 57 | 216 | 1,975 |
+
+That is 3.85 times the words. Four times this slice is 864 words, so the piece is under the stop by 32 words.
+
+A call, and a function handed to C, is recorded while the uses walk runs. `start`, and a function that never returns, still records those calls, and still does not warn about its own uses. After the libraries are checked, every function of the program is reached, and then every function those calls reach, including one reached only through another library function. A kept warning is printed only for a reached function. A library checked as the program prints every warning, because each of its functions is reached from its own body. `tests/libs7/reach/main.j10` matches: the warning is `quiet.j10:8`, and `unused` is silent. A pointer stepped by the wrong number of bytes is still printed as the body is checked. Holding that warning for a library function the program never reaches does not fit in the 32 words left.
+
+The uses section above left `make check` unrun. On `141693e`, before this piece, it was 2062 passed, 0 failed, 3 skipped. The three skips are nasmkit dupes (`dupes` is not in PATH, and `NASMKIT_DUPES` is unset). A skip is not a pass. `make check` does not compile `self/check.j10`.
+
+`sh self/ctest.sh` on 942 files: 838 matched, none failed, strict 196, later-accept 97, later-differ 0, padding-only 0, later-warn 7. Five files that only warn about a use or a change moved into the strict set and matched, including `tests/libs7/reach/main.j10`. The seven that remain warn about a register, a line that cannot run, or preserve putting a register back. The whole checker is 16,642 lines, 69,254 words, 513,601 characters. `self/ptree.j10` was not edited.
+
+The awkward walk is the one that matched piece 7. It read 247 in 139 chains there, and it reads 272 in 157 chains at `141693e` and here. The uses section above prints 274 in 190 from its own reading. This piece added no else-if. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 10,358 lines | 49,724 |
+| `regs` and `stack` | 1,906 lines | 6,650 |
+| `uses`, `changes`, `returns` | 506 lines | 2,323 |
+| `preserve` | 238 lines | 1,173 |
+| a call moved into a name, then tested | 452 pairs | 4,736 |
+| `if` where C would write `else if` | 272 in 157 chains | |
+
+The growth since `141693e`, same reading. These rows overlap, and they do not sum to 832.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 119 lines | 454 |
+| `regs` and `stack` | 25 lines | 91 |
+| `uses`, `changes`, `returns` | 19 lines | 86 |
+| `preserve` | 5 lines | 23 |
+| a call moved into a name, then tested | 7 pairs | 70 |
+| `if` where C would write `else if` | the walk reads 272 in 157 chains, before and after | |
 
 ## From main
 

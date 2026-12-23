@@ -115,14 +115,23 @@ first_error() {
 }
 
 # True when the file only warns, and a warning belongs to a later piece.
-# Overlap, struct padding and a pointer stepped by the wrong number of
-# bytes are this piece.  Any other warning is later.
+# Overlap, struct padding, a pointer stepped by the wrong number of
+# bytes, and a uses or changes name the function never touches are this
+# piece.  A register listed in changes and never written stays later.
+# Any other warning is later.
 later_warnings() {
     awk '
         /: error:/ { bad = 1 }
         /: warning:/ && index($0, "is in both the uses and the changes") > 0 { next }
         /: warning:/ && index($0, "not a multiple of its alignment") > 0 { next }
         /: warning:/ && index($0, "bytes, but it points to") > 0 { next }
+        /: warning:/ && index($0, "never reads it") > 0 { next }
+        /: warning:/ && index($0, "never changes it") > 0 {
+            getline nxt
+            if (index(nxt, "or move it to uses") > 0) next
+            ok = 1
+            next
+        }
         /: warning:/ { ok = 1 }
         END { exit (bad || !ok) ? 1 : 0 }
     ' "$1"

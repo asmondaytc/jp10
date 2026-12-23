@@ -1,10 +1,11 @@
 ######################################################################
 ##  check.j10: names, types, layout, places, instructions, decimals, if,
-##             calls, print, library names, uses and changes
+##             calls, print, library names, uses, changes, reached
 ######################################################################
 # Pieces 1, 2, 3, 4, 5, 6 and 7 of the checks, the library-name half of
-# piece 8, and the uses and changes walk.  The same errors, warnings and
-# exit code as ./jp10 check for this part: global names, functions, c
+# piece 8, the uses and changes walk, and the reached warnings.  The same
+# errors, warnings and exit code as ./jp10 check for this part: global
+# names, functions, c
 # lines, callbacks, the register and stack names of each body, constant
 # values, struct layout, where a place lives, the instruction that uses
 # it, including a decimal, a test in if, the arguments and result of a
@@ -13,7 +14,8 @@
 # struct in a public type, and a variable a function reads or writes
 # without listing it.  A place is resolved again for that walk.  A warning
 # of the file being checked is printed.  A library's warning is kept and
-# not printed yet: which functions the program reaches is still ahead.
+# printed only when the program reaches that function, including one
+# handed to C.  A library checked on its own prints every warning.
 # The first error wins, as in src/check.c.  A warning is printed and the
 # check goes on.
 #
@@ -268,6 +270,18 @@ struct  Prog {
             wrote_at: *i64
             handed: *Decl
             by: *Decl
+            quiet: i64
+        }
+        # One call, from the caller's own declaration to the callee's.
+        # The callee is the library's own declaration, not a copy.
+        Edge {
+            src: *Decl
+            dst: *Decl
+        }
+        # Warnings of one library function, printed if it is reached.
+        Held {
+            dc: *Decl
+            msg: *u8
         }
 
 data    syscall_file : *u8 = 0
@@ -281,6 +295,15 @@ data    syscall_file : *u8 = 0
         shown_call : reads *u8 = 0
         hold_on : i64 = 0
         hold_buf : *u8 = 0
+        edge_list : **u8 = 0
+        nedge : i64 = 0
+        edge_room : i64 = 0
+        reach_list : **u8 = 0
+        nreach : i64 = 0
+        reach_room : i64 = 0
+        held_list : **u8 = 0
+        nheld : i64 = 0
+        held_room : i64 = 0
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
@@ -891,12 +914,16 @@ functions
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call
         changes hold_on, hold_buf
+        changes edge_list, nedge, edge_room
+        changes held_list, nheld, held_room
         uses    word_names, word_kinds
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call
         changes hold_on, hold_buf
+        changes edge_list, nedge, edge_room
+        changes held_list, nheld, held_room
         uses    word_names, word_kinds
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1106,17 +1133,37 @@ functions
     var_call(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
+        changes edge_list, nedge, edge_room
         uses    word_names, word_kinds
     var_block(rdi w: *UsesWalk, rsi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
+        changes edge_list, nedge, edge_room
         uses    word_names, word_kinds
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
+        changes edge_list, nedge, edge_room
         uses    hold_on
         changes hold_buf
         uses    word_names, word_kinds
+    note_edge(rdi src: *Decl, rsi dst: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes edge_list, nedge, edge_room
+    saw_reach(rdi d: *Decl)
+        returns rax yes: i64
+        uses    reach_list, nreach
+    mark_reach(rdi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes reach_list, nreach, reach_room
+    keep_held(rdi d: *Decl, rsi msg: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes held_list, nheld, held_room
+    reach_from(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        changes reach_list, nreach, reach_room
+        uses    edge_list, nedge, held_list, nheld
     arg_text(rdi n: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -14736,9 +14783,10 @@ function place_funcs {
           bn : i64
           stmts : **Stmt
           hold0 : i64
+          msg : *u8
 
-    # hold is 1 for a library.  Its warnings are kept and not printed:
-    # which of them the program reaches is the next piece.
+    # hold is 1 for a library.  Its warnings are kept, and printed
+    # later only for a function the program reaches.
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov hold, hold0
@@ -14759,6 +14807,10 @@ function place_funcs {
                 mov fn.body.stmts, stmts
                 call place_block(prog, dc, fn, stmts, bn)
                 call check_vars(prog, dc, fn)
+                if hold0 != 0 {
+                    mov hold_buf, msg
+                    if msg != 0 { call keep_held(dc, msg) }
+                }
             }
             mov 0, hold_on
             inc i
@@ -16556,6 +16608,7 @@ function var_call {
         mov hit_lib, libn
         if cal = 0 { mov find_syscall(prog, nm), cal }
         if cal = 0 { return }
+        call note_edge(d0, cal)
         mov cal.varargs, y
         if y != 0 { mov varargs_decl(prog, d0, f0, s0, cal), cal }
         if y = 0 {
@@ -16592,21 +16645,24 @@ function var_call {
                 mov s0.args, abase
                 mov at_arg(abase, ai), ap
                 inc ai
-                lea vv, vp
-                call fill_val(prog, d0, f0, cal, ap, i, vp)
-                mov vv.kind, k
-                if k = V_PLACE {
-                    lea vv.pl, pp
-                    call var_read_place(w0, pp, line0)
-                }
-                if k = V_ADDRESS {
-                    mov cal.params, pbase
-                    mov at_param(pbase, i), pa
-                    mov 0, ro0
-                    mov pa.type, ty via rax
-                    if ty != 0 { mov ty.ro, ro0 via rax }
-                    lea vv.pl, pp
-                    call var_address_taken(w0, pp, ro0, line0)
+                mov w0.quiet, y
+                if y = 0 {
+                    lea vv, vp
+                    call fill_val(prog, d0, f0, cal, ap, i, vp)
+                    mov vv.kind, k
+                    if k = V_PLACE {
+                        lea vv.pl, pp
+                        call var_read_place(w0, pp, line0)
+                    }
+                    if k = V_ADDRESS {
+                        mov cal.params, pbase
+                        mov at_param(pbase, i), pa
+                        mov 0, ro0
+                        mov pa.type, ty via rax
+                        if ty != 0 { mov ty.ro, ro0 via rax }
+                        lea vv.pl, pp
+                        call var_address_taken(w0, pp, ro0, line0)
+                    }
                 }
             }
             inc i
@@ -16616,6 +16672,8 @@ function var_call {
         if k != 0 { mov 1, y }
         if cal = d0 { mov 1, y }
         mov cal.never_returns, k
+        if k != 0 { mov 1, y }
+        mov w0.quiet, k
         if k != 0 { mov 1, y }
         if y = 0 {
             mov 0, w0.handed
@@ -16652,19 +16710,23 @@ function var_call {
                     mov callback_of(prog, ap), cb
                     mov hit_lib, cblib
                     if cb != 0 {
-                        if cb != d0 {
-                            mov cb.never_returns, y via rax
-                            if y = 0 {
-                                mov cal, w0.handed
-                                mov cb, w0.by
-                                mov 0, home
-                                if cblib != 0 { mov home_named(prog, cblib), home }
-                                mov 0, y
-                                if cblib = 0 { mov 1, y }
-                                if home != 0 { mov 1, y }
-                                if y != 0 { call var_apply(w0, cb, line0, home) }
-                                mov 0, w0.handed
-                                mov 0, w0.by
+                        call note_edge(d0, cb)
+                        mov w0.quiet, y
+                        if y = 0 {
+                            if cb != d0 {
+                                mov cb.never_returns, y via rax
+                                if y = 0 {
+                                    mov cal, w0.handed
+                                    mov cb, w0.by
+                                    mov 0, home
+                                    if cblib != 0 { mov home_named(prog, cblib), home }
+                                    mov 0, y
+                                    if cblib = 0 { mov 1, y }
+                                    if home != 0 { mov 1, y }
+                                    if y != 0 { call var_apply(w0, cb, line0, home) }
+                                    mov 0, w0.handed
+                                    mov 0, w0.by
+                                }
                             }
                         }
                     }
@@ -16674,13 +16736,16 @@ function var_call {
         }
         mov 0, w0.by
         mov 0, w0.handed
-        mov s0.has_dest, y
-        if y != 0 {
-            lea s0.dest, ap
-            lea slot, pp
-            call clear_place(pp)
-            call resolve(prog, d0, f0, ap, line0, 0, pp)
-            call var_write_place(w0, pp, line0)
+        mov w0.quiet, y
+        if y = 0 {
+            mov s0.has_dest, y
+            if y != 0 {
+                lea s0.dest, ap
+                lea slot, pp
+                call clear_place(pp)
+                call resolve(prog, d0, f0, ap, line0, 0, pp)
+                call var_write_place(w0, pp, line0)
+            }
         }
     }
 }
@@ -16728,12 +16793,16 @@ function var_block {
                 mov 0, w0.handed
                 mov s0.line, line0
                 mov s0.kind, k
-                if k = S_OP { call var_op(w0, s0) }
-                if k = S_IF {
-                    mov s0.cond, c0
-                    call var_cond(w0, c0)
+                mov w0.quiet, y
+                if y = 0 {
+                    if k = S_OP { call var_op(w0, s0) }
+                    if k = S_IF {
+                        mov s0.cond, c0
+                        call var_cond(w0, c0)
+                    }
                 }
                 if k = S_CALL { call var_call(w0, s0) }
+                if y = 0 {
                 if k = S_RETURN {
                     mov s0.has_value, y
                     if y != 0 {
@@ -16774,6 +16843,7 @@ function var_block {
                         }
                     }
                 }
+                }
                 lea s0.body, bp
                 call var_block(w0, bp)
                 lea s0.other, bp
@@ -16794,6 +16864,7 @@ function check_vars {
           r15 n : i64
           rbp fnm : reads *u8
     stack y : i64
+          quiet0 : i64
           bytes : i64
           line0 : i64
           st : i64
@@ -16819,10 +16890,11 @@ function check_vars {
         if d0 = 0 { return }
         mov d0.name, fnm
         if fnm = 0 { lea t_empty, fnm }
+        mov 0, quiet0
         mov eq(fnm, "start"), y
-        if y != 0 { return }
+        if y != 0 { mov 1, quiet0 }
         mov d0.never_returns, y
-        if y != 0 { return }
+        if y != 0 { mov 1, quiet0 }
         mov prog.path, path0
         mov 0, readp
         mov d0.nused, n
@@ -16853,8 +16925,10 @@ function check_vars {
         mov path0, wp.path via rax
         mov readp, wp.read_at via rax
         mov writep, wp.wrote_at via rax
+        mov quiet0, wp.quiet via rax
         lea f0.body, bp
         call var_block(wp, bp)
+        if quiet0 != 0 { return }
         mov d0.nused, n
         mov d0.used, list
         mov 0, i
@@ -16917,6 +16991,183 @@ function check_vars {
     }
 }
 
+# Remember one call.  src and dst are the functions' own declarations.
+function note_edge {
+    regs rbx src0 : *Decl
+          r12 dst0 : *Decl
+          r13 raw : *u8
+          r14 box : *Edge
+    stack arr : **u8
+          np : *i64
+          rp : *i64
+
+    preserve rbx, r12-r14 {
+        mov src, src0
+        mov dst, dst0
+        mov heap_alloc(sizeof(Edge)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Edge, box
+        mov src0, box.src
+        mov dst0, box.dst
+        lea nedge, np
+        lea edge_room, rp
+        mov edge_list, arr
+        mov push_ptr(arr, np, rp, raw), arr
+        mov arr, edge_list
+    }
+}
+
+# 1 when this declaration was already marked reached.
+function saw_reach {
+    regs rbx d0 : *Decl
+          r12 i : i64
+          r13 n : i64
+          r14 cur : *u8
+          r15 raw : *u8
+          rbp arr : **u8
+    stack y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        mov 0, y
+        mov d0 as *u8, raw
+        mov reach_list, arr
+        mov nreach, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], cur
+            if cur = raw { mov 1, y }
+            inc i
+        }
+        mov y, yes
+    }
+}
+
+function mark_reach {
+    regs rbx d0 : *Decl
+          r12 y : i64
+          r13 raw : *u8
+    stack arr : **u8
+          np : *i64
+          rp : *i64
+
+    preserve rbx, r12, r13 {
+        mov d, d0
+        if d0 = 0 { return }
+        mov saw_reach(d0), y
+        if y != 0 { return }
+        mov d0 as *u8, raw
+        lea nreach, np
+        lea reach_room, rp
+        mov reach_list, arr
+        mov push_ptr(arr, np, rp, raw), arr
+        mov arr, reach_list
+    }
+}
+
+# Keep one library function's warnings with its declaration.
+function keep_held {
+    regs rbx d0 : *Decl
+          r12 msg0 : *u8
+          r13 raw : *u8
+          r14 box : *Held
+    stack arr : **u8
+          np : *i64
+          rp : *i64
+
+    preserve rbx, r12-r14 {
+        mov d, d0
+        mov msg, msg0
+        mov heap_alloc(sizeof(Held)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Held, box
+        mov d0, box.dc
+        mov msg0, box.msg
+        lea nheld, np
+        lea held_room, rp
+        mov held_list, arr
+        mov push_ptr(arr, np, rp, raw), arr
+        mov arr, held_list
+    }
+}
+
+# Mark every function of this file, follow calls, then print the
+# warnings of the library functions that were reached.
+function reach_from {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 fn : *FuncDef
+          r15 dc : *Decl
+          rbp base : **FuncDef
+    stack more : i64
+          y : i64
+          nm : reads *u8
+          arr : **u8
+          one : *u8
+          boxe : *Edge
+          boxh : *Held
+          msg : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.n_body, n
+        mov prog.body, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov base[i], fn
+            mov fn.name, nm
+            if nm = 0 { lea t_empty, nm }
+            mov find_decl(prog, nm), dc
+            if dc != 0 { call mark_reach(dc) }
+            inc i
+        }
+        loop {
+            mov 0, more
+            mov nedge, n
+            mov edge_list, arr
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                mov arr[i], one via rax
+                mov one as *Edge, boxe
+                mov boxe.src, dc via rax
+                mov saw_reach(dc), y
+                if y != 0 {
+                    mov boxe.dst, dc via rax
+                    mov saw_reach(dc), y
+                    if y = 0 {
+                        call mark_reach(dc)
+                        mov 1, more
+                    }
+                }
+                inc i
+            }
+            if more = 0 { break }
+        }
+        mov nheld, n
+        mov held_list, arr
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *Held, boxh
+            mov boxh.dc, dc via rax
+            mov saw_reach(dc), y
+            if y != 0 {
+                mov boxh.msg, msg via rax
+                call eprint(msg)
+            }
+            inc i
+        }
+    }
+}
 
 function check_piece {
     regs rbx prog : *Prog
@@ -17041,6 +17292,7 @@ function start {
         call check_tree(prog)
         call place_funcs(prog, 0)
         call place_libs(prog)
+        call reach_from(prog)
         call exit(0)
     }
 }
