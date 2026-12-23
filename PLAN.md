@@ -2252,6 +2252,176 @@ functions
 15. **More shortcuts.** Suggested: Ctrl+N, Ctrl+O, Ctrl+Shift+S, Ctrl+Q, Ctrl+K for a link, and Ctrl+Shift+Z and Ctrl+Y for redo.
 16. **Where it lives.** Suggested: `apps/mdedit/`, beside `games/`. Its libraries start with `md`, so another name would change one file and one text.
 
+**Stage 12: where it stands** (kept up to date during the stage; enough to carry on from).
+
+*What Ted asked for (Dec 22, 2026).* A terminal window written in JP10, `jpterm`, talking to the X server over its socket with system calls only: no Xlib, no XCB, no GTK, no C library. It runs a shell, shows what programs write, and sends them the keys. If the window side works, it becomes the start of a small JP10 window library for simple programs; rich programs like mdedit stay on GTK. *The finish line:* bash runs in it; the JP10 `term` programs (`tests/menu.j10` and friends) work in it; less and vi are usable in it; `cat` of a large file is quick; idle, it uses almost no processor.
+
+*Rules from Ted for the whole stage.* The language is frozen: nothing is added to it. Anything awkward goes in each part's report with a count. Each report also counts the system calls the code makes, and how many of their results are not checked: evidence for the 2.0 round (`ask` / `asks`). The X11 code starts as a library beside the program, not in `lib/`; it moves there only when Ted decides it has proved itself. Window tests only in an Xvfb of their own. Stop after each part and report. *Not in this stage,* each on the later list: register lights and a memory view in the window, the clipboard, scrollback search, Unicode beyond what the font has, input methods, Wayland.
+
+*Part 1 (on paper): done, and Ted answered the questions.* The rest of this section is it. It has no code, so no system calls to count. Part 2 waits for Ted's word.
+
+*Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: it is ignored around each write and put back, as the process library does.
+
+"Looked up" means tried or read on this computer; "expected" means not tried yet.
+
+*Ted's answers (Dec 22, 2026): all as suggested*
+
+1. The name is `jpterm`: `apps/jpterm/`, `docs/jpterm.md`.
+2. `socket`, `connect` and `uname` go into `lib/syscalls.j10`. A program with a function of its own of one of these names has to rename it: for the notes of the version after 1.3.
+3. `TERM` is `xterm-256color`.
+4. The font is X's `9x18` and `9x18B`.
+5. `ChangeGC` and `GetModifierMapping` are used too.
+6. A table of widths; a wide character is an empty box two columns wide.
+7. On resize lines are cut or padded, not wrapped again. tmux wraps them, so the normal screen is compared only after the program has drawn afresh.
+8. No scrolling back in this stage; the screen model leaves room for it.
+
+*1. X11 requests and events*
+
+| Request | For |
+| --- | --- |
+| Connection setup | Screen, root, visual, depth, ids, order of bits and bytes, longest request |
+| CreateWindow, MapWindow | The window |
+| CreateGC, ChangeGC | Foreground and background |
+| PolyFillRectangle | Empty areas and the cursor |
+| PutImage | Text |
+| InternAtom, ChangeProperty | The title, WM_PROTOCOLS, WM_DELETE_WINDOW |
+| GetKeyboardMapping, GetModifierMapping | Keys |
+
+`GetImage` is used by the tests only.
+
+**Events:** Expose, KeyPress, ConfigureNotify, ClientMessage, FocusIn, FocusOut. **MappingNotify** comes without being asked for, when the keyboard layout changes: the keys are read again. Any other event is passed over. An error is kept, with the request it belongs to.
+
+**Text as one-bit pictures.** PutImage can send one bit per pixel, and the server fills in the GC's two colours. A row of 80 characters is about 1.7 KB that way, and 52 KB with four bytes per pixel. It also stays far below the limit of 262,140 bytes per request that holds without the BIG-REQUESTS extension. One request goes out for each run of characters of one colour.
+
+**Colours** need a TrueColor visual, whose masks give the pixel. On any other screen it says so and ends.
+
+**No deadlock:** the socket never blocks. `poll` watches it for reading always, and for writing only while something is waiting to go.
+
+*2. Finding the server*
+
+- `DISPLAY` is `:N` or `:N.S`, or `unix:N`. The socket is `/tmp/.X11-unix/XN`. A name of another computer (`host:0`, as `ssh -X` gives) is refused with a message that says so: that needs TCP, which is not in this stage.
+- The cookie comes from `$XAUTHORITY`, else `~/.Xauthority`: records of family, address, display number, name and data, with two-byte lengths, high byte first. The one taken is `MIT-MAGIC-COOKIE-1` with this display's number (or none), for this computer's name or for any. A file cut short ends the search and is never read past its end.
+- **With no cookie it still tries,** with empty authorisation, since a server may let the user in without one. If refused, it prints the server's own reason and which file it looked in, and ends with status 1.
+- No `DISPLAY`, no socket, or a refusal: one line on standard error each, before any shell is started.
+
+*3. The font*
+
+| Font | Bold | Box drawing | Licence |
+| --- | --- | --- | --- |
+| **X `9x18`, `9x18B`** | yes | all 128 | "Public domain font. Share and enjoy." |
+| X `10x20` | no | all 128 | the same |
+| X `8x13`, `8x13B` | yes | all 128 | the same |
+
+Looked up in the files installed here. 80 by 24 is 720 by 432 pixels. The bold has 15 of the 128 box characters, so those come from the regular one.
+
+**Stored** in `jpfont.j10` as an array in `data`: 18 numbers of 16 bits for each glyph, and a table of ranges for finding one. Taken: Latin, Greek, Cyrillic, punctuation, arrows, maths, box drawing, blocks and braille: 1,387 regular and 533 bold glyphs, about 70 KB. Tried with 4,766 made-up glyphs: jp10 builds that in 0.06 s, so size is no problem.
+
+A small JP10 tool turns the BDF files into it. The BDF files are kept in the repo with their public domain line. A character that is not in the font is an empty box.
+
+*4. Keys*
+
+Keysym from the keycode's row in the mapping: Shift takes the second column, Caps Lock only for letters, Num Lock only for the number pad, AltGr the third level.
+
+| Key | Bytes |
+| --- | --- |
+| A character | UTF-8 |
+| Ctrl with `@ A-Z [ \ ] ^ _` or space | 0 to 31; Ctrl+? is 127 |
+| Alt with a key | ESC, then the key's bytes |
+| Enter, Tab, Shift+Tab, Escape, Backspace | 13, 9, `ESC [ Z`, 27, 127 |
+| Arrows, Home, End | `ESC [ A`, or `ESC O A` in application mode |
+| Insert, Delete, Page Up, Page Down | `ESC [ 2 ~`, `3 ~`, `5 ~`, `6 ~` |
+| F1 to F4, F5 to F12 | `ESC O P` to `S`, `ESC [ 15 ~` to `24 ~` |
+| Those with Shift, Alt or Ctrl | xterm's form, such as `ESC [ 1 ; 5 C` |
+
+**No input methods leaves out** dead keys (´ then e), the Compose key, and typing Chinese, Japanese or Korean. AltGr characters work.
+
+*5. Escape codes*
+
+**TERM is `xterm-256color`:** it is known on nearly every computer reached by `ssh`, and has the other screen, 256 colours and the keys above. `linux` has no other screen in terminfo; `vt220` has no colours; `tmux-256color` is missing on older systems. The price: some programs then ask xterm questions, so those must be answered or passed over cleanly.
+
+| Kind | Codes |
+| --- | --- |
+| All `lib/term` sends | `CSI ?1049h/l`, `H` with and without numbers, `2J`, `m`, `?25h/l` |
+| Control | BEL (nothing), BS, TAB, LF, VT, FF, CR, SO, SI |
+| Cursor | `A B C D E F G H d f`, `ESC 7 8`, `CSI s u` |
+| Erase, insert, delete | `J K X @ P L M`; erased cells take the background colour |
+| Scroll | `r S T`, `ESC D E M` |
+| Repeat, tabs | `b`; `ESC H`, `CSI g I Z` |
+| Styles | bold, dim, italic (drawn as underlined), underline, blink (drawn steady), reverse, hidden, struck out; 16, 256 and 24-bit colours |
+| Modes | `4`, `?1 ?6 ?7 ?25 ?47 ?1047 ?1048 ?1049`, `ESC = >` |
+| Character sets | `ESC ( 0`, `ESC ( B`, and `)`: the line drawing set |
+| Answers | `CSI c` (a VT100 with extras), `5n`, `6n` |
+| Whole | `ESC c`, `CSI ! p`, `ESC # 8`; `OSC 0` and `2` set the title |
+
+**Read to their end and dropped:** every other CSI, OSC, DCS, APC and PM, however long. That covers the mouse, bracketed paste, `OSC 52` (which writes the clipboard) and colour questions. The title can never be read back, so no program can have text typed for it.
+
+**It does not do** sixel or other pictures, the mouse, blinking, double-size lines, 132 columns, right-to-left text or combining accents (dropped).
+
+This list is from terminfo and from what I know of these programs. I haven't recorded bash, less and vi sending it: that is the first job of part 3, and whatever is missing is added then.
+
+*6. The pseudo-terminal*
+
+1. Open `/dev/ptmx` (`O_RDWR`, `O_NOCTTY`, closed at exec); `TIOCSPTLCK` with 0; `TIOCGPTN` for the number; `TIOCSWINSZ`.
+2. `fork`. The child: `setsid`; opens `/dev/pts/N`; `TIOCSCTTY`; `dup2` onto 0, 1 and 2; signals back to their defaults; `execve`.
+3. Runs `$SHELL`, else `/bin/sh`; or a command given after the name.
+4. Each ConfigureNotify with a new number of rows or columns sends `TIOCSWINSZ`; the kernel then signals the program.
+5. Reading gives `EIO` when the last program there has ended: then `wait4`, the window closes, and it ends with the shell's status. Closing the window closes `/dev/ptmx`, and the kernel sends HUP to what runs there.
+
+**The process library doesn't fit here.** Its three functions give the child this program's own files, pipes or `/dev/null`, never a terminal of its own, and its way of starting a program is private. So this has its own child, about 60 lines.
+
+The environment is no problem: this is a program, not a library, so `start` has `argv`, and the environment lies right after it. `TERM` is replaced; `LINES` and `COLUMNS` are left out.
+
+*7. The referee: tmux*
+
+The same bytes go to both. tmux runs on a socket of its own, with no settings file, 80 by 24 and other sizes.
+
+- **Characters and colours:** `capture-pane -p -e -N`. Tried: it gives colours, styles, and coloured empty cells to the end of the line. A checker in C, `tests/tools/panesame.c`, turns that and the terminal's dump into cells and compares each one: character, both colours, styles.
+- **Cursor and modes:** `display-message -p` with `cursor_x`, `cursor_y`, `cursor_flag`, `alternate_on`, the scroll region, and the insert, wrap, origin and keypad flags. Tried: with the last column just written, tmux gives column 80, so that state is compared too.
+- **Known differences** go in one file, each with its reason, and a difference that never happens fails the test. Expected: resizing, combining accents, italics, and codes only tmux knows.
+- **Random sequences:** the generator uses the list in 5, and junk that both must drop. A failing one is made shorter by itself until it is a few bytes.
+- tmux 3.8 is here; Ubuntu 24.04 has an older one. Without tmux these are skipped by name.
+
+*The files*
+
+| File | What | Lines, about |
+| --- | --- | --- |
+| `xconn.j10` | Socket, cookie, setup, requests out, events in, errors | 700 |
+| `xkeys.j10` | Keycode and modifiers to keysym, to bytes | 350 |
+| `xwin.j10` | Window, rectangles, text, title, closing | 400 |
+| `jpfont.j10` | The glyphs, written by the tool | 2,000, made |
+| `bdffont.j10` | The tool | 200 |
+| `xdemo.j10` | Part 2's demo | 150 |
+| `jpscreen.j10` | The screen model; knows no window | 1,100 |
+| `jpshow.j10` | Bytes in, dump of the screen out | 150 |
+| `jppty.j10` | The pseudo-terminal | 200 |
+| `jpterm.j10` | The loop, what to redraw, `start` | 400 |
+
+The libraries know only what is above them in this order, so `jpscreen` and `xkeys` are tested without a window. No C library anywhere: a test looks for `libc` in the finished program.
+
+**A cell** is 16 bytes: character, foreground, background, styles. Each row has a mark for "changed".
+
+**The loop:** `poll` on the X socket and the terminal. It reads up to 64 KB from the program, looks at the keys, and draws at most 60 times a second, only the changed rows. Keys are looked at every round, so Ctrl+C gets through while a program prints forever. With nothing to do it sleeps in `poll` with no time limit, as the cursor doesn't blink.
+
+*The parts and their tests*
+
+| Part | Tests |
+| --- | --- |
+| 2. Window library | Xvfb of its own. Pixels read back and compared with the font. Keys by xdotool. Made to fail: no `DISPLAY`, no server, wrong cookie, no cookie, a cookie file cut short, the server ending at start and in the middle, a server that answers in small pieces (a small C program as the server) |
+| 3. Screen model | Every code by hand against tmux; recordings; random sequences and junk; the same bytes cut at every place give the same screen; the three builds; nothing written outside the screen (guard pages) |
+| 4. Terminal | The shell's `stty size` after a resize; only changed rows sent, counted; the window against the dump, pixel by pixel; no child, file or memory left |
+| 5. Real programs | bash, menu and the other `term` programs, less, vi, a large cat, Ctrl+C on a program that prints forever, closing while one runs. Measured beside xterm in the same Xvfb |
+| 6. Docs | Every example built; GTK, SDL and this one: what each is for |
+
+Each part has its own broken copies and its line in `make sabotage`.
+
+**Suggested targets, for you to change:** `cat` of 10 MB in under a second; no processor time at all in a minute idle; under 10 MB of memory.
+
+*What may go wrong*
+
+- **vi asks more questions than expected** as `xterm-256color`. Then the answer is added, or TERM changes.
+- **tmux is right only in its own way.** Where it differs from xterm, I say so and you decide.
+- **The language:** no change is needed that I can see. Expected to be awkward and counted: many byte offsets in requests, and `else if` in the parser of codes, where a table does most of it.
+
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1". **1.2** adds SDL and `return f(x)`; `jp10 --version` prints `JP10 1.2`. Its notes are "Notes for version 1.2".
 
 **Stage 1 limits.** Constants are plain decimal numbers, with an optional minus sign, checked against the type of the parameter they go into. Hex numbers and character constants such as `'\n'` come in stage 2. Registers are not checked against contracts until stage 3: in stage 1 every argument is a constant or an address, so the order of the loads cannot overwrite anything.
