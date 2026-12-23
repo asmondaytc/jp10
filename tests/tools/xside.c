@@ -3,6 +3,8 @@
  *   xside keys STATE...  what Xlib makes of every key, with these states:
  *                        a line for each with its code, state, keysym (1 for
  *                        a letter that has two), its character in UTF-8, and with Ctrl the byte
+ *   xside letters 0      gives keys an asterisk and with Shift one small letter,
+ *                        and says which: the key's number and the keysym
  *   xside quit ID        presses the window's close button
  *   xside noise ID       sends it messages it did not ask for
  *   xside take ID        takes the window away
@@ -136,6 +138,17 @@ int main(int argc, char **argv)
                 } else printf(" .");
                 putchar('\n');
             }
+    } else if (!strcmp(argv[1], "letters")) {
+        KeySym pair[2] = { XK_asterisk, 0 };
+        int code = 10, sym;
+        for (sym = 0xb5; sym <= 0x100; sym++) {
+            if (sym > 0xb5 && sym < 0xdf) sym = 0xdf;
+            if (sym == 0xf7) continue;              /* the division sign */
+            while (code == 22 || code == 23 || code == 36 || code == 37) code++;    /* not Shift and the like */
+            pair[1] = sym == 0x100 ? XK_idotless : (KeySym) sym;
+            XChangeKeyboardMapping(d, code, 2, pair, 1);
+            printf("%d %lx\n", code++, pair[1]);
+        }
     } else return 2;
     XCloseDisplay(d);
     return 0;

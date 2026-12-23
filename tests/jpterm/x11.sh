@@ -162,14 +162,30 @@ export DISPLAY=":$number"
 # their own (Print, Pause and the like) and nothing to send; and AltGr with
 # two layouts, which the server's old table of keys does not tell apart.
 one="0 1 2 3 4 5 16 17 18 19 20 128 129 132 144 148"
-# Older keyboard data has another rule for Shift on the number pad, which
-# jpterm does not follow: with it, exactly the lines of pad.older differ.
-xkb=$(pkg-config --modversion xkeyboard-config 2> /dev/null)
-since=$(sed -n 's/^before //p' "$T/pad.older")
-older=
-case $xkb in
-    [0-9]*) [ "$xkb" = "$since" ] || [ "$(printf '%s\n' "$xkb" "$since" | sort -V | head -1)" != "$xkb" ] || older=yes ;;
-esac
+# Older keyboard data, and an older Xlib, give something else for a few keys,
+# which jpterm does not follow: with them, exactly the lines of pad.older and
+# of caps.older differ.
+version_of() { pkg-config --modversion "$1" 2> /dev/null; }
+older() {       # FILE VERSION: is it before the one the file names?
+    since=$(sed -n 's/^before //p' "$T/$1")
+    case $2 in
+        [0-9]*) [ "$2" != "$since" ] && [ "$(printf '%s\n' "$2" "$since" | sort -V | head -1)" = "$2" ] ;;
+        *) return 1 ;;
+    esac
+}
+known() {       # FILE VERSION WORDS: puts its lines in the place of jpterm's in $W/got
+    older "$1" "$2" || return 0
+    awk 'NR == FNR { if (/^[0-9].* = /) { split($0, half, " = "); to[half[1]] = half[2] } next }
+        $0 in to { $0 = to[$0]; n++ }
+        { print }
+        END { print n + 0 > "'"$W/known"'" }' "$T/$1" "$W/got" > "$W/got.older"
+    mv "$W/got.older" "$W/got"
+    [ "$(cat "$W/known")" = 0 ] && return
+    if [ -z "$note" ]; then note=", but for"; else note="$note, and for"; fi
+    note="$note the $(cat "$W/known") $3 $2 has otherwise"
+}
+xkb=$(version_of xkeyboard-config)
+xlib=$(version_of x11)
 for layout in us de fr es cz gb us,gr us,ru ru,us; do
     case $layout in *,*) states="0 1 2 3 4 5 16 18 20 8192 8193 8194 8195 8196 8197 8208" ;; *) states=$one ;; esac
     if ! setxkbmap $layout 2> "$W/setxkbmap"; then
@@ -178,21 +194,15 @@ for layout in us de fr es cz gb us,gr us,ru ru,us; do
     fi
     timeout 20 "$D/keydrive" $states 2>&1 | grep -v -E '^(93|107|127|201|202) ' > "$W/got"
     note=
-    if [ "$older" = yes ]; then
-        awk 'NR == FNR { if (/^[0-9].* = /) { split($0, half, " = "); to[half[1]] = half[2] } next }
-            $0 in to { $0 = to[$0]; n++ }
-            { print }
-            END { print n + 0 > "'"$W/pad"'" }' "$T/pad.older" "$W/got" > "$W/got.older"
-        mv "$W/got.older" "$W/got"
-        [ "$(cat "$W/pad")" = 0 ] || note=", but for the $(cat "$W/pad") of the number pad that xkeyboard-config $xkb has otherwise"
-    fi
+    known pad.older "$xkb" "of the number pad that xkeyboard-config"
+    known caps.older "$xlib" "with Caps Lock that libX11"
     timeout 20 "$D/xside" keys $states 2>&1 | grep -v -E '^(93|107|127|201|202) ' > "$W/want"
     # xterm gives Ctrl and ? as 7f; Xlib leaves it as it is
     sed 's/ 3f 3f 3f$/ 3f 3f 7f/' "$W/want" > "$W/want.xterm"
     if [ "$(wc -l < "$W/want")" -gt 3000 ] && cmp -s "$W/got" "$W/want.xterm"; then
         pass "layout $layout: every key with $(echo $states | wc -w) sets of Shift, Lock, Ctrl, Num Lock and AltGr gives the character Xlib does$note"
     else
-        fail "layout $layout: every key gives the character Xlib does" "$(wc -l < "$W/want") lines, xkeyboard-config ${xkb:-with no version}, different: $(diff "$W/got" "$W/want.xterm" | grep -c '^<')" \
+        fail "layout $layout: every key gives the character Xlib does" "$(wc -l < "$W/want") lines, xkeyboard-config ${xkb:-with no version}, libX11 ${xlib:-with no version}, different: $(diff "$W/got" "$W/want.xterm" | grep -c '^<')" \
             "$(diff "$W/got" "$W/want.xterm" | head -6)"
     fi
 done
@@ -207,6 +217,28 @@ if await grep -q '^key 7a 0: 7a ' "$W/out" && [ "$(grep -c '^key ' "$W/out")" = 
     pass "the layout is changed while it runs: the same key is y, and then z"
 else
     fail "the layout is changed while it runs" "$(tail -4 "$W/out")"
+fi
+"$D/xside" quit "$id"
+ended 0
+# Caps Lock with each small letter of Latin-1, and the i without a dot, alone
+# on its key: the capital's keysym, exactly.  Three capitals are beyond
+# Latin-1, so theirs is 1000000 and the number; the last is within it.
+"$D/xside" letters 0 > "$W/letters"
+demo
+xdotool windowfocus "$id"
+xdotool key Caps_Lock keydown shift
+for code in $(cut -d' ' -f1 "$W/letters"); do xdotool key $code; done
+xdotool keyup shift key Caps_Lock
+awk '{ up = $2 == "b5" ? "100039c ce 9c" : $2 == "df" ? "1001e9e e1 ba 9e" : $2 == "ff" ? "1000178 c5 b8" : $2 == "2b9" ? "49 49" : ""
+       if (up == "") { hex = "0123456789abcdef"; high = index(hex, substr($2, 1, 1)) - 2
+                       up = substr(hex, high, 1) substr($2, 2) " c3 " substr(hex, high - 4, 1) substr($2, 2) }
+       sub(" ", " 3: ", up); print "key " up " " }' "$W/letters" > "$W/capitals"
+await sh -c "[ \$(grep -c '^key [0-9a-f]* 3: ' '$W/out') -ge 34 ]"
+grep '^key [0-9a-f]* 3: ' "$W/out" > "$W/pressed"
+if [ "$(wc -l < "$W/capitals")" = 34 ] && cmp -s "$W/capitals" "$W/pressed"; then
+    pass "Caps Lock with a letter alone on its key: the 34 capitals and their keysyms, those of \302\265, \303\237 and \303\277 beyond Latin-1 too"
+else
+    fail "Caps Lock with a letter alone on its key gives its capital" "$(diff "$W/capitals" "$W/pressed" | head -8)"
 fi
 "$D/xside" quit "$id"
 ended 0

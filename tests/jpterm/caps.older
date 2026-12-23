@@ -1,0 +1,9 @@
+# caps.older: Caps Lock with a letter whose capital is beyond Latin-1, alone
+# on its key, as Xlib (libX11) before 1.8.11 has it: it takes the capital's
+# number for a keysym, 39c in place of 100039c, and that is no character.
+# On the French layout that is the micro sign, U+00B5, with U+039C.
+# jpterm's line, =, and the older Xlib's, as in pad.older.  x11.sh takes
+# these for right only with a version before this one:
+before 1.8.11
+51 3 1 ce9c . = 51 3 39c - .
+51 19 1 ce9c . = 51 19 39c - .
