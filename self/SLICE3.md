@@ -12,7 +12,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
-9. jp10 names, where, places and public.
+9. jp10 names, where, places and public. Names are below. Where and public are 9b.
 10. The register walk.
 11. The register report.
 
@@ -442,6 +442,43 @@ The growth since `141693e`, same reading. These rows overlap, and they do not su
 | `preserve` | 5 lines | 23 |
 | a call moved into a name, then tested | 7 pairs | 70 |
 | `if` where C would write `else if` | the walk reads 272 in 157 chains, before and after | |
+
+### Names
+
+This piece is `names_report` and the walk under it (`src/check.c` lines 5306–5555). Where a name is declared, and what a library makes public, are 9b. Squeezing this half under a names-only stop would have meant a shorter walk, and the walk stays.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `c083d83` | 1,261 | 4,252 | 33,048 |
+| the C slice | 214 | 880 | 7,502 |
+
+That is 4.83 times the words. Four times this slice is 3,520 words, so the piece is past that stop by 732 words. The whole of names, where and public together is past its stop as well, so where and public are their own piece.
+
+`jp10 names FILE` prints `path:line: name` for each name the code uses that nothing declares, once for each line. A program that declares every name prints nothing. `tests/errors/check_name_unknown.j10` prints `tests/errors/check_name_unknown.j10:8: usage`. A call of a library function does not list that function. The check path is unchanged.
+
+`sh self/test.sh` after the edits: reader 978 files, parser 953 files, checker 942 files, 838 matched, none failed, strict 196, later-accept 97, later-differ 0, padding-only 0, later-warn 7. `make check` was not run. It does not compile `self/check.j10`, and this commit stays under `self/`. The whole checker is 17,903 lines, 73,506 words, 546,649 characters. `self/ptree.j10` was not edited.
+
+The awkward walk is the one that matched piece 7. It read 272 in 157 chains at `c083d83`, and it reads 285 in 164 here. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 11,079 lines | 52,152 |
+| `regs` and `stack` | 2,025 lines | 7,100 |
+| `uses`, `changes`, `returns` | 580 lines | 2,691 |
+| `preserve` | 266 lines | 1,308 |
+| a call moved into a name, then tested | 488 pairs | 5,084 |
+| `if` where C would write `else if` | 285 in 164 chains | |
+
+The growth since `c083d83`, same reading. These rows overlap, and they do not sum to 4,252.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 721 lines | 2,428 |
+| `regs` and `stack` | 119 lines | 450 |
+| `uses`, `changes`, `returns` | 74 lines | 368 |
+| `preserve` | 28 lines | 135 |
+| a call moved into a name, then tested | 36 pairs | 348 |
+| `if` where C would write `else if` | the walk reads 285 in 164 chains; it read 272 in 157 at `c083d83` | |
 
 ## From main
 
