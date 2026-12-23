@@ -546,6 +546,15 @@ text    t_dotj = ".j10"
         t_oddix = "the index of an odd-sized item"
         t_asmblk = "the asm block"
         t_call = "the call"
+        t_the_if = "the if"
+        t_retv = "the value being returned"
+        t_theret = "the return"
+        t_skip_loop = "skips the loop"
+        t_go_back = "goes back"
+        t_to_else = "goes to the else"
+        t_skips = "skips the block"
+        t_leaves = "leaves the loop"
+        t_never = "this line can never run\n    The lines before it always leave the block: a break, a continue, a return, an exit or a loop that never ends.\n"
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -1618,6 +1627,71 @@ functions
         changes rdi, rsi
     jump_sides(rdi w: *RegWalk, rsi jump: reads *u8, rdx in: *State, rcx taken: *State, r8 fall: *State)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    find_loop(rdi w: *RegWalk, rsi s: *Stmt)
+        returns rax found: *LoopState
+        changes rcx, rdx, rsi, rdi, r8-r11
+    if_scratch(rdi w: *RegWalk, rsi c: *Cond)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    state_copy(rdi src: *State)
+        returns rax st: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+    merged(rdi a: *State, rsi b: *State, rdx w: *RegWalk)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+    walk_jump(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds
+    walk_if(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds, keep_order
+    walk_plain(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
+        changes rax, rdx, rsi, rdi, r8-r11
+    walk_pblock(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_loop(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
+    walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
+        returns rax out: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -23741,6 +23815,956 @@ function jump_sides {
             lea taken0.flags, side
             call copy_flags(side, inf)
         }
+    }
+}
+
+# The loop a break or continue names.  The statement does not keep the
+# target, so this is the same search the checker already made: the
+# innermost loop, or the named one around this line.
+function find_loop {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 i : i64
+          r14 cur : *LoopState
+          r15 base : *LoopState
+    stack want : reads *u8
+          got : reads *u8
+          head : *Stmt
+          y : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov w0.loops, base
+        mov w0.nloops, i
+        mov s0.loop_name, want
+        if want = 0 {
+            if i <= 0 {
+                mov 0, found
+                return
+            }
+            sub 1, i
+            mov loop_at(base, i), cur
+            mov cur, found
+            return
+        }
+        loop {
+            if i <= 0 { break }
+            sub 1, i
+            mov loop_at(base, i), cur
+            mov 0, got
+            mov cur.head, head
+            if head != 0 {
+                mov head.loop_name, got via rax
+            }
+            mov eq(got, want), y
+            if y != 0 {
+                mov cur, found
+                return
+            }
+        }
+        mov 0, found
+    }
+}
+
+# Whether an if needs r11, and whether it needs xmm15.  Bit 0 is r11.
+# Bit 1 is xmm15.  The checker's own test prints, so this only counts.
+function if_scratch {
+    regs rbx w0 : *RegWalk
+          r12 c0 : *Cond
+          r13 pap : *Place
+          r14 pbp : *Place
+          r15 i : i64
+          rbp acc : i64
+    stack kids : **Cond
+          kid : *Cond
+          nkid : i64
+          y : i64
+          line0 : i64
+          ap : *Arg
+          lk : i64
+          rk : i64
+          ldec : i64
+          rdec : i64
+          rel0 : reads *u8
+          side : *Place
+          bits : i64
+          wide : i64
+          addr : i64
+          own0 : i64
+          neg0 : i64
+          val0 : u64
+          iscon : i64
+          ty : *Type
+          lty : *Type
+          rty : *Type
+          kp : *Place
+          varp : *Place
+          pa : Place
+          pb : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov c, c0
+        mov 0, acc
+        if c0 = 0 {
+            mov acc, n
+            return
+        }
+        mov c0.kind, y
+        if y != C_TEST {
+            mov c0.nkids, nkid
+            mov c0.kids, kids
+            mov 0, i
+            loop {
+                cmp nkid, i
+                jge break
+                mov kids[i], kid via rax
+                mov if_scratch(w0, kid), y
+                or y, acc
+                inc i
+            }
+            mov acc, n
+            return
+        }
+        mov c0.line, line0
+        lea pa, pap
+        lea pb, pbp
+        call clear_place(pap)
+        call clear_place(pbp)
+        lea c0.left, ap
+        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pap)
+        lea c0.right, ap
+        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pbp)
+        mov place_is_decimal(pap), ldec
+        mov place_is_decimal(pbp), rdec
+        mov 0, y
+        if ldec != 0 { mov 1, y }
+        if rdec != 0 { mov 1, y }
+        if y != 0 {
+            mov pap, side
+            mov c0.rel, rel0
+            if rel0 = 0 { lea t_empty, rel0 }
+            mov eq(rel0, "<"), y
+            if y != 0 { mov pbp, side }
+            mov eq(rel0, "<="), y
+            if y != 0 { mov pbp, side }
+            mov 0, bits
+            mov in_xmm(side), y
+            if y = 0 { or 2, bits }
+            mov pap.kind, lk
+            if lk = P_MEM {
+                mov pap.needs, y
+                if y > 0 { or 1, bits }
+            }
+            mov pbp.kind, rk
+            if rk = P_MEM {
+                mov pbp.needs, y
+                if y > 0 { or 1, bits }
+            }
+            mov bits, n
+            return
+        }
+        mov 0, addr
+        mov pap.kind, lk
+        mov pbp.kind, rk
+        if lk = P_MEM {
+            mov pap.needs, y
+            add y, addr
+        }
+        if rk = P_MEM {
+            mov pbp.needs, y
+            add y, addr
+        }
+        mov 0, iscon
+        if lk = P_CONST { mov 1, iscon }
+        if rk = P_CONST { mov 1, iscon }
+        mov 0, own0
+        if iscon != 0 {
+            mov pap, kp
+            mov pbp, varp
+            if lk != P_CONST {
+                mov pbp, kp
+                mov pap, varp
+            }
+            mov 0, wide
+            mov varp.ty, ty via rax
+            if ty != 0 { mov ty.bits, wide via rax }
+            if wide = 64 {
+                mov kp.negative, neg0 via rax
+                mov kp.value, val0 via rax
+                mov fits_imm32(neg0, val0), y
+                if y = 0 { mov 1, own0 }
+            }
+        }
+        if iscon = 0 {
+            mov pap.ty, lty
+            mov pbp.ty, rty
+            mov 0, bits
+            mov 0, wide
+            if lty != 0 { mov lty.bits, bits via rax }
+            if rty != 0 { mov rty.bits, wide via rax }
+            if bits != wide { mov 1, own0 }
+            if lk = P_MEM {
+                if rk = P_MEM { mov 1, own0 }
+            }
+        }
+        mov addr, y
+        add own0, y
+        mov 0, bits
+        if y > 0 { mov 1, bits }
+        mov bits, n
+    }
+}
+
+# A new state with the same notes.  The two pointers are never the same.
+function state_copy {
+    regs rbx src0 : *State
+          r12 dst0 : *State
+
+    preserve rbx, r12 {
+        mov src, src0
+        mov fresh_state(), dst0
+        call copy_state(dst0, src0)
+        mov dst0, st
+    }
+}
+
+# Where two paths meet.  The marker is the walk's mixed statement.
+function merged {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 w0 : *RegWalk
+          r14 out0 : *State
+          r15 mark0 : *Stmt
+
+    preserve rbx, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov w, w0
+        mov w0.mixed, mark0
+        mov fresh_state(), out0
+        call merge_state(a0, b0, out0, mark0)
+        mov out0, out
+    }
+}
+
+# A jump past a block, or to its else.  The line detail waits for piece 11.
+function walk_jump {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 in0 : *State
+          r14 taken : *State
+          r15 fall : *State
+          rbp bp : *Block
+    stack jump0 : reads *u8
+          line0 : i64
+          y : i64
+          where0 : reads *u8
+          left : *State
+          right : *State
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov in, in0
+        mov fresh_state(), taken
+        mov fresh_state(), fall
+        mov s0.line, line0
+        mov s0.jump, jump0
+        if jump0 = 0 { lea t_empty, jump0 }
+        lea t_skips, where0
+        mov s0.has_else, y
+        if y != 0 { lea t_to_else, where0 }
+        call note_jump(w0, line0, in0, jump0, where0)
+        call check_jump(w0, jump0, line0, in0)
+        call jump_sides(w0, jump0, in0, taken, fall)
+        lea s0.body, bp
+        mov walk_body(w0, bp, fall), left
+        mov s0.has_else, y
+        if y != 0 {
+            lea s0.other, bp
+            mov walk_body(w0, bp, taken), right
+            mov merged(left, right, w0), left
+        }
+        if y = 0 {
+            mov merged(left, taken, w0), left
+        }
+        mov left, out
+    }
+}
+
+# break and continue.  A jump takes one side out and the other falls
+# through.  With no jump, the statement always leaves and nothing falls
+# through.  The line it returns to waits for piece 11.
+function walk_leave {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 in0 : *State
+          r14 ls : *LoopState
+          r15 taken : *State
+          rbp k : i64
+    stack fall : *State
+          jump0 : reads *u8
+          line0 : i64
+          y : i64
+          nb : i64
+          where0 : reads *u8
+          edge : *State
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov in, in0
+        mov find_loop(w0, s0), ls
+        mov unreachable(), fall
+        mov state_copy(in0), taken
+        mov s0.jump, jump0
+        if jump0 != 0 {
+            mov s0.line, line0
+            lea t_leaves, where0
+            mov s0.kind, k
+            if k = S_CONTINUE { lea t_go_back, where0 }
+            call note_jump(w0, line0, in0, jump0, where0)
+            call check_jump(w0, jump0, line0, in0)
+            call jump_sides(w0, jump0, in0, taken, fall)
+        }
+        mov 0, y
+        if ls != 0 {
+            mov taken.reachable, y
+        }
+        if y != 0 {
+            mov ls.nblocks, nb
+            mov s0.line, line0
+            call close_blocks(w0, taken, nb, line0)
+            mov s0.kind, k
+            mov 0, edge
+            if k = S_BREAK {
+                mov ls.breaks, edge
+                mov merged(edge, taken, w0), edge
+                mov edge, ls.breaks
+            }
+            if k != S_BREAK {
+                mov ls.cont_at, edge
+                mov merged(edge, taken, w0), edge
+                mov edge, ls.cont_at
+            }
+        }
+        mov fall, out
+    }
+}
+
+# An if reads the test, then loses r11 or xmm15 when the test needs them.
+# Both arms start from those notes.  The test's own check prints, so the
+# scratches are counted again.
+function walk_if {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 st0 : *State
+          r14 bp : *Block
+          r15 left : *State
+          r8 fp : *RegFlags
+    stack bits : i64
+          y : i64
+          line0 : i64
+          right : *State
+          cond : *Cond
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov st, st0
+        mov s0.line, line0
+        mov s0.cond, cond
+        call walk_test(w0, st0, cond)
+        mov if_scratch(w0, cond), bits
+        mov bits, y
+        and 1, y
+        if y != 0 {
+            call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
+        }
+        mov bits, y
+        and 2, y
+        if y != 0 {
+            call lose_reg(w0, st0, XMM15, line0, BY_SCRATCH, 0, 1)
+        }
+        lea st0.flags, fp
+        call no_flags(fp, line0, t_the_if)
+        lea s0.body, bp
+        mov walk_body(w0, bp, st0), left
+        mov s0.has_else, y
+        if y != 0 {
+            lea s0.other, bp
+            mov walk_body(w0, bp, st0), right
+            mov merged(left, right, w0), left
+        }
+        if y = 0 {
+            mov merged(left, st0, w0), left
+        }
+        mov left, out
+    }
+}
+
+# return, or return VALUE.  The value's place is worked out again: the
+# statement does not keep it.  A memory value loses r11 when its address
+# needs one scratch.  A preserve block's saved list lives on the open
+# block, because the statement does not keep that either.
+function walk_return {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 ob : *OpenBlock
+          r15 d0 : *Decl
+          rbp regn : i64
+          r8 vp : *Place
+          r9 ps : *Stmt
+          r10 t0 : i64
+    stack line0 : i64
+          y : i64
+          k : i64
+          made : i64
+          has : i64
+          want : i64
+          q : i64
+          i : i64
+          j : i64
+          nb : i64
+          ns : i64
+          path0 : *u8
+          nm0 : reads *u8
+          rnm : reads *u8
+          dname : reads *u8
+          bline : i64
+          ap : *Arg
+          note : *RegInfo
+          blocks : *OpenBlock
+          pa : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov st, st0
+        mov w0.decl, d0
+        mov s0.line, line0
+        mov s0.has_value, y
+        if y != 0 {
+            lea pa, vp
+            call clear_place(vp)
+            lea s0.value, ap
+            call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, vp)
+            lea pa, vp
+            call read_place(w0, st0, vp, line0)
+            lea pa, vp
+            mov 0, made
+            mov vp.kind, k
+            if k != P_CONST {
+                mov stack_addr_of(w0, st0, vp), made
+            }
+            lea pa, vp
+            mov vp.kind, k
+            mov 0, y
+            if k = P_MEM {
+                mov vp.needs, t0
+                if t0 > 0 { mov 1, y }
+            }
+            if y != 0 {
+                call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
+            }
+            mov d0.result_reg, regn
+            call write_reg(w0, st0, regn, t_retv, line0, 1)
+            lea st0.notes, note
+            mov reg_at(note, regn), note
+            mov made, t0
+            mov t0, note.stack_addr via rax
+        }
+        mov w0.quiet, q
+        if q = 0 {
+            mov w0.nblocks, nb
+            mov w0.blocks, blocks
+            mov 0, i
+            loop {
+                cmp nb, i
+                jge break
+                mov block_at(blocks, i), ob
+                mov ob.stmt, ps
+                mov ob.nsaved, ns
+                mov 0, j
+                loop {
+                    cmp ns, j
+                    jge break
+                    mov j, t0
+                    mov ob.saved[t0], regn
+                    mov 0, y
+                    mov d0.has_result, has
+                    if has != 0 {
+                        mov d0.result_reg, want
+                        if regn = want { mov 1, y }
+                    }
+                    if y != 0 {
+                        mov w0.path, path0
+                        mov reg_text(regn), rnm
+                        mov d0.name, dname
+                        if dname = 0 { lea t_empty, dname }
+                        mov ps.line, bline
+                        call eprint(path0, ":", line0, ": error: this return is inside the preserve block on line ", bline, ", which saves ", rnm, ", the result register of ", dname, "\n    Leaving the block would put ", rnm, " back over the value being returned.  Move the return out of the block.\n")
+                        call exit(1)
+                    }
+                    inc j
+                }
+                inc i
+            }
+        }
+        call close_blocks(w0, st0, 0, line0)
+        mov s0.has_value, y
+        if y != 0 {
+            mov d0.result_name, nm0
+            if nm0 = 0 { lea t_retv, nm0 }
+            lea st0.notes, note
+            mov d0.result_reg, regn
+            mov reg_at(note, regn), note
+            mov nm0, note.name via rax
+        }
+        call check_exit(w0, st0, line0, t_theret)
+        mov unreachable(), out
+    }
+}
+
+# A plain preserve line copies the registers it names onto the state.
+function walk_plain {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 i : i64
+          r15 gp : *RegList
+          rbp regn : i64
+          r8 base : *RegInfo
+          r9 src : *RegInfo
+          r10 dst : *RegInfo
+    stack stamp : i64
+          n : i64
+          got : RegList
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov st, st0
+        mov w0.stamp, stamp
+        add 1, stamp
+        mov stamp, w0.stamp
+        lea got, gp
+        call fill_saved(w0, s0, gp)
+        mov 0, i
+        loop {
+            mov gp.n, n
+            cmp n, i
+            jge break
+            mov gp.at[i], regn
+            mov s0, st0.saved_by[regn]
+            lea st0.notes, base
+            mov reg_at(base, regn), src
+            lea st0.saved, base
+            mov reg_at(base, regn), dst
+            call copy_reg(dst, src)
+            mov gp.at[i], regn
+            mov stamp, st0.saved_stamp[regn]
+            inc i
+        }
+        mov s0, st0.last_plain
+    }
+}
+
+# A preserve block copies every register, walks the body, then puts the
+# saved ones back.  The saved list is filled here.  The array may move
+# while the body runs, so the block is found again by its index.
+function walk_pblock {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 ob : *OpenBlock
+          r15 gp : *RegList
+          rbp i : i64
+          r8 base : *RegInfo
+          r9 src : *RegInfo
+          r10 dst : *RegInfo
+    stack at : i64
+          n : i64
+          bytes : i64
+          ncopy : i64
+          raw : *u8
+          old : *OpenBlock
+          oldb : *u8
+          stamp : i64
+          regn : i64
+          y : i64
+          line0 : i64
+          got : RegList
+          bb : *Block
+          blocks : *OpenBlock
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov st, st0
+        mov w0.nblocks, at
+        mov at, n
+        add 1, n
+        mov n, bytes
+        imul sizeof(OpenBlock), bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov w0.blocks, old
+        if old != 0 {
+            mov at, ncopy
+            imul sizeof(OpenBlock), ncopy
+            mov old as *u8, oldb
+            call copy_bytes(raw, oldb, ncopy)
+        }
+        mov raw as *OpenBlock, blocks
+        mov blocks, w0.blocks
+        mov block_at(blocks, at), ob
+        mov s0, ob.stmt
+        mov w0.stamp, stamp
+        add 1, stamp
+        mov stamp, w0.stamp
+        mov stamp, ob.stamp
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            lea st0.notes, base
+            mov reg_at(base, i), src
+            lea ob.copy, base
+            mov reg_at(base, i), dst
+            call copy_reg(dst, src)
+            inc i
+        }
+        lea got, gp
+        call fill_saved(w0, s0, gp)
+        mov gp.n, n
+        mov n, ob.nsaved
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov gp.at[i], regn
+            mov regn, ob.saved[i]
+            inc i
+        }
+        mov at, n
+        add 1, n
+        mov n, w0.nblocks
+        lea s0.body, bb
+        mov walk_body(w0, bb, st0), st0
+        mov st0.reachable, y
+        if y != 0 {
+            mov w0.blocks, blocks
+            mov block_at(blocks, at), ob
+            lea s0.body, bb
+            mov bb.close_line, line0 via rax
+            call close_block(w0, st0, ob, line0)
+        }
+        mov w0.nblocks, n
+        sub 1, n
+        mov n, w0.nblocks
+        mov st0, out
+    }
+}
+
+function walk_preserve {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 st0 : *State
+    stack y : i64
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov s, s0
+        mov st, st0
+        mov s0.has_block, y
+        if y = 0 {
+            call walk_plain(w0, s0, st0)
+            mov st0, out
+            return
+        }
+        mov walk_pblock(w0, s0, st0), out
+    }
+}
+
+# Walk the body until the notes at its first line stop changing, quietly,
+# then once more so the errors are reported.  break and continue merge
+# into this loop's states.  The words of the jumps wait for piece 11.
+function walk_loop {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 cur : *LoopState
+          r14 bp : *Block
+          r15 fall : *State
+          rbp in0 : *State
+    stack at : i64
+          jump0 : reads *u8
+          line0 : i64
+          taken : *State
+          top : *State
+          endst : *State
+          nxt : *State
+          y : i64
+          t0 : i64
+          n : i64
+          bytes : i64
+          ncopy : i64
+          quiet : i64
+          raw : *u8
+          old : *LoopState
+          oldb : *u8
+          loops : *LoopState
+          mark : *Stmt
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov in, in0
+        mov state_copy(in0), fall
+        mov unreachable(), taken
+        mov s0.jump, jump0
+        if jump0 != 0 {
+            mov s0.line, line0
+            call note_jump(w0, line0, in0, jump0, t_skip_loop)
+            call check_jump(w0, jump0, line0, in0)
+            call jump_sides(w0, jump0, in0, taken, fall)
+        }
+        mov w0.nloops, at
+        mov at, n
+        add 1, n
+        mov n, bytes
+        imul sizeof(LoopState), bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov w0.loops, old
+        if old != 0 {
+            mov at, ncopy
+            imul sizeof(LoopState), ncopy
+            mov old as *u8, oldb
+            call copy_bytes(raw, oldb, ncopy)
+        }
+        mov raw as *LoopState, loops
+        mov loops, w0.loops
+        mov loop_at(loops, at), cur
+        mov s0, cur.head
+        mov w0.nblocks, t0
+        mov t0, cur.nblocks
+        mov at, t0
+        add 1, t0
+        mov t0, w0.nloops
+        mov state_copy(fall), top
+        mov w0.quiet, quiet
+        add 1, quiet
+        mov quiet, w0.quiet
+        loop {
+            mov w0.loops, loops
+            mov loop_at(loops, at), cur
+            mov unreachable(), nxt
+            mov nxt, cur.breaks
+            mov unreachable(), nxt
+            mov nxt, cur.cont_at
+            lea s0.body, bp
+            mov walk_block(w0, bp, top), endst
+            mov w0.loops, loops
+            mov loop_at(loops, at), cur
+            mov cur.cont_at, nxt
+            mov merged(endst, nxt, w0), nxt
+            mov merged(fall, nxt, w0), nxt
+            mov w0.mixed, mark
+            mov same_state(nxt, top, mark), y
+            if y != 0 { break }
+            mov nxt, top
+        }
+        mov w0.quiet, quiet
+        sub 1, quiet
+        mov quiet, w0.quiet
+        mov w0.loops, loops
+        mov loop_at(loops, at), cur
+        mov unreachable(), nxt
+        mov nxt, cur.breaks
+        mov unreachable(), nxt
+        mov nxt, cur.cont_at
+        lea s0.body, bp
+        mov walk_body(w0, bp, top), endst
+        mov s0.bottom, jump0
+        if jump0 != 0 {
+            lea s0.body, bp
+            mov bp.close_line, line0
+            call note_jump(w0, line0, endst, jump0, t_go_back)
+            call check_jump(w0, jump0, line0, endst)
+        }
+        mov w0.loops, loops
+        mov loop_at(loops, at), cur
+        mov cur.breaks, nxt
+        mov merged(nxt, taken, w0), nxt
+        mov s0.bottom, jump0
+        if jump0 != 0 {
+            mov merged(nxt, endst, w0), nxt
+        }
+        mov w0.nloops, t0
+        sub 1, t0
+        mov t0, w0.nloops
+        mov nxt, out
+    }
+}
+
+# One statement.  The incoming notes are copied, so the caller keeps them.
+# print walks its body.  place_funcs does not call this yet.
+function walk_stmt {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 bp : *Block
+    stack k : i64
+          y : i64
+          line0 : i64
+
+    preserve rbx, r12-r14 {
+        mov w, w0
+        mov s, s0
+        mov s0.line, line0
+        mov state_copy(in), st0
+        call note_state(w0, line0, st0)
+        mov s0.kind, k
+        if k = S_CALL {
+            mov is_print_call(s0), y
+            if y != 0 {
+                lea s0.body, bp
+                mov walk_block(w0, bp, st0), out
+                return
+            }
+            call walk_call(w0, st0, s0)
+            mov st0, out
+            return
+        }
+        if k = S_OP {
+            call walk_op(w0, st0, s0)
+            mov st0, out
+            return
+        }
+        if k = S_ASM {
+            call walk_asm(w0, st0, s0)
+            mov st0, out
+            return
+        }
+        if k = S_JUMP {
+            mov walk_jump(w0, s0, st0), out
+            return
+        }
+        if k = S_LOOP {
+            mov walk_loop(w0, s0, st0), out
+            return
+        }
+        if k = S_BREAK {
+            mov walk_leave(w0, s0, st0), out
+            return
+        }
+        if k = S_CONTINUE {
+            mov walk_leave(w0, s0, st0), out
+            return
+        }
+        if k = S_IF {
+            mov walk_if(w0, s0, st0), out
+            return
+        }
+        if k = S_RETURN {
+            mov walk_return(w0, s0, st0), out
+            return
+        }
+        if k = S_PRESERVE {
+            mov walk_preserve(w0, s0, st0), out
+            return
+        }
+        if k = S_RESTORE {
+            call do_restore(w0, st0, s0)
+            mov st0, out
+            return
+        }
+        mov st0, out
+    }
+}
+
+# The statements of a block.  A line that cannot run is warned once.
+# fit's two sides matter only to the jump straight after it.
+function walk_block {
+    regs rbx w0 : *RegWalk
+          r12 b0 : *Block
+          r13 cur : *State
+          r14 i : i64
+          r15 s0 : *Stmt
+          rbp stmts : **Stmt
+    stack n : i64
+          warned : i64
+          reach : i64
+          k : i64
+          y : i64
+          q : i64
+          line0 : i64
+          path0 : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov b, b0
+        mov in, cur
+        mov b0.n, n
+        mov b0.stmts, stmts
+        mov 0, warned
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov stmts[i], s0
+            mov cur.reachable, reach
+            if reach = 0 {
+                call note_never(w0, s0)
+                mov warned, y
+                if y = 0 {
+                    mov w0.quiet, q
+                    if q = 0 {
+                        mov w0.path, path0
+                        mov s0.line, line0
+                        call note_warn(path0, line0, t_never)
+                    }
+                }
+                mov 1, warned
+            }
+            if reach != 0 {
+                mov walk_stmt(w0, s0, cur), cur
+                mov 0, y
+                mov s0.kind, k
+                if k = S_OP {
+                    mov is_op(s0, "fit"), y
+                }
+                if y = 0 { mov 0, w0.fit_pending }
+            }
+            inc i
+        }
+        mov cur, out
+    }
+}
+
+# The reporting walk.  The notes at the closing brace are recorded when
+# that brace has a line.  The record is empty until piece 11.
+function walk_body {
+    regs rbx w0 : *RegWalk
+          r12 b0 : *Block
+          r13 out0 : *State
+    stack line0 : i64
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov b, b0
+        mov walk_block(w0, b0, in), out0
+        mov b0.close_line, line0
+        if line0 > 0 {
+            call note_state(w0, line0, out0)
+        }
+        mov out0, out
     }
 }
 
