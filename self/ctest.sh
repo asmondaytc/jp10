@@ -341,7 +341,12 @@ owns() {
         -e 'is a decimal, and the result' \
         -e 'is also a public name of the ' \
         -e 'is a public name of both the ' \
-        -e 'which is private'
+        -e 'which is private' \
+        -e 'which may call it' \
+        -e 'which is not in its uses or changes' \
+        -e 'which is not in its changes' \
+        -e 'which uses ' \
+        -e 'which changes '
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.

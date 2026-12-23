@@ -11,7 +11,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 5. Decimals. Done below.
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
-8. uses, changes, library and reached warnings. Library names are below. seek_name calls the finders. The walk waits.
+8. uses, changes, library and reached warnings. Library names and the uses walk are below. A reached warning waits.
 9. jp10 names, where, places and public.
 10. The register walk.
 11. The register report.
@@ -371,6 +371,38 @@ The growth since piece 7, same reading:
 | `preserve` | 18 lines | 86 |
 | a call moved into a name, then tested | 22 pairs | 235 |
 | `if` where C would write `else if` | 16 in 5 chains | |
+
+### Uses and changes
+
+The walk follows `var_block` and `check_vars` (`src/check.c` lines 4859–4980). A place is resolved again. `check_op` is not called a second time. `regcheck` is not called. `start`, and a function that never returns, may use any variable. A read is listed in uses or in changes. A write is listed in changes. What a call uses and changes is required of the caller, except a call of itself, a system call, or a function that never returns. A name handed to C is treated as called there. `print` and `eprint` are not calls in the tree: the statements they become are kept on the statement, and the walk reads those.
+
+A warning of the file being checked is printed. A library's warning is kept and not printed. Which of those functions the program reaches does not fit in what this piece has left: the growth since piece 7 is 2,036 lines, 7,929 words, 60,223 characters, and four times the whole slice is about 8,220 words. The reached-warning half was about 1,300 words on its own. It waits. `tests/warnings/uses_never_read.j10`, `tests/warnings/changes_var_never_written.j10` and `tests/libs/warning/print.j10` match the C checker. `tests/libs7/reach/main.j10` does not, because the warning is in the library, and that half waits. The comparison still counts every "never reads" warning as later, so that reach file is not asked to match yet.
+
+`sh self/ctest.sh` on 942 files: 833 matched, none failed, strict 191, later-accept 97, later-differ 0, padding-only 0, later-warn 12. The same numbers after `owns` gained the uses and changes error lines. Eleven files the C rejects for a use or a change now match. The whole checker is 16,409 lines, 68,422 words, 507,242 characters. `self/ptree.j10` was not edited. `make check` was not run again.
+
+The same awkward walk as the section above, on this file:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 10,239 lines | 49,270 |
+| `regs` and `stack` | 1,881 lines | 6,559 |
+| `uses`, `changes`, `returns` | 487 lines | 2,237 |
+| `preserve` | 233 lines | 1,150 |
+| a call moved into a name, then tested | 445 pairs | 4,666 |
+| `if` where C would write `else if` | 274 in 190 chains | |
+
+The first five rows are that walk. It read 9,482 / 45,968, 1,718 / 5,997, 444 / 2,040, 212 / 1,051 and 422 pairs / 4,417 at `fd1d1dd`. The else-if cell is the same walk, which read 267 links in 183 chains there and reads 274 in 190 here.
+
+The growth since piece 7, adding this walk's delta to the `fd1d1dd` growth:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 1,235 lines | 5,308 |
+| `regs` and `stack` | 248 lines | 869 |
+| `uses`, `changes`, `returns` | 70 lines | 310 |
+| `preserve` | 39 lines | 185 |
+| a call moved into a name, then tested | 45 pairs | 484 |
+| `if` where C would write `else if` | the walk reads 274 in 190 chains | |
 
 ## From main
 

@@ -1,17 +1,21 @@
 ######################################################################
 ##  check.j10: names, types, layout, places, instructions, decimals, if,
-##             calls, print, library names
+##             calls, print, library names, uses and changes
 ######################################################################
-# Pieces 1, 2, 3, 4, 5, 6 and 7 of the checks, and the library-name half
-# of piece 8.  The same errors, warnings and exit code as ./jp10 check
-# for this part: global names, functions, c lines, callbacks, the register
-# and stack names of each body, constant values, struct layout, where a
-# place lives, the instruction that uses it, including a decimal, a test
-# in if, the arguments and result of a call, print, the shape of a return,
-# stack arguments and carry, preserve, asm and blocks, a public name that
-# clashes with a library, and a private struct in a public type.  A place
-# is resolved before it is checked.  The first error wins, as in
-# src/check.c.  A warning is printed and the check goes on.
+# Pieces 1, 2, 3, 4, 5, 6 and 7 of the checks, the library-name half of
+# piece 8, and the uses and changes walk.  The same errors, warnings and
+# exit code as ./jp10 check for this part: global names, functions, c
+# lines, callbacks, the register and stack names of each body, constant
+# values, struct layout, where a place lives, the instruction that uses
+# it, including a decimal, a test in if, the arguments and result of a
+# call, print, the shape of a return, stack arguments and carry, preserve,
+# asm and blocks, a public name that clashes with a library, a private
+# struct in a public type, and a variable a function reads or writes
+# without listing it.  A place is resolved again for that walk.  A warning
+# of the file being checked is printed.  A library's warning is kept and
+# not printed yet: which functions the program reaches is still ahead.
+# The first error wins, as in src/check.c.  A warning is printed and the
+# check goes on.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -254,6 +258,17 @@ struct  Prog {
             lib: reads *u8
             yes: i64
         }
+        # One function's variable walk.  Not stored on the parse tree.
+        UsesWalk {
+            prog: *Prog
+            dcl: *Decl
+            fn: *FuncDef
+            path: *u8
+            read_at: *i64
+            wrote_at: *i64
+            handed: *Decl
+            by: *Decl
+        }
 
 data    syscall_file : *u8 = 0
         nload : i64 = 0
@@ -264,6 +279,8 @@ data    syscall_file : *u8 = 0
         nloops : i64 = 0
         loop_room : i64 = 0
         shown_call : reads *u8 = 0
+        hold_on : i64 = 0
+        hold_buf : *u8 = 0
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
@@ -869,15 +886,17 @@ functions
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call
         uses    word_names, word_kinds
-    place_funcs(rdi p: *Prog)
+    place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call
+        changes hold_on, hold_buf
         uses    word_names, word_kinds
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call
+        changes hold_on, hold_buf
         uses    word_names, word_kinds
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1007,6 +1026,10 @@ functions
         returns rax ent: *Param
     at_field(rdi row: *Field, rsi ix: i64)
         returns rax ent: *Field
+    at_arg(rdi row: *Arg, rsi ix: i64)
+        returns rax ent: *Arg
+    at_listed(rdi row: *Listed, rsi ix: i64)
+        returns rax ent: *Listed
     covers(rdi ent: *u8, rsi base: *u8, rdx n: i64, rcx wide: i64)
         returns rax yes: i64
         changes r8-r11
@@ -1036,6 +1059,64 @@ functions
         returns never
     check_public_types(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    note_warn(rdi path: *u8, rsi line: i64, rdx body: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    hold_on
+        changes hold_buf
+    append_body(rdi s: *Stmt, rsi item: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    in_listed(rdi list: *Listed, rsi n: i64, rdx nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    var_read(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_write(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_address(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_read_place(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_write_place(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_address_taken(rdi w: *UsesWalk, rsi pl: *Place, rdx ro: i64, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_cond(rdi w: *UsesWalk, rsi c: *Cond)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    home_named(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax found: *Prog
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public_var(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    callback_of(rdi p: *Prog, rsi a: *Arg)
+        returns rax fn: *Decl
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    is_print_call(rdi s: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    var_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    var_op(rdi w: *UsesWalk, rsi s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    var_call(rdi w: *UsesWalk, rsi s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    var_block(rdi w: *UsesWalk, rsi b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    hold_on
+        changes hold_buf
+        uses    word_names, word_kinds
     arg_text(rdi n: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -8589,6 +8670,7 @@ function check_print {
             cmp ncopies, i
             jge break
             mov copies[i], neu via rax
+            call append_body(s0, neu)
             call place_stmt(prog, d0, f0, neu)
             inc i
         }
@@ -8600,6 +8682,7 @@ function check_print {
                 cmp last, i
                 jge break
                 mov calls[i], neu via rax
+                call append_body(s0, neu)
                 call place_stmt(prog, d0, f0, neu)
                 inc i
             }
@@ -8608,6 +8691,7 @@ function check_print {
             if eflag != 0 { lea t_eprint, sn }
             mov sn, shown_call
             mov calls[i], neu via rax
+            call append_body(s0, neu)
             call place_stmt(prog, d0, f0, neu)
             mov shown0, shown_call
         }
@@ -14651,15 +14735,21 @@ function place_funcs {
     stack nm : reads *u8
           bn : i64
           stmts : **Stmt
+          hold0 : i64
 
+    # hold is 1 for a library.  Its warnings are kept and not printed:
+    # which of them the program reaches is the next piece.
     preserve rbx, rbp, r12-r15 {
         mov p, prog
+        mov hold, hold0
         mov prog.n_body, n
         mov prog.body, base
         mov 0, i
         loop {
             cmp n, i
             jge break
+            mov 0, hold_buf
+            mov hold0, hold_on
             mov base[i], fn
             mov fn.name, nm
             mov find_decl(prog, nm), dc
@@ -14668,7 +14758,9 @@ function place_funcs {
                 mov fn.body.n, bn
                 mov fn.body.stmts, stmts
                 call place_block(prog, dc, fn, stmts, bn)
+                call check_vars(prog, dc, fn)
             }
+            mov 0, hold_on
             inc i
         }
     }
@@ -14697,7 +14789,7 @@ function place_libs {
                 mov child.bodies, y
                 if y = 0 {
                     mov 1, child.bodies
-                    call place_funcs(child)
+                    call place_funcs(child, 1)
                 }
             }
             inc i
@@ -15618,6 +15710,1214 @@ function check_public_types {
     }
 }
 
+# A warning.  While a library body is being checked, the text waits until
+# the program is known to reach that function.
+function note_warn {
+    regs rbx path0 : *u8
+          r12 line0 : i64
+          r13 body0 : reads *u8
+          r15 raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+          on : i64
+          old : *u8
+
+    preserve rbx, r12, r13, r15 {
+        mov path, path0
+        mov line, line0
+        mov body, body0
+        mov hold_on, on
+        if on = 0 {
+            call eprint(path0, ":", line0, ": warning: ", body0)
+            return
+        }
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        mov hold_buf, old
+        if old != 0 { call buf_add(bp, old) }
+        call buf_add(bp, path0)
+        call buf_add(bp, ":")
+        call buf_add_i64(bp, line0)
+        call buf_add(bp, ": warning: ")
+        call buf_add(bp, body0)
+        mov b.p, raw
+        mov raw, hold_buf
+    }
+}
+
+# C keeps the calls a print becomes on the statement, so the later walks see them.
+function append_body {
+    regs rbx s0 : *Stmt
+          r12 neu : *Stmt
+    stack one : *u8
+          arr : **u8
+          np : *i64
+          rp : *i64
+
+    preserve rbx, r12 {
+        mov s, s0
+        mov item, neu
+        mov neu as *u8, one
+        lea s0.body.n, np
+        lea s0.body.room, rp
+        mov s0.body.stmts as **u8, arr
+        mov push_ptr(arr, np, rp, one), arr
+        mov arr as **Stmt, s0.body.stmts
+    }
+}
+
+function at_arg {
+    regs rbx row0 : *Arg
+          r12 ent0 : *Arg
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_listed {
+    regs rbx row0 : *Listed
+          r12 ent0 : *Listed
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function in_listed {
+    regs rbx list0 : *Listed
+          r12 n0 : i64
+          r13 name : reads *u8
+          r14 i : i64
+          r15 y : i64
+          rbp one : *Listed
+
+    preserve rbx, rbp, r12-r15 {
+        mov list, list0
+        mov n, n0
+        mov nm, name
+        if name = 0 { lea t_empty, name }
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            lea list0[i], one via rax
+            mov eq(one.name, name), y
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+function var_read {
+    regs rbx w0 : *UsesWalk
+          r12 name : reads *u8
+          r13 line0 : i64
+          r14 i : i64
+          r15 n : i64
+          rbp d0 : *Decl
+    stack y : i64
+          nm0 : reads *u8
+          path0 : *u8
+          fnm : reads *u8
+          vnm : reads *u8
+          hnm : reads *u8
+          list : *Listed
+          one : *Listed
+          flags : *i64
+          by0 : *Decl
+          hand : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov nm, name
+        mov line, line0
+        if name = 0 { lea t_empty, name }
+        mov w0.dcl, d0
+        mov w0.path, path0
+        mov d0.name, fnm
+        if fnm = 0 { lea t_empty, fnm }
+        mov d0.nused, n
+        mov d0.used, list
+        mov w0.read_at, flags
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_listed(list, i), one
+            mov one.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 { mov 1, flags[i] via rax }
+            inc i
+        }
+        mov d0.nused, n
+        mov d0.used, list
+        mov in_listed(list, n, name), y
+        if y != 0 { return }
+        mov d0.nch_vars, n
+        mov d0.ch_vars, list
+        mov in_listed(list, n, name), y
+        if y != 0 { return }
+        mov w0.by, by0
+        mov w0.handed, hand
+        if by0 != 0 {
+            mov by0.name, vnm via rax
+            if vnm = 0 { lea t_empty, vnm }
+            if hand != 0 {
+                mov hand.name, hnm via rax
+                if hnm = 0 { lea t_empty, hnm }
+                call eprint(path0, ":", line0, ": error: ", fnm, " hands ", vnm, " to ", hnm, ", which may call it, and ", vnm, " uses ", name, ", but ", name, " is not in the uses or changes of ", fnm, "\n    Add ", name, " to the uses of ", fnm, ": a callback counts as called where it is handed to C.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", fnm, " calls ", vnm, ", which uses ", name, ", but ", name, " is not in the uses or changes of ", fnm, "\n    Add ", name, " to the uses of ", fnm, ".\n")
+            call exit(1)
+        }
+        call eprint(path0, ":", line0, ": error: ", fnm, " reads ", name, ", which is not in its uses or changes\n    Add ", name, " to the uses of ", fnm, ", or to its changes if it also writes ", name, ".\n")
+        call exit(1)
+    }
+}
+
+function var_write {
+    regs rbx w0 : *UsesWalk
+          r12 name : reads *u8
+          r13 line0 : i64
+          r14 i : i64
+          r15 n : i64
+          rbp d0 : *Decl
+    stack y : i64
+          nm0 : reads *u8
+          path0 : *u8
+          fnm : reads *u8
+          vnm : reads *u8
+          hnm : reads *u8
+          list : *Listed
+          one : *Listed
+          flags : *i64
+          by0 : *Decl
+          hand : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov nm, name
+        mov line, line0
+        if name = 0 { lea t_empty, name }
+        mov w0.dcl, d0
+        mov w0.path, path0
+        mov d0.name, fnm
+        if fnm = 0 { lea t_empty, fnm }
+        mov d0.nch_vars, n
+        mov d0.ch_vars, list
+        mov w0.wrote_at, flags
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_listed(list, i), one
+            mov one.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov 1, flags[i] via rax
+                return
+            }
+            inc i
+        }
+        mov w0.by, by0
+        mov w0.handed, hand
+        if by0 != 0 {
+            mov by0.name, vnm via rax
+            if vnm = 0 { lea t_empty, vnm }
+            if hand != 0 {
+                mov hand.name, hnm via rax
+                if hnm = 0 { lea t_empty, hnm }
+                call eprint(path0, ":", line0, ": error: ", fnm, " hands ", vnm, " to ", hnm, ", which may call it, and ", vnm, " changes ", name, ", but ", name, " is not in the changes of ", fnm, "\n    Add ", name, " to the changes of ", fnm, ": a callback counts as called where it is handed to C.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", fnm, " calls ", vnm, ", which changes ", name, ", but ", name, " is not in the changes of ", fnm, "\n    Add ", name, " to the changes of ", fnm, ".\n")
+            call exit(1)
+        }
+        call eprint(path0, ":", line0, ": error: ", fnm, " writes ", name, ", which is not in its changes\n    Add ", name, " to the changes of ", fnm, ".\n")
+        call exit(1)
+    }
+}
+
+function var_address {
+    regs rbx w0 : *UsesWalk
+          r12 pl0 : *Place
+          r13 line0 : i64
+          r14 k : i64
+          r15 idx : *Place
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov pl, pl0
+        mov line, line0
+        if pl0 = 0 { return }
+        mov pl0.kind, k
+        if k != P_MEM { return }
+        mov pl0.index, idx
+        if idx != 0 { call var_read_place(w0, idx, line0) }
+        mov pl0.base, k
+        if k = AB_LOAD {
+            mov pl0.load, idx
+            if idx != 0 { call var_read_place(w0, idx, line0) }
+        }
+    }
+}
+
+function var_read_place {
+    regs rbx w0 : *UsesWalk
+          r12 pl0 : *Place
+          r13 line0 : i64
+          r14 k : i64
+          r15 nm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov pl, pl0
+        mov line, line0
+        if pl0 = 0 { return }
+        call var_address(w0, pl0, line0)
+        mov pl0.kind, k
+        if k = P_MEM {
+            mov pl0.base, k
+            if k = AB_SYM {
+                mov pl0.sym, nm
+                call var_read(w0, nm, line0)
+            }
+        }
+    }
+}
+
+function var_write_place {
+    regs rbx w0 : *UsesWalk
+          r12 pl0 : *Place
+          r13 line0 : i64
+          r14 k : i64
+          r15 nm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov pl, pl0
+        mov line, line0
+        if pl0 = 0 { return }
+        call var_address(w0, pl0, line0)
+        mov pl0.kind, k
+        if k = P_MEM {
+            mov pl0.base, k
+            if k = AB_SYM {
+                mov pl0.sym, nm
+                call var_write(w0, nm, line0)
+            }
+        }
+    }
+}
+
+function var_address_taken {
+    regs rbx w0 : *UsesWalk
+          r12 pl0 : *Place
+          r13 ro0 : i64
+          r14 line0 : i64
+          r15 k : i64
+    stack nm : reads *u8
+          text0 : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov pl, pl0
+        mov ro, ro0
+        mov line, line0
+        if pl0 = 0 { return }
+        call var_address(w0, pl0, line0)
+        mov pl0.kind, k
+        if k = P_MEM {
+            mov pl0.base, k
+            if k = AB_SYM {
+                mov pl0.is_text, text0
+                if text0 = 0 {
+                    mov pl0.sym, nm
+                    if ro0 != 0 { call var_read(w0, nm, line0) }
+                    if ro0 = 0 { call var_write(w0, nm, line0) }
+                }
+            }
+        }
+    }
+}
+
+function var_cond {
+    regs rbx w0 : *UsesWalk
+          r12 c0 : *Cond
+          r13 i : i64
+          r14 n : i64
+          r15 prog : *Prog
+          rbp d0 : *Decl
+    stack k : i64
+          line0 : i64
+          f0 : *FuncDef
+          kids : **Cond
+          kid : *Cond
+          ap : *Arg
+          outp : *Place
+          raw : *u8
+          pa : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov c, c0
+        if c0 = 0 { return }
+        mov c0.kind, k
+        if k != C_TEST {
+            mov c0.nkids, n
+            mov c0.kids, kids
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                mov kids[i], kid via rax
+                call var_cond(w0, kid)
+                inc i
+            }
+            return
+        }
+        mov w0.prog, prog
+        mov w0.dcl, d0
+        mov w0.fn, f0
+        mov c0.line, line0
+        lea pa, outp
+        mov outp as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea c0.left, ap
+        call resolve(prog, d0, f0, ap, line0, 0, outp)
+        call var_read_place(w0, outp, line0)
+        lea pa, outp
+        mov outp as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea c0.right, ap
+        call resolve(prog, d0, f0, ap, line0, 0, outp)
+        call var_read_place(w0, outp, line0)
+    }
+}
+
+# The library prog whose unit is NAME, among this file's own use lines.
+function home_named {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp child : *Prog
+    stack unit : reads *u8
+          kids : **Prog
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        if name = 0 {
+            mov 0, found
+            return
+        }
+        mov prog.n_child, n
+        mov prog.child, kids
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov kids[i], child via rax
+            if child != 0 {
+                mov child.unit, unit
+                mov eq(unit, name), y
+                if y != 0 {
+                    mov child, found
+                    return
+                }
+            }
+            inc i
+        }
+        mov 0, found
+    }
+}
+
+# A variable the callers of a library must list: its own public data or
+# buffer, or one it has from a library it uses.
+function public_var {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 i : i64
+          r14 n : i64
+          r15 y : i64
+          rbp flag : i64
+    stack base : *DataEntry
+          nm0 : reads *u8
+          dent : *DataEntry
+          bbase : *BufEntry
+          bent : *BufEntry
+          arr : **u8
+          one : *u8
+          ent : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        if prog = 0 {
+            mov 0, yes
+            return
+        }
+        if name = 0 { lea t_empty, name }
+        mov 0, i
+        mov prog.n_variable, n
+        mov prog.variable, base
+        loop {
+            cmp n, i
+            jge break
+            mov at_data(base, i), dent
+            mov dent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov dent.is_public, flag
+                mov flag, yes
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_memo, n
+        mov prog.memo, bbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_buf(bbase, i), bent
+            mov bent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov bent.is_public, flag
+                mov flag, yes
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_d, n
+        mov prog.imp_d, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *DataEntry, dent
+            mov dent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        mov prog.n_imp_b, n
+        mov prog.imp_b, arr
+        loop {
+            cmp n, i
+            jge break
+            mov arr[i], one via rax
+            mov one as *BufEntry, bent
+            mov bent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, ent
+        mov 0, yes
+    }
+}
+
+# The callback named by an argument, or 0 for the number 0 and anything else.
+function callback_of {
+    regs rbx prog : *Prog
+          r12 a0 : *Arg
+          r13 k : i64
+          r14 y : i64
+          r15 nm : reads *u8
+    stack neg0 : i64
+          spell : reads *u8
+          aty : *Type
+          dc : *Decl
+
+    preserve rbx, r12-r15 {
+        mov p, prog
+        mov a, a0
+        mov 0, dc
+        if a0 = 0 {
+            mov dc, fn
+            return
+        }
+        mov a0.kind, k
+        if k = A_NUMBER {
+            mov a0.negative, neg0
+            if neg0 = 0 {
+                mov a0.as_type, aty
+                if aty = 0 {
+                    mov a0.spelling, spell
+                    if spell = 0 { lea t_empty, spell }
+                    mov eq(spell, "0"), y
+                    if y != 0 {
+                        mov dc, fn
+                        return
+                    }
+                }
+            }
+        }
+        mov a0.kind, k
+        if k = A_NAME {
+            mov a0.npath, y
+            if y = 0 {
+                mov a0.negative, neg0
+                if neg0 = 0 {
+                    mov a0.as_type, aty
+                    if aty = 0 {
+                        mov a0.name, nm
+                        mov find_decl(prog, nm), dc
+                    }
+                }
+            }
+        }
+        mov dc, fn
+    }
+}
+
+function is_print_call {
+    regs rbx s0 : *Stmt
+          r12 k : i64
+          r13 y : i64
+          r14 nm : reads *u8
+    stack ans : i64
+
+    preserve rbx, r12-r14 {
+        mov s, s0
+        mov 0, ans
+        if s0 = 0 {
+            mov ans, yes
+            return
+        }
+        mov s0.kind, k
+        if k != S_CALL {
+            mov ans, yes
+            return
+        }
+        mov s0.callee, nm
+        if nm = 0 {
+            mov ans, yes
+            return
+        }
+        mov eq(nm, "print"), y
+        if y != 0 { mov 1, ans }
+        mov eq(nm, "eprint"), y
+        if y != 0 { mov 1, ans }
+        mov ans, yes
+    }
+}
+
+# The uses and changes of a call, or of a callback handed to C.
+function var_apply {
+    regs rbx w0 : *UsesWalk
+          r12 cal0 : *Decl
+          r13 line0 : i64
+          r14 home0 : *Prog
+          r15 i : i64
+          rbp n : i64
+    stack y : i64
+          nm : reads *u8
+          list : *Listed
+          one : *Listed
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov cal, cal0
+        mov line, line0
+        mov home, home0
+        if cal0 = 0 { return }
+        mov cal0.nused, n
+        mov cal0.used, list
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_listed(list, i), one
+            mov one.name, nm via rax
+            mov 1, y
+            if home0 != 0 { mov public_var(home0, nm), y }
+            if y != 0 { call var_read(w0, nm, line0) }
+            inc i
+        }
+        mov cal0.nch_vars, n
+        mov cal0.ch_vars, list
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_listed(list, i), one
+            mov one.name, nm via rax
+            mov 1, y
+            if home0 != 0 { mov public_var(home0, nm), y }
+            if y != 0 { call var_write(w0, nm, line0) }
+            inc i
+        }
+    }
+}
+
+# One instruction: what it reads, and what it writes.  Resolved again, so a
+# later type error has already won.
+function var_op {
+    regs rbx w0 : *UsesWalk
+          r12 s0 : *Stmt
+          r13 i : i64
+          r14 n : i64
+          r15 line0 : i64
+          rbp y : i64
+    stack prog : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          isdiv : i64
+          isle : i64
+          lea0 : i64
+          ro0 : i64
+          k : i64
+          base : *Arg
+          ap : *Arg
+          abase : *Arg
+          pap : *Place
+          pbp : *Place
+          anp : *Place
+          outp : *Place
+          ty : *Type
+          pa : Place
+          pb : Place
+          ans : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        if s0 = 0 { return }
+        mov w0.prog, prog
+        mov w0.dcl, d0
+        mov w0.fn, f0
+        mov s0.line, line0
+        mov s0.nops, n
+        lea pa, pap
+        lea pb, pbp
+        call clear_place(pap)
+        call clear_place(pbp)
+        mov s0.is_div, isdiv
+        if isdiv != 0 {
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                cmp 2, i
+                jge break
+                mov s0.ops, base
+                mov at_arg(base, i), ap
+                mov pap, outp
+                if i = 1 { mov pbp, outp }
+                call resolve(prog, d0, f0, ap, line0, 0, outp)
+                inc i
+            }
+            call var_read_place(w0, pap, line0)
+            call var_read_place(w0, pbp, line0)
+            mov 0, i
+            loop {
+                cmp 2, i
+                jge break
+                mov s0.has_answer[i], y
+                if y != 0 {
+                    mov s0.answer, abase
+                    if abase != 0 {
+                        mov at_arg(abase, i), ap
+                        lea ans, anp
+                        call clear_place(anp)
+                        call resolve(prog, d0, f0, ap, line0, 0, anp)
+                        call var_write_place(w0, anp, line0)
+                    }
+                }
+                inc i
+            }
+            return
+        }
+        mov is_op(s0, "lea"), isle
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            cmp 2, i
+            jge break
+            mov 0, lea0
+            if i = 0 {
+                if isle != 0 { mov 1, lea0 }
+            }
+            mov s0.ops, base
+            mov at_arg(base, i), ap
+            mov pap, outp
+            if i = 1 { mov pbp, outp }
+            call resolve(prog, d0, f0, ap, line0, lea0, outp)
+            inc i
+        }
+        if isle != 0 {
+            mov 0, ro0
+            mov pb.ty, ty
+            if ty != 0 { mov ty.ro, ro0 via rax }
+            call var_address_taken(w0, pap, ro0, line0)
+            call var_write_place(w0, pbp, line0)
+            return
+        }
+        if n = 1 {
+            call var_read_place(w0, pap, line0)
+            call var_write_place(w0, pap, line0)
+            return
+        }
+        call var_read_place(w0, pap, line0)
+        mov is_op(s0, "mov"), y
+        mov 0, k
+        if y != 0 { mov 1, k }
+        mov is_op(s0, "fit"), y
+        if y != 0 { mov 1, k }
+        if k = 0 { call var_read_place(w0, pbp, line0) }
+        mov is_op(s0, "cmp"), y
+        mov 0, k
+        if y != 0 { mov 1, k }
+        mov is_op(s0, "test"), y
+        if y != 0 { mov 1, k }
+        if k = 0 { call var_write_place(w0, pbp, line0) }
+    }
+}
+
+# A call's own arguments, then the uses and changes of the function it
+# calls, then a callback handed to C.  print's real calls sit in the body.
+function var_call {
+    regs rbx w0 : *UsesWalk
+          r12 s0 : *Stmt
+          r13 cal : *Decl
+          r14 i : i64
+          r15 ai : i64
+          rbp np : i64
+    stack line0 : i64
+          narg : i64
+          mode : i64
+          lens : i64
+          y : i64
+          skip : i64
+          k : i64
+          ro0 : i64
+          letter : i64
+          prog : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          libn : *u8
+          home : *Prog
+          cb : *Decl
+          cblib : *u8
+          nm : reads *u8
+          pbase : *Param
+          pa : *Param
+          abase : *Arg
+          ap : *Arg
+          ty : *Type
+          vp : *Val
+          pp : *Place
+          vv : Val
+          slot : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        if s0 = 0 { return }
+        mov is_print_call(s0), y
+        if y != 0 { return }
+        mov w0.prog, prog
+        mov w0.dcl, d0
+        mov w0.fn, f0
+        mov s0.line, line0
+        mov s0.callee, nm
+        if nm = 0 { lea t_empty, nm }
+        mov find_decl(prog, nm), cal
+        mov hit_lib, libn
+        if cal = 0 { mov find_syscall(prog, nm), cal }
+        if cal = 0 { return }
+        mov cal.varargs, y
+        if y != 0 { mov varargs_decl(prog, d0, f0, s0, cal), cal }
+        if y = 0 {
+            mov cal.is_c, y
+            if y != 0 { mov copy_c_decl(cal), cal }
+        }
+        mov cal.nparams, np
+        mov s0.nargs, narg
+        mov count_lens(cal), lens
+        mov 0, mode
+        if narg = np { mov 1, mode }
+        if mode = 0 {
+            if lens > 0 {
+                mov np, y
+                sub lens, y
+                if narg = y { mov 2, mode }
+            }
+        }
+        mov 0, ai
+        mov 0, i
+        loop {
+            cmp np, i
+            jge break
+            mov cal.params, pbase
+            mov at_param(pbase, i), pa
+            mov pa.length_of, y via rax
+            mov 0, skip
+            if mode = 2 {
+                if y >= 0 { mov 1, skip }
+            }
+            if skip = 0 {
+                cmp narg, ai
+                jge break
+                mov s0.args, abase
+                mov at_arg(abase, ai), ap
+                inc ai
+                lea vv, vp
+                call fill_val(prog, d0, f0, cal, ap, i, vp)
+                mov vv.kind, k
+                if k = V_PLACE {
+                    lea vv.pl, pp
+                    call var_read_place(w0, pp, line0)
+                }
+                if k = V_ADDRESS {
+                    mov cal.params, pbase
+                    mov at_param(pbase, i), pa
+                    mov 0, ro0
+                    mov pa.type, ty via rax
+                    if ty != 0 { mov ty.ro, ro0 via rax }
+                    lea vv.pl, pp
+                    call var_address_taken(w0, pp, ro0, line0)
+                }
+            }
+            inc i
+        }
+        mov 0, y
+        mov cal.is_syscall, k
+        if k != 0 { mov 1, y }
+        if cal = d0 { mov 1, y }
+        mov cal.never_returns, k
+        if k != 0 { mov 1, y }
+        if y = 0 {
+            mov 0, w0.handed
+            mov cal, w0.by
+            mov 0, home
+            if libn != 0 { mov home_named(prog, libn), home }
+            mov 0, y
+            if libn = 0 { mov 1, y }
+            if home != 0 { mov 1, y }
+            if y != 0 { call var_apply(w0, cal, line0, home) }
+        }
+        mov 0, ai
+        mov 0, i
+        loop {
+            cmp np, i
+            jge break
+            mov cal.params, pbase
+            mov at_param(pbase, i), pa
+            mov pa.length_of, y via rax
+            mov 0, skip
+            if mode = 2 {
+                if y >= 0 { mov 1, skip }
+            }
+            if skip = 0 {
+                cmp narg, ai
+                jge break
+                mov s0.args, abase
+                mov at_arg(abase, ai), ap
+                inc ai
+                mov 0, letter
+                mov pa.type, ty via rax
+                if ty != 0 { mov ty.letter, letter via rax }
+                if letter = 'c' {
+                    mov callback_of(prog, ap), cb
+                    mov hit_lib, cblib
+                    if cb != 0 {
+                        if cb != d0 {
+                            mov cb.never_returns, y via rax
+                            if y = 0 {
+                                mov cal, w0.handed
+                                mov cb, w0.by
+                                mov 0, home
+                                if cblib != 0 { mov home_named(prog, cblib), home }
+                                mov 0, y
+                                if cblib = 0 { mov 1, y }
+                                if home != 0 { mov 1, y }
+                                if y != 0 { call var_apply(w0, cb, line0, home) }
+                                mov 0, w0.handed
+                                mov 0, w0.by
+                            }
+                        }
+                    }
+                }
+            }
+            inc i
+        }
+        mov 0, w0.by
+        mov 0, w0.handed
+        mov s0.has_dest, y
+        if y != 0 {
+            lea s0.dest, ap
+            lea slot, pp
+            call clear_place(pp)
+            call resolve(prog, d0, f0, ap, line0, 0, pp)
+            call var_write_place(w0, pp, line0)
+        }
+    }
+}
+
+# Every statement, then the block under it and the other block.  by and
+# handed belong to one call, so the next statement starts clear.
+function var_block {
+    regs rbx w0 : *UsesWalk
+          r12 b0 : *Block
+          r13 i : i64
+          r14 s0 : *Stmt
+          r15 j : i64
+          rbp n : i64
+    stack k : i64
+          nu : i64
+          line0 : i64
+          y : i64
+          prog : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          stmts : **Stmt
+          c0 : *Cond
+          ad : *Decl
+          list : *Listed
+          one : *Listed
+          nm : reads *u8
+          bp : *Block
+          ap : *Arg
+          pp : *Place
+          slot : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov b, b0
+        if b0 = 0 { return }
+        mov b0.n, n
+        mov b0.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov stmts[i], s0 via rax
+            if s0 != 0 {
+                mov 0, w0.by
+                mov 0, w0.handed
+                mov s0.line, line0
+                mov s0.kind, k
+                if k = S_OP { call var_op(w0, s0) }
+                if k = S_IF {
+                    mov s0.cond, c0
+                    call var_cond(w0, c0)
+                }
+                if k = S_CALL { call var_call(w0, s0) }
+                if k = S_RETURN {
+                    mov s0.has_value, y
+                    if y != 0 {
+                        mov w0.prog, prog
+                        mov w0.dcl, d0
+                        mov w0.fn, f0
+                        lea s0.value, ap
+                        lea slot, pp
+                        call clear_place(pp)
+                        call resolve(prog, d0, f0, ap, line0, 0, pp)
+                        call var_read_place(w0, pp, line0)
+                    }
+                }
+                if k = S_ASM {
+                    mov s0.asm_decl, ad
+                    if ad != 0 {
+                        mov ad.nused, nu via rax
+                        mov ad.used, list via rax
+                        mov 0, j
+                        loop {
+                            cmp nu, j
+                            jge break
+                            mov at_listed(list, j), one
+                            mov one.name, nm via rax
+                            call var_read(w0, nm, line0)
+                            inc j
+                        }
+                        mov ad.nch_vars, nu via rax
+                        mov ad.ch_vars, list via rax
+                        mov 0, j
+                        loop {
+                            cmp nu, j
+                            jge break
+                            mov at_listed(list, j), one
+                            mov one.name, nm via rax
+                            call var_write(w0, nm, line0)
+                            inc j
+                        }
+                    }
+                }
+                lea s0.body, bp
+                call var_block(w0, bp)
+                lea s0.other, bp
+                call var_block(w0, bp)
+            }
+            inc i
+        }
+    }
+}
+
+# Listed variables are touched, and every touch is listed.  start, and a
+# function that never returns, may use any variable.
+function check_vars {
+    regs rbx prog : *Prog
+          r12 d0 : *Decl
+          r13 f0 : *FuncDef
+          r14 i : i64
+          r15 n : i64
+          rbp fnm : reads *u8
+    stack y : i64
+          bytes : i64
+          line0 : i64
+          st : i64
+          path0 : *u8
+          nm : reads *u8
+          raw : *u8
+          readp : *i64
+          writep : *i64
+          list : *Listed
+          one : *Listed
+          clist : *Listed
+          nchg : i64
+          wp : *UsesWalk
+          bp : *Block
+          b : StrBuf
+          sb : *StrBuf
+          wk : UsesWalk
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov d, d0
+        mov f, f0
+        if d0 = 0 { return }
+        mov d0.name, fnm
+        if fnm = 0 { lea t_empty, fnm }
+        mov eq(fnm, "start"), y
+        if y != 0 { return }
+        mov d0.never_returns, y
+        if y != 0 { return }
+        mov prog.path, path0
+        mov 0, readp
+        mov d0.nused, n
+        if n > 0 {
+            mov n, bytes
+            imul 8, bytes
+            mov heap_alloc(bytes), raw
+            if raw = 0 { call stop() }
+            call zero_bytes(raw, bytes)
+            mov raw as *i64, readp
+        }
+        mov 0, writep
+        mov d0.nch_vars, n
+        if n > 0 {
+            mov n, bytes
+            imul 8, bytes
+            mov heap_alloc(bytes), raw
+            if raw = 0 { call stop() }
+            call zero_bytes(raw, bytes)
+            mov raw as *i64, writep
+        }
+        lea wk, wp
+        mov wp as *u8, raw
+        call zero_bytes(raw, sizeof(UsesWalk))
+        mov prog, wp.prog
+        mov d0, wp.dcl
+        mov f0, wp.fn
+        mov path0, wp.path via rax
+        mov readp, wp.read_at via rax
+        mov writep, wp.wrote_at via rax
+        lea f0.body, bp
+        call var_block(wp, bp)
+        mov d0.nused, n
+        mov d0.used, list
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov readp[i], y via rax
+            if y = 0 {
+                mov at_listed(list, i), one
+                mov one.name, nm via rax
+                if nm = 0 { lea t_empty, nm }
+                mov d0.nch_vars, nchg
+                mov d0.ch_vars, clist
+                mov in_listed(clist, nchg, nm), y
+                if y = 0 {
+                    mov one.line, line0 via rax
+                    lea b, sb
+                    mov strbuf_init(sb), st
+                    if st != 0 { call stop() }
+                    call buf_add(sb, nm)
+                    call buf_add(sb, " is in the uses of ")
+                    call buf_add(sb, fnm)
+                    call buf_add(sb, ", but ")
+                    call buf_add(sb, fnm)
+                    call buf_add(sb, " never reads it\n    Remove it from the list.\n")
+                    mov b.p, raw
+                    call note_warn(path0, line0, raw)
+                }
+            }
+            inc i
+        }
+        mov d0.nch_vars, n
+        mov d0.ch_vars, list
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov writep[i], y via rax
+            if y = 0 {
+                mov at_listed(list, i), one
+                mov one.name, nm via rax
+                if nm = 0 { lea t_empty, nm }
+                mov one.line, line0 via rax
+                lea b, sb
+                mov strbuf_init(sb), st
+                if st != 0 { call stop() }
+                call buf_add(sb, nm)
+                call buf_add(sb, " is in the changes of ")
+                call buf_add(sb, fnm)
+                call buf_add(sb, ", but ")
+                call buf_add(sb, fnm)
+                call buf_add(sb, " never changes it\n    Remove it from the list, or move it to uses if ")
+                call buf_add(sb, fnm)
+                call buf_add(sb, " only reads it.\n")
+                mov b.p, raw
+                call note_warn(path0, line0, raw)
+            }
+            inc i
+        }
+    }
+}
+
+
 function check_piece {
     regs rbx prog : *Prog
     stack y : i64
@@ -15739,7 +17039,7 @@ function start {
         mov argv[1], path0
         mov read_one(path0), prog
         call check_tree(prog)
-        call place_funcs(prog)
+        call place_funcs(prog, 0)
         call place_libs(prog)
         call exit(0)
     }
