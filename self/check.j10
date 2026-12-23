@@ -1611,6 +1611,13 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, keep_order
+    loop_at(rdi base: *LoopState, rsi i: i64)
+        returns rax out: *LoopState
+    loop_state(rdi w: *RegWalk, rsi head: *Stmt)
+        returns rax found: *LoopState
+        changes rdi, rsi
+    jump_sides(rdi w: *RegWalk, rsi jump: reads *u8, rdx in: *State, rcx taken: *State, r8 fall: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -23630,6 +23637,110 @@ function walk_call {
         }
         lea st0.flags, fp
         call no_flags(fp, line0, t_call)
+    }
+}
+
+# loops[i].  LoopState's stride is not a power of two.
+function loop_at {
+    regs rbx base0 : *LoopState
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *LoopState
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(LoopState), off
+        add off, raw
+        mov raw as *LoopState, out0
+        mov out0, out
+    }
+}
+
+# The loop the walk is inside, from the innermost one.
+function loop_state {
+    regs rbx w0 : *RegWalk
+          r12 head0 : *Stmt
+          r13 i : i64
+          r14 cur : *LoopState
+          r15 base : *LoopState
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov head, head0
+        mov w0.loops, base
+        mov w0.nloops, i
+        loop {
+            if i <= 0 { break }
+            sub 1, i
+            mov loop_at(base, i), cur
+            if cur.head = head0 {
+                mov cur, found
+                return
+            }
+        }
+        mov 0, found
+    }
+}
+
+# The notes on the two sides of a jump.  Both start as the incoming notes.
+# After fit, the side where the value fitted keeps the written destination
+# and the other side is the notes from before that write.  je is taken
+# when the value fitted.
+function jump_sides {
+    regs rbx w0 : *RegWalk
+          r12 jump0 : reads *u8
+          r13 in0 : *State
+          r14 taken0 : *State
+          r15 fall0 : *State
+          rbp setter : *Stmt
+    stack t0 : i64
+          old : *State
+          inf : *RegFlags
+          side : *RegFlags
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov jump, jump0
+        mov in, in0
+        mov taken, taken0
+        mov fall, fall0
+        call copy_state(taken0, in0)
+        call copy_state(fall0, in0)
+        mov in0.flags.setter, setter
+        if setter != 0 {
+            mov is_ucomi(setter), t0
+            if t0 != 0 {
+                mov eq(jump0, "jp"), t0
+                if t0 != 0 {
+                    mov fall0.flags.allowed, t0
+                    or J_ORDERED, t0
+                    mov t0, fall0.flags.allowed
+                }
+                mov eq(jump0, "jnp"), t0
+                if t0 != 0 {
+                    mov taken0.flags.allowed, t0
+                    or J_ORDERED, t0
+                    mov t0, taken0.flags.allowed
+                }
+            }
+        }
+        mov w0.fit_pending, t0
+        if t0 != 0 {
+            mov 0, w0.fit_pending
+            mov w0.fit_old, old
+            mov eq(jump0, "je"), t0
+            if t0 != 0 { call copy_state(fall0, old) }
+            if t0 = 0 { call copy_state(taken0, old) }
+            lea in0.flags, inf
+            lea fall0.flags, side
+            call copy_flags(side, inf)
+            lea taken0.flags, side
+            call copy_flags(side, inf)
+        }
     }
 }
 
