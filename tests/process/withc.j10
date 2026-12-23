@@ -3,6 +3,7 @@
 program withc
 use cstd
 use heap
+use files
 use strbuf
 use process
 

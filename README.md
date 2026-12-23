@@ -3,7 +3,7 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.2
+assembly, line for line, with nothing hidden. It is at version 1.3
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
 ```
@@ -35,22 +35,30 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
-## Since 1.2, not released yet
+## New in 1.3
 
 - **GTK.** `use gtk3`: windows, buttons, text boxes and dialogs, through
   GTK 3. [docs/gtk.md](docs/gtk.md) works through a small program, and
   `apps/mdedit` is a whole one: a markdown editor with a preview.
+- **Other programs.** `use process`: `run_wait` runs one and waits,
+  `run_capture` gives it text and takes what it writes, and `run_forget`
+  starts it and goes on.
 - `0` where a C function takes a callback, for none.
 - `file_replace` in `files` saves a file without ever losing the old one.
 - `jp10 build` never writes over or deletes a file it did not make.
+- `jp10 build`, `learn`, `header` and `users` leave nothing in `/tmp` when
+  they fail or a signal such as Ctrl+C stops them, and stop the `gcc`, `as`
+  or other tool they were running.
+- `jp10 header --again FILE` leaves no `FILE.new` when it fails or is
+  stopped; `FILE` stays as it was.
 - `jp10 header` gives a C library's own names for `char`, such as GTK's
   `gchar`, as text; and names are found faster in a large library.
 - [docs/ai-start.md](docs/ai-start.md), one page for AI agents.
 
 Two kinds of program that 1.2 built are refused: one with a library of its
-own called `gtk3`, and one with a function named as a new one it now gets,
-such as `rename` or `fsync` in `syscalls`. Rename yours. The notes are in
-PLAN.md under "Notes for the next version".
+own called `gtk3` or `process`, and one with a function named as a new one
+it now gets, such as `rename`, `fsync` or `fork` in `syscalls`. Rename yours.
+The notes are in PLAN.md under "Notes for version 1.3".
 
 ## New in 1.2
 
@@ -104,7 +112,7 @@ which is gcc 16's, is compared only with gcc 16 (with another gcc that
 comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
-The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1` and `v1.2` are the releases.
+The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2` and `v1.3` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 

@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.2, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.3, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
@@ -755,17 +755,18 @@ function start {
 | `run_wait(args)` | Runs a program on this one’s own input and output, and waits for it | `i64`: how it ended |
 | `run_capture(args, input, length, out, errors)` | Gives it `length` bytes to read, waits, and adds what it writes to the `StrBuf` `out`, and its standard error to `errors` | `i64`: how it ended |
 | `run_forget(args)` | Starts it and goes on. It lives on when this program ends, reads nothing, and what it writes is thrown away | `i64`: 0 |
+| `run_error_text(err)` | The words for an answer below 0: “the environment could not be read (/proc)” for -256, and what `error_text` in `files` says for any other | `reads *u8` |
 
-**How it ended:** 0 to 255 is the program’s own exit status, and 128 + n says that signal n ended it. Below 0 it never started: -2 when there is no such program, -13 when it may not be run (`error_text` in `files` has the words). `run_capture` also gives -12 when a `StrBuf` cannot grow, with the first part in it, and -22 for a `length` below 0 or no `out`.
+**How it ended:** 0 to 255 is the program’s own exit status, and 128 + n says that signal n ended it. Below 0 it never started: -2 when there is no such program, -13 when it may not be run, and -256 when the environment cannot be read (the library’s own number; Linux’s stop at 133). `run_error_text` has the words for each. `run_capture` also gives -12 when a `StrBuf` cannot grow, with the first part in it, and -22 for a `length` below 0 or no `out`.
 
 **`args`** is the program’s name and then its arguments, and ends in 0. That 0 cannot stand in the list in `data`: leave a place for it, and put it there with `mov`. A `**u8`, such as part of `argv`, goes in with `as reads *reads *u8`. A name with a `/` in it is a path; any other is looked for in the folders of `PATH`. No shell reads the list, so a space or a `*` in an argument is just that. A file that is a script needs its `#!` line.
 
 - `errors` may be the same `StrBuf` as `out`, which then takes both as they come, or 0, which leaves standard error where this program’s own goes. `input` may be 0 when `length` is 0.
 - `run_capture` can give and take any amount at once. It waits until everything that writes there has ended, also a program the other one left running.
 - Ctrl+C while `run_wait` waits stops the other program, not this one.
-- The other program gets the environment this one was started with.
+- The other program gets the environment this one was started with, read from `/proc/self/environ`; what C’s `setenv` changed since is not in it. It is not taken from the stack, after `argv`: only `start` is given `argv`, so each call would have to hand it over. Where `/proc` is not mounted, as in a bare `chroot`, or may not be read, as in a program whose file may be run but not read, nothing is started and the answer is -256.
 - Text that `print` still holds comes out after what the other program writes, so call `print_end` first.
-- No zombie is left, and no file open. The three are for a program with one thread.
+- No zombie is left, and no file open. The first three are for a program with one thread.
 
 All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
 
@@ -773,6 +774,7 @@ All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
 program sorted
 use print
 use heap
+use files
 use strbuf
 use process
 
@@ -788,6 +790,7 @@ code
 function start {
     regs  rbx o : *StrBuf
           rax s : i64
+          rax t : reads *u8
 
     mov 0, sort[2]                     # each list ends in 0
     mov 0, none[1]
@@ -798,7 +801,10 @@ function start {
     call print(out.p, "status ", s, "\n")
     call strbuf_free(o)
     mov run_wait(none), s
-    call print("status ", s, "\n")
+    if s < 0 {
+        mov run_error_text(s), t
+        call print("no-such-program: ", t, "\n")
+    }
     call exit(0)
 }
 ```
@@ -860,7 +866,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
-| `jp10 --version` | Prints the version, such as `JP10 1.2` |
+| `jp10 --version` | Prints the version, such as `JP10 1.3` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 

@@ -8,7 +8,7 @@
 # tests/process/withc, all built; DIR a new folder.  Each time processdrive
 # must say "same": the same files open and signals ignored as before, no
 # child left and nothing on the heap.  Prints "pass WHAT", or "FAIL WHAT"
-# and the details.
+# and the details, or "skip WHAT" when this user or computer cannot test it.
 # A shell's job in the background ignores INT and QUIT, and so does all it
 # starts: that would hide whether run_wait puts them back.
 if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; then
@@ -201,6 +201,40 @@ until [ "$(cat late 2> /dev/null | wc -l)" = 2 ] || [ $n = 100 ]; do sleep 0.1; 
 printf 'status -2\n' > want
 drive forget - no-such-program
 check "run_forget: a program that is not there is said"
+
+# ---- no environment ----
+# As a program whose file may be run but not read, whose /proc/self/environ is
+# root's, and with an empty folder over /proc: not -13 and not -2.  Root reads
+# the first, and a computer may not allow the second.
+wrong=
+tried=
+none() {        # HOW COMMAND...: the start of a command line that ends in processdrive
+    how=$1
+    shift
+    for mode in wait out forget; do
+        rm -f ran
+        echo "status -256" > want
+        [ $mode = out ] && echo "out 0" >> want
+        timeout 30 "$@" $mode - sh -c 'echo ran > ran' > got 2> err
+        cmp -s want got && [ "$(cat err)" = same ] && [ ! -e ran ] || wrong="$wrong $how, $mode: $(cat got err | tr '\n' ' ');"
+    done
+    tried="$tried $how"
+}
+cp "$DRIVE" unreadable && chmod 111 unreadable
+[ -r unreadable ] || none "may not be read" ./unreadable
+rm -f unreadable
+# shellcheck disable=SC2016
+if unshare -rm sh -c 'mount -t tmpfs none /proc && [ ! -e /proc/self ]' 2> /dev/null; then
+    none "no /proc" unshare -rm sh -c 'mount -t tmpfs none /proc && exec "$@"' sh "$DRIVE"
+fi
+what="with no environment to read it says -256, and starts nothing"
+if [ -z "$tried" ]; then echo "skip $what"
+elif [ -z "$wrong" ]; then pass "$what"
+else fail "$what" "$wrong"; fi
+
+drive words - x
+{ echo "-256: the environment could not be read (/proc)"; echo "others: 0 not as error_text"; echo "-2: No such file or directory"; } > want
+check "run_error_text: its own words for -256, and error_text's for the 5,255 others down to -5255"
 
 # ---- too little of something ----
 wrong=

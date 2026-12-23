@@ -16,11 +16,16 @@
 #
 # What they return: 0 to 255 is the program's own exit status, 128 + N
 # says that signal N ended it, and below 0 it never started: -2 when there
-# is no such program, -13 when it may not be run (error_text in files has
-# the words).  run_forget gives 0 when it started.
+# is no such program, -13 when it may not be run, and -256 when there is no
+# environment to give it: this library's own number, above any Linux has.
+# run_error_text has the words for all of them.  run_forget gives 0 when it
+# started.
 #
 # The program gets the environment this one was started with, read from
-# /proc/self/environ; what C's setenv changed since is not in it.
+# /proc/self/environ; what C's setenv changed since is not in it.  It is not
+# taken from the stack, after argv: only start is given argv, so each call
+# would have to hand it over.  Where /proc is not there or may not be read
+# nothing is started: -256.
 #
 # Text that print still holds (print_text without print_end) comes out
 # after what the other program writes: call print_end first.
@@ -29,6 +34,7 @@
 # program with one thread.
 library process
 use heap
+use files
 use strbuf
 
 const   PUT_FD      = 1030             # F_DUPFD_CLOEXEC: the same file, numbered 3 or more
@@ -48,10 +54,13 @@ const   PUT_FD      = 1030             # F_DUPFD_CLOEXEC: the same file, numbere
         NSIGNALS    = 4
         ENOENT      = 2
         EINTR       = 4
+        NO_ENVIRON  = -256             # the environment cannot be read; Linux stops at -133
         ENOMEM      = 12
         EACCES      = 13
         ENOTDIR     = 20
         EINVAL      = 22
+        ENFILE      = 23
+        EMFILE      = 24
 
         IN_READ     = 0                # the pipes' ends, in ends
         IN_WRITE    = 1
@@ -83,6 +92,7 @@ buffers saved   : SigAction[NSIGNALS]
         word    : i32[1]               # an error, or a child's status
 
 text    folders = "/bin:/usr/bin"      # with no PATH at all, as glibc
+        no_env  = "the environment could not be read (/proc)"
 
 functions
     public run_forget(rdi args: reads *reads *u8)
@@ -111,6 +121,11 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ends, tell, held, saved, change, polled, chunk, environ, word
         uses    numbers
+    public run_error_text(rdi err: i64)
+        # The words for what the three above give when it is below 0:
+        # error_text's in files, and this library's own for -256.
+        returns rax words_of: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
 
     # ---- the library's own ----
     text_length(rdi s: reads *u8)
@@ -159,6 +174,14 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, ends, chunk
 
 code
+function run_error_text {
+    if err = NO_ENVIRON {
+        lea no_env, words_of
+        return
+    }
+    mov error_text(err), words_of
+}
+
 # ---- small ones --------------------------------------------------------------
 function text_length {
     mov 0, n
@@ -349,7 +372,10 @@ function read_environ {
         if err < 0 {
             lea environ, b
             call strbuf_free(b)
-            mov err, status
+            mov err, status            # too little memory or too few files: as it is
+            if status != -ENOMEM && status != -EMFILE && status != -ENFILE {
+                mov NO_ENVIRON, status
+            }
             return
         }
         mov environ.p, at

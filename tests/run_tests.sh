@@ -1812,10 +1812,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.2" ]; then
-    ok "jp10 --version prints JP10 1.2"
+if [ "$($JP10 --version)" = "JP10 1.3" ]; then
+    ok "jp10 --version prints JP10 1.3"
 else
-    bad "jp10 --version prints JP10 1.2" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.3" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -3599,6 +3599,7 @@ for kind in normal junk check; do
     while IFS= read -r line; do
         case $line in
             "pass "*) ok "process: ${line#pass } ($kind build)" ;;
+            "skip "*) skip "process: ${line#skip } ($kind build)" "$NEED_USER, or unshare" ;;
             "FAIL "*) bad "process: ${line#FAIL } ($kind build)" "$(grep -F -A12 -e "$line" "$S9/process.out" | sed 1d)" ;;
         esac
     done < "$S9/process.out"

@@ -1686,13 +1686,28 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
-**Notes for the next version** (after 1.2).
+**Notes for version 1.3 (`jp10 --version` prints `JP10 1.3`; to be tagged `v1.3` when Ted says).** It is 1.3, not 1.2.1, because it adds to the language (`0` for a callback) and has two new libraries, `gtk3` and `process`.
+
+*Every program 1.2 built that 1.3 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.2`, and by giving both versions the 911 `.j10` files outside `lib/` at `v1.2`: 1.2 passes 207 of them, and 1.3 all of those.
+
+- A program with a library of its own called `gtk3` or `process`: JP10 has them now, and two libraries of one name are refused. Rename yours and its `library` line, or use JP10's.
+- A program with a function of its own named as one of the 15 new system calls in `lib/syscalls.j10` (listed below), or as `file_replace` if it uses `files`: rename the program's one.
+
+`jp10 build` also refuses to write over a file it did not make, whatever the program is: see below.
+
+*Everything since 1.2.*
 
 - New (stage 11): `use gtk3`, GTK 3 from `lib/gtk3.j10`, and [docs/gtk.md](docs/gtk.md). A program with a library of its own called `gtk3` is refused: use JP10's, or rename yours.
 
+- Fixed: `jp10 build`, `learn`, `header` and `users` left their folder in `/tmp` when a signal such as Ctrl+C stopped them, and `build` and `learn` also when a tool they ran failed. Now it goes on every way out but KILL, and the tool that was running is stopped too. `jp10 header` still keeps it, and names it, when its own test programs do not compile or run.
+
+- Fixed: `jp10 header --again FILE` left half a `FILE.new` beside the file when it failed or was stopped. Now only `FILE` is there, as it was.
+
+- Fixed (tests, found on Ubuntu, whose `awk` is `mawk`): a `>=` without brackets in a `printf` of `tests/mdedit/x11.sh`, which `mawk` reads as writing to a file; section 29 failed. The whole suite was then run with `mawk` as `awk`.
+
 - Changed: `jp10 build` refuses to write over a file that it did not make, or a program whose symbols `strip` removed, and never deletes one.
 
-- New (Dec 22, 2026, Ted): the library `process`, for running other programs: `run_wait`, `run_capture` and `run_forget` (reference, section 22), and the system calls they are built on: `fork`, `execve`, `wait4`, `pipe2`, `dup2`, `fcntl`, `setsid`, `rt_sigaction` and `exit_group`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed. Decided while writing: the child ends by `exit_group`, because in a program that uses C `exit` is C's and would write out the parent's text again; why `execve` failed comes back through a pipe that closes when it works; a pipe gets at most 4096 bytes when `poll` says it can take some, which never blocks; and pipes are moved above 2, so that a program started with its input closed works. Tested against `sh` and against `env`, which uses C's `execvp`. Not in it, for a shell to come: pipelines, Ctrl+Z and jobs in the background. **Counted for the language:** a list of texts in `data` cannot hold 0, so each list needs a line `mov 0, args[n]`.
+- New (Dec 22, 2026, Ted): the library `process`, for running other programs: `run_wait`, `run_capture`, `run_forget` and `run_error_text` (reference, section 22), and the system calls they are built on: `fork`, `execve`, `wait4`, `pipe2`, `dup2`, `fcntl`, `setsid`, `rt_sigaction` and `exit_group`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed. Decided while writing: the child ends by `exit_group`, because in a program that uses C `exit` is C's and would write out the parent's text again; why `execve` failed comes back through a pipe that closes when it works; a pipe gets at most 4096 bytes when `poll` says it can take some, which never blocks; and pipes are moved above 2, so that a program started with its input closed works. Tested against `sh` and against `env`, which uses C's `execvp`. Not in it, for a shell to come: pipelines, Ctrl+Z and jobs in the background. The environment is read from `/proc/self/environ`, not from the stack after `argv`: only `start` is given `argv`, and only if it asks, so a library would need it handed over in every call; nothing hidden keeps it. What C's `setenv` changed is not in it. When it cannot be read the answer is -256, a number of the library's own (Ted; Linux's errors stop at 133), and not -2, which says there is no such program; with no memory or no file left it is still -12, -24 or -23. `run_error_text` has the words for -256, and gives any other code to `error_text`, so `process` uses `files`. A version that is given the environment can come later. **Counted for the language:** a list of texts in `data` cannot hold 0 ("Questions for the language, while it is frozen").
 
 - New (stage 11): `file_replace` in `files`, which saves a file without ever losing the old one, and the system calls `openat`, `rename`, `fsync`, `fchmod`, `fchown` and `readlink`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed.
 
@@ -1952,6 +1967,11 @@ functions
 
 *The order of work from here (Ted, Dec 22, 2026).* The test audit's fixes; then 0 where C takes a callback, alone in its commit and in main before slice 3 of the JP10 translator; then the `jp10 header` fault, the name lookup, and part 2. The language is frozen while the translator is written, in a worktree of its own: 0 for a callback is the only change to it. Both worktrees run tests on this computer, so each uses `JP10_JOBS=4`.
 
+*Questions for the language, while it is frozen* (nothing is added until Ted decides; each is counted where a program needed it):
+
+- `else if`: 16 times (4 in stage 10, 12 in stage 11).
+- `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
+
 *Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
 
 - It reads a line at a time, as CommonMark's own description does, then the text of each paragraph, heading and cell once. A megabyte of anything tried takes under 0.1 s: 26 kinds of marks are in the tests.
@@ -2203,7 +2223,7 @@ functions
 
 *The questions, each with the answer suggested. Ted took every one as suggested (Dec 22, 2026), with these notes:*
 
-- 1: yes, and it is the only change to the language during the freeze. As small as possible: 0 only, nothing else in a callback's place. Its own commit, with tests, and a note under "Notes for the next version" (not in `tests/public.list`, which holds `lib/` only).
+- 1: yes, and it is the only change to the language during the freeze. As small as possible: 0 only, nothing else in a callback's place. Its own commit, with tests, and a note under "Notes for version 1.3" (not in `tests/public.list`, which holds `lib/` only).
 - 2 and 3: no, as suggested.
 - 6: yes, `lib/gtk3.j10` is kept the same way as `lib/sdl2.j10`. The `gchar` fault and the slow lookup are faults of the tool, each fixed in a commit of its own.
 - 16: the name is `mdedit`, in `apps/mdedit/`.

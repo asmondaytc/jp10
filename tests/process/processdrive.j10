@@ -8,6 +8,7 @@
 #          both     run_capture, with a StrBuf for each
 #          mixed    run_capture, with one StrBuf for the two
 #          bad      run_capture with a length of -1, and with no out
+#          words    run_error_text beside error_text, for 0 to -5255
 #   INPUT  a file whose bytes it is given to read, or - for none (only for
 #          run_capture)
 #
@@ -40,9 +41,35 @@ functions
     look(rdi first: i32)               # note the files and signals; when it is not
         returns rax n: i64             # the first time: how many are not the same
         changes rcx, rdx, rsi, rdi, r10, r11, was, old, hand
+    compare_words()                    # run_error_text and error_text, written out
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
 
 code
+function compare_words {
+    regs  rbx k     : i64
+          r12 one   : reads *u8
+          r13 count : i64
+          rax w     : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov 0, count
+        mov 0, k
+        loop {
+            mov run_error_text(k), w
+            mov w, one
+            mov error_text(k), w
+            if k != -256 && one != w { inc count }
+            dec k
+            cmp -5255, k
+        } jge
+        mov run_error_text(-256), w
+        call print("-256: ", w, "\nothers: ", count, " not as error_text\n")
+        mov run_error_text(-2), w
+        call print("-2: ", w, "\n")
+    }
+}
+
 function look {
     regs  rbx k     : i64
           r12 notes : i32
@@ -102,7 +129,7 @@ function start {
           rax q    : *u8
 
     if argc < 4 {
-        call eprint("usage: processdrive wait|forget|out|both|mixed|bad INPUT COMMAND [ARGUMENTS]\n")
+        call eprint("usage: processdrive wait|forget|out|both|mixed|bad|words INPUT COMMAND [ARGUMENTS]\n")
         call exit(2)
     }
     mov argv[1], mode
@@ -117,6 +144,12 @@ function start {
         lea size, sp
         mov file_read_all(argv[2], gp, sp), s
         if s < 0 { call exit(3) }
+    }
+    mov str_compare(argv[1], "words"), t
+    if t = 0 {
+        call compare_words()
+        call eprint("same\n")
+        call exit(0)
     }
     call look(1)
     mov 0, rounds
