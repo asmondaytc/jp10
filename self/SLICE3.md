@@ -14,7 +14,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
 9. jp10 names, where, places and public. Names are below. A later shorten of that walk is under the names stop. Where and public are 9b, below, with their own stop.
 10. The register walk. Notes, the merge, the flag check, stack places, preserve and restore, one instruction, an asm block, a test, a call, the two sides of a jump, one statement, and the walk of a whole function are below. place_funcs calls it after check_vars. A c function gets the result register and the caller-saved changes. The checker part is done. Fourteen checker files and twenty-one where and public runs are left for the slices that port `main.c` and `lower.c`.
-11. The register report.
+11. The register report. The state as text, and the report of one line or every line, are below. `note_keep` records a line and the walk does not call it. The words on a jump are the short form.
 
 ## Piece 1
 
@@ -577,6 +577,21 @@ The growth so far is 2.61 times that C. The stop is 32,048 words, so this slice 
 Fourteen checker files still differ, and twenty-one where and public runs still differ. Thirteen of the checker files, and all twenty-one where and public runs, are the library loader in `src/main.c`: libraries that use each other, ncurses, a missing library, two libraries of one name, a library the program does not name, and a program used as a library. The other checker file is the stack-size error in `src/lower.c`: the stack names of start take too many bytes. Those files belong to the slices that port `main.c` and `lower.c`. Those slices must bring them to matches. They are not piece 11.
 
 `sh self/test.sh` with `JP10_BUILD_CHECK=1` builds `self/check` by `jp10 build --check`. Reader 978 files (C 0.623 seconds, JP10 0.396 seconds), parser 953 files, checker 942 files, 922 matched, 6 failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: 26 failed, 24 later. The six checker failures are `apps/mdedit/mdedit.j10`, `mdpreview.j10`, `mdtext.j10`, `mdwindow.j10`, `games/lightwall/lightwall.j10`, and `self/check.j10`. Each exits 133. stderr is the guard-mode mapping limit (`heap_alloc`, `/proc/sys/vm/max_map_count`) and then `Trace/breakpoint trap`. where and public fail on those same files for the same stop. The ordinary build does not. `make check` was not run.
+
+### Register report
+
+This piece is the text of `jp10 regs` in `src/regcheck.c`: `regs_request` and `regs_set_top`, `note_state`, the jump wording through `note_never`, and `state_text`, `report_line` and `regs_report`. The C is 395 lines, 2,103 words, 15,664 characters. Four times that is 8,412 words.
+
+This slice is the state as text and the report of one line or every line. `note_keep` records a line. Nothing calls it. `note_state`, `note_jump` and `note_never` return at once, so a check prints the same lines. The words on a jump are the short form the walk already prints. `jp10 regs` is not a command here. The `use` lines and `regs_places` belong to the slices that port `main.c` and `lower.c`.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `8b40d15` | 780 | 2,891 | 21,585 |
+| the C slice | 395 | 2,103 | 15,664 |
+
+The growth so far is 1.37 times that C. The stop is 8,412 words, so this slice is under it by 5,521. The whole checker is 25,024 lines, 101,279 words, 755,475 characters.
+
+`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. `sh self/test.sh`: reader 978 files (C 2.251 seconds, JP10 1.858 seconds), parser 953 files (C 3.194 seconds, JP10 2.787 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. `make check` was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run. A `--check` build of this slice was not run.
 
 ## From main
 

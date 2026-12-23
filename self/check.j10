@@ -19,6 +19,8 @@
 # The first error wins, as in src/check.c.  A warning is printed and the
 # check goes on.  The register walk is in this file.  place_funcs calls
 # it after check_vars, where check_body does, so a library warning stays held.
+# The register report's text is in this file.  The walk does not call it yet,
+# so a check prints the same lines as before.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -312,6 +314,13 @@ struct  Prog {
             line: i64
             nm: reads *u8
         }
+        # One line's register state, kept as text for jp10 regs.
+        # txt is "never\n" when no path reaches the line.
+        Noted {
+            line: i64
+            func: *FuncDef
+            txt: reads *u8
+        }
         # One register, or one stack number or pointer, at one point.
         RegInfo {
             kind: i64
@@ -431,6 +440,12 @@ data    syscall_file : *u8 = 0
         home_path : reads *u8 = 0
         # Registers kept_by offers, in the order the C checker tries them.
         keep_order : i64[15] = { 1, 6, 12, 13, 14, 15, 8, 9, 10, 4, 5, 3, 2, 0, 11 }
+        # -1 when jp10 regs was not asked.  0 asks for every line.  A line number
+        # asks for the state just before that line.
+        regs_line : i64 = -1
+        regs_top : *Prog = 0
+        noted : *Noted = 0
+        nnoted : i64 = 0
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
@@ -563,6 +578,11 @@ text    t_dotj = ".j10"
         t_jbe = "jbe"
         t_ja = "ja"
         t_jae = "jae"
+        t_jonm = "jo"
+        t_jno = "jno"
+        t_jp = "jp"
+        t_jnp = "jnp"
+        t_never_ln = "never\n"
 
 functions
     stop()
@@ -1697,6 +1717,44 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         uses    word_names, word_kinds, keep_order, hold_on
+    jump_name(rdi i: i64)
+        returns rax nm: reads *u8
+    noted_at(rdi base: *Noted, rsi i: i64)
+        returns rax out: *Noted
+    slot_hidden(rdi ent: *BufEntry)
+        returns rax yes: i64
+        changes rcx, rsi, rdi, r11
+    lost_reason(rdi ri: *RegInfo)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    print_note(rdi buf: *StrBuf, rsi ri: *RegInfo)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    add_one_name(rdi ri: *RegInfo, rsi nm: reads *u8, rdx ty: *Type, rcx names: *StrBuf, r8 typ: *reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    reg_names_of(rdi f: *FuncDef, rsi d: *Decl, rdx regn: i64, rcx ri: *RegInfo, r8 names: *StrBuf)
+        returns rax spell: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    append_flags(rdi w: *RegWalk, rsi flags: *RegFlags, rdx buf: *StrBuf)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    state_text(rdi w: *RegWalk, rsi st: *State)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds
+    note_keep(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes noted, nnoted
+        uses    word_names, word_kinds, regs_line, regs_top
+    report_line(rdi prog: *Prog, rsi line: i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    noted, nnoted
+    regs_report(rdi prog: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    regs_line, noted, nnoted
+    regs_request(rdi line: i64)
+        changes regs_line
+    regs_set_top(rdi prog: *Prog)
+        changes regs_top
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -20847,7 +20905,779 @@ function read_name {
     }
 }
 
-# Piece 11 fills these in.  The walk calls them and they record nothing.
+# The jump names, in the order of their bits.  t_jo is a different sentence.
+function jump_name {
+    regs rbx i0 : i64
+          r12 nm0 : reads *u8
+
+    preserve rbx, r12 {
+        mov i, i0
+        if i0 = 0 {
+            lea t_je, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 1 {
+            lea t_jne, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 2 {
+            lea t_jz, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 3 {
+            lea t_jnz, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 4 {
+            lea t_jl, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 5 {
+            lea t_jle, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 6 {
+            lea t_jg, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 7 {
+            lea t_jge, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 8 {
+            lea t_jb, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 9 {
+            lea t_jbe, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 10 {
+            lea t_ja, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 11 {
+            lea t_jae, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 12 {
+            lea t_jonm, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 13 {
+            lea t_jno, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 14 {
+            lea t_jp, nm0
+            mov nm0, nm
+            return
+        }
+        if i0 = 15 {
+            lea t_jnp, nm0
+            mov nm0, nm
+            return
+        }
+        lea t_empty, nm0
+        mov nm0, nm
+    }
+}
+
+# noted[i].  The stride is not a power of two.
+function noted_at {
+    regs rbx base0 : *Noted
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *Noted
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(Noted), off
+        add off, raw
+        mov raw as *Noted, out0
+        mov out0, out
+    }
+}
+
+# An array, a struct, or a print copy has no stack note.
+function slot_hidden {
+    regs rbx ent0 : *BufEntry
+          r12 nm0 : reads *u8
+          r13 ty0 : *Type
+          r14 letter : i64
+          r15 y : i64
+
+    preserve rbx, r12-r15 {
+        mov ent, ent0
+        mov 0, y
+        mov ent0.name, nm0
+        if nm0 != 0 {
+            mov begins(nm0, t_pcopy), y
+        }
+        mov ent0.type, ty0
+        mov type_letter(ty0), letter
+        if letter = 'a' { mov 1, y }
+        if letter = 's' { mov 1, y }
+        mov y, yes
+    }
+}
+
+# Why a register was destroyed, in words.  The text stays with the report.
+function lost_reason {
+    regs rbx ri0 : *RegInfo
+          r12 byk : i64
+          r13 cal : *Decl
+          r14 nm0 : reads *u8
+          r15 nm2 : reads *u8
+          rbp raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+          cname : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov ri, ri0
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        mov ri0.by, byk
+        mov ri0.callee, cal
+        mov ri0.name, nm0
+        mov ri0.name2, nm2
+        if byk = BY_CALL {
+            if cal = 0 { call buf_add(bp, "a call") }
+            if cal != 0 {
+                mov cal.name, cname via rax
+                if cname = 0 { lea t_empty, cname }
+                call buf_add(bp, cname)
+            }
+        }
+        if byk = BY_ARGS {
+            call buf_add(bp, "the arguments of ")
+            lea t_empty, cname
+            if cal != 0 {
+                mov cal.name, cname via rax
+                if cname = 0 { lea t_empty, cname }
+            }
+            call buf_add(bp, cname)
+        }
+        if byk = BY_SCRATCH { call buf_add(bp, "the scratch work") }
+        if byk = BY_VIA { call buf_add(bp, "via") }
+        if byk = BY_SHIFT { call buf_add(bp, "a shift by a variable") }
+        if byk = BY_ASM { call buf_add(bp, t_asmblk) }
+        if byk = BY_DIV { call buf_add(bp, "the division") }
+        if byk = BY_CARRY {
+            call buf_add(bp, "carrying an argument of ")
+            lea t_empty, cname
+            if cal != 0 {
+                mov cal.name, cname via rax
+                if cname = 0 { lea t_empty, cname }
+            }
+            call buf_add(bp, cname)
+        }
+        if byk = BY_NAME {
+            if nm2 != 0 {
+                if nm0 = 0 { lea t_empty, nm0 }
+                call buf_add(bp, nm0)
+                call buf_add(bp, " or ")
+                call buf_add(bp, nm2)
+                call buf_add(bp, ", on some paths")
+            }
+            if nm2 = 0 {
+                mov 0, st
+                if nm0 != 0 { mov 1, st }
+                if st = 0 { call buf_add(bp, "another name") }
+                if st != 0 { call buf_add(bp, nm0) }
+            }
+        }
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+# One note: its state, the line, and why.
+function print_note {
+    regs rbx bp : *StrBuf
+          r12 ri0 : *RegInfo
+          r13 kindk : i64
+          r14 line0 : i64
+          r15 spell : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov buf, bp
+        mov ri, ri0
+        mov ri0.kind, kindk
+        mov ri0.line, line0
+        if kindk = R_GOOD {
+            call buf_add(bp, "\tgood\t")
+            call buf_add_i64(bp, line0)
+            call buf_add(bp, "\t")
+            if line0 = 0 { call buf_add(bp, "argument") }
+            return
+        }
+        if kindk = R_EMPTY {
+            call buf_add(bp, "\tempty\t0\t")
+            return
+        }
+        call buf_add(bp, "\tdestroyed\t")
+        call buf_add_i64(bp, line0)
+        call buf_add(bp, "\t")
+        mov lost_reason(ri0), spell
+        if spell = 0 { lea t_empty, spell }
+        call buf_add(bp, spell)
+    }
+}
+
+# One name a register has.  The type is the name that holds the value,
+# or the first name when none does.
+function add_one_name {
+    regs rbx ri0 : *RegInfo
+          r12 nm0 : reads *u8
+          r13 ty0 : *Type
+          r14 names0 : *StrBuf
+          r15 typ0 : *reads *u8
+          rbp spell : reads *u8
+    stack kindk : i64
+          held : reads *u8
+          nlen : i64
+          y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov ri, ri0
+        mov nm, nm0
+        mov ty, ty0
+        mov names, names0
+        mov typ, typ0
+        if nm0 = 0 { return }
+        mov names0.length, nlen via rax
+        mov ri0.kind, kindk via rax
+        mov ri0.name, held via rax
+        mov 0, y
+        if kindk = R_GOOD {
+            if held != 0 {
+                mov eq(held, nm0), y
+            }
+        }
+        if y != 0 {
+            if ty0 != 0 {
+                mov type_text(ty0), spell
+                mov spell, typ0[0]
+            }
+        }
+        mov typ0[0], spell
+        mov 0, y
+        if spell = 0 {
+            if nlen = 0 { mov 1, y }
+        }
+        if y != 0 {
+            if ty0 != 0 {
+                mov type_text(ty0), spell
+                mov spell, typ0[0]
+            }
+        }
+        if nlen != 0 { call buf_add(names0, "/") }
+        call buf_add(names0, nm0)
+    }
+}
+
+# The names one register has in the function, and the type of the value.
+function reg_names_of {
+    regs rbx f0 : *FuncDef
+          r12 d0 : *Decl
+          r13 regn0 : i64
+          r14 ri0 : *RegInfo
+          r15 names0 : *StrBuf
+          rbp i : i64
+    stack n : i64
+          pa : *Param
+          pbase : *Param
+          rent : *RegEntry
+          rbase : *RegEntry
+          nm0 : reads *u8
+          ty0 : *Type
+          typ : reads *u8
+          tp : *reads *u8
+          nlen : i64
+          has : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov f, f0
+        mov d, d0
+        mov regn, regn0
+        mov ri, ri0
+        mov names, names0
+        mov 0, typ
+        lea typ, tp
+        mov d0.nparams, n via rax
+        mov d0.params, pbase via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_param(pbase, i), pa
+            mov pa.reg, nlen via rax
+            if nlen = regn0 {
+                mov pa.name, nm0 via rax
+                mov pa.type, ty0 via rax
+                call add_one_name(ri0, nm0, ty0, names0, tp)
+            }
+            inc i
+        }
+        mov d0.has_result, has via rax
+        if has != 0 {
+            mov d0.result_name, nm0 via rax
+            if nm0 != 0 {
+                mov d0.result_reg, nlen via rax
+                if nlen = regn0 {
+                    mov d0.result_type, ty0 via rax
+                    call add_one_name(ri0, nm0, ty0, names0, tp)
+                }
+            }
+        }
+        mov f0.nregs, n via rax
+        mov f0.named, rbase via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_reg(rbase, i), rent
+            mov rent.reg, nlen via rax
+            if nlen = regn0 {
+                mov rent.name, nm0 via rax
+                mov rent.type, ty0 via rax
+                call add_one_name(ri0, nm0, ty0, names0, tp)
+            }
+            inc i
+        }
+        mov names0.length, nlen via rax
+        if nlen = 0 { call buf_add(names0, t_dash) }
+        mov typ, spell
+    }
+}
+
+# The flags, on one line of the report.
+function append_flags {
+    regs rbx w0 : *RegWalk
+          r12 f0 : *RegFlags
+          r13 bp : *StrBuf
+          r14 setter : *Stmt
+          r15 mark : *Stmt
+          rbp i : i64
+    stack y : i64
+          bit : i64
+          allow : i64
+          first : i64
+          kindk : i64
+          op0 : reads *u8
+          line0 : i64
+          by0 : reads *u8
+          nm0 : reads *u8
+          mixed : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov flags, f0
+        mov buf, bp
+        mov f0.setter, setter
+        mov w0.mixed, mark
+        mov 0, y
+        if setter != 0 {
+            if setter != mark { mov 1, y }
+        }
+        if y != 0 {
+            call buf_add(bp, "flags\tset\t")
+            mov setter.line, line0 via rax
+            call buf_add_i64(bp, line0)
+            call buf_add(bp, "\t")
+            lea t_empty, op0
+            mov setter.kind, kindk via rax
+            if kindk = S_OP {
+                mov setter.op, op0 via rax
+                if op0 = 0 { lea t_empty, op0 }
+            }
+            call buf_add(bp, op0)
+            call buf_add(bp, "\t")
+            mov 1, first
+            mov 0, i
+            loop {
+                cmp 16, i
+                jge break
+                mov jump_name(i), nm0
+                mov jump_bit(nm0), bit
+                mov f0.allowed, allow via rax
+                mov allow, y via rax
+                and bit, y via rax
+                if y != 0 {
+                    if first = 0 { call buf_add(bp, " ") }
+                    mov 0, first
+                    call buf_add(bp, nm0)
+                }
+                inc i
+            }
+            call buf_add(bp, "\n")
+            return
+        }
+        mov f0.mixed, mixed via rax
+        mov 0, y
+        if mixed != 0 { mov 1, y }
+        if mark != 0 {
+            if setter = mark { mov 1, y }
+        }
+        if y != 0 {
+            call buf_add(bp, "flags\tmixed\t0\t\t\n")
+            return
+        }
+        mov f0.lost_line, line0 via rax
+        if line0 != 0 {
+            call buf_add(bp, "flags\tdestroyed\t")
+            call buf_add_i64(bp, line0)
+            call buf_add(bp, "\t")
+            mov f0.lost_by, by0 via rax
+            if by0 = 0 { lea t_empty, by0 }
+            call buf_add(bp, by0)
+            call buf_add(bp, "\t\n")
+            return
+        }
+        call buf_add(bp, "flags\tnone\t0\t\t\n")
+    }
+}
+
+# The state as text: a line for each register, each stack name, and the flags.
+function state_text {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 i : i64
+          r14 ri : *RegInfo
+          r15 f0 : *FuncDef
+          rbp d0 : *Decl
+    stack b : StrBuf
+          bp : *StrBuf
+          names : StrBuf
+          np : *StrBuf
+          nbase : *RegInfo
+          spell : reads *u8
+          nm0 : reads *u8
+          raw : reads *u8
+          slotp : *i64
+          n : i64
+          kindk : i64
+          sbase : *BufEntry
+          ent : *BufEntry
+          ty0 : *Type
+          y : i64
+          regn : i64
+          status : i64
+          fp : *RegFlags
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        lea b, bp
+        mov strbuf_init(bp), status
+        if status != 0 { call stop() }
+        mov w0.func, f0
+        mov w0.decl, d0
+        lea st0.notes, nbase
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            if i != RSP {
+                mov reg_at(nbase, i), ri
+                lea names, np
+                mov strbuf_init(np), status
+                if status != 0 { call stop() }
+                mov reg_names_of(f0, d0, i, ri, np), spell
+                call buf_add(bp, "reg\t")
+                mov reg_text(i), nm0
+                call buf_add(bp, nm0)
+                call buf_add(bp, "\t")
+                mov names.p, raw via rax
+                if raw = 0 { lea t_dash, raw }
+                call buf_add(bp, raw)
+                call buf_add(bp, "\t")
+                lea t_dash, raw
+                mov ri.kind, kindk via rax
+                if kindk = R_GOOD {
+                    mov ri.name, nm0 via rax
+                    if nm0 != 0 { mov nm0, raw via rax }
+                }
+                call buf_add(bp, raw)
+                call buf_add(bp, "\t")
+                lea t_dash, raw
+                if spell != 0 { mov spell, raw via rax }
+                call buf_add(bp, raw)
+                call print_note(bp, ri)
+                call buf_add(bp, "\n")
+                call strbuf_free(np)
+            }
+            inc i
+        }
+        mov f0.nslots, n via rax
+        mov f0.slots, sbase via rax
+        mov w0.slot_of, slotp via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_buf(sbase, i), ent
+            mov slot_hidden(ent), y
+            if y = 0 {
+                mov slotp[i], regn via rax
+                if regn >= 0 {
+                    call buf_add(bp, "stack\t")
+                    mov ent.name, nm0 via rax
+                    if nm0 = 0 { lea t_empty, nm0 }
+                    call buf_add(bp, nm0)
+                    call buf_add(bp, "\t")
+                    mov ent.type, ty0 via rax
+                    lea t_dash, spell
+                    if ty0 != 0 {
+                        mov type_text(ty0), spell
+                    }
+                    call buf_add(bp, spell)
+                    mov reg_at(nbase, regn), ri
+                    call print_note(bp, ri)
+                    call buf_add(bp, "\n")
+                }
+            }
+            inc i
+        }
+        lea st0.flags, fp via rax
+        call append_flags(w0, fp, bp)
+        mov b.p, raw via rax
+        if raw = 0 { lea t_empty, raw }
+        mov raw, s
+    }
+}
+
+# Record the state just before LINE.  The first state for that line wins.
+# Nothing calls this until jp10 regs asks, so a check records nothing.
+function note_keep {
+    regs rbx w0 : *RegWalk
+          r12 line0 : i64
+          r13 st0 : *State
+          r14 i : i64
+          r15 n0 : *Noted
+          rbp raw : *u8
+    stack y : i64
+          count : i64
+          nbytes : i64
+          old : *u8
+          base : *Noted
+          fn0 : *FuncDef
+          got : *FuncDef
+          reach : i64
+          spell : reads *u8
+          quiet : i64
+          top : *Prog
+          prog0 : *Prog
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov line, line0
+        mov st, st0
+        mov regs_line, y
+        if y < 0 { return }
+        mov w0.quiet, quiet via rax
+        if quiet > 0 { return }
+        mov w0.prog, prog0 via rax
+        mov regs_top, top
+        if prog0 != top { return }
+        if line0 <= 0 { return }
+        mov w0.func, fn0 via rax
+        mov 0, i
+        loop {
+            cmp nnoted, i
+            jge break
+            mov noted_at(noted, i), n0
+            mov n0.line, y via rax
+            if y = line0 {
+                mov n0.func, got via rax
+                if got = fn0 { return }
+            }
+            inc i
+        }
+        mov nnoted, count
+        mov count, nbytes via rax
+        add 1, nbytes
+        imul sizeof(Noted), nbytes
+        mov heap_alloc(nbytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, nbytes)
+        if count > 0 {
+            mov count, nbytes
+            imul sizeof(Noted), nbytes
+            mov noted as *u8, old
+            call copy_bytes(raw, old, nbytes)
+        }
+        mov raw as *Noted, base
+        mov base, noted
+        mov noted_at(base, count), n0
+        mov line0, n0.line
+        mov fn0, n0.func via rax
+        lea t_never_ln, spell
+        mov st0.reachable, reach via rax
+        if reach != 0 {
+            mov state_text(w0, st0), spell
+        }
+        if spell = 0 { lea t_empty, spell }
+        mov spell, n0.txt via rax
+        add 1, nnoted
+    }
+}
+
+# One line: the state at the first statement at or after it, in the
+# function that holds it.  0 when the line is outside every function,
+# or no state was kept for it.
+function report_line {
+    regs rbx prog0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 f0 : *FuncDef
+          r15 best : *Noted
+          rbp bases : **FuncDef
+    stack n : i64
+          began : i64
+          endln : i64
+          bl : i64
+          y : i64
+          take : i64
+          n0 : *Noted
+          fn0 : *FuncDef
+          nm0 : reads *u8
+          spell : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov prog, prog0
+        mov line, line0
+        mov 0, f0
+        mov prog0.body, bases
+        mov prog0.n_body, n via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov bases[i], fn0
+            mov fn0.line, began via rax
+            mov fn0.end_line, endln via rax
+            if line0 >= began {
+                if line0 <= endln { mov fn0, f0 }
+            }
+            inc i
+        }
+        if f0 = 0 {
+            mov 0, yes
+            return
+        }
+        mov 0, best
+        mov 0, i
+        loop {
+            cmp nnoted, i
+            jge break
+            mov noted_at(noted, i), n0
+            mov n0.func, fn0 via rax
+            if fn0 = f0 {
+                mov n0.line, y via rax
+                if y >= line0 {
+                    mov 0, take
+                    if best = 0 { mov 1, take }
+                    if best != 0 {
+                        mov best.line, bl via rax
+                        if y < bl { mov 1, take }
+                    }
+                    if take != 0 { mov n0, best }
+                }
+            }
+            inc i
+        }
+        if best = 0 {
+            mov 0, yes
+            return
+        }
+        mov f0.name, nm0 via rax
+        if nm0 = 0 { lea t_empty, nm0 }
+        mov f0.line, began via rax
+        mov best.line, bl via rax
+        call print("at\t", line0, "\t", nm0, "\t", bl, "\t", began, "\n")
+        mov best.txt, spell via rax
+        if spell = 0 { lea t_empty, spell }
+        call print(spell)
+        mov 1, yes
+    }
+}
+
+# What the register check found just before the line asked about, or
+# before every line.  A line outside a function, asked for by number,
+# prints outside.  The walk of every line does not.
+function regs_report {
+    regs rbx prog0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 f0 : *FuncDef
+          r15 bases : **FuncDef
+          rbp n : i64
+    stack y : i64
+          endln : i64
+          maxl : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov prog, prog0
+        mov regs_line, line0
+        if line0 > 0 {
+            mov report_line(prog0, line0), y
+            if y = 0 { call print("outside\t", line0, "\n") }
+            return
+        }
+        mov 0, maxl
+        mov prog0.body, bases
+        mov prog0.n_body, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov bases[i], f0
+            mov f0.end_line, endln via rax
+            if endln > maxl { mov endln, maxl via rax }
+            inc i
+        }
+        mov 1, i
+        loop {
+            cmp maxl, i
+            jg break
+            call report_line(prog0, i)
+            inc i
+        }
+    }
+}
+
+function regs_request {
+    mov line, regs_line
+}
+
+function regs_set_top {
+    mov prog, regs_top
+}
+
+# The walk calls these and they record nothing.  note_keep holds the report.
 function note_state {
     return
 }
