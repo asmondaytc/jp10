@@ -1,0 +1,11 @@
+# With fewer rows the last ones go, not the first, and the cursor with them.
+file jpscreen.j10
+old
+            sub high, up
+            inc up
+            if up < 0 { mov 0, up }
+            lea t.mains, lines
+new
+            mov 0, up
+            lea t.mains, lines
+end

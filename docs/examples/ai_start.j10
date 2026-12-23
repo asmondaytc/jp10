@@ -17,6 +17,8 @@ functions
     show(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
 
+    short(rbx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     start()
 
 code
@@ -33,6 +35,16 @@ function thrice {
 
 function show {
     call print(n, "\n")
+}
+
+function short {
+    regs  rbp x : i64
+
+    preserve rbp {
+        if n > 10 { return }
+        mov twice(n), x
+        call print(x, "\n")
+    }
 }
 
 function start {
@@ -113,5 +125,7 @@ function start {
     call print(small, "\n")
     mov 0, args[2]
     if args[2] = 0 { call print("ends in 0\n") }
+    call short(5)
+    call print(char(27), "[1mbold\n")
     call exit(0)
 }

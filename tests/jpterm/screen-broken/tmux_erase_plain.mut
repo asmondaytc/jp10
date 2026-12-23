@@ -1,0 +1,7 @@
+# Erased cells do not take the colour that is set.
+file jpscreen.j10
+old
+    call fill(at, to, s.back)
+new
+    call fill(at, to, COLOR_DEFAULT)
+end

@@ -1977,16 +1977,18 @@ functions
 
 *Questions for the language, while it is frozen* (nothing is added until Ted decides; each is counted where a program needed it):
 
-- `else if`: 22 times (4 in stage 10, 12 in stage 11, 6 in stage 12's part 2).
+- `else if`: 23 times (4 in stage 10, 12 in stage 11, 7 in stage 12).
 - `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
 
-*For 2.0* (Ted decides; the counts are from stage 12's part 2, about 3,100 lines):
+*For 2.0* (Ted decides; the counts are from stage 12's parts 2 and 3, about 5,000 lines):
 
 - **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
-- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`.
-- **`fit` with a dummy way out,** where the value always fits: 25 times.
-- **A `*u8` read as a struct,** which takes two lines and a second name: 18 times.
-- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all.
+- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none.
+- **`fit` with a dummy way out,** where the value always fits: 28 times.
+- **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
+- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5.
+- **Many tests of one value** (`switch` in C): about 75 in part 3, a line and a block each.
+- **A function with two results:** 1, in part 3.
 
 *Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
 
@@ -2280,7 +2282,18 @@ functions
 - *System calls:* 10 places, all in `xconn`: `uname`, `socket`, `connect`, `poll`, `sendto`, `read`, `fcntl` twice, `close` twice. **Not checked: 2**, both `close`. (`exit` is not counted: it does not come back.)
 - *For the notes of the version after 1.3:* four new system call names, `socket`, `connect`, `sendto` and `uname`.
 
-Part 3 waits for Ted's word.
+*Part 3 (the screen model): done (Dec 23, 2026).* `apps/jpterm/jpscreen.j10`, which knows no window, and `jpwide.j10`, made from glibc's table by `font/widths.sh`. The tests are section 31.
+
+- *First, the recordings.* `tests/jpterm/record-programs.sh` runs bash, less and vi with a home folder made for it and removed after, no other variables, no startup files or history, and no network (Ted's limits). All they sent was in the list in 5, or is dropped as planned. vi sends `CSI > 4;2 m` and `CSI ? 4 m`, which must not be taken for styles.
+- *How it is checked:* `screenagree` gives the same bytes to tmux 3.8 and compares every character, colour and style, the cursor, the modes, the title and the answers: 217 sequences by hand, the recordings stopped at 144 places, and 4,000 random sequences in each of the three builds. A random one that goes wrong is made shorter by itself. The 217 are also compared with what xterm 414 showed (`record-screens.sh`; no colours there). The bytes in pieces of 1, 2, 3 and 7 give the same screen; each row that changes is marked; 90 changes of size while bytes come; every character's width; twelve broken copies.
+- *Where tmux and xterm differ, it does as xterm,* since TERM says xterm. `screens.differ` has the 64 cases where one of the two is not followed, each with its reason: 52 tmux, 11 xterm, 1 both. The commonest: after a full row tmux's cursor stands one past the last column. tmux also moves lines outside the rows that scroll, and leaves half a wide character. One is a fault in xterm 414: on a row that has scrolled it does not insert or delete characters.
+- *Other than the plan:* the three programs that only the tests use are in `tests/jpterm/`. `CSI ? 1049 l` puts the cursor back even outside the other screen, as xterm does. More than 32 numbers in a sequence are passed over.
+- *Speed:* 10 MB of text goes through the model in 0.02 to 0.04 seconds, without a window.
+- *tmux before 3.8* (Ubuntu 24.04 has 3.4) does other things in other ways, so there the tmux checks are skipped by name, and those against xterm's record run.
+- *Awkward in JP10:* `else if` 1 more, 23 in all. New: about 75 tests in a row of one letter or number (`if c = 'K' { ... }`), where C has `switch`. `fit` with an empty way out 3 more, 28. `*u8` read as a struct 1 more, 19; a cell read as two `u64` to copy it, 8. A function that needs two results, 1: the second goes in the struct. A call's result that a way out does not need has to be read all the same, or the call moved: 3 times. No long `uses` list (9, at most 5 names), as the screen is one struct whose pointer goes along in `rbx`.
+- *System calls:* **none** in the library; memory comes from `heap`. The test program has 1, `read`, and its result is checked.
+
+Part 4 waits for Ted's word.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

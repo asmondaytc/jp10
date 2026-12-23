@@ -1,0 +1,217 @@
+last-column 1b5b313b313052 abcdefghij||||
+last-column-next 1b5b323b3252 abcdefghij|k|||
+last-column-left 1b5b313b313052 abcdefghXj||||
+last-column-back 1b5b313b313052 abcdefghXj||||
+last-column-right 1b5b313b313052 abcdefghiX||||
+last-column-up 1b5b313b313052 abcdefghiX||||
+last-column-down 1b5b323b313052 abcdefghij|         X|||
+last-column-line 1b5b323b313052 abcdefghij|         X|||
+last-column-return 1b5b313b3252 Xbcdefghij||||
+last-column-tab 1b5b323b3252 abcdefghij|X|||
+last-column-row 1b5b323b313052 abcdefghij|         X|||
+last-column-reverse 1b5b323b3252 |Xbcdefghij|||
+last-column-colour 1b5b323b3252 abcdefghij|X|||
+last-column-erase 1b5b313b313052 abcdefghiX||||
+last-column-erase-left 1b5b313b313052          X||||
+last-column-erase-below 1b5b313b313052 abcdefghiX||||
+last-column-erase-some 1b5b313b313052 abcdefghi||||
+last-column-insert 1b5b313b313052 abcdefghiX||||
+last-column-delete 1b5b313b313052 abcdefghi||||
+last-column-saved 1b5b323b3252 abcdefghij|X|||
+no-wrap 1b5b313b313052 abcdefghim||||
+no-wrap-late 1b5b313b313052 abcdefghiX||||
+no-wrap-ends 1b5b323b3352 abcdefghik|lm|||
+back-from-below 1b5b323b3252 abcdefghij|X|||
+goto 1b5b343b3252 Y|  X||Z|
+goto-far 1b5b343b313052 |||         X|
+goto-f 1b5b323b3552 |   X|||
+goto-empty 1b5b313b3652 ab  X||||
+up-down 1b5b323b3652    Y|    Z|  X||
+up-too-far 1b5b313b3452 abX||||
+left-too-far 1b5b313b3252 Xb||||
+next-previous-line 1b5b313b3252 Ybc|X|||
+column 1b5b313b3352 aYc X||||
+row 1b5b333b3452 ab||  X||
+right-and-down-old 1b5b333b3852 abc|     X|      Y||
+zero-is-one 1b5b313b3552 ab Y||||
+saved 1b5b313b3452 abX|cd|||
+saved-s-u 1b5b313b3452 abX|cd|||
+never-saved 1b5b313b3252 Xbc||||
+saved-twice 1b5b313b3352 aY||||
+saved-style 1b5b313b3352 ac||||
+saved-set 1b5b313b3252 ─||||
+saved-origin 1b5b323b3452 a|  X|||
+hidden 1b5b313b3252 a||||
+shown 1b5b313b3252 a||||
+erase-right 1b5b313b3352 ab||||
+erase-left 1b5b313b3352    def||||
+erase-row 1b5b313b3352 ||||
+erase-colour 1b5b313b3452 abX||||
+erase-reverse 1b5b313b3452 abc||||
+erase-below 1b5b323b3152 a||||
+erase-above 1b5b323b3152 ||c|d|
+erase-all 1b5b313b3552    X||||
+erase-kept-lines 1b5b343b3252 a|b|c|d|
+erase-unknown 1b5b313b3152 abc||||
+erase-some 1b5b313b3252 a   ef||||
+erase-too-many 1b5b313b3252 a||||
+insert-cells 1b5b313b3352 aX bcdef||||
+insert-many 1b5b313b3452 123      4||||
+delete-cells 1b5b313b3252 adef||||
+delete-many 1b5b313b3252 a||||
+insert-mode 1b5b313b3452 XYZbc||||
+insert-mode-full 1b5b313b3452 aXYbcdefgh||||
+insert-mode-wrap 1b5b323b3352          `|rn     :A|||
+insert-lines 1b5b323b3152 a|||b|
+delete-lines 1b5b323b3152 a|d|||
+insert-lines-column 1b5b323b3252 ab|X|cde||
+delete-lines-column 1b5b323b3252 ab|X|||
+insert-lines-in-rows 1b5b323b3152 a||b|d|
+insert-lines-outside 1b5b313b3252 X|b|c|d|
+delete-lines-outside 1b5b313b3252 X|b|c|d|
+delete-after-scroll 1b5b323b3152 |ab|||
+insert-after-scroll 1b5b343b3152 |||ab|
+scroll 1b5b343b3352 b|c|d| e|
+scroll-colour 1b5b343b3352 b|c|d| e|
+wrap-colour 1b5b343b3252 ||abcdefghij|k|
+rows 1b5b333b3252 a|c|X|d|
+rows-below 1b5b343b3252 a|b|c|X|
+rows-reverse 1b5b323b3252 a|X||d|
+rows-reverse-top 1b5b333b3352 a|b|cX|d|
+rows-up 1b5b313b3252 X|c||d|
+rows-down 1b5b313b3252 X||b|d|
+scroll-up-far 1b5b343b3252 ||||
+scroll-down-two 1b5b343b3252 ||a|b|
+mouse-is-no-scroll 1b5b343b3252 a|b|c|d|
+rows-stop-up 1b5b323b3252 a|X|c|d|
+rows-stop-down 1b5b333b3252 a|b|X|d|
+rows-backwards 1b5b343b3352 a|b|c|dX|
+rows-one 1b5b343b3352 a|b|c|dX|
+rows-zero 1b5b313b3252 X|b|c|d|
+rows-all 1b5b313b3252 X|b|c|d|
+rows-too-far 1b5b343b3252 a|b|d|X|
+index 1b5b343b3252 a|b|X|Y|
+origin 1b5b323b3352 |X| Y||
+origin-far 1b5b323b313052 ||        X||
+origin-row 1b5b323b3252 ||X||
+origin-off 1b5b313b3252 X||||
+origin-then-rows 1b5b313b3252 |X|||
+origin-asked 1b5b323b35521b5b323b3552 ||||
+tab 1b5b313b313052 a       b||||
+tab-20 1b5b313b323052 a       b       c  d|||
+tab-set 1b5b313b3552    X||||
+tab-cleared 1b5b313b313852                 X|||
+tab-none 1b5b313b323052                    X|||
+tab-back 1b5b313b313052         Y       X|||
+tab-forward 1b5b313b313852                 X|||
+tab-keeps-text 1b5b313b313052 abcdefghX||||
+other 1b5b313b3552 abcY||||
+other-47 1b5b313b3652 abc Y||||
+other-1047 1b5b313b3652 abc Y||||
+other-stays 1b5b313b3452   X||||
+other-colour 1b5b313b3552   cd||||
+other-twice 1b5b313b3552 abcY||||
+other-again 1b5b313b3552    Y||||
+other-not-there 1b5b323b3352 abc| Y|||
+other-kept 1b5b313b3952    xyz B||||
+other-not-kept 1b5b313b3952        B||||
+other-saved 1b5b313b3552 abcZ||   Y||
+other-style 1b5b313b3452 abd||||
+other-reset 1b5b313b3252 X||||
+cursor-1048 1b5b313b3352 ac||  b||
+styles 1b5b313b313052 abcdefghi|||
+styles-off 1b5b313b3952 abcdefgh|||
+colours 1b5b313b313852 aaaaaaaaaaaaaaaab|||
+backgrounds 1b5b313b313852 aaaaaaaaaaaaaaaab|||
+colours-256 1b5b313b3552 abcd||||
+colours-rgb 1b5b313b3552 abcd||||
+colours-then-more 1b5b313b3352 ab||||
+underline-colour 1b5b313b3452 abc||||
+underlines 1b5b313b3552 abcd||||
+style-with-colon 1b5b313b3352 ab||||
+style-unknown 1b5b313b3252 a||||
+style-empty 1b5b313b3352 ab||||
+style-many 1b5b313b3252 a||||
+drawing 1b5b313b3652 ┌──┐q||||
+drawing-all 1b5b313b333352  ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·|||
+drawing-g1 1b5b313b3452 q─q||||
+drawing-capitals 1b5b313b3752 ABC123||||
+set-other 1b5b313b3352 b#||||
+set-g2 1b5b313b3452 aqq||||
+utf8-chosen 1b5b313b3352 ab||||
+repeat 1b5b313b3752 abbbbc||||
+repeat-wraps 1b5b323b3552 abcdefghhh|hhhX|||
+repeat-far 1b5b343b3252 ffffffffff|ffffffffff|ffffffffff|g|
+repeat-nothing 1b5b313b3252 X||||
+repeat-after-move 1b5b313b3352 aZ||||
+repeat-after-style 1b5b313b3452 abZ||||
+repeat-once 1b5b313b3552 abbZ||||
+repeat-wide 1b5b313b3852 中中中Z||||
+repeat-drawing 1b5b313b3552 ────||||
+wide 1b5b313b3452 中a||||
+wide-last-column 1b5b323b3452 abcdefghi|中x|||
+wide-last-no-wrap 1b5b313b313052 abcdefghix||||
+wide-over-left 1b5b313b3252 Z 中x||||
+wide-over-right 1b5b313b3352  Z中x||||
+wide-over-wide 1b5b313b3352 中 中||||
+wide-erase 1b5b313b3352  Z||||
+wide-erase-left 1b5b313b3352 ||||
+wide-delete 1b5b313b3352  Z||||
+wide-insert 1b5b313b3352  Z 中||||
+wide-erase-some 1b5b313b3352  Z中||||
+wide-pushed-out 1b5b313b3252 Zabcdefgh||||
+wide-insert-mode 1b5b313b3452 X中ab||||
+wide-back 1b5b313b3352  X||||
+wide-one-column 1b5b323b3152 a|b||
+utf8 1b5b313b3452 é€─||||
+utf8-accent 1b5b313b3352 éx||||
+utf8-no-width 1b5b313b3552 abcd||||
+utf8-control 1b5b313b3552 a2Cb||||
+utf8-short 1b5b313b3552 a#(b||||
+utf8-short-line 1b5b323b3452 a#|  b|||
+utf8-short-escape 1b5b323b3252 a#|b|||
+utf8-short-then-whole 1b5b313b3652 a#中b||||
+utf8-alone 1b5b313b3452 a#b||||
+utf8-too-long 1b5b313b3452 a������b||||
+utf8-half-a-pair 1b5b313b3452 a#b||||
+utf8-too-big 1b5b313b3452 a����b||||
+utf8-never 1b5b313b3552 a##b||||
+utf8-last 1b5b313b3352 a#||||
+control-inside 1b5b323b3552 a|   b|||
+cancelled 1b5b313b3452 aCb||||
+cancelled-26 1b5b313b3552 a␦Cb||||
+escape-inside 1b5b313b3652 a   b||||
+delete-is-nothing 1b5b313b3652 ab  c||||
+nothing 1b5b313b3352 ab||||
+vertical 1b5b333b3352 a|| b||
+colon-inside 1b5b313b3352 ab||||
+number-too-big 1b5b313b313052 a        b||||
+minus 1b5b313b3352 ab||||
+marks 1b5b3e343b326d1b5b313b3552 abcd||||
+mark-late 1b5b313b3352 ab||||
+numbers-too-many 1b5b313b3452 a b||||
+keyboard-and-paste 1b5b313b3352 ab||||
+unknown-escape 1b5b313b3552 abcd||||
+string-dcs 1b5b313b3352 ab||||
+string-apc 1b5b313b3352 ac||||
+string-sos 1b5b313b3352 ab||||
+string-cancelled 1b5b313b3352 ab||||
+string-escape 1b5b313b3552 a  b||||
+title 1b5b313b3252 a||||
+title-2 1b5b313b3252 a||||
+title-icon 1b5b313b3252 a||||
+title-cut 1b5b313b3352 ab||||
+title-cancelled 1b5b313b3352 ab||||
+clipboard 1b5b313b3352 ab||||
+colour-question 1b5d31313b7267623a666666662f666666662f666666661b5c1b5b313b3352 ab||||
+whole-reset 1b5b343b3352 ||| b|
+soft-reset 1b5b313b3252 qbc|X|||
+screen-of-e 1b5b323b3252 EEEEEEEEEE|xEEEEEEEEE|EEEEEEEEEE|EEEEEEEEEE|
+modes 1b5b313b3152 ||||
+modes-off 1b5b313b3152 ||||
+ask-status 1b5b306e1b5b313b3252 a||||
+ask-cursor 1b5b323b32521b5b323b3252 ab|c|||
+ask-who 1b5b3f36343b313b323b363b393b31353b31373b31383b32313b32323b3238631b5b3f36343b313b323b363b393b31353b31373b31383b32313b32323b3238631b5b313b3152 ||||
+ask-who-else 1b50217c30303030303030301b5c1b5b313b3352 ab||||
+ask-cursor-other 1b5b3f313b323b31521b5b313b3352 ab||||
+ask-far 1b5b34303b313137521b5b34303b31313752 ||||||||||||||||||||||||||||||||||||||||

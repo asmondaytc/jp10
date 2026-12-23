@@ -62,6 +62,7 @@
 #  29. Stage 11: the editor in a window on an X display of its own
 #  30. Stage 12: jpterm's window library, on X displays of its own, against
 #      Xlib, xterm and servers that go wrong
+#  31. Stage 12: jpterm's screen model, against tmux and xterm
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -5811,6 +5812,133 @@ else
     done
 fi
 fi      # section 30
+
+# ----------------------------------------------------------------------
+# 31. Stage 12: jpterm's screen model against tmux and xterm
+# ----------------------------------------------------------------------
+if section 31; then
+
+# No window: tests/tools/screenagree runs tmux on a socket of its own with no
+# settings, and what xterm shows is recorded (tests/jpterm/record-screens.sh).
+JS="$OUT/jpscreen"
+rm -rf "$JS"
+mkdir -p "$JS"
+JT=tests/jpterm
+js_random=$(q 400 4000)
+js_build() {        # DIR KIND [MUT]
+    mkdir -p "$1/work"
+    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    jbuild $2 "$1/jpshow.j10" > "$1/build.out" 2>&1
+}
+tests/tools/screenagree bytes 1 $(q 1000 10000) > "$JS/many"
+js_new_tmux=""
+if have tmux; then
+    case $(tmux -V) in
+        "tmux 3."[89]*|"tmux 3."[1-9][0-9]*|"tmux "[4-9]*) js_new_tmux=yes ;;
+    esac
+fi
+js_says() {         # DIR WHAT...: screenagree's answer, in $said
+    js_dir=$1
+    js_what=$2
+    shift 2
+    said=$(timeout 300 tests/tools/screenagree "$js_dir/jpshow" "$js_dir/work" $js_what "$@" 2>&1) || return
+    case $said in *" cases, as "*|*" recordings, "*|*" random sequences, "*) ;; *) return 1 ;; esac    # it has to say so
+}
+# Each check prints a line that begins with pass or FAIL
+js_check() {        # DIR KIND
+    d=$1
+    say() { if [ "$1" = 0 ]; then echo "pass jpscreen: $2 ($3 build)"; else echo "FAIL jpscreen: $2 ($3 build)"; echo "$said" | head -6 | sed 's/^/      /'; fi; }
+    js_says $d xterm $JT/screens.cases $JT/screens.differ $JT/screens.xterm
+    say $? "each sequence by hand as xterm shows it, and answers" $2
+    said=$(sh $JT/sizes.sh "$d/jpshow" 2>&1) && [ "$said" = "$(grep -vc '^#' $JT/sizes.cases) changes of size" ]
+    say $? "another size: lines cut or padded, the cursor's row kept, on both screens" $2
+    # the same bytes in pieces give the same screen
+    said=""
+    [ -s "$JS/many" ] || said="screenagree made no sequences."
+    for f in "$JS/many" $JT/recorded/*.rec; do
+        "$d/jpshow" 80 24 < "$f" > "$d/whole" 2>&1 || said="$said ${f##*/} fails: $(tail -1 "$d/whole")"
+        for piece in 1 2 3 7; do
+            "$d/jpshow" 80 24 $piece < "$f" 2>&1 | cmp -s - "$d/whole" || said="$said ${f##*/} in pieces of $piece is another screen."
+        done
+    done
+    [ -z "$said" ]
+    say $? "the same bytes in pieces of 1, 2, 3 and 7 give the same screen" $2
+    said=$(for f in "$JS/many" $JT/recorded/*.rec; do "$d/jpshow" 80 24 marks < "$f" 2>&1 || echo "${f##*/}: status $?"; done)
+    [ -z "$said" ]
+    say $? "each row that changes is marked" $2
+    # any size at any time; jpshow ends with 4 when memory is not given back
+    sizes=$(awk 'BEGIN { at = 0; for (i = 0; i < 90; i++) { at = at + 1 + (i * 7919) % 700; printf "%d %d %d ", at, 1 + (i * 37) % 150, 1 + (i * 23) % 50 } }')
+    "$d/jpshow" 80 24 0 $sizes < "$JS/many" > "$d/whole" 2>&1
+    said="status $?"
+    "$d/jpshow" 80 24 5 $sizes < "$JS/many" 2>&1 | cmp - "$d/whole" > "$d/cmp" 2>&1 || said="$said $(cat "$d/cmp")"
+    [ "$said" = "status 0" ]
+    say $? "90 sizes while bytes come, and no memory kept" $2
+    awk '/ : u(32|8)\[RUNS\]/ { k++; next } k { gsub(/[,}]/, ""); for (i = 1; i <= NF; i++) v[k, ++n[k]] = $i }
+        END { print "128 159 0"; for (i = 1; i <= n[1]; i++) print v[1, i], v[2, i], v[3, i] }' "$d/jpwide.j10" > "$d/widths"
+    said=$("$d/jpshow" widths 2>&1 | diff "$d/widths" - | head -4)
+    [ -s "$d/widths" ] && [ -z "$said" ]
+    say $? "every character is as wide as the table says" $2
+    [ -n "$js_new_tmux" ] || return
+    js_says $d cases $JT/screens.cases $JT/screens.differ
+    say $? "each sequence by hand as tmux shows it: characters, colours, styles, cursor, modes, title" $2
+    js_says $d recorded $JT/recorded/*.rec
+    say $? "what bash, less and vi send, stopped at 144 places, as tmux shows it" $2
+    js_says $d random 1 $js_random
+    say $? "$js_random random sequences as tmux shows them" $2
+}
+for kind in normal junk check; do
+    if js_build "$JS/$kind" $kind; then js_check "$JS/$kind" $kind > "$JS/$kind/out" 2>&1; else echo "FAIL jpshow builds ($kind build)" > "$JS/$kind/out"; cat "$JS/$kind/build.out" >> "$JS/$kind/out"; fi &
+    [ "$JOBS" -gt 1 ] || wait
+done
+wait
+for kind in normal junk check; do
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "${line#pass }" ;;
+            "FAIL "*) bad "${line#FAIL }" ;;
+            *) echo "$line" ;;
+        esac
+    done < "$JS/$kind/out"
+done
+if [ -z "$js_new_tmux" ]; then
+    skip "jpscreen against tmux (section 31)" "tmux 3.8 or newer: an older one does other things in other ways" $(count_of jpscreen-tmux)
+fi
+# the table of widths, where the C library is the one it was made from
+if [ ! -f /usr/share/i18n/charmaps/UTF-8.gz ] || ! grep -q "^# $(getconf GNU_LIBC_VERSION)\. " apps/jpterm/jpwide.j10; then
+    skip "apps/jpterm/jpwide.j10 is what widths.sh makes" "the characters of the glibc it was made from (Debian: apt install locales)" $(count_of jpscreen-widths)
+elif sh apps/jpterm/font/widths.sh > "$JS/jpwide.j10" && cmp -s "$JS/jpwide.j10" apps/jpterm/jpwide.j10; then
+    ok "apps/jpterm/jpwide.j10 is what widths.sh makes of glibc's table, every byte"
+else
+    bad "apps/jpterm/jpwide.j10 is what widths.sh makes" "$(diff apps/jpterm/jpwide.j10 "$JS/jpwide.j10" | head -4)"
+fi
+# Broken copies.  Those named tmux_ go wrong in what only tmux shows, and are
+# among the skipped above without it; the others are found without it.
+n=0
+js_muts=$(ls $JT/screen-broken/*.mut)
+[ -n "$js_new_tmux" ] || js_muts=$(ls $JT/screen-broken/*.mut | grep -v /tmux_)
+for mut in $js_muts; do
+    short=$(basename "$mut" .mut)
+    (
+        case $short in tmux_*) ;; *) js_new_tmux="" ;; esac
+        js_build "$JS/$short" check "$mut" && js_check "$JS/$short" check > "$JS/$short/out" 2>&1
+    ) &
+    n=$((n + 1))
+    [ "$JOBS" -gt 1 ] && [ $((n % JOBS)) != 0 ] || wait
+done
+wait
+for mut in $js_muts; do
+    short=$(basename "$mut" .mut)
+    read -r what < "$mut"
+    if [ ! -s "$JS/$short/out" ]; then
+        bad "jpscreen's broken copy $short builds and runs" "$(head -4 "$JS/$short/build.out")"
+    elif grep -q '^FAIL ' "$JS/$short/out"; then
+        ok "broken copy of jpscreen caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JS/$short/out" | cut -c6-))"
+    else
+        bad "broken copy of jpscreen not caught: ${what#\# }"
+    fi
+done
+fi      # section 31
 
 section_end
 

@@ -1,0 +1,32 @@
+# refused: would throw away the result of twice
+program unread
+use print
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+    show(rbx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start()
+
+code
+function twice {
+    regs  rax x : i64
+    mov n, x
+    add x, x
+    return x
+}
+
+function show {
+    regs  rbp x : i64
+    preserve rbp {
+        mov twice(n), x
+        if n > 10 { return }
+        call print(x, "\n")
+    }
+}
+
+function start {
+    call show(5)
+    call exit(0)
+}

@@ -22,7 +22,7 @@
 15   8     8
 16   15    15
 17   6     6
-18    120   120
+18    124   124
 19   20    20
 20   408   408
 21   84    84
@@ -35,6 +35,7 @@
 28    64    64
 29    123   123
 30    122   122
+31    40    40
 
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of
@@ -50,6 +51,8 @@ gtk-x11           34   34
 mdedit            97   97
 mdedit-x11        94   94
 xwin              121  121
+jpscreen-tmux     12   12
+jpscreen-widths   1    1
 
 # The least there must be of the files some checks go through.
 broken-copies   112   112

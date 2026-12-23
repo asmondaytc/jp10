@@ -1,0 +1,14 @@
+# A character cut short takes the first byte of the next one with it.
+file jpscreen.j10
+old
+            call put(s, 0xFFFD)
+        }
+    }
+    if b < 0xC2 || b > 0xF4 {
+new
+            call put(s, 0xFFFD)
+        }
+        return
+    }
+    if b < 0xC2 || b > 0xF4 {
+end

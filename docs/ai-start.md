@@ -226,6 +226,28 @@ fit n, small                # n goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
+**16. Read a call's result on every way out of a `preserve`.** Put the way out before the call, when it can go there.
+
+```j10 wrong unread
+mov twice(n), x
+if n > 10 { return }
+```
+
+```j10
+if n > 10 { return }
+mov twice(n), x
+```
+
+**17. The escapes are `\n` `\t` `\r` `\0` `\\` `\"` `\'`.** Any other character goes by its number.
+
+```j10 wrong escapes
+call print("\e[1mbold\n")
+```
+
+```j10
+call print(char(27), "[1mbold\n")
+```
+
 ## Tripped on something new?
 
 Put it on this page in the same session, so that every later one gets it for free: a line that says what to do, a wrong example and a right one. The wrong one is a small program, `docs/examples/wrong/NAME.j10`, shown here in a fence that starts with `j10 wrong NAME`. Its first line says how it goes wrong: `# refused: ` and words from the message, or `# prints: ` and what it prints. The right one goes in `docs/examples/ai_start.j10`. Then run `JP10_SECTIONS=18 make check`. Keep it to one page: join two traps, or cut the weakest, before adding a long one.

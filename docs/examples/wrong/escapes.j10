@@ -1,0 +1,12 @@
+# refused: \e is not an escape JP10 knows
+program escapes
+use print
+
+functions
+    start()
+
+code
+function start {
+    call print("\e[1mbold\n")
+    call exit(0)
+}

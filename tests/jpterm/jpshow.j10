@@ -1,0 +1,352 @@
+######################################################################
+##  jpshow.j10: what jpscreen makes of its input, for the tests
+######################################################################
+#   jpshow COLUMNS ROWS [PIECE [AFTER COLUMNS ROWS]...] < BYTES
+#
+# Feeds its input to a screen, PIECE bytes at a time (0: as it comes), and
+# prints the screen.  After AFTER bytes in all it gets another size.
+#
+#   size 80 24
+#   cursor X Y WRAPPED VISIBLE         # from 0
+#   modes OTHER TOP BOTTOM INSERT AUTOWRAP ORIGIN APP_CURSOR APP_PAD
+#   title ...
+#   answer 1b 5b ...                   # in hexadecimal
+#   changed 0 1 ...                    # the rows that were touched
+#   row 0 3*41/0/0/0 1*20/0/1000001/0  # HOW MANY*CHARACTER/FORE/BACK/STYLE
+#
+# With PIECE "time" it prints nothing, for measuring.  With "marks" it feeds
+# 16 bytes at a time, and looks whether each row that is another afterwards
+# is marked as changed.
+#
+#   jpshow widths                      # the characters that do not take one column
+program jpshow
+use print
+use strings
+use heap
+use jpwide
+use jpscreen
+
+const   SIZE = 65536
+data    wide  : i64 = 0
+        high  : i64 = 0
+        quiet : i64 = 0
+        step  : i64 = 0
+        from  : i64 = 0
+        now   : i64 = 0
+        marks : i64 = 0
+buffers screen : Screen
+        buf    : u8[SIZE]
+        before : u64[2 * 200 * 100]    # the rows as they were, for marks
+
+functions
+    number(rdi args: **u8, rsi k: i64)             # argument k, or it ends
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    show_row(rdi s: *Screen, rsi y: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    widths()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    wide_from, wide_to, wide_is
+    remember(rbx s: *Screen)           # the rows, into before, and marks none
+        changes rax, rcx, rdx, rsi, r8, before, r9
+    marked(rbx s: *Screen)             # ends the program if a row is another, and not marked
+        changes rax, rcx, rdx, rsi, r8, r9
+        uses    before
+    show(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function number {
+    stack n : i64
+    regs  rax r : i64
+          rdx p : *i64
+
+    lea n, p
+    mov str_to_i64(args[k], p), r
+    if r != 0 {
+        call eprint("jpshow: a number is wrong\n")
+        call exit(2)
+    }
+    return n
+}
+
+function show_row {
+    regs  rbx at    : reads *Cell
+          rbp left  : i64
+          r12 n     : i64
+          r13 first : reads *Cell
+          rax v     : u32
+
+    preserve rbx, rbp, r12, r13 {
+        mov s.cols, left
+        mov screen_row(s, y), at
+        loop {
+            if left <= 0 { break }
+            mov at, first
+            mov 0, n
+            loop {
+                inc n
+                add sizeof(Cell), at
+                dec left
+                if left <= 0 { break }
+                mov at.ch, v
+                if v != first.ch { break }
+                mov at.fore, v
+                if v != first.fore { break }
+                mov at.back, v
+                if v != first.back { break }
+                mov at.style, v
+                cmp first.style, v
+            } je
+            call print_text(" ")
+            call print_i64(n)
+            call print_text("*")
+            call print_hex(first.ch)
+            call print_text("/")
+            call print_hex(first.fore)
+            call print_text("/")
+            call print_hex(first.back)
+            call print_text("/")
+            call print_hex(first.style)
+        }
+        call print_text("\n")
+    }
+}
+
+function widths {
+    regs  rbx c     : u32
+          rbp first : u32
+          r12 width : i64
+          r13 wide_ : i64
+          rax w     : i64
+
+    preserve rbx, rbp, r12, r13 {
+        mov ' ', c
+        mov c, first
+        mov 1, width
+        loop {
+            mov 1, wide_
+            if c <= 0x10FFFF {
+                mov char_width(c), w
+                mov w, wide_
+            }
+            if wide_ != width {
+                if width != 1 {
+                    dec c
+                    call print(first, " ", c, " ", width, "\n")
+                    inc c
+                }
+                mov c, first
+                mov wide_, width
+            }
+            inc c
+            cmp 0x110001, c
+        } jb
+    }
+}
+
+function remember {
+    regs  rsi row   : reads *u64
+          rdx y     : i64
+          r8  at    : i64
+          r9  halves : i64             # each cell is two
+          rsi lines : **Cell
+          rcx k     : i64
+          rax v     : u64
+
+    mov s.cols, halves
+    shl 1, halves
+    mov 0, y
+    mov 0, at
+    loop {
+        mov s.lines, lines
+        mov lines[y] as reads *u64, row
+        mov 0, s.changed[y]
+        mov 0, k
+        loop {
+            mov row[k], v
+            mov v, before[at]
+            inc at
+            inc k
+            cmp halves, k
+        } jl
+        inc y
+        cmp s.rows, y
+    } jl
+}
+
+function marked {
+    regs  rsi row   : reads *u64
+          rdx y     : i64
+          r8  at    : i64
+          r9  halves : i64
+          rsi lines : **Cell
+          rcx k     : i64
+          rax v     : u64
+
+    mov s.cols, halves
+    shl 1, halves
+    mov 0, y
+    mov 0, at
+    loop {
+        mov s.lines, lines
+        mov lines[y] as reads *u64, row
+        mov 0, k
+        loop {
+            mov row[k], v
+            if v != before[at] && s.changed[y] = 0 {
+                call print("row ", y, " is another, and is not marked\n")
+                call exit(5)
+            }
+            inc at
+            inc k
+            cmp halves, k
+        } jl
+        inc y
+        cmp s.rows, y
+    } jl
+}
+
+function show {
+    regs  r12 k : i64
+          rax p : *u8
+          rdi b : u8
+
+    preserve r12 {
+        call print("size ", s.cols, " ", s.rows, "\ncursor ", s.x, " ", s.y, " ", s.wrapped, " ", s.visible, "\n")
+        call print("modes ", s.other, " ", s.top, " ", s.bottom, " ", s.insert, " ", s.autowrap)
+        call print(" ", s.origin, " ", s.app_cursor, " ", s.app_pad, "\ntitle ")
+        lea s.title, p
+        call print(p, "\nanswer")
+        mov 0, k
+        loop {
+            if k >= s.answers { break }
+            call print_text(" ")
+            mov s.answer[k], b
+            call print_hex(b)
+            inc k
+        }
+        call print_text("\nchanged")
+        mov 0, k
+        loop {
+            if s.changed[k] != 0 {
+                call print_text(" ")
+                call print_i64(k)
+            }
+            inc k
+            cmp s.rows, k
+        } jl
+        call print_text("\n")
+        mov 0, k
+        loop {
+            call print_text("row ")
+            call print_i64(k)
+            call show_row(s, k)
+            inc k
+            cmp s.rows, k
+        } jl
+        call print_end()
+    }
+}
+
+function start {
+    regs  rbx s     : *Screen
+          rbp piece : i64
+          r12 got   : i64              # bytes in buf not fed yet
+          r13 total : i64              # fed so far
+          rdi next  : i64
+          rax n     : i64
+          rax w     : reads *u8
+          rcx at    : *u8
+          rdx cols  : i64
+          rcx rows  : i64
+          rax k     : i64
+          rdx c     : u8
+
+    if argc = 2 {
+        call widths()
+        call exit(0)
+    }
+    if argc < 3 { call exit(2) }
+    lea screen, s
+    mov number(argv, 1), n
+    mov n, wide
+    mov number(argv, 2), n
+    mov n, high
+    mov screen_start(s, wide, high), n
+    if n < 0 { call exit(3) }
+    mov 0, k
+    loop {                             # so that changed says what the bytes changed
+        mov 0, s.changed[k]
+        inc k
+        cmp s.rows, k
+    } jl
+    mov 0, piece
+    mov 0, quiet
+    if argc > 3 {
+        mov argv[3], w
+        mov w[0], c
+        if c = 't' {
+            mov 1, quiet
+        }
+        if c = 'm' {
+            mov 1, marks
+            mov 1, quiet
+            mov 16, piece
+        }
+        if c != 't' && c != 'm' {
+            mov number(argv, 3), piece
+        }
+    }
+    mov 0, total
+    mov 4, step
+    loop {
+        mov read(0, buf, SIZE), got
+        cmp 0, got
+        jle break
+        mov 0, from
+        loop {
+            if step < argc {           # another size when so many bytes are in
+                mov number(argv, step), n
+                if n = total {
+                    mov step, n
+                    inc n
+                    mov number(argv, n), n
+                    mov n, wide
+                    mov step, n
+                    add 2, n
+                    mov number(argv, n), n
+                    mov n, high
+                    mov screen_size(s, wide, high), n
+                    if n < 0 { call exit(3) }
+                    add 3, step
+                    continue
+                }
+            }
+            cmp 0, got
+            je break
+            mov got, next
+            if piece > 0 && next > piece { mov piece, next }
+            mov next, now
+            if step < argc {
+                mov number(argv, step), n
+                sub total, n
+                if now > n { mov n, now }
+            }
+            if marks != 0 { call remember(s) }
+            lea buf, at
+            add from, at
+            call screen_feed(s, at, now)
+            if marks != 0 { call marked(s) }
+            add now, from
+            add now, total
+            sub now, got
+        }
+    }
+    if quiet = 0 { call show(s) }
+    call screen_end(s)
+    mov heap_in_use(), n
+    if n != 0 { call exit(4) }
+    call exit(0)
+}

@@ -1,0 +1,7 @@
+# CSI > 4;2 m, which vi sends, is taken for a style.
+file jpscreen.j10
+old
+        if s.mark != 0 || s.middle != 0 { return }
+new
+        if s.middle != 0 { return }
+end

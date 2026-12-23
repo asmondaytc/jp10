@@ -1,0 +1,15 @@
+# Rows that scroll are not marked as changed.
+file jpscreen.j10
+old
+        mov first, lines[k]
+        call fill(first, s.cols, s.back)
+        dec n
+    }
+    call rows_changed(s, top, s.bottom)
+new
+        mov first, lines[k]
+        call fill(first, s.cols, s.back)
+        dec n
+    }
+    call rows_changed(s, s.bottom, s.bottom)
+end

@@ -145,6 +145,8 @@
 /tests/gtk/gtkshow
 /tests/tools/fontpaint
 /tests/tools/xfake
+/tests/tools/screenagree
 /tests/jpterm/keydrive
+/tests/jpterm/jpshow
 /apps/jpterm/xdemo
 /apps/jpterm/font/bdffont

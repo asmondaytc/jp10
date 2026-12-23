@@ -1,0 +1,69 @@
+# screens.differ - where tmux or xterm is not followed, and why
+#
+# NAME WHO THE REASON.  jpterm says TERM=xterm-256color, so where the two do
+# not agree jpscreen does as xterm.  tmux 3.8, xterm 414.  A line here for a
+# case where there is no difference is a failure, so what is here is true.
+last-column-left tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-back tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-line tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-row tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-reverse tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-erase tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-erase-left tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-erase-below tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-erase-some tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-insert tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-delete tmux its cursor goes one past the last column, and what moves or erases starts from there
+last-column-saved tmux it saves the cursor without that the next character goes below
+no-wrap-late tmux with going on below turned off, nothing is written past the last column
+no-wrap-ends tmux with going on below turned off, nothing is written past the last column
+back-from-below tmux a backspace at the first column goes to the end of the row above
+right-and-down-old tmux it does not have this sequence
+insert-many tmux it leaves some of the old characters when most of the rest of a row moves
+insert-mode-wrap tmux it does not move the row when the line goes on below
+insert-lines-column tmux it leaves the cursor in its column; xterm and the VT220 put it in the first
+delete-lines-column tmux it leaves the cursor in its column; xterm and the VT220 put it in the first
+insert-lines-outside tmux it moves the whole screen when the cursor is outside the rows that scroll
+delete-lines-outside tmux it moves the whole screen when the cursor is outside the rows that scroll
+delete-after-scroll xterm a fault in xterm 414: on a row that has scrolled, cells are not inserted or deleted
+insert-after-scroll xterm a fault in xterm 414: on a row that has scrolled, cells are not inserted or deleted
+wrap-colour tmux the new row gets no colour when the line goes on below the last one
+mouse-is-no-scroll tmux it scrolls; with five numbers this is about the mouse
+rows-zero tmux it passes over CSI 0;0 r
+origin-then-rows tmux the cursor goes to the first row of all, not the first that scrolls
+origin-asked tmux it counts from the first row of all
+tab-forward tmux it does not have this sequence
+other-colour tmux the other screen is emptied without the colour that is set
+other-not-there tmux ?1049l does nothing outside the other screen; xterm puts the cursor back
+other-kept tmux it empties the other screen each time
+other-saved tmux it saves one cursor for both screens
+other-reset tmux ESC c stays on the other screen
+cursor-1048 tmux it does not have this sequence
+style-many tmux it passes over a sequence with so many numbers
+repeat-wraps tmux it repeats to the end of the row at most
+repeat-far tmux it repeats to the end of the row at most
+wide-erase tmux it leaves half a wide character
+wide-delete tmux it leaves half a wide character
+wide-insert tmux it leaves half a wide character
+wide-erase-some tmux it leaves half a wide character
+wide-pushed-out tmux it leaves half a wide character
+wide-one-column tmux a wide character goes on the screen where there is no place for it
+utf8-accent xterm it shows the accent; here it is left out
+utf8-no-width tmux it counts one as a column
+utf8-control tmux it keeps the control character in a cell
+utf8-short-escape tmux the character cut short is shown after the ESC E
+utf8-short-then-whole tmux it loses the first byte of the next character
+utf8-alone xterm it shows one for each byte, or one for them all; as xwin, here one for each broken character
+utf8-too-long xterm it shows one for each byte, or one for them all; as xwin, here one for each broken character
+utf8-too-big both tmux keeps it as it is, and xterm shows one for each byte
+cancelled-26 xterm it shows a sign for the byte 26
+number-too-big tmux it passes over a sequence with such a number
+marks xterm it answers; here only what is in the plan is answered
+numbers-too-many tmux it passes over a sequence with so many numbers
+string-cancelled tmux it goes on reading the string
+string-escape tmux it goes on reading the string
+colour-question xterm it answers; here only what is in the plan is answered
+soft-reset tmux it does not have this sequence
+ask-who xterm it says it is a VT420 with more
+ask-who-else xterm it answers; here only what is in the plan is answered
+ask-cursor-other xterm it answers; here only what is in the plan is answered

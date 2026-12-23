@@ -1,0 +1,7 @@
+# Half a wide character stays when the other half is written over.
+file jpscreen.j10
+old
+    if half != 0 {                     # both halves become empty, as if erased
+new
+    if half = 1 {                      # both halves become empty, as if erased
+end

@@ -1,0 +1,10 @@
+# The cells of the size before are not given back.
+file jpscreen.j10
+old
+            call heap_free(t.cells as *u8)
+        }
+        # after a full row, the next character still goes below, or beside it
+new
+        }
+        # after a full row, the next character still goes below, or beside it
+end

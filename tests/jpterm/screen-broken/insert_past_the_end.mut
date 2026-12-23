@@ -1,0 +1,18 @@
+# Opening places does not stop at the end of the row.
+file jpscreen.j10
+old
+    mov s.cols, room
+    sub s.x, room
+    if n > room { mov room, n }
+    mov s.y, y
+    mov 1, s.changed[y]
+    call split(s, s.x, y)
+    mov s.cols, k
+new
+    mov s.cols, room
+    sub s.x, room
+    mov s.y, y
+    mov 1, s.changed[y]
+    call split(s, s.x, y)
+    mov s.cols, k
+end
