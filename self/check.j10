@@ -209,6 +209,17 @@ struct  Prog {
             src_n: i64
             src_got: i64
         }
+        # One library read for this program. loading is 1 while its own
+        # use lines are being read. top_use is the program's use line it
+        # was first reached through. needed is the library that uses it,
+        # or 0 when the program names it.
+        LibGot {
+            name: *u8
+            prog: *Prog
+            loading: i64
+            top_use: i64
+            needed: reads *u8
+        }
         Local {
             nm: reads *u8
             ln: i64
@@ -432,6 +443,16 @@ data    syscall_file : *u8 = 0
         nload : i64 = 0
         load_room : i64 = 0
         load_names : **u8 = 0
+        ngot : i64 = 0
+        got_room : i64 = 0
+        got_list : **u8 = 0
+        top_dir : *u8 = 0
+        ask_on : i64 = 0
+        ask_mine : i64 = 0
+        ask_name : *u8 = 0
+        ask_from : *u8 = 0
+        ask_line : i64 = 0
+        allow_lib : i64 = 1
         hit_lib : *u8 = 0
         loop_stk : **Stmt = 0
         nloops : i64 = 0
@@ -465,6 +486,9 @@ data    syscall_file : *u8 = 0
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
+        t_liblist = "print, strings, arena, heap, term, files, sort, strbuf, hash, process, cstd, cmath, sdl2, gtk3"
+        t_uses = " uses "
+        t_ncurses = "ncurses"
         t_sys = "lib/syscalls.j10"
         t_empty = ""
         t_dash = "-"
@@ -654,6 +678,47 @@ functions
     find_lib(rdi from: reads *u8, rsi nm: reads *u8)
         returns rax path: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+    got_find(rdi nm: reads *u8)
+        returns rax got: *LibGot
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    ngot, got_list
+    got_add(rdi nm: *u8, rsi topu: i64, rdx by: reads *u8)
+        returns rax got: *LibGot
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ngot, got_room, got_list
+    show_path(rdi path: reads *u8)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    syscall_file
+    texts_same(rdi pa: reads *u8, rsi pb: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    cycle_text(rdi nm: reads *u8)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    nload, load_names
+    choose_path(rdi from: *u8, rsi nm: reads *u8, rdx line: i64)
+        returns rax path: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ask_mine
+        uses    top_dir, syscall_file
+    take_lib(rdi from: *u8, rsi nm: *u8, rdx line: i64, rcx topu: i64, r8 by: reads *u8)
+        returns rax p: *Prog
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        changes uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
+        changes datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
+        changes sys, nsys, funcs, nfuncs, toks, ntoks
+        changes nload, load_room, load_names
+        changes ngot, got_room, got_list, top_dir
+        changes ask_on, ask_mine, ask_name, ask_from, ask_line
+        uses    syscall_file, word_names, word_kinds, allow_lib
+    named_use(rdi prog: *Prog, rsi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    need_uses(rdi prog: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    ngot, got_list
     import_consts(rdi p: *Prog, rsi kid: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     import_shapes(rdi p: *Prog, rsi kid: *Prog)
@@ -676,7 +741,10 @@ functions
         changes datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
         changes sys, nsys, funcs, nfuncs, toks, ntoks
         changes nload, load_room, load_names
+        changes ngot, got_room, got_list, top_dir
+        changes ask_on, ask_mine, ask_name, ask_from, ask_line
         uses    word_names, word_kinds, syscall_file
+        uses    allow_lib
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -2556,6 +2624,423 @@ function import_one {
     }
 }
 
+function got_find {
+    regs rbx i : i64
+          r12 g : *LibGot
+          r13 base : **u8
+          r14 ro : reads *u8
+          r15 y : i64
+    stack n0 : i64
+          want : reads *u8
+          found : *LibGot
+
+    preserve rbx, r12-r15 {
+        mov nm, want
+        mov 0, found
+        mov ngot, n0
+        mov got_list, base
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov base[i] as *LibGot, g
+            mov g.name as reads *u8, ro
+            mov eq(ro, want), y
+            if y = 1 {
+                mov g, found
+                break
+            }
+            inc i
+        }
+        mov found, got
+    }
+}
+
+function got_add {
+    regs rbx g : *LibGot
+          r12 raw : *u8
+          r13 n0 : i64
+          r14 arr : **u8
+          r15 ent : *u8
+    stack np : *i64
+          rp : *i64
+          spell : *u8
+          use0 : i64
+          who : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov nm, spell
+        mov topu, use0
+        mov by, who
+        mov sizeof(LibGot), n0
+        mov heap_alloc(n0), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, n0)
+        mov raw as *LibGot, g
+        mov spell, g.name
+        mov 1, g.loading
+        mov use0, g.top_use
+        mov who, g.needed
+        lea ngot, np
+        lea got_room, rp
+        mov got_list, arr
+        mov g as *u8, ent
+        mov push_ptr(arr, np, rp, ent), arr
+        mov arr, got_list
+        mov g, got
+    }
+}
+
+# The path as a message shows it. A built-in library is lib/NAME.j10
+# wherever that folder is.
+function show_path {
+    regs rbx s0 : reads *u8
+          r12 dir : *u8
+          r13 n0 : i64
+          r14 m0 : i64
+          r15 at : i64
+          rbp raw : *u8
+    stack ch : u8
+          i : i64
+          y : i64
+          rd : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, s0
+        mov dir_prefix(syscall_file), dir
+        mov dir as reads *u8, rd
+        mov begins(s0, rd), y
+        if y = 0 {
+            mov s0, s
+            return
+        }
+        mov str_length(dir), n0
+        if n0 < 1 {
+            mov s0, s
+            return
+        }
+        mov n0, at
+        sub 1, at
+        loop {
+            if at <= 0 { break }
+            mov at, i
+            sub 1, i
+            mov dir[i], ch via rax
+            if ch = '/' { break }
+            sub 1, at
+        }
+        mov str_length(s0), m0
+        mov n0, i
+        sub at, i
+        add m0, i
+        sub n0, i
+        inc i
+        mov heap_alloc(i), raw
+        if raw = 0 { call stop() }
+        mov 0, i
+        mov at, y
+        loop {
+            cmp n0, y
+            jge break
+            mov dir[y], ch via rax
+            mov ch, raw[i] via rax
+            inc i
+            inc y
+        }
+        mov n0, y
+        loop {
+            cmp m0, y
+            jge break
+            mov s0[y], ch via rax
+            mov ch, raw[i] via rax
+            inc i
+            inc y
+        }
+        mov 0, ch
+        mov ch, raw[i] via rax
+        mov raw, s
+    }
+}
+
+function texts_same {
+    regs rbx st : i64
+    stack a : *u8
+          b : *u8
+          na : i64
+          nb : i64
+          ap : **u8
+          bp : **u8
+          nap : *i64
+          nbp : *i64
+          left : reads *u8
+          right : reads *u8
+
+    preserve rbx {
+        mov pa, left
+        mov pb, right
+        lea a, ap
+        lea na, nap
+        mov file_read_all(left, ap, nap), st
+        if st != 0 {
+            mov 0, yes
+            return
+        }
+        lea b, bp
+        lea nb, nbp
+        mov file_read_all(right, bp, nbp), st
+        if st != 0 {
+            mov 0, yes
+            return
+        }
+        if na != nb {
+            mov 0, yes
+            return
+        }
+        mov bytes_equal(a, b, na), st
+        mov 0, yes
+        if st != 0 { mov 1, yes }
+    }
+}
+
+function cycle_text {
+    regs rbx k : i64
+          r12 y : i64
+          r13 w : *u8
+          r14 ro : reads *u8
+          r15 raw : *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          st : i64
+          n0 : i64
+          want : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov nm, want
+        mov nload, n0
+        mov 0, k
+        loop {
+            cmp n0, k
+            jge break
+            mov load_names[k], w
+            mov w as reads *u8, ro
+            mov eq(ro, want), y
+            if y = 1 { break }
+            inc k
+        }
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        loop {
+            cmp n0, k
+            jge break
+            mov load_names[k], w
+            mov w as reads *u8, ro
+            call buf_add(bp, ro)
+            lea t_uses, ro
+            call buf_add(bp, ro)
+            mov k, y
+            inc y
+            if y < n0 {
+                mov load_names[y], w
+                mov w as reads *u8, ro
+                call buf_add(bp, ro)
+                lea t_comma, ro
+                call buf_add(bp, ro)
+            }
+            if y >= n0 { call buf_add(bp, want) }
+            inc k
+        }
+        mov b.p, raw
+        mov raw, s
+    }
+}
+
+# The file to read for library nm. A missing library, ncurses, and two
+# copies of one name stop here. ask_mine is 1 when the file is the one
+# in the program's folder.
+function choose_path {
+    regs rbx mine : *u8
+          r12 built : *u8
+          r13 dir : *u8
+          r14 inm : i64
+          r15 inb : i64
+          rbp y : i64
+    stack both : i64
+          none : i64
+          sm : reads *u8
+          sb : reads *u8
+          rd : reads *u8
+          spell : reads *u8
+          src : *u8
+          at : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov nm, spell
+        mov from, src
+        mov line, at
+        mov join_lib(top_dir, spell), mine
+        mov dir_prefix(syscall_file), dir
+        mov dir as reads *u8, rd
+        mov join_lib(rd, spell), built
+        mov mine as reads *u8, rd
+        mov exists_file(rd), inm
+        mov built as reads *u8, rd
+        mov exists_file(rd), inb
+        mov 0, both
+        if inm != 0 {
+            if inb != 0 { mov 1, both }
+        }
+        if both != 0 {
+            mov texts_same(mine, built), y
+            if y = 0 {
+                mov show_path(mine), sm
+                mov show_path(built), sb
+                call eprint(src, ":", at, ": error: there are two ", spell, " libraries: ", sm, " and ", sb, "\n    One is in the program's folder and one comes with JP10.  Rename yours, and its library line.\n")
+                call exit(1)
+            }
+        }
+        mov 0, none
+        if inm = 0 {
+            if inb = 0 { mov 1, none }
+        }
+        if none != 0 {
+            lea t_ncurses, rd
+            mov eq(spell, rd), y
+            if y != 0 {
+                call eprint(src, ":", at, ": error: the ncurses library is not supported\n    Use the term library instead: it does what full-screen programs need.\n")
+                call exit(1)
+            }
+            call eprint(src, ":", at, ": error: there is no library named ", spell, "\n    The libraries are: ", t_liblist, ".  Your own go in the program's folder, as ", spell, ".j10.\n")
+            call exit(1)
+        }
+        mov 0, ask_mine
+        mov built, path
+        if inb = 0 {
+            mov 1, ask_mine
+            mov mine, path
+        }
+    }
+}
+
+function take_lib {
+    regs rbx g : *LibGot
+          r12 child : *Prog
+          r13 msg : *u8
+          r14 y : i64
+          r15 pick : *u8
+    stack ro : reads *u8
+          src : *u8
+          at : i64
+          spell : *u8
+          use0 : i64
+          who : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov nm as reads *u8, ro
+        mov from, src
+        mov line, at
+        mov nm, spell
+        mov topu, use0
+        mov by, who
+        mov got_find(ro), g
+        if g != 0 {
+            mov g.loading, y
+            if y != 0 {
+                mov cycle_text(ro), msg
+                call eprint(src, ":", at, ": error: these libraries use each other: ", msg, "\n    A library cannot use itself, even through others.  Move what they share into a library of its own that both use.\n")
+                call exit(1)
+            }
+            mov g.prog, p
+            return
+        }
+        mov choose_path(src, ro, at), pick
+        mov got_add(spell, use0, who), g
+        mov 1, ask_on
+        mov src, ask_from
+        mov at, ask_line
+        mov spell, ask_name
+        call push_load(spell)
+        mov read_one(pick), child
+        call pop_load()
+        mov got_find(ro), g
+        mov 0, g.loading
+        mov child, g.prog
+        mov child, p
+    }
+}
+
+function named_use {
+    regs rbx i : i64
+          r12 n0 : i64
+          r13 up : **u8
+          r14 w : *u8
+          r15 y : i64
+    stack ro : reads *u8
+          want : reads *u8
+          ans : i64
+
+    preserve rbx, r12-r15 {
+        mov nm, want
+        mov 0, ans
+        mov prog.n_use, n0
+        mov prog.use_names, up
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov up[i], w
+            mov w as reads *u8, ro
+            mov eq(ro, want), y
+            if y = 1 {
+                mov 1, ans
+                break
+            }
+            inc i
+        }
+        mov ans, yes
+    }
+}
+
+function need_uses {
+    regs rbx i : i64
+          r12 n0 : i64
+          r13 base : **u8
+          r14 g : *LibGot
+          r15 y : i64
+    stack atp : *i64
+          ln : i64
+          ro : reads *u8
+          who : reads *u8
+          top : *Prog
+          path0 : *u8
+
+    preserve rbx, r12-r15 {
+        mov prog, top
+        mov ngot, n0
+        mov got_list, base
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov base[i] as *LibGot, g
+            mov g.needed, who
+            if who != 0 {
+                mov g.name as reads *u8, ro
+                mov named_use(top, ro), y
+                if y = 0 {
+                    mov top.use_at, atp via rax
+                    mov g.top_use, y
+                    mov atp[y], ln via rax
+                    mov top.path, path0 via rax
+                    call eprint(path0, ":", ln, ": error: the ", who, " library uses ", ro, ", so this program needs use ", ro, " too\n    Add a line: use ", ro, ".  The use lines of a program show every library in it.\n")
+                    call exit(1)
+                }
+            }
+            inc i
+        }
+    }
+}
+
 function read_one {
     regs rbx saved : *u8
           r12 prog : *Prog
@@ -2567,12 +3052,22 @@ function read_one {
           y : i64
           n : i64
           any : i64
+          nest : i64
+          topu : i64
           childpath : *u8
           raw : *u8
+          byp : reads *u8
           up : **u8
+          atp : *i64
+          slot : *LibGot
+          seenpath : reads *u8
+          uro : reads *u8
+          aname : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov path, saved
+        mov ask_on, nest
+        if top_dir = 0 { mov dir_prefix(saved), top_dir }
         call reset_tree()
         mov saved, file
         call scan_file(saved)
@@ -2597,33 +3092,70 @@ function read_one {
             mov kids, prog.child
             mov n, prog.n_child
         }
+        if nest = 0 {
+            mov prog.is_lib, y
+            if y != 0 {
+                if allow_lib = 0 {
+                    mov prog.unit_line, own
+                    mov prog.unit, uro
+                    call eprint(saved, ":", own, ": error: ", saved, " is a library, not a program\n    A program starts with program NAME and has use ", uro, ".  jp10 check and jp10 asm take a library.\n")
+                    call exit(1)
+                }
+            }
+        }
+        mov prog.is_lib, y
+        if nest != 0 {
+            if y = 0 {
+                if ask_mine != 0 {
+                    mov join_lib(top_dir, ask_name), childpath
+                    mov show_path(childpath), seenpath
+                    call eprint(ask_from, ":", ask_line, ": error: ", seenpath, " is a program, not a library\n    use ", ask_name, " found it in the program's folder.  A library starts with: library ", ask_name, ".  Rename the program, or use another name.\n")
+                    call exit(1)
+                }
+            }
+            mov 0, own
+            mov prog.is_lib, y
+            if y = 0 { mov 1, own }
+            mov prog.unit, uro
+            mov ask_name, aname
+            mov eq(uro, aname), y
+            if y = 0 { mov 1, own }
+            if own != 0 {
+                mov prog.unit_line, own
+                call eprint(saved, ":", own, ": error: this file must start with: library ", ask_name, "\n    It is the ", ask_name, " library.\n")
+                call exit(1)
+            }
+        }
         mov 0, i
         loop {
             cmp n, i
             jge break
             mov prog.use_names, up
             mov up[i], nm
-            mov loading(nm), y
-            if y = 0 {
-                call push_load(nm)
-                mov find_lib(prog.path, nm), childpath
-                if childpath = 0 {
-                    call pop_load()
-                } else {
-                    mov read_one(childpath), child
-                    call pop_load()
-                    mov prog.child, kids
-                    mov child, kids[i]
-                    call import_one(prog, child)
-                    mov child.any_c, y
-                    if y = 1 { mov 1, any }
+            mov prog.use_at, atp
+            mov atp[i], own via rax
+            mov i, topu
+            mov 0, byp
+            if nest != 0 {
+                mov prog.unit, uro
+                mov got_find(uro), slot
+                if slot != 0 {
+                    mov slot.top_use, topu via rax
+                    mov prog.unit, byp
                 }
             }
+            mov take_lib(saved, nm, own, topu, byp), child
+            mov prog.child, kids
+            mov child, kids[i]
+            call import_one(prog, child)
+            mov child.any_c, y
+            if y = 1 { mov 1, any }
             inc i
         }
         mov any, prog.any_c
         mov prog.is_lib, y
         if y = 0 { mov any, prog.with_c }
+        if y = 0 { call need_uses(prog) }
         mov prog, p
     }
 }
@@ -28047,6 +28579,7 @@ function start {
         mov argv[1], path0
         mov eq(path0, "names"), y
         if y = 1 {
+            mov 0, allow_lib
             if argc != 3 {
                 call eprint(t_usage)
                 call exit(1)
@@ -28060,6 +28593,7 @@ function start {
         }
         mov eq(path0, "where"), y
         if y = 1 {
+            mov 0, allow_lib
             mov 0, ok
             if argc = 5 { mov 1, ok }
             if argc = 6 { mov 1, ok }
