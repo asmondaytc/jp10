@@ -13,7 +13,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
 9. jp10 names, where, places and public. Names are below. A later shorten of that walk is under the names stop. Where and public are 9b, below, with their own stop.
-10. The register walk. Notes, the merge, the flag check, stack places, preserve and restore, one instruction, an asm block, a test, a call, the two sides of a jump, one statement, and the walk of a whole function are below. place_funcs calls it after check_vars. A c function gets the result register and the caller-saved changes.
+10. The register walk. Notes, the merge, the flag check, stack places, preserve and restore, one instruction, an asm block, a test, a call, the two sides of a jump, one statement, and the walk of a whole function are below. place_funcs calls it after check_vars. A c function gets the result register and the caller-saved changes. The checker part is done. Fourteen checker files and twenty-one where and public runs are left for the slices that port `main.c` and `lower.c`.
 11. The register report.
 
 ## Piece 1
@@ -572,7 +572,11 @@ The notes are in, and `place_funcs` does not call them. A note says whether a re
 
 The growth so far is 2.61 times that C. The stop is 32,048 words, so this slice is under it by 11,135. The whole checker is 24,244 lines, 98,388 words, 733,890 characters.
 
-`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. A register the function never changes, one that preserve and restore put back, and a line that can never run, are compared. `sh self/test.sh`: reader 978 files (C 0.664 seconds, JP10 0.397 seconds), parser 953 files (C 1.065 seconds, JP10 0.807 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. `make check` was not run. A `--check` build of this suite was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run for this unfinished slice.
+`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. A register the function never changes, one that preserve and restore put back, and a line that can never run, are compared. `sh self/test.sh`: reader 978 files (C 0.664 seconds, JP10 0.397 seconds), parser 953 files (C 1.065 seconds, JP10 0.807 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. `make check` was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run. The checker part of this piece is done.
+
+Fourteen checker files still differ, and twenty-one where and public runs still differ. Thirteen of the checker files, and all twenty-one where and public runs, are the library loader in `src/main.c`: libraries that use each other, ncurses, a missing library, two libraries of one name, a library the program does not name, and a program used as a library. The other checker file is the stack-size error in `src/lower.c`: the stack names of start take too many bytes. Those files belong to the slices that port `main.c` and `lower.c`. Those slices must bring them to matches. They are not piece 11.
+
+`sh self/test.sh` with `JP10_BUILD_CHECK=1` builds `self/check` by `jp10 build --check`. Reader 978 files (C 0.623 seconds, JP10 0.396 seconds), parser 953 files, checker 942 files, 922 matched, 6 failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: 26 failed, 24 later. The six checker failures are `apps/mdedit/mdedit.j10`, `mdpreview.j10`, `mdtext.j10`, `mdwindow.j10`, `games/lightwall/lightwall.j10`, and `self/check.j10`. Each exits 133. stderr is the guard-mode mapping limit (`heap_alloc`, `/proc/sys/vm/max_map_count`) and then `Trace/breakpoint trap`. where and public fail on those same files for the same stop. The ordinary build does not. `make check` was not run.
 
 ## From main
 

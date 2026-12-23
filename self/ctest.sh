@@ -21,7 +21,13 @@
 cd "$(dirname "$0")/.." || exit 2
 
 echo "building the JP10 checker"
-./jp10 build self/check.j10 || exit 2
+# JP10_BUILD_CHECK=1 builds with jp10 build --check. The ordinary run does not.
+if [ -n "${JP10_BUILD_CHECK:-}" ]; then
+    echo "jp10 build --check"
+    ./jp10 build --check self/check.j10 || exit 2
+else
+    ./jp10 build self/check.j10 || exit 2
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
