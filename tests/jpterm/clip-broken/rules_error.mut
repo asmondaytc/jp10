@@ -1,0 +1,7 @@
+# An error for another window than its own ends it.
+file xconn.j10
+old
+    mov 1, may_fail[n]
+new
+    mov 0, may_fail[n]
+end

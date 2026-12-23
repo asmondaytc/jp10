@@ -1,0 +1,7 @@
+# A second paste comes in the same property as the first.
+file xclip.j10
+old
+        if asked_in > ATOM_CUT + 7 { mov ATOM_CUT, asked_in }
+new
+        mov ATOM_CUT, asked_in
+end

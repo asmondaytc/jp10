@@ -46,6 +46,10 @@ const   public MOST_COLS  = 1000
         public CELL_HIDDEN  = 128
         public CELL_WIDE    = 256      # the left half of a wide character
         public CELL_TAIL    = 512      # its right half; ch is 0
+        public CELL_JOINED  = 1024     # in a row's last cell: its line goes on in the next row
+        public CELL_SKIP    = 2048     # and with it: this cell is not in the line, as a wide
+                                       # character did not fit there
+        public CELL_LOOKS   = 1023     # all the others
 
         NO_COLOR   = 0xFFFFFFFF
 
@@ -93,6 +97,8 @@ struct  public Cell {
             origin   : i32             # rows count from top
             app_cursor : i32           # the arrows send ESC O A
             app_pad  : i32
+            paste    : i32             # a paste comes in brackets, ESC [ 200 ~ and 201 ~
+            _pad     : i32
             other    : i32             # 1: the other screen, which full-screen programs use
             shift    : i32             # which of the two sets is in use
             sets     : u8[2]           # each 'B', or '0': line drawing
@@ -178,6 +184,8 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r10
     close_cells(rbx s: *Screen, r8 n: i64)                       # the rest moves left
         changes rax, rcx, rdx, rsi, rdi, r8-r10
+    join(rbx s: *Screen, rdx how: u32)     # the cursor's row goes on in the next
+        changes rax, rcx, rdi
     put(rbx s: *Screen, rdi c: u32)    # a character
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    drawing, wide_from, wide_to, wide_is
@@ -520,6 +528,21 @@ function char_width {
     return 1
 }
 
+function join {
+    regs  rax lines : **Cell
+          rdi at    : *Cell
+          rcx last  : i64
+
+    mov s.lines, lines
+    mov s.y, last
+    mov lines[last], at
+    mov s.cols, last
+    dec last
+    imul sizeof(Cell), last
+    add last, at
+    or how, at.style
+}
+
 function put {
     regs  rbp char : u32
           r12 wide : i64
@@ -547,6 +570,7 @@ function put {
         if wide = 0 || wide > s.cols { return }
         mov char, s.last
         if s.wrapped != 0 && s.autowrap != 0 {
+            call join(s, CELL_JOINED)
             mov 0, s.x
             call line_down(s)
         }
@@ -555,6 +579,7 @@ function put {
         add wide, x
         if x > s.cols {                # a wide one does not fit in the last column
             if s.autowrap = 0 { return }
+            call join(s, CELL_JOINED + CELL_SKIP)
             mov 0, s.x
             call line_down(s)
         }
@@ -808,6 +833,7 @@ function reset {
     regs  rax rows : **Cell
 
     call plain(s)
+    mov 0, s.paste
     mov 0, s.state
     mov 0, s.need
     mov 0, s.last
@@ -1152,6 +1178,7 @@ function mode {
     }
     if m = 7 { mov on, s.autowrap }
     if m = 25 { mov on, s.visible }
+    if m = 2004 { mov on, s.paste }
     if m = 47 || m = 1047 || m = 1049 {
         call use_other(s, m, on)
         return

@@ -1,0 +1,7 @@
+# Whoever asks for a time before it had the text gets it.
+file xclip.j10
+old
+                if r[1] = 0 || v < 0x80000000 {
+new
+                if r[1] = 0 || v != 0x80000000 {
+end

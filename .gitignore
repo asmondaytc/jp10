@@ -146,9 +146,11 @@
 /tests/tools/fontpaint
 /tests/tools/xfake
 /tests/tools/screenagree
+/tests/tools/selagree
 /tests/tools/termscene
 /tests/jpterm/keydrive
 /tests/jpterm/jpshow
+/tests/jpterm/jptext
 /apps/jpterm/jpterm
 /apps/jpterm/xdemo
 /apps/jpterm/font/bdffont

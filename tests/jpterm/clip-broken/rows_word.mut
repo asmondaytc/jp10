@@ -1,0 +1,7 @@
+# The division sign is a letter.
+file jpselect.j10
+old
+    if c < 0xC0 || c = 0xD7 || c = 0xF7 { return c }
+new
+    if c < 0xC0 || c = 0xD7 { return c }
+end

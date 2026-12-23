@@ -1,0 +1,9 @@
+# The brackets are always there.
+file jpterm.j10
+old
+                if t.paste != 0 {
+                    lea bracket_on, q
+new
+                if t.paste >= 0 {
+                    lea bracket_on, q
+end

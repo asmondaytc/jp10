@@ -1,0 +1,7 @@
+# More than 64 MB is pasted.
+file xclip.j10
+old
+        if size > CLIP_MOST { return -2 }
+new
+        if size > CLIP_MOST + 100 { return -2 }
+end

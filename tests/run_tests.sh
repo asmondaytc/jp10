@@ -64,6 +64,7 @@
 #      Xlib, xterm and servers that go wrong
 #  31. Stage 12: jpterm's screen model, against tmux and xterm
 #  32. Stage 12: jpterm itself, on X displays of its own
+#  33. Stage 12: copy and paste in jpterm, with xclip, xsel and xterm
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -6171,6 +6172,93 @@ else
     done
 fi
 fi      # section 32
+
+# ----------------------------------------------------------------------
+# 33. Stage 12: copy and paste in jpterm
+# ----------------------------------------------------------------------
+if section 33; then
+
+# tests/jpterm/clip.sh, with xclip, xsel and xterm for others, and
+# tests/tools/clipside, which is not always a good one.
+JC="$OUT/jpclip"
+rm -rf "$JC"
+mkdir -p "$JC"
+JT=tests/jpterm
+jc_missing=""
+for tool in Xvfb xdotool xclip xsel xterm bash; do
+    have $tool || jc_missing="$jc_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] || jc_missing="$jc_missing Xlib's headers"
+jc_build() {        # DIR KIND [MUT]: jpterm, jptext, and jpterm-heap, which counts its memory
+    mkdir -p "$1/heap"
+    cp apps/jpterm/*.j10 $JT/jptext.j10 "$JC/xside" "$JC/clipside" tests/tools/selagree "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    cp "$1"/*.j10 "$1/heap/"
+    tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
+    for p in jpterm jptext heap/jpterm; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+    mv "$1/heap/jpterm" "$1/jpterm-heap"
+}
+if [ -n "$jc_missing" ]; then
+    skip "copy and paste in jpterm, on X displays of its own (section 33)" \
+        "${jc_missing# } (Debian and Ubuntu: apt install xvfb xdotool xclip xsel xterm libx11-dev)" $(count_of jpclip)
+elif ! { gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JC/xside" tests/tools/xside.c -lX11 \
+         && gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JC/clipside" tests/tools/clipside.c -lX11; } > "$JC/gcc.err" 2>&1; then
+    bad "tests/tools/clipside.c builds" "$(head -5 "$JC/gcc.err")"
+else
+    jc_parts="rows same paste owners rules big"
+    have tmux || skip "wrapped lines against tmux (section 33)" "tmux (Debian and Ubuntu: apt install tmux)" 3
+    for kind in normal junk check; do
+        jc_build "$JC/$kind" $kind || bad "jpterm and jptext build ($kind build)" "$(head -4 "$JC/$kind/build.out")"
+    done
+    jc_broken() {       # MUT: the part its name begins with
+        JP10_BROKEN=1
+        export JP10_BROKEN
+        short=$(basename "$1" .mut)
+        jc_build "$JC/$short" normal "$1" || return
+        sh $JT/clip.sh "$JC/$short" normal ${short%%_*} > "$JC/$short/clip.out" 2>&1
+    }
+    # (they wait most of the time; big is one at a time, as its screen takes 180 MB)
+    n=0
+    for one in $(for part in $jc_parts; do echo normal/$part junk/$part check/$part; done) $JT/clip-broken/*.mut; do
+        case $one in
+            */big) ;;
+            *.mut) jc_broken "$one" & n=$((n + 1)) ;;
+            *) [ ! -x "$JC/${one%/*}/jpterm-heap" ] \
+                   || sh $JT/clip.sh "$JC/${one%/*}" ${one%/*} ${one#*/} > "$JC/$one.out" 2>&1 &
+               n=$((n + 1)) ;;
+        esac
+        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        [ ! -x "$JC/$kind/jpterm-heap" ] || sh $JT/clip.sh "$JC/$kind" $kind big > "$JC/$kind/big.out" 2>&1
+        for part in $jc_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$JC/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "jpterm's clipboard ran its tests ($part, $kind build)" "$(tail -3 "$JC/$kind/$part.out")"
+        done
+    done
+    for mut in $JT/clip-broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$JC/$short/clip.out" ]; then
+            bad "the clipboard's broken copy $short builds and runs" "$(head -4 "$JC/$short/build.out")"
+        elif grep -q '^FAIL ' "$JC/$short/clip.out"; then
+            ok "broken copy of the clipboard caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JC/$short/clip.out" | cut -c6-))"
+        else
+            bad "broken copy of the clipboard not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 33
 
 section_end
 

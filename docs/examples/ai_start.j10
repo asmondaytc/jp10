@@ -93,6 +93,10 @@ function start {
     add sizeof(i64), p
     call print(p[0], "\n")
 
+    mov 2, k                    # how far it is, as a number
+    mov primes[k], x
+    call print(x, "\n")
+
     mov 1, sum
     mov twice(4), x
     add x, sum

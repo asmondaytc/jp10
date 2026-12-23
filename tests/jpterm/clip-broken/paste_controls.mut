@@ -1,0 +1,7 @@
+# Control characters are pasted as they are.
+file jpterm.j10
+old
+            if (c < 32 && c != 9 && c != 13) || (c >= 127 && c < 0xA0) { continue }
+new
+            if c = 0 { continue }
+end

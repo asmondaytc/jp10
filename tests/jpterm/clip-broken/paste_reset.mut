@@ -1,0 +1,8 @@
+# ESC c leaves the brackets on.
+file jpscreen.j10
+old
+    mov 0, s.paste
+    mov 0, s.state
+new
+    mov 0, s.state
+end

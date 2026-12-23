@@ -1,0 +1,8 @@
+# A text on its way goes when another is selected.
+file xclip.j10
+old
+        inc one.users
+        mov one, g.body
+new
+        mov one, g.body
+end

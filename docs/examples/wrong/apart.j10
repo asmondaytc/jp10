@@ -1,0 +1,20 @@
+# refused: taking one pointer from another is refused for now
+program apart
+use print
+
+data    primes : i64[3] = { 2, 3, 5 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p     : reads *i64
+          r12 first : reads *i64
+
+    lea primes, first
+    lea primes[2], p
+    sub first, p
+    call print(p as i64, "\n")
+    call exit(0)
+}

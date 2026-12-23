@@ -1,0 +1,361 @@
+######################################################################
+##  jpselect.j10: from two places on the screen to a text (stage 12)
+######################################################################
+# What a mouse selects, as xterm has it.  It knows the screen (jpscreen) and
+# no window.  select_range makes of the two places where the button went down
+# and is now the part that is selected; select_text gives its text.
+#
+# A line that was too long for its row is one line.  Spaces at the end of a
+# line are left out, as the screen cannot tell them from what was never
+# written.  A wide character is taken whole, once the mouse is past it.
+library jpselect
+use print
+use heap
+use files
+use strbuf
+use strings
+use xsyms
+use xkeys                              # utf8_put
+use jpwide
+use jpscreen
+
+const   public BY_CHARACTER = 1        # what select_range takes
+        public BY_WORD      = 2
+        public BY_LINE      = 3
+        WORD = '0'                     # the kind of all that words are made of
+
+struct  public Range {                 # from x0 in row y0 up to x1 in row y1, without x1
+            x0 : i64
+            y0 : i64
+            x1 : i64
+            y1 : i64
+        }
+
+functions
+    # r has the two places, in any order, and gets the part from the one to
+    # the other: whole characters, whole words, or whole lines.
+    public select_range(rdi s_: *Screen, rsi r_: *Range, rdx by: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # Its text in UTF-8, n bytes, on the heap: heap_free it.  0: no memory.
+    public select_text(rdi s_: *Screen, rsi r_: reads *Range, rdx n: *i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public select_has(rdi r: reads *Range, rsi x: i64, rdx y: i64)
+        returns rax i32                # 1: this cell is in it
+
+    # ---- the library's own ----
+    kind(rdi c: u32)                   # characters of one kind side by side are a word
+        returns rax u32
+    style_at(rbx s: *Screen, rdi x: i64, rsi y: i64)
+        returns rax u32
+        changes rcx, rdi, r11
+    kind_at(rbx s: *Screen, rdi x: i64, rsi y: i64)
+        returns rax u32
+        changes rcx, rdi, r11
+    joined(rbx s: *Screen, rsi y: i64) # does row y's line go on below?  Its CELL_ marks, or 0
+        returns rax u32
+        changes rcx, rdi, r11
+    row_end(rbx s: *Screen, rsi y: i64)        # after the last cell of its text
+        returns rax n: i64
+        changes rcx, rdx, rdi, r11
+    word_start(rbx s: *Screen, rbp r: *Range)  # x0 and y0 go back to it
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+    word_end(rbx s: *Screen, rbp r: *Range)    # x1 and y1, on a character, go after the last
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+
+code
+function kind {
+    if c = 0 || c = ' ' { return ' ' }
+    if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' { return WORD }
+    if c < 0xC0 || c = 0xD7 || c = 0xF7 { return c }
+    if (c >= 0x2000 && c <= 0x2BFF) || (c >= 0x3000 && c <= 0x303F) { return c }       # signs
+    return WORD
+}
+
+function style_at {
+    regs  rax lines : **Cell
+          rcx at    : *Cell
+
+    mov s.lines, lines
+    mov lines[y], at
+    return at[x].style
+}
+
+function kind_at {
+    regs  rax lines : **Cell
+          rcx at    : *Cell
+          rdi c     : u32
+          rax k     : u32
+
+    mov s.lines, lines
+    mov lines[y], at
+    test CELL_TAIL, at[x].style
+    jz { dec x }
+    mov at[x].ch, c
+    mov kind(c), k
+    return k
+}
+
+function joined {
+    regs  rdi x : i64
+          rax v : u32
+
+    mov s.cols, x
+    dec x
+    mov style_at(s, x, y), v
+    test CELL_JOINED, v
+    jnz { return 0 }
+    and CELL_JOINED + CELL_SKIP, v
+    return v
+}
+
+function row_end {
+    regs  rcx lines : **Cell
+          rdi at    : *Cell
+          rdx v     : u32
+
+    mov joined(s, y), v
+    mov s.cols, n
+    if v != 0 {
+        and CELL_SKIP, v
+        if v != 0 { dec n }
+        return
+    }
+    mov s.lines, lines
+    mov lines[y], at
+    loop {
+        cmp 0, n
+        je break
+        mov at[n - 1].ch, v
+        if v != 0 && v != ' ' { break }
+        if v = 0 {                     # half of a wide one, or nothing
+            test CELL_TAIL, at[n - 1].style
+            jz { break }
+        }
+        dec n
+    }
+}
+
+function word_start {
+    regs  r8  what : u32
+          r9  x    : i64
+          rsi y    : i64
+          rax k    : u32
+          rdx up   : i64
+
+    mov r.x0, x
+    mov r.y0, y
+    mov kind_at(s, x, y), what
+    loop {
+        if x > 0 {
+            dec x
+        } else {
+            if y = 0 { break }
+            mov y, up
+            dec y
+            mov joined(s, y), k
+            if k = 0 { break }
+            mov s.cols, x
+            dec x
+            and CELL_SKIP, k
+            if k != 0 { dec x }
+        }
+        mov kind_at(s, x, y), k
+        if k != what { break }
+        mov x, r.x0
+        mov y, r.y0
+    }
+}
+
+function word_end {
+    regs  r8  what : u32
+          r9  x    : i64
+          rsi y    : i64
+          rax k    : u32
+          rdx ends : i64               # after the row's last cell
+
+    mov r.x1, x
+    mov r.y1, y
+    mov kind_at(s, x, y), what
+    loop {
+        mov x, r.x1                    # the last one that is in it
+        mov y, r.y1
+        inc x
+        mov s.cols, ends
+        mov joined(s, y), k
+        if k != 0 {
+            test CELL_SKIP, k
+            jz { dec ends }
+        }
+        if x >= ends {
+            if k = 0 { break }
+            inc y
+            if y >= s.rows { break }
+            mov 0, x
+        }
+        mov kind_at(s, x, y), k
+        cmp what, k
+    } je
+    inc r.x1
+}
+
+function select_range {
+    regs  rbx s  : *Screen
+          rbp r  : *Range
+          r12 how : i32
+          rax x  : i64
+          rcx y  : i64
+          rsi yy : i64
+          rdx a  : i64
+          rdi b  : i64
+          rax k  : u32
+
+    preserve rbx, rbp, r12 {
+        mov s_, s
+        mov r_, r
+        mov by, how
+        mov r.y0, y                    # the first of the two first
+        mov r.y1, a
+        mov r.x0, x
+        mov r.x1, b
+        if y > a || (y = a && x > b) {
+            mov a, r.y0
+            mov b, r.x0
+            mov y, r.y1
+            mov x, r.x1
+        }
+        if how = BY_LINE {
+            mov s.cols, x
+            inc x                      # with its end
+            mov x, r.x1
+            mov 0, r.x0
+            loop {
+                mov r.y0, yy
+                if yy = 0 { break }
+                dec yy
+                mov joined(s, yy), k
+                if k = 0 { break }
+                mov yy, r.y0
+            }
+            loop {
+                mov r.y1, yy
+                mov joined(s, yy), k
+                if k = 0 { break }
+                inc yy
+                if yy >= s.rows { break }
+                mov yy, r.y1
+            }
+            return
+        }
+        if how = BY_WORD {
+            mov s.cols, x
+            dec x
+            if r.x0 > x { mov x, r.x0 }
+            if r.x1 > x { mov x, r.x1 }
+            call word_start(s, r)
+            call word_end(s, r)
+            return
+        }
+        if r.x0 = r.x1 && r.y0 = r.y1 { return }
+        if r.x0 < s.cols {
+            mov style_at(s, r.x0, r.y0), k
+            test CELL_TAIL, k
+            jz { dec r.x0 }
+        }
+        if r.x1 < s.cols {
+            mov style_at(s, r.x1, r.y1), k
+            test CELL_TAIL, k
+            jz { dec r.x1 }
+        }
+    }
+}
+
+function select_has {
+    if y < r.y0 || y > r.y1 { return 0 }
+    if y = r.y0 && x < r.x0 { return 0 }
+    if y = r.y1 && x >= r.x1 { return 0 }
+    return 1
+}
+
+function select_text {
+    stack np : *i64
+          ends : i64                   # of the row's text
+          base : *u8
+    regs  rbx s   : *Screen
+          rbp r   : reads *Range
+          r12 y   : i64
+          r13 made : i64               # bytes so far
+          r14 at  : *Cell
+          r15 x   : i64
+          rax z   : i64
+          rcx last : i64
+          rdi size : i64
+          rdi c   : u32
+          rsi to  : *u8
+          rax lines : **Cell
+          rax text_ : *u8
+          rax k   : u32
+          rdx nn  : *i64
+
+    mov n, np
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov s_, s
+        mov r_, r
+        mov s.cols, size               # as much as it could be
+        shl 2, size
+        inc size
+        mov r.y1, last
+        sub r.y0, last
+        inc last
+        imul last, size
+        mov heap_alloc(size), text_
+        if text_ = 0 {
+            mov 0, p
+            return
+        }
+        mov text_, base
+        mov 0, made
+        mov r.y0, y
+        loop {
+            mov row_end(s, y), z
+            mov z, ends
+            mov s.lines, lines
+            mov lines[y], at
+            mov 0, x
+            if y = r.y0 { mov r.x0, x }
+            loop {
+                cmp ends, x
+                jge break
+                if y = r.y1 && x >= r.x1 { break }
+                test CELL_TAIL, at[x].style
+                jnz {
+                    mov at[x].ch, c
+                    if c = 0 { mov ' ', c }
+                    mov base, to
+                    add made, to
+                    mov utf8_put(c, to), z
+                    add z, made
+                }
+                inc x
+            }
+            mov joined(s, y), k
+            if k = 0 {                 # the end of a line, when it is in the part
+                mov s.cols, last
+                inc last
+                if y = r.y1 { mov r.x1, last }
+                mov 0, z
+                if y = r.y0 { mov r.x0, z }        # a drag from right of a line's end
+                if last > ends && z <= ends {      # is after that end
+                    mov base, to
+                    mov '\n', to[made]
+                    inc made
+                }
+            }
+            inc y
+            cmp r.y1, y
+        } jle
+        mov np, nn
+        mov made, nn[0]
+        mov base, p
+    }
+}

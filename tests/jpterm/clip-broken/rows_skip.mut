@@ -1,0 +1,7 @@
+# The cell that a wide character did not fit in is part of the line.
+file jpscreen.j10
+old
+            call join(s, CELL_JOINED + CELL_SKIP)
+new
+            call join(s, CELL_JOINED)
+end

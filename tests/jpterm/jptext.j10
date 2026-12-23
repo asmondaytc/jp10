@@ -1,0 +1,121 @@
+######################################################################
+##  jptext.j10: what of a screen is selected from one place to another
+######################################################################
+#   jptext COLS ROWS X0 Y0 X1 Y1 BY < BYTES
+#
+# The bytes go to a screen of that size, and it writes the text from the one
+# place to the other: BY is 1 for characters, 2 for words, 3 for lines.  With
+# BY 0 it writes every row, joined where lines go on, as tmux does with
+# capture-pane -J; spaces at the end of a line are left out.
+program jptext
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpwide
+use jpscreen
+use xsyms
+use xkeys
+use jpselect
+
+const   CHUNK = 65536
+
+buffers screen : Screen
+        part   : Range
+        bytes  : u8[CHUNK]
+        given  : i64[8]
+
+functions
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function start {
+    stack n  : i64
+    regs  rbx k   : i64
+          rbp s   : *Screen
+          rax r   : i64
+          rsi out : *i64
+          rdi t   : *Screen
+          rsi p   : reads *u8
+          rsi q   : *u8
+          rsi rg  : *Range
+          rdx by  : i32
+          rcx v   : i64
+          rdx np  : *i64
+          rax text_ : *u8
+          r12 s_  : *u8
+          rdx left : i64
+
+    if argc != 8 {
+        call eprint("usage: jptext COLS ROWS X0 Y0 X1 Y1 BY < BYTES\n")
+        call exit(2)
+    }
+    mov 1, k
+    loop {
+        lea given[k], out
+        mov str_to_i64(argv[k], out), r
+        if r != 0 { call exit(2) }
+        inc k
+        cmp 8, k
+    } jl
+    lea screen, s
+    mov s, t
+    mov screen_start(t, given[1], given[2]), r
+    if r < 0 { call exit(2) }
+    loop {
+        lea bytes, q
+        mov read(0, q, CHUNK), r
+        cmp 0, r
+        jle break
+        mov s, t
+        lea bytes, p
+        call screen_feed(t, p, r)
+    }
+    mov given[3], v
+    mov v, part.x0
+    mov given[4], v
+    mov v, part.y0
+    mov given[5], v
+    mov v, part.x1
+    mov given[6], v
+    mov v, part.y1
+    mov s, t
+    lea part, rg
+    if given[7] = 0 {
+        mov 0, part.x0
+        mov 0, part.y0
+        mov given[1], v
+        inc v
+        mov v, part.x1
+        mov given[2], v
+        dec v
+        mov v, part.y1
+    } else {
+        fit given[7], by
+        je { call exit(2) }
+        call select_range(t, rg, by)
+    }
+    lea n, np
+    mov s, t
+    lea part, rg
+    mov select_text(t, rg, np), text_
+    mov text_, s_
+    mov 0, k
+    loop {
+        cmp n, k
+        jge break
+        lea s_[k], p
+        mov n, left
+        sub k, left
+        mov write(1, p, left), r
+        if r < 0 { call exit(1) }
+        add r, k
+    }
+    call heap_free(s_)
+    mov s, t
+    call screen_end(t)
+    mov heap_in_use(), r
+    if r != 0 { call exit(3) }
+    call exit(0)
+}

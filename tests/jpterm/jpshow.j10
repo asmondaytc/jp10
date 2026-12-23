@@ -26,7 +26,8 @@ use heap
 use jpwide
 use jpscreen
 
-const   SIZE = 65536
+const   SIZE  = 65536
+        LOOKS = 0xFFFFF3FFFFFFFFFF     # all but CELL_JOINED and CELL_SKIP
 data    wide  : i64 = 0
         high  : i64 = 0
         quiet : i64 = 0
@@ -50,7 +51,7 @@ functions
     remember(rbx s: *Screen)           # the rows, into before, and marks none
         changes rax, rcx, rdx, rsi, r8, before, r9
     marked(rbx s: *Screen)             # ends the program if a row is another, and not marked
-        changes rax, rcx, rdx, rsi, r8, r9
+        changes rax, rcx, rdx, rsi, r8, r9, r11
         uses    before
     show(rbx s: *Screen)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -96,9 +97,10 @@ function show_row {
                 if v != first.fore { break }
                 mov at.back, v
                 if v != first.back { break }
-                mov at.style, v
-                cmp first.style, v
-            } je
+                mov at.style, v        # not where lines go on: tmux does not show that
+                xor first.style, v
+                test CELL_LOOKS, v
+            } jz
             call print_text(" ")
             call print_i64(n)
             call print_text("*")
@@ -108,7 +110,9 @@ function show_row {
             call print_text("/")
             call print_hex(first.back)
             call print_text("/")
-            call print_hex(first.style)
+            mov first.style, v
+            and CELL_LOOKS, v
+            call print_hex(v)
         }
         call print_text("\n")
     }
@@ -195,7 +199,10 @@ function marked {
         mov 0, k
         loop {
             mov row[k], v
-            if v != before[at] && s.changed[y] = 0 {
+            xor before[at], v
+            test 1, k                  # where a line goes on is not seen, so not marked:
+            jz { and LOOKS, v }        # it is in the style, the upper part of each second
+            if v != 0 && s.changed[y] = 0 {
                 call print("row ", y, " is another, and is not marked\n")
                 call exit(5)
             }

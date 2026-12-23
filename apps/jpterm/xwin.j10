@@ -36,6 +36,10 @@ const   public WIN_NOTHING = 0         # what win_event gives: nothing in time
         public WIN_SIZE    = 3         # the window is wide by high now
         public WIN_CLOSE   = 4         # its close button
         public WIN_FOCUS   = 5         # n is 1: the keys come here now; 0: no more
+        public WIN_PRESS   = 6         # a mouse button, n, went down at x and y
+        public WIN_RELEASE = 7         # and up again
+        public WIN_DRAG    = 8         # the mouse is at x and y, with button 1 down
+        public WIN_OTHER   = 9         # an event for xclip, in raw
         public STYLE_BOLD   = 1        # added together
         public STYLE_UNDER  = 2
         public STYLE_STRIKE = 4
@@ -56,6 +60,9 @@ const   public WIN_NOTHING = 0         # what win_event gives: nothing in time
         MODIFIER_MAPPING = 119
 
         KEY_PRESS  = 2                 # events
+        BUTTON_PRESS = 4
+        BUTTON_RELEASE = 5
+        MOTION     = 6
         FOCUS_IN   = 9
         FOCUS_OUT  = 10
         EXPOSE     = 12
@@ -63,7 +70,10 @@ const   public WIN_NOTHING = 0         # what win_event gives: nothing in time
         CONFIGURE  = 22
         CLIENT_MESSAGE = 33
         MAPPING    = 34
-        WANTED     = 0x228001          # KeyPress, Exposure, StructureNotify, FocusChange
+        PROPERTY_NOTIFY = 28           # what xclip is for: this one to
+        SELECTION_NOTIFY = 31
+        WANTED     = 0x22810D          # KeyPress, ButtonPress, ButtonRelease, Button1Motion,
+                                       # Exposure, StructureNotify, FocusChange
 
         ATOM_ATOM   = 4                # names every server has
         ATOM_STRING = 31
@@ -81,6 +91,9 @@ struct  public WinEvent {
             high  : i32
             n     : i64
             bytes : u8[KEY_BYTES]
+            raw   : u32[8]             # WIN_OTHER's
+            time  : u32                # when, in the server's ms: of keys and the mouse
+            _pad  : u32
         }
         NewWindow { op: u8, depth: u8, length: u16, id: u32, parent: u32, x: i16, y: i16,
                     wide: u16, high: u16, border: u16, kind: u16, visual: u32, mask: u32,
@@ -144,7 +157,13 @@ functions
     public win_event(rdi ev: *WinEvent, rsi timeout: i32)
         returns rax kind: i64          # below 0: win_why says why, and it is over
         changes rcx, rdx, rsi, rdi, r8-r11, now_wide, now_high
-        uses    keysym_from, keysym_char, arrows, protocols, delete, x_screen
+        uses    keysym_from, keysym_char, arrows, protocols, delete, x_screen, window
+    # The window's number, for xclip, and which events come for it.
+    public win_id()
+        returns rax u32
+        uses    window
+    public win_wants()
+        returns rax u32
     # 1: the arrow keys give ESC O and a letter from now on, 0: ESC [
     public win_arrows(rdi on: i32)
         changes arrows
@@ -160,7 +179,7 @@ functions
     set_colors(rdi color: u32, rsi behind: u32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
         uses    x_screen, gc
-    atom(rdi name: reads *u8, rsi out: *u32)   # the server's number for a name
+    public win_atom(rdi name: reads *u8, rsi out: *u32)      # the server's number for a name
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
@@ -179,7 +198,9 @@ functions
     from_i64(rdi v: i64)               # for a place in the window; far outside: 32767 at most
         returns rax i16
         changes rdi, r11
-    utf8_next(rdi s: reads *u8, rsi c: *u32)   # the character at s
+    # The character at s, or U+FFFD; after is at least 1 further.  The text
+    # has to end with a zero byte.
+    public utf8_next(rdi s: reads *u8, rsi c: *u32)
         returns rax after: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
 
@@ -274,7 +295,10 @@ function set_colors {
 }
 
 # ---- setting up -------------------------------------------------------------------
-function atom {
+function win_id { return window }
+function win_wants { return WANTED }
+
+function win_atom {
     stack bytes  : i64
           given  : reads *u8
           name_n : u16
@@ -514,18 +538,18 @@ function win_open {
         mov window, c.window
         mov 0x1000C, c.mask            # no events for every copy
         lea protocols, o
-        mov atom("WM_PROTOCOLS", o), s
+        mov win_atom("WM_PROTOCOLS", o), s
         if s = 0 {
             lea delete, o
-            mov atom("WM_DELETE_WINDOW", o), s
+            mov win_atom("WM_DELETE_WINDOW", o), s
         }
         if s = 0 {
             lea net_name, o
-            mov atom("_NET_WM_NAME", o), s
+            mov win_atom("_NET_WM_NAME", o), s
         }
         if s = 0 {
             lea utf8, o
-            mov atom("UTF8_STRING", o), s
+            mov win_atom("UTF8_STRING", o), s
         }
         if s = 0 { mov read_keys(), s }
         if s < 0 {
@@ -910,12 +934,30 @@ function win_event {
             mov 0, e.n
             mov 0, e.x
             mov 0, e.y
+            mov 0, e.time
             mov now_wide, t
             mov t, e.wide
             mov now_high, t
             mov t, e.high
             mov q[0], sort
             and 0x7F, sort             # the high bit: another program sent it
+            mov q as reads *u32, w4
+            if sort >= KEY_PRESS && sort <= MOTION { mov w4[1], e.time }
+            mov q as reads *u16, w
+            if sort >= BUTTON_PRESS && sort <= MOTION {
+                mov w[14], st
+                mov st, e.state
+                mov w[12] as i16, t    # outside the window while a button is down: below 0 too
+                mov t, e.x
+                mov w[13] as i16, t
+                mov t, e.y
+                mov q[1], u
+                mov u, e.n
+                mov WIN_PRESS, kind
+                if sort = BUTTON_RELEASE { mov WIN_RELEASE, kind }
+                if sort = MOTION { mov WIN_DRAG, kind }
+                return
+            }
             if sort = KEY_PRESS {
                 mov w[14], st
                 mov st, e.state
@@ -975,8 +1017,20 @@ function win_event {
                     }
                 }
             }
-            if sort = DESTROY {        # someone took the window away
+            mov q as reads *u32, w4
+            mov w4[2], u
+            if sort = DESTROY && u = window {      # someone took the window away
                 mov WIN_CLOSE, kind
+                return
+            }
+            if (sort >= PROPERTY_NOTIFY && sort <= SELECTION_NOTIFY) || sort = DESTROY {
+                mov 0, v
+                loop {
+                    mov w4[v], e.raw[v]
+                    inc v
+                    cmp 8, v
+                } jl
+                mov WIN_OTHER, kind
                 return
             }
             if sort = MAPPING && q[4] < 2 {        # the layout has changed

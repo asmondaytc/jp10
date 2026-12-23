@@ -1,0 +1,7 @@
+# A program with only Latin-1 is not asked for it.
+file xclip.j10
+old
+        if v = ATOM_STRING { return came_all(-2) }
+new
+        if v != 0 { return came_all(-2) }
+end
