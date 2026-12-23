@@ -60,6 +60,8 @@
 #  28. Stage 11: the editor's parts that know no GTK: what each button
 #      writes, undo, the file, and how the text and the preview look
 #  29. Stage 11: the editor in a window on an X display of its own
+#  30. Stage 12: jpterm's window library, on X displays of its own, against
+#      Xlib, xterm and servers that go wrong
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -5685,6 +5687,121 @@ else
     fi
 fi
 fi      # section 29
+
+# ----------------------------------------------------------------------
+# 30. Stage 12: jpterm's window library, which talks to the X server itself
+# ----------------------------------------------------------------------
+if section 30; then
+
+# Never on the screen in use: tests/jpterm/x11.sh starts an Xvfb for each
+# of its parts, and gives it a home folder of its own.
+XW="$OUT/xwin"
+rm -rf "$XW"
+mkdir -p "$XW"
+# The tables that are made from other files
+if jbuild normal apps/jpterm/font/bdffont.j10 > "$XW/build.out" 2>&1 \
+   && (cd apps/jpterm/font && ./bdffont 9x18.bdf 9x18B.bdf) > "$XW/jpglyphs.j10" \
+   && cmp -s "$XW/jpglyphs.j10" apps/jpterm/jpglyphs.j10; then
+    ok "apps/jpterm/jpglyphs.j10 is what bdffont makes of the two fonts, every byte"
+else
+    bad "apps/jpterm/jpglyphs.j10 is what bdffont makes of the two fonts" "$(head -4 "$XW/build.out")" \
+        "$(diff apps/jpterm/jpglyphs.j10 "$XW/jpglyphs.j10" | head -4)"
+fi
+xw_missing=""
+for tool in Xvfb xdotool xauth setxkbmap; do
+    have $tool || xw_missing="$xw_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] && [ -f /usr/include/X11/keysymdef.h ] || xw_missing="$xw_missing Xlib's headers"
+xw_build() {        # DIR KIND [MUT]
+    mkdir -p "$1"
+    cp apps/jpterm/*.j10 tests/jpterm/keydrive.j10 tests/tools/fontpaint tests/tools/xfake "$XW/xside" "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    for p in xdemo keydrive; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+}
+if [ -n "$xw_missing" ]; then
+    skip "xwin, a window with system calls only, on an X display of its own (section 30)" \
+        "${xw_missing# } (Debian and Ubuntu: apt install xvfb xdotool xauth x11-xkb-utils libx11-dev)" $(count_of xwin)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -o "$XW/xside" tests/tools/xside.c -lX11 > "$XW/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c builds" "$(head -5 "$XW/gcc.err")"
+else
+    if sh apps/jpterm/font/keysyms.sh > "$XW/xsyms.j10" && cmp -s "$XW/xsyms.j10" apps/jpterm/xsyms.j10; then
+        ok "apps/jpterm/xsyms.j10 is what keysyms.sh makes of X's header, every byte"
+    else
+        bad "apps/jpterm/xsyms.j10 is what keysyms.sh makes of X's header" "$(diff apps/jpterm/xsyms.j10 "$XW/xsyms.j10" | head -4)"
+    fi
+    xw_parts="look keys allowed wrong gone"
+    for kind in normal junk check; do
+        if ! xw_build "$XW/$kind" $kind; then
+            bad "xdemo and keydrive build ($kind build)" "$(head -4 "$XW/$kind/build.out")"
+        elif [ -n "$(readelf -d "$XW/$kind/xdemo" 2>&1 | grep NEEDED)" ] || nm "$XW/$kind/xdemo" | grep -q ' U '; then
+            bad "xdemo needs no library ($kind build)" "$(readelf -d "$XW/$kind/xdemo" | head -5)"
+        else
+            ok "xdemo needs no C and no other library: $(wc -c < "$XW/$kind/xdemo") bytes in all ($kind build)"
+        fi
+    done
+    xw_broken() {       # MUT, or unbroken: the part its name begins with
+        JP10_BROKEN=1
+        export JP10_BROKEN
+        short=$(basename "$1" .mut)
+        case $1 in
+            unbroken) xw_build "$XW/$short" normal || return; todo=$xw_parts ;;
+            *) xw_build "$XW/$short" normal "$1" || return; todo=${short%%_*} ;;
+        esac
+        for part in $todo; do
+            sh tests/jpterm/x11.sh "$XW/$short" normal $part > "$XW/$short/$part.out" 2>&1 &
+            [ "$JOBS" -gt 1 ] || wait
+        done
+        wait
+        for part in $todo; do cat "$XW/$short/$part.out"; done > "$XW/$short/x11.out"
+    }
+    # (the parts wait for a server or a window most of the time, and wrong for
+    # ten seconds: those three first, together)
+    n=0
+    for one in $(for part in wrong look keys allowed gone; do echo normal/$part junk/$part check/$part; done) \
+        unbroken tests/jpterm/broken/*.mut; do
+        case $one in
+            *.mut|unbroken) xw_broken "$one" & ;;
+            *) [ ! -x "$XW/${one%/*}/keydrive" ] \
+                   || sh tests/jpterm/x11.sh "$XW/${one%/*}" ${one%/*} ${one#*/} > "$XW/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $xw_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$XW/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "xwin ran its tests ($part, $kind build)" "$(tail -3 "$XW/$kind/$part.out")"
+        done
+    done
+    # the copy with nothing broken passes, so that what fails below is the break
+    if [ "$(grep -c '^pass ' "$XW/unbroken/x11.out")" -ge 30 ] && ! grep -q '^FAIL ' "$XW/unbroken/x11.out"; then
+        ok "a copy of xwin with nothing broken passes as the broken ones are tried"
+    else
+        bad "a copy of xwin with nothing broken passes" "$(grep -A4 '^FAIL ' "$XW/unbroken/x11.out" | head -8)"
+    fi
+    for mut in tests/jpterm/broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$XW/$short/x11.out" ]; then
+            bad "xwin's broken copy $short builds and runs" "$(head -4 "$XW/$short/build.out")"
+        elif grep -q '^FAIL ' "$XW/$short/x11.out"; then
+            ok "broken copy of xwin caught: ${what#\# } ($(grep -m1 '^FAIL ' "$XW/$short/x11.out" | cut -c6-))"
+        else
+            bad "broken copy of xwin not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 30
 
 section_end
 

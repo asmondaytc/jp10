@@ -1,0 +1,7 @@
+# Any message to the window about protocols closes it.
+file xwin.j10
+old
+                    if u = delete {
+new
+                    if u != 0 {
+end

@@ -1,0 +1,8 @@
+# A first answer that ends before its screens is read past its end.
+file xconn.j10
+old
+            if many < 40 { return fail(X_BROKEN, short_words) }
+            if left = 0 {
+new
+            if left = 0 {
+end

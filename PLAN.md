@@ -2258,16 +2258,28 @@ functions
 
 *Rules from Ted for the whole stage.* The language is frozen: nothing is added to it. Anything awkward goes in each part's report with a count. Each report also counts the system calls the code makes, and how many of their results are not checked: evidence for the 2.0 round (`ask` / `asks`). The X11 code starts as a library beside the program, not in `lib/`; it moves there only when Ted decides it has proved itself. Window tests only in an Xvfb of their own. Stop after each part and report. *Not in this stage,* each on the later list: register lights and a memory view in the window, the clipboard, scrollback search, Unicode beyond what the font has, input methods, Wayland.
 
-*Part 1 (on paper): done, and Ted answered the questions.* The rest of this section is it. It has no code, so no system calls to count. Part 2 waits for Ted's word.
+*Part 1 (on paper): done, and Ted answered the questions.* The rest of this section is it. It has no code, so no system calls to count.
 
-*Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: it is ignored around each write and put back, as the process library does.
+*Part 2 (the window library and its demo): done.* In `apps/jpterm/`: `xconn` (the connection), `xkeys` and `xsyms` (from a key to bytes), `jpfont` and `jpglyphs` (the font), `xwin` (the window; what a program uses) and `xdemo`. The tests are section 30 and `tests/jpterm/`.
+
+- *How it is checked:* `fontpaint` draws the same scene itself from X's font files, and every pixel is compared (24 and 16 bits, two screens). Every key of nine layouts is compared with Xlib, and 382 presses of the other keys with what xterm sent (`keys.xterm`, made by `record-keys.sh`). `xfake` is a server that refuses, says nothing, sends other bytes, or goes away after N bytes; and Xvfb is killed while the demo draws. Eleven broken copies.
+- *Found by comparing:* Ctrl+C under a Russian layout has to come from the other layout; Caps Lock changes Czech's letters on the number row; Shift does nothing to the number pad with today's layouts.
+- *Known limits:* with two layouts, the server's old table (GetKeyboardMapping) does not say whose the AltGr characters are when only one layout has them, so the other layout gets them too. The XKEYBOARD extension would say. Dead keys and Compose give nothing (no input methods, as planned). A time limit counts from the last thing that came or went, as JP10 has no clock call. A server that takes or answers nothing for ten seconds counts as gone, also once the window is open: another program that holds the server that long would end a terminal, so part 4 should wait longer there.
+- *Awkward in JP10:* `else if` 6 more, 22 in all. New: `fit` with an empty way out, where the value always fits, 25 times. A `*u8` read as a struct takes two lines and a second name, 18 times. Long `uses` lists: 38, the longest 14 names, mostly the library's own tables passed up through every caller.
+- *Found on the way:* mdedit had a function named `connect`, which is `attach` now. `jp10 learn` writes two things its own check then refuses, so the function is left out with a reason: a struct's address given to `memset`, which wants an `as`; and a 64-bit quotient that C cuts to an `int`. Not mended: Ted decides.
+- *System calls:* 10 places, all in `xconn`: `uname`, `socket`, `connect`, `poll`, `sendto`, `read`, `fcntl` twice, `close` twice. **Not checked: 2**, both `close`. (`exit` is not counted: it does not come back.)
+- *For the notes of the version after 1.3:* four new system call names, `socket`, `connect`, `sendto` and `uname`.
+
+Part 3 waits for Ted's word.
+
+*Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 
 "Looked up" means tried or read on this computer; "expected" means not tried yet.
 
 *Ted's answers (Dec 22, 2026): all as suggested*
 
 1. The name is `jpterm`: `apps/jpterm/`, `docs/jpterm.md`.
-2. `socket`, `connect` and `uname` go into `lib/syscalls.j10`. A program with a function of its own of one of these names has to rename it: for the notes of the version after 1.3.
+2. `socket`, `connect` and `uname`, and later `sendto`, go into `lib/syscalls.j10`. A program with a function of its own of one of these names has to rename it: for the notes of the version after 1.3.
 3. `TERM` is `xterm-256color`.
 4. The font is X's `9x18` and `9x18B`.
 5. `ChangeGC` and `GetModifierMapping` are used too.

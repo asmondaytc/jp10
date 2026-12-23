@@ -1,0 +1,1236 @@
+######################################################################
+##  xconn.j10: talking to an X server (stage 12)
+######################################################################
+# The X11 protocol over the server's socket, with system calls only: no
+# Xlib.  xwin is built on it; a program that wants a window uses that.
+#
+# x_open finds the server and is let in by it.  A request is a struct laid
+# out as the protocol has it: x_request makes room for one and fills in its
+# first 4 bytes, and it goes out when the buffer is full, at x_flush, or
+# when an answer is waited for.  Whatever the server sends waits here until
+# x_event or x_reply takes it.
+#
+# The socket never blocks, and while there is something to send, what comes
+# is read too: neither side can wait for the other for ever.
+#
+# Once the connection is broken it stays so.  Requests may still be made,
+# and are thrown away, so only x_flush, x_reply and x_event have to be
+# looked at; x_why says in words what went wrong.
+library xconn
+use print
+use heap
+use files
+use strbuf
+use strings
+
+const   public X_NONE       = 0        # x_event: nothing came in time
+        public X_EVENT      = 1        # x_event: one is there
+        public X_NO_DISPLAY = -6001    # DISPLAY is not set, or not one of ours
+        public X_NO_SERVER  = -6002    # nothing listens there
+        public X_REFUSED    = -6003    # it did not let us in
+        public X_BROKEN     = -6004    # it has gone, or said something wrong
+        public X_ERROR      = -6005    # it refused a request
+        public X_STRANGE    = -6006    # a screen or an order of bits not known here
+
+        OUT_ROOM    = 0x80000
+        MOST_BYTES  = 0x3FFFC          # of one request: 65,535 times 4
+        IN_ROOM     = 0x40008          # the longest first answer: 8 + 65,535 * 4
+        ANSWER_MS   = 10000            # so long may the server say nothing
+
+        AF_UNIX     = 1
+        SOCK_STREAM = 0x80001          # SOCK_CLOEXEC with it
+        F_GETFL     = 3
+        F_SETFL     = 4
+        O_NONBLOCK  = 0x800
+        MSG_NOSIGNAL = 0x4000          # a dead server is -EPIPE, not a signal
+        POLLIN      = 1
+        POLLOUT     = 4
+        EINTR       = 4
+        EAGAIN      = 11
+        FAMILY_LOCAL = 256
+        FAMILY_WILD = 65535
+        COOKIE_MOST = 256
+        NAME_MOST   = 65
+        PATH_MOST   = 4096
+        SAID        = 400
+        ANSWER_ROOM = 0x8000           # the longest answer after the first
+
+struct  public XScreen {               # what the server said about itself
+            root      : u32
+            visual    : u32
+            id_base   : u32
+            id_mask   : u32
+            red       : u32            # which bits of a pixel are red
+            green     : u32
+            blue      : u32
+            depth     : i32
+            pad_bits  : i32            # a row of a picture is padded to this
+            most      : i32            # bytes in one request
+            min_code  : i32            # the keys' numbers
+            max_code  : i32
+            wide      : i32            # pixels
+            high      : i32
+        }
+        public XRequest { op: u8, extra: u8, length: u16 }
+        Hello { order: u8, _pad: u8, major: u16, minor: u16, name_length: u16, data_length: u16, _pad2: u16 }
+        Pollfd { fd: i32, events: i16, revents: i16 }
+        Address { family: u16, path: u8[108] }
+
+data    fd       : i32 = -1
+        state    : i64 = 0             # below 0: broken, and why
+        out_from : i64 = 0             # bytes of out already sent
+        out_upto : i64 = 0
+        in_upto  : i64 = 0             # bytes of came that are there
+        in_from  : i64 = 0             # the first one not taken yet
+        sequence : u32 = 0             # the number of the last request
+        next_id  : u32 = 0
+        display  : i32 = 0             # the number after the :
+        screen_no : i32 = 0
+        cookie_n : i64 = 0             # bytes of cookie; 0: none
+        errors   : reads *u8[17] = {   # what the server calls its errors
+            "BadRequest", "BadValue", "BadWindow", "BadPixmap", "BadAtom", "BadCursor", "BadFont",
+            "BadMatch", "BadDrawable", "BadAccess", "BadAlloc", "BadColor", "BadGC", "BadIDChoice",
+            "BadName", "BadLength", "BadImplementation" }
+        why      : reads *u8 = 0
+
+buffers public x_screen : XScreen
+        out      : u8[OUT_ROOM]
+        came     : u8[IN_ROOM]
+        cookie   : u8[COOKIE_MOST]
+        host     : u8[400]             # uname's 6 texts
+        said     : u8[SAID]            # x_why's words, when they are put together
+        waits    : Pollfd[1]
+        address  : Address
+        auth_path : u8[PATH_MOST]
+        answer   : u8[ANSWER_ROOM]     # what x_reply gave
+        event    : u8[32]              # and x_event
+
+text    magic    = "MIT-MAGIC-COOKIE-1"
+        broken_words = "the X server has gone"
+        short_words  = "the X server's first answer is cut short"
+
+functions
+    # env: the program's environment, as it lies after argv.  Looks at
+    # DISPLAY, XAUTHORITY and HOME.
+    public x_open(rdi env: reads *reads *u8)
+        returns rax status: i64        # 0, or one of the above, or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes fd, state, out_from, out_upto, in_upto, in_from, sequence, next_id, display, screen_no, cookie_n, why
+        changes x_screen, out, came, cookie, host, said, waits, address, auth_path
+    public x_close()                   # safe twice; what was not sent is lost
+        changes rax, rcx, rdi, r11, fd, state
+    public x_why()                     # what went wrong, in words
+        returns rax words: reads *u8
+        uses    why
+    public x_new_id()                  # for a window or the like; 0: none left
+        returns rax id: u32
+        changes rcx, rdx, r11, next_id, state, why, rsi, rdi
+        uses    x_screen
+    # Room for a request of bytes bytes in all, its first 4 filled in and
+    # the rest 0; the bytes up to a multiple of 4 are added.  At most
+    # x_screen.most, which is 16,384 or more.  Keep the pointer only until the next call here.
+    public x_request(rdi op: u8, rsi extra: u8, rdx bytes: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, sequence, why, out, came, waits
+        uses    fd, x_screen
+    public x_flush()                   # all of it sent
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, why, came, waits
+        uses    fd, out
+    # The answer to the last request: 32 bytes and what follows them, there
+    # until the next call here.  Events that came before it are kept.
+    # X_ERROR when the server refused the request.
+    public x_reply(rdi p: *reads *u8, rsi bytes: *i64)
+        returns rax status: i64        # 0
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, answer
+        uses    fd, out, sequence, errors
+    # Sends what waits, then gives the next event: 32 bytes, there until the
+    # next call here.  Waits timeout ms for one: 0 not at all, -1 for ever.
+    # X_ERROR when it is that the server refused a request.
+    public x_event(rdi p: *reads *u8, rsi timeout: i32)
+        returns rax status: i64        # X_EVENT or X_NONE
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, event
+        uses    fd, out, errors
+    # For a program that waits for other files too: the socket, and how much
+    # is still to be sent (then wait until it can be written as well).
+    public x_socket()
+        returns rax i32
+        uses    fd
+    public x_unsent()
+        returns rax n: i64
+        uses    out_from, out_upto
+
+    # ---- the library's own ----
+    fail(rdi status: i64, rsi words: reads *u8)
+        returns rax i64                # status, which it is from now on
+        changes state, why
+    env_value(rdi env: reads *reads *u8, rsi name: reads *u8)
+        returns rax value: reads *u8   # what follows NAME=, or 0
+        changes rcx, rdx, r8, r9
+    read_display(rdi s: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, display, screen_no, state, why, r8
+    find_cookie(rdi env: reads *reads *u8)     # none is no error
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cookie, cookie_n, auth_path, host
+        uses    display
+    # The next piece of an authority file: 2 bytes, how long it is, high
+    # byte first, and the piece.  at goes past it.
+    piece(rdi p: reads *u8, rsi n: i64, rdx at: *i64, rcx length: *i64)
+        returns rax from: i64          # where it starts, or -1: the file is cut short
+        changes rcx, r8-r10
+    number_is(rdi p: reads *u8, rsi n: i64, rdx number: i32)
+        returns rax i32                # 1: these digits are that number
+        changes rcx, rdi, rsi, r8
+    dial()                             # the socket, connected
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, fd, address, state, why, said
+        uses    display
+    greet()                            # the first message, and the answer to it
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, out, x_screen, next_id
+        uses    fd, cookie, cookie_n, screen_no, auth_path
+    read_setup(rdi p: reads *u8, rsi n: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, x_screen, next_id, state, why
+        uses    screen_no
+    # What can be sent is sent and what is there is read; when neither can
+    # be done it waits, up to timeout ms.
+    move(rdi timeout: i32)
+        returns rax i64        # 0; 1: nothing in all that time
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes state, out_from, out_upto, in_upto, in_from, why, came, waits
+        uses    fd, out
+    tidy()                             # what was taken goes, the rest to the front
+        changes rax, rcx, rdx, came, in_from, in_upto
+    # Is there a whole message at came[at]?  Its bytes, or 0: not yet.
+    whole(rdi at: i64)
+        returns rax bytes: i64
+        changes rcx, rdx
+        uses    came, in_upto
+    refused(rdi e: reads *u8)          # an error from the server, put into words
+        returns rax i64                # X_ERROR
+        changes rcx, rdx, rsi, rdi, r8-r11, said, why
+        uses    errors
+    u16_at(rdi p: reads *u8, rsi at: i64)      # from byte at, as the server sends it
+        returns rax n: i64
+        changes rdi
+    u32_at(rdi p: reads *u8, rsi at: i64)
+        returns rax n: u32
+        changes rdi
+    take_out(rdi at: i64, rsi bytes: i64)      # out of came
+        changes rax, rcx, rdx, rsi, rdi, came, in_upto
+    say(rdi at: i64, rsi s: reads *u8) # s into said, from byte at
+        returns rax upto: i64
+        changes rcx, rdx, rsi, rdi, said
+    say_number(rdi at: i64, rsi n: u64)
+        returns rax upto: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, said, r11
+code
+
+# ---- small ones --------------------------------------------------------------
+function fail {
+    mov status, state
+    mov words, why
+    return status
+}
+
+function x_why {
+    mov why, words
+    if words = 0 { lea broken_words, words }
+}
+
+function x_socket { return fd }
+
+function x_unsent {
+    mov out_upto, n
+    sub out_from, n
+}
+
+function u16_at {
+    regs  rdi q : reads *u16
+          rax w : u16
+
+    add at, p
+    mov p as reads *u16, q
+    mov q[0], w
+    mov w, n
+}
+
+function u32_at {
+    regs  rdi q : reads *u32
+
+    add at, p
+    mov p as reads *u32, q
+    mov q[0], n
+}
+
+function say {
+    regs  rdx c : u8
+
+    mov at, upto
+    loop {
+        cmp SAID - 1, upto
+        jge break
+        mov s[0], c
+        cmp 0, c
+        je break
+        if c < ' ' { mov ' ', c }      # a line of its own is not for the server to start
+        mov c, said[upto]
+        inc upto
+        add 1, s
+    }
+    mov 0, said[upto]
+}
+
+function say_number {
+    stack digits : u8[24]
+    regs  r8  k    : i64
+          r9  left : u64
+          rdx d    : u64
+          rsi s    : reads *u8
+          rcx c    : u8
+
+    mov n, left
+    mov 23, k
+    mov 0, digits[k]
+    loop {
+        dec k
+        div 10, left -> left, d
+        add '0', d
+        fit d, c
+        je { mov '?', c }
+        mov c, digits[k]
+        cmp 0, left
+    } jne
+    lea digits[k], s
+    mov say(at, s), upto
+}
+
+# ---- the environment, DISPLAY and the cookie -----------------------------------
+function env_value {
+    regs  rcx k : i64
+          rdx e : reads *u8
+          r8  j : i64
+          r9  c : u8
+
+    mov 0, k
+    loop each {
+        mov env[k], e
+        cmp 0, e
+        je break
+        inc k
+        mov 0, j
+        loop {
+            mov name[j], c
+            cmp 0, c
+            je break
+            cmp e[j], c
+            jne continue each
+            inc j
+        }
+        if e[j] = '=' {
+            lea e[j + 1], value
+            return
+        }
+    }
+    mov 0, value
+}
+
+function read_display {
+    regs  rcx c      : u32
+          rdx n      : i32
+          r8  digits : i64
+          rsi rest   : reads *u8
+
+    if s = 0 { return fail(X_NO_DISPLAY, "DISPLAY is not set, so there is no X server to draw on") }
+    if s[0] = 0 { return fail(X_NO_DISPLAY, "DISPLAY is empty, so there is no X server to draw on") }
+    mov s, rest
+    if rest[0] = 'u' && rest[1] = 'n' && rest[2] = 'i' && rest[3] = 'x' && rest[4] = ':' { add 4, rest }
+    if rest[0] != ':' {
+        return fail(X_NO_DISPLAY, "DISPLAY names an X server on another computer: only one on this computer will do")
+    }
+    mov 0, screen_no
+    mov 0, display
+    mov 0, digits
+    mov 0, n
+    loop {
+        add 1, rest
+        mov rest[0], c
+        if c = '.' && digits > 0 {     # what came was the display: now the screen
+            mov n, display
+            mov 0, n
+            mov -100, digits
+            continue
+        }
+        if c = 0 { break }
+        sub '0', c
+        if c > 9 || digits = 5 || digits = -95 {
+            return fail(X_NO_DISPLAY, "DISPLAY is not understood: it is like :0 or :0.0")
+        }
+        imul 10, n
+        add c as i32, n
+        inc digits
+    }
+    if digits = 0 || digits = -100 {
+        return fail(X_NO_DISPLAY, "DISPLAY is not understood: it is like :0 or :0.0")
+    }
+    if digits > 0 { mov n, display } else { mov n, screen_no }
+    return 0
+}
+
+function number_is {
+    regs  rcx c    : u32
+          r8  left : i32
+
+    mov 0, left
+    loop {
+        cmp 0, n
+        jle break
+        mov p[0], c
+        sub '0', c
+        if c > 9 || left > 100000 { return 0 }
+        imul 10, left
+        add c as i32, left
+        add 1, p
+        dec n
+    }
+    if left != number { return 0 }
+    return 1
+}
+
+function piece {
+    regs  r8  k    : i64
+          r9  many : i64
+          r10 c    : i64
+
+    mov at[0], k
+    mov k, from
+    add 2, from
+    if from > n {
+        mov -1, from
+        return
+    }
+    mov p[k], many
+    shl 8, many
+    mov p[k + 1], c
+    add c, many
+    mov many, length[0]
+    add from, many
+    if many > n {
+        mov -1, from
+        return
+    }
+    mov many, at[0]
+}
+
+function find_cookie {
+    stack bytes  : *u8
+          size   : i64
+          at     : i64
+          length : i64
+          family : i64
+          right  : i64                 # 1: this entry is for this computer and display
+    regs  rbx p    : *u8
+          r12 from : i64
+          rbx e    : reads *reads *u8
+          rax v    : reads *u8
+          rax k    : i64
+          rax n    : i32
+          rdx pat  : *i64
+          rcx plen : *i64
+          rdi bp   : **u8
+          rsi outn : *i64
+          rdi u    : *u8
+          rdi q    : reads *u8
+          rdi to   : *u8
+          rsi h    : reads *u8
+          rcx c    : u8
+
+    preserve rbx, r12 {
+        mov 0, cookie_n
+        mov 0, auth_path[0]
+        mov env, e
+        mov env_value(e, "XAUTHORITY"), v
+        if v != 0 {
+            mov str_copy(v, auth_path, PATH_MOST), k
+            if k < 0 { return }
+        }
+        if auth_path[0] = 0 {
+            mov env_value(e, "HOME"), v
+            if v = 0 { return }
+            mov str_copy(v, auth_path, PATH_MOST - 16), k
+            if k < 0 {
+                mov 0, auth_path[0]
+                return
+            }
+            lea auth_path[k], to
+            mov str_copy("/.Xauthority", to, 16), k
+            if k < 0 { return }
+        }
+        lea host, u
+        mov uname(u), n
+        if n < 0 { mov 0, host[NAME_MOST] }        # then only an entry for any computer
+        lea bytes, bp
+        lea size, outn
+        mov file_read_all(auth_path, bp, outn), k
+        if k < 0 { return }
+        mov bytes, p
+        mov 0, at
+        loop {                         # family, address, number, name, data
+            mov at, k
+            add 2, k
+            cmp size, k
+            jg break
+            mov k, at
+            mov p[k - 2], k
+            shl 8, k
+            mov k, family
+            mov at, k
+            mov p[k - 1], k
+            or k, family
+            mov 0, right
+            lea at, pat
+            lea length, plen
+            mov piece(p, size, pat, plen), from
+            if from < 0 { break }
+            if family = FAMILY_WILD { mov 1, right }
+            if family = FAMILY_LOCAL {
+                lea host[NAME_MOST], q
+                mov str_length(q), k
+                if k = length {
+                    lea p[from], q
+                    lea host[NAME_MOST], h
+                    mov bytes_equal(q, h, k), n
+                    if n = 1 { mov 1, right }
+                }
+            }
+            lea at, pat
+            lea length, plen
+            mov piece(p, size, pat, plen), from
+            if from < 0 { break }
+            if length > 0 {
+                lea p[from], q
+                mov number_is(q, length, display), n
+                if n = 0 { mov 0, right }
+            }
+            lea at, pat
+            lea length, plen
+            mov piece(p, size, pat, plen), from
+            if from < 0 { break }
+            if length != magic.len {
+                mov 0, right
+            } else {
+                lea p[from], q
+                mov bytes_equal(q, magic, magic.len), n
+                if n = 0 { mov 0, right }
+            }
+            lea at, pat
+            lea length, plen
+            mov piece(p, size, pat, plen), from
+            if from < 0 { break }
+            if right != 0 && length > 0 && length <= COOKIE_MOST {
+                mov length, cookie_n
+                mov 0, k
+                loop {
+                    mov p[from], c
+                    mov c, cookie[k]
+                    inc from
+                    inc k
+                    cmp cookie_n, k
+                } jl
+                break
+            }
+        }
+        call heap_free(bytes)
+    }
+}
+
+# ---- the connection ------------------------------------------------------------
+function dial {
+    regs  rbx s  : i32
+          rax r  : i32
+          rcx n  : i32
+          rax k  : i64
+          rax m  : i64
+          rdx many : i64
+          rdi to : *u8
+          rsi a  : reads *Address
+          rsi w  : reads *u8
+
+    preserve rbx {
+        mov socket(AF_UNIX, SOCK_STREAM, 0), s
+        if s < 0 { return fail(X_NO_SERVER, "no socket can be made") }
+        mov say(0, "/tmp/.X11-unix/X"), k
+        mov display, many
+        mov say_number(k, many as u64), k
+        mov AF_UNIX, address.family
+        lea address.path, to
+        mov str_copy(said, to, 108), k
+        add 3, k                       # the kind before it, the zero byte after
+        mov k, many
+        mov 0, n
+        fit many, n
+        je { mov 0, n }
+        lea address, a
+        mov connect(s, a as reads *u8, n), r
+        if r < 0 {
+            call close(s)
+            mov say(0, "no X server answers at "), k
+            lea address.path, w
+            mov say(k, w), k
+            lea said, w
+            return fail(X_NO_SERVER, w)
+        }
+        mov s, fd
+        return 0
+    }
+}
+
+# Only what a server on this same computer has: the lowest byte first, and
+# the lowest bit on the left.
+function read_setup {
+    regs  rbx q     : reads *u8
+          r12 many  : i64
+          r13 at    : i64
+          r14 left  : i64              # screens before ours
+          r15 kinds : i64              # depths of this one still to come
+          rbp looks : i64              # visuals of this depth still to come
+          rax v     : i64
+          rax u     : u32
+          rax d     : i32
+          rcx i     : i64
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov p, q
+        mov n, many
+        if many < 40 { return fail(X_BROKEN, short_words) }
+        if q[30] != 0 || q[31] != 0 { return fail(X_STRANGE, "the X server has its bits in an order jpterm does not know") }
+        mov u32_at(q, 12), u
+        mov u, x_screen.id_base
+        mov u32_at(q, 16), u
+        mov u, x_screen.id_mask
+        mov 0, next_id
+        mov q[33], d
+        if d != 8 && d != 16 && d != 32 { return fail(X_STRANGE, "the X server wants its pictures in a way jpterm does not know") }
+        mov d, x_screen.pad_bits
+        mov q[34], d
+        mov d, x_screen.min_code
+        mov q[35], d
+        mov d, x_screen.max_code
+        mov u16_at(q, 26), v
+        shl 2, v
+        if v > MOST_BYTES { mov MOST_BYTES, v }
+        fit v, x_screen.most
+        je { mov 0, x_screen.most }
+        if v < 16384 { return fail(X_STRANGE, "the X server takes less in one request than the protocol says it must") }
+        mov u16_at(q, 24), v           # its name, then the kinds of picture
+        add 40 + 3, v
+        and -4, v
+        mov v, at
+        mov q[29], v
+        shl 3, v
+        add v, at
+        mov screen_no, left
+        mov q[28], v
+        if left >= v { return fail(X_NO_DISPLAY, "DISPLAY names a screen this X server does not have") }
+        mov 0, x_screen.red
+        loop {
+            lea q[at], q
+            sub at, many
+            mov 0, at
+            if many < 40 { return fail(X_BROKEN, short_words) }
+            if left = 0 {
+                mov u32_at(q, 0), u
+                mov u, x_screen.root
+                mov u16_at(q, 20), v
+                fit v, x_screen.wide
+                je { mov 0, x_screen.wide }
+                mov u16_at(q, 22), v
+                fit v, x_screen.high
+                je { mov 0, x_screen.high }
+                mov u32_at(q, 32), u
+                mov u, x_screen.visual
+                mov q[38], d
+                mov d, x_screen.depth
+            }
+            mov q[39], kinds
+            mov 40, at
+            loop {
+                cmp 0, kinds
+                je break
+                dec kinds
+                lea q[at], q
+                sub at, many
+                if many < 8 { return fail(X_BROKEN, short_words) }
+                mov u16_at(q, 2), v
+                mov v, looks
+                mov 8, at
+                loop {
+                    cmp 0, looks
+                    je break
+                    dec looks
+                    mov at, i
+                    add 24, i
+                    if i > many { return fail(X_BROKEN, short_words) }
+                    mov u32_at(q, at), u
+                    if left = 0 && u = x_screen.visual && q[at + 4] = 4 {      # TrueColor
+                        mov at, i
+                        add 8, i
+                        mov u32_at(q, i), u
+                        mov u, x_screen.red
+                        add 4, i
+                        mov u32_at(q, i), u
+                        mov u, x_screen.green
+                        add 4, i
+                        mov u32_at(q, i), u
+                        mov u, x_screen.blue
+                    }
+                    add 24, at
+                }
+            }
+            cmp 0, left
+            je break
+            dec left
+        }
+        if x_screen.red = 0 || x_screen.green = 0 || x_screen.blue = 0 { return fail(X_STRANGE, "the screen has a table of colours, and jpterm needs one without (TrueColor)") }
+        return 0
+    }
+}
+
+function tidy {
+    regs  rcx from : i64
+          rdx to   : i64
+          rax c    : u8
+
+    mov in_from, from
+    if from = 0 { return }
+    mov 0, to
+    cmp in_upto, from
+    jge loop {
+        mov came[from], c
+        mov c, came[to]
+        inc from
+        inc to
+        cmp in_upto, from
+    } jl
+    mov to, in_upto
+    mov 0, in_from
+}
+
+function take_out {
+    regs  rcx from : i64
+          rdx to   : i64
+          rax c    : u8
+
+    mov at, to
+    mov at, from
+    add bytes, from
+    cmp in_upto, from
+    jge loop {
+        mov came[from], c
+        mov c, came[to]
+        inc from
+        inc to
+        cmp in_upto, from
+    } jl
+    mov to, in_upto
+}
+
+function whole {
+    regs  rcx left : i64
+          rdx kind : u32
+          rdx p    : reads *u32
+          rdx b    : reads *u8
+          rcx more : u32
+
+    mov 0, bytes
+    mov in_upto, left
+    sub at, left
+    if left < 32 { return }
+    mov came[at], kind
+    and 0x7F, kind                     # the high bit: another program sent it
+    mov 32, bytes
+    if kind = 1 || kind = 35 {         # an answer, or a long event: how much more
+        lea came[at], b
+        mov b as reads *u32, p
+        mov p[1], more
+        mov more, bytes
+        shl 2, bytes
+        add 32, bytes
+        mov in_upto, left
+        sub at, left
+        if bytes > left && bytes < IN_ROOM - 32 { mov 0, bytes }
+    }
+}
+
+function move {
+    regs  rdi ps    : *Pollfd
+          rax r     : i32
+          rax n     : i64
+          rdx count : i64
+          rdx ready : i32
+          rsi from  : reads *u8
+          rsi to    : *u8
+          rcx k     : i64
+          rcx f     : i32
+          rcx kind  : i16
+          rdx wait  : i32
+          r8  again : i64                 # where what is to be sent ends
+
+    if state < 0 { return state }
+    mov timeout, wait
+    mov fd, waits[0].fd
+    mov POLLIN, kind
+    mov out_upto, again
+    if out_from < again { mov POLLIN + POLLOUT, kind }
+    mov kind, waits[0].events
+    mov 0, waits[0].revents
+    lea waits, ps
+    mov poll(ps as *u8, 1, wait), r
+    if r = -EINTR { return 0 }
+    if r < 0 { return fail(X_BROKEN, "the X server's socket cannot be waited for") }
+    if r = 0 { return 1 }
+    mov waits[0].revents, ready
+    and POLLOUT, ready
+    if ready != 0 {
+        mov out_from, k
+        lea out[k], from
+        mov out_upto, count
+        sub k, count
+        mov sendto(fd, from, count, MSG_NOSIGNAL, 0, 0), n
+        if n >= 0 {
+            add n, out_from
+            mov out_from, n
+            if n = out_upto {
+                mov 0, out_from
+                mov 0, out_upto
+            }
+        } else {
+            if n != -EAGAIN && n != -EINTR { return fail(X_BROKEN, broken_words) }
+        }
+    }
+    mov waits[0].revents, ready
+    and -1 - POLLOUT, ready            # to be read, or its other end has gone
+    if ready != 0 {
+        if in_upto = IN_ROOM {
+            call tidy()
+            if in_upto = IN_ROOM { return fail(X_BROKEN, "the X server sent more than there is room for") }
+        }
+        mov in_upto, k
+        lea came[k], to
+        mov IN_ROOM, count
+        sub k, count
+        mov read(fd, to, count), n
+        if n = 0 { return fail(X_BROKEN, broken_words) }
+        if n > 0 {
+            add n, in_upto
+        } else {
+            if n != -EAGAIN && n != -EINTR { return fail(X_BROKEN, broken_words) }
+        }
+    }
+    return 0
+}
+
+function greet {
+    regs  rbx h     : *Hello
+          rax first : *u8
+          rbx total : i64
+          r12 k     : i64
+          rax r     : i64
+          rcx j     : i64
+          rdx c     : u8
+          rsi w     : reads *u8
+          rdi q     : reads *u8
+
+    preserve rbx, r12 {
+        mov 0, out_from
+        mov 0, in_from
+        mov 0, in_upto
+        lea out, first
+        mov first as *Hello, h
+        mov 'l', h.order               # the lowest byte first, both ways
+        mov 0, h._pad
+        mov 11, h.major
+        mov 0, h.minor
+        mov 0, h.name_length
+        mov 0, h.data_length
+        mov 0, h._pad2
+        mov sizeof(Hello), k
+        if cookie_n > 0 {
+            mov magic.len, h.name_length
+            mov cookie_n, j
+            fit j, h.data_length
+            je { return fail(X_REFUSED, "a cookie that is too long") }
+            mov 0, j
+            lea magic, w
+            loop {
+                mov w[j], c
+                mov c, out[k]
+                inc k
+                inc j
+                cmp magic.len, j
+            } jl
+            mov 0, out[k]              # up to a multiple of 4: 18 and 2
+            mov 0, out[k + 1]
+            add 2, k
+            mov 0, j
+            loop {
+                mov cookie[j], c
+                mov c, out[k]
+                inc k
+                inc j
+                cmp cookie_n, j
+            } jl
+            loop {
+                test 3, k
+                jz break
+                mov 0, out[k]
+                inc k
+            }
+        }
+        mov k, out_upto
+        mov 8, total                   # until its length is known
+        loop {
+            if in_upto >= total {
+                lea came, q
+                mov u16_at(q, 6), r
+                shl 2, r
+                add 8, r
+                mov r, total
+                cmp total, in_upto
+                jge break
+            }
+            mov move(ANSWER_MS), r
+            if r < 0 { return r }
+            if r = 1 { return fail(X_BROKEN, "the X server does not answer") }
+        }
+        if came[0] = 1 {
+            lea came, q
+            mov read_setup(q, total), r
+            if r < 0 { return r }
+            mov total, in_from
+            call tidy()
+            return 0
+        }
+        mov say(0, "the X server let nobody in: "), r
+        mov r, k
+        mov total, r                   # its reason, up to a zero byte
+        if r > 208 { mov 208, r }
+        if came[0] = 0 {
+            mov came[1], j
+            add 8, j
+            if j < r { mov j, r }
+        }
+        mov 0, came[r]
+        lea came[8], w
+        mov say(k, w), k
+        loop {                         # it may end in a new line
+            cmp ' ', said[k - 1]
+            jne break
+            dec k
+        }
+        if auth_path[0] = 0 {
+            call say(k, " (no cookie file: neither XAUTHORITY nor HOME is set)")
+        } else {
+            if cookie_n > 0 { mov say(k, " (with the cookie in "), k } else { mov say(k, " (there is no cookie for it in "), k }
+            mov say(k, auth_path), k
+            call say(k, ")")
+        }
+        lea said, w
+        return fail(X_REFUSED, w)
+    }
+}
+
+function x_open {
+    stack status_kept : i64
+    regs  rbx e : reads *reads *u8
+          rax r : i64
+          rax v : reads *u8
+          rax f : i32
+
+    preserve rbx {
+        mov env, e
+        call x_close()
+        mov 0, state
+        mov 0, why
+        mov 0, sequence
+        mov 0, out_from
+        mov 0, out_upto
+        mov env_value(e, "DISPLAY"), v
+        mov read_display(v), r
+        if r = 0 {
+            call find_cookie(e)
+            mov dial(), r
+        }
+        if r = 0 {
+            mov fcntl(fd, F_GETFL, 0), f
+            if f >= 0 {
+                or O_NONBLOCK, f
+                mov fcntl(fd, F_SETFL, f), f
+            }
+            if f < 0 { mov fail(X_BROKEN, "the X server's socket cannot be set up"), r } else { mov greet(), r }
+        }
+        if r < 0 {
+            mov r, status_kept
+            call x_close()
+            mov status_kept, r
+        }
+        mov r, status
+    }
+}
+
+function x_close {
+    regs  rdi f : i32
+
+    mov fd, f
+    if f >= 0 { call close(f) }
+    mov -1, fd
+    if state = 0 { mov X_BROKEN, state }
+}
+
+function x_new_id {
+    regs  rcx step : u32               # the lowest bit of the mask
+          rdx past : u32
+
+    mov x_screen.id_mask, step
+    not step
+    inc step
+    and x_screen.id_mask, step
+    mov x_screen.id_mask, past
+    not past
+    and next_id, past
+    if step = 0 || past != 0 {
+        call fail(X_BROKEN, "the X server has no more ids to give")
+        mov 0, id
+        return
+    }
+    mov next_id, id
+    add step, next_id
+    or x_screen.id_base, id
+}
+
+function x_request {
+    regs  rbx o     : u8
+          r12 d     : u8
+          r13 many  : i64
+          rax r     : i64
+          rcx k     : i64
+          rdx h     : *XRequest
+          rsi all   : *u32
+
+    preserve rbx, r12, r13 {
+        mov op, o
+        mov extra, d
+        mov bytes, many
+        add 3, many
+        and -4, many
+        if many < 4 || many > x_screen.most {
+            mov 0, p
+            return
+        }
+        mov OUT_ROOM, k
+        sub out_upto, k
+        if many > k { mov x_flush(), r }
+        if state < 0 {                 # thrown away
+            mov 0, out_from
+            mov 0, out_upto
+        }
+        inc sequence
+        mov out_upto, k
+        add many, out_upto
+        lea out[k], p
+        mov p as *XRequest, h
+        mov p as *u32, all
+        mov many, k
+        sar 2, k
+        loop {
+            dec k
+            mov 0, all[k]
+            cmp 0, k
+        } jg
+        mov o, h.op
+        mov d, h.extra
+        sar 2, many
+        fit many, h.length
+        je { mov 0, h.length }
+    }
+}
+
+function x_flush {
+    regs  rax r : i64
+
+    loop {
+        if state < 0 {
+            mov state, status
+            return
+        }
+        mov out_from, r
+        cmp out_upto, r
+        jge break
+        mov move(ANSWER_MS), r
+        if r = 1 { mov fail(X_BROKEN, "the X server takes nothing more"), r }
+    }
+    mov 0, status
+}
+
+function refused {
+    regs  rbx q : reads *u8
+          r12 k : i64
+          rax r : i64
+          rcx n : u64
+          rsi w : reads *u8
+
+    preserve rbx, r12 {
+        mov e, q
+        mov say(0, "the X server refused a request: "), r
+        mov r, k
+        mov q[1], n
+        if n >= 1 && n <= 17 {
+            mov errors[n - 1], w
+            mov say(k, w), k
+        } else {
+            mov say(k, "error "), k
+            mov q[1], n
+            mov say_number(k, n), k
+        }
+        mov say(k, " for request "), k
+        mov q[10], n
+        call say_number(k, n)
+        lea said, w
+        mov w, why
+        return X_ERROR
+    }
+}
+
+function x_reply {
+    stack outp  : *reads *u8
+          sizep : *i64
+    regs  rbx at    : i64
+          r12 bytes_ : i64
+          rcx n     : i64
+          rdx k     : i64
+          rdx kind  : u32
+          rcx seq   : u32
+          rax r     : i64
+          rax c     : u8
+          rdi q     : reads *u8
+          rcx o     : *reads *u8
+          rcx z     : *i64
+
+    preserve rbx, r12 {
+        mov p, outp
+        mov bytes, sizep
+        mov in_from, at
+        loop {
+            mov whole(at), bytes_
+            if bytes_ = 0 {            # nothing whole: more has to come
+                sub in_from, at        # move may tidy
+                mov move(ANSWER_MS), r
+                if r = 1 { mov fail(X_BROKEN, "the X server does not answer"), r }
+                if r < 0 {
+                    mov r, status
+                    return
+                }
+                add in_from, at
+                continue
+            }
+            if bytes_ > ANSWER_ROOM {
+                mov fail(X_BROKEN, "the X server gave an answer longer than there is room for"), status
+                return
+            }
+            mov came[at], kind
+            if kind <= 1 {
+                lea came[at], q
+                mov u16_at(q, 2), r
+                mov sequence, seq
+                and 0xFFFF, seq
+                mov came[at], kind
+                if r as u64 = seq { break }
+            }
+            add bytes_, at
+        }
+        mov 0, k
+        mov at, n
+        loop {
+            mov came[n], c
+            mov c, answer[k]
+            inc n
+            inc k
+            cmp bytes_, k
+        } jl
+        call take_out(at, bytes_)
+        lea answer, q
+        if answer[0] = 0 {
+            mov refused(q), status
+            return
+        }
+        mov outp, o
+        mov q, o[0]
+        mov sizep, z
+        mov bytes_, z[0]
+        mov 0, status
+    }
+}
+
+function x_event {
+    stack wait : i32
+    regs  rbx outp : *reads *u8
+          rax r    : i64
+          rcx n    : i64
+          rdx k    : i64
+          rax c    : u8
+          rdi q    : reads *u8
+
+    preserve rbx {
+        mov p, outp
+        mov timeout, wait
+        loop {
+            mov whole(in_from), r
+            if r = 0 {
+                if state < 0 {
+                    mov state, status
+                    return
+                }
+                mov move(wait), r
+                if r = 1 {
+                    mov X_NONE, status
+                    return
+                }
+                continue
+            }
+            if r > IN_ROOM - 32 {
+                mov fail(X_BROKEN, "the X server sent something longer than there is room for"), status
+                return
+            }
+            mov in_from, n
+            add r, in_from
+            mov 0, k
+            loop {
+                mov came[n], c
+                mov c, event[k]
+                inc n
+                inc k
+                cmp 32, k
+            } jl
+            mov in_from, n
+            if n = in_upto {
+                mov 0, in_from
+                mov 0, in_upto
+            }
+            cmp 1, event[0]            # an answer nobody waits for
+            jne break
+        }
+        lea event, q
+        if event[0] = 0 {
+            mov refused(q), status
+            return
+        }
+        mov q, outp[0]
+        mov X_EVENT, status
+    }
+}

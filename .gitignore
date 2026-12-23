@@ -143,3 +143,8 @@
 /tests/mdedit/undorun
 /apps/mdedit/mdshow
 /tests/gtk/gtkshow
+/tests/tools/fontpaint
+/tests/tools/xfake
+/tests/jpterm/keydrive
+/apps/jpterm/xdemo
+/apps/jpterm/font/bdffont

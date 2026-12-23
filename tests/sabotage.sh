@@ -52,6 +52,7 @@ cases() {
 29 tools/gtksee.c tools/mutate tools/mdacts tools/mdlooks mdedit/x11.sh mdedit/window.sh mdedit/actions.sh
 28 tools/mdpress tools/mdedits tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
 27 tools/hdrcheck tools/mutate tools/xwdpng tools/gtksee.c gtk/x11.sh
+30 tools/fontpaint tools/xfake tools/xside.c tools/mutate jpterm/x11.sh jpterm/record-keys.sh
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all

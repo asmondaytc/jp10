@@ -1,0 +1,84 @@
+######################################################################
+##  jpfont.j10: the pixels of a character (stage 12)
+######################################################################
+# X's fixed font, 9 by 18, regular and bold (jpglyphs).  A character the
+# bold one has not is the regular one's; one that neither has is an empty
+# box.
+library jpfont
+use jpglyphs
+
+const   public FONT_WIDE = 9
+        public FONT_HIGH = 18
+
+data    box : u16[FONT_HIGH] = {
+            0, 0, 0, 0xFE, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82, 0x82, 0xFE,
+            0, 0, 0, 0 }
+
+functions
+    # 18 rows from the top; bit 0 is the pixel on the left.
+    public font_glyph(rdi c: u32, rsi bold: i32)
+        returns rax rows: reads *u16
+        uses    box, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        changes rcx, rdx, rsi, r8-r11
+    # Where c is in these runs: a glyph's number, or -1.
+    look_up(rdi c: u32, r8 firsts: reads *u32, r9 lasts: reads *u32, r10 glyphs: reads *i64, rsi n: i64)
+        returns rax glyph: i64
+        changes rcx, rdx, rsi, r11
+
+code
+function look_up {
+    regs  rcx low : i64
+          rdx mid : i64
+          rsi far : u32
+
+    mov 0, low
+    loop {                             # low to n - 1 may still hold it
+        cmp n, low
+        jge break
+        mov low, mid
+        add n, mid
+        sar 1, mid
+        if c < firsts[mid] {
+            mov mid, n
+        } else {
+            if c > lasts[mid] {
+                mov mid, low
+                inc low
+            } else {
+                mov c, far
+                sub firsts[mid], far
+                mov glyphs[mid], glyph
+                add far, glyph
+                return
+            }
+        }
+    }
+    mov -1, glyph
+}
+
+function font_glyph {
+    regs  rax g      : i64
+          r8  firsts : reads *u32
+          r9  lasts  : reads *u32
+          r10 glyphs : reads *i64
+
+    mov -1, g
+    if bold != 0 {
+        lea bold_first, firsts
+        lea bold_last, lasts
+        lea bold_glyph, glyphs
+        mov look_up(c, firsts, lasts, glyphs, BOLD_RUNS), g
+    }
+    if g < 0 {
+        lea plain_first, firsts
+        lea plain_last, lasts
+        lea plain_glyph, glyphs
+        mov look_up(c, firsts, lasts, glyphs, PLAIN_RUNS), g
+    }
+    if g < 0 {
+        lea box, rows
+        return
+    }
+    imul FONT_HIGH, g
+    lea glyph_rows[g], rows
+}

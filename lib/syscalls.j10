@@ -205,3 +205,26 @@ syscall 13 rt_sigaction(rdi signal: i32, rsi action: reads *u8, rdx old: *u8, r1
 
 syscall 231 exit_group(rdi status: i32)
     returns never
+
+# Talking to a server on this computer through a socket (stage 12, for the
+# X server).  address is the kind of socket, 2 bytes, and for AF_UNIX (1)
+# the path after it.  uname fills 6 texts of 65 bytes each, zero bytes
+# after them; the second, from byte 65, is this computer's name.
+syscall 41 socket(rdi domain: i32, rsi kind: i32, rdx protocol: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 42 connect(rdi fd: i32, rsi address: reads *u8, rdx length: i32)
+    returns rax i32
+    changes rcx, r11
+
+# As write, for a socket.  With MSG_NOSIGNAL (0x4000) in flags, one whose
+# other end has gone gives -EPIPE, and no SIGPIPE ends the program.  address
+# is 0 and length 0 for a socket that is connected.
+syscall 44 sendto(rdi fd: i32, rsi buf: reads *u8, rdx count: i64, r10 flags: i32, r8 address: reads *u8, r9 length: i32)
+    returns rax i64
+    changes rcx, r11
+
+syscall 63 uname(rdi names: *u8)
+    returns rax i32
+    changes rcx, r11

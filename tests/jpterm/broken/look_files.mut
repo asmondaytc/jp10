@@ -1,0 +1,6 @@
+# A closed connection's file stays open.
+file xconn.j10
+old
+    if f >= 0 { call close(f) }
+new
+end

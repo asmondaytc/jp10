@@ -38,7 +38,7 @@ functions
         uses views, bars
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, tall, pair
 
-    connect(rdi side: i64, rsi view: *GtkWidget)
+    attach(rdi side: i64, rsi view: *GtkWidget)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, leader, asked, ours, cursor, views, bars, tall, pair
     ask()                               # for on_idle, once
         uses views, bars, leader, cursor
@@ -89,12 +89,12 @@ function scroll_new {
         mov 0, asked
         mov 0, ours
         mov -1, cursor
-        call connect(TEXT, text_)
-        call connect(PREVIEW, second)
+        call attach(TEXT, text_)
+        call attach(PREVIEW, second)
     }
 }
 
-function connect {
+function attach {
     regs  rbx k   : i64
           r12 bar : *GtkAdjustment
 

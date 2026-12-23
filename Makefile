@@ -41,7 +41,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
         tests/tools/stopat tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
-        tests/tools/mdlooks
+        tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake
 
 tests/tools/%: tests/tools/%.c
 	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
@@ -81,7 +81,8 @@ clean:
 	      tests/process/processdrive tests/process/withc \
 	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
-	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit
+	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit \
+	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

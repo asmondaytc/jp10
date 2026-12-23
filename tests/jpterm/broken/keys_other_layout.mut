@@ -1,0 +1,6 @@
+# Ctrl+C is nothing where the keys are Russian.
+file xkeys.j10
+old
+                if t <= '~' && t > ' ' && syms[j] != t { mov t, one }
+new
+end

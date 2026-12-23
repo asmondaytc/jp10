@@ -379,6 +379,9 @@ Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is l
 | `wait4(pid, status, options, usage)` | `i32`: the child that ended |
 | `pipe2(fds, flags)`, `dup2(fd, new_fd)`, `fcntl(fd, command, arg)` | `i32` |
 | `setsid()`, `rt_sigaction(signal, action, old, mask_size)` | `i32` |
+| `socket(domain, kind, protocol)`, `connect(fd, address, length)` | `i32`: the file, and 0 |
+| `sendto(fd, buf, count, flags, address, length)` | `i64`: how many bytes went. `MSG_NOSIGNAL` (0x4000) in `flags` makes a connection whose other end has gone `-EPIPE`, and no signal |
+| `uname(names)` | `i32`. Six texts of 65 bytes; the second is the computer’s name |
 | `exit_group(status)` | Never returns. In a program that uses C, `exit` is C’s, and this one is not |
 
 Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY`, `O_RDWR` and `O_APPEND`; for `mmap`, `PROT_NONE`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE` and `MAP_ANONYMOUS`.

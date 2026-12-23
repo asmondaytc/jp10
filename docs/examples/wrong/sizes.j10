@@ -1,0 +1,17 @@
+# refused: i64 is 8 bytes, and i32 is 4
+program sizes
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n     : i64
+          rcx small : i32
+
+    mov 7, n
+    mov n as i32, small
+    call print(small, "\n")
+    call exit(0)
+}
