@@ -1686,7 +1686,7 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
-**Notes for version 1.3 (`jp10 --version` prints `JP10 1.3`; to be tagged `v1.3` when Ted says).** It is 1.3, not 1.2.1, because it adds to the language (`0` for a callback) and has two new libraries, `gtk3` and `process`.
+**Notes for version 1.3 (released Dec 22, 2026, tagged `v1.3`; `jp10 --version` prints `JP10 1.3`).** It is 1.3, not 1.2.1, because it adds to the language (`0` for a callback) and has two new libraries, `gtk3` and `process`.
 
 *Every program 1.2 built that 1.3 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.2`, and by giving both versions the 911 `.j10` files outside `lib/` at `v1.2`: 1.2 passes 207 of them, and 1.3 all of those.
 
