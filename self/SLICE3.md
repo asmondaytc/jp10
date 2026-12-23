@@ -572,7 +572,7 @@ The notes are in, and `place_funcs` does not call them. A note says whether a re
 
 The growth so far is 2.61 times that C. The stop is 32,048 words, so this slice is under it by 11,135. The whole checker is 24,244 lines, 98,388 words, 733,890 characters.
 
-`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. `sh self/test.sh`: reader 978 files (C 0.666 seconds, JP10 0.397 seconds), parser 953 files (C 1.052 seconds, JP10 0.804 seconds), checker 942 files, 921 matched, none failed, strict 196, later-accept 14, later-differ 0, padding-only 0, later-warn 7. where and public: none failed, 21 later. `make check` was not run. A `--check` build of this suite was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run for this unfinished slice.
+`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. A register the function never changes, one that preserve and restore put back, and a line that can never run, are compared. `sh self/test.sh`: reader 978 files (C 0.664 seconds, JP10 0.397 seconds), parser 953 files (C 1.065 seconds, JP10 0.807 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. `make check` was not run. A `--check` build of this suite was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run for this unfinished slice.
 
 ## From main
 

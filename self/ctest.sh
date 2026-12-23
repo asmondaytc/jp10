@@ -120,8 +120,9 @@ first_error() {
 # True when the file only warns, and a warning belongs to a later piece.
 # Overlap, struct padding, a pointer stepped by the wrong number of
 # bytes, and a uses or changes name the function never touches are this
-# piece.  A register listed in changes and never written stays later.
-# Any other warning is later.
+# piece.  So are the register walk's warnings: a register listed in
+# changes and never written, one that preserve and restore put back, and
+# a line that can never run.  Any other warning is later.
 later_warnings() {
     awk '
         /: error:/ { bad = 1 }
@@ -132,9 +133,12 @@ later_warnings() {
         /: warning:/ && index($0, "never changes it") > 0 {
             getline nxt
             if (index(nxt, "or move it to uses") > 0) next
+            if (index(nxt, "Remove it from the list") > 0) next
             ok = 1
             next
         }
+        /: warning:/ && index($0, "puts it back") > 0 { next }
+        /: warning:/ && index($0, "can never run") > 0 { next }
         /: warning:/ { ok = 1 }
         END { exit (bad || !ok) ? 1 : 0 }
     ' "$1"
