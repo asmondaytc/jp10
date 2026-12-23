@@ -1,0 +1,13 @@
+# The heap's index is searched past an empty place: blocks after a removed one are lost.
+file lib/heap.j10
+old
+            if far >= gap {
+                mov e, index[hole]
+                mov at, hole
+            }
+new
+            if far < 0 {
+                mov e, index[hole]
+                mov at, hole
+            }
+end

@@ -1,0 +1,10 @@
+# The table's last block takes a removed one's place, but the index is not told.
+file lib/heap.j10
+old
+            mov place_of(x), k
+            mov n, index[k]
+            mov last.start, gone.start
+new
+            mov place_of(x), k
+            mov last.start, gone.start
+end

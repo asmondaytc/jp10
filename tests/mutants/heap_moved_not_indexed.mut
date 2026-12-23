@@ -1,0 +1,8 @@
+# A large piece that moves as it grows keeps its old place in the heap's index.
+file lib/heap.j10
+old
+                mov place_of(was), k
+                mov number, index[k]
+new
+                mov place_of(was), k
+end

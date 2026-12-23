@@ -1,0 +1,7 @@
+# A full block stays in the list of those with room.
+file lib/heap.j10
+old
+            if b.free = 0 && b.bump >= b.end { call unlist(b) }     # that was its last
+new
+            # that was its last
+end

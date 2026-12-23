@@ -1110,6 +1110,10 @@ check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
     $1 build tests/heapdrive.j10 2> /dev/null || { why="heapdrive does not build"; return 1; }
     (cd "$OUT" && ../tools/heapagree ../heapdrive 11 "${2:-5000}") > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out" \
         || { why="$(cat "$OUT/heap.out")"; return 1; }
+    $1 build tests/heap/blocks.j10 2> /dev/null || { why="blocks does not build"; return 1; }
+    ./tests/heap/blocks > /dev/null 2> "$OUT/heap.err"
+    status=$?
+    [ $status -eq 0 ] || { why="blocks: status $status $(cat "$OUT/heap.err")"; return 1; }
     return 0
 }
 
@@ -1648,6 +1652,7 @@ mutant_tests() {   # MUT
         learn.c|learn_read.c) first=learn ;;
         main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
         lib/heap_check.j10) first=guard ;;
+        lib/heap.j10) first=heap ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
@@ -2733,6 +2738,17 @@ for build in normal test check crowd; do
         ok "the heap and the arena agree with a model in C: $(tail -1 "$OUT/heap.out") ($build build)"
     else
         bad "the heap and the arena agree with a model in C ($build build)" "$(cat "$OUT/heap.out")"
+    fi
+done
+
+for build in normal junk; do
+    jbuild $build tests/heap/blocks.j10 2> "$OUT/heap.err"
+    ./tests/heap/blocks 2>> "$OUT/heap.err"
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        ok "46,000 pieces of every slot size and above, freed, made again and grown, keep what is in them, and all goes back ($build build)"
+    else
+        bad "46,000 pieces of every slot size and above ($build build)" "status $status" "$(cat "$OUT/heap.err")"
     fi
 done
 

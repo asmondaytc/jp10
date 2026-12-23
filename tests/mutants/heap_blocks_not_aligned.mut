@@ -1,0 +1,7 @@
+# A block of small pieces starts where the system put it.
+file lib/heap.j10
+old
+        if start < 0 || over = 0 {
+new
+        if start < 0 || over >= 0 {
+end
