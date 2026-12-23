@@ -1977,8 +1977,16 @@ functions
 
 *Questions for the language, while it is frozen* (nothing is added until Ted decides; each is counted where a program needed it):
 
-- `else if`: 16 times (4 in stage 10, 12 in stage 11).
+- `else if`: 22 times (4 in stage 10, 12 in stage 11, 6 in stage 12's part 2).
 - `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
+
+*For 2.0* (Ted decides; the counts are from stage 12's part 2, about 3,100 lines):
+
+- **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
+- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`.
+- **`fit` with a dummy way out,** where the value always fits: 25 times.
+- **A `*u8` read as a struct,** which takes two lines and a second name: 18 times.
+- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all.
 
 *Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
 
@@ -2267,7 +2275,7 @@ functions
 - *How it is checked:* `fontpaint` draws the same scene itself from X's font files, and every pixel is compared (24 and 16 bits, two screens). Every key of nine layouts is compared with Xlib, and 382 presses of the other keys with what xterm sent (`keys.xterm`, made by `record-keys.sh`). `xfake` is a server that refuses, says nothing, sends other bytes, or goes away after N bytes; and Xvfb is killed while the demo draws. Eleven broken copies.
 - *Found by comparing:* Ctrl+C under a Russian layout has to come from the other layout; Caps Lock changes Czech's letters on the number row; Shift does nothing to the number pad with today's layouts.
 - *Known limits:* with two layouts, the server's old table (GetKeyboardMapping) does not say whose the AltGr characters are when only one layout has them, so the other layout gets them too. The XKEYBOARD extension would say. Dead keys and Compose give nothing (no input methods, as planned). A time limit counts from the last thing that came or went, as JP10 has no clock call. A server that takes or answers nothing for ten seconds counts as gone, also once the window is open: another program that holds the server that long would end a terminal, so part 4 should wait longer there.
-- *Awkward in JP10:* `else if` 6 more, 22 in all. New: `fit` with an empty way out, where the value always fits, 25 times. A `*u8` read as a struct takes two lines and a second name, 18 times. Long `uses` lists: 38, the longest 14 names, mostly the library's own tables passed up through every caller.
+- *Awkward in JP10:* `else if` 6 more, 22 in all. New: `fit` with an empty way out, where the value always fits, 25 times. A `*u8` read as a struct takes two lines and a second name, 18 times. `uses` lists: 37, of which 9 have more than 5 names and 2 more than 10 (the longest 14); mostly the library's own tables passed up through every caller. (The first report said 38 long ones: that was every list.)
 - *Found on the way:* mdedit had a function named `connect`, which is `attach` now. `jp10 learn` left two kinds of function to its own check to refuse; mended after this part (notes for the next version).
 - *System calls:* 10 places, all in `xconn`: `uname`, `socket`, `connect`, `poll`, `sendto`, `read`, `fcntl` twice, `close` twice. **Not checked: 2**, both `close`. (`exit` is not counted: it does not come back.)
 - *For the notes of the version after 1.3:* four new system call names, `socket`, `connect`, `sendto` and `uname`.
