@@ -254,7 +254,7 @@ ended "with nothing changed it closes without a question" text
 # rounding) and how far below the top of the box the link is
 sides() {
     see && awk '/^widget GtkTextView / { y = $4 }
-        /^scroll / { printf "%d ", $2 <= 14 ? 0 : $2 + $3 >= $4 - 14 ? 2 : 1 }
+        /^scroll / { printf "%d ", ($2 <= 14 ? 0 : ($2 + $3 >= $4 - 14 ? 2 : 1)) }
         /^link / { printf "%d ", $3 - y }' "$W/see"
 }
 at_ends() { [ "$(sides | cut -d' ' -f1,3)" = "$1 $1" ]; }
