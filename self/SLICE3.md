@@ -593,6 +593,41 @@ The growth so far is 1.37 times that C. The stop is 8,412 words, so this slice i
 
 `./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. `sh self/test.sh`: reader 978 files (C 2.251 seconds, JP10 1.858 seconds), parser 953 files (C 3.194 seconds, JP10 2.787 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. `make check` was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run. A `--check` build of this slice was not run.
 
+The use lines, the stack places, and the regs command are in. `self/check regs` prints what `./jp10 regs` prints, and `self/test.sh` compares them. The stop above counted `src/regcheck.c` alone. The lines those three print also come from `src/main.c` and `src/lower.c`, counted the same way: a comment is removed, a blank line is dropped, and a word is text separated by spaces.
+
+The command is `main.c` lines 1026–1066, including the `--text` branch. The comparison passes a file and, when a sibling `.syscalls` file is there, that path as the last argument. The command reads the file, prints one `use` line for each library, then the places, then the report. The use lines follow `load_uses` (lines 149–163): each library is read before the file that uses it. A library already read stays the one already in the list (`load_library` lines 168–183 and 202–206). The path is the built-in file when that file exists, and the program's file otherwise (line 227), and the file is read at lines 235–237. The library is added after the libraries it uses (lines 246–270). `folder_of` (lines 83–89), `file_exists` (lines 128–136), and `join` (lines 138–143) build that path. A program that uses C reads `print_c.j10` for `use print` (`load_libraries` lines 272–306 and 310–326).
+
+The stack places are the frame the lowerer stores. `assign_slots` (`lower.c` lines 2638–2653) counts the preserve slots. `out_slots` (lines 2677–2693) counts the slots a C call takes. The frame numbers are `lower_function` lines 2705–2715, 2720–2727, and 2731–2738: the stack names rounded up to 8 bytes, then 8 more when that sum is a multiple of 16, so the frame is 8 past one. `uses_c` is taken from the program (lines 3069–3070). A program that uses C lowers `start` under the name `main` (lines 2964–2966), so the place list has no lines for `start`. `regs_places` in `src/check.c` (lines 5663–5730, 45 lines, 251 words, 1,983 characters) prints the lines from those numbers. The count added here is the `main.c` and `lower.c` text.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| `main.c` | 143 | 607 | 5,289 |
+| `lower.c` | 47 | 208 | 1,521 |
+| the C added | 190 | 815 | 6,810 |
+| `regcheck.c`, as above | 395 | 2,103 | 15,664 |
+| the C of this piece | 585 | 2,918 | 22,474 |
+
+Four times 2,918 words is 11,672 words.
+
+The cycle, two libraries of one name, ncurses, a missing library, a program used as a library, a library the program does not name, the `print_c` header check, the `_check.j10` path, and the stack-size error stay with the slices that port `main.c` and `lower.c`. `jp10 regs --probes` stays out, and so does the test-build slot. Together that left-out text is 465 words.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `8b40d15` | 2,738 | 10,540 | 76,141 |
+| the C of this piece | 585 | 2,918 | 22,474 |
+
+The growth is 3.61 times that C. The stop is 11,672 words, so this slice is under it by 1,132. Since `8b69bf9` the checker grew 1,958 lines, 7,649 words, 54,556 characters. The whole checker is 26,982 lines, 108,928 words, 810,031 characters.
+
+`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. `sh self/test.sh`: reader 978 files (C 1.200 seconds, JP10 0.778 seconds), parser 953 files (C 1.836 seconds, JP10 1.517 seconds), checker 942 files, 928 matched, none failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: none failed, 21 later. regs: none failed, 14 later. `make check` was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run.
+
+`sh self/test.sh` with `JP10_BUILD_CHECK=1` builds `self/check` by `jp10 build --check`. Reader 978 files (C 0.604 seconds, JP10 0.394 seconds), parser 953 files (C 1.040 seconds, JP10 0.859 seconds), checker 942 files, 922 matched, 6 failed, strict 203, later-accept 14, later-differ 0, padding-only 0, later-warn 0. where and public: 26 failed, 24 later. regs: 6 failed, 14 later. The six failures are `apps/mdedit/mdedit.j10`, `mdpreview.j10`, `mdtext.j10`, `mdwindow.j10`, `games/lightwall/lightwall.j10`, and `self/check.j10`. Each exits 133. stderr is the guard-mode mapping limit (`heap_alloc`, `/proc/sys/vm/max_map_count`) and then `Trace/breakpoint trap`. where, public, and regs fail on those same files for the same stop. The ordinary build does not.
+
+A table rewrite of the jump phrases, about 760 words, is left for the code audit after the translator is done. On this source the phrase tables save 587 words, the `via` scan saves 66, and `has_jump` saves 68, together 721. The rewrite waits for that audit.
+
+`make test`: 2154 passed, 0 failed, 3 skipped. The three skips are nasmkit dupes (`dupes` is not in PATH, and `NASMKIT_DUPES` is unset). A skip is not a pass. `make check` was not run.
+
+This closes slice 3.
+
 ## From main
 
 `jp10 build` must never overwrite or delete a file it did not make (`0fec239` on main). The JP10 translator needs the same when it reaches the build driver.

@@ -8,8 +8,9 @@
 # tests/out is left out: the tests lock that folder.  A missing file, and
 # a run with no file, are compared too.  At the end, the time each reader
 # takes to read every file.  The checker comparison, self/ctest.sh, runs
-# ./jp10 check and also where and public, on stdout, stderr and exit status.
-# where uses a sample of names from each file.
+# ./jp10 check and also where, public and regs, on stdout, stderr and
+# exit status.  where uses a sample of names from each file.  regs is
+# compared on every file the checker comparison uses.
 
 cd "$(dirname "$0")/.." || exit 2
 

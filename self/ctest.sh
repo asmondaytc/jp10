@@ -13,6 +13,9 @@
 # every one of those files.  where is run for a sample of names from
 # the file: one declaration, one function, one regs or stack name, and
 # one more, up to four.  A file with none still runs where once.
+# regs is compared the same way, with no line number.  A sibling
+# NAME.syscalls file is JP10_SYSCALLS for ./jp10 and the last argument
+# of ./self/check.
 # A padding warning is part of this piece.  A file ./jp10 check rejects
 # must match when its first error is one this piece owns.  Anything else
 # it rejects is counted as later.  A pointer stepped by the wrong number
@@ -689,7 +692,56 @@ if [ "$wlater" -ne 0 ]; then
     sort "$tmp/where-later" | uniq -c | sort -nr | head -n 20
 fi
 
-if [ "$check_fail" -ne 0 ] || [ "$wfail" -ne 0 ]; then
+# regs prints the register report.  A run ./jp10 regs finishes is a
+# failure when it differs.  A run ./jp10 regs rejects is a failure when
+# this piece owns the first error, and later otherwise.  The loader and
+# the stack-size error stay later.
+rfail=0
+rlater=0
+rshown=0
+: > "$tmp/regs-later"
+echo "regs"
+while IFS= read -r path; do
+    base=${path%.j10}
+    run=$(stage_of "$path")
+    if [ -f "$base.syscalls" ]; then
+        JP10_SYSCALLS="$base.syscalls" ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check regs "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    else
+        ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check regs "$run" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    fi
+    if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
+        continue
+    fi
+    line=$(first_error "$tmp/c.err")
+    if [ "$cs" -eq 0 ] || owns "$line"; then
+        rfail=$((rfail + 1))
+        echo "FAIL regs $path" | tee -a "$tmp/fail"
+        if [ "$rshown" -lt 8 ]; then
+            rshown=$((rshown + 1))
+            echo "    C status $cs, JP10 status $js" | tee -a "$tmp/fail"
+            diff -u "$tmp/c.out" "$tmp/j.out" | head -n 20 | tee -a "$tmp/fail"
+            diff -u "$tmp/c.err" "$tmp/j.err" | head -n 20 | tee -a "$tmp/fail"
+        fi
+    else
+        rlater=$((rlater + 1))
+        stem_of "$line" >> "$tmp/regs-later"
+    fi
+done < "$tmp/files"
+
+echo "regs-fail $rfail"
+echo "regs-later $rlater"
+if [ "$rlater" -ne 0 ]; then
+    echo "later, regs:"
+    sort "$tmp/regs-later" | uniq -c | sort -nr | head -n 20
+fi
+
+if [ "$check_fail" -ne 0 ] || [ "$wfail" -ne 0 ] || [ "$rfail" -ne 0 ]; then
     echo "failed"
     exit 1
 fi

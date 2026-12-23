@@ -19,11 +19,12 @@
 # The first error wins, as in src/check.c.  A warning is printed and the
 # check goes on.  The register walk is in this file.  place_funcs calls
 # it after check_vars, where check_body does, so a library warning stays held.
-# The register report's text is in this file.  The walk does not call it yet,
-# so a check prints the same lines as before.
+# The register report is in this file.  The walk records it when jp10 regs
+# asks.  self/check regs FILE prints the same lines as ./jp10 regs.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
+#       self/check regs FILE [LINE] [SYSCALLS]
 program check
 use ptree
 use scan
@@ -203,6 +204,10 @@ struct  Prog {
             room_lib: i64
             done: i64
             bodies: i64
+            # The file's lines, filled once, the way source_load keeps them.
+            src_rows: **u8
+            src_n: i64
+            src_got: i64
         }
         Local {
             nm: reads *u8
@@ -320,6 +325,17 @@ struct  Prog {
             line: i64
             func: *FuncDef
             txt: reads *u8
+        }
+        # One file split into lines.  rows[i] is line i + 1.
+        SrcFile {
+            rows: **u8
+            n: i64
+        }
+        # Library names already printed on a use line.
+        NameSet {
+            names: **u8
+            n: i64
+            room: i64
         }
         # One register, or one stack number or pointer, at one point.
         RegInfo {
@@ -1093,7 +1109,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        uses    word_names, word_kinds, keep_order
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1101,7 +1118,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        uses    word_names, word_kinds, keep_order
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -1514,8 +1532,16 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds, keep_order
     note_state(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes noted, nnoted
+        uses    word_names, word_kinds, regs_line, regs_top
     note_jump(rdi w: *RegWalk, rsi line: i64, rdx st: *State, rcx jump: reads *u8, r8 where: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    regs_line, regs_top, nnoted, noted
     note_never(rdi w: *RegWalk, rsi s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes noted, nnoted
+        uses    word_names, word_kinds, regs_line, regs_top
     is_ucomi(rdi s: *Stmt)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1666,16 +1692,18 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, regs_line, regs_top, nnoted, noted
     walk_if(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1687,36 +1715,43 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_loop(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        uses    word_names, word_kinds, keep_order, hold_on
+        changes noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -1755,6 +1790,100 @@ functions
         changes regs_line
     regs_set_top(rdi prog: *Prog)
         changes regs_top
+    say5(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8, rcx d: reads *u8, r8 e: reads *u8)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    say_num(rdi pre: reads *u8, rsi n: i64, rdx post: reads *u8)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    jump_is(rdi jump: reads *u8, rsi a: reads *u8, rdx b: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    take_span(rdi base: *u8, rsi from: i64, rdx to: i64)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    load_src(rdi path: reads *u8)
+        returns rax sf: *SrcFile
+        changes rcx, rdx, rsi, rdi, r8-r11
+    ensure_src(rdi p: *Prog)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    src_line(rdi p: *Prog, rsi line: i64)
+        returns rax row: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    trim_text(rdi s: *u8)
+        returns rax out: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    written_ops(rdi p: *Prog, rsi line: i64, rdx ao: **u8, rcx bo: **u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    jump_condition(rdi p: *Prog, rsi setter: *Stmt, rdx jump: reads *u8)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    lines_text(rdi from: i64, rsi to: i64)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    block_lines(rdi b: *Block, rsi open_line: i64)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    jump_where(rdi s: *Stmt)
+        returns rax phrase: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    leave_where(rdi s: *Stmt, rsi ls: *LoopState)
+        returns rax phrase: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    loop_top_where(rdi s: *Stmt)
+        returns rax phrase: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    loop_bot_where(rdi s: *Stmt)
+        returns rax phrase: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    has_jump(rdi s: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    take_reg(rdi base: *u8, rsi reg: i64)
+        returns rax yes: i64
+        changes r11
+    one_save(rdi d: *Decl, rsi f: *FuncDef, rdx s: *Stmt)
+        returns rax n: i64
+        changes rdi, rsi, r11
+    count_saves(rdi b: *Block, rsi d: *Decl, rdx f: *FuncDef)
+        returns rax n: i64
+        changes rdi, rsi, rdx, r11
+    c_stack_n(rdi d: *Decl)
+        returns rax n: i64
+        changes r11
+    out_slots_n(rdi p: *Prog, rsi b: *Block)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    one_value(rdi ty: *Type)
+        returns rax yes: i64
+    lay_slots(rdi p: *Prog, rsi f: *FuncDef, rdx outb: *i64)
+        returns rax at: *i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    emit_data(rdi p: *Prog, rsi f: *FuncDef, rdx d: *Decl, rcx v: *DataEntry, r8 imported: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    regs_places(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+        changes hit_lib
+    abs_path(rdi path: *u8)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    lib_path(rdi top: *Prog, rsi child: *Prog)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    syscall_file
+    seen_has(rdi set: *NameSet, rsi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    emit_uses(rdi top: *Prog, rsi p: *Prog, rdx set: *NameSet)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    syscall_file
+    regs_run(rdi narg: i64, rsi args: **u8)
+        returns never
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -21632,14 +21761,10 @@ function regs_report {
     regs rbx prog0 : *Prog
           r12 line0 : i64
           r13 i : i64
-          r14 f0 : *FuncDef
-          r15 bases : **FuncDef
-          rbp n : i64
     stack y : i64
-          endln : i64
           maxl : i64
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, r12, r13 {
         mov prog, prog0
         mov regs_line, line0
         if line0 > 0 {
@@ -21647,18 +21772,7 @@ function regs_report {
             if y = 0 { call print("outside\t", line0, "\n") }
             return
         }
-        mov 0, maxl
-        mov prog0.body, bases
-        mov prog0.n_body, n
-        mov 0, i
-        loop {
-            cmp n, i
-            jge break
-            mov bases[i], f0
-            mov f0.end_line, endln via rax
-            if endln > maxl { mov endln, maxl via rax }
-            inc i
-        }
+        mov ensure_src(prog0), maxl
         mov 1, i
         loop {
             cmp maxl, i
@@ -21677,17 +21791,1141 @@ function regs_set_top {
     mov prog, regs_top
 }
 
-# The walk calls these and they record nothing.  note_keep holds the report.
+# Join up to five strings.  A null part is left out.
+function say5 {
+    regs rbx a0 : reads *u8
+          r12 b0 : reads *u8
+          r13 c0 : reads *u8
+          r14 d0 : reads *u8
+          r15 e0 : reads *u8
+          rbp raw : *u8
+    stack sb : StrBuf
+          bp : *StrBuf
+          st : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov c, c0
+        mov d, d0
+        mov e, e0
+        lea sb, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        if a0 != 0 { call buf_add(bp, a0) }
+        if b0 != 0 { call buf_add(bp, b0) }
+        if c0 != 0 { call buf_add(bp, c0) }
+        if d0 != 0 { call buf_add(bp, d0) }
+        if e0 != 0 { call buf_add(bp, e0) }
+        mov sb.p, raw
+        lea t_empty, s
+        if raw != 0 { mov raw, s }
+    }
+}
+
+# pre, then a number, then post.  A null end is left out.
+function say_num {
+    regs rbx pre0 : reads *u8
+          r12 n0 : i64
+          r13 post0 : reads *u8
+          r14 raw : *u8
+    stack sb : StrBuf
+          bp : *StrBuf
+          st : i64
+
+    preserve rbx, r12-r14 {
+        mov pre, pre0
+        mov n, n0
+        mov post, post0
+        lea sb, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        if pre0 != 0 { call buf_add(bp, pre0) }
+        call buf_add_i64(bp, n0)
+        if post0 != 0 { call buf_add(bp, post0) }
+        mov sb.p, raw
+        lea t_empty, s
+        if raw != 0 { mov raw, s }
+    }
+}
+
+# jump is a, or b when b is not null.
+function jump_is {
+    regs rbx j0 : reads *u8
+          r12 a0 : reads *u8
+          r13 b0 : reads *u8
+          r14 y : i64
+
+    preserve rbx, r12-r14 {
+        mov jump, j0
+        mov a, a0
+        mov b, b0
+        mov eq(j0, a0), y
+        if y != 0 {
+            mov 1, yes
+            return
+        }
+        if b0 = 0 {
+            mov 0, yes
+            return
+        }
+        mov eq(j0, b0), y
+        mov 0, yes
+        if y != 0 { mov 1, yes }
+    }
+}
+
+# Bytes [from, to) of base, and a trailing 0.
+function take_span {
+    regs rbx base0 : *u8
+          r12 from0 : i64
+          r13 to0 : i64
+          r14 n0 : i64
+          r15 i : i64
+          rbp raw : *u8
+    stack k : i64
+          ch : u8
+          bytes : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov base, base0
+        mov from, from0
+        mov to, to0
+        mov to0, n0
+        sub from0, n0
+        if n0 < 0 { mov 0, n0 }
+        mov n0, bytes
+        add 1, bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov from0, k
+            add i, k
+            mov base0[k], ch via rax
+            mov ch, raw[i]
+            inc i
+        }
+        mov 0, ch
+        mov ch, raw[n0]
+        mov raw, s
+    }
+}
+
+# The lines of path, split the way source_load splits them.
+function load_src {
+    regs rbx path0 : reads *u8
+          r12 srcb : *u8
+          r13 sz : i64
+          r14 n0 : i64
+          r15 i : i64
+          rbp sf0 : *SrcFile
+          r10 idx : i64
+    stack hold : *u8
+          op : **u8
+          np : *i64
+          st : i64
+          raw : *u8
+          began : i64
+          ch : u8
+          rows : **u8
+          bytes : i64
+          at : i64
+          k : i64
+          nbytes : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, path0
+        mov sizeof(SrcFile), bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov raw as *SrcFile, sf0
+        lea hold, op
+        lea nbytes, np
+        mov file_read_all(path0, op, np), st
+        if st != 0 {
+            mov sf0, sf
+            return
+        }
+        mov hold, srcb
+        if srcb = 0 {
+            mov sf0, sf
+            return
+        }
+        mov nbytes, sz
+        mov 0, n0
+        mov 0, i
+        mov 0, began
+        loop {
+            mov srcb[i], ch
+            mov 0, k
+            if ch = 10 { mov 1, k }
+            if i = sz {
+                if i > began { mov 1, k }
+            }
+            if k != 0 {
+                inc n0
+                mov i, began
+                add 1, began
+            }
+            if i >= sz { break }
+            inc i
+        }
+        mov 8, bytes
+        if n0 > 0 {
+            mov n0, bytes
+            imul 8, bytes
+        }
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov raw as **u8, rows
+        mov 0, at
+        mov 0, i
+        mov 0, began
+        loop {
+            mov srcb[i], ch
+            mov 0, k
+            if ch = 10 { mov 1, k }
+            if i = sz {
+                if i > began { mov 1, k }
+            }
+            if k != 0 {
+                mov take_span(srcb, began, i), raw
+                mov at, idx
+                mov raw, rows[idx] via rax
+                inc at
+                mov i, began
+                add 1, began
+            }
+            if i >= sz { break }
+            inc i
+        }
+        mov rows, sf0.rows
+        mov n0, sf0.n
+        mov sf0, sf
+    }
+}
+
+# Fill p's line cache once.  Returns how many lines the file has.
+function ensure_src {
+    regs rbx p0 : *Prog
+          r12 sf0 : *SrcFile
+          r13 y : i64
+          r14 raw : **u8
+    stack path0 : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov p0.src_got, y
+        if y != 0 {
+            mov p0.src_n, n
+            return
+        }
+        mov p0.path as reads *u8, path0
+        if path0 = 0 { lea t_empty, path0 }
+        mov load_src(path0), sf0
+        mov sf0.rows, raw
+        mov raw, p0.src_rows
+        mov sf0.n, y
+        mov y, p0.src_n
+        mov 1, p0.src_got
+        mov y, n
+    }
+}
+
+# Line LINE of p, or empty when the file has no such line.  Lines count from 1.
+function src_line {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 n0 : i64
+          r14 rows : **u8
+          r15 raw : reads *u8
+    stack k : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov line, line0
+        mov ensure_src(p0), n0
+        lea t_empty, raw
+        if line0 >= 1 {
+            if line0 <= n0 {
+                mov p0.src_rows, rows
+                mov line0, k
+                sub 1, k
+                mov rows[k] as reads *u8, raw via rax
+            }
+        }
+        if raw = 0 { lea t_empty, raw }
+        mov raw, row
+    }
+}
+
+# A copy of s with spaces and tabs taken off both ends.
+function trim_text {
+    regs rbx s0 : *u8
+          r12 n0 : i64
+          r13 i : i64
+          r14 e : i64
+          r15 ch : u8
+    stack k : i64
+          gap : i64
+          raw : *u8
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        if s0 = 0 {
+            mov copy_name(t_empty), out
+            return
+        }
+        mov str_length(s0), n0
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov s0[i], ch
+            mov 0, gap
+            if ch = ' ' { mov 1, gap }
+            if ch = 9 { mov 1, gap }
+            if gap = 0 { break }
+            inc i
+        }
+        mov n0, e
+        loop {
+            cmp i, e
+            jle break
+            mov e, k
+            sub 1, k
+            mov s0[k], ch
+            mov 0, gap
+            if ch = ' ' { mov 1, gap }
+            if ch = 9 { mov 1, gap }
+            if gap = 0 { break }
+            mov k, e
+        }
+        mov take_span(s0, i, e), raw
+        mov raw, out
+    }
+}
+
+# The operands written on LINE: "cmp COUNT - 1, at" gives "COUNT - 1" and "at".
+# A comment, and a trailing via, are left out.
+function written_ops {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 ao0 : **u8
+          r14 bo0 : **u8
+          r15 row : reads *u8
+          rbp i : i64
+    stack n : i64
+          quote : i64
+          depth : i64
+          comma : i64
+          ch : u8
+          orig : u8
+          nx : u8
+          z : u8
+          k : i64
+          y : i64
+          took : i64
+          cut : i64
+          buf : u8[1024]
+          bufp : *u8
+          raw : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov line, line0
+        mov ao, ao0
+        mov bo, bo0
+        mov src_line(p0, line0), row
+        if row = 0 { lea t_empty, row }
+        mov 0, i
+        loop {
+            mov row[i], ch
+            if ch != ' ' {
+                if ch != 9 { break }
+            }
+            inc i
+        }
+        loop {
+            mov row[i], ch
+            if ch = 0 { break }
+            if ch = ' ' { break }
+            if ch = 9 { break }
+            inc i
+        }
+        loop {
+            mov row[i], ch
+            if ch != ' ' {
+                if ch != 9 { break }
+            }
+            inc i
+        }
+        mov 0, n
+        mov 0, quote
+        mov 0, depth
+        mov -1, comma
+        loop {
+            mov row[i], ch
+            if ch = 0 { break }
+            if n >= 1022 { break }
+            mov ch, orig
+            mov 0, took
+            if quote != 0 {
+                mov 1, took
+                if orig = 92 {
+                    mov i, k
+                    add 1, k
+                    mov row[k], nx via rax
+                    if nx != 0 {
+                        mov orig, buf[n] via rax
+                        inc n
+                        mov k, i
+                        mov nx, ch
+                    }
+                }
+                if orig != 92 {
+                    if orig = quote { mov 0, quote }
+                }
+            }
+            if took = 0 {
+                if orig = 39 {
+                    mov orig, quote
+                    mov 1, took
+                }
+            }
+            if took = 0 {
+                if orig = 34 {
+                    mov orig, quote
+                    mov 1, took
+                }
+            }
+            if took = 0 {
+                if orig = 35 { break }
+            }
+            if took = 0 {
+                if orig = 40 { inc depth }
+                if orig = 91 { inc depth }
+            }
+            if took = 0 {
+                if orig = 41 { sub 1, depth }
+                if orig = 93 { sub 1, depth }
+            }
+            if took = 0 {
+                if orig = 44 {
+                    if depth = 0 {
+                        if comma < 0 { mov n, comma }
+                    }
+                }
+            }
+            mov ch, buf[n] via rax
+            inc n
+            inc i
+        }
+        mov 0, z
+        mov z, buf[n] via rax
+        mov 0, i
+        loop {
+            mov i, k
+            add 5, k
+            cmp n, k
+            jg break
+            mov 0, y
+            mov buf[i], ch
+            if ch = ' ' {
+                mov i, k
+                add 1, k
+                mov buf[k], ch via rax
+                if ch = 'v' {
+                    mov i, k
+                    add 2, k
+                    mov buf[k], ch via rax
+                    if ch = 'i' {
+                        mov i, k
+                        add 3, k
+                        mov buf[k], ch via rax
+                        if ch = 'a' {
+                            mov i, k
+                            add 4, k
+                            mov buf[k], ch via rax
+                            if ch = ' ' { mov 1, y }
+                        }
+                    }
+                }
+            }
+            if y != 0 {
+                mov 0, cut
+                if comma < 0 { mov 1, cut }
+                if i > comma { mov 1, cut }
+                if cut != 0 {
+                    mov z, buf[i]
+                    mov i, n
+                    break
+                }
+            }
+            inc i
+        }
+        lea buf, bufp
+        if comma < 0 {
+            mov trim_text(bufp), raw
+            mov raw, ao0[0]
+            mov copy_name(t_empty), raw
+            mov raw, bo0[0]
+            return
+        }
+        mov z, buf[comma] via rax
+        mov trim_text(bufp), raw
+        mov raw, ao0[0]
+        lea buf, bufp
+        add comma, bufp
+        add 1, bufp
+        mov trim_text(bufp), raw
+        mov raw, bo0[0]
+    }
+}
+
+# The walk calls these.  note_keep holds the report.
 function note_state {
-    return
+    call note_keep(w, line, st)
+}
+
+# When JUMP is taken, after the flags SETTER made.
+function jump_condition {
+    regs rbx p0 : *Prog
+          r12 setter0 : *Stmt
+          r13 jump0 : reads *u8
+          r14 y : i64
+          r15 ch : u8
+    stack a0 : *u8
+          b0 : *u8
+          ap : **u8
+          bp : **u8
+          op0 : reads *u8
+          subj : reads *u8
+          line0 : i64
+          spell : reads *u8
+          rel : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov setter, setter0
+        mov jump, jump0
+        lea a0, ap
+        lea b0, bp
+        mov setter0.line, line0
+        call written_ops(p0, line0, ap, bp)
+        mov b0, subj
+        mov str_length(b0), y
+        if y = 0 { mov a0, subj }
+        mov setter0.op, op0
+        if op0 = 0 { lea t_empty, op0 }
+        mov jump_is(jump0, "jo", 0), y
+        if y = 0 { mov jump_is(jump0, "jno", 0), y }
+        if y != 0 {
+            mov say5("the ", op0, " on line ", 0, 0), spell
+            mov say_num(spell, line0, " "), spell
+            mov jump0[1], ch
+            if ch = 'o' {
+                mov say5(spell, "overflowed", 0, 0, 0), s
+                return
+            }
+            mov say5(spell, "did not overflow", 0, 0, 0), s
+            return
+        }
+        mov eq(op0, "fit"), y
+        if y != 0 {
+            mov jump_is(jump0, "je", 0), y
+            if y != 0 {
+                mov say5(a0, " fitted in ", b0, 0, 0), s
+                return
+            }
+            mov say5(a0, " did not fit in ", b0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jp", 0), y
+        if y = 0 { mov jump_is(jump0, "jnp", 0), y }
+        if y != 0 {
+            mov jump0[1], ch
+            mov eq(a0, b0), y
+            if y != 0 {
+                if ch = 'p' {
+                    mov say5(a0, " is not a number", 0, 0, 0), s
+                    return
+                }
+                mov say5(a0, " is a number", 0, 0, 0), s
+                return
+            }
+            if ch = 'p' {
+                mov say5(b0, " or ", a0, " is not a number", 0), s
+                return
+            }
+            mov say5(b0, " and ", a0, " are both numbers", 0), s
+            return
+        }
+        mov eq(op0, "cmp"), y
+        if y = 0 { mov eq(op0, "ucomisd"), y }
+        if y = 0 { mov eq(op0, "ucomiss"), y }
+        if y != 0 {
+            mov jump_is(jump0, "je", "jz"), y
+            if y != 0 {
+                mov say5(b0, " is ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jne", "jnz"), y
+            if y != 0 {
+                mov say5(b0, " is not ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jl", 0), y
+            if y != 0 {
+                mov say5(b0, " is less than ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jle", 0), y
+            if y != 0 {
+                mov say5(b0, " is ", a0, " or less", 0), s
+                return
+            }
+            mov jump_is(jump0, "jg", 0), y
+            if y != 0 {
+                mov say5(b0, " is more than ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jge", 0), y
+            if y != 0 {
+                mov say5(b0, " is ", a0, " or more", 0), s
+                return
+            }
+            mov jump_is(jump0, "jb", 0), y
+            if y != 0 {
+                mov say5(b0, " is below ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jbe", 0), y
+            if y != 0 {
+                mov say5(b0, " is ", a0, " or below", 0), s
+                return
+            }
+            mov jump_is(jump0, "ja", 0), y
+            if y != 0 {
+                mov say5(b0, " is above ", a0, 0, 0), s
+                return
+            }
+            mov say5(b0, " is ", a0, " or above", 0), s
+            return
+        }
+        mov eq(op0, "test"), y
+        if y != 0 {
+            mov jump_is(jump0, "je", "jz"), y
+            if y != 0 {
+                mov say5(b0, " has none of the bits of ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jne", "jnz"), y
+            if y != 0 {
+                mov say5(b0, " has some of the bits of ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jl", 0), y
+            if y != 0 {
+                mov say5(b0, ", keeping only the bits of ", a0, ", is less than 0", 0), s
+                return
+            }
+            mov jump_is(jump0, "jge", 0), y
+            if y != 0 {
+                mov say5(b0, ", keeping only the bits of ", a0, ", is 0 or more", 0), s
+                return
+            }
+            mov jump_is(jump0, "jg", 0), y
+            if y != 0 {
+                mov say5(b0, ", keeping only the bits of ", a0, ", is more than 0", 0), s
+                return
+            }
+            mov jump_is(jump0, "jle", 0), y
+            if y != 0 {
+                mov say5(b0, ", keeping only the bits of ", a0, ", is 0 or less", 0), s
+                return
+            }
+            mov jump_is(jump0, "ja", 0), y
+            if y != 0 {
+                mov say5(b0, " has some of the bits of ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jbe", 0), y
+            if y != 0 {
+                mov say5(b0, " has none of the bits of ", a0, 0, 0), s
+                return
+            }
+            mov jump_is(jump0, "jae", 0), y
+            if y != 0 {
+                mov say5("always", 0, 0, 0, 0), s
+                return
+            }
+            mov say5("never", 0, 0, 0, 0), s
+            return
+        }
+        mov eq(op0, "sub"), y
+        if y != 0 {
+            mov 0, y
+            mov jump_is(jump0, "jb", 0), y
+            if y = 0 { mov jump_is(jump0, "jae", 0), y }
+            if y = 0 { mov jump_is(jump0, "ja", 0), y }
+            if y = 0 { mov jump_is(jump0, "jbe", 0), y }
+            if y != 0 {
+                lea t_empty, rel
+                mov jump_is(jump0, "jb", 0), y
+                if y != 0 { mov say5("below", 0, 0, 0, 0), rel }
+                if y = 0 {
+                    mov jump_is(jump0, "jae", 0), y
+                    if y != 0 { mov say5("the same or above", 0, 0, 0, 0), rel }
+                }
+                if y = 0 {
+                    mov jump_is(jump0, "ja", 0), y
+                    if y != 0 { mov say5("above", 0, 0, 0, 0), rel }
+                }
+                if y = 0 { mov say5("the same or below", 0, 0, 0, 0), rel }
+                mov say5(b0, " was ", rel, " ", a0), spell
+                mov say_num(" before line ", line0, " took it away"), rel
+                mov say5(spell, rel, 0, 0, 0), s
+                return
+            }
+        }
+        mov eq(op0, "add"), y
+        if y != 0 {
+            mov 0, y
+            mov jump_is(jump0, "jb", 0), y
+            if y = 0 { mov jump_is(jump0, "jae", 0), y }
+            if y = 0 { mov jump_is(jump0, "ja", 0), y }
+            if y = 0 { mov jump_is(jump0, "jbe", 0), y }
+            if y != 0 {
+                mov say_num("the add on line ", line0, " "), spell
+                mov jump_is(jump0, "jb", 0), y
+                if y != 0 {
+                    mov say5(spell, "went past the top and wrapped round", 0, 0, 0), s
+                    return
+                }
+                mov jump_is(jump0, "jae", 0), y
+                if y != 0 {
+                    mov say5(spell, "did not go past the top", 0, 0, 0), s
+                    return
+                }
+                mov jump_is(jump0, "ja", 0), y
+                if y != 0 {
+                    mov say5(spell, "did not wrap round, and gave more than 0", 0, 0, 0), s
+                    return
+                }
+                mov say5(spell, "wrapped round, or gave 0", 0, 0, 0), s
+                return
+            }
+        }
+        mov 0, y
+        mov eq(op0, "and"), y
+        if y = 0 { mov eq(op0, "or"), y }
+        if y = 0 { mov eq(op0, "xor"), y }
+        if y != 0 {
+            mov 0, y
+            mov jump_is(jump0, "jb", 0), y
+            if y = 0 { mov jump_is(jump0, "jae", 0), y }
+            if y != 0 {
+                mov jump_is(jump0, "jae", 0), y
+                if y != 0 {
+                    mov say5("always", 0, 0, 0, 0), s
+                    return
+                }
+                mov say5("never", 0, 0, 0, 0), s
+                return
+            }
+        }
+        mov jump_is(jump0, "je", "jz"), y
+        if y != 0 {
+            mov say5(subj, " is 0", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jne", "jnz"), y
+        if y != 0 {
+            mov say5(subj, " is not 0", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jl", 0), y
+        if y != 0 {
+            mov say5(subj, " is less than 0", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jle", 0), y
+        if y != 0 {
+            mov say5(subj, " is 0 or less", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jg", 0), y
+        if y != 0 {
+            mov say5(subj, " is more than 0", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "jge", 0), y
+        if y != 0 {
+            mov say5(subj, " is 0 or more", 0, 0, 0), s
+            return
+        }
+        mov jump_is(jump0, "ja", 0), y
+        if y != 0 {
+            mov say5(subj, " is not 0", 0, 0, 0), s
+            return
+        }
+        mov say5(subj, " is 0", 0, 0, 0), s
+    }
+}
+
+# "line N" or "lines N-M".
+function lines_text {
+    regs rbx from0 : i64
+          r12 to0 : i64
+    stack spell : reads *u8
+
+    preserve rbx, r12 {
+        mov from, from0
+        mov to, to0
+        if to0 <= from0 {
+            mov say_num("line ", from0, 0), s
+            return
+        }
+        mov say_num("lines ", from0, "-"), spell
+        mov say_num(spell, to0, 0), s
+    }
+}
+
+# The lines a block's own statements are on.
+function block_lines {
+    regs rbx b0 : *Block
+          r12 open0 : i64
+          r13 first : i64
+          r14 last : i64
+          r15 n0 : i64
+    stack stmts : **Stmt
+          s0 : *Stmt
+          close0 : i64
+
+    preserve rbx, r12-r15 {
+        mov b, b0
+        mov open_line, open0
+        mov b0.n, n0
+        mov open0, first
+        if n0 > 0 {
+            mov b0.stmts, stmts
+            mov stmts[0], s0 via rax
+            mov s0.line, first
+        }
+        mov first, last
+        mov b0.close_line, close0
+        if close0 > first {
+            mov close0, last
+            sub 1, last
+        }
+        if close0 = open0 {
+            mov say_num("the rest of line ", open0, 0), s
+            return
+        }
+        mov lines_text(first, last), s
+    }
+}
+
+# Where a jump at the head of an if goes.
+function jump_where {
+    regs rbx s0 : *Stmt
+          r12 bp : *Block
+          r13 n0 : i64
+          r14 first : i64
+          r15 s1 : *Stmt
+    stack y : i64
+          stmts : **Stmt
+          spell : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        mov s0.has_else, y
+        if y != 0 {
+            lea s0.other, bp
+            mov s0.else_line, first
+            mov bp.n, n0
+            if n0 > 0 {
+                mov bp.stmts, stmts
+                mov stmts[0], s1
+                mov s1.line, first
+            }
+            mov say_num("goes to the else, line ", first, ","), phrase
+            return
+        }
+        lea s0.body, bp
+        mov s0.line, first
+        mov block_lines(bp, first), spell
+        mov say5("skips ", spell, 0, 0, 0), phrase
+    }
+}
+
+# Where a break or a continue goes.
+function leave_where {
+    regs rbx s0 : *Stmt
+          r12 ls0 : *LoopState
+          r13 k : i64
+          r14 line0 : i64
+          r15 head : *Stmt
+    stack bp : *Block
+          n0 : i64
+          stmts : **Stmt
+          s1 : *Stmt
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        mov ls, ls0
+        mov s0.kind, k
+        if k = S_BREAK {
+            mov say5("leaves the loop", 0, 0, 0, 0), phrase
+            return
+        }
+        mov s0.line, line0
+        if ls0 != 0 {
+            mov ls0.head, head
+            if head != 0 {
+                lea head.body, bp
+                mov bp.n, n0 via rax
+                if n0 > 0 {
+                    mov bp.stmts, stmts via rax
+                    mov stmts[0], s1 via rax
+                    mov s1.line, line0
+                }
+            }
+        }
+        mov say_num("goes back to line ", line0, 0), phrase
+    }
+}
+
+# The jump that skips a whole loop.
+function loop_top_where {
+    regs rbx s0 : *Stmt
+          r12 bp : *Block
+          r13 line0 : i64
+    stack spell : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        lea s0.body, bp
+        mov s0.line, line0
+        mov block_lines(bp, line0), spell
+        mov say5("skips the loop, ", spell, ",", 0, 0), phrase
+    }
+}
+
+# The jump at the bottom of a loop, back to its first line.
+function loop_bot_where {
+    regs rbx s0 : *Stmt
+          r12 bp : *Block
+          r13 line0 : i64
+          r14 n0 : i64
+          r15 s1 : *Stmt
+    stack stmts : **Stmt
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        mov s0.line, line0
+        lea s0.body, bp
+        mov bp.n, n0
+        if n0 > 0 {
+            mov bp.stmts, stmts
+            mov stmts[0], s1
+            mov s1.line, line0
+        }
+        mov say_num("goes back to line ", line0, 0), phrase
+    }
+}
+
+# 1 when s already holds a jump line.
+function has_jump {
+    regs rbx s0 : reads *u8
+          r12 n0 : i64
+          r13 i : i64
+          r14 k : i64
+          r15 ch : u8
+    stack y : i64
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        if s0 = 0 {
+            mov 0, yes
+            return
+        }
+        mov str_length(s0), n0
+        mov 0, i
+        loop {
+            mov i, k
+            add 5, k
+            cmp n0, k
+            jg break
+            mov 0, y
+            mov s0[i], ch
+            if ch = 'j' {
+                mov i, k
+                add 1, k
+                mov s0[k], ch
+                if ch = 'u' {
+                    mov i, k
+                    add 2, k
+                    mov s0[k], ch
+                    if ch = 'm' {
+                        mov i, k
+                        add 3, k
+                        mov s0[k], ch
+                        if ch = 'p' {
+                            mov i, k
+                            add 4, k
+                            mov s0[k], ch
+                            if ch = 9 { mov 1, y }
+                        }
+                    }
+                }
+            }
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, yes
+    }
 }
 
 function note_jump {
-    return
+    regs rbx w0 : *RegWalk
+          r12 line0 : i64
+          r13 st0 : *State
+          r14 jump0 : reads *u8
+          r15 where0 : reads *u8
+          rbp i : i64
+    stack y : i64
+          quiet : i64
+          top : *Prog
+          prog0 : *Prog
+          fn0 : *FuncDef
+          got : *FuncDef
+          n0 : *Noted
+          spell : reads *u8
+          cond : reads *u8
+          setter : *Stmt
+          mixed : i64
+          reach : i64
+          sb : StrBuf
+          bp : *StrBuf
+          status : i64
+          raw : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov line, line0
+        mov st, st0
+        mov jump, jump0
+        mov where, where0
+        mov regs_line, y
+        if y < 0 { return }
+        mov w0.quiet, quiet
+        if quiet > 0 { return }
+        mov w0.prog, prog0
+        mov regs_top, top
+        if prog0 != top { return }
+        mov st0.reachable, reach
+        if reach = 0 { return }
+        mov st0.flags.setter, setter
+        if setter = 0 { return }
+        mov st0.flags.mixed, mixed
+        if mixed != 0 { return }
+        mov w0.func, fn0
+        mov 0, i
+        loop {
+            cmp nnoted, i
+            jge break
+            mov noted_at(noted, i), n0
+            mov n0.line, y via rax
+            if y = line0 {
+                mov n0.func, got via rax
+                if got = fn0 {
+                    mov n0.txt, spell via rax
+                    if spell = 0 { lea t_empty, spell }
+                    mov has_jump(spell), y
+                    if y != 0 { return }
+                    mov jump_condition(prog0, setter, jump0), cond
+                    if cond = 0 { lea t_empty, cond }
+                    lea sb, bp
+                    mov strbuf_init(bp), status
+                    if status != 0 { call stop() }
+                    call buf_add(bp, spell)
+                    call buf_add(bp, "jump\t")
+                    call buf_add(bp, jump0)
+                    call buf_add(bp, ": ")
+                    if where0 = 0 { lea t_empty, where0 }
+                    call buf_add(bp, where0)
+                    call buf_add(bp, " when ")
+                    call buf_add(bp, cond)
+                    call buf_add(bp, "\n")
+                    mov sb.p, raw
+                    lea t_empty, spell
+                    if raw != 0 { mov raw as reads *u8, spell via rax }
+                    mov spell, n0.txt via rax
+                    return
+                }
+            }
+            inc i
+        }
+    }
 }
 
+# A statement no path reaches, and everything inside it.
 function note_never {
-    return
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 none : *State
+          r14 i : i64
+          r15 bp : *Block
+    stack n0 : i64
+          stmts : **Stmt
+          s1 : *Stmt
+          line0 : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov unreachable(), none
+        mov s0.line, line0
+        call note_state(w0, line0, none)
+        lea s0.body, bp
+        mov bp.n, n0
+        mov bp.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov stmts[i], s1 via rax
+            call note_never(w0, s1)
+            inc i
+        }
+        lea s0.other, bp
+        mov bp.n, n0
+        mov bp.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov stmts[i], s1 via rax
+            call note_never(w0, s1)
+            inc i
+        }
+        lea s0.body, bp
+        mov bp.close_line, line0
+        if line0 > 0 { call note_state(w0, line0, none) }
+        lea s0.other, bp
+        mov bp.close_line, line0
+        if line0 > 0 { call note_state(w0, line0, none) }
+    }
 }
 
 function is_ucomi {
@@ -24967,18 +26205,21 @@ function walk_jump {
         mov s0.line, line0
         mov s0.jump, jump0
         if jump0 = 0 { lea t_empty, jump0 }
-        lea t_skips, where0
-        mov s0.has_else, y
-        if y != 0 { lea t_to_else, where0 }
+        mov jump_where(s0), where0
         call note_jump(w0, line0, in0, jump0, where0)
         call check_jump(w0, jump0, line0, in0)
         call jump_sides(w0, jump0, in0, taken, fall)
-        lea s0.body, bp
-        mov walk_body(w0, bp, fall), left
+        # The other side runs first.  gcc evaluates merge's second
+        # argument before the first, and the first note on a line wins.
+        mov fresh_state(), right
         mov s0.has_else, y
         if y != 0 {
             lea s0.other, bp
             mov walk_body(w0, bp, taken), right
+        }
+        lea s0.body, bp
+        mov walk_body(w0, bp, fall), left
+        if y != 0 {
             mov merged(left, right, w0), left
         }
         if y = 0 {
@@ -25016,9 +26257,7 @@ function walk_leave {
         mov s0.jump, jump0
         if jump0 != 0 {
             mov s0.line, line0
-            lea t_leaves, where0
-            mov s0.kind, k
-            if k = S_CONTINUE { lea t_go_back, where0 }
+            mov leave_where(s0, ls), where0
             call note_jump(w0, line0, in0, jump0, where0)
             call check_jump(w0, jump0, line0, in0)
             call jump_sides(w0, jump0, in0, taken, fall)
@@ -25084,12 +26323,17 @@ function walk_if {
         }
         lea st0.flags, fp
         call no_flags(fp, line0, t_the_if)
-        lea s0.body, bp
-        mov walk_body(w0, bp, st0), left
+        # The other side runs first.  gcc evaluates merge's second
+        # argument before the first, so a break there is recorded first.
+        mov fresh_state(), right
         mov s0.has_else, y
         if y != 0 {
             lea s0.other, bp
             mov walk_body(w0, bp, st0), right
+        }
+        lea s0.body, bp
+        mov walk_body(w0, bp, st0), left
+        if y != 0 {
             mov merged(left, right, w0), left
         }
         if y = 0 {
@@ -25413,6 +26657,7 @@ function walk_loop {
           oldb : *u8
           loops : *LoopState
           mark : *Stmt
+          where0 : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -25423,7 +26668,8 @@ function walk_loop {
         mov s0.jump, jump0
         if jump0 != 0 {
             mov s0.line, line0
-            call note_jump(w0, line0, in0, jump0, t_skip_loop)
+            mov loop_top_where(s0), where0
+            call note_jump(w0, line0, in0, jump0, where0)
             call check_jump(w0, jump0, line0, in0)
             call jump_sides(w0, jump0, in0, taken, fall)
         }
@@ -25489,7 +26735,8 @@ function walk_loop {
         if jump0 != 0 {
             lea s0.body, bp
             mov bp.close_line, line0
-            call note_jump(w0, line0, endst, jump0, t_go_back)
+            mov loop_bot_where(s0), where0
+            call note_jump(w0, line0, endst, jump0, where0)
             call check_jump(w0, jump0, line0, endst)
         }
         mov w0.loops, loops
@@ -25963,6 +27210,825 @@ function regcheck_function {
     }
 }
 
+# 1 when reg is newly marked in the 32-byte set.
+function take_reg {
+    stack ch : u8
+
+    mov 0, yes
+    if base = 0 { return }
+    if reg < 0 { return }
+    if reg >= REG_N { return }
+    mov base[reg], ch
+    if ch != 0 { return }
+    mov 1, ch
+    mov ch, base[reg]
+    mov 1, yes
+}
+
+# How many registers one preserve saves.  A bare preserve saves each named register once.
+function one_save {
+    regs rbx d0 : *Decl
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 i : i64
+          r15 n0 : i64
+          r10 pa0 : *Param
+          r9 rent0 : *RegEntry
+    stack all0 : i64
+          mark : u8[32]
+          raw : *u8
+          base : *Param
+          rbase : *RegEntry
+          regn : i64
+          y : i64
+          nm : reads *u8
+
+    preserve rbx, r9, r10, r12-r15 {
+        mov d, d0
+        mov f, f0
+        mov s, s0
+        mov 0, n
+        if s0 = 0 { return }
+        mov s0.all_regs, all0
+        if all0 = 0 {
+            mov s0.nregs, n
+            return
+        }
+        lea mark, raw
+        call zero_bytes(raw, 32)
+        mov 0, n0
+        mov d0.nparams, y
+        mov d0.params, base
+        mov 0, i
+        loop {
+            cmp y, i
+            jge break
+            lea base[i], pa0 via rax
+            mov pa0.reg, regn
+            mov take_reg(raw, regn), regn
+            add regn, n0
+            inc i
+        }
+        mov d0.has_result, y
+        if y != 0 {
+            mov d0.result_name, nm
+            if nm != 0 {
+                mov d0.result_reg, regn
+                mov take_reg(raw, regn), regn
+                add regn, n0
+            }
+        }
+        mov f0.nregs, y
+        mov f0.named, rbase
+        mov 0, i
+        loop {
+            cmp y, i
+            jge break
+            lea rbase[i], rent0 via rax
+            mov rent0.reg, regn
+            mov take_reg(raw, regn), regn
+            add regn, n0
+            inc i
+        }
+        mov n0, n
+    }
+}
+
+# Preserve slots in this block and in the blocks inside it.
+function count_saves {
+    regs rbx b0 : *Block
+          r12 d0 : *Decl
+          r13 f0 : *FuncDef
+          r14 i : i64
+          r15 nsum : i64
+    stack n0 : i64
+          stmts : **Stmt
+          s0 : *Stmt
+          k : i64
+          bp : *Block
+          part : i64
+
+    preserve rbx, r12-r15 {
+        mov b, b0
+        mov d, d0
+        mov f, f0
+        mov 0, nsum
+        if b0 = 0 {
+            mov 0, n
+            return
+        }
+        mov b0.n, n0
+        mov b0.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov stmts[i], s0 via rax
+            if s0 != 0 {
+                mov s0.kind, k via rax
+                if k = S_PRESERVE {
+                    mov one_save(d0, f0, s0), part
+                    add part, nsum
+                }
+                lea s0.body, bp via rax
+                mov count_saves(bp, d0, f0), part
+                add part, nsum
+                lea s0.other, bp via rax
+                mov count_saves(bp, d0, f0), part
+                add part, nsum
+            }
+            inc i
+        }
+        mov nsum, n
+    }
+}
+
+# Arguments a c function takes on the stack: parameters left at REG_NONE.
+function c_stack_n {
+    regs rbx d0 : *Decl
+          r12 i : i64
+          r13 n0 : i64
+          r14 regn : i64
+          r15 pa : *Param
+    stack base : *Param
+          y : i64
+
+    preserve rbx, r12-r15 {
+        mov d, d0
+        mov 0, n
+        if d0 = 0 { return }
+        mov d0.is_c, y
+        if y = 0 { return }
+        mov d0.nparams, y
+        mov d0.params, base
+        mov 0, i
+        mov 0, n0
+        loop {
+            cmp y, i
+            jge break
+            lea base[i], pa via rax
+            mov pa.reg, regn
+            if regn = REG_NONE { inc n0 }
+            inc i
+        }
+        mov n0, n
+    }
+}
+
+# The most stack slots a c call in this block takes.
+function out_slots_n {
+    regs rbx p0 : *Prog
+          r12 b0 : *Block
+          r13 i : i64
+          r14 most : i64
+          r15 s0 : *Stmt
+    stack n0 : i64
+          stmts : **Stmt
+          k : i64
+          bp : *Block
+          part : i64
+          nm : reads *u8
+          cal : *Decl
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov b, b0
+        mov 0, most
+        if b0 = 0 {
+            mov 0, n
+            return
+        }
+        mov b0.n, n0
+        mov b0.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov stmts[i], s0
+            if s0 != 0 {
+                mov s0.kind, k
+                if k = S_CALL {
+                    mov s0.callee, nm
+                    if nm != 0 {
+                        mov find_decl(p0, nm), cal
+                        mov c_stack_n(cal), part
+                        if part > most { mov part, most }
+                    }
+                }
+                lea s0.body, bp
+                mov out_slots_n(p0, bp), part
+                if part > most { mov part, most }
+                lea s0.other, bp
+                mov out_slots_n(p0, bp), part
+                if part > most { mov part, most }
+            }
+            inc i
+        }
+        mov most, n
+    }
+}
+
+# A number or a pointer.  Arrays and structs are left out.
+function one_value {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov 0, yes
+        if ty = 0 { return }
+        mov ty.letter, k
+        if k = 'i' { mov 1, yes }
+        if k = 'u' { mov 1, yes }
+        if k = '*' { mov 1, yes }
+    }
+}
+
+# Offsets of f's stack names, in order, and the frame's stack bytes through outb.
+function lay_slots {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 i : i64
+          r14 n0 : i64
+          r15 ent : *BufEntry
+          rbp ob : *i64
+    stack sbase : *BufEntry
+          at0 : *i64
+          raw : *u8
+          bytes : i64
+          fill : i64
+          al : i64
+          sz : i64
+          off : i64
+          q : i64
+          rem : i64
+          ty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov f, f0
+        mov outb, ob
+        mov 0, at
+        mov 0, q
+        if ob != 0 { mov q, ob[0] }
+        if f0 = 0 { return }
+        mov f0.nslots, n0
+        mov f0.slots, sbase
+        if n0 <= 0 { return }
+        mov n0, bytes
+        imul 8, bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        mov raw as *i64, at0
+        mov 0, fill
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            lea sbase[i], ent via rax
+            mov 1, al
+            mov 0, sz
+            mov ent.type, ty
+            if ty != 0 {
+                mov type_align(p0, ty), al
+                if al < 1 { mov 1, al }
+                mov type_size(p0, ty), sz
+            }
+            mov fill, off
+            add al, off
+            sub 1, off
+            idiv al, off -> q, rem
+            mov q, off
+            imul al, off
+            mov off, at0[i] via rax
+            mov off, fill
+            add sz, fill
+            inc i
+        }
+        mov fill, q
+        add 7, q
+        idiv 8, q -> q, rem
+        imul 8, q
+        if ob != 0 { mov q, ob[0] }
+        mov at0, at
+    }
+}
+
+# 1 when nm is one of the n names.
+function listed_has {
+    regs rbx base0 : *Listed
+          r12 n0 : i64
+          r13 nm0 : reads *u8
+          r14 i : i64
+          r15 cur : *Listed
+    stack y : i64
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov n, n0
+        mov nm, nm0
+        if n0 <= 0 {
+            mov 0, yes
+            return
+        }
+        if base0 = 0 {
+            mov 0, yes
+            return
+        }
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            lea base0[i], cur
+            mov eq(cur.name, nm0), y
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+# One data line, when this function uses that number or pointer.
+function emit_data {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 d0 : *Decl
+          r14 v0 : *DataEntry
+          r15 y : i64
+    stack used : i64
+          nm : reads *u8
+          fnm : reads *u8
+          sym : reads *u8
+          tsp : reads *u8
+          un : reads *u8
+          nused : i64
+          nch : i64
+          list : *Listed
+          imp : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov f, f0
+        mov d, d0
+        mov v, v0
+        mov imported, imp
+        if v0 = 0 { return }
+        mov one_value(v0.type), y
+        if y = 0 { return }
+        mov 0, used
+        mov d0.never_returns, y
+        if y != 0 { mov 1, used }
+        mov f0.name, fnm
+        if fnm = 0 { lea t_empty, fnm }
+        mov eq(fnm, "start"), y
+        if y != 0 { mov 1, used }
+        mov v0.name, nm
+        if nm = 0 { lea t_empty, nm }
+        mov d0.nused, nused
+        mov d0.used, list
+        mov listed_has(list, nused, nm), y
+        if y != 0 { mov 1, used }
+        mov d0.nch_vars, nch
+        mov d0.ch_vars, list
+        mov listed_has(list, nch, nm), y
+        if y != 0 { mov 1, used }
+        if used = 0 { return }
+        mov nm, sym
+        mov p0.is_lib, y
+        if y != 0 {
+            if imp = 0 {
+                mov v0.is_public, y
+                if y = 0 {
+                    mov p0.unit, un
+                    if un = 0 { lea t_empty, un }
+                    mov say5(un, ".", nm, 0, 0), sym
+                }
+            }
+        }
+        mov type_text(v0.type), tsp
+        if tsp = 0 { lea t_empty, tsp }
+        if sym = 0 { lea t_empty, sym }
+        call print("data\t", fnm, "\t", nm, "\t", tsp, "\t", sym, "\n")
+    }
+}
+
+# stackat and data lines for each function of this file.
+function regs_places {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 f0 : *FuncDef
+          r14 d0 : *Decl
+          r15 bases : **FuncDef
+          r10 k0 : i64
+          r9 ent0 : *BufEntry
+          rbp v0 : *DataEntry
+    stack nfn : i64
+          k : i64
+          y : i64
+          saves : i64
+          outn : i64
+          sb : i64
+          pad : i64
+          off : i64
+          printed : i64
+          units : i64
+          nslot : i64
+          sbase : *BufEntry
+          ent : *BufEntry
+          offs : *i64
+          bp : *Block
+          sp : *i64
+          hold : i64
+          nm : reads *u8
+          fnm : reads *u8
+          tsp : reads *u8
+          raw : *u8
+          arr : **u8
+          v : *DataEntry
+          basev : *DataEntry
+
+    preserve rbx, rbp, r9, r10, r12-r15 {
+        mov p, p0
+        if p0 = 0 { return }
+        mov p0.body, bases
+        mov p0.n_body, nfn
+        mov 0, i
+        loop {
+            cmp nfn, i
+            jge break
+            mov bases[i], f0
+            mov 0, d0
+            lea t_empty, fnm
+            if f0 != 0 {
+                mov f0.name, fnm
+                if fnm = 0 { lea t_empty, fnm }
+                mov find_decl(p0, fnm), d0
+            }
+            if d0 != 0 {
+                # A program that uses C lowers start under the name main,
+                # and the place list then has nothing under the name start.
+                mov p0.is_lib, y
+                if y = 0 {
+                    mov p0.with_c, y
+                    if y != 0 { mov eq(fnm, "start"), y }
+                    if y != 0 { mov 0, d0 }
+                }
+            }
+            if d0 != 0 {
+                lea hold, sp
+                mov lay_slots(p0, f0, sp), offs
+                mov hold, sb
+                lea f0.body, bp
+                mov count_saves(bp, d0, f0), saves
+                mov 0, outn
+                mov 0, pad
+                mov p0.with_c, y
+                if y != 0 {
+                    lea f0.body, bp
+                    mov out_slots_n(p0, bp), outn
+                    mov sb, units
+                    idiv 8, units -> units, k
+                    mov outn, k
+                    add saves, k
+                    add units, k
+                    and 1, k
+                    if k = 0 { mov 8, pad }
+                }
+                mov f0.name, fnm
+                if fnm = 0 { lea t_empty, fnm }
+                mov f0.nslots, nslot
+                mov f0.slots, sbase
+                mov 0, k
+                loop {
+                    cmp nslot, k
+                    jge break
+                    mov k, k0
+                    lea sbase[k0], ent0 via rax
+                    mov slot_hidden(ent0), y
+                    if y = 0 {
+                        mov one_value(ent0.type), y
+                        if y != 0 {
+                            mov 0, off
+                            if offs != 0 { mov offs[k0], off via rax }
+                            mov -8, printed
+                            sub sb, printed
+                            sub pad, printed
+                            add off, printed
+                            mov ent0.name, nm
+                            if nm = 0 { lea t_empty, nm }
+                            mov type_text(ent0.type), tsp
+                            if tsp = 0 { lea t_empty, tsp }
+                            call print("stackat\t", fnm, "\t", nm, "\t", tsp, "\t", printed, "\n")
+                        }
+                    }
+                    inc k
+                }
+                mov p0.n_variable, nslot
+                mov p0.variable, basev
+                mov 0, k
+                loop {
+                    cmp nslot, k
+                    jge break
+                    mov k, k0
+                    lea basev[k0], v0 via rax
+                    call emit_data(p0, f0, d0, v0, 0)
+                    inc k
+                }
+                mov p0.n_imp_d, nslot
+                mov p0.imp_d, arr
+                mov 0, k
+                loop {
+                    cmp nslot, k
+                    jge break
+                    mov k, k0
+                    mov arr[k0], raw via rax
+                    if raw != 0 {
+                        mov raw as *DataEntry, v0
+                        call emit_data(p0, f0, d0, v0, 1)
+                    }
+                    inc k
+                }
+            }
+            inc i
+        }
+    }
+}
+
+# An absolute path when path is relative.  An absolute path is kept.
+function abs_path {
+    regs rbx path0 : *u8
+          r12 n0 : i64
+          r13 raw : *u8
+          r14 ch : u8
+    stack buf : u8[4096]
+          b : StrBuf
+          bp : *StrBuf
+          st : i64
+          spell : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov path, path0
+        if path0 = 0 {
+            mov 0, s
+            return
+        }
+        mov path0[0], ch
+        if ch = '/' {
+            mov path0, s
+            return
+        }
+        lea buf, raw
+        mov readlink("/proc/self/cwd", raw, 4095), n0
+        if n0 < 1 {
+            mov path0, s
+            return
+        }
+        if n0 > 4094 { mov 4094, n0 }
+        mov 0, ch
+        mov ch, buf[n0]
+        lea b, bp
+        mov strbuf_init(bp), st
+        if st != 0 { call stop() }
+        lea buf, raw
+        mov raw as reads *u8, spell
+        call buf_add(bp, spell)
+        call buf_add(bp, "/")
+        mov path0 as reads *u8, spell
+        call buf_add(bp, spell)
+        mov b.p, raw
+        if raw = 0 {
+            mov path0, s
+            return
+        }
+        mov raw, s
+    }
+}
+
+# The path jp10 regs prints for this library.  The built-in copy wins, and
+# a program that uses C reads print_c.j10 for use print.
+function lib_path {
+    regs rbx top0 : *Prog
+          r12 child0 : *Prog
+          r13 dir : *u8
+          r14 chosen : *u8
+          r15 y : i64
+    stack nm : reads *u8
+          rd : reads *u8
+          built : *u8
+          scall : reads *u8
+          libn : i64
+
+    preserve rbx, r12-r15 {
+        mov top, top0
+        mov child, child0
+        mov child0.path, chosen
+        mov child0.unit, nm
+        if nm = 0 { lea t_empty, nm }
+        mov syscall_file as reads *u8, scall
+        mov dir_prefix(scall), dir
+        mov dir as reads *u8, rd
+        mov join_lib(rd, nm), built
+        mov built as reads *u8, rd
+        mov exists_file(rd), y
+        if y != 0 { mov built, chosen }
+        mov 0, y
+        if top0 != 0 {
+            mov top0.is_lib, libn
+            if libn = 0 { mov top0.with_c, y }
+        }
+        if y != 0 { mov eq(nm, "print"), y }
+        if y != 0 {
+            mov dir as reads *u8, rd
+            mov join_lib(rd, "print_c"), built
+            mov built as reads *u8, rd
+            mov exists_file(rd), y
+            if y != 0 {
+                mov 0, y
+                if chosen != 0 {
+                    mov chosen as reads *u8, rd
+                    mov dir as reads *u8, scall
+                    mov begins(rd, scall), y
+                }
+                if y != 0 { mov built, chosen }
+            }
+        }
+        mov 0, y
+        if chosen != 0 {
+            mov syscall_file as reads *u8, rd
+            mov eq(rd, t_sys), y
+        }
+        if y != 0 {
+            mov chosen as reads *u8, rd
+            mov dir as reads *u8, scall
+            mov begins(rd, scall), y
+            if y != 0 { mov abs_path(chosen), chosen }
+        }
+        mov chosen, s
+    }
+}
+
+# 1 when this library name was already printed.
+function seen_has {
+    regs rbx set0 : *NameSet
+          r12 nm0 : reads *u8
+          r13 i : i64
+          r14 n0 : i64
+          r15 y : i64
+    stack names : **u8
+          one : *u8
+          ro : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov set, set0
+        mov nm, nm0
+        if set0 = 0 {
+            mov 0, yes
+            return
+        }
+        mov set0.n, n0
+        mov set0.names, names
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov names[i], one via rax
+            mov one as reads *u8, ro
+            mov eq(ro, nm0), y
+            if y != 0 {
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+# use lines, children first, each library name once.
+function emit_uses {
+    regs rbx top0 : *Prog
+          r12 p0 : *Prog
+          r13 set0 : *NameSet
+          r14 i : i64
+          r15 child : *Prog
+    stack n0 : i64
+          kids : **Prog
+          nm : reads *u8
+          y : i64
+          path0 : *u8
+          spell : reads *u8
+          np : *i64
+          rp : *i64
+          arr : **u8
+          one : *u8
+
+    preserve rbx, r12-r15 {
+        mov top, top0
+        mov p, p0
+        mov set, set0
+        if p0 = 0 { return }
+        mov p0.n_child, n0
+        mov p0.child, kids
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov 0, child
+            if kids != 0 { mov kids[i], child }
+            if child != 0 {
+                mov child.unit, nm
+                if nm = 0 { lea t_empty, nm }
+                mov seen_has(set0, nm), y
+                if y = 0 {
+                    call emit_uses(top0, child, set0)
+                    mov seen_has(set0, nm), y
+                    if y = 0 {
+                        lea set0.n, np
+                        lea set0.room, rp
+                        mov set0.names, arr
+                        mov copy_name(nm), one
+                        mov push_ptr(arr, np, rp, one), arr
+                        mov arr, set0.names
+                        mov lib_path(top0, child), path0
+                        mov path0 as reads *u8, spell
+                        if spell = 0 { lea t_empty, spell }
+                        call print("use\t", nm, "\t", spell, "\n")
+                    }
+                }
+            }
+            inc i
+        }
+    }
+}
+
+# jp10 regs FILE [LINE] [SYSCALLS].  A bad line is an error.  Anything else
+# this command does not understand is the usage text.
+function regs_run {
+    regs rbx n0 : i64
+          r12 args0 : **u8
+          r13 path0 : *u8
+          r14 prog : *Prog
+          r15 y : i64
+    stack ok : i64
+          line : i64
+          def : reads *u8
+          spell : reads *u8
+          raw : *u8
+          set : NameSet
+          sp : *NameSet
+
+    preserve rbx, r12-r15 {
+        mov narg, n0
+        mov args, args0
+        mov 0, ok
+        if n0 = 3 { mov 1, ok }
+        if n0 = 4 { mov 1, ok }
+        if n0 = 5 { mov 1, ok }
+        if ok = 0 {
+            call eprint(t_cmd_usage)
+            call exit(2)
+        }
+        mov args0[2], path0
+        mov 0, line
+        lea t_sys, def
+        mov copy_name(def), syscall_file
+        if n0 = 4 {
+            mov args0[3], raw
+            mov raw as reads *u8, spell
+            mov line_number(spell), y
+            if y >= 1 { mov y, line }
+            if y < 1 { mov raw, syscall_file via rax }
+        }
+        if n0 = 5 {
+            mov args0[3], raw
+            mov raw as reads *u8, spell
+            mov line_number(spell), y
+            mov y, line
+            if line < 1 {
+                call eprint("jp10: error: ", spell, " is not a line number\n    Write it as: jp10 regs FILE 12\n")
+                call exit(1)
+            }
+            mov args0[4], raw
+            mov raw, syscall_file via rax
+        }
+        call regs_request(line)
+        mov read_one(path0), prog
+        call regs_set_top(prog)
+        call check_tree(prog)
+        call place_funcs(prog, 0)
+        call place_libs(prog)
+        call reach_from(prog)
+        lea set, sp
+        mov sp as *u8, raw
+        call zero_bytes(raw, sizeof(NameSet))
+        call emit_uses(prog, prog, sp)
+        call regs_places(prog)
+        call regs_report(prog)
+        call exit(0)
+    }
+}
+
 function unreachable {
     mov fresh_state(), st
 }
@@ -26054,6 +28120,10 @@ function start {
             call public_report(prog)
             call change_notes(path0)
             call exit(0)
+        }
+        mov eq(path0, "regs"), y
+        if y = 1 {
+            call regs_run(argc, argv)
         }
         mov 0, ok
         if argc = 2 { mov 1, ok }
