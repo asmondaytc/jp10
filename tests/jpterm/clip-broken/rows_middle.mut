@@ -1,0 +1,7 @@
+# A word ends at its first full stop, also in the middle.
+file jpselect.j10
+old
+            if more != 0 { continue }          # it is, if one that is not left off follows
+new
+            if more != 0 { break }
+end

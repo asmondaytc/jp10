@@ -13,10 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MOST = 4000 };
+enum { MOST = 4000, OFF = 100 };
+/* The kind: 1 for what words are made of, OFF for that too, but left off where
+ * a word ends, 2 for a space, and one of its own for each other. */
 static const struct { const char *bytes; int wide; int kind; } letters[] = {
     { "a", 1, 1 }, { "b", 1, 1 }, { "Z", 1, 1 }, { "7", 1, 1 }, { "_", 1, 1 }, { " ", 1, 2 }, { " ", 1, 2 }, { " ", 1, 2 },
-    { "-", 1, 3 }, { "=", 1, 4 }, { "/", 1, 5 }, { "\303\251", 1, 1 }, { "\303\267", 1, 6 }, { "\302\265", 1, 7 },
+    { "-", 1, 1 }, { "=", 1, 1 }, { "/", 1, 1 }, { ".", 1, OFF }, { ".", 1, OFF }, { ":", 1, OFF }, { "?", 1, OFF }, { ",", 1, 3 }, { "(", 1, 4 }, { "\303\251", 1, 1 }, { "\303\267", 1, 6 }, { "\302\265", 1, 7 },
     { "\316\261", 1, 1 }, { "\342\224\200", 1, 8 }, { "\344\270\255", 2, 1 }, { "\360\237\230\200", 2, 1 } };
 enum { LETTERS = sizeof letters / sizeof *letters };
 struct put { int letter, line, x, y; };                 /* one character; a line's end has letter -1 */
@@ -66,6 +68,25 @@ static void screen(FILE *f)
     if (last > 0) for (k = 0; k < n; k++) puts_[k].y -= last;
 }
 static int kind(int k) { return puts_[k].letter < 0 ? -1 : letters[puts_[k].letter].kind; }
+static int in_word(int k) { return kind(k) == 1 || kind(k) == OFF; }
+/* The word at c: from *a to *b.  All that words are made of, on both sides, and
+ * then what is left off goes from the end.  If c went with it, or is in no word,
+ * it is c and its equals. */
+static void word(int c, int *a, int *b)
+{
+    int line = puts_[c].line;
+    *a = *b = c;
+    if (in_word(c)) {
+        while (*a > 0 && puts_[*a - 1].line == line && puts_[*a - 1].y >= 0 && in_word(*a - 1)) --*a;
+        while (*b + 1 < n && puts_[*b + 1].line == line && in_word(*b + 1)) ++*b;
+        while (*b >= *a && kind(*b) == OFF) --*b;
+        if (*b >= c) return;
+        *a = *b = c;
+    }
+#define SAME(k) (puts_[k].letter >= 0 && !strcmp(letters[puts_[k].letter].bytes, letters[puts_[c].letter].bytes))
+    while (*a > 0 && puts_[*a - 1].line == line && puts_[*a - 1].y >= 0 && SAME(*a - 1)) --*a;
+    while (*b + 1 < n && puts_[*b + 1].line == line && SAME(*b + 1)) ++*b;
+}
 /* Spaces at the very end, in the row where the line ends, do not count: is
  * character k one of them? */
 static int blank(int k)
@@ -140,8 +161,9 @@ int main(int argc, char **argv)
                 x0 = x1 = puts_[c].x + any(letters[puts_[c].letter].wide);
                 y0 = y1 = puts_[c].y;
                 a = b = c;
-                while (a > 0 && puts_[a - 1].line == puts_[c].line && puts_[a - 1].y >= 0 && (by == 3 || kind(a - 1) == kind(c))) a--;
-                while (puts_[b + 1].line == puts_[c].line && b + 1 < n && puts_[b + 1].letter >= 0 && (by == 3 || kind(b + 1) == kind(c))) b++;
+                if (by == 2) word(c, &a, &b);
+                while (by == 3 && a > 0 && puts_[a - 1].line == puts_[c].line && puts_[a - 1].y >= 0) a--;
+                while (by == 3 && b + 1 < n && puts_[b + 1].line == puts_[c].line && puts_[b + 1].letter >= 0) b++;
                 w = expected(puts_[a].x, puts_[a].y, by == 3 ? cols + 1 : puts_[b].x + letters[puts_[b].letter].wide, puts_[b].y, want);
             }
             g = run(argv[2], file, x0, y0, x1, y1, by, got);

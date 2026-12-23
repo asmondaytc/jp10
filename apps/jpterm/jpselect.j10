@@ -8,6 +8,12 @@
 # A line that was too long for its row is one line.  Spaces at the end of a
 # line are left out, as the screen cannot tell them from what was never
 # written.  A wide character is taken whole, once the mouse is past it.
+#
+# A word is made so that a web address is one, which xterm has only where the
+# system's settings say so: letters, digits and : / . ? = & - _ % + ~ # @.
+# What ends a sentence is not in it: of a word's end . : and ? are left off,
+# as many as there are; , ; ! brackets and quotes are in no word.  Any other
+# character, and one left off, goes with equal ones beside it.
 library jpselect
 use print
 use heap
@@ -45,14 +51,22 @@ functions
         returns rax i32                # 1: this cell is in it
 
     # ---- the library's own ----
-    kind(rdi c: u32)                   # characters of one kind side by side are a word
+    kind(rdi c: u32)                   # WORD: words are made of it; or c
         returns rax u32
+    ends_off(rdi c: u32)               # 1: it is left off a word's end
+        returns rax i32
     style_at(rbx s: *Screen, rdi x: i64, rsi y: i64)
         returns rax u32
         changes rcx, rdi, r11
-    kind_at(rbx s: *Screen, rdi x: i64, rsi y: i64)
+    char_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # a space where nothing is
         returns rax u32
         changes rcx, rdi, r11
+    next(rbx s: *Screen, rbp r: *Range)        # x1 and y1 go to the line's next cell
+        returns rax i32                # 1; 0: there is none
+        changes rcx, rdx, rsi, rdi, r11
+    word_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # what a word there is made of: WORD, or
+        returns rax u32                # its character, also for one that is left off
+        changes rcx, rdx, rsi, rdi, r11
     joined(rbx s: *Screen, rsi y: i64) # does row y's line go on below?  Its CELL_ marks, or 0
         returns rax u32
         changes rcx, rdi, r11
@@ -62,15 +76,21 @@ functions
     word_start(rbx s: *Screen, rbp r: *Range)  # x0 and y0 go back to it
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
     word_end(rbx s: *Screen, rbp r: *Range)    # x1 and y1, on a character, go after the last
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
 
 code
 function kind {
-    if c = 0 || c = ' ' { return ' ' }
-    if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_' { return WORD }
+    if c = 0 { return ' ' }
+    if (c >= '0' && c <= ':') || (c >= 'a' && c <= 'z') || (c >= '?' && c <= 'Z') || (c >= '-' && c <= '/') { return WORD }
+    if c = '_' || c = '=' || c = '&' || c = '%' || c = '+' || c = '~' || c = '#' { return WORD }
     if c < 0xC0 || c = 0xD7 || c = 0xF7 { return c }
     if (c >= 0x2000 && c <= 0x2BFF) || (c >= 0x3000 && c <= 0x303F) { return c }       # signs
     return WORD
+}
+
+function ends_off {
+    if c = '.' || c = ':' || c = '?' { return 1 }
+    return 0
 }
 
 function style_at {
@@ -82,19 +102,18 @@ function style_at {
     return at[x].style
 }
 
-function kind_at {
+function char_at {
     regs  rax lines : **Cell
           rcx at    : *Cell
-          rdi c     : u32
-          rax k     : u32
+          rax c     : u32
 
     mov s.lines, lines
     mov lines[y], at
     test CELL_TAIL, at[x].style
     jz { dec x }
     mov at[x].ch, c
-    mov kind(c), k
-    return k
+    if c = 0 { return ' ' }
+    return c
 }
 
 function joined {
@@ -137,16 +156,74 @@ function row_end {
     }
 }
 
+function next {
+    regs  rdx x : i64
+          rsi y : i64
+          rax k : u32
+          rcx ends : i64               # after the row's last cell
+
+    mov r.x1, x
+    mov r.y1, y
+    inc x
+    mov joined(s, y), k
+    mov s.cols, ends
+    if k != 0 {
+        test CELL_SKIP, k
+        jz { dec ends }
+    }
+    if x >= ends {
+        if k = 0 { return 0 }
+        inc y
+        if y >= s.rows { return 0 }
+        mov 0, x
+    }
+    mov x, r.x1
+    mov y, r.y1
+    return 1
+}
+
+function word_at {
+    stack place : Range
+    regs  r12 first : u32
+          rax c     : u32
+          rax k     : u32
+          rdi one   : u32
+          rax more  : i32
+          rbp r     : *Range
+
+    preserve rbp, r12 {
+        lea place, r
+        mov x, r.x1
+        mov y, r.y1
+        mov char_at(s, x, y), c
+        mov c, first
+        mov kind(first), k
+        if k != WORD { return first }
+        loop {                         # what is left off has nothing but such after it
+            mov char_at(s, r.x1, r.y1), c
+            mov c, one
+            mov kind(one), k
+            if k != WORD { return first }
+            mov ends_off(one), more
+            if more = 0 { return WORD }
+            mov next(s, r), more
+            if more = 0 { return first }
+        }
+    }
+}
+
 function word_start {
     regs  r8  what : u32
           r9  x    : i64
           rsi y    : i64
           rax k    : u32
           rdx up   : i64
+          rdi c    : u32
 
     mov r.x0, x
     mov r.y0, y
-    mov kind_at(s, x, y), what
+    mov word_at(s, x, y), what
+    mov r.y0, y
     loop {
         if x > 0 {
             dec x
@@ -161,7 +238,11 @@ function word_start {
             and CELL_SKIP, k
             if k != 0 { dec x }
         }
-        mov kind_at(s, x, y), k
+        mov char_at(s, x, y), k
+        if what = WORD {
+            mov k, c
+            mov kind(c), k
+        }
         if k != what { break }
         mov x, r.x0
         mov y, r.y0
@@ -170,34 +251,34 @@ function word_start {
 
 function word_end {
     regs  r8  what : u32
-          r9  x    : i64
-          rsi y    : i64
+          r9  x    : i64               # the last one that is in it
+          r10 y    : i64
           rax k    : u32
-          rdx ends : i64               # after the row's last cell
+          rdi c    : u32
+          rax more : i32
 
     mov r.x1, x
     mov r.y1, y
-    mov kind_at(s, x, y), what
+    mov word_at(s, x, y), what
     loop {
-        mov x, r.x1                    # the last one that is in it
-        mov y, r.y1
-        inc x
-        mov s.cols, ends
-        mov joined(s, y), k
-        if k != 0 {
-            test CELL_SKIP, k
-            jz { dec ends }
+        mov next(s, r), more
+        if more = 0 { break }
+        mov char_at(s, r.x1, r.y1), k
+        if what = WORD {
+            mov k, c
+            mov kind(c), k
+            if k != WORD { break }
+            mov ends_off(c), more
+            if more != 0 { continue }          # it is, if one that is not left off follows
+            mov WORD, k
         }
-        if x >= ends {
-            if k = 0 { break }
-            inc y
-            if y >= s.rows { break }
-            mov 0, x
-        }
-        mov kind_at(s, x, y), k
-        cmp what, k
-    } je
-    inc r.x1
+        if k != what { break }
+        mov r.x1, x
+        mov r.y1, y
+    }
+    inc x
+    mov x, r.x1
+    mov y, r.y1
 }
 
 function select_range {

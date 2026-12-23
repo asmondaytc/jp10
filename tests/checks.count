@@ -37,7 +37,7 @@
 30    151   151
 31    40    40
 32    108   108
-33    81    81
+33    87    87
 
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of
@@ -57,7 +57,7 @@ jpscreen-tmux     12   12
 jpscreen-widths   1    1
 xwin-capitals     2    2
 jpterm            108  108
-jpclip            81   81
+jpclip            87   87
 
 # The least there must be of the files some checks go through.
 broken-copies   123   123

@@ -1,0 +1,7 @@
+# The full stop after an address is in it.
+file jpselect.j10
+old
+    if c = '.' || c = ':' || c = '?' { return 1 }
+new
+    if c = ':' || c = '?' { return 1 }
+end

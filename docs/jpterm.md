@@ -31,10 +31,12 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 | | |
 | --- | --- |
 | Drag with the left button | Selects. The text can be pasted at once |
-| Double click, triple click | A word (letters, digits and `_`), or a whole line, however many rows it has. Drag on to take more of them |
+| Double click, triple click | A word or a web address, or a whole line, however many rows it has. Drag on to take more of them |
 | Middle button, or Shift+Insert | Pastes what was selected last, here or in another program |
 | Ctrl+Shift+C | Copies the selection to the clipboard. With nothing selected, the clipboard stays as it is |
 | Ctrl+Shift+V | Pastes the clipboard |
+
+**A word** is made of letters, digits and `: / . ? = & - _ % + ~ # @`, so a double click anywhere in `http://a.b/c_d-e?f=1&g=2` takes all of it. What ends a sentence is left off: `. : ?` at the end, as many as there are; and `, ; !`, brackets and quotes are in no word. So `see http://a.b/c.` gives the address without the full stop, and `(http://a.b)` without the brackets. A click on something left off, or on any other sign, takes that sign and equal ones beside it. This is on purpose, whatever xterm does: its own words are letters, digits and `_`, and Ubuntu sets its xterm to take addresses too, with what follows them, in `/etc/X11/app-defaults/XTerm` (`charClass`), where Debian has that line as a comment.
 
 Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too long for its row is copied as one line, and spaces at the end of a line are left out. In a paste, a line end is Enter, and control characters other than tabs are left out. A program that asks for it, as bash does, gets a paste in brackets (`ESC [200~` and `ESC [201~`), so that a pasted command waits for Enter; without them each line runs at once. The text is there for others while `jpterm` runs, and goes with it. A paste of more than 64 MB is not pasted at all.
 

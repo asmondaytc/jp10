@@ -71,6 +71,20 @@ if [ $n = 0 ] && [ "$(cat "$W"/model.* | wc -l)" = "$(echo $seeds | wc -w)" ]; t
 else
     fail "parts of random screens: the text the model has" "$(cat "$W"/model.* | head -12)"
 fi
+# Words: jpterm's own rule, case by case
+wrong=
+k=0
+while IFS='|' read -r line from to want; do
+    case $line in '#'*) continue ;; esac
+    k=$((k + 1))
+    got=$(printf '%b' "$(printf '%s' "$line" | sed 's/\\/\\0/g')" | "$D/jptext" 40 8 "$from" 0 "$to" 0 2; echo .)
+    [ "$got" = "$(printf '%b.' "$(printf '%s' "$want" | sed 's/\\/\\0/g')")" ] || wrong="$wrong|$line at $from to $to: \"${got%.}\", and not \"$want\""
+done < "$T/words.cases"
+if [ -z "$wrong" ] && [ $k = "$(grep -vc '^#' "$T/words.cases")" ] && [ $k -ge 55 ]; then
+    pass "a double click takes a word or a whole web address, without what ends the sentence: $k cases"
+else
+    fail "a double click takes a word or a whole web address" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"
+fi
 if command -v tmux > /dev/null; then
     # (its socket is in TMPDIR, or in /tmp where that name is too long for one)
     tm=${TMPDIR:-/tmp}
@@ -182,7 +196,10 @@ server second -screen 0 1400x900x24
 (
     trap - EXIT
     export DISPLAY=":$number"
-    xterm -b 0 -bw 0 +sb -geometry 80x24+0+0 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
+    # (charClass: xterm's own words, only _ besides letters and digits, as it is
+    # without a setting.  Ubuntu's /etc/X11/app-defaults/XTerm sets more, for web
+    # addresses, by a patch of Ubuntu's; Debian's has that line as a comment.)
+    xterm -xrm '*charClass: 95:48' -b 0 -bw 0 +sb -geometry 80x24+0+0 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
     xterm=$!
     await test -e "$W/there"
     eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --class xterm | tail -1)" | grep -E '^(WIDTH|HEIGHT)=')"
@@ -205,13 +222,16 @@ while read -r what; do
                                        # a line, and a word goes on past a wrap at a wide character
         "drag 0 11 20 11"|"drag 60 12 0 0") sed -i 's/ *$//' "$W/xterm.$k" ;;
         "drag 2 11 8 11") printf 'aces\n' > "$W/xterm.$k" ;;      # and past the text is past the line
+        # and what words are made of: words.cases has jpterm's rule
+        "clicks 2 14 1"|"clicks 2 16 1") printf '%s' '--==' > "$W/xterm.$k" ;;
+        "clicks 2 8 4"|"clicks 2 13 4") printf '%s' 'http://a.b/c_d-e?f=1&g=2' > "$W/xterm.$k" ;;
         "clicks 2 30 7") printf '\344\270\255' >> "$W/xterm.$k" ;;
     esac
     [ -s "$W/jpterm.$k" ] && cmp -s "$W/xterm.$k" "$W/jpterm.$k" \
         || wrong="$wrong|$what: \"$(cat "$W/jpterm.$k" 2> /dev/null)\", and xterm has \"$(cat "$W/xterm.$k" 2> /dev/null)\""
 done < "$W/steps"
 if [ -z "$wrong" ] && [ $k = 44 ]; then
-    pass "$k drags, double and triple clicks select what they do in xterm"
+    pass "$k drags, double and triple clicks select what they do in xterm, but for words, which web addresses are here"
 else
     fail "drags, double and triple clicks select what they do in xterm" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"
 fi
