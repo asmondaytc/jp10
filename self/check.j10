@@ -356,10 +356,18 @@ struct  Prog {
             nblocks: i64
         }
         # A preserve block the walk is inside, with the notes it copied.
+        # saved is filled when the block opens.  The parser does not keep it.
         OpenBlock {
             stmt: *Stmt
             copy: RegInfo[REG_N]
             stamp: i64
+            saved: i64[REG_N]
+            nsaved: i64
+        }
+        # The registers one preserve or restore line names.
+        RegList {
+            at: i64[REG_N]
+            n: i64
         }
         # The walk of one function.  fit_old is the notes from before fit
         # wrote its destination.  mixed is the "different paths" marker.
@@ -384,6 +392,8 @@ struct  Prog {
             slot_of: *i64
             nslots: i64
             mixed: *Stmt
+            local_regs: *i64
+            nlocals: i64
         }
 
 data    syscall_file : *u8 = 0
@@ -1513,6 +1523,25 @@ functions
         changes rdi, rsi, r11
     carry_stack_addr(rdi w: *RegWalk, rsi st: *State, rdx dst: *Place, rcx made: i64, r8 line: i64)
         changes rax, rsi, rdi, r11
+    fill_saved(rdi w: *RegWalk, rsi s: *Stmt, rdx out: *RegList)
+        changes r11
+    block_at(rdi base: *OpenBlock, rsi i: i64)
+        returns rax out: *OpenBlock
+    put_back(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx copy: *RegInfo, r8 copy_stamp: i64, r9 line: i64)
+        changes rax, rdx, rsi, rdi, r11
+        uses    word_names, word_kinds
+    close_block(rdi w: *RegWalk, rsi st: *State, rdx b: *OpenBlock, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+        uses    word_names, word_kinds
+    close_blocks(rdi w: *RegWalk, rsi st: *State, rdx down_to: i64, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+        uses    word_names, word_kinds
+    do_restore(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+        uses    word_names, word_kinds
+    check_exit(rdi w: *RegWalk, rsi st: *State, rdx line: i64, rcx what: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -21551,6 +21580,453 @@ function carry_stack_addr {
         lea st0.notes, ri
         mov reg_at(ri, slotn), ri
         mov made0, ri.stack_addr
+    }
+}
+
+# Preserve and restore.  place_funcs does not call these yet.
+# fill_saved rebuilds the saved list from the line and the function's locals.
+# A preserve block copies that list onto OpenBlock when the walk opens it.
+# The from-statement on a restore is for --check in lower.c.  This walk skips it.
+
+function fill_saved {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 out0 : *RegList
+          r14 i : i64
+          r15 n : i64
+          rbp regn : i64
+    stack all0 : i64
+          nregs0 : i64
+          nloc : i64
+          locals : *i64
+          seen : i64
+          cur : i64
+          isave : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov out, out0
+        mov 0, n
+        mov 0, out0.n
+        mov s0.all_regs, all0
+        if all0 = 0 {
+            mov s0.nregs, nregs0
+            mov 0, i
+            loop {
+                cmp nregs0, i
+                jge break
+                mov s0.reg_ids[i], regn
+                mov regn, out0.at[n]
+                inc n
+                inc i
+            }
+            mov n, out0.n
+            return
+        }
+        mov w0.local_regs, locals
+        if locals = 0 { return }
+        mov w0.nlocals, nloc
+        mov 0, i
+        loop {
+            cmp nloc, i
+            jge break
+            mov locals[i], regn
+            mov 0, seen
+            mov i, isave
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                mov out0.at[i], cur
+                if cur = regn {
+                    mov 1, seen
+                    break
+                }
+                inc i
+            }
+            mov isave, i
+            if seen = 0 {
+                mov regn, out0.at[n]
+                inc n
+            }
+            inc i
+        }
+        mov n, out0.n
+    }
+}
+
+# blocks[i].  OpenBlock's stride is not a power of two.
+function block_at {
+    regs rbx base0 : *OpenBlock
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *OpenBlock
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(OpenBlock), off
+        add off, raw
+        mov raw as *OpenBlock, out0
+        mov out0, out
+    }
+}
+
+function put_back {
+    regs rbx w0 : *RegWalk
+          r12 regn : i64
+          r13 copy0 : *RegInfo
+          r14 ri : *RegInfo
+          r15 base : *RegInfo
+    stack rline : i64
+          rstamp : i64
+          quiet : i64
+          bad : i64
+          path0 : *u8
+          rof : reads *u8
+          rnm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov r, regn
+        mov copy, copy0
+        lea st.notes, base
+        mov reg_at(base, regn), ri
+        mov 0, bad
+        mov ri.result_line, rline
+        if rline != 0 {
+            mov ri.result_stamp, rstamp
+            if rstamp > copy_stamp { mov 1, bad }
+        }
+        if bad = 1 {
+            mov w0.quiet, quiet
+            if quiet = 0 {
+                mov w0.path, path0
+                mov reg_text(regn), rnm
+                mov ri.result_of, rof
+                if rof = 0 { lea t_empty, rof }
+                call eprint(path0, ":", line, ": error: restoring ", rnm, " here would throw away the result of ", rof, " from line ", rline, ", which nothing has read\n    Read the result first, or keep it in a register this restore leaves alone.\n")
+                call exit(1)
+            }
+        }
+        call copy_reg(ri, copy0)
+    }
+}
+
+function close_block {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 b0 : *OpenBlock
+          r14 i : i64
+          r15 regn : i64
+          rbp copy0 : *RegInfo
+    stack line0 : i64
+          ns : i64
+          stamp0 : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov b, b0
+        mov line, line0
+        mov b0.nsaved, ns
+        mov 0, i
+        loop {
+            cmp ns, i
+            jge break
+            mov b0.saved[i], regn
+            lea b0.copy, copy0
+            mov reg_at(copy0, regn), copy0
+            mov b0.stamp, stamp0
+            call put_back(w0, st0, regn, copy0, stamp0, line0)
+            inc i
+        }
+    }
+}
+
+# Close blocks from the innermost down through index down_to.
+# Blocks numbered below down_to stay open.
+function close_blocks {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 i : i64
+          r14 b0 : *OpenBlock
+          r15 base : *OpenBlock
+    stack down0 : i64
+          line0 : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov down_to, down0
+        mov line, line0
+        mov w0.nblocks, i
+        loop {
+            if down0 >= i { break }
+            sub 1, i
+            mov w0.blocks, base
+            mov block_at(base, i), b0
+            call close_block(w0, st0, b0, line0)
+        }
+    }
+}
+
+function do_restore {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 i : i64
+          r15 regn : i64
+          rbp gp : *RegList
+    stack got : RegList
+          from0 : *Stmt
+          mark0 : *Stmt
+          by0 : *Stmt
+          all0 : i64
+          exc : i64
+          wide : i64
+          quiet : i64
+          drop : i64
+          n : i64
+          nregs0 : i64
+          j : i64
+          skip : i64
+          seen : i64
+          cur : i64
+          want : i64
+          line0 : i64
+          fline : i64
+          path0 : *u8
+          rnm : reads *u8
+          stamp0 : i64
+          base : *RegInfo
+          copy0 : *RegInfo
+          bad : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov w0.quiet, quiet
+        mov w0.mixed, mark0
+        mov s0.line, line0
+        mov s0.nregs, nregs0
+        mov 0, wide
+        mov 0, n
+        mov s0.all_regs, all0
+        if all0 != 0 { mov 1, wide }
+        mov s0.is_except, exc
+        if exc != 0 { mov 1, wide }
+        mov 0, drop
+        lea got, gp
+        if wide = 1 {
+            mov st0.last_plain, from0
+            if from0 = 0 {
+                if quiet = 0 {
+                    mov w0.path, path0
+                    call eprint(path0, ":", line0, ": error: there is no plain preserve line before this restore\n    restore puts back what a preserve line saved.  A preserve block restores itself.\n")
+                    call exit(1)
+                }
+            }
+            if from0 = mark0 {
+                if quiet = 0 {
+                    mov w0.path, path0
+                    call eprint(path0, ":", line0, ": error: different paths reach this restore from different preserve lines\n    Every path must arrive with the same preserve as the latest one.  Name the registers to restore, or move the preserve.\n")
+                    call exit(1)
+                }
+            }
+            if from0 = 0 { return }
+            if from0 = mark0 { return }
+            call fill_saved(w0, from0, gp)
+            mov 1, drop
+            mov gp.n, n
+            if exc != 0 {
+                if quiet = 0 {
+                    mov 0, j
+                    loop {
+                        cmp nregs0, j
+                        jge break
+                        mov s0.reg_ids[j], regn
+                        mov 0, seen
+                        mov 0, i
+                        loop {
+                            cmp n, i
+                            jge break
+                            mov gp.at[i], cur
+                            if cur = regn { mov 1, seen }
+                            inc i
+                        }
+                        if seen = 0 {
+                            mov w0.path, path0
+                            mov reg_text(regn), rnm
+                            mov from0.line, fline via rax
+                            call eprint(path0, ":", line0, ": error: ", rnm, " was not saved by the preserve on line ", fline, "\n    restore except only leaves out registers that preserve saved.\n")
+                            call exit(1)
+                        }
+                        inc j
+                    }
+                }
+            }
+        }
+        if wide = 0 {
+            call fill_saved(w0, s0, gp)
+            mov gp.n, n
+        }
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov gp.at[i], regn
+            mov 0, skip
+            if drop = 1 {
+                mov regn, want
+                mov 0, j
+                loop {
+                    cmp nregs0, j
+                    jge break
+                    mov s0.reg_ids[j], regn
+                    if regn = want {
+                        mov 1, skip
+                        break
+                    }
+                    inc j
+                }
+                mov want, regn
+            }
+            if skip = 0 {
+                mov st0.saved_by[regn], by0
+                mov 0, bad
+                if by0 = 0 {
+                    if quiet = 0 {
+                        mov w0.path, path0
+                        mov reg_text(regn), rnm
+                        call eprint(path0, ":", line0, ": error: ", rnm, " was not preserved on every path to this line\n    Preserve it with a plain preserve line on every path first.  A preserve block's copy cannot be restored: the block restores itself.\n")
+                        call exit(1)
+                    }
+                    mov 1, bad
+                }
+                if by0 = mark0 {
+                    if quiet = 0 {
+                        mov w0.path, path0
+                        mov reg_text(regn), rnm
+                        call eprint(path0, ":", line0, ": error: ", rnm, " was preserved by different preserve lines on different paths to this line\n    Every path must reach this restore from the same preserve.\n")
+                        call exit(1)
+                    }
+                    mov 1, bad
+                }
+                if bad = 0 {
+                    lea st0.saved, base
+                    mov reg_at(base, regn), copy0
+                    mov st0.saved_stamp[regn], stamp0
+                    call put_back(w0, st0, regn, copy0, stamp0, line0)
+                }
+            }
+            inc i
+        }
+    }
+}
+
+function check_exit {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 i : i64
+          r14 d0 : *Decl
+          r15 ri : *RegInfo
+          rbp regn : i64
+    stack line0 : i64
+          what0 : reads *u8
+          path0 : *u8
+          quiet : i64
+          orig : i64
+          nm0 : reads *u8
+          rnm : reads *u8
+          base : *RegInfo
+          has : i64
+          made0 : i64
+          changed : i64
+          y : i64
+          skip : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov st0.reachable, i
+        if i = 0 { return }
+        mov line, line0
+        mov what, what0
+        mov w0.exits, regn
+        add 1, regn
+        mov regn, w0.exits
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            lea st0.notes, base
+            mov reg_at(base, i), ri
+            mov ri.original, orig
+            if orig = 0 { mov 0, w0.all_original[i] }
+            inc i
+        }
+        mov w0.quiet, quiet
+        if quiet > 0 { return }
+        mov w0.decl, d0
+        mov w0.path, path0
+        mov d0.has_result, has
+        if has != 0 {
+            mov d0.result_name, nm0
+            if nm0 != 0 {
+                mov d0.result_reg, regn
+                call read_name(w0, st0, regn, nm0, line0)
+            }
+        }
+        mov d0.has_result, has
+        if has != 0 {
+            mov d0.result_reg, regn
+            lea st0.notes, base
+            mov reg_at(base, regn), ri
+            mov ri.stack_addr, made0
+            if made0 != 0 {
+                mov d0.name, nm0
+                if nm0 = 0 { lea t_empty, nm0 }
+                call eprint(path0, ":", line0, ": error: ", nm0, " returns an address on its own stack, made on line ", made0, "\n    The stack is given back when ", nm0, " returns, so the address would point to nothing.  Put what it points to in data or buffers, or let the caller pass a pointer.\n")
+                call exit(1)
+            }
+        }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov 0, skip
+            if i = RSP { mov 1, skip }
+            lea st0.notes, base
+            mov reg_at(base, i), ri
+            mov ri.original, orig
+            if orig != 0 { mov 1, skip }
+            if skip = 0 {
+                mov decl_changes(d0, i), y
+                if y != 0 { mov 1, skip }
+            }
+            if skip = 0 {
+                mov d0.has_result, has
+                if has != 0 {
+                    mov d0.result_reg, regn
+                    if regn = i { mov 1, skip }
+                }
+            }
+            if skip = 0 {
+                mov ri.changed_line, changed
+                mov reg_text(i), rnm
+                mov d0.name, nm0
+                if nm0 = 0 { lea t_empty, nm0 }
+                call eprint(path0, ":", changed, ": error: line ", changed, " changes ", rnm, ", which is not in the changes of ", nm0, ", and nothing puts ", rnm, " back before ", what0, " on line ", line0, "\n    List ", rnm, " in changes, or preserve it and restore it before every way out.\n")
+                call exit(1)
+            }
+            inc i
+        }
     }
 }
 
