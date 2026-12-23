@@ -1,0 +1,7 @@
+# A pipe that gets the number 0, 1 or 2 is not moved out of the way.
+file lib/process.j10
+old
+    if fd > 2 { return fd }
+new
+    if fd >= 0 { return fd }
+end

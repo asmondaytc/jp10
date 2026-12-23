@@ -1172,6 +1172,13 @@ check_libs() {   # JP10
     tests/files/walkprint "$L9/difficult" > "$L9/walk.bin" 2> /dev/null
     grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
     cmp -s "$L9/find.list" "$L9/walk.list" || { why="the walk differs from find"; return 1; }
+    $j10 build tests/process/processdrive.j10 2> /dev/null && $j10 build tests/process/withc.j10 2> /dev/null \
+        || { why="processdrive or withc does not build"; return 1; }
+    sh tests/process/compare.sh tests/process/processdrive tests/tools/proctell tests/process/withc \
+        "$L9/process" > "$L9/process.out" 2>&1
+    why=$(sed -n 's/^FAIL //p' "$L9/process.out" | head -1)
+    [ -z "$why" ] && grep -q '^pass in a program that uses C' "$L9/process.out" \
+        || { why="process: ${why:-compare.sh did not end}"; return 1; }
     $j10 build tests/hash/hashcheck.j10 2> /dev/null || { why="hashcheck does not build"; return 1; }
     [ -f "$L9/hash.want" ] || writes hashagree "$L9"
     tests/hash/hashcheck "$L9/hash.data" 2> /dev/null | cmp -s - "$L9/hash.want" \
@@ -3578,6 +3585,23 @@ for kind in normal check; do
     done
     [ "$sb_ok" = yes ] && ok "strbuf: 3 x 100,000 random steps agree with a C model, the zero byte always there, nothing left on the heap ($kind build)" \
         || bad "strbuf agrees with a C model ($kind build)" "$sb_ok"
+done
+
+# process: running other programs, against what sh and env (C's execvp) do;
+# after each run the same files are open, the same signals ignored, and no
+# child and nothing on the heap is left
+jbuild normal tests/process/withc.j10 2> "$S9/build.err" || bad "withc builds" "$(cat "$S9/build.err")"
+for kind in normal junk check; do
+    jbuild $kind tests/process/processdrive.j10 2> "$S9/build.err" \
+        || bad "processdrive builds ($kind)" "$(cat "$S9/build.err")"
+    sh tests/process/compare.sh tests/process/processdrive tests/tools/proctell tests/process/withc \
+        "$S9/process" > "$S9/process.out" 2>&1
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "process: ${line#pass } ($kind build)" ;;
+            "FAIL "*) bad "process: ${line#FAIL } ($kind build)" "$(grep -F -A12 -e "$line" "$S9/process.out" | sed 1d)" ;;
+        esac
+    done < "$S9/process.out"
 done
 
 # hash: every length from 0 to 1000, whole and in pieces, and a large file,

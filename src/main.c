@@ -60,7 +60,7 @@
 
 /* The libraries that come with JP10 */
 static const char *const libraries[] = { "print", "strings", "arena", "heap", "term", "files", "sort",
-                                         "strbuf", "hash", "cstd",
+                                         "strbuf", "hash", "process", "cstd",
                                          "cmath", "sdl2", "gtk3", NULL };
 
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the

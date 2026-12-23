@@ -374,6 +374,12 @@ Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is l
 | `munmap(addr, len)`, `mprotect(addr, len, prot)` | `i32` |
 | `mremap(addr, old_len, new_len, flags)` | `i64`: the address, maybe moved with `MREMAP_MAYMOVE` |
 | `ioctl(fd, request, arg)`, `poll(fds, count, timeout_ms)` | `i32` |
+| `fork()` | `i32`: 0 in the copy, its process id in this program. To run another program, use `process` (section 22) |
+| `execve(path, args, env)` | `i32`: another program in the place of this one; it only comes back with an error |
+| `wait4(pid, status, options, usage)` | `i32`: the child that ended |
+| `pipe2(fds, flags)`, `dup2(fd, new_fd)`, `fcntl(fd, command, arg)` | `i32` |
+| `setsid()`, `rt_sigaction(signal, action, old, mask_size)` | `i32` |
+| `exit_group(status)` | Never returns. In a program that uses C, `exit` is C’s, and this one is not |
 
 Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY`, `O_RDWR` and `O_APPEND`; for `mmap`, `PROT_NONE`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE` and `MAP_ANONYMOUS`.
 
@@ -742,7 +748,62 @@ function start {
 }
 ```
 
-## 22. Calling C
+## 22. Running other programs: use process
+
+| Function | Does | Gives |
+| --- | --- | --- |
+| `run_wait(args)` | Runs a program on this one’s own input and output, and waits for it | `i64`: how it ended |
+| `run_capture(args, input, length, out, errors)` | Gives it `length` bytes to read, waits, and adds what it writes to the `StrBuf` `out`, and its standard error to `errors` | `i64`: how it ended |
+| `run_forget(args)` | Starts it and goes on. It lives on when this program ends, reads nothing, and what it writes is thrown away | `i64`: 0 |
+
+**How it ended:** 0 to 255 is the program’s own exit status, and 128 + n says that signal n ended it. Below 0 it never started: -2 when there is no such program, -13 when it may not be run (`error_text` in `files` has the words). `run_capture` also gives -12 when a `StrBuf` cannot grow, with the first part in it, and -22 for a `length` below 0 or no `out`.
+
+**`args`** is the program’s name and then its arguments, and ends in 0. That 0 cannot stand in the list in `data`: leave a place for it, and put it there with `mov`. A `**u8`, such as part of `argv`, goes in with `as reads *reads *u8`. A name with a `/` in it is a path; any other is looked for in the folders of `PATH`. No shell reads the list, so a space or a `*` in an argument is just that. A file that is a script needs its `#!` line.
+
+- `errors` may be the same `StrBuf` as `out`, which then takes both as they come, or 0, which leaves standard error where this program’s own goes. `input` may be 0 when `length` is 0.
+- `run_capture` can give and take any amount at once. It waits until everything that writes there has ended, also a program the other one left running.
+- Ctrl+C while `run_wait` waits stops the other program, not this one.
+- The other program gets the environment this one was started with.
+- Text that `print` still holds comes out after what the other program writes, so call `print_end` first.
+- No zombie is left, and no file open. The three are for a program with one thread.
+
+All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
+
+```
+program sorted
+use print
+use heap
+use strbuf
+use process
+
+data    sort : reads *u8[3] = { "sort", "-r", "" }
+        none : reads *u8[2] = { "no-such-program", "" }
+
+buffers out : StrBuf
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx o : *StrBuf
+          rax s : i64
+
+    mov 0, sort[2]                     # each list ends in 0
+    mov 0, none[1]
+    lea out, o
+    mov strbuf_init(o), s
+    if s < 0 { call exit(1) }
+    mov run_capture(sort, "one\ntwo\nsix\n", 12, o, 0), s
+    call print(out.p, "status ", s, "\n")
+    call strbuf_free(o)
+    mov run_wait(none), s
+    call print("status ", s, "\n")
+    call exit(0)
+}
+```
+
+## 23. Calling C
 
 **Description files.** A C library comes in as a library whose `functions` section holds `c` lines. `lib/cstd.j10` covers C's standard library (`printf`, `qsort`, `strcmp`, `malloc` ...) and `lib/cmath.j10` its maths (`link lib m`). Only a library may have `c` and `link` lines; for C of your own, put a small one in the program's folder.
 
@@ -785,7 +846,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **GTK.** `use gtk3` brings in `lib/gtk3.j10`: windows, buttons, text boxes and dialogs, with GLib, Pango and Cairo. [gtk.md](gtk.md) works through a small program, and shows how signals, casts and GTK's memory look in JP10.
 
-## 23. Commands
+## 24. Commands
 
 | Command | Does |
 | --- | --- |
@@ -794,7 +855,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
-| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 22) |
+| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 23) |
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
@@ -803,7 +864,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
-## 24. Limits and weak spots
+## 25. Limits and weak spots
 
 - A function can have 64 numbers and pointers on its stack. Arrays do not count.
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.

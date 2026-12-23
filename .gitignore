@@ -102,6 +102,9 @@
 /tests/sort/sortcheck
 /tests/sort/sortbad
 /tests/strbuf/strbufdrive
+/tests/process/processdrive
+/tests/process/withc
+/tests/tools/proctell
 /tests/hash/hashcheck
 /tests/dupes
 /bench/primes/primes

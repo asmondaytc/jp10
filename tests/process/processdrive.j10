@@ -1,0 +1,192 @@
+# processdrive: the process library's three functions, for the tests
+#
+#   processdrive MODE INPUT COMMAND [ARGUMENTS]
+#
+#   MODE   wait     run_wait: "status N" when it has ended
+#          forget   run_forget: "status N"
+#          out      run_capture, with 0 for errors
+#          both     run_capture, with a StrBuf for each
+#          mixed    run_capture, with one StrBuf for the two
+#          bad      run_capture with a length of -1, and with no out
+#   INPUT  a file whose bytes it is given to read, or - for none (only for
+#          run_capture)
+#
+# run_capture's answer: "status N", then "out N" and the bytes, and in both
+# "err N" and the bytes.  Everything is done twice, and the second answer is
+# the one written.  At the end, on standard error, "same" when
+# this program is as it was before: the same files open, the same signals
+# ignored, no child, and nothing on the heap; or what is not.
+program processdrive
+use print
+use strings
+use heap
+use files
+use strbuf
+use process
+
+const   MAX_FILES = 256
+        F_GETFD   = 1
+        WNOHANG   = 1
+        ECHILD    = 10
+
+buffers outs  : StrBuf
+        errs  : StrBuf
+        was   : i32[MAX_FILES]         # 1: this file number is open
+        old   : i64[4]                 # struct sigaction
+        hand  : i64[32]                # what each signal's handler was
+        state : i32[1]
+
+functions
+    look(rdi first: i32)               # note the files and signals; when it is not
+        returns rax n: i64             # the first time: how many are not the same
+        changes rcx, rdx, rsi, rdi, r10, r11, was, old, hand
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function look {
+    regs  rbx k     : i64
+          r12 notes : i32
+          r13 count : i64
+          rdi fd    : i32
+          rax r     : i32
+          rcx open  : i32
+          rdx o     : *i64
+          rcx h     : i64
+
+    preserve rbx, r12, r13 {
+        mov first, notes
+        mov 0, count
+        mov 0, k
+        loop {
+            fit k, fd
+            je { mov 0, fd }           # it fits: skip
+            mov fcntl(fd, F_GETFD, 0), r
+            mov 0, open
+            if r >= 0 { mov 1, open }
+            if notes = 0 && was[k] != open { inc count }
+            mov open, was[k]
+            inc k
+            cmp MAX_FILES, k
+        } jl
+        mov 1, k
+        loop {
+            fit k, fd
+            je { mov 0, fd }
+            lea old, o
+            mov 0, old[0]
+            mov rt_sigaction(fd, 0, o as *u8, 8), r
+            mov old[0], h
+            if notes = 0 && hand[k] != h { inc count }
+            mov h, hand[k]
+            inc k
+            cmp 32, k
+        } jl
+        mov count, n
+    }
+}
+
+function start {
+    stack given  : *u8
+          size   : i64
+          answer : i64
+          rounds : i64
+    regs  rbx mode : *u8
+          r12 list : reads *reads *u8
+          r13 o    : *StrBuf
+          rbp e    : *StrBuf
+          rax t    : i32
+          rax s    : i64
+          rcx gp   : **u8
+          rdx sp   : *i64
+          rsi p    : *i32
+          rax q    : *u8
+
+    if argc < 4 {
+        call eprint("usage: processdrive wait|forget|out|both|mixed|bad INPUT COMMAND [ARGUMENTS]\n")
+        call exit(2)
+    }
+    mov argv[1], mode
+    lea argv[3], gp
+    mov gp as reads *reads *u8, list
+    mov 0, given
+    mov 0, size
+    mov 0, answer
+    mov str_compare(argv[2], "-"), t
+    if t != 0 {
+        lea given, gp
+        lea size, sp
+        mov file_read_all(argv[2], gp, sp), s
+        if s < 0 { call exit(3) }
+    }
+    call look(1)
+    mov 0, rounds
+    loop {
+        lea outs, o
+        lea errs, e
+        call strbuf_init(o)
+        call strbuf_init(e)
+        mov str_compare(mode, "wait"), t
+        if t = 0 { mov run_wait(list), answer }
+        mov str_compare(mode, "forget"), t
+        if t = 0 { mov run_forget(list), answer }
+        mov str_compare(mode, "out"), t
+        if t = 0 { mov run_capture(list, given, size, o, 0), answer }
+        mov str_compare(mode, "both"), t
+        if t = 0 { mov run_capture(list, given, size, o, e), answer }
+        mov str_compare(mode, "mixed"), t
+        if t = 0 { mov run_capture(list, given, size, o, o), answer }
+        mov str_compare(mode, "bad"), t
+        if t = 0 {
+            mov run_capture(list, given, -1, o, e), answer
+            call print("status ", answer, "\n")
+            mov run_capture(list, given, 0, 0, e), answer
+        }
+        inc rounds
+        cmp 2, rounds
+        je break
+        call strbuf_free(o)
+        call strbuf_free(e)
+    }
+    call print("status ", answer, "\n")
+    mov str_compare(mode, "wait"), t
+    if t != 0 {
+        mov str_compare(mode, "forget"), t
+        if t != 0 {
+            call print_text("out ")
+            call print_i64(outs.length)
+            call print_text("\n")
+            call print_bytes(outs.p, outs.length)
+            call print_end()
+        }
+    }
+    mov str_compare(mode, "both"), t
+    if t = 0 {
+        call print_text("err ")
+        call print_i64(errs.length)
+        call print_text("\n")
+        call print_bytes(errs.p, errs.length)
+        call print_end()
+    }
+    call strbuf_free(o)
+    call strbuf_free(e)
+    mov given, q
+    if q != 0 { call heap_free(q) }
+
+    # as it was before?
+    mov look(0), s
+    mov s, answer
+    if answer != 0 { call eprint(answer, " files or signals are not as they were\n") }
+    lea state, p
+    mov wait4(-1, p, WNOHANG, 0), t
+    if t != -ECHILD {
+        call eprint("a child is left\n")
+        mov 1, answer
+    }
+    mov heap_in_use(), s
+    if s != 0 {
+        call eprint("pieces left on the heap\n")
+        mov 1, answer
+    }
+    if answer = 0 { call eprint("same\n") }
+    call exit(0)
+}

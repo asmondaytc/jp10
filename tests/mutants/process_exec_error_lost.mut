@@ -1,0 +1,8 @@
+# A program that is not there looks as if it had ended with 127.
+file lib/process.j10
+old
+                    mov word[0], got
+                    call wait_for(pid)
+new
+                    mov pid, got
+end

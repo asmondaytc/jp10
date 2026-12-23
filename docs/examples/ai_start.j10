@@ -6,6 +6,7 @@ data    count  : i64 = 0
         total  : i64 = 0
         primes : i64[3] = { 2, 3, 5 }
         days   : i64[4] = { 31, 28, 31, 30 }
+        args   : reads *u8[3] = { "sort", "-u", "" }
 
 functions
     twice(rdi n: i64)
@@ -110,5 +111,7 @@ function start {
     fit n, small                # n goes into a smaller type, if it fits
     je { call exit(1) }         # it did not fit
     call print(small, "\n")
+    mov 0, args[2]
+    if args[2] = 0 { call print("ends in 0\n") }
     call exit(0)
 }

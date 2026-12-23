@@ -36,7 +36,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
         tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
         tests/tools/hdrcheck tests/tools/words tests/tools/jumpagree tests/tools/globagree tests/tools/sortagree \
-        tests/tools/strbufagree tests/tools/hashagree tests/tools/argmix \
+        tests/tools/strbufagree tests/tools/hashagree tests/tools/proctell tests/tools/argmix \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
@@ -78,6 +78,7 @@ clean:
 	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus tests/returncall tests/divvia
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
+	      tests/process/processdrive tests/process/withc \
 	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
 	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit

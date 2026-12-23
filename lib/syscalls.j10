@@ -160,3 +160,48 @@ syscall 93 fchown(rdi fd: i32, rsi uid: u32, rdx gid: u32)
 syscall 89 readlink(rdi path: reads *u8, rsi buf: *u8, rdx count: i64)
     returns rax i64
     changes rcx, r11
+
+# Running another program (for the process library).  fork makes a copy of
+# this program, which goes on from the same place: it gives 0 in the copy,
+# the child, and the child's process id here.  execve puts another program
+# in the place of this one, so it only comes back with an error; args and
+# env are lists of texts that end in 0.  wait4 waits for the child pid to
+# end and puts how it ended in status[0]; until then an ended child is kept
+# as a zombie.  pipe2 fills fds[0], to read, and fds[1], to write.  dup2
+# makes new_fd the same file as fd.  exit_group ends this program at once,
+# also where exit is C's: for a child after fork, which must not write out
+# what C still holds for its parent.
+syscall 57 fork()
+    returns rax i32
+    changes rcx, r11
+
+syscall 59 execve(rdi path: reads *u8, rsi args: reads *reads *u8, rdx env: reads *reads *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 61 wait4(rdi pid: i32, rsi status: *i32, rdx options: i32, r10 usage: *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 293 pipe2(rdi fds: *i32, rsi flags: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 33 dup2(rdi fd: i32, rsi new_fd: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 72 fcntl(rdi fd: i32, rsi command: i32, rdx arg: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 112 setsid()
+    returns rax i32
+    changes rcx, r11
+
+syscall 13 rt_sigaction(rdi signal: i32, rsi action: reads *u8, rdx old: *u8, r10 mask_size: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 231 exit_group(rdi status: i32)
+    returns never

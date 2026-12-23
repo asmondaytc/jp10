@@ -22,12 +22,12 @@
 15   8     8
 16   15    15
 17   6     6
-18   114   114
+18   118   118
 19   20    20
 20   408   408
 21   84    84
 22   51    51
-23   61    61
+23   136    136
 24   95    95
 25    122   122
 26    44    44
@@ -49,7 +49,7 @@ mdedit            97   97
 mdedit-x11        94   94
 
 # The least there must be of the files some checks go through.
-broken-copies   96    96
+broken-copies   104   104
 wc-files       1736  1736
 tac-files      1770  1770
 regs-files     141   141
