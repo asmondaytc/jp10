@@ -1601,7 +1601,7 @@ mutant_tests() {   # MUT
     all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
-        main.c) first=files ;;
+        main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
