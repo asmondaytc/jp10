@@ -1,14 +1,17 @@
 ######################################################################
-##  check.j10: names, types, layout, places, instructions, decimals, if, calls, print
+##  check.j10: names, types, layout, places, instructions, decimals, if,
+##             calls, print, library names
 ######################################################################
-# Pieces 1, 2, 3, 4, 5, 6 and 7 of the checks.  The same errors, warnings
-# and exit code as ./jp10 check for this part: global names, functions,
-# c lines, callbacks, the register and stack names of each body, constant
-# values, struct layout, where a place lives, the instruction that uses
-# it, including a decimal, a test in if, the arguments and result of a
-# call, print, the shape of a return, stack arguments and carry, preserve,
-# asm and blocks.  A place is resolved before it is checked.  The first error
-# wins, as in src/check.c.  A warning is printed and the check goes on.
+# Pieces 1, 2, 3, 4, 5, 6 and 7 of the checks, and the library-name half
+# of piece 8.  The same errors, warnings and exit code as ./jp10 check
+# for this part: global names, functions, c lines, callbacks, the register
+# and stack names of each body, constant values, struct layout, where a
+# place lives, the instruction that uses it, including a decimal, a test
+# in if, the arguments and result of a call, print, the shape of a return,
+# stack arguments and carry, preserve, asm and blocks, a public name that
+# clashes with a library, and a private struct in a public type.  A place
+# is resolved before it is checked.  The first error wins, as in
+# src/check.c.  A warning is printed and the check goes on.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -980,6 +983,36 @@ functions
     copy_name(rdi s: reads *u8)
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+    at_const(rdi row: *ConstEntry, rsi ix: i64)
+        returns rax ent: *ConstEntry
+    at_shape(rdi row: *StructDef, rsi ix: i64)
+        returns rax ent: *StructDef
+    at_data(rdi row: *DataEntry, rsi ix: i64)
+        returns rax ent: *DataEntry
+    at_buf(rdi row: *BufEntry, rsi ix: i64)
+        returns rax ent: *BufEntry
+    at_text(rdi row: *TextEntry, rsi ix: i64)
+        returns rax ent: *TextEntry
+    at_decl(rdi row: *Decl, rsi ix: i64)
+        returns rax ent: *Decl
+    at_param(rdi row: *Param, rsi ix: i64)
+        returns rax ent: *Param
+    at_field(rdi row: *Field, rsi ix: i64)
+        returns rax ent: *Field
+    seek_name(rdi p: *Prog, rsi nm: reads *u8, rdx limit: i64, rcx filep: **u8, r8 linep: *i64, r9 libp: *reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    clash_one(rdi p: *Prog, rsi libn: reads *u8, rdx nm: reads *u8, rcx where: *u8, r8 line: i64, r9 use_line: i64, r10 limit: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    clash_imports(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    private_shape(rdi p: *Prog, rsi ty: *Type)
+        returns rax found: *StructDef
+        changes rcx, rdx, rsi, rdi, r8-r11
+    report_private(rdi path: *u8, rsi line: i64, rdx what: reads *u8, rcx nm: reads *u8, r8 sn: reads *u8)
+        returns never
+    check_public_types(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     arg_text(rdi n: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -14758,15 +14791,884 @@ function check_asm_decl {
     }
 }
 
+# One entry of an array.  The base and the result are registers: an indexed
+# address of one of these values does not fit in two scratch registers when
+# both live on the stack.
+function at_const {
+    regs rbx row0 : *ConstEntry
+          r12 ent0 : *ConstEntry
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_shape {
+    regs rbx row0 : *StructDef
+          r12 ent0 : *StructDef
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_data {
+    regs rbx row0 : *DataEntry
+          r12 ent0 : *DataEntry
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_buf {
+    regs rbx row0 : *BufEntry
+          r12 ent0 : *BufEntry
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_text {
+    regs rbx row0 : *TextEntry
+          r12 ent0 : *TextEntry
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_decl {
+    regs rbx row0 : *Decl
+          r12 ent0 : *Decl
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_param {
+    regs rbx row0 : *Param
+          r12 ent0 : *Param
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+function at_field {
+    regs rbx row0 : *Field
+          r12 ent0 : *Field
+          r13 ix0 : i64
+
+    preserve rbx, r12, r13 {
+        mov row, row0
+        mov ix, ix0
+        lea row0[ix0], ent0 via rax
+        mov ent0, ent
+    }
+}
+
+# The first existing declaration of a name: own entries of a category, then
+# public names of libraries already accepted, category by category.
+function seek_name {
+    regs rbx prog : *Prog
+          r12 name : reads *u8
+          r13 limit0 : i64
+          r14 i : i64
+          r15 n : i64
+          rbp j : i64
+    stack y : i64
+          nm0 : reads *u8
+          flag : i64
+          hitl : i64
+          hitf : *u8
+          unit : reads *u8
+          filep0 : **u8
+          linep0 : *i64
+          libp0 : *reads *u8
+          cbase : *ConstEntry
+          cent : *ConstEntry
+          sbase : *StructDef
+          sent : *StructDef
+          dbase : *DataEntry
+          dent : *DataEntry
+          bbase : *BufEntry
+          bent : *BufEntry
+          tbase : *TextEntry
+          tent : *TextEntry
+          fbase : *Decl
+          dc : *Decl
+          kids : **Prog
+          child : *Prog
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov nm, name
+        mov limit, limit0
+        mov filep, filep0
+        mov linep, linep0
+        mov libp, libp0
+        if name = 0 { lea t_empty, name }
+        mov 0, i
+        mov prog.n_constant, n
+        mov prog.constant, cbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_const(cbase, i), cent
+            mov cent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov cent.file, hitf via rax
+                if hitf = 0 { mov prog.path, hitf }
+                mov cent.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov prog.child, kids
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_constant, n
+                mov child.constant, cbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_const(cbase, i), cent
+                    mov cent.is_public, flag via rax
+                    if flag != 0 {
+                        mov cent.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov cent.file, hitf via rax
+                            if hitf = 0 { mov child.path, hitf via rax }
+                            mov cent.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, i
+        mov prog.n_shape, n
+        mov prog.shape, sbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_shape(sbase, i), sent
+            mov sent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov prog.path, hitf
+                mov sent.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_shape, n
+                mov child.shape, sbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_shape(sbase, i), sent
+                    mov sent.is_public, flag via rax
+                    if flag != 0 {
+                        mov sent.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov child.path, hitf via rax
+                            mov sent.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, i
+        mov prog.n_variable, n
+        mov prog.variable, dbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_data(dbase, i), dent
+            mov dent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov prog.path, hitf
+                mov dent.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_variable, n
+                mov child.variable, dbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_data(dbase, i), dent
+                    mov dent.is_public, flag via rax
+                    if flag != 0 {
+                        mov dent.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov child.path, hitf via rax
+                            mov dent.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, i
+        mov prog.n_memo, n
+        mov prog.memo, bbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_buf(bbase, i), bent
+            mov bent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov prog.path, hitf
+                mov bent.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_memo, n
+                mov child.memo, bbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_buf(bbase, i), bent
+                    mov bent.is_public, flag via rax
+                    if flag != 0 {
+                        mov bent.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov child.path, hitf via rax
+                            mov bent.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, i
+        mov prog.n_literal, n
+        mov prog.literal, tbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_text(tbase, i), tent
+            mov tent.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov prog.path, hitf
+                mov tent.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_literal, n
+                mov child.literal, tbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_text(tbase, i), tent
+                    mov tent.is_public, flag via rax
+                    if flag != 0 {
+                        mov tent.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov child.path, hitf via rax
+                            mov tent.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, i
+        mov prog.n_declaration, n
+        mov prog.declaration, fbase
+        loop {
+            cmp n, i
+            jge break
+            mov at_decl(fbase, i), dc
+            mov dc.name, nm0 via rax
+            mov eq(nm0, name), y
+            if y != 0 {
+                mov prog.path, hitf
+                mov dc.line, hitl via rax
+                mov hitf, filep0[0] via rax
+                mov hitl, linep0[0] via rax
+                mov 0, libp0[0]
+                mov 1, yes
+                return
+            }
+            inc i
+        }
+        mov 0, j
+        loop {
+            cmp limit0, j
+            jge break
+            mov kids[j], child via rax
+            if child != 0 {
+                mov 0, i
+                mov child.n_declaration, n
+                mov child.declaration, fbase via rax
+                loop {
+                    cmp n, i
+                    jge break
+                    mov at_decl(fbase, i), dc
+                    mov dc.is_public, flag via rax
+                    if flag != 0 {
+                        mov dc.name, nm0 via rax
+                        mov eq(nm0, name), y
+                        if y != 0 {
+                            mov child.path, hitf via rax
+                            mov dc.line, hitl via rax
+                            mov child.unit, unit via rax
+                            mov hitf, filep0[0] via rax
+                            mov hitl, linep0[0] via rax
+                            mov unit, libp0[0] via rax
+                            mov 1, yes
+                            return
+                        }
+                    }
+                    inc i
+                }
+            }
+            inc j
+        }
+        mov 0, yes
+    }
+}
+
+# One public name of a library joining this file.  An own name, or another
+# library's public name, is an error.
+function clash_one {
+    regs rbx prog : *Prog
+          r12 lib0 : reads *u8
+          r13 name : reads *u8
+          r14 where0 : *u8
+          r15 line0 : i64
+          rbp use0 : i64
+    stack limit0 : i64
+          y : i64
+          hitl : i64
+          path0 : *u8
+          hitf : *u8
+          hitlib : reads *u8
+          hitn : reads *u8
+          filep : **u8
+          linep : *i64
+          libp : *reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov libn, lib0
+        mov nm, name
+        mov where, where0
+        mov line, line0
+        mov use_line, use0
+        mov limit, limit0
+        if lib0 = 0 { lea t_empty, lib0 }
+        if name = 0 { lea t_empty, name }
+        if where0 = 0 { mov prog.path, where0 }
+        mov 0, hitf
+        mov 0, hitl
+        mov 0, hitlib
+        lea hitf, filep
+        lea hitl, linep
+        lea hitlib, libp
+        mov seek_name(prog, name, limit0, filep, linep, libp), y
+        if y = 0 { return }
+        if hitlib = 0 {
+            if hitf = 0 { mov prog.path, hitf }
+            call eprint(hitf, ":", hitl, ": error: ", name, " is also a public name of the ", lib0, " library, in ", where0, " on line ", line0, "\n    Give yours another name.\n")
+            call exit(1)
+        }
+        mov prog.path, path0
+        lea t_empty, hitn
+        if hitf != 0 { mov hitf as reads *u8, hitn }
+        call eprint(path0, ":", use0, ": error: ", name, " is a public name of both the ", hitlib, " library (", hitn, ", line ", hitl, ") and the ", lib0, " library (", where0, ", line ", line0, ")\n    Rename one of them.  Public names of every library a program uses share one set of names.\n")
+        call exit(1)
+    }
+}
+
+# Public names of each library, in use order, after that library's own check.
+function clash_imports {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 j : i64
+          r15 m : i64
+          rbp child : *Prog
+    stack flag : i64
+          line0 : i64
+          use0 : i64
+          unit : reads *u8
+          where0 : *u8
+          nm : reads *u8
+          kids : **Prog
+          ups : *i64
+          cbase : *ConstEntry
+          cent : *ConstEntry
+          sbase : *StructDef
+          sent : *StructDef
+          dbase : *DataEntry
+          dent : *DataEntry
+          bbase : *BufEntry
+          bent : *BufEntry
+          tbase : *TextEntry
+          tent : *TextEntry
+          fbase : *Decl
+          dc : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.n_child, n
+        mov prog.child, kids
+        mov prog.use_at, ups
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov kids[i], child via rax
+            if child != 0 {
+                mov ups[i], use0 via rax
+                mov child.unit, unit
+                if unit = 0 { lea t_empty, unit }
+                mov 0, j
+                mov child.n_constant, m
+                mov child.constant, cbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_const(cbase, j), cent
+                    mov cent.is_public, flag via rax
+                    if flag != 0 {
+                        mov cent.file, where0 via rax
+                        if where0 = 0 { mov child.path, where0 }
+                        mov cent.name, nm via rax
+                        mov cent.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+                mov 0, j
+                mov child.n_shape, m
+                mov child.shape, sbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_shape(sbase, j), sent
+                    mov sent.is_public, flag via rax
+                    if flag != 0 {
+                        mov child.path, where0
+                        mov sent.name, nm via rax
+                        mov sent.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+                mov 0, j
+                mov child.n_variable, m
+                mov child.variable, dbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_data(dbase, j), dent
+                    mov dent.is_public, flag via rax
+                    if flag != 0 {
+                        mov child.path, where0
+                        mov dent.name, nm via rax
+                        mov dent.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+                mov 0, j
+                mov child.n_memo, m
+                mov child.memo, bbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_buf(bbase, j), bent
+                    mov bent.is_public, flag via rax
+                    if flag != 0 {
+                        mov child.path, where0
+                        mov bent.name, nm via rax
+                        mov bent.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+                mov 0, j
+                mov child.n_literal, m
+                mov child.literal, tbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_text(tbase, j), tent
+                    mov tent.is_public, flag via rax
+                    if flag != 0 {
+                        mov child.path, where0
+                        mov tent.name, nm via rax
+                        mov tent.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+                mov 0, j
+                mov child.n_declaration, m
+                mov child.declaration, fbase
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_decl(fbase, j), dc
+                    mov dc.is_public, flag via rax
+                    if flag != 0 {
+                        mov child.path, where0
+                        mov dc.name, nm via rax
+                        mov dc.line, line0 via rax
+                        call clash_one(prog, unit, nm, where0, line0, use0, i)
+                    }
+                    inc j
+                }
+            }
+            inc i
+        }
+    }
+}
+
+# The private struct a type names, walking through pointers and arrays.
+function private_shape {
+    regs rbx prog : *Prog
+          r12 ty0 : *Type
+          r13 k : i64
+          r14 sh : *StructDef
+          r15 nm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov p, prog
+        mov ty, ty0
+        loop {
+            if ty0 = 0 { break }
+            mov ty0.letter, k
+            if k = 's' {
+                mov ty0.sname, nm
+                if nm = 0 { lea t_empty, nm }
+                mov find_shape(prog, nm), sh
+                if sh != 0 {
+                    mov sh.is_public, k
+                    if k = 0 {
+                        mov sh, found
+                        return
+                    }
+                }
+            }
+            mov ty0.to, ty0
+        }
+        mov 0, found
+    }
+}
+
+function report_private {
+    regs rbx path0 : *u8
+          r12 line0 : i64
+          r13 what0 : reads *u8
+          r14 name : reads *u8
+          r15 sn0 : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov path, path0
+        mov line, line0
+        mov what, what0
+        mov nm, name
+        mov sn, sn0
+        if what0 = 0 { lea t_empty, what0 }
+        if name = 0 { lea t_empty, name }
+        if sn0 = 0 { lea t_empty, sn0 }
+        call eprint(path0, ":", line0, ": error: ", what0, " ", name, " is public, but it uses the struct ", sn0, ", which is private\n    Make ", sn0, " public, or keep ", name, " private: a program could not name its type.\n")
+        call exit(1)
+    }
+}
+
+# A public library name may only use public structs.
+function check_public_types {
+    regs rbx prog : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 j : i64
+          r15 m : i64
+          rbp sh : *StructDef
+    stack flag : i64
+          line0 : i64
+          path0 : *u8
+          nm : reads *u8
+          sn : reads *u8
+          base : *Decl
+          dc : *Decl
+          pars : *Param
+          pa : *Param
+          ty : *Type
+          dbase : *DataEntry
+          dent : *DataEntry
+          bbase : *BufEntry
+          bent : *BufEntry
+          sbase : *StructDef
+          sent : *StructDef
+          fields : *Field
+          fld : *Field
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov prog.path, path0
+        mov prog.n_declaration, n
+        mov prog.declaration, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_decl(base, i), dc
+            mov dc.is_public, flag via rax
+            if flag != 0 {
+                mov dc.name, nm via rax
+                mov dc.nparams, m
+                mov dc.params, pars via rax
+                mov 0, j
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_param(pars, j), pa
+                    mov pa.type, ty via rax
+                    mov pa.line, line0 via rax
+                    mov private_shape(prog, ty), sh
+                    if sh != 0 {
+                        mov sh.name, sn
+                        call report_private(path0, line0, "the function", nm, sn)
+                    }
+                    inc j
+                }
+                mov dc.has_result, flag via rax
+                if flag != 0 {
+                    mov dc.result_type, ty via rax
+                    mov dc.result_line, line0 via rax
+                    mov private_shape(prog, ty), sh
+                    if sh != 0 {
+                        mov sh.name, sn
+                        call report_private(path0, line0, "the function", nm, sn)
+                    }
+                }
+            }
+            inc i
+        }
+        mov prog.n_variable, n
+        mov prog.variable, dbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_data(dbase, i), dent
+            mov dent.is_public, flag via rax
+            if flag != 0 {
+                mov dent.type, ty via rax
+                mov dent.line, line0 via rax
+                mov dent.name, nm via rax
+                mov private_shape(prog, ty), sh
+                if sh != 0 {
+                    mov sh.name, sn
+                    call report_private(path0, line0, "the variable", nm, sn)
+                }
+            }
+            inc i
+        }
+        mov prog.n_memo, n
+        mov prog.memo, bbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_buf(bbase, i), bent
+            mov bent.is_public, flag via rax
+            if flag != 0 {
+                mov bent.type, ty via rax
+                mov bent.line, line0 via rax
+                mov bent.name, nm via rax
+                mov private_shape(prog, ty), sh
+                if sh != 0 {
+                    mov sh.name, sn
+                    call report_private(path0, line0, "the buffer", nm, sn)
+                }
+            }
+            inc i
+        }
+        mov prog.n_shape, n
+        mov prog.shape, sbase
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov at_shape(sbase, i), sent
+            mov sent.is_public, flag via rax
+            if flag != 0 {
+                mov sent.name, nm via rax
+                mov sent.nfields, m
+                mov sent.fields, fields via rax
+                mov 0, j
+                loop {
+                    cmp m, j
+                    jge break
+                    mov at_field(fields, j), fld
+                    mov fld.type, ty via rax
+                    mov fld.line, line0 via rax
+                    mov private_shape(prog, ty), sh
+                    if sh != 0 {
+                        mov sh.name, sn
+                        call report_private(path0, line0, "the struct", nm, sn)
+                    }
+                    inc j
+                }
+            }
+            inc i
+        }
+    }
+}
+
 function check_piece {
     regs rbx prog : *Prog
+    stack y : i64
 
     preserve rbx {
         mov p, prog
         call mark_const_files(prog)
+        call clash_imports(prog)
         call check_globals(prog)
         call check_functions(prog)
         call check_consts_and_data(prog)
+        mov prog.is_lib, y
+        if y != 0 { call check_public_types(prog) }
     }
 }
 

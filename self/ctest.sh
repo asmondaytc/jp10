@@ -338,7 +338,10 @@ owns() {
         -e 'returning this place needs two scratch registers' \
         -e 'does not fit in the result' \
         -e 'is a whole number, and the result' \
-        -e 'is a decimal, and the result'
+        -e 'is a decimal, and the result' \
+        -e 'is also a public name of the ' \
+        -e 'is a public name of both the ' \
+        -e 'which is private'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.

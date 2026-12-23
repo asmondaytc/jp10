@@ -11,7 +11,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 5. Decimals. Done below.
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
-8. uses, changes, library and reached warnings.
+8. uses, changes, library and reached warnings. Library names are below. The walk waits.
 9. jp10 names, where, places and public.
 10. The register walk.
 11. The register report.
@@ -295,6 +295,52 @@ The growth since piece 6, same reading:
 | `if` where C would write `else if` | 37 in 21 chains | |
 
 There is no `else if`. The print-through-carry slice has 13. The return-through-block slice has none. The call driver, counted in piece 6, has one. The checker adds no parallel arrays. The word tables stay in the parser library.
+
+## Piece 8, library names
+
+Piece 8 is the uses and changes of each function, public names of libraries, a private struct in a public type, and a library warning only when the program reaches that function. In `src/check.c` that is lines 4728–5304. Writing all of it was 9,570 words. Four times this slice is about 8,220 words, so the piece is split here. This commit is the library-name half: `find_global` and `public_clash` (lines 5008–5051) and `private_struct` and `check_public_types` (lines 5157–5200). The uses and changes walk and the reached warnings wait.
+
+The growth of `self/check.j10` since piece 7, against those functions:
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since piece 7 | 861 | 3,158 | 27,264 |
+| `find_global` through `public_clash`, and `private_struct` through `check_public_types` | 75 | 414 | 3,575 |
+| the whole piece, lines 4728–5304 | 457 | 2,055 | 18,337 |
+
+That is 7.63 times the words of these functions. Four times these functions is about 1,660 words, and this half is past that. It stays: the stop for the piece is four times the whole slice, about 8,220 words, and this half is under that by about 5,060 words. The two `else if` in the C slice are in the uses walk, which waits.
+
+The whole checker is 15,234 lines, 63,651 words, 474,283 characters. `self/ptree.j10` was not edited.
+
+`sh self/ctest.sh` compared 942 files with `./jp10 check`. 822 matched and none failed. Of the files the C accepts, 191 are in the strict set. 108 files the C rejects belong to later pieces. No file differs. The public-name clash with `lib/print.j10` now matches, and so do a name published by two libraries and a private struct in a public type. Twelve accepted files are left out of the strict set. Each warns only about a later check: a use or change the body never touches, or a line that cannot run.
+
+`make check` before the commit: 2062 passed, 0 failed, 3 skipped.
+
+### Awkward counts
+
+These are counts inside the whole `self/check.j10`, comments left out, by the same reading as piece 1. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 9,586 lines | 46,267 |
+| `regs` and `stack` | 1,719 lines | 5,991 |
+| `uses`, `changes`, `returns` | 433 lines | 2,002 |
+| `preserve` | 208 lines | 1,033 |
+| a call moved into a name, then tested | 419 pairs | 4,359 |
+| `if` where C would write `else if` | 252 in 142 chains | |
+
+The growth since piece 7, same reading:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 582 lines | 2,305 |
+| `regs` and `stack` | 86 lines | 301 |
+| `uses`, `changes`, `returns` | 16 lines | 75 |
+| `preserve` | 14 lines | 68 |
+| a call moved into a name, then tested | 19 pairs | 177 |
+| `if` where C would write `else if` | 5 in 3 chains | |
+
+There is no `else if`. The C slice has two, both in the uses walk, which waits. The checker adds no parallel arrays. The word tables stay in the parser library.
 
 ## From main
 
