@@ -1734,6 +1734,10 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
 
+**Notes for the next version** (after 1.3).
+
+- Fixed (found on Ubuntu in a container whose init collects no orphans): when a signal stopped `jp10 build`, `learn`, `header` or `users`, the `as`, `ld`, `gcc`, `pkg-config` or `find` it ran was stopped, but jp10 waited only for the `sh` between them. The tool went to init, and stayed there as a zombie. Now what `sh` leaves comes to jp10 (`PR_SET_CHILD_SUBREAPER`, set only when it is being stopped), which waits for all of it, on every signal, before it ends. A tool that has not ended after 2 seconds is killed; before, it went on alone. Tests: `tests/tools/noreap`, a parent that collects nobody's children and tells what was left; a zombie counts as stopped, but jp10 may not leave one; a tool that ignores TERM; two broken copies.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

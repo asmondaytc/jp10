@@ -1,0 +1,6 @@
+# A signal stops the as jp10 runs, but jp10 does not wait for it: a zombie.
+file common.c
+old
+    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+new
+end

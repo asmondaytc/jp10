@@ -1,0 +1,7 @@
+# A tool that does not end at TERM keeps jp10 waiting for ever.
+file common.c
+old
+        if (waited == 2000)
+new
+        if (waited < 0)
+end

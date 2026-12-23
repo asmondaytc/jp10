@@ -105,6 +105,7 @@
 /tests/process/processdrive
 /tests/process/withc
 /tests/tools/proctell
+/tests/tools/noreap
 /tests/hash/hashcheck
 /tests/dupes
 /bench/primes/primes

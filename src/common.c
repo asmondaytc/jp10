@@ -4,11 +4,13 @@
  */
 #define _POSIX_C_SOURCE 200809L    /* fork, waitpid, sigprocmask: run_stoppable */
 #include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -250,14 +252,27 @@ int run_stoppable(const char *cmd)
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
+/* The command is sh, and the tool is sh's child: when sh ends first the tool
+ * becomes a child of this process (not of init, which in a container may
+ * never collect it), so all of the group can be waited for.  One that does
+ * not end within 2 seconds is killed. */
 void stop_running(void)
 {
-    pid_t pid = (pid_t)running;
+    pid_t pid = (pid_t)running, got;
+    int waited = 0;
 
     if (pid == 0)
         return;
+    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
     kill(-pid, SIGTERM);
-    waitpid(pid, NULL, 0);
+    while ((got = waitpid(-pid, NULL, WNOHANG)) >= 0 || errno == EINTR) {
+        if (got != 0)
+            continue;               /* one has ended: the next */
+        if (waited == 2000)
+            kill(-pid, SIGKILL);
+        poll(NULL, 0, 5);
+        waited += 5;
+    }
 }
 
 static void (*volatile clean_up)(void);

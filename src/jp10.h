@@ -59,7 +59,7 @@ const char *shown_path(const char *path);
 
 /* Run a shell command; its exit status, 128 and more if a signal ended it,
  * or -1 if it did not run.  It is a process group of its own, which
- * stop_running, for a signal handler, stops and waits for. */
+ * stop_running, for a signal handler, stops, and waits for all of. */
 int run_stoppable(const char *cmd);
 void stop_running(void);
 

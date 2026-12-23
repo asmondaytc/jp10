@@ -2,7 +2,7 @@
 file common.c
 old
     kill(-pid, SIGTERM);
-    waitpid(pid, NULL, 0);
+    while ((got = waitpid(-pid, NULL, WNOHANG)) >= 0 || errno == EINTR) {
 new
-    (void)pid;
+    while (got = 0, waited < 0) {
 end

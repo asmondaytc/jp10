@@ -10,6 +10,7 @@
 # it; and its own temporary folder must be gone, as must that of jp10 learn,
 # header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
+NOREAP=$(cd "$(dirname "$0")/tools" && pwd)/noreap
 D=$2
 chmod -R u+rwx "$D" 2> /dev/null
 rm -rf "$D"
@@ -149,19 +150,28 @@ says "an as that something else ended" plain "jp10: error: as was stopped before
 # (The tool sends it, to the process jp10 is: sh, then exec.  ulimit: no
 # core file for QUIT.)
 # A shell's job in the background ignores INT and QUIT, and so does all it
-# starts, jp10 too: as under nohup, that is as it should be.
-NOT_IGNORED="env --default-signal=INT,QUIT"
+# starts, jp10 too, and what nohup starts ignores HUP: that is as it should be.
+NOT_IGNORED="env --default-signal=HUP,INT,QUIT,PIPE,TERM"
 $NOT_IGNORED true 2> /dev/null || NOT_IGNORED=
+# gone: the tool has ended, though maybe nobody has collected it yet (Z, a
+# zombie: this may be a container whose init never does), and jp10 left
+# nothing it had not waited for (noreap)
+gone() {
+    [ -s "$D/tool" ] || { echo "the tool did not run"; return 1; }
+    state=$(sed 's/.*) //; s/ .*//' "/proc/$(cat "$D/tool")/stat" 2> /dev/null)
+    case $state in ""|Z|X) ;; *) echo "the tool still runs ($state)"; return 1 ;; esac
+    [ -e "$D/left" ] && [ ! -s "$D/left" ] || { echo "jp10 did not wait for: $(cat "$D/left" 2>&1)"; return 1; }
+}
 stopped() {     # TOOL PROGRAM SIGNAL NUMBER
     fake "$1" 'for f; do [ "$last" = -o ] && echo half > "$f"; last=$f; done' \
         "echo \$\$ > '$D/tool'" "kill -$3 \$(cat '$D/pid')" 'exec sleep 20'
-    rm -f "$D/$2" "$D/tool"
+    rm -f "$D/$2" "$D/tool" "$D/left"
     try "stopped by $3 while $1 works" "$2" $((128 + $4)) \
-        $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$2.j10"
-    if [ -s "$D/tool" ] && ! kill -0 "$(cat "$D/tool")" 2> /dev/null && [ ! -e "$D/$2" ]; then
+        "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$2.j10"
+    if why=$(gone) && [ ! -e "$D/$2" ]; then
         pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays"
     else
-        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays" "$(ls -l "$D/$2" 2>&1)"
+        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays" "$why" "$(ls -l "$D/$2" 2>&1)"
         kill "$(cat "$D/tool")" 2> /dev/null
     fi
 }
@@ -174,6 +184,18 @@ stopped ld plain INT 2
 stopped ld plain TERM 15
 stopped gcc withc INT 2
 stopped gcc withc TERM 15
+# one that does not end when it is asked to: killed, after 2 seconds
+fake as "trap '' TERM" "echo \$\$ > '$D/tool'" "kill -TERM \$(cat '$D/pid')" 'n=0; while [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done'
+rm -f "$D/plain" "$D/tool" "$D/left"
+timeout 12 "$NOREAP" "$D/left" sh -c 'echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/plain.j10" > "$D/said" 2>&1
+status=$?
+if [ $status = 143 ] && why=$(gone) && [ -z "$(ls -A "$D/tmp")" ]; then
+    pass "an as that ignores TERM is killed when jp10 is stopped"
+else
+    fail "an as that ignores TERM is killed when jp10 is stopped" "status $status" "$why" "$(ls -A "$D/tmp")"
+    kill -KILL "$(cat "$D/pid")" "$(cat "$D/tool")" 2> /dev/null
+    rm -rf "$D"/tmp/jp10-*
+fi
 
 # The other commands with a folder of their own in TMPDIR, in the same way:
 # cut WHAT TOOL SIGNAL NUMBER ARGUMENTS...
@@ -181,15 +203,15 @@ cut() {
     what="$1 stopped by $3"; tool=$2; name=$3; number=$4
     shift 4
     fake "$tool" "echo \$\$ > '$D/tool'" "ls '$D/tmp' > '$D/there'" "kill -$name \$(cat '$D/pid')" 'exec sleep 20'
-    rm -f "$D/tool" "$D/there"
+    rm -f "$D/tool" "$D/there" "$D/left"
     ls -A "$D/part" > "$D/part.before"
-    $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; shift; exec "$@"' sh "$D/pid" "$JP10" "$@" > "$D/said" 2>&1
+    "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; shift; exec "$@"' sh "$D/pid" "$JP10" "$@" > "$D/said" 2>&1
     status=$?
     left=$(ls -A "$D/tmp"; ls -A "$D/part" | cmp - "$D/part.before" 2>&1)
-    if [ $status = $((128 + number)) ] && [ -z "$left" ] && grep -q '^jp10-' "$D/there" && ! kill -0 "$(cat "$D/tool")" 2> /dev/null; then
+    if [ $status = $((128 + number)) ] && [ -z "$left" ] && grep -q '^jp10-' "$D/there" && why=$(gone); then
         pass "$what leaves nothing behind, and $tool is stopped too"
     else
-        fail "$what leaves nothing behind" "status $status" "left: $left" "there while it ran: $(cat "$D/there" 2>&1)" "$(head -3 "$D/said")"
+        fail "$what leaves nothing behind" "status $status" "$why" "left: $left" "there while it ran: $(cat "$D/there" 2>&1)" "$(head -3 "$D/said")"
         kill "$(cat "$D/tool")" 2> /dev/null
         rm -rf "$D"/tmp/jp10-*
     fi
