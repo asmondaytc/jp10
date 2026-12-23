@@ -6,6 +6,7 @@
  *   xside quit ID        presses the window's close button
  *   xside noise ID       sends it messages it did not ask for
  *   xside take ID        takes the window away
+ *   xside focus root     no window has the keys
  *   xside picture ID FILE.ppm    what the window shows
  *   xside title ID       its names and its classes, as others read them
  */
@@ -97,6 +98,7 @@ int main(int argc, char **argv)
         message(d, w, "WM_PROTOCOLS", "", 8);
     } else if (!strcmp(argv[1], "picture") && argc > 3) return picture(d, w, argv[3]);
     else if (!strcmp(argv[1], "take")) XDestroyWindow(d, w);
+    else if (!strcmp(argv[1], "focus")) XSetInputFocus(d, PointerRoot, RevertToNone, CurrentTime);
     else if (!strcmp(argv[1], "title")) {
         property(d, w, "WM_NAME");
         property(d, w, "_NET_WM_NAME");

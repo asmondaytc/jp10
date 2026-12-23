@@ -121,7 +121,7 @@ int main(int argc, char **argv)
     int w, h, most;
     long i, lit = 0;
     unsigned long back = 0, b0 = 0;
-    unsigned char *got;
+    unsigned char *got, first[3];
     if (argc != 4) die("usage: fontpaint FONTS SCENE PICTURE.ppm", "");
     load(argv[1], "9x18.bdf", font[0]);
     load(argv[1], "9x18B.bdf", font[1]);
@@ -163,8 +163,10 @@ int main(int argc, char **argv)
     }
     got = malloc((size_t) w * h * 3);
     if (fread(got, 3, (size_t) w * h, f) != (size_t) w * h) die("a picture cut short:", argv[3]);
-    dot(0, 0, back);                   /* its colour as the screen has it: the scenes leave this pixel alone */
+    memcpy(first, want, 3);
+    dot(0, 0, back);                   /* its colour as the screen has it */
     b0 = (unsigned long) want[0] << 16 | want[1] << 8 | want[2];
+    memcpy(want, first, 3);
     for (i = 0; i < (long) w * h; i++) {
         unsigned char *a = got + 3 * i, *b = want + 3 * i;
         if (memcmp(a, b, 3)) {

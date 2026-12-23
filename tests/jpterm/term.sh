@@ -1,0 +1,462 @@
+#!/bin/sh
+# term.sh - jpterm in a window on an X display of its own (stage 12).
+#
+#   sh tests/jpterm/term.sh DIR KIND PART
+#
+# DIR holds jpterm, jpterm-heap (the same, and it says how much memory it
+# still has at the end) and jpshow, built already, and xside, xfake,
+# fontpaint and termscene (tests/tools).  PART is one of
+#   paint   the window against the screen model, every pixel
+#   talk    keys, answers, titles, sizes; what goes to the server, and when
+#   load    too much of everything, and a server that takes nothing
+#   ends    how it ends, and what it leaves
+# Nothing runs on the screen in use, and no shell of yours: the programs are
+# sh with these lines, in a home folder made for it.  Prints "pass WHAT", or
+# "FAIL WHAT" and the details.
+WHO=jpterm
+T=$(cd "$(dirname "$0")" && pwd)
+. "$T/display.sh"
+export LC_ALL=C SHELL=/bin/sh
+
+window() { id=$(timeout 5 xdotool search --onlyvisible --class '^jpterm'); [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]; }
+term() {        # COMMAND...: jpterm runs it; its process in $show, its window in $id
+    : > "$W/err"
+    env --default-signal=HUP,TERM "$D/${PROGRAM:-jpterm}" "$@" 2> "$W/err" &
+    show=$!
+    await window
+}
+ended() {       # STATUS: does it end, so, by itself?
+    if await sh -c "! kill -0 $show 2> /dev/null"; then
+        wait $show
+        status=$?
+    else
+        status="still running"
+        kill -9 $show
+        wait $show 2> /dev/null
+    fi
+    show=
+    [ "$status" = "$1" ]
+}
+over() {        # what a check that failed did not end
+    [ -z "$show" ] || { kill -9 $show; wait $show; } 2> /dev/null
+    show=
+}
+quit() { "$D/xside" quit "$id"; ended 0; }
+# Does the window show what the model makes of FILE?  CURSOR is block, outline
+# or bare; then the window's size, and what jpshow is told: a size, and others
+# it got later
+shows() {       # FILE CURSOR WIDE HIGH JPSHOW'S...
+    file=$1 cursor=$2 w=$3 h=$4
+    shift 4
+    "$D/jpshow" "$@" < "$file" > "$W/dump" && "$D/termscene" "$w" "$h" "$cursor" < "$W/dump" > "$W/scene" \
+        || { echo "no scene of $file" > "$W/seen"; return 1; }
+    k=0
+    while :; do
+        "$D/xside" picture "$id" "$W/seen.ppm" 2> /dev/null
+        "$D/fontpaint" "$T/../../apps/jpterm/font" "$W/scene" "$W/seen.ppm" > "$W/seen" 2>&1 && return 0
+        k=$((k + 1))
+        [ $k -lt 30 ] || return 1
+        sleep 0.1
+    done
+}
+# A program that writes FILE as it is, says so, and then only reads
+writes() {      # FILE
+    rm -f "$W/done"
+    term sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec cat > /dev/null' sh "$1" "$W/done"
+    await test -e "$W/done"
+}
+# A program that writes what comes through a pipe, file 9 here, and keeps
+# what is typed in the file keys.  (<> does not wait for a reader: there is
+# none when jpterm did not start)
+piped() {
+    exec 9>&-
+    rm -f "$W/pipe" "$W/keys"
+    mkfifo "$W/pipe"
+    term sh -c 'stty raw -echo; cat "$1" & exec cat > "$2"' sh "$W/pipe" "$W/keys"
+    exec 9<> "$W/pipe"
+    await test -e "$W/keys"
+}
+# A full screen, each character in another colour, into the file colours
+colours() { awk -v cols=$1 -v rows=$2 'BEGIN { for (y = 1; y <= rows; y++) { printf "\033[%d;1H", y; for (x = 0; x < cols; x++) printf "\033[38;5;%dm%c", (x + y) % 200 + 20, 65 + x % 26 } printf "\033[m" }' > "$W/colours"; }
+typed() { od -An -v -tx1 "$W/keys" | tr -d ' \n'; }
+got() { [ "$(typed)" = "$1" ]; }
+size() { [ "$(tail -1 "$W/sizes")" = "$1" ]; }
+
+server main -screen 0 1400x900x24
+export DISPLAY=":$number"
+
+# ----------------------------------------------------------------------
+if [ "$PART" = paint ]; then
+wrong=
+n=0
+for f in "$T"/recorded/*.rec "$D"/many.*; do
+    writes "$f"
+    n=$((n + 1))
+    shows "$f" outline 720 432 80 24 || wrong="$wrong ${f##*/}: $(cat "$W/seen" "$W/err")."
+    quit || wrong="$wrong ${f##*/}: it ends with $status."
+done
+if [ -z "$wrong" ]; then
+    pass "what bash, less and vi send and $((n - 3)) streams of random sequences: the window shows the model's screen, every pixel"
+else
+    fail "the window shows the model's screen" "$wrong"
+fi
+printf '\033[1;31mred \033[2mdim \033[3mslant \033[9mout\033[0;7m turned \033[8mhidden\033[0m\r\n\033[38;5;17;48;5;231m a \033[38;5;244;48;2;1;2;3m b \033[m\344\270\255\033[4m\344\270\255\033[7;9m\344\270\255\033[m\r\n' > "$W/looks"
+printf '\033[5;9H\344\270\255\033[5;9H' > "$W/on_wide"
+wrong=
+for f in looks on_wide; do
+    writes "$W/$f"
+    shows "$W/$f" outline 720 432 80 24 || wrong="$wrong $f, without the keys: $(cat "$W/seen")."
+    xdotool windowfocus "$id"
+    shows "$W/$f" block 720 432 80 24 || wrong="$wrong $f, with the keys: $(cat "$W/seen")."
+    "$D/xside" focus root
+    shows "$W/$f" outline 720 432 80 24 || wrong="$wrong $f, without them again: $(cat "$W/seen")."
+    quit
+done
+if [ -z "$wrong" ]; then
+    pass "each style, 256 colours and exact ones, wide characters; the cursor full with the keys and an outline without"
+else
+    fail "styles, colours, wide characters and the cursor" "$wrong"
+fi
+
+colours 80 24                          # (so that what is left over would be seen)
+f="$W/colours"
+bytes=$(wc -c < "$f")
+writes "$f"
+wrong=
+shows "$f" outline 720 432 80 24 || wrong="$wrong at first: $(cat "$W/seen")."
+xdotool windowsize --sync "$id" 500 300 2> /dev/null
+shows "$f" outline 500 300 80 24 0 "$bytes" 55 16 || wrong="$wrong smaller: $(cat "$W/seen")."
+xdotool windowsize --sync "$id" 1000 517 2> /dev/null
+shows "$f" outline 1000 517 80 24 0 "$bytes" 55 16 "$bytes" 111 28 || wrong="$wrong larger: $(cat "$W/seen")."
+xdotool windowsize --sync "$id" 5 5 2> /dev/null
+shows "$f" outline 5 5 80 24 0 "$bytes" 55 16 "$bytes" 111 28 "$bytes" 1 1 || wrong="$wrong 5 by 5: $(cat "$W/seen")."
+quit || wrong="$wrong it ends with $status."
+if [ -z "$wrong" ]; then
+    pass "made smaller, larger, and smaller than one character: the screen for that size, and nothing beside it"
+else
+    fail "other sizes" "$wrong"
+fi
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = talk ]; then
+LINES=9 COLUMNS=9 WINDOWID=9 TERMCAP=x TERM=dumb
+export LINES COLUMNS WINDOWID TERMCAP TERM
+term sh -c 'stty size > "$1"; tty | sed "s/[0-9]*$//" >> "$1"; exec cat' sh "$W/about"
+await grep -q dev "$W/about"
+quit
+# (sh puts some of it right by itself, so what jpterm started is looked at from outside)
+files() { ls "/proc/$child/fd" | tr '\n' ' '; }
+files_are() { [ "$(files)" = "$1" ]; }
+term sleep 30 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+child=$(pgrep -P $show)
+await grep -qx sleep "/proc/$child/comm"
+{ tr '\0' '\n' < "/proc/$child/environ" | grep -E '^(TERM|LINES|COLUMNS|WINDOWID|TERMCAP)='
+  await files_are "0 1 2 "              # (it reads files of its own at first, and cat makes a pipe)
+  files
+  grep -E '^Sig(Blk|Ign)' "/proc/$child/status" | tr -d '\t'
+  [ "$(ps -o sid= -p "$child" | tr -d ' ')" = "$child" ] && echo leader; } >> "$W/about"
+unset LINES COLUMNS WINDOWID TERMCAP
+quit
+want="24 80
+/dev/pts/
+TERM=xterm-256color
+0 1 2 SigBlk:0000000000000000
+SigIgn:0000000000000000
+leader"
+if [ "$status" = 0 ] && [ "$(cat "$W/about")" = "$want" ]; then
+    pass "the program has a terminal of 24 rows and 80 columns of its own, TERM=xterm-256color, no files but its three, and no signal ignored or held back"
+else
+    fail "what the program finds" "status $status" "$(cat "$W/about")" "$(cat "$W/err")"
+fi
+
+piped
+xdotool windowfocus "$id"
+xdotool type 'ab '
+xdotool key Return Up Delete ctrl+c alt+x        # (it presses Alt for F5 by itself)
+await got 6162200d1b5b411b5b337e031b78
+first=$(typed)
+printf '\033[?1h' >&9
+sleep 0.3
+xdotool key Up
+await got 6162200d1b5b411b5b337e031b781b4f41
+printf '\033[3;7H\033[6n\033[c' >&9
+if await got 6162200d1b5b411b5b337e031b781b4f411b5b333b37521b5b3f313b3263; then
+    pass "keys reach the program, arrows as it asked for them, and so do the answers to its questions"
+else
+    fail "keys and answers reach the program" "first $first" "then $(typed)" "$(cat "$W/err")"
+fi
+printf '\033]2;another \342\202\254 title\007' >&9
+title() { "$D/xside" title "$id" | grep -q '^_NET_WM_NAME UTF8_STRING 8  616e6f7468657220e282ac207469746c65$'; }
+if await title; then pass "a program sets the window's title"; else fail "a program sets the window's title" "$("$D/xside" title "$id")"; fi
+quit
+
+term sh -c 'trap "stty size >> \"$1\"" WINCH; stty size > "$1"; while :; do sleep 0.05; done' sh "$W/sizes"
+await size "24 80"
+xdotool windowsize --sync "$id" 500 300 2> /dev/null
+await size "16 55"
+xdotool windowsize --sync "$id" 1000 517 2> /dev/null
+if await size "28 111"; then
+    pass "the program is told of each size: stty says 16 by 55, then 28 by 111"
+else
+    fail "the program is told of each size" "$(cat "$W/sizes")"
+fi
+quit
+
+# In front of the real server, one that writes down what it is asked for
+fake log "$W/log" "$number"
+real=$DISPLAY
+DISPLAY=":$fake"
+rm -f "$W/pipe" "$W/keys"
+mkfifo "$W/pipe"
+env --default-signal=HUP,TERM "$D/jpterm" sh -c 'stty raw -echo; cat "$1" & exec cat > "$2"' sh "$W/pipe" "$W/keys" 2> "$W/err" &
+show=$!
+exec 9<> "$W/pipe"
+DISPLAY=$real
+await window
+lines() { wc -l < "$W/log"; }
+quiet() {       # until nothing more goes out for a while
+    was=-1
+    while [ "$was" != "$(lines)" ]; do was=$(lines); sleep 0.3; done
+}
+# the rows drawn since line N of the log, and their bytes
+rows() { tail -n +$(($1 + 1)) "$W/log" | awk '$1 == 70 || $1 == 72 { for (y = int($3 / 18); y * 18 < $3 + $5; y++) r[y] = 1; n += $6 }
+    END { for (y = 0; y < 60; y++) if (r[y]) s = s " " y; print substr(s, 2), "(" n + 0 ")" }'; }
+quiet
+printf '\033[2J\033[Hone\r\ntwo\r\nthree' >&9
+quiet
+a=$(lines)
+printf '4' >&9
+quiet
+one=$(rows "$a")
+a=$(lines)
+printf '\033[20;5HX' >&9
+quiet
+two=$(rows "$a")
+a=$(lines)
+printf '\033[H\033[Hon' >&9
+quiet
+three=$(rows "$a")
+if [ "${one% *}" = 2 ] && [ "${two% *}" = "2 19" ] && [ "${three% *}" = "0 19" ]; then
+    pass "only rows that changed go to the server, and those of the cursor: a letter is one row"
+else
+    fail "only rows that changed go to the server" "a letter: rows $one; one elsewhere: $two; back at the top: $three"
+fi
+# With nothing to do: no time, and not once awake
+switches() { sed -n 's/^voluntary_ctxt_switches:[^0-9]*//p' "/proc/$show/status"; }
+ticks() { sed 's/.*) //' "/proc/$show/stat" | cut -d' ' -f12,13 | tr ' ' '+'; }
+before=$(switches)
+used=$(($(ticks)))
+a=$(lines)
+sleep 2
+if [ "$before" = "$(switches)" ] && [ $(($(ticks) - used)) = 0 ] && [ "$a" = "$(lines)" ]; then
+    pass "with nothing to do it sleeps: in 2 seconds it is not awake once"
+else
+    fail "with nothing to do it sleeps" "awake $(($(switches) - before)) times, $(($(ticks) - used)) ticks, $(($(lines) - a)) requests"
+fi
+exec 9>&-
+quit
+
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = load ]; then
+real=$DISPLAY
+# One that writes without end: 60 pictures a second at most, and keys go through
+fake log "$W/log" "$number"
+DISPLAY=":$fake"
+env --default-signal=HUP,TERM "$D/jpterm" sh -c 'trap "exit 9" INT; while :; do echo again and again; done' 2> "$W/err" &
+show=$!
+DISPLAY=$real
+await window
+sleep 0.5
+top() { awk '$1 == 72 && $3 == 0' "$W/log" | wc -l; }
+from=$(date +%s%N)
+a=$(top)
+sleep 1.5
+b=$(top)
+ms=$((($(date +%s%N) - from) / 1000000))
+xdotool windowfocus "$id"
+xdotool key ctrl+c
+ended 9
+pictures=$((b - a))
+if [ "$status" = 9 ] && [ $pictures -ge 3 ] && [ $((pictures * 1000)) -le $((63 * (ms + 100))) ]; then
+    pass "a program that prints for ever: at most 60 pictures a second, and Ctrl+C reaches it"
+else
+    fail "a program that prints for ever" "$pictures pictures in $ms ms; after Ctrl+C status $status"
+fi
+
+# A program that reads nothing: the answers to its questions wait, and it
+# goes on; 200,000 bytes of them, more than there is room for
+awk 'BEGIN { for (i = 0; i < 33000; i++) printf "\033[6n"; printf "\033[2J\033[HAfter" }' > "$W/questions"
+printf 'After' > "$W/after"
+rm -f "$W/done"
+term sh -c 'stty raw -echo; cat "$1"; : > "$2"; sleep 30' sh "$W/questions" "$W/done"
+if await test -e "$W/done" && shows "$W/after" outline 720 432 80 24 && quit; then
+    pass "a program that asks 33,000 times and reads nothing holds nothing up"
+else
+    fail "a program that reads nothing" "status $status" "$(cat "$W/seen" "$W/err")"
+fi
+over
+
+# The server takes nothing for a while, and then goes on: 10 seconds is no end.
+# A large window with a colour for each character is more than its buffer holds
+fake freeze "$W/frozen" "$number"
+DISPLAY=":$fake"
+rm -f "$W/pipe" "$W/keys"
+mkfifo "$W/pipe"
+env --default-signal=HUP,TERM "$D/jpterm" sh -c 'stty raw -echo; cat "$1" & exec cat > "$2"' sh "$W/pipe" "$W/keys" 2> "$W/err" &
+show=$!
+exec 9<> "$W/pipe"
+DISPLAY=$real
+await window
+xdotool windowsize --sync "$id" 1395 900 2> /dev/null
+sleep 0.5
+colours 155 50
+: > "$W/frozen"
+timeout 10 cat "$W/colours" >&9
+# (a broken copy is not given the time)
+[ "$JP10_BROKEN" = 1 ] || sleep 12
+rm -f "$W/frozen"
+if shows "$W/colours" outline 1395 900 155 50 && quit; then
+    pass "a server that takes nothing for 12 seconds: it waits, and then shows what there is"
+else
+    fail "a server that takes nothing for 12 seconds" "status $status" "$(cat "$W/seen" "$W/err")"
+fi
+over
+exec 9>&-
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = ends ]; then
+PROGRAM=jpterm-heap
+none="0 pieces of the heap in use"
+said=
+for one in "0 exit 0" "7 exit 7" "255 exit 255" '137 kill -9 $$' '143 kill -TERM $$'; do
+    term sh -c "sleep 0.1; ${one#* }"
+    ended "${one%% *}" && [ "$(cat "$W/err")" = "$none" ] || said="$said ${one#* }: $status, $(cat "$W/err")."
+done
+if [ -z "$said" ]; then
+    pass "it ends with the program's status, or 128 and the signal that ended it, and no memory left"
+else
+    fail "it ends with the program's status" "$said"
+fi
+
+# Another program still has the terminal open when the shell ends
+term sh -c 'trap "" HUP; sleep 20 & echo $! > "$1"; exit 4' sh "$W/left"
+ended 4
+left=$(cat "$W/left")
+kill "$left" 2> /dev/null && there=yes || there=no
+if [ "$status" = 4 ] && [ $there = yes ]; then
+    pass "the shell ends while a program it started goes on: the window closes at once"
+else
+    fail "the shell ends while a program it started goes on" "status $status, the other there: $there"
+fi
+
+# The program closes its terminal, and opens it again
+printf 'again' > "$W/after"
+rm -f "$W/done"
+term sh -c 't=$(tty); stty raw -echo; exec < /dev/null > /dev/null 2>&1; sleep 0.5; exec > "$2" < "$2" 2>&1; printf again > "$2"; : > "$1"; sleep 30' sh "$W/done" /dev/tty
+if await test -e "$W/done" && shows "$W/after" outline 720 432 80 24 && quit; then
+    pass "a program that closes its terminal and opens it again is seen again"
+else
+    fail "a program that closes its terminal and opens it again" "status $status" "$(cat "$W/seen" "$W/err")"
+fi
+over
+
+# What ends it from outside, and what the program hears.  hears: HUP
+hears() {       # WHAT STATUS COMMAND
+    rm -f "$W/heard" "$W/ready"
+    term sh -c 'trap "echo HUP > \"$1\"; exit" HUP; : > "$2"; while :; do sleep 0.05; done' sh "$W/heard" "$W/ready"
+    await test -e "$W/ready"
+    child=$(pgrep -P $show)
+    eval "$3"
+    ended "$2"
+    [ "$status" = "$2" ] && [ "$(cat "$W/heard" 2>&1)" = HUP ] && ! kill -0 "$child" 2> /dev/null \
+        && [ "$(tail -1 "$W/err")" = "$none" ] || said="$said $1: status $status, heard $(cat "$W/heard" 2>&1), $(cat "$W/err")."
+}
+said=
+hears "the close button" 0 '"$D/xside" quit "$id"'
+hears "TERM" 143 'kill -TERM $show'
+hears "HUP" 129 'kill -HUP $show'
+if [ -z "$said" ]; then
+    pass "its close button, SIGTERM and SIGHUP: the program gets HUP, and nothing is left"
+else
+    fail "its close button, SIGTERM and SIGHUP" "$said"
+fi
+# with nohup a HUP is nothing to it
+rm -f "$W/ready"
+env --ignore-signal=HUP "$D/jpterm" sh -c ': > "$1"; sleep 1; exit 6' sh "$W/ready" 2> "$W/err" &
+show=$!
+await test -e "$W/ready"
+kill -HUP $show
+if ended 6; then pass "started by nohup, it goes on after a HUP"; else fail "started by nohup, it goes on after a HUP" "status $status" "$(cat "$W/err")"; fi
+
+# One that takes no notice of HUP: it is left, and nobody waits for it long
+rm -f "$W/ready"
+term sh -c 'trap "" HUP; echo $$ > "$1"; exec sleep 20' sh "$W/ready"
+await test -s "$W/ready"
+from=$(date +%s%N)
+"$D/xside" quit "$id"
+ended 0
+ms=$((($(date +%s%N) - from) / 1000000))
+kill "$(cat "$W/ready")" 2> /dev/null && there=yes || there=no
+if [ "$status" = 0 ] && [ $there = yes ] && [ $ms -ge 900 ] && [ $ms -lt 8000 ]; then
+    pass "a program that takes no notice of HUP is left after a second"
+else
+    fail "a program that takes no notice of HUP" "status $status after $ms ms, the program there: $there"
+fi
+
+said=
+cannot() {      # STATUS WORDS COMMAND...
+    wanted=$1 words=$2
+    shift 2
+    timeout 10 "$D/jpterm-heap" "$@" > "$W/err" 2>&1
+    status=$?
+    [ $status = "$wanted" ] && [ "$(head -1 "$W/err")" = "$words" ] || said="$said $*: status $status, $(cat "$W/err")."
+}
+cannot 1 "jpterm: no-such-program: No such file or directory" no-such-program
+cannot 1 "jpterm: /none/x: No such file or directory" /none/x
+cannot 1 "jpterm: $W: Permission denied" "$W"
+cannot 1 "jpterm: : No such file or directory" ""
+cannot 2 "usage: jpterm [COMMAND [ARGUMENT]...]" -x
+rm -f "$W/ran"
+DISPLAY= cannot 1 "jpterm: DISPLAY is empty, so there is no X server to draw on" sh -c ': > "$1"' sh "$W/ran"
+[ ! -e "$W/ran" ] || said="$said without a display the program ran."
+if [ -z "$said" ]; then
+    pass "a program that is not there or may not be run, and no display: a line that says so, and nothing was started"
+else
+    fail "a program that cannot be run, and no display" "$said"
+fi
+
+# $SHELL, and /bin/sh when there is none.  sh takes its first lines from ENV
+echo 'echo "$0" > "$ENV.said"; exit 5' > "$W/env"
+ln -sf /bin/sh "$W/myshell"
+said=
+SHELL="$W/myshell" ENV="$W/env" "$D/jpterm" 2> "$W/err" & show=$!
+ended 5 && [ "$(cat "$W/env.said")" = "$W/myshell" ] || said="$said SHELL: $status $(cat "$W/env.said" "$W/err")."
+SHELL= ENV="$W/env" "$D/jpterm" 2> "$W/err" & show=$!
+ended 5 && [ "$(cat "$W/env.said")" = /bin/sh ] || said="$said none: $status $(cat "$W/env.said" "$W/err")."
+ENV="$W/env" "$D/jpterm" 2> "$W/err" <&- >&- 2>&- & show=$!
+ended 5 || said="$said started with no files open: $status."
+if [ -z "$said" ]; then pass "it runs \$SHELL, or /bin/sh when that says nothing, also when started with no files open"; else fail "it runs \$SHELL" "$said"; fi
+
+# The server is killed
+server doomed -screen 0 900x600x24
+DISPLAY=":$number"
+rm -f "$W/heard" "$W/ready"
+term sh -c 'trap "echo HUP > \"$1\"; exit" HUP; : > "$2"; while :; do echo more; done' sh "$W/heard" "$W/ready"
+await test -e "$W/ready"
+child=$(pgrep -P $show)
+kill -9 $xvfb
+ended 1
+sleep 0.2
+rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"      # which it could not remove
+if [ "$status" = 1 ] && [ "$(cat "$W/heard" 2>&1)" = HUP ] && ! kill -0 "$child" 2> /dev/null \
+   && [ "$(cat "$W/err")" = "jpterm: the X server has gone
+$none" ]; then
+    pass "the X server is killed while a program prints: a line that says so, HUP for the program, and nothing left"
+else
+    fail "the X server is killed" "status $status, heard $(cat "$W/heard" 2>&1)" "$(cat "$W/err")"
+fi
+fi

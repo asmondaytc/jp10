@@ -1,0 +1,8 @@
+# The memory of the environment is not given back.
+file jppty.j10
+old
+        call heap_free(envs)
+        mov got, status
+new
+        mov got, status
+end

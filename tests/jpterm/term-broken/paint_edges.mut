@@ -1,0 +1,8 @@
+# What is beside the columns is not drawn again after another size.
+file jpterm.j10
+old
+    mov 0, resized
+    mov 1, edges
+new
+    mov 0, resized
+end

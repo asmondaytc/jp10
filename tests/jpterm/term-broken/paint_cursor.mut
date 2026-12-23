@@ -1,0 +1,8 @@
+# The row the cursor left is not drawn again.
+file jpterm.j10
+old
+            if y < s.rows { mov 1, s.changed[y] }
+            mov how, cursor
+new
+            mov how, cursor
+end

@@ -4,8 +4,8 @@
 #   sh bench/dupes/stages.sh < tests/dupes.j10 > stages.j10
 #
 # Each mark(STAGE) adds the time since the last mark to that stage, read
-# with clock_gettime(CLOCK_MONOTONIC) in an asm block (JP10 declares no
-# clock).  At the end the totals go to standard error, in nanoseconds, as
+# with clock_gettime(CLOCK_MONOTONIC) in an asm block (JP10 declared no
+# clock then).  At the end the totals go to standard error, in nanoseconds, as
 # one line: "stages walk=N sort=N group_sort=N hash=N compare=N other=N
 # report=N free=N".  The marks go around the calls that sort, match and
 # report; if dupes.j10 has changed so that a stage gets none, this says so

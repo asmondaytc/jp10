@@ -13,57 +13,9 @@
 # Each starts an Xvfb on a display no one else uses, with a home folder of
 # its own; nothing runs on the screen in use.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
+WHO=xwin
 T=$(cd "$(dirname "$0")" && pwd)
-D=$(cd "$1" && pwd)
-KIND=$2
-PART=$3
-W="$D/$PART"
-rm -rf "$W"
-mkdir -p "$W/home"
-
-pass() { echo "pass xwin: $1 ($KIND build)"; }
-fail() {
-    echo "FAIL xwin: $1 ($KIND build)"
-    shift
-    printf '%s\n' "$@" | sed 's/^/      /'
-}
-servers=
-show=
-trap 'kill $servers $show 2> /dev/null; rm -rf "$W/home"' EXIT
-trap 'exit 1' HUP INT TERM
-await() {       # until COMMAND works, ten seconds at most (two for a broken copy)
-    tries=${TRIES:-200}
-    [ "$JP10_BROKEN" = 1 ] && tries=40
-    waited=0
-    until "$@" > /dev/null 2>&1; do
-        waited=$((waited + 1))
-        [ $waited -lt $tries ] || return 1
-        sleep 0.05
-    done
-}
-unset WAYLAND_DISPLAY XAUTHORITY DISPLAY
-HOME="$W/home"
-export HOME
-server() {      # NAME XVFB'S OPTIONS: starts one; its number in $number, its process in $xvfb
-    name=$1
-    shift
-    Xvfb -noreset -displayfd 3 -nolisten tcp "$@" 3> "$W/$name.display" > "$W/$name.log" 2>&1 &
-    xvfb=$!
-    servers="$servers $xvfb"
-    await test -s "$W/$name.display"
-    number=$(cat "$W/$name.display")
-    case $number in
-        ''|*[!0-9]*) fail "Xvfb starts a display of its own" "$(tail -3 "$W/$name.log")"; exit 0 ;;
-    esac
-}
-fake() {        # xfake's arguments: its number in $fake
-    : > "$W/fake.display"
-    "$D/xfake" "$@" > "$W/fake.display" 2> "$W/fake.err" &
-    servers="$servers $!"
-    k=0
-    until [ -s "$W/fake.display" ] || [ $k -ge 2000 ]; do k=$((k + 1)); sleep 0.005; done
-    fake=$(cat "$W/fake.display")
-}
+. "$T/display.sh"
 only_one() {    # is there one window of xdemo's, in $id?  The last one's may be on its way out
     id=$(timeout 5 xdotool search --name '^xdemo')
     [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]

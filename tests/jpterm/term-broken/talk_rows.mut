@@ -1,0 +1,9 @@
+# Every row is drawn each time.
+file jpterm.j10
+old
+            if s.changed[y] != 0 {
+                mov 0, s.changed[y]
+new
+            if s.rows > y {
+                mov 0, s.changed[y]
+end

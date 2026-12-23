@@ -6,7 +6,7 @@
 # the first 16 MiB, then the hash of all of it and the speed in MB/s:
 #     xxh64_16M HASH
 #     xxh64 HASH MBPS
-# JP10 declares no clock, so the time comes from clock_gettime in an asm
+# JP10 declared no clock then, so the time comes from clock_gettime in an asm
 # block, as in bench/dupes/stages.sh.
 program hashspeed
 use print

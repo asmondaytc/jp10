@@ -1,0 +1,7 @@
+# Dim characters are drawn like any others.
+file jpterm.j10
+old
+    test CELL_DIM, how
+new
+    test 0, how
+end

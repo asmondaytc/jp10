@@ -1,0 +1,9 @@
+# A terminal the program closed is never looked at again.
+file jpterm.j10
+old
+        mov 0, nobody
+        mov CHUNKS, left
+new
+        if nobody != 0 { return }
+        mov CHUNKS, left
+end

@@ -63,6 +63,7 @@
 #  30. Stage 12: jpterm's window library, on X displays of its own, against
 #      Xlib, xterm and servers that go wrong
 #  31. Stage 12: jpterm's screen model, against tmux and xterm
+#  32. Stage 12: jpterm itself, on X displays of its own
 
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
@@ -5939,6 +5940,96 @@ for mut in $js_muts; do
     fi
 done
 fi      # section 31
+
+# ----------------------------------------------------------------------
+# 32. Stage 12: jpterm itself, in a window
+# ----------------------------------------------------------------------
+if section 32; then
+
+# Never on the screen in use, and never your shell or your home folder:
+# tests/jpterm/term.sh sees to both.
+JR="$OUT/jpterm"
+rm -rf "$JR"
+mkdir -p "$JR"
+JT=tests/jpterm
+jt_missing=""
+for tool in Xvfb xdotool; do
+    have $tool || jt_missing="$jt_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] || jt_missing="$jt_missing Xlib's headers"
+jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which counts its memory
+    mkdir -p "$1/heap"
+    cp apps/jpterm/*.j10 $JT/jpshow.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene "$JR/xside" "$JR"/many.* "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    cp "$1"/*.j10 "$1/heap/"
+    tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
+    for p in jpterm jpshow heap/jpterm; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+    mv "$1/heap/jpterm" "$1/jpterm-heap"
+}
+if [ -n "$jt_missing" ]; then
+    skip "jpterm in a window, on an X display of its own (section 32)" \
+        "${jt_missing# } (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)" $(count_of jpterm)
+elif ! gcc -std=c99 -Wall -Wextra -O1 -o "$JR/xside" tests/tools/xside.c -lX11 > "$JR/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c builds" "$(head -5 "$JR/gcc.err")"
+else
+    for k in $(q "1 2" "1 2 3 4 5 6 7 8 9 10 11 12"); do tests/tools/screenagree bytes $((k * 1000)) 40 > "$JR/many.$k"; done
+    for f in "$JR"/many.*; do [ -s "$f" ] || bad "screenagree makes sequences for jpterm" "${f##*/} is empty"; done
+    jt_parts="load paint talk ends"
+    for kind in normal junk check; do
+        if ! jt_build "$JR/$kind" $kind; then
+            bad "jpterm builds ($kind build)" "$(head -4 "$JR/$kind/build.out")"
+        elif [ -n "$(readelf -d "$JR/$kind/jpterm" 2>&1 | grep NEEDED)" ] || nm "$JR/$kind/jpterm" | grep -q ' U '; then
+            bad "jpterm needs no library ($kind build)" "$(readelf -d "$JR/$kind/jpterm" | head -5)"
+        else
+            ok "jpterm needs no C and no other library: $(wc -c < "$JR/$kind/jpterm") bytes in all ($kind build)"
+        fi
+    done
+    jt_broken() {       # MUT: the part its name begins with
+        short=$(basename "$1" .mut)
+        case $short in load_patience) ;; *) JP10_BROKEN=1; export JP10_BROKEN ;; esac      # (that one takes its time)
+        jt_build "$JR/$short" normal "$1" || return
+        sh $JT/term.sh "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
+    }
+    # (they wait most of the time)
+    n=0
+    for one in $(for part in $jt_parts; do echo normal/$part junk/$part check/$part; done) $JT/term-broken/*.mut; do
+        case $one in
+            *.mut) jt_broken "$one" & ;;
+            *) [ ! -x "$JR/${one%/*}/jpterm-heap" ] \
+                   || sh $JT/term.sh "$JR/${one%/*}" ${one%/*} ${one#*/} > "$JR/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 4)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $jt_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$JR/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "jpterm ran its tests ($part, $kind build)" "$(tail -3 "$JR/$kind/$part.out")"
+        done
+    done
+    for mut in $JT/term-broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$JR/$short/term.out" ]; then
+            bad "jpterm's broken copy $short builds and runs" "$(head -4 "$JR/$short/build.out")"
+        elif grep -q '^FAIL ' "$JR/$short/term.out"; then
+            ok "broken copy of jpterm caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JR/$short/term.out" | cut -c6-))"
+        else
+            bad "broken copy of jpterm not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 32
 
 section_end
 

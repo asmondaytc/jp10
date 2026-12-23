@@ -15,7 +15,11 @@
  *   pieces N REAL        the real one, N bytes at a time both ways
  *   cut N REAL           the real one, and closes after N bytes of answers
  *   stall N REAL         the real one; after N bytes of requests it reads no
- *                        more, waits half a second, and closes */
+ *                        more, waits half a second, and closes
+ *   log FILE REAL        the real one; what is asked of it, a line each into
+ *                        FILE: the request's number, and for a filled part
+ *                        (70) or a picture (72) x, y, width, height, bytes
+ *   freeze FILE REAL     the real one; while FILE is there it reads nothing */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <poll.h>
@@ -72,6 +76,35 @@ static void answer(int fd, int kind, const char *text)
     all(fd, b, 8 + 4 * k);
 }
 
+/* n more bytes of what the program sends: the requests that are whole */
+static void note(FILE *f, const unsigned char *p, long n)
+{
+    static unsigned char kept[1 << 19];
+    static long have, begun;
+    long at = 0, bytes;
+    if (have + n > (long) sizeof kept) bye(2);
+    memcpy(kept + have, p, (size_t) n);
+    have += n;
+    if (!begun) {                       /* the first message is of another kind */
+        if (have < 12) return;
+        at = 12 + (kept[6] + 256 * kept[7] + 3) / 4 * 4 + (kept[8] + 256 * kept[9] + 3) / 4 * 4;
+        if (have < at) return;
+        begun = 1;
+    }
+    for (; have - at >= 4; at += bytes) {
+        const unsigned char *r = kept + at;
+        bytes = 4 * (r[2] + 256L * r[3]);
+        if (bytes < 4 || have - at < bytes) break;
+#define TWO(i) (r[i] + 256 * r[(i) + 1])
+        if (r[0] == 70) fprintf(f, "70 %d %d %d %d %ld\n", TWO(12), TWO(14), TWO(16), TWO(18), bytes);
+        else if (r[0] == 72) fprintf(f, "72 %d %d %d %d %ld\n", TWO(16), TWO(18), TWO(12), TWO(14), bytes);
+        else fprintf(f, "%d\n", r[0]);
+    }
+    memmove(kept, kept + at, (size_t) (have - at));
+    have -= at;
+    fflush(f);
+}
+
 int main(int argc, char **argv)
 {
     static unsigned char buf[1 << 16];
@@ -79,6 +112,7 @@ int main(int argc, char **argv)
     const char *how = argc > 1 ? argv[1] : "";
     long most = sizeof buf, stop = -1, stall = -1, at = -1, n_other = 0, down = 0, up = 0;
     struct sockaddr_un a;
+    FILE *log = NULL;
     int s, n, fd, real, i;
     if (argc < 2) return 2;
     signal(SIGALRM, gone); signal(SIGTERM, gone); signal(SIGHUP, gone); signal(SIGINT, gone);
@@ -102,7 +136,8 @@ int main(int argc, char **argv)
         if (how[0] == 's') all(fd, buf, hex(argv[2], buf));
         else answer(fd, how[0] == 'r' ? 0 : 2, argv[2]);
     }
-    if (strcmp(how, "change") && strcmp(how, "pieces") && strcmp(how, "cut") && strcmp(how, "stall")) {
+    if (strcmp(how, "change") && strcmp(how, "pieces") && strcmp(how, "cut") && strcmp(how, "stall")
+        && strcmp(how, "log") && strcmp(how, "freeze")) {
         while (read(fd, buf, sizeof buf) > 0) ;
         bye(0);
     }
@@ -111,16 +146,19 @@ int main(int argc, char **argv)
     if (!strcmp(how, "pieces")) most = atol(argv[2]);
     if (!strcmp(how, "cut")) stop = atol(argv[2]);
     if (!strcmp(how, "stall")) stall = atol(argv[2]);
+    if (!strcmp(how, "log") && !(log = fopen(argv[2], "w"))) bye(2);
     path(&a, atoi(argv[argc - 1]));
     real = socket(AF_UNIX, SOCK_STREAM, 0);
     if (connect(real, (struct sockaddr *) &a, sizeof a)) { perror("xfake: connect"); bye(2); }
     if (stop == 0) bye(0);
     for (;;) {
         struct pollfd p[2] = { { fd, POLLIN, 0 }, { real, POLLIN, 0 } };
-        if (poll(p, 2, -1) < 0) bye(2);
+        while (how[0] == 'f' && access(argv[2], F_OK) == 0) usleep(20000);
+        if (poll(p, 2, how[0] == 'f' ? 50 : -1) < 0) bye(2);
         if (p[0].revents) {
             long k = read(fd, buf, (size_t) most);
             if (k <= 0 || all(real, buf, k)) bye(0);
+            if (log) note(log, buf, k);
             up += k;
             if (stall >= 0 && up >= stall) { usleep(500000); bye(0); }
         }

@@ -1738,6 +1738,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Fixed (found on Ubuntu in a container whose init collects no orphans): when a signal stopped `jp10 build`, `learn`, `header` or `users`, the `as`, `ld`, `gcc`, `pkg-config` or `find` it ran was stopped, but jp10 waited only for the `sh` between them. The tool went to init, and stayed there as a zombie. Now what `sh` leaves comes to jp10 (`PR_SET_CHILD_SUBREAPER`, set only when it is being stopped), which waits for all of it, on every signal, before it ends. A tool that has not ended after 2 seconds is killed; before, it went on alone. Tests: `tests/tools/noreap`, a parent that collects nobody's children and tells what was left; a zombie counts as stopped, but jp10 may not leave one; a tool that ignores TERM; two broken copies.
 
+- **New system calls,** in `lib/syscalls.j10`: `socket`, `connect`, `sendto`, `uname`, `clock_gettime`, `rt_sigprocmask` and `signalfd4` (which C calls `signalfd`; the names are the kernel's, as `rt_sigaction` is). **A program or library with a function of its own of one of these names has to rename it,** and so has one that declares C's `clock_gettime` or the like itself. mdedit's `connect` was one.
+
 - Fixed (Dec 22, 2026): `jp10 learn` left two kinds of function to its own check to refuse. A pointer C passes, returns or takes as another kind without a word, a struct's to `memset` or `malloc`'s to a struct's, now gets its `as`, and the function is written. A division of which C keeps only a part, `(int)(x / y)` with 64-bit numbers, is refused by decision 1 as every other silent cut, with the reason and gcc's instruction. `tests/learn/casts.c` has both. A pointer from `reads` to one that may be written through is still refused.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
@@ -1980,15 +1982,31 @@ functions
 - `else if`: 23 times (4 in stage 10, 12 in stage 11, 7 in stage 12).
 - `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
 
-*For 2.0* (Ted decides; the counts are from stage 12's parts 2 and 3, about 5,000 lines):
+*For 2.0* (Ted decides; the counts are from stage 12's parts 2 to 4, about 6,500 lines):
 
 - **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
-- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none.
-- **`fit` with a dummy way out,** where the value always fits: 28 times.
+- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none. Part 4: 35 places, and 10 not checked; 45 and 12 in all.
+- **`fit` with a dummy way out,** where the value always fits: 45 times.
 - **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
-- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5.
-- **Many tests of one value** (`switch` in C): about 75 in part 3, a line and a block each.
-- **A function with two results:** 1, in part 3.
+- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5. Part 4: 22 lists, 4 with more than 10, the longest 14; and one `changes` of 28 names, as what `data` holds goes up through every caller.
+- **Many tests of one value** (`switch` in C): 76 in part 3, a line and a block each (single tests, not chains; they stand in 9 functions). Ted asked which a table could replace; each was read:
+
+  | Function | Tests | A table of data | A table of functions | Neither |
+  | --- | --- | --- | --- | --- |
+  | `csi` | 21 | | 19 | 2 |
+  | `colors` | 15 | 11 | | 4 |
+  | `move` | 11 | 7 | 4 | |
+  | `esc` | 10 | 2 | 7 | 1 |
+  | `mode` | 6 | 3 | 3 | |
+  | `use_other`, `byte_in` | 5 and 5 | 3 | | 7 |
+  | `control`, `put` | 2 and 1 | 1 | 2 | |
+  | **All** | **76** | **27** | **35** | **14** |
+
+  *Data:* the block only sets or adds something, so a line of numbers can say it. Tried for 15 of the 27 in a copy (styles 21 to 29; the cursor's A to F, a and e): every check of section 31 passes, and the copy is 2 lines shorter. JP10 can do these today, and trap 12 of `docs/ai-start.md` says to. *Functions:* the block does work of its own. The 35 are 4 tables, by the last letter of `CSI` (`csi` and `move` together, 23), by the letter after `ESC` (7), by the mode's number (3) and by the control character (2). *Neither:* a test inside a block (`c = 'F'` within A or F), or one that asks a second thing too. The search that found the 76 missed tests written another way (`c = BS`, a range, `params[0] = 1`), so this is a sample, not all. Part 4 adds 3, all of the function kind (what happened to the window).
+
+  *What it says about a call through a table:* two places would gain from it, `csi` with `move`, and `esc`; nothing needs it. Most of the 35 blocks are 1 to 6 lines, and as functions each also needs a declaration with its `changes`. A `switch` inside one function, a jump through a table with the blocks where they are, would serve the same 35, and the 14 partly, with no new functions. Ted decides.
+- **A function with two results:** 1 in part 3 and 1 in part 4 (what a cell looks like: two colours and a style, left in `data`).
+- **A pointer to a struct or a number given as `*u8`** to a system call that fills or reads it: 11 in part 4, `p as *u8` each.
 
 *Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
 
@@ -2290,10 +2308,21 @@ functions
 - *Other than the plan:* the three programs that only the tests use are in `tests/jpterm/`. `CSI ? 1049 l` puts the cursor back even outside the other screen, as xterm does. More than 32 numbers in a sequence are passed over.
 - *Speed:* 10 MB of text goes through the model in 0.02 to 0.04 seconds, without a window.
 - *tmux before 3.8* (Ubuntu 24.04 has 3.4) does other things in other ways, so there the tmux checks are skipped by name, and those against xterm's record run.
-- *Awkward in JP10:* `else if` 1 more, 23 in all. New: about 75 tests in a row of one letter or number (`if c = 'K' { ... }`), where C has `switch`. `fit` with an empty way out 3 more, 28. `*u8` read as a struct 1 more, 19; a cell read as two `u64` to copy it, 8. A function that needs two results, 1: the second goes in the struct. A call's result that a way out does not need has to be read all the same, or the call moved: 3 times. No long `uses` list (9, at most 5 names), as the screen is one struct whose pointer goes along in `rbx`.
+- *Awkward in JP10:* `else if` 1 more, 23 in all. New: 76 tests of one letter or number (`if c = 'K' { ... }`), where C has `switch`. `fit` with an empty way out 3 more, 28. `*u8` read as a struct 1 more, 19; a cell read as two `u64` to copy it, 8. A function that needs two results, 1: the second goes in the struct. A call's result that a way out does not need has to be read all the same, or the call moved: 3 times. No long `uses` list (9, at most 5 names), as the screen is one struct whose pointer goes along in `rbx`.
 - *System calls:* **none** in the library; memory comes from `heap`. The test program has 1, `read`, and its result is checked.
 
-Part 4 waits for Ted's word.
+*Part 4 (the terminal): done (Dec 23, 2026).* `apps/jpterm/jppty.j10`, a program in a terminal of its own, and `jpterm.j10`, the loop, the colours and the drawing. The tests are section 32 and `tests/jpterm/term.sh`.
+
+- *How it waits:* one `poll` for the X socket, the pseudo-terminal and `signalfd4`'s file (Ted), with no handler: SIGCHLD when the shell ends, SIGTERM and SIGHUP. So the window closes when the shell ends, also while a program it started still has the terminal open, where reading would never give `EIO`. The program starts with no signal held back or ignored. Started by `nohup`, a HUP is nothing to jpterm.
+- *How it ends:* with the program's status, or 128 and the signal that ended it; 0 for the close button; 143 and 129 for TERM and HUP; 1 with a line when the X server goes or the program cannot be run. The kernel gives what runs there HUP; one that takes no notice is left after a second.
+- *What it draws:* only rows that changed and those the cursor left and came to, 60 times a second at most, and never while the last picture still waits to go out. With nothing to do it does not wake.
+- *How it is checked:* `termscene`, in C, makes the scene from the model's dump with xterm's 256 colours worked out by itself, and `fontpaint` compares every pixel: recordings, random streams, styles, wide characters, both cursors, four sizes. `xfake log` writes down what goes to the server, and `xfake freeze` takes nothing for a while. Signals, files, environment, memory and what is left are looked at from outside. Eighteen broken copies; four were not caught at first, and those tests were made to look closer.
+- *Changed in part 2's library:* `x_patience`. Once the window is open the server may take as long as it likes: before, one that took nothing for ten seconds counted as gone.
+- *Other than the plan:* an italic is drawn underlined, as planned, and a dim one half way to its background. What `process` does to find a program in PATH is private there, so `jppty` has it again (about 90 lines).
+- *Awkward in JP10:* `else if` none, 23 in all. The other counts are in "For 2.0".
+- *System calls:* 35 places, 32 in `jppty` and 3 in `jpterm`. **Not checked: 10:** `close` 3, `rt_sigprocmask` 2, and `clock_gettime`, `rt_sigaction`, `setsid`, `poll` and `write` 1 each. Only the `write` could matter: it tells why a program did not start, and were it lost, jpterm would end with 127 and no words.
+
+Part 5 waits for Ted's word.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 
