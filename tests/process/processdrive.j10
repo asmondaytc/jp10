@@ -1,4 +1,4 @@
-# processdrive: the process library's three functions, for the tests
+# processdrive: the process library's functions, for the tests
 #
 #   processdrive MODE INPUT COMMAND [ARGUMENTS]
 #
@@ -8,6 +8,8 @@
 #          both     run_capture, with a StrBuf for each
 #          mixed    run_capture, with one StrBuf for the two
 #          bad      run_capture with a length of -1, and with no out
+#          exec     run_exec with the environment after argv; "status N"
+#                   only when that comes back
 #          words    run_error_text beside error_text, for 0 to -5255
 #   INPUT  a file whose bytes it is given to read, or - for none (only for
 #          run_capture)
@@ -124,12 +126,13 @@ function start {
           rax t    : i32
           rax s    : i64
           rcx gp   : **u8
+          rsi envs : reads *reads *u8
           rdx sp   : *i64
           rsi p    : *i32
           rax q    : *u8
 
     if argc < 4 {
-        call eprint("usage: processdrive wait|forget|out|both|mixed|bad|words INPUT COMMAND [ARGUMENTS]\n")
+        call eprint("usage: processdrive wait|forget|out|both|mixed|bad|exec|words INPUT COMMAND [ARGUMENTS]\n")
         call exit(2)
     }
     mov argv[1], mode
@@ -149,6 +152,14 @@ function start {
     if t = 0 {
         call compare_words()
         call eprint("same\n")
+        call exit(0)
+    }
+    mov str_compare(mode, "exec"), t
+    if t = 0 {
+        lea argv[argc + 1], gp
+        mov gp as reads *reads *u8, envs
+        mov run_exec(list, envs), t
+        call print("status ", t, "\n")
         call exit(0)
     }
     call look(1)

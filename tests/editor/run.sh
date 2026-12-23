@@ -15,6 +15,7 @@
 # tests/editor/find-lite-xl.sh); NASMKIT and PASCALKIT name the plugin
 # files of the other two kits, by default in Lite XL's own plugins folder.
 # What cannot run here gives one line, "skip WHAT -- WHAT IT NEEDS".
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=$1
 OUT=$2
 WITH=$3

@@ -8,6 +8,7 @@
 # device.  Everything made must be destroyed, a window and a sound device
 # must have been made, SDL_Quit called once, and no more pieces of SDL's
 # memory left than C leaves.  Exit status 1 if not.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 [ -s "$1" ] && [ -s "$2" ] || { echo "nothing was counted"; exit 1; }
 awk '
     NR == FNR { if ($1 == "pieces") c = $2; next }

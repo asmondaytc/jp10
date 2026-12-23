@@ -1740,6 +1740,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - **New system calls,** in `lib/syscalls.j10`: `socket`, `connect`, `sendto`, `uname`, `clock_gettime`, `rt_sigprocmask` and `signalfd4` (which C calls `signalfd`; the names are the kernel's, as `rt_sigaction` is). **A program or library with a function of its own of one of these names has to rename it,** and so has one that declares C's `clock_gettime` or the like itself. mdedit's `connect` was one.
 
+- New in the library `process`: `run_exec(args, env)` (Ted, Dec 23, 2026), the search of `PATH` and the `execve` that the other three always used, now public. This program becomes the other one; for a copy that `fork` made. **A program that has `use process` and a function of its own named `run_exec` has to rename it.**
+
 - Fixed (Dec 22, 2026): `jp10 learn` left two kinds of function to its own check to refuse. A pointer C passes, returns or takes as another kind without a word, a struct's to `memset` or `malloc`'s to a struct's, now gets its `as`, and the function is written. A division of which C keeps only a part, `(int)(x / y)` with 64-bit numbers, is refused by decision 1 as every other silent cut, with the reason and gcc's instruction. `tests/learn/casts.c` has both. A pointer from `reads` to one that may be written through is still refused.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
@@ -1986,7 +1988,16 @@ functions
 
 - **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
 - **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none. Part 4: 35 places, and 10 not checked; 45 and 12 in all.
-- **`fit` with a dummy way out,** where the value always fits: 45 times.
+- **`fit` with a way out that can't happen:** 45 times. **Could the checker accept a `fit` it can prove, such as after `and 0xFF`? (Ted, Dec 23, 2026.)** Each of the 45 was read, for what a proof would need:
+
+  | What it would need | Times | Which |
+  | --- | --- | --- |
+  | The lines just before it: `and` with a constant, or the remainder of a division by one | 3 | `byte_put`; the digits in `name_it` and `say_number` |
+  | Those, and what an `if` before it leaves: `if v > 32767 { mov 32767, v }` | 1 | `from_i64` |
+  | Also how large a function's result can be (`u16_at` gives 0 to 65535) | 3 | the sizes in `read_setup` |
+  | What callers pass, what `data` or a struct holds, or how a loop runs | 38 | pixels from columns, a request's length, what is left of a second |
+
+  So yes, it could, and it would be sure of 4 of the 45, or 7. The 38 are true by reasoning that no line near them shows. For those only a way to say "this cannot happen" would help, that `--check` stops on if it does. Nothing is decided.
 - **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
 - **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5. Part 4: 22 lists, 4 with more than 10, the longest 14; and one `changes` of 28 names, as what `data` holds goes up through every caller.
 - **Many tests of one value** (`switch` in C): 76 in part 3, a line and a block each (single tests, not chains; they stand in 9 functions). Ted asked which a table could replace; each was read:
@@ -2318,7 +2329,7 @@ functions
 - *What it draws:* only rows that changed and those the cursor left and came to, 60 times a second at most, and never while the last picture still waits to go out. With nothing to do it does not wake.
 - *How it is checked:* `termscene`, in C, makes the scene from the model's dump with xterm's 256 colours worked out by itself, and `fontpaint` compares every pixel: recordings, random streams, styles, wide characters, both cursors, four sizes. `xfake log` writes down what goes to the server, and `xfake freeze` takes nothing for a while. Signals, files, environment, memory and what is left are looked at from outside. Eighteen broken copies; four were not caught at first, and those tests were made to look closer.
 - *Changed in part 2's library:* `x_patience`. Once the window is open the server may take as long as it likes: before, one that took nothing for ten seconds counted as gone.
-- *Other than the plan:* an italic is drawn underlined, as planned, and a dim one half way to its background. What `process` does to find a program in PATH is private there, so `jppty` has it again (about 90 lines).
+- *Other than the plan:* an italic is drawn underlined, as planned, and a dim one half way to its background. What `process` does to find a program in PATH was private there, so `jppty` had it again (about 90 lines); since then it is `run_exec` there, and jpterm uses it (Ted).
 - *Awkward in JP10:* `else if` none, 23 in all. The other counts are in "For 2.0".
 - *System calls:* 35 places, 32 in `jppty` and 3 in `jpterm`. **Not checked: 10:** `close` 3, `rt_sigprocmask` 2, and `clock_gettime`, `rt_sigaction`, `setsid`, `poll` and `write` 1 each. Only the `write` could matter: it tells why a program did not start, and were it lost, jpterm would end with 127 and no words.
 

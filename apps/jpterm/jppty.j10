@@ -16,6 +16,7 @@
 # something to read there, and there is no handler.
 library jppty
 use heap
+use process
 
 const   public PTY_LATER = 11          # EAGAIN: not now
         public PTY_RUNS  = -1          # pty_close: it has not ended
@@ -42,13 +43,9 @@ const   public PTY_LATER = 11          # EAGAIN: not now
         CLOCK       = 1                # CLOCK_MONOTONIC
         WNOHANG     = 1
         LAST_WAIT   = 1000             # ms for a program to end after its terminal has gone
-        PATH_MOST   = 4096
         POLLIN      = 1
-        ENOENT      = 2
         EINTR       = 4
         ENOMEM      = 12
-        EACCES      = 13
-        ENOTDIR     = 20
         NOT_OURS    = 5
 
 struct  SigAction { handler: u64, flags: u64, restorer: u64, mask: u64 }      # the kernel's
@@ -70,12 +67,10 @@ buffers size    : WinSize
         info    : u32[INFO_BYTES / 4]
         word    : i32[1]
         name    : u8[64]               # /dev/pts/N
-        found   : u8[PATH_MOST]
         waits   : Pollfd[1]
         time    : i64[2]
 
-text    folders = "/bin:/usr/bin"      # with no PATH at all, as glibc
-        folder  = "/dev/pts/"
+text    folder  = "/dev/pts/"
         ours    = "TERM=xterm-256color"
 
 functions
@@ -135,9 +130,6 @@ functions
         returns rax list: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    not_ours
-    run(rdi args: reads *reads *u8, rsi env: reads *reads *u8)
-        returns rax status: i32        # only if it cannot: -errno
-        changes rcx, rdx, rsi, rdi, r8-r11, found
     become(rdi args: reads *reads *u8, rsi env: reads *reads *u8)      # the child
         returns never
     watch()                            # signals come in a file from now on
@@ -423,105 +415,6 @@ function new_env {
     }
 }
 
-# What execvp does (process has the same, for itself): a folder where it is
-# not there, or may not be run, is passed over, and -EACCES comes back only
-# when nothing else was found.
-function run {
-    stack best : i32
-    regs  rbx list  : reads *reads *u8
-          r12 envs  : reads *reads *u8
-          r13 dir   : reads *u8        # the folder of PATH now
-          r14 what  : reads *u8
-          rcx k     : i64
-          rdx to    : i64              # where in found
-          rsi from  : i64
-          rsi path  : reads *u8
-          r8  c     : u8
-          rax n     : i64
-          rax r     : i32
-          rdi p     : *u8
-          rdi one   : reads *u8
-
-    preserve rbx, r12, r13, r14 {
-        mov args, list
-        mov env, envs
-        mov list[0], what
-        mov 0, k
-        loop {                         # a / in it: a path
-            mov what[k], c
-            cmp 0, c
-            je break
-            if c = '/' {
-                mov execve(what, list, envs), r
-                mov r, status
-                return
-            }
-            inc k
-        }
-        mov -ENOENT, best
-        if k = 0 {
-            mov -ENOENT, status
-            return
-        }
-        lea folders, dir
-        mov 0, k
-        loop {
-            mov envs[k], one
-            cmp 0, one
-            je break
-            inc k
-            preserve rcx {
-                mov begins(one, "PATH="), n
-            }
-            if n != 0 {
-                lea one[n], dir
-                break
-            }
-        }
-        loop {
-            mov 0, k
-            loop {                     # the folder
-                mov dir[k], c
-                cmp 0, c
-                je break
-                cmp ':', c
-                je break
-                if k < PATH_MOST { mov c, found[k] }
-                inc k
-            }
-            mov k, to
-            lea dir[k], dir
-            if to > 0 && to < PATH_MOST {          # an empty one is the folder it is in
-                mov '/', found[to]
-                inc to
-            }
-            mov 0, from
-            loop {
-                if to >= PATH_MOST { break }
-                mov what[from], c
-                mov c, found[to]
-                inc to
-                inc from
-                cmp 0, c
-            } jne
-            if to < PATH_MOST {        # a longer one is no path
-                lea found, path
-                mov path, one
-                mov execve(one, list, envs), r
-                if r = -EACCES { mov -EACCES, best }
-                if r != -EACCES && r != -ENOENT && r != -ENOTDIR {
-                    mov r, status
-                    return
-                }
-            }
-            cmp 0, dir[0]
-            je break                   # that was the last
-            add 1, dir
-        }
-        mov best, status
-    }
-}
-
 function become {
     regs  rbx list : reads *reads *u8
           r12 envs : reads *reads *u8
@@ -554,7 +447,7 @@ function become {
     if r >= 0 { mov dup2(fd, 2), r }
     if r >= 0 {
         if fd > 2 { call close(fd) }
-        mov run(list, envs), r
+        mov run_exec(list, envs), r
     }
     mov r, word[0]
     lea word, p

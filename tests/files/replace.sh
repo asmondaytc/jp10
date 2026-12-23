@@ -6,6 +6,7 @@
 # FILEOPS is tests/files/fileops, built already, and STOPAT tests/tools/
 # stopat, which stops a program, or fails it, at any one of its system calls.
 # Works in DIR, made afresh.  Prints "pass WHAT", or "FAIL WHAT" and details.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$1
 FILEOPS=$2
 STOPAT=$3

@@ -15,6 +15,7 @@ use strbuf
 use strings
 use jpglyphs
 use jpfont
+use process
 use xsyms
 use xkeys
 use xconn

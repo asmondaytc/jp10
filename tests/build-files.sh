@@ -9,6 +9,7 @@
 # that works, after each way it can fail and after each signal that stops
 # it; and its own temporary folder must be gone, as must that of jp10 learn,
 # header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 NOREAP=$(cd "$(dirname "$0")/tools" && pwd)/noreap
 D=$2

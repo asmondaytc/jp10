@@ -11,6 +11,7 @@
 # and the details, or "skip WHAT" when this user or computer cannot test it.
 # A shell's job in the background ignores INT and QUIT, and so does all it
 # starts: that would hide whether run_wait puts them back.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; then
     COMPARE_AGAIN=1 exec env --default-signal=INT,QUIT sh "$0" "$@"
 fi
@@ -146,6 +147,13 @@ found() {       # PATH NAME: "none" for no PATH
     if [ "$1" = "-u PATH" ]; then env -u PATH "$DRIVE" out - "$2" > got 2> err
     else env PATH="$1" "$DRIVE" out - "$2" > got 2> err; fi
     cmp -s want got && [ "$(cat err)" = same ] || wrong="$wrong $(echo "$1" | cut -c1-60) $2: $(cat got err | tr '\n' ' ');"
+    # run_exec: the program in processdrive's place, or its answer
+    { [ $status -lt 0 ] && echo "status $status" || cat plain; } > want
+    if [ "$1" = "-u PATH" ]; then env -u PATH "$DRIVE" exec - "$2" > got 2> err
+    else env PATH="$1" "$DRIVE" exec - "$2" > got 2> err; fi
+    ended=$?
+    [ $status -ge 0 ] || status=0
+    cmp -s want got && [ $ended = $status ] && [ ! -s err ] || wrong="$wrong run_exec, $(echo "$1" | cut -c1-60) $2: $ended $(cat got err | tr '\n' ' ');"
 }
 P=$PWD/p
 found "$P/yes" tool
@@ -167,7 +175,7 @@ found ":$P/yes" tool
 found "$P/none::$P/yes" tool
 found "$P/yes:" tool
 cd ..
-[ -z "$wrong" ] && pass "the program is looked for as C's execvp does (17 cases)" || fail "the program is looked for as C's execvp does" "$wrong"
+[ -z "$wrong" ] && pass "the program is looked for as C's execvp does, by run_exec too (17 cases)" || fail "the program is looked for as C's execvp does" "$wrong"
 
 # ---- input and output at the same time ----
 head -c 3000000 /dev/urandom > big

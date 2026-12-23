@@ -19,7 +19,8 @@
 # is no such program, -13 when it may not be run, and -256 when there is no
 # environment to give it: this library's own number, above any Linux has.
 # run_error_text has the words for all of them.  run_forget gives 0 when it
-# started.
+# started.  run_exec is for a program that makes the copy of itself (fork)
+# itself: it puts the other program in this one's place.
 #
 # The program gets the environment this one was started with, read from
 # /proc/self/environ; what C's setenv changed since is not in it.  It is not
@@ -127,6 +128,15 @@ functions
         returns rax words_of: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
 
+    public run_exec(rdi args: reads *reads *u8, rsi env: reads *reads *u8)
+        # This program becomes the other one, found in the PATH that env has,
+        # and keeps its files, its folder and what it ignores.  It comes back
+        # only when that cannot be, and does nothing else: no signal is
+        # touched, no memory asked for.  For a copy that fork made, after its
+        # own setsid, dup2 and the like.
+        returns rax status: i32        # -errno: what it could not
+        changes rcx, rdx, rsi, rdi, r8-r11, found
+
     # ---- the library's own ----
     text_length(rdi s: reads *u8)
         returns rax n: i64
@@ -158,9 +168,6 @@ functions
     path_folders(rdi env: reads *reads *u8)
         returns rax value: reads *u8   # what PATH says
         changes rcx, rdx, rdi
-    exec(rdi args: reads *reads *u8, rsi env: reads *reads *u8)
-        returns rax status: i32        # only if it cannot: -errno
-        changes rcx, rdx, rsi, rdi, r8-r11, found
     # The child: files in, out and err (-1: as they are) at 0, 1 and 2, and
     # then the program.  forget: a session of its own, and one fork more.
     become(rdi args: reads *reads *u8, rsi env: reads *reads *u8, rdx in: i32, rcx out: i32, r8 err: i32, r9 forget: i32)
@@ -420,7 +427,7 @@ function path_folders {
 # ---- the child ------------------------------------------------------------------
 # What execvp does: a folder where it is not there, or may not be run, is
 # passed over, and -EACCES comes back only when nothing else was found.
-function exec {
+function run_exec {
     stack best : i32
     regs  rbx list  : reads *reads *u8
           r12 envs  : reads *reads *u8
@@ -528,7 +535,7 @@ function become {
     if r >= 0 && errf >= 0 { mov dup2(errf, 2), r }
     if r >= 0 {
         call put_back()
-        mov exec(listp, envp), r
+        mov run_exec(listp, envp), r
     }
     mov r, word[0]
     lea word, p

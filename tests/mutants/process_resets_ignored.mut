@@ -2,11 +2,11 @@
 file lib/process.j10
 old
         call put_back()
-        mov exec(listp, envp), r
+        mov run_exec(listp, envp), r
 new
         call put_back()
         call rt_sigaction(1, found, 0, 8)      # found is all 0 here: SIG_DFL
         call rt_sigaction(2, found, 0, 8)
         call rt_sigaction(3, found, 0, 8)
-        mov exec(listp, envp), r
+        mov run_exec(listp, envp), r
 end

@@ -15,6 +15,7 @@
 # nasmkit's dupes can delete or link files (-D, -L with --yes) and can ask
 # on the terminal, so it runs on a fresh copy of the folder each time,
 # without a terminal (setsid, input from /dev/null), and under timeout.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JD=$1
 ND=$2
 DIR=$3

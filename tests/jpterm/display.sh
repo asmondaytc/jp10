@@ -1,5 +1,6 @@
 # display.sh - what x11.sh and term.sh have in common: read by them, with their
 # own arguments DIR KIND PART, WHO is tested, and T, the folder this is in.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 D=$(cd "$1" && pwd)
 KIND=$2
 PART=$3

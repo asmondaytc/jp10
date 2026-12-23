@@ -16,7 +16,7 @@
 WHO=jpterm
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"
-export LC_ALL=C SHELL=/bin/sh
+export LC_ALL=C
 
 window() { id=$(timeout 5 xdotool search --onlyvisible --class '^jpterm'); [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]; }
 term() {        # COMMAND...: jpterm runs it; its process in $show, its window in $id

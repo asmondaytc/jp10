@@ -1,6 +1,7 @@
 # window.sh - what tests/mdedit/x11.sh and actions.sh both need: an X display
 # of their own, and a mdedit in it, to look at, type to and click on.  They
 # read it in with ".", with the arguments DIR and KIND.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$(cd "$1" && pwd)
 KIND=$2
 HERE=$(cd "$(dirname "$0")" && pwd)

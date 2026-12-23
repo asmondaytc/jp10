@@ -9,6 +9,7 @@
 # PROGRAM is xdemo, which says itself what it would have sent.  A line for
 # each: the modifiers and the key, and the bytes.  Needed again only when the
 # list of keys changes; the tests compare with the file.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 PROGRAM=$1
 [ -z "$PROGRAM" ] || PROGRAM=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 W=$(mktemp -d) || exit 1

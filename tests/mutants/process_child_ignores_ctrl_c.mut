@@ -2,7 +2,7 @@
 file lib/process.j10
 old
         call put_back()
-        mov exec(listp, envp), r
+        mov run_exec(listp, envp), r
 new
-        mov exec(listp, envp), r
+        mov run_exec(listp, envp), r
 end

@@ -9,6 +9,7 @@
 # with a | after each and no empty cells at their ends.  Colours are not
 # recorded.  Needed again only when the cases change; the tests compare with
 # the file.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 T=$(cd "$(dirname "$0")" && pwd)
 FILE=${1:-$T/screens.cases}
 W=$(mktemp -d) || exit 1

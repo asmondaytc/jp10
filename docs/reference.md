@@ -761,6 +761,7 @@ function start {
 | `run_wait(args)` | Runs a program on this one’s own input and output, and waits for it | `i64`: how it ended |
 | `run_capture(args, input, length, out, errors)` | Gives it `length` bytes to read, waits, and adds what it writes to the `StrBuf` `out`, and its standard error to `errors` | `i64`: how it ended |
 | `run_forget(args)` | Starts it and goes on. It lives on when this program ends, reads nothing, and what it writes is thrown away | `i64`: 0 |
+| `run_exec(args, env)` | This program becomes the other one: the same process, files and folder. `env` is a list like `args`; its `PATH` is searched. For a copy that `fork` made, after its own `setsid` or `dup2` | `i32`, and only when it cannot: below 0 |
 | `run_error_text(err)` | The words for an answer below 0: “the environment could not be read (/proc)” for -256, and what `error_text` in `files` says for any other | `reads *u8` |
 
 **How it ended:** 0 to 255 is the program’s own exit status, and 128 + n says that signal n ended it. Below 0 it never started: -2 when there is no such program, -13 when it may not be run, and -256 when the environment cannot be read (the library’s own number; Linux’s stop at 133). `run_error_text` has the words for each. `run_capture` also gives -12 when a `StrBuf` cannot grow, with the first part in it, and -22 for a `length` below 0 or no `out`.

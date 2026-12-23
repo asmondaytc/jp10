@@ -12,6 +12,7 @@
 #
 # JP10_JOBS cases run at once (4 if not set).  Not part of make test: it is
 # for when the tests themselves change.  A new tool gets a line in "cases".
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd -P)
 JOBS=${JP10_JOBS:-4}

@@ -17,6 +17,7 @@
 # so that many share a size, and some copies among them.
 #
 # Only sh, awk, mkdir, ln, chmod and mkfifo.  DIR must not exist yet.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$1
 KIND=$2
 SEED=${3:-1}

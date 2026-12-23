@@ -3,6 +3,7 @@
 # Sourced, not run.  Sets LITE_XL: as it was given, or else lite-xl from
 # PATH, or else the first Lite XL AppImage (LiteXL*.AppImage,
 # lite-xl*.AppImage) in a folder of PATH.  Empty if there is none.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 if [ -z "$LITE_XL" ]; then
     LITE_XL=$(command -v lite-xl 2> /dev/null)
 fi

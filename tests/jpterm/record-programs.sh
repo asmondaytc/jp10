@@ -14,6 +14,7 @@
 # network.  bash reads no startup file and keeps no history (the first line
 # typed unsets HISTFILE); vi reads no settings and writes no viminfo; less
 # keeps no history.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 T=$(cd "$(dirname "$0")" && pwd)
 to=${1:-$T/recorded}
 to=$(cd "$to" && pwd) || exit 1
@@ -48,7 +49,7 @@ for name in bash less vi; do
         less) set -- /usr/bin/less -M sample.c ;;
         vi) set -- /usr/bin/vi -u NONE -i NONE -n sample.c ;;
     esac
-    (cd "$H" && exec env -i HOME="$H" PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 LESSHISTFILE=- \
+    (cd "$H" && exec env -i HOME="$H" SHELL=/bin/sh PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 LESSHISTFILE=- \
         unshare -c -n "$W/ptyrun" "$to/$name.rec" "$T/recorded/$name.keys" "$@") > "$W/said" 2>&1
     if [ $? != 0 ] || ! grep -q '^status 0$' "$W/said"; then
         echo "record-programs: $name: $(cat "$W/said")" >&2

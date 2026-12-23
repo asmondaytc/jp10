@@ -65,6 +65,7 @@
 #  31. Stage 12: jpterm's screen model, against tmux and xterm
 #  32. Stage 12: jpterm itself, on X displays of its own
 
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
@@ -3940,6 +3941,18 @@ if [ $status = 1 ] && grep -qx 'lib/sort.j10: SORT_DOWN changed without a note' 
     ok "the public list: a second change on the same day needs a second note, and passes with it"
 else
     bad "the public list: a second change on the same day" "status $status" "$(cat "$S9/public.out")"
+fi
+
+# tmux, xterm, gdb and jpterm run what SHELL says.  A test that did not set it
+# would run the shell of whoever runs the tests, with their settings (Ted).
+sh_none=""
+for f in $(find tests -name '*.sh' ! -path 'tests/out/*'); do
+    grep -q '^export SHELL=/bin/sh ' "$f" || grep -qE '^\. .*/(display|window)\.sh"$' "$f" || sh_none="$sh_none $f"
+done
+if [ -z "$sh_none" ] && [ "$SHELL" = /bin/sh ]; then
+    ok "every script of the tests sets SHELL itself"
+else
+    bad "every script of the tests sets SHELL itself" "not in:$sh_none"
 fi
 
 chmod -R u+rwx "$S9" 2> /dev/null

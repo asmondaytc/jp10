@@ -13,6 +13,7 @@
 # then by the first path, and in each group the paths byte by byte, as
 # "GROUP SIZE PATH".  A file it cannot read is in no group, nor is a path
 # of 4096 bytes or more, which Linux does not take.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 LC_ALL=C
 export LC_ALL
 
