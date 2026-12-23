@@ -369,6 +369,13 @@ struct  Prog {
             at: i64[REG_N]
             n: i64
         }
+        # Whole-number scratches are sk0 and sk1.  xk is the decimal one,
+        # or none.  Not stored on the statement.
+        Scratch {
+            sk0: i64
+            sk1: i64
+            xk: i64
+        }
         # The walk of one function.  fit_old is the notes from before fit
         # wrote its destination.  mixed is the "different paths" marker.
         RegWalk {
@@ -536,6 +543,7 @@ text    t_dotj = ".j10"
         t_use_as = "Use as to read it as another type of the same size."
         t_printex = "(\"count: \", count, \"\\n\")"
         t_its_place = "its stack place"
+        t_oddix = "the index of an odd-sized item"
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -1541,6 +1549,52 @@ functions
         uses    word_names, word_kinds
     check_exit(rdi w: *RegWalk, rsi st: *State, rdx line: i64, rcx what: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
+    resolve_at(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx from: i64, r8 out: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    pick_pair(rdi vreg: i64, rsi need: i64, rdx sc: *Scratch)
+    div_need(rdi w: *RegWalk, rsi s: *Stmt)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    type_bits(rdi ty: *Type)
+        returns rax n: i64
+    type_ro(rdi ty: *Type)
+        returns rax ro: i64
+    type_letter(rdi ty: *Type)
+        returns rax ch: i64
+    decimal_own(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx gsp: *i64, r8 xsp: *i64)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    fill_scratch(rdi w: *RegWalk, rsi s: *Stmt, rdx sc: *Scratch)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    lose_scratch(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    place_odd(rdi p: *Place)
+        returns rax yes: i64
+    stmt_odd(rdi w: *RegWalk, rsi s: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    walk_lea(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds, keep_order
+    walk_div(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds, keep_order
+    walk_op(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
         uses    word_names, word_kinds, keep_order
     unreachable()
         returns rax st: *State
@@ -22027,6 +22081,1076 @@ function check_exit {
             }
             inc i
         }
+    }
+}
+
+# Instructions.  place_funcs does not call these yet.
+# A scratch is worked out again here.  The checker's own scratch pass
+# prints, and it clears via, so the walk does not call it.
+
+function resolve_at {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 i0 : i64
+          r14 out0 : *Place
+          r15 ops : *Arg
+          rbp prog : *Prog
+    stack d0 : *Decl
+          f0 : *FuncDef
+          ln : i64
+          argp : *Arg
+          from0 : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov i, i0
+        mov out, out0
+        mov from, from0
+        mov w0.prog, prog
+        mov w0.decl, d0
+        mov w0.func, f0
+        mov s0.line, ln
+        mov s0.ops, ops
+        mov arg_at(ops, i0), argp
+        call resolve(prog, d0, f0, argp, ln, from0, out0)
+    }
+}
+
+# sk0 and sk1 from the scratch count and via.  xk is left alone.
+function pick_pair {
+    mov REG_NONE, sc.sk0
+    mov REG_NONE, sc.sk1
+    if need = 0 { return }
+    if vreg != REG_NONE {
+        if need = 1 {
+            mov vreg, sc.sk0
+            return
+        }
+        mov R11, sc.sk0
+        mov vreg, sc.sk1
+        return
+    }
+    if need = 1 { mov R11, sc.sk0 }
+}
+
+function type_bits {
+    mov 0, n
+    if ty = 0 { return }
+    mov ty.bits, n
+}
+
+function type_ro {
+    mov 0, ro
+    if ty = 0 { return }
+    mov ty.ro, ro
+}
+
+function type_letter {
+    mov 0, ch
+    if ty = 0 { return }
+    mov ty.letter, ch
+}
+
+# How many whole-number scratches a div or idiv needs.  The answers are
+# resolved again.  The wider of the two sides is at least 32 bits.
+function div_need {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 a0 : *Place
+          r14 b0 : *Place
+          r15 ty : *Type
+          rbp n0 : i64
+          r8 t0 : i64
+          r9 t1 : i64
+    stack k : i64
+          k2 : i64
+          ba : i64
+          bb : i64
+          divbits : i64
+          qbits : i64
+          rbits : i64
+          dscratch : i64
+          nbefore : i64
+          nafter : i64
+          after : i64
+          i : i64
+          y : i64
+          pa : Place
+          pb : Place
+          ans : Place
+          rawp : *u8
+          base : *Arg
+          argp : *Arg
+          prog : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          ln : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        lea pa, a0
+        lea pb, b0
+        mov a0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov b0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        call resolve_at(w0, s0, 0, 0, a0)
+        call resolve_at(w0, s0, 1, 0, b0)
+        mov a0.kind, t0
+        mov t0, k
+        mov b0.kind, t0
+        mov t0, k2
+        mov a0.ty, ty
+        mov k, t0
+        if t0 = P_CONST { mov b0.ty, ty }
+        mov 0, t0
+        mov t0, ba
+        if ty != 0 {
+            mov ty.bits, t0
+            mov t0, ba
+        }
+        mov b0.ty, ty
+        mov k2, t0
+        if t0 = P_CONST { mov a0.ty, ty }
+        mov 0, t0
+        mov t0, bb
+        if ty != 0 {
+            mov ty.bits, t0
+            mov t0, bb
+        }
+        mov ba, t0
+        mov t0, divbits
+        mov bb, t0
+        mov divbits, t1
+        if t0 > t1 { mov t0, divbits }
+        mov divbits, t0
+        if t0 < 32 { mov 32, divbits }
+        mov bb, t0
+        mov t0, qbits
+        mov t0, rbits
+        mov ba, t0
+        mov bb, t1
+        if t0 < t1 { mov t0, rbits }
+        mov 0, t0
+        mov t0, dscratch
+        mov k, t0
+        if t0 = P_CONST { mov 1, dscratch }
+        mov dscratch, t0
+        if t0 = 0 {
+            mov ba, t0
+            mov divbits, t1
+            if t0 < t1 { mov 1, dscratch }
+        }
+        mov dscratch, t0
+        if t0 = 0 {
+            mov place_uses_reg(a0, RAX), t0
+            if t0 != 0 { mov 1, dscratch }
+        }
+        mov dscratch, t0
+        if t0 = 0 {
+            mov place_uses_reg(a0, RDX), t0
+            if t0 != 0 { mov 1, dscratch }
+        }
+        mov dscratch, n0
+        mov a0.kind, t0
+        if t0 = P_MEM {
+            mov a0.needs, t0
+            add t0, n0
+        }
+        mov b0.kind, t0
+        if t0 = P_MEM {
+            mov b0.needs, t0
+            add t0, n0
+        }
+        mov n0, nbefore
+        mov 0, t0
+        mov t0, nafter
+        mov 0, t0
+        mov t0, i
+        loop {
+            mov i, t0
+            cmp 2, t0
+            jge break
+            mov s0.has_answer[t0], t1
+            if t1 != 0 {
+                mov s0.answer, base
+                mov arg_at(base, t0), argp
+                lea ans, b0
+                mov w0.prog, prog
+                mov w0.decl, d0
+                mov w0.func, f0
+                mov s0.line, ln
+                call resolve(prog, d0, f0, argp, ln, 0, b0)
+                mov b0.kind, t0
+                if t0 = P_MEM {
+                    mov b0.needs, t0
+                    mov t0, after
+                    mov i, t0
+                    mov qbits, t1
+                    if t0 = 1 { mov rbits, t1 }
+                    mov b0.ty, ty
+                    if ty != 0 {
+                        mov ty.bits, t0
+                        if t0 != t1 {
+                            mov after, t0
+                            add 1, t0
+                            mov t0, after
+                        }
+                    }
+                    mov after, t0
+                    mov nafter, t1
+                    if t0 > t1 { mov t0, nafter }
+                }
+            }
+            mov i, t0
+            add 1, t0
+            mov t0, i
+        }
+        mov nbefore, t0
+        mov nafter, t1
+        if t1 > t0 { mov t1, t0 }
+        mov t0, n
+    }
+}
+
+# 1 when the line is decimal arithmetic, and then gs and xs are the
+# whole-number and decimal scratches of its own.  0 leaves that to
+# scratch_needed.  A fit of a whole number is 0.
+function decimal_own {
+    regs rbx s0 : *Stmt
+          r12 a0 : *Place
+          r13 b0 : *Place
+          r14 gp : *i64
+          r15 xp : *i64
+          rbp hit : i64
+          r9 t0 : i64
+    stack nops : i64
+          any : i64
+          i : i64
+          size0 : i64
+          cvt : i64
+          arm : i64
+          gsv : i64
+          xsv : i64
+          k : i64
+          bits : i64
+          y : i64
+          op0 : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, s0
+        mov a, a0
+        mov b, b0
+        mov gsp, gp
+        mov xsp, xp
+        mov is_op(s0, "lea"), t0
+        if t0 != 0 {
+            mov 0, yes
+            return
+        }
+        mov s0.nops, t0
+        mov t0, nops
+        mov s0.op, op0
+        if op0 = 0 { lea t_empty, op0 }
+        mov 0, t0
+        mov t0, any
+        mov 0, t0
+        mov t0, i
+        loop {
+            mov i, t0
+            mov nops, k
+            cmp k, t0
+            jge break
+            if t0 = 0 {
+                mov place_is_decimal(a0), k
+                if k != 0 { mov 1, any }
+                mov in_xmm(a0), k
+                if k != 0 { mov 1, any }
+            }
+            if t0 != 0 {
+                mov place_is_decimal(b0), k
+                if k != 0 { mov 1, any }
+                mov in_xmm(b0), k
+                if k != 0 { mov 1, any }
+            }
+            mov i, t0
+            add 1, t0
+            mov t0, i
+        }
+        mov sse_size(op0), t0
+        mov t0, size0
+        mov is_cvt_op(op0), t0
+        mov t0, cvt
+        mov size0, t0
+        if t0 = 0 {
+            mov cvt, k
+            if k = 0 {
+                mov any, k
+                if k = 0 {
+                    mov 0, yes
+                    return
+                }
+            }
+        }
+        mov 0, t0
+        mov t0, arm
+        mov is_op(s0, "mov"), t0
+        if t0 != 0 { mov 1, arm }
+        mov arm, t0
+        if t0 = 0 {
+            mov is_op(s0, "fit"), t0
+            if t0 != 0 { mov 2, arm }
+        }
+        mov arm, t0
+        if t0 = 0 {
+            mov size0, t0
+            if t0 != 0 { mov 3, arm }
+        }
+        mov arm, t0
+        if t0 = 0 {
+            mov eq(op0, "cvtsi2sd"), t0
+            if t0 = 0 { mov eq(op0, "cvtsi2ss"), t0 }
+            if t0 != 0 { mov 4, arm }
+        }
+        mov arm, t0
+        if t0 = 0 {
+            mov cvt, t0
+            if t0 = 0 {
+                mov 0, yes
+                return
+            }
+        }
+        mov nops, t0
+        if t0 != 2 { mov a0, b0 }
+        mov 0, t0
+        mov t0, gsv
+        mov t0, xsv
+        mov 0, hit
+        mov arm, t0
+        if t0 = 1 {
+            mov a0.kind, t0
+            if t0 = P_CONST {
+                mov a0.is_decimal, t0
+                if t0 != 0 {
+                    mov type_bits(b0.ty), t0
+                    mov t0, bits
+                    mov b0.kind, t0
+                    if t0 = P_MEM {
+                        mov bits, t0
+                        if t0 = 64 { mov 1, gsv }
+                    }
+                }
+            }
+            mov a0.kind, t0
+            if t0 != P_CONST {
+                mov a0.kind, t0
+                mov t0, k
+                mov b0.kind, t0
+                if t0 = P_MEM {
+                    mov k, t0
+                    if t0 = P_MEM { mov 1, gsv }
+                }
+            }
+            mov 1, hit
+        }
+        mov hit, t0
+        if t0 = 0 {
+            mov arm, t0
+            if t0 = 2 {
+                mov a0.kind, t0
+                if t0 = P_CONST {
+                    mov 0, yes
+                    return
+                }
+                mov type_letter(a0.ty), t0
+                if t0 != 'f' {
+                    mov 0, yes
+                    return
+                }
+                mov 1, gsv
+                mov 1, xsv
+                mov in_xmm(a0), t0
+                if t0 != 0 { mov 0, xsv }
+                mov 1, hit
+            }
+        }
+        mov hit, t0
+        if t0 = 0 {
+            mov arm, t0
+            if t0 = 3 {
+                mov b0.kind, t0
+                if t0 = P_MEM { mov 1, xsv }
+                mov 1, hit
+            }
+        }
+        mov hit, t0
+        if t0 = 0 {
+            mov arm, t0
+            if t0 = 4 {
+                mov 1, gsv
+                mov a0.kind, t0
+                if t0 != P_CONST {
+                    mov 0, t0
+                    mov t0, y
+                    mov type_letter(a0.ty), t0
+                    if t0 = 'i' {
+                        mov type_bits(a0.ty), t0
+                        if t0 >= 32 { mov 1, y }
+                    }
+                    mov y, t0
+                    if t0 != 0 { mov 0, gsv }
+                }
+                mov b0.kind, t0
+                if t0 = P_MEM { mov 1, xsv }
+                mov 1, hit
+            }
+        }
+        mov hit, t0
+        if t0 = 0 {
+            mov b0.kind, t0
+            if t0 = P_MEM { mov 1, xsv }
+        }
+        mov gsv, t0
+        mov t0, gp[0]
+        mov xsv, t0
+        mov t0, xp[0]
+        mov 1, yes
+    }
+}
+
+function fill_scratch {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 sc0 : *Scratch
+          r14 a0 : *Place
+          r15 b0 : *Place
+          rbp n0 : i64
+          r8 t0 : i64
+    stack nops : i64
+          from0 : i64
+          gsv : i64
+          xsv : i64
+          vr : i64
+          ivr : i64
+          xk : i64
+          xmmf : i64
+          gp : *i64
+          xp : *i64
+          pa : Place
+          pb : Place
+          rawp : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov sc, sc0
+        mov REG_NONE, sc0.sk0
+        mov REG_NONE, sc0.sk1
+        mov REG_NONE, sc0.xk
+        mov s0.is_div, t0
+        if t0 != 0 {
+            mov div_need(w0, s0), n0
+            mov s0.via_reg, t0
+            call pick_pair(t0, n0, sc0)
+            return
+        }
+        lea pa, a0
+        lea pb, b0
+        mov a0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov b0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov 0, t0
+        mov t0, from0
+        mov is_op(s0, "lea"), t0
+        if t0 != 0 { mov 1, from0 }
+        mov from0, t0
+        call resolve_at(w0, s0, 0, t0, a0)
+        mov s0.nops, t0
+        mov t0, nops
+        if t0 = 2 { call resolve_at(w0, s0, 1, 0, b0) }
+        lea gsv, gp
+        lea xsv, xp
+        mov decimal_own(s0, a0, b0, gp, xp), t0
+        if t0 != 0 {
+            mov gsv, n0
+            mov a0.kind, t0
+            if t0 = P_MEM {
+                mov a0.needs, t0
+                add t0, n0
+            }
+            mov nops, t0
+            if t0 = 2 {
+                mov b0.kind, t0
+                if t0 = P_MEM {
+                    mov b0.needs, t0
+                    add t0, n0
+                }
+            }
+            mov s0.via_reg, t0
+            mov t0, vr
+            mov REG_NONE, t0
+            mov t0, xk
+            mov vr, t0
+            mov t0, ivr
+            mov 0, t0
+            mov t0, xmmf
+            mov vr, t0
+            if t0 != REG_NONE {
+                mov is_xmm(t0), t0
+                mov t0, xmmf
+            }
+            mov xmmf, t0
+            if t0 != 0 {
+                mov xsv, t0
+                if t0 != 0 {
+                    mov vr, t0
+                    mov t0, xk
+                }
+                mov REG_NONE, t0
+                mov t0, ivr
+            }
+            mov xmmf, t0
+            if t0 = 0 {
+                mov xsv, t0
+                if t0 != 0 {
+                    mov XMM15, t0
+                    mov t0, xk
+                }
+            }
+            mov ivr, t0
+            call pick_pair(t0, n0, sc0)
+            mov xk, t0
+            mov t0, sc0.xk
+            return
+        }
+        mov scratch_needed(s0, a0, b0), n0
+        mov a0.kind, t0
+        if t0 = P_MEM {
+            mov a0.needs, t0
+            add t0, n0
+        }
+        mov nops, t0
+        if t0 = 2 {
+            mov b0.kind, t0
+            if t0 = P_MEM {
+                mov b0.needs, t0
+                add t0, n0
+            }
+        }
+        mov s0.via_reg, t0
+        call pick_pair(t0, n0, sc0)
+    }
+}
+
+function lose_scratch {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 scp : *Scratch
+          r15 vr0 : i64
+          rbp i : i64
+          r8 byk : i64
+          r9 regn : i64
+    stack sc : Scratch
+          line0 : i64
+          regv : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        lea sc, scp
+        call fill_scratch(w0, s0, scp)
+        mov s0.line, byk
+        mov byk, line0
+        mov s0.via_reg, vr0
+        mov 0, i
+        loop {
+            cmp 3, i
+            jge break
+            mov REG_NONE, regn
+            if i = 0 { mov scp.sk0, regn }
+            if i = 1 { mov scp.sk1, regn }
+            if i = 2 { mov scp.xk, regn }
+            if regn != REG_NONE {
+                mov regn, regv
+                mov BY_SCRATCH, byk
+                if regn = vr0 { mov BY_VIA, byk }
+                call lose_reg(w0, st0, regv, line0, byk, 0, 1)
+            }
+            add 1, i
+        }
+    }
+}
+
+# An index of an odd size, or a load that has one.
+function place_odd {
+    regs rbx p0 : *Place
+          r12 ans : i64
+          r13 k : i64
+          r14 idx : *Place
+
+    preserve rbx, rdi, r12-r14 {
+        mov p, p0
+        mov 0, ans
+        if p0 = 0 {
+            mov ans, yes
+            return
+        }
+        mov p0.kind, k
+        if k != P_MEM {
+            mov ans, yes
+            return
+        }
+        mov p0.index, idx
+        if idx != 0 {
+            mov p0.odd, k
+            if k != 0 {
+                mov 1, ans
+                mov ans, yes
+                return
+            }
+        }
+        mov p0.base, k
+        if k = AB_LOAD {
+            mov p0.load, idx
+            mov place_odd(idx), ans
+        }
+        mov ans, yes
+    }
+}
+
+function stmt_odd {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 p0 : *Place
+          r14 i : i64
+          r15 nops : i64
+          rbp ans : i64
+          r8 t0 : i64
+    stack from0 : i64
+          pl : Place
+          rawp : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov 0, ans
+        mov s0.nops, nops
+        mov 0, i
+        loop {
+            cmp nops, i
+            jge break
+            mov 0, from0
+            if i = 0 {
+                mov is_op(s0, "lea"), t0
+                if t0 != 0 { mov 1, from0 }
+            }
+            lea pl, p0
+            mov p0 as *u8, rawp
+            call zero_bytes(rawp, sizeof(Place))
+            mov from0, t0
+            call resolve_at(w0, s0, i, t0, p0)
+            mov place_odd(p0), t0
+            if t0 != 0 {
+                mov 1, yes
+                return
+            }
+            add 1, i
+        }
+        mov ans, yes
+    }
+}
+
+function walk_lea {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 a0 : *Place
+          r15 b0 : *Place
+          rbp slotn : i64
+          r8 t0 : i64
+          r10 ri : *RegInfo
+    stack line0 : i64
+          made : i64
+          ro : i64
+          nm0 : reads *u8
+          pa : Place
+          pb : Place
+          rawp : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov s0.line, t0
+        mov t0, line0
+        lea pa, a0
+        lea pb, b0
+        mov a0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov b0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        call resolve_at(w0, s0, 0, 1, a0)
+        call resolve_at(w0, s0, 1, 0, b0)
+        call read_address(w0, st0, a0, line0)
+        mov stack_slot(w0, a0), slotn
+        if slotn >= 0 {
+            mov type_ro(b0.ty), t0
+            mov t0, ro
+            mov a0.name, nm0
+            if t0 != 0 { call read_name(w0, st0, slotn, nm0, line0) }
+            mov ro, t0
+            if t0 = 0 {
+                lea st0.notes, ri
+                mov reg_at(ri, slotn), ri
+                mov ri.kind, t0
+                if t0 != R_GOOD { call write_reg(w0, st0, slotn, nm0, line0, 0) }
+            }
+        }
+        mov 0, t0
+        mov t0, made
+        mov a0.base, t0
+        if t0 = AB_STACK {
+            mov line0, t0
+            mov t0, made
+        }
+        mov a0.base, t0
+        if t0 = AB_REG {
+            mov a0.addr_reg, t0
+            lea st0.notes, ri
+            mov reg_at(ri, t0), ri
+            mov ri.stack_addr, t0
+            mov t0, made
+        }
+        mov b0.kind, t0
+        if t0 = P_MEM { call read_address(w0, st0, b0, line0) }
+        call lose_scratch(w0, st0, s0)
+        call write_place(w0, st0, b0, line0)
+        mov made, t0
+        call carry_stack_addr(w0, st0, b0, t0, line0)
+    }
+}
+
+# The answers are read after rax and rdx are lost, then written.
+function walk_div {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 a0 : *Place
+          r15 b0 : *Place
+          rbp i : i64
+          r8 t0 : i64
+    stack line0 : i64
+          op0 : reads *u8
+          fp : *RegFlags
+          pa : Place
+          pb : Place
+          ans : Place
+          rawp : *u8
+          base : *Arg
+          argp : *Arg
+          prog : *Prog
+          d0 : *Decl
+          f0 : *FuncDef
+          ln : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov s0.line, t0
+        mov t0, line0
+        lea pa, a0
+        lea pb, b0
+        mov a0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov b0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        call resolve_at(w0, s0, 0, 0, a0)
+        call resolve_at(w0, s0, 1, 0, b0)
+        call read_place(w0, st0, a0, line0)
+        call read_place(w0, st0, b0, line0)
+        call lose_scratch(w0, st0, s0)
+        call lose_reg(w0, st0, RAX, line0, BY_DIV, 0, 1)
+        call lose_reg(w0, st0, RDX, line0, BY_DIV, 0, 1)
+        mov 0, i
+        loop {
+            cmp 2, i
+            jge break
+            mov s0.has_answer[i], t0
+            if t0 != 0 {
+                mov s0.answer, base
+                mov arg_at(base, i), argp
+                lea ans, b0
+                mov b0 as *u8, rawp
+                call zero_bytes(rawp, sizeof(Place))
+                mov w0.prog, prog
+                mov w0.decl, d0
+                mov w0.func, f0
+                mov s0.line, ln
+                call resolve(prog, d0, f0, argp, ln, 0, b0)
+                call read_address(w0, st0, b0, line0)
+            }
+            add 1, i
+        }
+        mov 0, i
+        loop {
+            cmp 2, i
+            jge break
+            mov s0.has_answer[i], t0
+            if t0 != 0 {
+                mov s0.answer, base
+                mov arg_at(base, i), argp
+                lea ans, b0
+                mov b0 as *u8, rawp
+                call zero_bytes(rawp, sizeof(Place))
+                mov w0.prog, prog
+                mov w0.decl, d0
+                mov w0.func, f0
+                mov s0.line, ln
+                call resolve(prog, d0, f0, argp, ln, 0, b0)
+                call write_place(w0, st0, b0, line0)
+            }
+            add 1, i
+        }
+        lea st0.flags, fp
+        mov s0.op, op0
+        if op0 = 0 { lea t_empty, op0 }
+        call no_flags(fp, line0, op0)
+    }
+}
+
+# One instruction.  fit remembers the notes from before the destination
+# is written: the jump that must follow chooses which path that is.
+function walk_op {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 a0 : *Place
+          r15 b0 : *Place
+          rbp old : *State
+          r8 t0 : i64
+    stack line0 : i64
+          nops : i64
+          took : i64
+          made : i64
+          from0 : i64
+          y : i64
+          op0 : reads *u8
+          fp : *RegFlags
+          pa : Place
+          pb : Place
+          rawp : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov s0.is_div, t0
+        if t0 != 0 {
+            call walk_div(w0, st0, s0)
+            return
+        }
+        mov s0.line, t0
+        mov t0, line0
+        mov s0.nops, t0
+        mov t0, nops
+        lea pa, a0
+        lea pb, b0
+        mov a0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov b0 as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov 0, t0
+        mov t0, from0
+        mov is_op(s0, "lea"), t0
+        if t0 != 0 { mov 1, from0 }
+        mov from0, t0
+        call resolve_at(w0, s0, 0, t0, a0)
+        mov nops, t0
+        if t0 = 2 { call resolve_at(w0, s0, 1, 0, b0) }
+        mov 0, t0
+        mov t0, took
+        mov took, t0
+        if t0 = 0 {
+            mov is_op(s0, "lea"), t0
+            if t0 != 0 {
+                call walk_lea(w0, st0, s0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov nops, t0
+            if t0 = 1 {
+                mov 0, y
+                mov is_op(s0, "inc"), t0
+                if t0 != 0 { mov 1, y }
+                mov is_op(s0, "dec"), t0
+                if t0 != 0 { mov 1, y }
+                mov is_op(s0, "neg"), t0
+                if t0 != 0 { mov 1, y }
+                mov is_op(s0, "not"), t0
+                if t0 != 0 { mov 1, y }
+                mov y, t0
+                if t0 = 0 {
+                    mov s0.op, op0
+                    if op0 = 0 { lea t_empty, op0 }
+                    mov line0, t0
+                    call eprint("jp10: error: internal error: ", op0, " on line ", t0, " has one operand, and the register check does not know it\n    This is a bug in jp10.\n")
+                    call exit(1)
+                }
+                call read_place(w0, st0, a0, line0)
+                call lose_scratch(w0, st0, s0)
+                call write_place(w0, st0, a0, line0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov is_op(s0, "mov"), t0
+            if t0 != 0 {
+                call read_place(w0, st0, a0, line0)
+                mov 0, t0
+                mov t0, made
+                mov a0.kind, t0
+                if t0 != P_CONST {
+                    mov stack_addr_of(w0, st0, a0), t0
+                    mov t0, made
+                }
+                call read_address(w0, st0, b0, line0)
+                call lose_scratch(w0, st0, s0)
+                call write_place(w0, st0, b0, line0)
+                mov made, t0
+                call carry_stack_addr(w0, st0, b0, t0, line0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov 0, y
+            mov is_op(s0, "cmp"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "test"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_ucomi(s0), t0
+            if t0 != 0 { mov 1, y }
+            mov y, t0
+            if t0 != 0 {
+                call read_place(w0, st0, a0, line0)
+                call read_place(w0, st0, b0, line0)
+                call lose_scratch(w0, st0, s0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov writes_only(s0), t0
+            if t0 != 0 {
+                call read_place(w0, st0, a0, line0)
+                call read_address(w0, st0, b0, line0)
+                call lose_scratch(w0, st0, s0)
+                call write_place(w0, st0, b0, line0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov is_shift(s0), t0
+            if t0 != 0 {
+                call read_place(w0, st0, a0, line0)
+                call read_place(w0, st0, b0, line0)
+                mov a0.kind, t0
+                mov 0, y
+                if t0 != P_CONST { mov 1, y }
+                if t0 = P_REG {
+                    mov a0.reg, t0
+                    if t0 = RCX { mov 0, y }
+                }
+                mov y, t0
+                if t0 != 0 {
+                    call lose_reg(w0, st0, RCX, line0, BY_SHIFT, 0, 1)
+                    call read_direct(w0, st0, b0, line0)
+                }
+                call lose_scratch(w0, st0, s0)
+                call write_place(w0, st0, b0, line0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov is_op(s0, "fit"), t0
+            if t0 != 0 {
+                call read_place(w0, st0, a0, line0)
+                call read_address(w0, st0, b0, line0)
+                call lose_scratch(w0, st0, s0)
+                mov 1, w0.fit_pending
+                mov w0.fit_old, old
+                if old = 0 {
+                    mov fresh_state(), old
+                    mov old, w0.fit_old
+                }
+                call copy_state(old, st0)
+                call write_place(w0, st0, b0, line0)
+                mov 1, took
+            }
+        }
+        mov took, t0
+        if t0 = 0 {
+            mov 0, y
+            mov is_op(s0, "add"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "sub"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "and"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "or"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "xor"), t0
+            if t0 != 0 { mov 1, y }
+            mov is_op(s0, "imul"), t0
+            if t0 != 0 { mov 1, y }
+            mov keeps_flags(s0), t0
+            if t0 != 0 { mov 1, y }
+            mov y, t0
+            if t0 = 0 {
+                mov s0.op, op0
+                if op0 = 0 { lea t_empty, op0 }
+                mov line0, t0
+                call eprint("jp10: error: internal error: the register check does not know ", op0, " on line ", t0, "\n    This is a bug in jp10.\n")
+                call exit(1)
+            }
+            call read_place(w0, st0, a0, line0)
+            call read_place(w0, st0, b0, line0)
+            mov stack_addr_of(w0, st0, b0), t0
+            mov t0, made
+            call lose_scratch(w0, st0, s0)
+            mov is_op(s0, "imul"), t0
+            if t0 != 0 {
+                mov type_bits(b0.ty), t0
+                if t0 = 8 {
+                    mov a0.kind, t0
+                    if t0 = P_REG {
+                        mov a0.reg, t0
+                        call mark_changed(w0, st0, t0, line0, 1)
+                    }
+                }
+            }
+            call write_place(w0, st0, b0, line0)
+            mov made, t0
+            call carry_stack_addr(w0, st0, b0, t0, line0)
+        }
+        mov stmt_odd(w0, s0), t0
+        if t0 != 0 {
+            lea st0.flags, fp
+            call no_flags(fp, line0, t_oddix)
+        }
+        lea st0.flags, fp
+        call flags_after_op(w0, s0, fp, fp)
     }
 }
 
