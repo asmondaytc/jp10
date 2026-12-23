@@ -35,7 +35,7 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-find lib self tests apps games -path tests/out -prune -o -name '*.j10' -print \
+find lib self tests apps games -path tests/out -prune -o -path self/scratch -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
 
 # Library name to the file that defines it, for names that are not in lib/.

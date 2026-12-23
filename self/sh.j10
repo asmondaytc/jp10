@@ -1,0 +1,11 @@
+######################################################################
+##  sh.j10: the C calls the build driver makes
+######################################################################
+# A program cannot hold a c line.  system runs the assembler and the
+# linker, getenv reads TMPDIR, and mkdtemp makes the work folder.
+library sh
+
+functions
+    public c system(command: reads *u8) returns i32
+    public c getenv(name: reads *u8) returns *u8
+    public c mkdtemp(template: *u8) returns *u8

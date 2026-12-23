@@ -24,7 +24,7 @@ echo "building the JP10 reader"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-find . \( -path ./tests/out -o -path ./.git \) -prune -o -name '*.j10' -print \
+find . \( -path ./tests/out -o -path ./.git -o -path ./self/scratch \) -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
 
 fail=0

@@ -3,12 +3,15 @@
 #
 #   sh self/atest.sh
 #
-# The same files as self/ctest.sh.  A file with a function body is later:
-# this piece has not lowered one yet.  Every other file must agree on
-# stdout, stderr and status.  The .s from a build waits until a program
-# in this set assembles; these files are libraries and errors.
+# The same files as self/ctest.sh.  A file whose code is only system
+# calls is compared, listing and the .s a build writes.  Any other
+# function body is later.  A file with no function body is compared
+# on the listing only.
 
 cd "$(dirname "$0")/.." || exit 2
+
+mkdir -p self/scratch
+export TMPDIR=self/scratch
 
 echo "building the JP10 checker"
 ./jp10 build self/check.j10 || exit 2
@@ -16,7 +19,7 @@ echo "building the JP10 checker"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-find lib self tests apps games -path tests/out -prune -o -name '*.j10' -print \
+find lib self tests apps games -path tests/out -prune -o -path self/scratch -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
 
 : > "$tmp/libindex"
@@ -95,16 +98,70 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
+# Code that is only calls to system calls.  Those programs assemble.
+is_syscall() {
+    awk '
+        BEGIN {
+            while ((getline line < "lib/syscalls.j10") > 0) {
+                if (line ~ /^syscall /) {
+                    sub(/^syscall[ ]+[0-9]+[ ]+/, "", line)
+                    sub(/\(.*/, "", line)
+                    sy[line] = 1
+                }
+            }
+        }
+        {
+            line = $0
+            sub(/#.*/, "", line)
+            gsub(/^[ \t]+|[ \t]+$/, "", line)
+            if (line == "") next
+            if (line ~ /^program /) prog = 1
+            if (line ~ /^code$/) { incode = 1; next }
+            if (!incode) next
+            if (line ~ /^function /) next
+            if (line == "}") next
+            if (line ~ /^call /) {
+                calls++
+                name = line
+                sub(/^call[ ]+/, "", name)
+                sub(/\(.*/, "", name)
+                if (!sy[name]) bad = 1
+                next
+            }
+            other = 1
+        }
+        END { exit (prog && calls && !other && !bad) ? 0 : 1 }
+    ' "$1"
+}
+
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/as" << 'EOF'
+#!/bin/sh
+for a in "$@"; do
+    case $a in
+        *.s) cp "$a" "$AS_SAVE" ;;
+    esac
+done
+exec /usr/bin/as "$@"
+EOF
+chmod +x "$tmp/bin/as"
+
 match=0
 later=0
 fail=0
 n=0
+built=0
 
 while IFS= read -r path; do
     n=$((n + 1))
+    sys=0
     if has_body "$path"; then
-        later=$((later + 1))
-        continue
+        if is_syscall "$path"; then
+            sys=1
+        else
+            later=$((later + 1))
+            continue
+        fi
     fi
     base=${path%.j10}
     run=$(stage_of "$path")
@@ -119,19 +176,61 @@ while IFS= read -r path; do
         ./self/check asm "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     fi
+    ok=0
     if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
-        match=$((match + 1))
+        ok=1
     else
-        fail=$((fail + 1))
         echo "FAIL $path"
         echo "    C status $cs, JP10 status $js"
         diff -u "$tmp/c.err" "$tmp/j.err" | head -n 30
         diff -u "$tmp/c.out" "$tmp/j.out" | head -n 40
+    fi
+    if [ "$ok" -eq 1 ] && [ "$sys" -eq 1 ] && [ "$cs" -eq 0 ]; then
+        bdir=$tmp/bld
+        rm -rf "$bdir"
+        mkdir -p "$bdir"
+        if [ "$run" = "$path" ]; then
+            cp "$run" "$bdir/$(basename "$run")"
+        else
+            cp "$(dirname "$run")"/*.j10 "$bdir/"
+        fi
+        src=$bdir/$(basename "$run")
+        if [ -f "$base.syscalls" ]; then
+            JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
+                ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
+            cbs=$?
+            AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check build "$src" "$base.syscalls" > "$tmp/j.bout" 2> "$tmp/j.berr"
+            jbs=$?
+        else
+            AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
+                ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
+            cbs=$?
+            AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
+            jbs=$?
+        fi
+        if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
+            && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
+            built=$((built + 1))
+        else
+            ok=0
+            echo "FAIL .s $path"
+            echo "    C status $cbs, JP10 status $jbs"
+            diff -u "$tmp/c.berr" "$tmp/j.berr" | head -n 20
+            diff -u "$tmp/c.s" "$tmp/j.s" | head -n 40
+        fi
+    fi
+    if [ "$ok" -eq 1 ]; then
+        match=$((match + 1))
+    else
+        fail=$((fail + 1))
     fi
 done < "$tmp/files"
 
 echo "files $n"
 echo "match $match"
 echo "later $later"
+echo "built $built"
 echo "fail $fail"
 [ "$fail" -eq 0 ]

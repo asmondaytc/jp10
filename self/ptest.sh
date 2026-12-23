@@ -21,7 +21,7 @@ echo "building the JP10 parser"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-find lib self tests -path tests/out -prune -o -name '*.j10' -print \
+find lib self tests -path tests/out -prune -o -path self/scratch -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
 find tests/errors -name '*.syscalls' -print | sort > "$tmp/sys"
 

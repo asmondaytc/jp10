@@ -21,9 +21,9 @@
 # it after check_vars, where check_body does, so a library warning stays held.
 # The register report is in this file.  The walk records it when jp10 regs
 # asks.  self/check regs FILE prints the same lines as ./jp10 regs.
-# self/check asm FILE prints the same listing as ./jp10 asm for a file
-# with no function body: numbered source, data, buffers, text, and the
-# closing note.  A function body is the next part of this piece.
+# self/check asm FILE prints the same listing as ./jp10 asm.  A file
+# with no function body, and a program whose code is only system calls.
+# self/check build FILE writes the same .s and assembles it.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -36,6 +36,7 @@ use heap
 use files
 use strbuf
 use strings
+use sh
 
 const   REG_NONE = -1
         RAX = 0
@@ -457,6 +458,7 @@ data    syscall_file : *u8 = 0
         ask_line : i64 = 0
         allow_lib : i64 = 1
         hit_lib : *u8 = 0
+        gas_on : i64 = 0
         loop_stk : **Stmt = 0
         nloops : i64 = 0
         loop_room : i64 = 0
@@ -486,6 +488,8 @@ data    syscall_file : *u8 = 0
         regs_top : *Prog = 0
         noted : *Noted = 0
         nnoted : i64 = 0
+
+buffers gasb : StrBuf
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
@@ -626,6 +630,11 @@ text    t_dotj = ".j10"
         t_jp = "jp"
         t_jnp = "jnp"
         t_never_ln = "never\n"
+        t_scratch = "self/scratch"
+        t_work = "/jp10-build-XXXXXX"
+        t_dot_s = ".s"
+        t_dot_o = ".o"
+        t_check = "check"
 
 functions
     stop()
@@ -1958,19 +1967,106 @@ functions
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-    # jp10 asm for a file with no function body.  The numbered source,
-    # then data, buffers and text, then the closing note.
+    # jp10 asm, and the .s a build writes for a system-call program.
+    gout(rdi piece: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gout_u64(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gout_char(rdi ch: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    ginst(rdi op: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gop0(rdi op: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    glab(rdi name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gas_reg(rdi r: i64, rsi bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    data_strings(rdi p: *Prog)
+        returns rax n: i64
+        changes rdx, r11
+    syscall_only(rdi p: *Prog, rsi fd: *FuncDef)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    call_str_no(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx ai: i64)
+        returns rax n: i64
+        changes rdx, rdi, r11
+    emit_imm(rdi minus: i64, rsi val: u64, rdx reg: i64, rcx bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_open(rdi p: *Prog, rsi fd: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    emit_close(rdi fd: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
+        returns rax ap: *Arg
+        changes rdx, r11
+    text_len(rdi p: *Prog, rsi ap: *Arg)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r10, r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_strings(rdi p: *Prog, rsi fd: *FuncDef, rdx stmts: **Stmt, rcx from: i64, r8 upto: i64)
+        changes rax, rcx, rdx, rsi, rdi, r9-r11
+        changes gasb
+        uses    gas_on
+    asm_func_line(rdi p: *Prog, rsi fd: *FuncDef, rdx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    asm_code_line(rdi p: *Prog, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    gas_texts(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gas_func(rdi p: *Prog, rsi fd: *FuncDef)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    gas_build(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r9-r11
+        changes xmm0-xmm15
+        changes gasb, gas_on
+        uses    word_names, word_kinds
     asm_pad(rdi op: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     asm_sym(rdi p: *Prog, rsi nm: reads *u8, rdx pub: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     asm_quote(rdi bytes: *u8, rsi len: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
     asm_string_no(rdi p: *Prog, rsi which: *DataEntry, rdx at: i64)
         returns rax n: i64
         changes rdx, r8, r11
     asm_text_one(rdi p: *Prog, rsi ent: *TextEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
     asm_data_line(rdi p: *Prog, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names
@@ -1978,9 +2074,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     asm_ro_line(rdi p: *Prog, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
     asm_list(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        changes gasb
+        uses    word_names, word_kinds, gas_on
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -28644,7 +28743,7 @@ function asm_quote {
     preserve rbx, rbp, r12-r15 {
         mov bytes, raw
         mov len, n0
-        call print("\"")
+        call gout("\"")
         mov 0, i
         loop {
             cmp n0, i
@@ -28652,31 +28751,31 @@ function asm_quote {
             mov raw[i], ch
             mov 0, kind
             if ch = 10 {
-                call print("\\n")
+                call gout("\\n")
                 mov 1, kind
             }
             if ch = 9 {
-                call print("\\t")
+                call gout("\\t")
                 mov 1, kind
             }
             if ch = 34 {
-                call print("\\\"")
+                call gout("\\\"")
                 mov 1, kind
             }
             if ch = 92 {
-                call print("\\\\")
+                call gout("\\\\")
                 mov 1, kind
             }
             if kind = 0 {
                 if ch >= 32 {
                     if ch < 127 {
-                        call print_char(ch)
+                        call gout_char(ch)
                         mov 1, kind
                     }
                 }
             }
             if kind = 0 {
-                call print("\\")
+                call gout("\\")
                 mov 0, dig
                 loop {
                     mov 0, kind
@@ -28686,7 +28785,7 @@ function asm_quote {
                     inc dig
                 }
                 add 48, dig
-                call print_char(dig as u64)
+                call gout_char(dig as u64)
                 mov 0, dig
                 mov 0, kind
                 loop {
@@ -28697,13 +28796,13 @@ function asm_quote {
                     inc dig
                 }
                 add 48, dig
-                call print_char(dig as u64)
+                call gout_char(dig as u64)
                 add 48, ch
-                call print_char(ch)
+                call gout_char(ch)
             }
             inc i
         }
-        call print("\"")
+        call gout("\"")
     }
 }
 
@@ -29077,6 +29176,1022 @@ function asm_ro_line {
     }
 }
 
+function gout {
+    regs rbx s0 : reads *u8
+          r12 y : i64
+    stack b : *StrBuf
+
+    preserve rbx, r12 {
+        mov piece, s0
+        mov gas_on, y
+        if y = 0 {
+            call print(s0)
+            return
+        }
+        lea gasb, b
+        mov strbuf_add(b, s0), y
+        if y != 0 { call stop() }
+    }
+}
+
+function gout_u64 {
+    regs rbx v : u64
+          r12 y : i64
+    stack b : *StrBuf
+
+    preserve rbx, r12 {
+        mov n, v
+        mov gas_on, y
+        if y = 0 {
+            call print_u64(v)
+            return
+        }
+        lea gasb, b
+        mov strbuf_add_u64(b, v), y
+        if y != 0 { call stop() }
+    }
+}
+
+function gout_char {
+    regs rbx c0 : u64
+          r12 y : i64
+    stack b : *StrBuf
+          wide : u64
+          wp : *u64
+          raw : *u8
+
+    preserve rbx, r12 {
+        mov ch, c0
+        mov gas_on, y
+        if y = 0 {
+            call print_char(c0)
+            return
+        }
+        mov c0, wide
+        lea wide, wp
+        mov wp as *u8, raw
+        lea gasb, b
+        mov strbuf_add_bytes(b, raw, 1), y
+        if y != 0 { call stop() }
+    }
+}
+
+function ginst {
+    regs rbx op0 : reads *u8
+          r12 y : i64
+
+    preserve rbx, r12 {
+        mov op, op0
+        mov gas_on, y
+        if y = 0 {
+            call asm_pad(op0)
+            return
+        }
+        call gout("\t")
+        call gout(op0)
+        call gout("\t")
+    }
+}
+
+function gop0 {
+    regs rbx op0 : reads *u8
+          r12 y : i64
+
+    preserve rbx, r12 {
+        mov op, op0
+        mov gas_on, y
+        if y = 0 {
+            call gout("                ")
+            call gout(op0)
+            call gout("\n")
+            return
+        }
+        call gout("\t")
+        call gout(op0)
+        call gout("\n")
+    }
+}
+
+function glab {
+    regs rbx nm0 : reads *u8
+          r12 y : i64
+
+    preserve rbx, r12 {
+        mov name, nm0
+        mov gas_on, y
+        if y = 0 { call gout("            ") }
+        call gout(nm0)
+        call gout(":\n")
+    }
+}
+
+function gas_reg {
+    regs rbx id : i64
+          r12 w : i64
+          r13 nm : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov r, id
+        mov bits, w
+        call gout("%")
+        if w >= 64 {
+            mov reg_name(id), nm
+            call gout(nm)
+            return
+        }
+        if id >= 8 {
+            mov reg_name(id), nm
+            call gout(nm)
+            call gout("d")
+            return
+        }
+        if id = 0 { call gout("eax") }
+        if id = 1 { call gout("ebx") }
+        if id = 2 { call gout("ecx") }
+        if id = 3 { call gout("edx") }
+        if id = 4 { call gout("esi") }
+        if id = 5 { call gout("edi") }
+        if id = 6 { call gout("ebp") }
+        if id = 7 { call gout("esp") }
+    }
+}
+
+function data_strings {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 j : i64
+          r14 ent : *DataEntry
+          r15 count : i64
+          rbp ap : *Arg
+    stack many : i64
+          base : *DataEntry
+          ni : i64
+          items : *Arg
+          k : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov 0, count
+        mov p0.n_variable, many
+        mov p0.variable, base
+        mov 0, i
+        loop {
+            cmp many, i
+            jge break
+            lea base[i], ent via rdx
+            mov ent.nitems, ni
+            mov ent.items, items
+            mov 0, j
+            loop {
+                cmp ni, j
+                jge break
+                lea items[j], ap via rdx
+                mov ap.kind, k
+                if k = A_STRING {
+                    mov count, k
+                    inc k
+                    mov k, count
+                }
+                inc j
+            }
+            inc i
+        }
+        mov count, n
+    }
+}
+
+function syscall_only {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 i : i64
+          r14 st : *Stmt
+          r15 cal : *Decl
+    stack n : i64
+          stmts : **Stmt
+          k : i64
+          nm : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov f0.body.n, n
+        mov f0.body.stmts, stmts
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov stmts[i], st
+            mov st.kind, k
+            if k != S_CALL {
+                mov 0, yes
+                return
+            }
+            mov st.callee, nm
+            mov find_syscall(p0, nm), cal
+            if cal = 0 {
+                mov 0, yes
+                return
+            }
+            inc i
+        }
+        mov 1, yes
+    }
+}
+
+function call_str_no {
+    regs rbx prog : *Prog
+          r12 targetf : *FuncDef
+          r13 target : *Stmt
+          r14 want : i64
+          r15 n0 : i64
+          rbp i : i64
+          r8 one : *Stmt
+          r9 ap : *Arg
+    stack nf : i64
+          bodies : **FuncDef
+          cur : *FuncDef
+          ns : i64
+          stmts : **Stmt
+          j : i64
+          a : i64
+          na : i64
+          args : *Arg
+          k : i64
+
+    preserve rbx, rbp, r8, r9, r12-r15 {
+        mov p, prog
+        mov fd, targetf
+        mov st, target
+        mov ai, want
+        mov data_strings(prog), n0
+        mov prog.n_body, nf
+        mov prog.body, bodies
+        mov 0, i
+        loop {
+            cmp nf, i
+            jge break
+            mov bodies[i], cur via rdx
+            mov cur.body.n, ns via rdx
+            mov cur.body.stmts, stmts via rdx
+            mov 0, j
+            loop {
+                cmp ns, j
+                jge break
+                mov stmts[j], one via rdx
+                mov one.nargs, na via rdx
+                mov one.args, args via rdx
+                mov 0, a
+                loop {
+                    cmp na, a
+                    jge break
+                    lea args[a], ap via rdx
+                    mov ap.kind, k
+                    if k = A_STRING {
+                        inc n0
+                        if cur = targetf {
+                            if one = target {
+                                if a = want {
+                                    mov n0, n
+                                    return
+                                }
+                            }
+                        }
+                    }
+                    inc a
+                }
+                inc j
+            }
+            inc i
+        }
+        mov n0, n
+    }
+}
+
+function arg_of {
+    regs rbx s0 : *Stmt
+          r12 d0 : *Decl
+          r13 mode0 : i64
+          r14 index0 : i64
+          r15 j : i64
+          rbp si : i64
+          r8 args : *Arg
+          r9 got : *Arg
+          r10 pa : *Param
+    stack np : i64
+          ps : *Param
+          y : i64
+
+    preserve rbx, rbp, r8-r10, r12-r15 {
+        mov st, s0
+        mov cal, d0
+        mov mode, mode0
+        mov index, index0
+        mov s0.args, args
+        if mode0 = 1 {
+            lea args[index0], got via rdx
+            mov got, ap
+            return
+        }
+        mov d0.nparams, np
+        mov d0.params, ps
+        mov 0, si
+        mov 0, j
+        loop {
+            cmp np, j
+            jge break
+            lea ps[j], pa via rdx
+            mov pa.length_of, y via rax
+            if y < 0 {
+                if j = index0 {
+                    lea args[si], got via rdx
+                    mov got, ap
+                    return
+                }
+                inc si
+            }
+            inc j
+        }
+        mov 0, ap
+    }
+}
+
+function text_len {
+    regs rbx p0 : *Prog
+          r12 a0 : *Arg
+          r13 k : i64
+          r14 te : *TextEntry
+          r15 bu : *BufEntry
+    stack nm : reads *u8
+          y : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov ap, a0
+        mov a0.kind, k
+        if k = A_STRING {
+            mov a0[0].len, n
+            return
+        }
+        mov 0, y
+        if k = A_LEN { mov 1, y }
+        if k = A_NAME { mov 1, y }
+        if y = 0 {
+            mov 0, n
+            return
+        }
+        mov a0.name, nm via rdx
+        mov find_lit(p0, nm), te
+        if te != 0 {
+            mov te[0].len, n
+            return
+        }
+        mov find_memo(p0, nm), bu
+        mov 0, n
+        if bu != 0 { mov bu.size, n }
+    }
+}
+
+function emit_imm {
+    regs rbx minus0 : i64
+          r12 val0 : u64
+          r13 reg0 : i64
+          r14 bits0 : i64
+          r15 use32 : i64
+          rbp fits : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov minus, minus0
+        mov val, val0
+        mov reg, reg0
+        mov bits, bits0
+        mov 0, use32
+        if bits0 <= 32 { mov 1, use32 }
+        if bits0 = 64 {
+            if minus0 = 0 {
+                if val0 <= 4294967295 { mov 1, use32 }
+            }
+        }
+        if use32 = 1 { call ginst("movl") }
+        if use32 = 0 {
+            mov 0, fits
+            if minus0 = 1 {
+                if val0 <= 2147483648 { mov 1, fits }
+            }
+            if minus0 = 0 {
+                if val0 <= 2147483647 { mov 1, fits }
+            }
+            if fits = 1 { call ginst("movq") }
+            if fits = 0 { call ginst("movabsq") }
+        }
+        call gout("$")
+        if minus0 != 0 { call gout("-") }
+        call gout_u64(val0)
+        call gout(", ")
+        if use32 = 1 { call gas_reg(reg0, 32) }
+        if use32 = 0 { call gas_reg(reg0, 64) }
+        call gout("\n")
+    }
+}
+
+function emit_open {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 y : i64
+          r14 nm : reads *u8
+          r15 c : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov f0.name, nm
+        call gop0(".text")
+        mov eq(nm, "start"), y
+        if y = 1 {
+            call ginst(".globl")
+            call gout(nm)
+            call gout("\n")
+        }
+        call ginst(".type")
+        call gout(nm)
+        call gout(", @function\n")
+        call glab(nm)
+        call gop0(".cfi_startproc")
+        if y = 1 {
+            mov p0.with_c, c
+            if c = 0 {
+                call ginst(".cfi_undefined")
+                call gout("%rip\n")
+            }
+        }
+    }
+}
+
+function emit_close {
+    regs rbx f0 : *FuncDef
+          r12 nm : reads *u8
+
+    preserve rbx, r12 {
+        mov fd, f0
+        mov f0.name, nm
+        call gop0(".cfi_endproc")
+        call ginst(".size")
+        call gout(nm)
+        call gout(", .-")
+        call gout(nm)
+        call gout("\n")
+    }
+}
+
+function emit_call {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 cal : *Decl
+          r15 i : i64
+          rbp si : i64
+          r8 pa : *Param
+          r9 ap : *Arg
+    stack np : i64
+          na : i64
+          lens : i64
+          mode : i64
+          ps : *Param
+          y : i64
+          reg : i64
+          pbits : i64
+          let : i64
+          ty : *Type
+          k : i64
+          nm : reads *u8
+          te : *TextEntry
+          bu : *BufEntry
+          ce : *ConstEntry
+          minus : i64
+          val : u64
+          ln : i64
+          sno : i64
+          num : u64
+
+    preserve rbx, rbp, r8, r9, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov s0.callee, nm
+        mov find_syscall(p0, nm), cal
+        if cal = 0 { return }
+        mov cal.nparams, np
+        mov cal.params, ps
+        mov 0, lens
+        mov 0, i
+        loop {
+            cmp np, i
+            jge break
+            lea ps[i], pa via rdx
+            mov pa.length_of, y via rax
+            if y >= 0 { inc lens }
+            inc i
+        }
+        mov s0.nargs, na
+        mov 1, mode
+        if na != np { mov 2, mode }
+        mov 0, si
+        mov 0, i
+        loop {
+            cmp np, i
+            jge break
+            mov cal.params, ps
+            lea ps[i], pa via rdx
+            mov pa.reg, reg via rax
+            mov 64, pbits
+            mov 0, let
+            mov pa.type, ty via rax
+            if ty != 0 {
+                mov ty.bits, pbits via rdx
+                mov ty.letter, let via rdx
+            }
+            if let = '*' { mov 64, pbits }
+            mov pa.length_of, y via rax
+            mov 0, k
+            if mode = 2 {
+                if y >= 0 { mov 1, k }
+            }
+            if k = 1 {
+                mov arg_of(s0, cal, mode, y), ap
+                mov text_len(p0, ap), ln
+                mov ln as u64, val
+                call emit_imm(0, val, reg, pbits)
+            }
+            if k = 0 {
+                mov arg_of(s0, cal, mode, i), ap
+                mov ap.kind, y
+                mov ap.name, nm via rdx
+                mov ap.negative, minus via rdx
+                mov ap.value, val via rdx
+                if let = '*' {
+                    if y = A_STRING {
+                        mov call_str_no(p0, f0, s0, si), sno
+                        call ginst("leaq")
+                        call gout(".Lstr")
+                        mov sno as u64, val
+                        call gout_u64(val)
+                        call gout("(%rip), ")
+                        call gas_reg(reg, 64)
+                        call gout("\n")
+                    }
+                    if y = A_NAME {
+                        mov find_lit(p0, nm), te
+                        if te != 0 {
+                            mov te.name, nm via rdx
+                            call ginst("leaq")
+                            call gout(nm)
+                            call gout("(%rip), ")
+                            call gas_reg(reg, 64)
+                            call gout("\n")
+                        }
+                        if te = 0 {
+                            mov find_memo(p0, nm), bu
+                            if bu != 0 {
+                                mov bu.name, nm via rdx
+                                call ginst("leaq")
+                                call gout(nm)
+                                call gout("(%rip), ")
+                                call gas_reg(reg, 64)
+                                call gout("\n")
+                            }
+                        }
+                    }
+                }
+                if let != '*' {
+                    if y = A_NUMBER {
+                        call emit_imm(minus, val, reg, pbits)
+                    }
+                    if y = A_LEN {
+                        mov arg_of(s0, cal, mode, i), ap
+                        mov text_len(p0, ap), ln
+                        mov ln as u64, val
+                        call emit_imm(0, val, reg, pbits)
+                    }
+                    if y = A_NAME {
+                        mov find_const(p0, nm), ce
+                        if ce != 0 {
+                            mov ce.negative, minus via rdx
+                            mov ce.number, val via rdx
+                            call emit_imm(minus, val, reg, pbits)
+                        }
+                    }
+                }
+                inc si
+            }
+            inc i
+        }
+        mov cal.number, num
+        call emit_imm(0, num, RAX, 32)
+        call gop0("syscall")
+    }
+}
+
+function emit_strings {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 stmts0 : **Stmt
+          r14 from0 : i64
+          r15 upto0 : i64
+          rbp i : i64
+          r8 ap : *Arg
+    stack st : *Stmt
+          na : i64
+          a : i64
+          args : *Arg
+          k : i64
+          any : i64
+          sno : i64
+          raw : *u8
+          nlen : i64
+          val : u64
+
+    preserve rbx, rbp, r8, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov stmts, stmts0
+        mov from, from0
+        mov upto, upto0
+        mov 0, any
+        mov from0, i
+        loop {
+            cmp upto0, i
+            jge break
+            mov stmts0[i], st via rdx
+            mov st.nargs, na via rdx
+            mov st.args, args via rdx
+            mov 0, a
+            loop {
+                cmp na, a
+                jge break
+                lea args[a], ap via rdx
+                mov ap.kind, k
+                if k = A_STRING { mov 1, any }
+                inc a
+            }
+            inc i
+        }
+        if any = 0 { return }
+        call ginst(".section")
+        call gout(".rodata\n")
+        mov from0, i
+        loop {
+            cmp upto0, i
+            jge break
+            mov stmts0[i], st via rdx
+            mov st.nargs, na via rdx
+            mov st.args, args via rdx
+            mov 0, a
+            loop {
+                cmp na, a
+                jge break
+                lea args[a], ap via rdx
+                mov ap.kind, k
+                if k = A_STRING {
+                    mov ap.bytes, raw via rdx
+                    mov ap[0].len, nlen via rdx
+                    mov call_str_no(p0, f0, st, a), sno
+                    mov gas_on, k
+                    if k = 0 { call gout("            ") }
+                    call gout(".Lstr")
+                    mov sno as u64, val
+                    call gout_u64(val)
+                    call gout(":\n")
+                    call ginst(".asciz")
+                    call asm_quote(raw, nlen)
+                    call gout("\n")
+                }
+                inc a
+            }
+            inc i
+        }
+        call gop0(".text")
+    }
+}
+
+function asm_func_line {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 line0 : i64
+          r14 i : i64
+          r15 y : i64
+          rbp from0 : i64
+    stack n : i64
+          stmts : **Stmt
+          st : *Stmt
+          upto : i64
+          ln : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov line, line0
+        mov syscall_only(p0, f0), y
+        if y = 0 { return }
+        mov f0.line, ln via rdx
+        if ln = line0 { call emit_open(p0, f0) }
+        mov f0.body.n, n via rdx
+        mov f0.body.stmts, stmts via rdx
+        mov -1, from0
+        mov 0, upto
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov stmts[i], st via rdx
+            mov st.line, ln via rdx
+            if ln = line0 {
+                if from0 < 0 { mov i, from0 }
+                call emit_call(p0, f0, st)
+                mov i, upto
+                inc upto
+            }
+            inc i
+        }
+        if from0 >= 0 { call emit_strings(p0, f0, stmts, from0, upto) }
+        mov f0.end_line, ln via rdx
+        if ln = line0 { call emit_close(f0) }
+    }
+}
+
+function asm_code_line {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 fd : *FuncDef
+    stack n : i64
+          bodies : **FuncDef
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov line, line0
+        mov p0.n_body, n via rdx
+        mov p0.body, bodies via rdx
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov bodies[i], fd via rdx
+            call asm_func_line(p0, fd, line0)
+            inc i
+        }
+    }
+}
+
+function gas_texts {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 te : *TextEntry
+    stack n : i64
+          base : *TextEntry
+          nm : reads *u8
+          nlen : i64
+          raw : *u8
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov p0.n_literal, n
+        if n = 0 { return }
+        mov p0.literal, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], te via rdx
+            mov te.name, nm via rdx
+            mov te[0].len, nlen via rdx
+            mov te.bytes, raw via rdx
+            if i = 0 {
+                call ginst(".section")
+                call gout(".rodata\n")
+            }
+            inc nlen
+            call ginst(".type")
+            call gout(nm)
+            call gout(", @object\n")
+            call ginst(".size")
+            call gout(nm)
+            call gout(", ")
+            call gout_u64(nlen as u64)
+            call gout("\n")
+            dec nlen
+            call glab(nm)
+            call ginst(".asciz")
+            call asm_quote(raw, nlen)
+            call gout("\n")
+            inc i
+        }
+    }
+}
+
+function gas_func {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 i : i64
+          r14 y : i64
+          r15 line0 : i64
+    stack n : i64
+          stmts : **Stmt
+          st : *Stmt
+          from0 : i64
+          ln : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov syscall_only(p0, f0), y
+        if y = 0 { return }
+        call emit_open(p0, f0)
+        mov f0.body.n, n via rdx
+        mov f0.body.stmts, stmts via rdx
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov stmts[i], st via rdx
+            mov st.line, line0 via rdx
+            mov i, from0
+            call gout("\t.loc\t1 ")
+            call gout_u64(line0 as u64)
+            call gout(" 0\n")
+            loop {
+                cmp n, i
+                jge break
+                mov stmts[i], st via rdx
+                mov st.line, ln via rdx
+                if ln != line0 { break }
+                call emit_call(p0, f0, st)
+                inc i
+            }
+            call emit_strings(p0, f0, stmts, from0, i)
+        }
+        call emit_close(f0)
+    }
+}
+
+function gas_build {
+    regs rbx p0 : *Prog
+          r12 b : *StrBuf
+          r13 dir : reads *u8
+          r14 folder : *u8
+          r15 path0 : *u8
+          rbp raw : *u8
+          r8 fd : *FuncDef
+          r10 srcb : reads *u8
+          r9 ix : i64
+    stack n : i64
+          y : i64
+          src : *u8
+          base : reads *u8
+          name : *u8
+          spath : *u8
+          opath : *u8
+          cpath : *u8
+          outp : *u8
+          said : *u8
+          sz : i64
+          hold : *u8
+          hp : **u8
+          np : *i64
+          st : i32
+          ch : u8
+          bodies : **FuncDef
+          i : i64
+          many : i64
+
+    preserve rbx, rbp, r8, r12-r15 {
+        mov p, p0
+        mov p0.path, path0
+        mov getenv("TMPDIR"), dir
+        if dir = 0 { lea t_scratch, dir }
+        mov str_length(dir), n
+        if n = 0 { lea t_scratch, dir }
+        mov str_length(dir), n
+        lea gasb, b
+        call strbuf_init(b)
+        mov strbuf_add(b, dir), y
+        if y != 0 { call stop() }
+        mov dir[n - 1], y via rdx
+        if y != '/' {
+            mov strbuf_add(b, "/"), y
+            if y != 0 { call stop() }
+        }
+        mov strbuf_add(b, "jp10-build-XXXXXX"), y
+        if y != 0 { call stop() }
+        mov b.length, n
+        inc n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        mov b.p, src
+        call copy_bytes(raw, src, n)
+        mov mkdtemp(raw), folder
+        if folder = 0 {
+            call eprint("jp10: error: cannot make a folder for the build\n")
+            call exit(1)
+        }
+        call strbuf_free(b)
+        call strbuf_init(b)
+        mov 1, gas_on
+        mov str_length(path0), n
+        call gout("\t.file\t")
+        call asm_quote(path0, n)
+        call gout("\n")
+        call gout("\t.file\t1 ")
+        call asm_quote(path0, n)
+        call gout("\n")
+        call gas_texts(p0)
+        mov p0.n_body, many
+        mov p0.body, bodies
+        mov 0, i
+        loop {
+            cmp many, i
+            jge break
+            mov bodies[i], fd via rdx
+            call gas_func(p0, fd)
+            inc i
+        }
+        call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
+        mov 0, gas_on
+        mov path_base(path0), base
+        mov str_length(base), n
+        sub 4, n
+        mov n, y
+        add 3, y
+        mov heap_alloc(y), name
+        if name = 0 { call stop() }
+        mov base, srcb
+        mov 0, ix
+        loop {
+            cmp n, ix
+            jge break
+            mov srcb[ix], ch via rdx
+            mov ch, name[ix] via rdx
+            inc ix
+        }
+        mov '.', name[n] via rdx
+        mov 's', name[n + 1] via rdx
+        mov 0, name[n + 2] via rdx
+        mov path_join(folder, name), spath
+        mov 'o', name[n + 1] via rdx
+        mov path_join(folder, name), opath
+        mov path_join(folder, t_check), cpath
+        mov str_length(path0), n
+        sub 4, n
+        mov n, y
+        inc y
+        mov heap_alloc(y), outp
+        if outp = 0 { call stop() }
+        call copy_bytes(outp, path0, n)
+        mov 0, outp[n] via rdx
+        mov b.p, src
+        mov b.length, n
+        mov file_write_all(spath, src, n), y
+        if y != 0 {
+            call eprint("jp10: error: cannot write ", spath, "\n")
+            call exit(1)
+        }
+        call strbuf_free(b)
+        call strbuf_init(b)
+        mov strbuf_add(b, "LC_ALL=C as --64 -o '"), y
+        mov strbuf_add(b, opath), y
+        mov strbuf_add(b, "' '"), y
+        mov strbuf_add(b, spath), y
+        mov strbuf_add(b, "' 2> '"), y
+        mov strbuf_add(b, cpath), y
+        mov strbuf_add(b, "'"), y
+        mov b.p, src
+        mov system(src), st
+        lea hold, hp
+        lea sz, np
+        mov file_read_all(cpath, hp, np), y
+        if y = 0 {
+            mov hold, said
+            if sz > 0 { call eprint(said) }
+        }
+        if st != 0 { call exit(1) }
+        call strbuf_free(b)
+        call strbuf_init(b)
+        mov strbuf_add(b, "ld -e start -o '"), y
+        mov strbuf_add(b, outp), y
+        mov strbuf_add(b, "' '"), y
+        mov strbuf_add(b, opath), y
+        mov strbuf_add(b, "'"), y
+        mov b.p, src
+        mov system(src), st
+        if st != 0 { call exit(1) }
+        call strbuf_free(b)
+        call strbuf_init(b)
+        mov strbuf_add(b, "rm -rf '"), y
+        mov strbuf_add(b, folder), y
+        mov strbuf_add(b, "'"), y
+        mov b.p, src
+        mov system(src), st
+    }
+}
+
 function asm_list {
     regs rbx p0 : *Prog
           r12 i : i64
@@ -29098,6 +30213,7 @@ function asm_list {
             call asm_data_line(p0, i)
             call asm_buf_line(p0, i)
             call asm_ro_line(p0, i)
+            call asm_code_line(p0, i)
             inc i
         }
         call print("                .section .note.GNU-stack,\"\",@progbits\n")
@@ -29116,6 +30232,31 @@ function start {
 
     preserve rbx, r12, r13 {
         mov argv[1], path0
+        mov eq(path0, "build"), y
+        if y = 1 {
+            mov 0, allow_lib
+            mov 0, ok
+            if argc = 3 { mov 1, ok }
+            if argc = 4 { mov 1, ok }
+            if ok = 0 {
+                call eprint(t_usage)
+                call exit(1)
+            }
+            lea t_sys, def
+            mov copy_name(def), syscall_file
+            if argc = 4 {
+                mov argv[3], syscall_file via rax
+            }
+            mov argv[2], path0
+            mov read_one(path0), prog
+            call check_tree(prog)
+            call place_funcs(prog, 0)
+            call place_libs(prog)
+            call reach_from(prog)
+            call gas_build(prog)
+            call print_end()
+            call exit(0)
+        }
         mov eq(path0, "asm"), y
         if y = 1 {
             mov 0, ok
