@@ -1113,6 +1113,45 @@ check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
     return 0
 }
 
+# Guard mode on big programs (section 21): what guard_run found is in why.
+guard_run() {   # STATUS TEXT PROGRAM...: a --check build, already made
+    gwant=$1
+    gtext=$2
+    shift 2
+    "$@" > "$OUT/guard.out" 2> "$OUT/guard.err"
+    gstatus=$?
+    why="$*: status $gstatus, not $gwant: $(head -2 "$OUT/guard.err" | tr '\n' ' ')"
+    [ "$gstatus" = "$gwant" ] || return 1
+    why="$*: it does not say \"$gtext\": $(tail -5 "$OUT/guard.err" | tr '\n' ' ')"
+    [ -z "$gtext" ] || grep -qE "$gtext" "$OUT/guard.err"
+}
+GUARD_SHARES="^heap: guard mode \(--check\): more than [1-9][0-9]* pieces are in use at once\.$"
+# 200,000 pieces, in at most 40,000 mappings by the program's own count
+guard_crowd() {
+    guard_run 0 "$GUARD_SHARES" tests/heap/crowd || return 1
+    why="crowd: $(head -1 "$OUT/guard.out") mappings, and $(wc -l < "$OUT/guard.err") lines on standard error"
+    [ "$(cat "$OUT/guard.out")" -gt 1000 ] 2> /dev/null && [ "$(cat "$OUT/guard.out")" -le 40000 ] \
+        && [ "$(wc -l < "$OUT/guard.err")" -eq 3 ]
+}
+guard_limit() {
+    guard_run 133 "^heap: heap_alloc: Linux's limit on separate memory mappings was reached$" tests/heap/many || return 1
+    why="many: it does not say how many mappings it has and may have: $(cat "$OUT/guard.err")"
+    grep -qE "^    The program has [1-9][0-9]+ and may have $(cat /proc/sys/vm/max_map_count) " "$OUT/guard.err"
+}
+GUARD_FREED="^heap: heap_free: 0x[0-9a-f]{16} was freed already$"
+GUARD_WRITTEN="^heap: heap_alloc: 0x[0-9a-f]{16} was written to after it was freed$"
+GUARD_PAST="^heap: heap_free: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged$"
+check_guard() {   # JP10
+    for prog in crowd many nearly shared_past_end shared_again shared_written; do
+        $1 build --check tests/heap/$prog.j10 2> /dev/null || { why="$prog does not build"; return 1; }
+    done
+    guard_crowd && guard_limit && guard_run 0 "$GUARD_SHARES" tests/heap/nearly \
+        && guard_run 133 "$GUARD_PAST" tests/heap/shared_past_end \
+        && guard_run 133 "$GUARD_FREED" tests/heap/shared_again twice \
+        && guard_run 139 "$GUARD_SHARES" tests/heap/shared_again \
+        && guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
+}
+
 check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
     i=1
     while [ -f "$OUT/dec/dec$i.j10" ]; do
@@ -1604,10 +1643,11 @@ check_files() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn guard"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
+        lib/heap_check.j10) first=guard ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
@@ -2682,14 +2722,15 @@ fi      # gdb
 # --- The heap and the arena (chapter 8) ----------------------------
 
 HEAP_REQUESTS=${HEAP_REQUESTS:-$(q 10000 100000)}
-for build in normal test check; do
+for build in normal test check crowd; do
     case $build in
         normal) jbuild normal tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
         test)   jbuild junk tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
         check)  jbuild check tests/heapdrive.j10 2> "$OUT/heap.err"; n=30000; mode=check ;;
+        crowd)  n=60000; mode=crowd ;;      # the same program: its pieces share blocks
     esac
     if (cd "$OUT" && ../tools/heapagree ../heapdrive 7 "$n" $mode) > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out"; then
-        ok "the heap and the arena agree with a model in C: $(cat "$OUT/heap.out") ($build build)"
+        ok "the heap and the arena agree with a model in C: $(tail -1 "$OUT/heap.out") ($build build)"
     else
         bad "the heap and the arena agree with a model in C ($build build)" "$(cat "$OUT/heap.out")"
     fi
@@ -2736,7 +2777,7 @@ fi
 
 # Guard mode: gdb stops on the line that writes past the end, and on the
 # line that uses a freed piece.
-for prog in overrun:17 after_free:14; do
+for prog in overrun:17 after_free:14 shared_again:44; do
     name=${prog%:*}
     line=${prog#*:}
     if [ $HAVE_GDB = no ]; then
@@ -2748,15 +2789,26 @@ for prog in overrun:17 after_free:14; do
     gdb_shows "SIGSEGV" "guard mode stops $name"
     gdb_shows "#0  start () at tests/heap/$name.j10:$line" "guard mode stops $name on line $line"
 done
-jbuild check tests/heap/many.j10 2> /dev/null
-tests/heap/many > /dev/null 2> "$OUT/heap.err"
-status=$?
-if [ "$status" -eq 133 ] \
-   && grep -q "^heap: heap_alloc: Linux's limit on separate memory mappings was reached$" "$OUT/heap.err"; then
-    ok "guard mode stops with a message at Linux's limit on mappings, not as if memory ran out"
-else
-    bad "guard mode at Linux's limit on mappings" "status $status" "$(cat "$OUT/heap.err")"
-fi
+# Guard mode on big programs: pieces that share blocks.
+for prog in crowd many nearly shared_past_end shared_again shared_written; do
+    jbuild check "tests/heap/$prog.j10" 2> "$OUT/heap.err" || bad "tests/heap/$prog.j10 builds" "$(cat "$OUT/heap.err")"
+done
+guard_test() {   # DESCRIPTION COMMAND...
+    what=$1
+    shift
+    if "$@"; then ok "guard mode: $what"; else bad "guard mode: $what" "$why"; fi
+}
+guard_test "200,000 pieces in use at once, and 200,000 more made and freed, take at most 40,000 mappings" guard_crowd
+guard_test "at Linux's limit on mappings it stops with a message that says so, with both numbers" guard_limit
+guard_test "with nearly all mappings used by the program, 1,000 pieces are still had" \
+    guard_run 0 "$GUARD_SHARES" tests/heap/nearly
+guard_test "writing past the end of a piece that shares a block is found when it is freed" \
+    guard_run 133 "$GUARD_PAST" tests/heap/shared_past_end
+guard_test "freeing one twice is recognised" guard_run 133 "$GUARD_FREED" tests/heap/shared_again twice
+guard_test "once there is room again, a new piece has a page of its own" \
+    guard_run 139 "$GUARD_SHARES" tests/heap/shared_again
+guard_test "writing to a freed one is found before its place is used again" \
+    guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
 
 # --- term and menu in a pseudo-terminal (chapter 9) ----------------
 

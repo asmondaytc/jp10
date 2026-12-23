@@ -11,7 +11,11 @@
 #
 #   op  does                    answers
 #   0   mode: size 1 for a      -
-#       --check build
+#       --check build, 2 for one
+#       with a crowd: so many
+#       pieces are in use first
+#       that the rest share
+#       blocks (guard mode)
 #   1   heap_alloc(size)        p, the 8 bytes before p, the 8 after the
 #                               piece (0 in a --check build), bytes not
 #                               junk (--check)
@@ -31,6 +35,7 @@ use arena
 const   MAXREQ = 200000
         MAXID  = 8192
         JUNK   = 0xA5
+        CROWD  = 16000                  # as many as may have a page of their own
 struct  Req { op: i64, id: i64, size: i64 }
         Res { a: u64, b: u64, c: u64, d: u64 }
 data    nreq    : i64 = 0
@@ -39,6 +44,7 @@ buffers reqs : Req[MAXREQ]
         res  : Res[MAXREQ]
         ptrs : *u8[MAXID]
         ar   : Arena
+        crowd : *u8[CROWD]
 
 functions
     # Read every request; 0, or -1 if they do not fit or cannot be read.
@@ -225,6 +231,15 @@ function start {
 
         cmp 0, q.op
         jne { mov size, checked }      # not the mode: skip
+        if q.op = 0 && size = 2 {
+            mov 0, id
+            loop {
+                mov heap_alloc(1), p
+                mov p, crowd[id]
+                inc id
+                cmp CROWD, id
+            } jl
+        }
 
         cmp 1, q.op
         jne {                          # not heap_alloc: skip
@@ -287,6 +302,14 @@ function start {
 
         cmp 5, q.op
         jne {                          # not the end: skip
+            if checked = 2 {
+                mov 0, id
+                loop {
+                    call heap_free(crowd[id])
+                    inc id
+                    cmp CROWD, id
+                } jl
+            }
             mov heap_in_use(), n
             mov n as u64, r.a
             mov heap_mapped(), n

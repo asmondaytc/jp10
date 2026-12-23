@@ -91,7 +91,7 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 - Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
 - A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
 - A callback that C keeps and runs later, as GTK does with signal handlers, can change variables while some other C call runs. Only a function that hands a callback to C lists what it uses and changes (chapter 9), so such a later call is not covered.
-- Heap guard mode (`--check`) needs two memory mappings for every piece, freed ones included, and Linux limits how many a program may have. A program that makes very many pieces stops with a message that says so.
+- Heap guard mode (`--check`) gives at most 16,000 pieces in use a page of their own, because Linux limits how many mappings a program may have. While there are more, new small pieces share blocks, and it says so once: an overrun is then found when the piece is freed, not on its line (chapter 8).
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
 - An `asm` block can lose a `reads`, at any level: what it returns is taken at the type its register is named with. `asm` is trusted, as before.
 - A pointer to a struct that has a `reads` field can be read with `as` as `*u8` or `*u64`, and then the field is a number that can be read back as a pointer without `reads`: the `reads` is lost in three lines. It stays allowed, because the heap and `sort_records` take records as bytes. (`as *u64` on a `*reads *u8` is refused: a list of reads pointers never becomes a list of numbers.)
@@ -1221,7 +1221,10 @@ functions
 
 - A freed piece becomes untouchable and its address is never reused, so using a piece after freeing it crashes too.
 - It can miss an overrun of a few bytes, because pieces start on 16-byte boundaries. The guard bytes catch those at `heap_free`.
-- It uses at least two pages and two mappings for each piece, so it is for testing only. Linux limits how many separate mappings a program may have (`/proc/sys/vm/max_map_count`). When guard mode runs into that limit, it stops with a message that says so, instead of returning 0 as if memory had run out.
+- **Big programs.** Linux limits how many separate mappings a program may have (`/proc/sys/vm/max_map_count`, often 65,530), and a piece with a page of its own takes two until it is freed. So at most 16,000 pieces in use have one (a quarter of the limit, if that is less). While there are so many, a new piece of up to 32,744 bytes shares a block with others, and a note on standard error says so, once. A larger piece always has a page of its own.
+- What it still catches for a piece that shares a block: running past its end, by its guard bytes, when it is freed or resized (not on the line that does it, and not a read); freeing it twice; and writing to it after freeing it. Its place waits, filled with junk, until 1,000 other freed ones of its slot size wait too; if the junk has changed by the time the place is to be used again, the program stops. Reading it after freeing it gives junk and is not caught. Once its place is used again, an old pointer to it looks like the new piece.
+- When the limit is reached all the same, by the program's own mappings or very many large pieces, it stops with a message that says so, how many mappings there are and how many are allowed, instead of returning 0 as if memory had run out.
+- It uses at least a page of memory for a piece with a page of its own, and is slower, so it is for testing only.
 - It does not cover `data`, `buffers`, `stack` or the arena. Use an array index there, which `--check` tests.
 
 ## 9. Terminal and graphics libraries
@@ -1743,6 +1746,8 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New in the library `process`: `run_exec(args, env)` (Ted, Dec 23, 2026), the search of `PATH` and the `execve` that the other three always used, now public. This program becomes the other one; for a copy that `fork` made. **A program that has `use process` and a function of its own named `run_exec` has to rename it.**
 
 - Fixed (Dec 22, 2026): `jp10 learn` left two kinds of function to its own check to refuse. A pointer C passes, returns or takes as another kind without a word, a struct's to `memset` or `malloc`'s to a struct's, now gets its `as`, and the function is written. A division of which C keeps only a part, `(int)(x / y)` with 64-bit numbers, is refused by decision 1 as every other silent cut, with the reason and gcc's instruction. `tests/learn/casts.c` has both. A pointer from `reads` to one that may be written through is still refused.
+
+- Fixed (found by Grok's `--check` run, Dec 23, 2026): the heap's guard mode stopped big programs with status 133, at Linux's limit on mappings. The JP10 checker written in JP10 stopped so on `mdedit`, `mdpreview`, `mdtext`, `mdwindow`, `lightwall` and itself, even with a limit of 1,048,576: a piece that is freed took mappings too, as Linux does not join memory that was written to with its neighbours. A freed piece now gets a fresh mapping in its place, which is joined, and above 16,000 pieces in use small ones share blocks (chapter 8, "Guard mode"). The checker now goes through all six, with at most 34,804 mappings, and `tests/heap/crowd.j10` has 200,000 pieces in use at once with 32,011. The table of pieces is found by address now, not searched from the start.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 

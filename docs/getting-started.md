@@ -381,7 +381,7 @@ It notes where each line starts in a second piece, then prints the lines from th
     jge { call exit(1) }               # all written: skip this exit
 ```
 
-**`jp10 build --check` puts the heap in guard mode.** Each piece then ends against a page of memory that cannot be touched, so a loop that writes one item too many crashes on that very line, and gdb shows it. New pieces are filled with junk, so a program that counts on zeros fails early. Guard mode is slow and uses a lot of memory, so it is for testing only.
+**`jp10 build --check` puts the heap in guard mode.** Each piece then ends against a page of memory that cannot be touched, so a loop that writes one item too many crashes on that very line, and gdb shows it. New pieces are filled with junk, so a program that counts on zeros fails early. Guard mode is slow and uses a lot of memory, so it is for testing only. With more than 16,000 pieces in use it says that new small ones share pages: writing past the end of one of those is caught when it is freed instead.
 
 ## 8. A menu: full-screen programs
 

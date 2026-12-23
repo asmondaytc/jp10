@@ -5,22 +5,35 @@
 # heap.j10.  It declares the same public functions, and a test checks
 # that they stay the same.
 #
-# Each piece has a mapping of its own, and ends against a page that
-# cannot be touched: running past the end crashes on that line, and gdb
-# stops there.  The piece starts at a multiple of 16, so a piece whose
-# size is not a multiple of 16 has a few guard bytes before that page,
-# checked when it is freed or resized.  In front of it are 16 bytes: its
-# size and a check number, as in heap.j10.
+# A piece has a mapping of its own, and ends against a page that cannot
+# be touched: running past the end crashes on that line, and gdb stops
+# there.  The piece starts at a multiple of 16, so a piece whose size is
+# not a multiple of 16 has a few guard bytes before that page, checked
+# when it is freed or resized.  In front of it are 16 bytes: its size and
+# a check number, as in heap.j10.
 #
 # A freed piece becomes untouchable and its address is never used again,
 # so using a piece after freeing it crashes too.  New pieces, and the new
 # part of a piece that grows, are filled with junk, so a program that
 # counts on zeros fails early.
 #
-# Every piece takes at least two pages and two mappings, freed ones
-# included, and Linux limits how many mappings a program may have
-# (/proc/sys/vm/max_map_count).  Running into that limit stops the
-# program with a message that says so.
+# Linux limits how many mappings a program may have, often to 65,530
+# (/proc/sys/vm/max_map_count).  Such a piece takes two, until it is
+# freed.  So OWN_MOST of them may be in use at once, or a quarter of the
+# limit if that is less, or as many as Linux had room for.  While there
+# are so many, a new piece of up to SMALL bytes shares a block with
+# others, and a note on standard error says so, the first time.  A larger
+# piece always has a page of its own.
+#
+# A shared piece has 8 to 23 guard bytes after it: running past its end is
+# found when it is freed or resized, not on the line that does it.  A freed
+# one is filled with junk, and its place is used again only when KEEP
+# others of its slot size wait too, the one freed first before the rest.
+# Until then freeing it twice is recognised; and if anything wrote to it,
+# the program stops when its place is to be used again.
+#
+# If the limit is reached all the same, the program stops with a message
+# that says so, and how many mappings it has.
 library heap
 
 const   PAGE     = 4096
@@ -30,41 +43,63 @@ const   PAGE     = 4096
         FREED    = 0x4A50313046524545   # "JP10FREE"
         GUARD    = 0xFD                 # every guard byte
         JUNK     = 0xA5                 # every byte of a new piece
-        TABLE    = 1024                 # pieces the first table has room for
+        TABLE    = 2048                 # records the first table has room for
+        SPREAD   = 0x9E3779B97F4A7C15   # an address times this: its top bits are well mixed
         SPARE    = 64                   # mappings near the limit that count as at it
+        OWN_MOST = 16000                # pieces in use with a page of their own
+        CLASSES  = 11                   # slots of 32 bytes, 64, and so on
+        SLOT     = 32768                # to this
+        MORE     = 8                    # guard bytes a shared piece has at least
+        SMALL    = SLOT - HEADER - MORE # a larger piece never shares a block
+        BLOCK    = 1048576              # bytes of a block that pieces share
+        KEEP     = 1000                 # freed slots of a size that wait, at least
+        FIXED    = 0x10                 # MAP_FIXED: in place of what is there
 
-# Piece: one piece's mapping, from start to end; at is the piece.
+        OWN      = 1                    # a record's state: it has a page of its own
+        SHARED   = 2                    # it is in a block
+        GONE     = 3                    # it was freed
+
+# Piece: a piece ever given out: where it is, the memory it has for its
+# own without the guard page, its state, and the slot freed after it.
 # Head: what is in front of each piece.
-struct  Piece { start: *u8, end: *u8, at: *u8, freed: i64 }
+# Class: slots of one size: the freed ones, first to last, how many they
+# are, where the next new slot is, and the bytes left in that block.
+struct  Piece { at: u64, start: *u8, bytes: i64, state: i64, next: u64 }
         Head  { size: i64, magic: i64 }
+        Class { first: u64, last: u64, waiting: i64, bump: i64, left: i64 }
 
-data    table  : *Piece = 0             # every piece ever given out
+data    table  : *Piece = 0             # by address: a piece is where its address says, or after it
         count  : i64 = 0                # pieces in table
-        room   : i64 = 0                # pieces it has room for
+        room   : i64 = 0                # pieces it has room for, a power of two
+        shift  : u64 = 0                # 64 less the bits of an index
         pieces : i64 = 0                # pieces given out and not freed
+        own    : i64 = 0                # those with a page of their own
+        most   : i64 = 0                # how many may have one; 0: not known yet
+        told   : i64 = 0                # 1: the line about sharing is written
         mapped : i64 = 0                # bytes held from the system
-buffers number : u8[4096]               # max_map_count, then /proc/self/maps
+buffers number : u8[4096]               # max_map_count, /proc/self/maps, or a number to show
+        classes : Class[CLASSES]
 
 functions
     public heap_alloc(rdi size: i64)
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes table, count, room, pieces, mapped, number
+        changes table, count, room, shift, pieces, own, most, told, mapped, classes, number
 
     public heap_resize(rdi p: *u8, rsi size: i64)
         returns rax q: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes table, count, room, pieces, mapped, number
+        changes table, count, room, shift, pieces, own, most, told, mapped, classes, number
 
     public heap_free(rdi p: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pieces, number
-        uses    table, count
+        changes pieces, own, mapped, classes, number
+        uses    table, room, shift
 
     public heap_size(rdi p: reads *u8)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    table, count
+        uses    table, room, shift
 
     public heap_in_use()
         returns rax n: i64
@@ -76,33 +111,73 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    mapped
 
+    # The record of the piece at x, or the empty one where it would go.
+    # The table is never full.
+    record(rdi x: u64)
+        returns rax r: *Piece
+        changes rcx, rdx, r8, r9, r11
+        uses    table, room, shift
+
     # The record of a piece in use, with its guard bytes whole; otherwise
     # it stops the program.  who names the caller.
     piece_of(rdi p: reads *u8, rsi who: reads *u8)
         returns rax r: *Piece
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    table, count
+        uses    table, room, shift
 
     # Room for one more record; -12 if there is no memory for it.
     table_room()
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes table, room, mapped, number
+        changes table, room, shift, mapped, number
         uses    count
+
+    # bytes, a multiple of PAGE, with a page after them that cannot be
+    # touched: where they are, or -errno.
+    guarded(rdi bytes: i64)
+        returns rax at: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, mapped
+
+    # What guarded gave becomes untouchable, for ever.
+    give_up(rdi start: *u8, rsi bytes: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, mapped, number
+
+    # A place for a shared piece of size bytes, or -errno.
+    share(rdi size: i64)
+        returns rax at: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, told, mapped, classes, number
+        uses    most, table, room, shift
+
+    # Which class a piece of size bytes goes in, from 0.
+    class_of(rdi size: i64)
+        returns rax k: i64
+        changes rcx, rdx
+
+    fill(rdi p: *u8, rsi n: i64)        # with junk
+        changes rcx
+
+    # What /proc/sys/vm/max_map_count says; 0 if it cannot be read.
+    limit()
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, number
 
     # A system call said -12: stop if it is the limit on mappings.
     map_limit(rdi who: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, number
 
-    set_head(rdi p: *u8, rsi size: i64)
-        changes rcx, rdx, r8
+    # more: 0 or MORE, guard bytes there are at least.
+    set_head(rdi p: *u8, rsi size: i64, rdx more: i64)
+        changes rcx, r8, r9
 
-    guard_broken(rdi p: reads *u8, rsi size: i64)
+    guard_broken(rdi p: reads *u8, rsi size: i64, rdx more: i64)
         returns rax status: i64
-        changes rcx, rdx
+        changes rcx, r9
 
     say(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
+
+    say_number(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11, number
 
     stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
         returns never
@@ -112,86 +187,90 @@ code
 ##  What a program calls
 ###############################################################
 function heap_alloc {
-    regs  rbx need  : i64                 # the piece, in whole 16s
-          r12 total : i64                 # its mapping, the guard page too
-          r13 start : *u8
-          r14 rec   : *Piece
+    regs  rbx state : i64
+          r12 start : i64
+          r13 bytes : i64                 # of its memory, the guard page not counted
+          r14 at    : i64
           r15 want  : i64
-          rbp i     : i64
-          r10 guard : *u8
           rax got   : i64
-          rcx most  : i64
+          rax rec   : *Piece
+          rcx quarter : i64
+          rdx more  : i64
+          rcx big   : i64
+          rdi x     : u64
 
     mov 0, p
-    cmp 0, size
-    jg { return }                       # above 0: skip the failure
-    mov MAX_SIZE, most
-    cmp most, size
-    jle { return }                      # not too big: skip the failure
-    preserve rbx, r12-r15, rbp {
+    if size <= 0 { return }
+    mov MAX_SIZE, big
+    if size > big { return }
+    preserve rbx, r12-r15 {
         mov size, want
+        if most = 0 {
+            mov limit(), got
+            mov got, quarter
+            sar 2, quarter
+            if quarter = 0 || quarter > OWN_MOST { mov OWN_MOST, quarter }
+            mov quarter, most
+        }
         mov table_room(), got
-        cmp 0, got
-        jge {                           # room for its record: skip the failure
+        if got < 0 {
             mov 0, p
             return
         }
 
-        mov want, need
-        add 15, need
-        and -16, need
-        mov need, total
-        add HEADER + PAGE - 1, total
-        and -PAGE, total
-        add PAGE, total                 # the guard page
-        mov mmap(0, total, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
-        cmp 0, got
-        jge {                           # mapped: skip the failure
-            cmp -12, got
-            jne { call map_limit("heap_alloc") }    # not -ENOMEM: skip
-            mov 0, p
-            return
+        # With a page of its own: the end of the piece, in whole 16s, there.
+        mov SHARED, state
+        mov 0, at
+        mov 0, start
+        mov 0, bytes
+        if own < most || want > SMALL {
+            mov want, at
+            add 15, at
+            and -16, at
+            mov at, bytes
+            add HEADER + PAGE - 1, bytes
+            and -PAGE, bytes
+            mov guarded(bytes), start
+            if start >= 0 {
+                mov OWN, state
+                add 1, own
+                neg at
+                add bytes, at
+                add start, at
+            }
+            if start < 0 && (want > SMALL || start != -12) {
+                if start = -12 { call map_limit("heap_alloc") }
+                mov 0, p
+                return
+            }
+            if start < 0 { mov own, most }      # no room for its two mappings: share from here on
         }
-        mov got as *u8, start
-        mov total, i
-        sub PAGE, i
-        lea start + i*1, guard          # its last page
-        mov mprotect(guard, PAGE, PROT_NONE), got
-        cmp 0, got
-        jge {                           # the page is guarded: skip the failure
-            mov got, i
-            call munmap(start, total)
-            cmp -12, i
-            jne { call map_limit("heap_alloc") }    # not -ENOMEM: skip
-            mov 0, p
-            return
+        if state = SHARED {
+            mov share(want), at
+            if at < 0 {
+                if at = -12 { call map_limit("heap_alloc") }
+                mov 0, p
+                return
+            }
         }
 
-        # The record, and the piece against the guard page.
-        mov count, i
-        lea table[i], rec via r8
-        inc count
-        mov start, rec.start
-        mov need, i
-        neg i
-        lea guard + i*1, guard          # the piece
-        mov guard, rec.at
-        lea start + total*1, start
-        mov start, rec.end
-        mov 0, rec.freed
-        add total, mapped
+        # The record.
+        mov at as u64, x
+        mov record(x), rec
+        if rec.at = 0 { inc count }     # a slot used again has one already
+        mov at as u64, rec.at
+        mov start as *u8, rec.start
+        mov bytes, rec.bytes
+        mov state, rec.state
+        mov 0, rec.next
         add 1, pieces
 
         # Junk in the piece, then its head and guard bytes.
-        mov rec.at, p
-        mov 0, i
-        cmp want, i
-        jge loop {                      # nothing to fill: skip
-            mov JUNK, p[i]
-            inc i
-            cmp want, i
-        } jl                            # more bytes: go back
-        call set_head(p, want)
+        mov at as *u8, p
+        call fill(p, want)
+        mov 0, more
+        if state = SHARED { mov MORE, more }
+        call set_head(p, want, more)
     }
 }
 
@@ -213,26 +292,22 @@ function heap_resize {
         mov h.size, have
 
         mov 0, q
-        cmp 0, want
-        jg { return }                   # above 0: skip the failure
+        if want <= 0 { return }
         mov MAX_SIZE, i
-        cmp i, want
-        jle { return }                  # not too big: skip the failure
+        if want > i { return }
 
         # Always a new piece, so the old place becomes untouchable.
         mov heap_alloc(want), q
-        cmp 0, q
-        jne { return }                  # got one: skip the failure
-        cmp have, want
-        jge { mov want, have }          # it grows: skip; copy only what fits
+        if q = 0 { return }
+        if have > want { mov want, have }   # copy only what fits
         mov 0, i
-        cmp have, i
-        jge loop {                      # nothing to copy: skip
+        loop {
+            cmp have, i
+            jge break
             mov old[i], c
             mov c, q[i]
             inc i
-            cmp have, i
-        } jl                            # more bytes: go back
+        }
         preserve rax
         call heap_free(old)
         restore rax
@@ -240,31 +315,57 @@ function heap_resize {
 }
 
 function heap_free {
-    regs  rax rec   : *Piece
-          rsi bytes : i64
-          rdx x     : i64
-          rdi start : *u8
-          rax got   : i32
+    regs  rbx at    : *u8
+          r12 state : i64
+          r13 c     : *Class
+          rax rec   : *Piece
+          rax k     : i64
+          rcx x     : i64
+          rcx h     : *Head
+          rdx magic : i64
+          rsi n     : i64
+          r10 where : u64
 
-    mov piece_of(p, "heap_free"), rec
-    mov 1, rec.freed
-    sub 1, pieces
-    mov rec.end as i64, bytes
-    mov rec.start as i64, x
-    sub x, bytes
-    mov rec.start, start
-    mov mprotect(start, bytes, PROT_NONE), got   # kept, never used again
-    cmp -12, got
-    jne { call map_limit("heap_free") }         # not -ENOMEM: skip
+    preserve rbx, r12, r13 {
+        mov p, at
+        mov piece_of(p, "heap_free"), rec
+        mov rec.state, state
+        mov GONE, rec.state             # it stays in the table: a second free is recognised
+        sub 1, pieces
+        if state = OWN {
+            sub 1, own
+            call give_up(rec.start, rec.bytes)
+            return
+        }
+        mov at as i64, x
+        sub HEADER, x
+        mov x as *Head, h
+        mov FREED, magic
+        mov magic, h.magic
+        mov h.size, n
+        call fill(at, n)
+
+        # The last of the freed slots of its size.
+        mov class_of(n), k
+        lea classes[k], c via rcx
+        mov c.last, where
+        if where = 0 {
+            mov at as u64, c.first
+        } else {
+            mov record(where), rec
+            mov at as u64, rec.next
+        }
+        mov at as u64, c.last
+        add 1, c.waiting
+    }
 }
 
 function heap_size {
-    regs  rax rec : *Piece
-          rdx at  : reads *u8
+    regs  rdx at  : reads *u8
           rdx h   : reads *Head
 
     preserve rdi
-    mov piece_of(p, "heap_size"), rec
+    call piece_of(p, "heap_size")
     restore rdi
     lea p + -16, at
     mov at as reads *Head, h
@@ -282,122 +383,312 @@ function heap_mapped {
 ###############################################################
 ##  The work
 ###############################################################
-function piece_of {
-    regs  rcx i   : i64
-          rdx off : i64
-          r9  at  : reads *u8
-          r9  h   : reads *Head
-          r8  x   : i64
+function record {
+    regs  rcx s    : u64
+          rdx i    : u64
+          rdx k    : i64
+          r8  last : i64
 
-    # Freed pieces stay in the table, so a second free is recognised.
-    mov 0, i
+    mov SPREAD, i
+    imul x, i
+    mov shift, s
+    shr s, i
+    mov i as i64, k
+    mov room, last
+    dec last
     loop {
-        cmp count, i
-        jl {                            # one more to look at: skip the failure
-            call stop(who, p, "is not a piece in use")
-        }
-        lea table[i], r via r8
-        if p >= r.start && p < r.end {
-            break
-        }
-        inc i
+        lea table[k], r via r9
+        if r.at = x || r.at = 0 { return }
+        inc k
+        and last, k                     # past the last one is the first
     }
-    cmp 0, r.freed
-    je { call stop(who, p, "was freed already") }   # in use: skip
-    cmp r.at, p
-    je { call stop(who, p, "is not a piece in use") }   # its start: skip
-    lea p + -16, at
-    mov at as reads *Head, h
-    mov USED, x
-    cmp x, h.magic
-    je {                                # whole: skip
-        call stop(who, p, "has its check number damaged: something wrote in front of it")
-    }
-    preserve rax, rdi, rsi
-    mov guard_broken(p, h.size), off
-    restore rax, rdi, rsi
-    cmp 0, off
-    je {                                # whole: skip
-        call stop(who, p, "has been written past its end: its guard bytes are damaged")
+}
+
+function piece_of {
+    regs  rbx where : reads *u8
+          r12 name  : reads *u8
+          r10 x     : u64
+          rdx more  : i64
+          r9  at    : reads *u8
+          r9  h     : reads *Head
+          r8  whole : i64
+          rcx bad   : i64
+
+    preserve rbx, r12 {
+        mov p, where
+        mov who, name
+        # p as a number: as cannot read a reads pointer as one
+        asm reads rbx returns r10 {
+            movq %rbx, %r10
+        }
+        if table = 0 || x = 0 { call stop(name, where, "is not a piece in use") }
+        mov record(x), r
+        if r.at = 0 { call stop(name, where, "is not a piece in use") }
+        if r.state = GONE { call stop(name, where, "was freed already") }
+        lea where + -16, at
+        mov at as reads *Head, h
+        mov USED, whole
+        if h.magic != whole {
+            call stop(name, where, "has its check number damaged: something wrote in front of it")
+        }
+        mov 0, more
+        if r.state = SHARED { mov MORE, more }
+        preserve rax
+        mov guard_broken(where, h.size, more), bad
+        restore rax
+        if bad != 0 {
+            call stop(name, where, "has been written past its end: its guard bytes are damaged")
+        }
     }
 }
 
 function table_room {
     regs  rbx n    : i64
-          r12 more : i64
-          r13 old  : i64
+          r12 old  : *Piece
+          r13 many : i64
+          r14 i    : i64
+          r15 from : *Piece
           rax got  : i64
+          rax to   : *Piece
+          rcx twice : i64
+          rdi x    : u64
+          rsi bytes : i64
 
     mov 0, status
-    cmp room, count
-    jge { return }                      # the table is full: skip the return
-    preserve rbx, r12, r13 {
-        mov room, old
-        imul sizeof(Piece), old
-        mov room, n
-        shl 1, n
-        cmp 0, n
-        jne { mov TABLE, n }            # it has a table: skip
-        mov n, more
-        imul sizeof(Piece), more
-        cmp 0, table
-        jne {                           # there is a table: skip making one
-            mov mmap(0, more, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
-        } else {
-            mov mremap(table as *u8, old, more, MREMAP_MAYMOVE), got
-        }
-        cmp 0, got
-        jge {                           # it grew: skip the failure
-            cmp -12, got
-            jne { call map_limit("heap_alloc") }    # not -ENOMEM: skip
+    mov count, twice
+    add twice, twice
+    if twice < room { return }          # half of it at most is taken
+    preserve rbx, r12-r15 {
+        mov table, old
+        mov room, many
+        mov many, n
+        add n, n
+        if n = 0 { mov TABLE, n }
+        mov n, bytes
+        imul sizeof(Piece), bytes
+        mov mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+        if got < 0 {
+            if got = -12 { call map_limit("heap_alloc") }
             mov -12, status
             return
         }
         mov got as *Piece, table
-        add more, mapped
-        sub old, mapped
+        if many = 0 { mov 64 - 11 + 1, shift }     # TABLE is 2 to the 11th
+        dec shift
         mov n, room
+        imul sizeof(Piece), n
+        add n, mapped
+        mov 0, i
+        loop {
+            cmp many, i
+            jge break
+            lea old[i], from via rcx
+            if from.at != 0 {
+                mov from.at, x
+                mov record(x), to
+                mov from.at, to.at
+                mov from.start, to.start
+                mov from.bytes, to.bytes
+                mov from.state, to.state
+                mov from.next, to.next
+            }
+            inc i
+        }
+        if many != 0 {
+            imul sizeof(Piece), many
+            call munmap(old as *u8, many)
+            sub many, mapped
+        }
         mov 0, status
+    }
+}
+
+function guarded {
+    regs  rbx body  : i64
+          r12 start : i64
+          r13 total : i64
+          rax r     : i64
+
+    preserve rbx, r12, r13 {
+        mov bytes, body
+        mov bytes, total
+        add PAGE, total
+        # Untouchable first, and only then its memory opened: so that Linux
+        # joins the guard page and what was freed to their neighbours, and
+        # they take no mapping of their own.
+        mov mmap(0, total, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), start
+        if start >= 0 {
+            mov mprotect(start as *u8, body, PROT_READ + PROT_WRITE), r
+            if r < 0 {
+                mov r, body             # munmap destroys r
+                call munmap(start as *u8, total)
+                mov body, start
+            } else {
+                add total, mapped
+            }
+        }
+        mov start, at
+    }
+}
+
+function give_up {
+    regs  rax got : i64
+
+    sub bytes, mapped
+    sub PAGE, mapped
+    mov mmap(start, bytes, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS + FIXED, -1, 0), got
+    if got = -12 { call map_limit("heap_free") }
+}
+
+function share {
+    regs  rbx c     : *Class
+          r12 slot  : i64
+          r13 where : u64
+          rax k     : i64
+          rax rec   : *Piece
+          rax got   : i64
+          rcx n     : i64
+          rcx h     : *Head
+          rdx p     : *u8
+          rsi bytes : i64
+          r9  i     : i64
+          r8  magic : i64
+
+    preserve rbx, r12, r13 {
+        mov class_of(size), k
+        mov 32, slot
+        mov k, n
+        shl n, slot
+        lea classes[k], c via rcx
+
+        # The slot freed first, if enough wait: nothing may have written to it.
+        if c.waiting > KEEP {
+            mov c.first, where
+            mov record(where), rec
+            mov rec.next, c.first
+            sub 1, c.waiting
+            mov where as *u8, p
+            mov where as i64, n
+            sub HEADER, n
+            mov n as *Head, h
+            mov FREED, magic
+            if h.magic != magic {
+                call stop("heap_alloc", p, "was freed, and then something wrote in front of it")
+            }
+            mov h.size, bytes
+            mov 0, i
+            loop {
+                if p[i] != JUNK { call stop("heap_alloc", p, "was written to after it was freed") }
+                inc i
+                cmp bytes, i
+            } jl
+            mov where as i64, at
+            return
+        }
+
+        if c.left < slot {
+            # No guard page: Linux joins the blocks to one another.
+            mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            if got < 0 {
+                mov got, at
+                return
+            }
+            add BLOCK, mapped
+            mov got, c.bump
+            mov BLOCK, c.left
+            if told = 0 {
+                mov 1, told
+                call say("heap: guard mode (--check): more than ")
+                call say_number(most)
+                call say(" pieces are in use at once.\n")
+                call say("    While they are, new ones up to 32 KB share blocks: writing past the end of\n")
+                call say("    one is found when it is freed or resized, not on the line that does it.\n")
+            }
+        }
+        mov c.bump, at
+        add HEADER, at
+        add slot, c.bump
+        sub slot, c.left
+    }
+}
+
+function class_of {
+    regs  rcx slot : i64
+          rdx need : i64
+
+    mov size, need
+    add HEADER + MORE, need
+    mov 32, slot
+    mov 0, k
+    loop {
+        cmp need, slot
+        jge break
+        shl 1, slot
+        inc k
+    }
+}
+
+function fill {
+    regs  rcx i : i64
+
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        mov JUNK, p[i]
+        inc i
+    }
+}
+
+function limit {
+    regs  rbx fd  : i32
+          rdx got : i64
+          rcx i   : i64
+          rsi c   : u8
+          rsi v   : i64
+
+    preserve rbx {
+        mov open("/proc/sys/vm/max_map_count", O_RDONLY), fd
+        if fd < 0 {
+            mov 0, n
+            return
+        }
+        mov read(fd, number, 23), got
+        preserve rdx
+        call close(fd)
+        restore rdx
+        mov 0, n
+        mov 0, i
+        loop {
+            cmp got, i
+            jge break                   # all read
+            mov number[i], c
+            if c < '0' || c > '9' { break }
+            sub '0', c
+            imul 10, n
+            mov c, v
+            add v, n
+            inc i
+        }
     }
 }
 
 function map_limit {
     regs  rbx fd    : i32
           r12 got   : i64
-          r13 limit : i64
+          r13 allowed : i64
           r14 i     : i64
           r15 maps  : i64
-          rbp who2  : reads *u8
-          rax c     : u8
+          rbp name  : reads *u8
 
     preserve rbx, r12-r15, rbp {
-        mov who, who2
-
-        # The limit, from /proc/sys/vm/max_map_count.
-        mov open("/proc/sys/vm/max_map_count", O_RDONLY), fd
-        cmp 0, fd
-        jge { return }                  # opened: skip; without it, it is no memory
-        mov read(fd, number, 23), got
-        call close(fd)
-        mov 0, limit
-        mov 0, i
-        loop {
-            cmp got, i
-            jge break                   # all read
-            mov number[i], c
-            if c < '0' || c > '9' {
-                break
-            }
-            imul 10, limit
-            sub '0', c
-            add c, limit
-            inc i
-        }
+        mov who, name
+        mov limit(), allowed
+        if allowed = 0 { return }       # not known: then it is no memory
 
         # The mappings the program has: the lines of /proc/self/maps.
         mov open("/proc/self/maps", O_RDONLY), fd
-        cmp 0, fd
-        jge { return }                  # opened: skip
+        if fd < 0 { return }
         mov 0, maps
         loop {
             mov read(fd, number, 4096), got
@@ -405,22 +696,26 @@ function map_limit {
             jle break                   # the end, or an error
             mov 0, i
             loop {
-                cmp '\n', number[i]
-                jne { inc maps }        # not a line's end: skip
+                if number[i] = '\n' { inc maps }
                 inc i
                 cmp got, i
-            } jl                        # more bytes: go back
+            } jl
         }
         call close(fd)
-        add SPARE, maps
-        cmp limit, maps
-        jge { return }                  # at the limit: skip; else it is no memory
+        mov maps, i
+        add SPARE, i
+        if i < allowed { return }       # not at the limit: it is no memory
         call say("heap: ")
-        call say(who2)
+        call say(name)
         call say(": Linux's limit on separate memory mappings was reached\n")
-        call say("    Guard mode (--check) uses two mappings for every piece, freed ones too,\n")
-        call say("    and the limit is in /proc/sys/vm/max_map_count.  Build without --check,\n")
-        call say("    or make fewer pieces.\n")
+        call say("    The program has ")
+        call say_number(maps)
+        call say(" and may have ")
+        call say_number(allowed)
+        call say(" (/proc/sys/vm/max_map_count).\n")
+        call say("    Guard mode (--check) takes two for each of up to 16,000 pieces in use, for\n")
+        call say("    each piece above 32 KB, and few for the others; the rest are the\n")
+        call say("    program's own.  Build without --check, use less at once, or raise the limit.\n")
         asm {
             int3
         }
@@ -430,7 +725,7 @@ function map_limit {
 
 function set_head {
     regs  rcx at  : i64
-          rdx end : i64
+          r9  end : i64
           r8  h   : *Head
 
     mov p as i64, at
@@ -440,35 +735,60 @@ function set_head {
     mov USED, at
     mov at, h.magic
     mov size, end
+    add more, end
     add 15, end
-    and -16, end                        # up to the guard page
+    and -16, end                        # up to the guard page, or the next piece
     mov size, at
-    cmp end, at
-    jge loop {                          # no gap: skip
+    loop {
+        cmp end, at
+        jge break
         mov GUARD, p[at]
         inc at
-        cmp end, at
-    } jl                                # more guard bytes: go back
+    }
 }
 
 function guard_broken {
     regs  rcx at  : i64
-          rdx end : i64
+          r9  end : i64
 
     mov 0, status
     mov size, end
+    add more, end
     add 15, end
     and -16, end
     mov size, at
     loop {
         cmp end, at
         jge break                       # all looked at
-        cmp GUARD, p[at]
-        jne break                       # damaged
+        if p[at] != GUARD {
+            mov -1, status
+            return
+        }
         inc at
     }
-    cmp end, at
-    jge { mov -1, status }              # all whole: skip
+}
+
+function say_number {
+    regs  rax v : i64
+          rcx k : i64
+          rdx d : i64
+          rsi c : u8
+          rdi s : *u8
+
+    mov n, v
+    mov 30, k
+    mov 0, number[k]
+    loop {
+        dec k
+        idiv 10, v -> v, d
+        add '0', d
+        fit d, c
+        je { mov '?', c }               # a digit always fits: skip
+        mov c, number[k]
+        cmp 0, v
+    } jne
+    lea number[k], s
+    call say(s)
 }
 
 function say {

@@ -1,0 +1,7 @@
+# Guard mode takes the limit on mappings for no memory.
+file lib/heap_check.j10
+old
+        if i < allowed { return }       # not at the limit: it is no memory
+new
+        return
+end

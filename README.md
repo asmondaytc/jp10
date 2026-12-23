@@ -47,6 +47,9 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
   `clock_gettime`, `rt_sigprocmask` and `signalfd4`. A program with a
   function of its own of one of these names, or with `use process` and its
   own `run_exec`, has to rename it.
+- `--check` works on big programs: the heap's guard mode no longer runs into
+  Linux's limit on memory mappings. Above 16,000 pieces in use it says what it
+  then catches later than on the guilty line.
 - Fixes, listed in PLAN.md under "Notes for the next version".
 
 ## New in 1.3

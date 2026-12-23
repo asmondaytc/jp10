@@ -28,7 +28,7 @@ fit n, small                # n goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
-**2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`.
+**2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`. A shift's count goes by its name; there is no `cl`.
 
 ```j10 wrong kind_divide
 idiv 7, u -> u, _           # u is a u64
@@ -36,6 +36,10 @@ idiv 7, u -> u, _           # u is a u64
 
 ```j10 wrong kind_shift
 sar 1, u
+```
+
+```j10 wrong shift_count
+shr cl, u
 ```
 
 ```j10 wrong kind_jump
@@ -46,6 +50,7 @@ jg { call print("small\n") }
 ```j10
 div 7, u -> u, _
 shr 1, u
+shr b, u                    # b goes through rcx
 cmp 10, u
 ja { call print("small\n") }
 ```

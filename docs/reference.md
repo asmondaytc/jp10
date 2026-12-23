@@ -430,7 +430,8 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 
 - Freeing a piece twice, or a pointer the heap never gave out (0 too), stops the program with a message on standard error, then `int3`: gdb stops there, and without gdb the status is 133. So does a piece whose guard bytes were overwritten, when it is freed or resized, and a damaged arena piece at `arena_reset` and `arena_free`.
 - All of them destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
-- **Guard mode.** `jp10 build --check` uses `lib/heap_check.j10` for the heap: each piece ends against a page that cannot be touched, so writing past the end crashes on that line, and so does using a freed piece. New pieces of the heap and the arena hold junk. Guard mode takes two memory mappings for every piece, and stops with a message if it reaches Linux's limit.
+- **Guard mode.** `jp10 build --check` uses `lib/heap_check.j10` for the heap: each piece ends against a page that cannot be touched, so writing past the end crashes on that line, and so does using a freed piece. New pieces of the heap and the arena hold junk. Up to 16,000 pieces in use have a page of their own, because Linux limits a program's memory mappings, often to 65,530.
+- **Guard mode with more pieces than that** says so once, on standard error. New pieces up to 32,744 bytes then share blocks until there is room again. For those, writing past the end is caught when the piece is freed or resized, not on the line that does it; so is freeing one twice; and writing to a freed one is caught when its place is about to be used again, after at least 1,000 others of its size. Reading past the end is not caught, nor is reading a freed one, which gives junk. If the limit is reached all the same, the program stops and says so, with both numbers.
 
 ## 17. Full-screen programs: use term
 

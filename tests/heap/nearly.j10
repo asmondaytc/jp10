@@ -1,0 +1,77 @@
+# Guard mode (--check) when the program itself has used nearly all the
+# mappings Linux allows: what is left is enough for a few pieces with a
+# page of their own, and the rest share blocks.  1,000 pieces must be had.
+program nearly
+use heap
+
+const   PAGE  = 4096
+        PAGES = 0x200000                # 8 GiB of address space, never touched
+        MANY  = 1000
+
+buffers ptrs : *u8[MANY]
+
+functions
+    # Make the page at base + i pages different from its neighbours, or
+    # the same as they are: two mappings taken, or given back.
+    page(rdi base: *u8, rsi i: i64, rdx prot: i32)
+        returns rax got: i64
+        changes rcx, rsi, rdi, r11
+
+    start()
+
+code
+function page {
+    regs  rcx off : i64
+          rdi at  : *u8
+
+    mov i, off
+    imul PAGE, off
+    lea base + off*1, at
+    mov mprotect(at, PAGE, prot), got
+}
+
+function start {
+    regs  rbx base : *u8
+          r12 i    : i64
+          r13 back : i64
+          rax got  : i64
+          rax p    : *u8
+
+    mov mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+    if got < 0 { call exit(2) }
+    mov got as *u8, base
+    mov 0, i
+    loop {
+        mov page(base, i, PROT_READ), got
+        cmp 0, got
+        jl break                        # the limit: no more mappings
+        add 2, i
+        cmp PAGES, i
+    } jl
+    if i >= PAGES { call exit(3) }      # the limit is higher than this reaches
+    mov 20, back
+    loop {                              # give some back
+        sub 2, i
+        mov page(base, i, PROT_NONE), got
+        if got < 0 { call exit(4) }
+        dec back
+    } jnz
+    mov 0, i
+    loop {
+        mov heap_alloc(50), p
+        if p = 0 { call exit(5) }
+        mov p, ptrs[i]
+        mov 1, p[49]
+        inc i
+        cmp MANY, i
+    } jl
+    mov 0, i
+    loop {
+        call heap_free(ptrs[i])
+        inc i
+        cmp MANY, i
+    } jl
+    mov heap_in_use(), got
+    if got != 0 { call exit(6) }
+    call exit(0)
+}

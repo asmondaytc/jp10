@@ -1,0 +1,46 @@
+# Guard mode (--check): a shared piece freed twice is recognised, with
+# what it held gone; and once there is room again, a new piece has a page
+# of its own, so writing past its end stops on that line.
+program shared_again
+use heap
+
+const   MANY = 20000
+        JUNK = 0xA5
+buffers ptrs : *u8[MANY]
+
+functions
+    start(rdi argc: i64)
+
+code
+function start {
+    regs  rbx p    : *u8
+          r12 k    : i64
+          r13 args : i64
+
+    mov argc, args
+    mov 0, k
+    loop {
+        mov heap_alloc(32), p
+        if p = 0 { call exit(2) }
+        mov p, ptrs[k]
+        mov 1, p[0]
+        inc k
+        cmp MANY, k
+    } jl
+    if args > 1 {
+        call heap_free(p)
+        if p[0] != JUNK { call exit(3) }
+        call heap_free(p)               # it stops here
+        call exit(1)
+    }
+    mov 0, k
+    loop {
+        call heap_free(ptrs[k])
+        inc k
+        cmp MANY, k
+    } jl
+    mov heap_alloc(32), p
+    if p = 0 { call exit(2) }
+    mov 1, p[32]                        # it stops here
+    call exit(1)
+}

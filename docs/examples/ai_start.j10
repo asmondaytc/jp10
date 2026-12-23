@@ -70,9 +70,11 @@ function start {
     cmp 0, n
     jle { call print("above 0\n") }
 
+    mov 1, b
     mov 100, u
     div 7, u -> u, _
     shr 1, u
+    shr b, u                    # b goes through rcx
     cmp 10, u
     ja { call print("small\n") }
 

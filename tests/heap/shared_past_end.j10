@@ -1,0 +1,27 @@
+# Guard mode (--check): with more pieces in use than may have a page of
+# their own, a new one shares a block.  Writing past its end is found when
+# it is freed.
+program shared_past_end
+use heap
+
+const   MANY = 20000
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 k : i64
+
+    mov 0, k
+    loop {
+        mov heap_alloc(24), p
+        if p = 0 { call exit(2) }
+        inc k
+        cmp MANY, k
+    } jl
+    mov 1, p[24]                        # one byte past the end
+    call heap_free(p)
+    call exit(1)                        # it should have stopped
+}

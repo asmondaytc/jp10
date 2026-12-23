@@ -1,0 +1,8 @@
+# Guard mode uses a freed place again without looking at what is in it.
+file lib/heap_check.j10
+old
+                if p[i] != JUNK { call stop("heap_alloc", p, "was written to after it was freed") }
+                inc i
+new
+                inc i
+end
