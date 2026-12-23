@@ -44,9 +44,13 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
+- Three things about keys that Xlib, and so xterm, does otherwise:
+  - Turkish, Caps Lock with the `i` that has a dot: I, where Xlib gives İ. With Shift as well it is İ, where Xlib gives i.
+  - Polish, Caps Lock with AltGr: q gives Π and with Shift Ω, where Xlib gives Ω and π. j gives ə and with Shift Ə, where Xlib gives them the other way round.
+  - Romanian, Shift and AltGr on a key that has nothing for the two: the character it has with AltGr alone, where Xlib gives nothing.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
-**Speed.** 10 MB of text take 78 ms here, and xterm 305; it uses about 300 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
+**Speed.** 10 MB of text take 79 ms here, and xterm 308; it uses about 340 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
 
 ## 3. A window: typed
 
