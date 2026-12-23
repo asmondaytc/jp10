@@ -11,7 +11,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 5. Decimals. Done below.
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
-8. uses, changes, library and reached warnings. Library names are below. The walk waits.
+8. uses, changes, library and reached warnings. Library names are below. seek_name calls the finders. The walk waits.
 9. jp10 names, where, places and public.
 10. The register walk.
 11. The register report.
@@ -341,6 +341,36 @@ The growth since piece 7, same reading:
 | `if` where C would write `else if` | 5 in 3 chains | |
 
 There is no `else if`. The C slice has two, both in the uses walk, which waits. The checker adds no parallel arrays. The word tables stay in the parser library.
+
+### The finders, instead of a second scan
+
+`seek_name` was a second copy of `find_const`, `find_shape`, `find_var`, `find_memo`, `find_lit` and `find_decl`. It now calls those and keeps the entry when the pointer lies in this file's own array, or in a library before the one being accepted. A hit in a later library is left out, so a library does not see itself. The eight `at_` helpers stay. A cursor that has to land in a stack slot still cannot use one typed register, and splitting the library walk into six functions would cost the words back. The uses walk will want the same shape for an argument and a listed name. Later pieces should keep a register destination, which the finders and the importers already do.
+
+The growth of `self/check.j10` since piece 7 is now 802 lines, 3,086 words, 24,482 characters. That is 7.45 times the 414 words, down from 7.63. Calling the finders removed 72 words. The glue that says which array a pointer belongs to costs almost as much as the twelve loops it replaced. `clash_imports` (the library walk) and the public-type check were not part of that duplicate, and they stay. The whole checker is 15,175 lines, 63,579 words, 471,501 characters. `self/ptree.j10` was not edited.
+
+`sh self/ctest.sh` again: 942 files, 822 matched, none failed, strict 191, later-accept 108, later-differ 0, padding-only 0, later-warn 12. `make check` was not run again. It does not compile `self/check.j10`, and it was already green for `1317fef`.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 9,482 lines | 45,968 |
+| `regs` and `stack` | 1,718 lines | 5,997 |
+| `uses`, `changes`, `returns` | 444 lines | 2,040 |
+| `preserve` | 212 lines | 1,051 |
+| a call moved into a name, then tested | 422 pairs | 4,417 |
+| `if` where C would write `else if` | 263 in 144 chains | |
+
+The first five rows are the walk that matches the published half on every cell. The else-if cell is that published 252 in 142 chains, plus 11 stand-ins in the two kind switches. One switch is the six kinds and the test of the base. The other is the six kinds. The same walk, on its own, reads 256 links on the half and 267 here.
+
+The growth since piece 7, same reading:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 478 lines | 2,006 |
+| `regs` and `stack` | 85 lines | 307 |
+| `uses`, `changes`, `returns` | 27 lines | 113 |
+| `preserve` | 18 lines | 86 |
+| a call moved into a name, then tested | 22 pairs | 235 |
+| `if` where C would write `else if` | 16 in 5 chains | |
 
 ## From main
 
