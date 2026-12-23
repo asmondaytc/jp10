@@ -17,8 +17,8 @@
 # printed only when the program reaches that function, including one
 # handed to C.  A library checked on its own prints every warning.
 # The first error wins, as in src/check.c.  A warning is printed and the
-# check goes on.  The register walk is in this file.  place_funcs does
-# not call it yet, so a check still stops where it did.
+# check goes on.  The register walk is in this file.  place_funcs calls
+# it after check_vars, where check_body does, so a library warning stays held.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -1073,7 +1073,7 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, keep_order
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1081,7 +1081,7 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, keep_order
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -1120,6 +1120,7 @@ functions
         uses    word_names, word_kinds
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
+    c_note_change(rdi d: *Decl, rsi r: i64, rdx notreg: i64)
     copy_c_decl(rdi cal: *Decl)
         returns rax neu: *Decl
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -5272,6 +5273,9 @@ function check_c_decl {
           nm : reads *u8
           what : *u8
           num : i64
+          rr : i64
+          k : i64
+          regn : i64
           sc : *Decl
 
     preserve rbx, rbp, r12-r15 {
@@ -5320,6 +5324,39 @@ function check_c_decl {
         mov d0.has_result, y
         if y != 0 {
             call c_type(prog, d0, d0.result_type, d0.result_line, "the result", 0)
+        }
+        # C fixes the result register and every caller-saved register.
+        # The result register is left out of changes.
+        call c_assign(d0)
+        mov REG_NONE, rr
+        mov d0.has_result, y
+        if y != 0 {
+            mov type_letter(d0.result_type), k
+            mov RAX, rr
+            if k = 'f' { mov XMM0, rr }
+        }
+        mov rr, d0.result_reg
+        mov 0, d0.nchanges
+        mov d0.never_returns, y
+        if y = 0 {
+            call c_note_change(d0, RAX, rr)
+            call c_note_change(d0, RCX, rr)
+            call c_note_change(d0, RDX, rr)
+            call c_note_change(d0, RSI, rr)
+            call c_note_change(d0, RDI, rr)
+            call c_note_change(d0, R8, rr)
+            call c_note_change(d0, R9, rr)
+            call c_note_change(d0, R10, rr)
+            call c_note_change(d0, R11, rr)
+            mov XMM0, regn
+            loop {
+                mov XMM15, k
+                inc k
+                cmp k, regn
+                jge break
+                call c_note_change(d0, regn, rr)
+                inc regn
+            }
         }
     }
 }
@@ -9324,6 +9361,28 @@ function c_assign {
             }
             inc i
         }
+    }
+}
+
+# One caller-saved register of a c function, unless it is the result register.
+function c_note_change {
+    regs rbx d0 : *Decl
+          r12 regn : i64
+          r13 skip : i64
+          r14 n : i64
+          r15 line : i64
+
+    preserve rbx, r12-r15 {
+        mov d, d0
+        mov r, regn
+        mov notreg, skip
+        if regn = skip { return }
+        mov d0.nchanges, n
+        mov d0.line, line
+        mov line, d0.ch_lines[n]
+        mov regn, d0.ch_regs[n]
+        inc n
+        mov n, d0.nchanges
     }
 }
 
@@ -15335,6 +15394,7 @@ function place_funcs {
                 mov fn.body.stmts, stmts
                 call place_block(prog, dc, fn, stmts, bn)
                 call check_vars(prog, dc, fn)
+                call regcheck_function(prog, fn, dc)
                 if hold0 != 0 {
                     mov hold_buf, msg
                     if msg != 0 { call keep_held(dc, msg) }
@@ -19981,7 +20041,7 @@ function shown_sys {
     }
 }
 
-# The register walk.  place_funcs does not call it yet.
+# The register walk.  place_funcs calls it through regcheck_function.
 # A note on each register, and how two paths meet.
 
 function fresh_state {
@@ -21737,7 +21797,7 @@ function carry_stack_addr {
     }
 }
 
-# Preserve and restore.  place_funcs does not call these yet.
+# Preserve and restore.  place_funcs calls these through regcheck_function.
 # fill_saved rebuilds the saved list from the line and the function's locals.
 # A preserve block copies that list onto OpenBlock when the walk opens it.
 # The from-statement on a restore is for --check in lower.c.  This walk skips it.
@@ -22184,7 +22244,7 @@ function check_exit {
     }
 }
 
-# Instructions.  place_funcs does not call these yet.
+# Instructions.  place_funcs calls these through regcheck_function.
 # A scratch is worked out again here.  The checker's own scratch pass
 # prints, and it clears via, so the walk does not call it.
 
@@ -24618,7 +24678,7 @@ function walk_loop {
 }
 
 # One statement.  The incoming notes are copied, so the caller keeps them.
-# print walks its body.  place_funcs does not call this yet.
+# print walks its body.  place_funcs calls this through regcheck_function.
 function walk_stmt {
     regs rbx w0 : *RegWalk
           r12 st0 : *State
@@ -24772,7 +24832,7 @@ function walk_body {
     }
 }
 
-# The walk of one function.  place_funcs does not call it.
+# The walk of one function.  place_funcs calls it after check_vars.
 # The mixed marker is one heap statement, compared by pointer.
 # A preserve of every register saves parameters, a named result, and regs.
 # A print copy is named "print copy N" and has no note.
