@@ -1692,6 +1692,10 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         uses    word_names, word_kinds, keep_order, hold_on
+    regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf
+        uses    word_names, word_kinds, keep_order, hold_on
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -24765,6 +24769,307 @@ function walk_body {
             call note_state(w0, line0, out0)
         }
         mov out0, out
+    }
+}
+
+# The walk of one function.  place_funcs does not call it.
+# The mixed marker is one heap statement, compared by pointer.
+# A preserve of every register saves parameters, a named result, and regs.
+# A print copy is named "print copy N" and has no note.
+function regcheck_function {
+    regs rbx w0 : *RegWalk
+          r12 pbase : *Param
+          r13 sbase : *BufEntry
+          r14 rbase : *RegEntry
+          r15 i : i64
+          rbp ri : *RegInfo
+    stack prog0 : *Prog
+          f0 : *FuncDef
+          d0 : *Decl
+          st0 : *State
+          path0 : *u8
+          raw : *u8
+          bytes : i64
+          n : i64
+          regn : i64
+          nbase : *RegInfo
+          pa : *Param
+          ent : *BufEntry
+          ty : *Type
+          letter : i64
+          nm0 : reads *u8
+          hid : i64
+          slotp : *i64
+          locp : *i64
+          nloc : i64
+          rent : *RegEntry
+          y : i64
+          line0 : i64
+          endln : i64
+          bp : *Block
+          fp : *RegFlags
+          reach : i64
+          no_ret : i64
+          is_start : i64
+          has : i64
+          rnm : reads *u8
+          fnm : reads *u8
+          dnm : reads *u8
+          b : StrBuf
+          sb : *StrBuf
+          sst : i64
+          nchg : i64
+          exits0 : i64
+          orig : i64
+          touched0 : i64
+          lib : i64
+          nused : i64
+          count : i64
+          nr : i64
+          mark : *Stmt
+
+    preserve rbx, rbp, r12-r15 {
+        mov prog, prog0
+        mov fn, f0
+        mov d, d0
+        mov prog.path, path0 via rax
+        mov sizeof(RegWalk), bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov raw as *RegWalk, w0
+        mov prog0, w0.prog via rax
+        mov path0, w0.path via rax
+        mov f0, w0.func via rax
+        mov d0, w0.decl via rax
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov 1, w0.all_original[i]
+            inc i
+        }
+        mov unreachable(), st0
+        mov 1, st0.reachable via rax
+        lea st0.notes, nbase via rax
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov reg_at(nbase, i), ri
+            mov R_EMPTY, ri.kind
+            mov 1, ri.original
+            inc i
+        }
+        mov d0.nparams, n via rax
+        mov d0.params, pbase via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea pbase[i], pa via rax
+            mov pa.reg, regn via rax
+            mov pa.name, nm0 via rax
+            mov reg_at(nbase, regn), ri
+            mov R_GOOD, ri.kind
+            mov nm0, ri.name via rax
+            mov 0, ri.line
+            mov 1, ri.valued
+            inc i
+        }
+        mov f0.nslots, n via rax
+        mov f0.slots, sbase via rax
+        mov 8, bytes
+        if n > 0 {
+            mov n, bytes
+            imul 8, bytes
+        }
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov raw as *i64, slotp via rax
+        mov 0, nused
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea sbase[i], ent via rax
+            mov ent.type, ty via rax
+            mov type_letter(ty), letter
+            mov ent.name, nm0 via rax
+            mov 0, hid
+            if nm0 != 0 {
+                mov begins(nm0, t_pcopy), hid
+            }
+            mov 0, y
+            if letter = 'a' { mov 1, y }
+            if letter = 's' { mov 1, y }
+            if hid != 0 { mov 1, y }
+            if y != 0 {
+                mov -1, regn
+                mov regn, slotp[i] via rax
+            }
+            if y = 0 {
+                mov REG_N, regn
+                add nused, regn
+                mov regn, slotp[i] via rax
+                inc nused
+            }
+            inc i
+        }
+        mov slotp, w0.slot_of via rax
+        mov REG_N, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            mov reg_at(nbase, i), ri
+            mov R_EMPTY, ri.kind
+            inc i
+        }
+        lea st0.flags, fp via rax
+        call no_flags(fp, 0, 0)
+        mov d0.nparams, n via rax
+        mov f0.nregs, nr via rax
+        mov n, count
+        add 1, count
+        add nr, count
+        mov count, bytes
+        imul 8, bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, bytes)
+        mov raw as *i64, locp via rax
+        mov d0.params, pbase via rax
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea pbase[i], pa via rax
+            mov pa.reg, regn via rax
+            mov regn, locp[i] via rax
+            inc i
+        }
+        mov d0.has_result, has via rax
+        if has != 0 {
+            mov d0.result_name, nm0 via rax
+            if nm0 != 0 {
+                mov d0.result_reg, regn via rax
+                mov regn, locp[i] via rax
+                inc i
+            }
+        }
+        mov i, nloc
+        mov f0.named, rbase via rax
+        mov 0, nused
+        loop {
+            cmp nr, nused
+            jge break
+            mov nused, i
+            lea rbase[i], rent via rax
+            mov rent.reg, regn via rax
+            mov nloc, i
+            mov regn, locp[i] via rax
+            inc i
+            mov i, nloc
+            inc nused
+        }
+        mov locp, w0.local_regs via rax
+        mov nloc, w0.nlocals via rax
+        mov sizeof(Stmt), bytes
+        mov heap_alloc(bytes), raw
+        if raw = 0 { call stop() }
+        mov raw as *Stmt, mark via rax
+        call zero_stmt(mark)
+        mov mark, w0.mixed via rax
+        mov f0.line, line0 via rax
+        call note_state(w0, line0, st0)
+        lea f0.body, bp via rax
+        mov walk_block(w0, bp, st0), st0
+        mov f0.end_line, endln via rax
+        call note_state(w0, endln, st0)
+        mov f0.name, fnm via rax
+        mov eq(fnm, "start"), is_start
+        mov d0.never_returns, y via rax
+        mov is_start, no_ret
+        if y != 0 { mov 1, no_ret }
+        mov w0.path, path0 via rax
+        mov st0.reachable, reach via rax
+        if reach != 0 {
+            if is_start != 0 {
+                call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: every path must end in a call declared returns never, such as: call exit(0)\n")
+                call exit(1)
+            }
+            mov d0.name, dnm via rax
+            if dnm = 0 { lea t_empty, dnm }
+            if no_ret != 0 {
+                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: every path must end in a call declared returns never, such as: call exit(1)\n")
+                call exit(1)
+            }
+            mov d0.has_result, has via rax
+            mov d0.result_name, nm0 via rax
+            mov 0, y
+            if has != 0 {
+                if nm0 = 0 { mov 1, y }
+            }
+            if y != 0 {
+                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing } without a return\n    ", dnm, " has an unnamed result, so every way out needs return VALUE.\n")
+                call exit(1)
+            }
+            call check_exit(w0, st0, endln, "the closing }")
+        }
+        mov 0, y
+        if no_ret = 0 { mov 1, y }
+        mov prog0.is_lib, lib via rax
+        if lib != 0 { mov 0, y }
+        if y != 0 {
+            mov d0.nchanges, nchg via rax
+            mov d0.name, fnm via rax
+            if fnm = 0 { lea t_empty, fnm }
+            mov 0, i
+            loop {
+                cmp nchg, i
+                jge break
+                mov d0.ch_regs[i], regn via rax
+                mov w0.touched[regn], touched0 via rax
+                if touched0 = 0 {
+                    mov reg_text(regn), rnm
+                    lea b, sb
+                    mov strbuf_init(sb), sst
+                    if sst != 0 { call stop() }
+                    call buf_add(sb, rnm)
+                    call buf_add(sb, " is in the changes of ")
+                    call buf_add(sb, fnm)
+                    call buf_add(sb, ", but ")
+                    call buf_add(sb, fnm)
+                    call buf_add(sb, " never changes it\n    Remove it from the list.\n")
+                    mov b.p, raw
+                    mov d0.ch_lines[i], line0 via rax
+                    call note_warn(path0, line0, raw)
+                }
+                if touched0 != 0 {
+                    mov w0.exits, exits0 via rax
+                    mov w0.all_original[regn], orig via rax
+                    mov 0, y
+                    if exits0 > 0 {
+                        if orig != 0 { mov 1, y }
+                    }
+                    if y != 0 {
+                        mov reg_text(regn), rnm
+                        lea b, sb
+                        mov strbuf_init(sb), sst
+                        if sst != 0 { call stop() }
+                        call buf_add(sb, rnm)
+                        call buf_add(sb, " is in the changes of ")
+                        call buf_add(sb, fnm)
+                        call buf_add(sb, ", but preserve or restore puts it back at every way out\n    It can come off the list.\n")
+                        mov b.p, raw
+                        mov d0.ch_lines[i], line0 via rax
+                        call note_warn(path0, line0, raw)
+                    }
+                }
+                inc i
+            }
+        }
     }
 }
 
