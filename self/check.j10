@@ -544,6 +544,7 @@ text    t_dotj = ".j10"
         t_printex = "(\"count: \", count, \"\\n\")"
         t_its_place = "its stack place"
         t_oddix = "the index of an odd-sized item"
+        t_asmblk = "the asm block"
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -1593,6 +1594,13 @@ functions
         changes hit_lib
         uses    word_names, word_kinds, keep_order
     walk_op(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds, keep_order
+    walk_asm(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds
+    walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, keep_order
@@ -23151,6 +23159,156 @@ function walk_op {
         }
         lea st0.flags, fp
         call flags_after_op(w0, s0, fp, fp)
+    }
+}
+
+# An asm block reads registers that must hold a value, then destroys the
+# ones it changes.  The name of a result is worked out again: the statement
+# does not keep it, and the checker already required exactly one.
+function walk_asm {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 ad : *Decl
+          r15 i : i64
+          rbp ri : *RegInfo
+          r8 t0 : i64
+    stack line0 : i64
+          n : i64
+          regn : i64
+          quiet : i64
+          y : i64
+          oline : i64
+          path0 : *u8
+          rnm : reads *u8
+          aname : reads *u8
+          fp : *RegFlags
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov s0.asm_decl, ad
+        mov s0.line, t0
+        mov t0, line0
+        mov w0.path, path0
+        mov w0.quiet, t0
+        mov t0, quiet
+        mov ad.nreads, t0
+        mov t0, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov ad.read_regs[i], t0
+            mov t0, regn
+            lea st0.notes, ri
+            mov reg_at(ri, regn), ri
+            mov ri.valued, t0
+            if t0 != 0 {
+                mov 0, ri.result_line
+            }
+            if t0 = 0 {
+                mov quiet, t0
+                if t0 <= 0 {
+                    mov ri.kind, t0
+                    mov 0, y
+                    if t0 = R_EMPTY { mov 1, y }
+                    mov ri.by, t0
+                    if t0 = BY_NAME { mov 1, y }
+                    mov regn, t0
+                    mov reg_name(t0), rnm
+                    mov y, t0
+                    if t0 != 0 {
+                        mov line0, t0
+                        call eprint(path0, ":", t0, ": error: the asm block reads ", rnm, ", which has no value here\n    Nothing writes ", rnm, " before this line on at least one path to it.\n")
+                        call exit(1)
+                    }
+                    mov ri.line, t0
+                    mov t0, oline
+                    call eprint(path0, ":", line0, ": error: the asm block reads ", rnm, ", which has no value here: line ", oline, " destroyed it\n    Write ", rnm, " again before the block.\n")
+                    call exit(1)
+                }
+            }
+            inc i
+        }
+        mov ad.nchanges, t0
+        mov t0, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov ad.ch_regs[i], t0
+            mov t0, regn
+            call lose_reg(w0, st0, regn, line0, BY_ASM, 0, 1)
+            inc i
+        }
+        mov ad.has_result, t0
+        if t0 != 0 {
+            mov ad.result_reg, t0
+            mov t0, regn
+            mov reg_owner(w0.decl, w0.func, regn, 0), aname
+            call write_reg(w0, st0, regn, aname, line0, 1)
+        }
+        lea st0.flags, fp
+        call no_flags(fp, line0, t_asmblk)
+    }
+}
+
+# A test reads both sides.  Tests joined with && or || read each part.
+# The places are worked out again: a condition keeps the arguments.
+function walk_test {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 c0 : *Cond
+          r14 i : i64
+          r15 kids : **Cond
+          rbp pap : *Place
+          r8 t0 : i64
+    stack line0 : i64
+          n : i64
+          kid : *Cond
+          ap : *Arg
+          pbp : *Place
+          rawp : *u8
+          pa : Place
+          pb : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov c, c0
+        mov c0.kind, t0
+        if t0 != C_TEST {
+            mov c0.nkids, t0
+            mov t0, n
+            mov c0.kids, kids
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                mov kids[i], kid
+                call walk_test(w0, st0, kid)
+                inc i
+            }
+            return
+        }
+        mov c0.line, t0
+        mov t0, line0
+        lea pa, pap
+        mov pap as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        lea pb, pap
+        mov pap as *u8, rawp
+        call zero_bytes(rawp, sizeof(Place))
+        mov pap, pbp
+        lea pa, pap
+        lea c0.left, ap
+        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pap)
+        lea c0.right, ap
+        call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pbp)
+        call read_place(w0, st0, pap, line0)
+        call read_place(w0, st0, pbp, line0)
     }
 }
 
