@@ -21,6 +21,9 @@
 # it after check_vars, where check_body does, so a library warning stays held.
 # The register report is in this file.  The walk records it when jp10 regs
 # asks.  self/check regs FILE prints the same lines as ./jp10 regs.
+# self/check asm FILE prints the same listing as ./jp10 asm for a file
+# with no function body: numbered source, data, buffers, text, and the
+# closing note.  A function body is the next part of this piece.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -1955,6 +1958,29 @@ functions
     unreachable()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
+    # jp10 asm for a file with no function body.  The numbered source,
+    # then data, buffers and text, then the closing note.
+    asm_pad(rdi op: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_sym(rdi p: *Prog, rsi nm: reads *u8, rdx pub: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_quote(rdi bytes: *u8, rsi len: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_string_no(rdi p: *Prog, rsi which: *DataEntry, rdx at: i64)
+        returns rax n: i64
+        changes rdx, r8, r11
+    asm_text_one(rdi p: *Prog, rsi ent: *TextEntry)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_data_line(rdi p: *Prog, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    asm_buf_line(rdi p: *Prog, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_ro_line(rdi p: *Prog, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_list(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -28565,6 +28591,519 @@ function unreachable {
     mov fresh_state(), st
 }
 
+function asm_pad {
+    regs rbx op0 : reads *u8
+          r12 n : i64
+
+    preserve rbx, r12 {
+        mov op, op0
+        call print("                ")
+        call print(op0)
+        mov str_length(op0), n
+        loop {
+            cmp 8, n
+            jge break
+            call print(" ")
+            inc n
+        }
+        call print(" ")
+    }
+}
+
+function asm_sym {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 pub0 : i64
+          r14 y : i64
+    stack unit : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov nm, nm0
+        mov pub, pub0
+        mov p0.is_lib, y
+        if y != 0 {
+            if pub0 = 0 {
+                mov p0.unit, unit
+                call print(unit)
+                call print(".")
+            }
+        }
+        call print(nm0)
+    }
+}
+
+function asm_quote {
+    regs rbx raw : *u8
+          r12 n0 : i64
+          r13 i : i64
+          r14 ch : u64
+          r15 kind : i64
+          rbp dig : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov bytes, raw
+        mov len, n0
+        call print("\"")
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            mov raw[i], ch
+            mov 0, kind
+            if ch = 10 {
+                call print("\\n")
+                mov 1, kind
+            }
+            if ch = 9 {
+                call print("\\t")
+                mov 1, kind
+            }
+            if ch = 34 {
+                call print("\\\"")
+                mov 1, kind
+            }
+            if ch = 92 {
+                call print("\\\\")
+                mov 1, kind
+            }
+            if kind = 0 {
+                if ch >= 32 {
+                    if ch < 127 {
+                        call print_char(ch)
+                        mov 1, kind
+                    }
+                }
+            }
+            if kind = 0 {
+                call print("\\")
+                mov 0, dig
+                loop {
+                    mov 0, kind
+                    if ch >= 64 { mov 1, kind }
+                    if kind = 0 { break }
+                    sub 64, ch
+                    inc dig
+                }
+                add 48, dig
+                call print_char(dig as u64)
+                mov 0, dig
+                mov 0, kind
+                loop {
+                    mov 0, kind
+                    if ch >= 8 { mov 1, kind }
+                    if kind = 0 { break }
+                    sub 8, ch
+                    inc dig
+                }
+                add 48, dig
+                call print_char(dig as u64)
+                add 48, ch
+                call print_char(ch)
+            }
+            inc i
+        }
+        call print("\"")
+    }
+}
+
+function asm_string_no {
+    regs rbx p0 : *Prog
+          r12 which0 : *DataEntry
+          r13 at0 : i64
+          r14 i : i64
+          r15 j : i64
+          rbp ent : *DataEntry
+          r8 ap : *Arg
+    stack count : i64
+          many : i64
+          ni : i64
+          base : *DataEntry
+          items : *Arg
+          k : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov which, which0
+        mov at, at0
+        mov 0, count
+        mov p0.n_variable, many
+        mov p0.variable, base
+        mov 0, i
+        loop {
+            cmp many, i
+            jge break
+            lea base[i], ent via rdx
+            mov ent.nitems, ni
+            mov ent.items, items
+            mov 0, j
+            loop {
+                cmp ni, j
+                jge break
+                lea items[j], ap via rdx
+                mov ap.kind, k
+                if k = A_STRING {
+                    mov count, k
+                    inc k
+                    mov k, count
+                    if ent = which0 {
+                        if j = at0 {
+                            mov count, n
+                            return
+                        }
+                    }
+                }
+                inc j
+            }
+            inc i
+        }
+        mov 0, n
+    }
+}
+
+function asm_data_line {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 ent : *DataEntry
+          r15 j : i64
+          r8 ap : *Arg
+    stack n : i64
+          base : *DataEntry
+          ty : *Type
+          elem : *Type
+          nm : reads *u8
+          pub : i64
+          esz : i64
+          whole : i64
+          al : i64
+          k : i64
+          y : i64
+          ni : i64
+          items : *Arg
+          minus : i64
+          val : u64
+          bits : u64
+          dtxt : reads *u8
+          tent : *TextEntry
+          path0 : *u8
+          sno : i64
+          negp : *i64
+          textp : *reads *u8
+          valp : *u64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov line, line0
+        mov p0.variable, base
+        mov p0.n_variable, n
+        mov p0.path, path0
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent via rdx
+            mov ent.line, y
+            if y = line0 {
+                if i = 0 { call print("                .data\n") }
+                mov ent.type, ty
+                mov ty, elem
+                mov ty.letter, k via rdx
+                if k = 'a' { mov ty.to, elem via rdx }
+                mov type_size(p0, elem), esz
+                mov type_size(p0, ty), whole
+                mov type_align(p0, ty), al
+                mov ent.name, nm
+                mov ent.is_public, pub
+                call asm_pad(".balign")
+                call print_i64(al)
+                call print("\n")
+                call asm_pad(".type")
+                call asm_sym(p0, nm, pub)
+                call print(", @object\n")
+                call asm_pad(".size")
+                call asm_sym(p0, nm, pub)
+                call print(", ")
+                call print_i64(whole)
+                call print("\n")
+                call print("            ")
+                call asm_sym(p0, nm, pub)
+                call print(":\n")
+                mov ent.has_items, y
+                if y = 0 {
+                    mov is_decimal(ty), k
+                    mov ent.negative, minus
+                    mov ent.number, val
+                    if k = 1 { mov 0, minus }
+                    if esz = 1 { call asm_pad(".byte") }
+                    if esz = 2 { call asm_pad(".short") }
+                    if esz = 4 { call asm_pad(".long") }
+                    if esz = 8 { call asm_pad(".quad") }
+                    if minus != 0 { call print("-") }
+                    call print_u64(val)
+                    call print("\n")
+                }
+                if y != 0 {
+                    mov ent.nitems, ni
+                    mov ent.items, items
+                    mov 0, j
+                    loop {
+                        cmp ni, j
+                        jge break
+                        lea items[j], ap via rdx
+                        mov ap.kind, y
+                        mov ap.name, nm via rdx
+                        mov ap.line, whole via rdx
+                        mov is_pointer(elem), k
+                        if k = 1 {
+                            if y = A_STRING {
+                                mov asm_string_no(p0, ent, j), sno
+                                call asm_pad(".quad")
+                                call print(".Lstr")
+                                call print_i64(sno)
+                                call print("\n")
+                            }
+                            if y != A_STRING {
+                                mov find_lit(p0, nm), tent
+                                mov tent.is_public, pub via rdx
+                                mov tent.name, nm via rdx
+                                call asm_pad(".quad")
+                                call asm_sym(p0, nm, pub)
+                                call print("\n")
+                            }
+                        }
+                        if k = 0 {
+                            mov is_decimal(elem), k
+                            if k = 1 {
+                                lea minus, negp
+                                lea dtxt, textp
+                                lea items[j], ap via rdx
+                                mov elem.bits, al via rdx
+                                mov decimal_constant_of(p0, ap, negp, textp), y
+                                mov decimal_bits(path0, whole, minus, dtxt, al), bits
+                                if esz = 4 { call asm_pad(".long") }
+                                if esz = 8 { call asm_pad(".quad") }
+                                call print_u64(bits)
+                                call print("\n")
+                            }
+                            if k = 0 {
+                                lea minus, negp
+                                lea val, valp
+                                lea items[j], ap via rdx
+                                mov constant_of(p0, ap, negp, valp), y
+                                if esz = 1 { call asm_pad(".byte") }
+                                if esz = 2 { call asm_pad(".short") }
+                                if esz = 4 { call asm_pad(".long") }
+                                if esz = 8 { call asm_pad(".quad") }
+                                mov 0, y
+                                if minus != 0 { mov 1, y }
+                                if y = 1 { call print("-") }
+                                call print_u64(val)
+                                call print("\n")
+                            }
+                        }
+                        inc j
+                    }
+                }
+            }
+            inc i
+        }
+    }
+}
+
+function asm_buf_line {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 ent : *BufEntry
+    stack n : i64
+          base : *BufEntry
+          y : i64
+          nm : reads *u8
+          pub : i64
+          sz : i64
+          al : i64
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov line, line0
+        mov p0.memo, base
+        mov p0.n_memo, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent via rdx
+            mov ent.line, y
+            if y = line0 {
+                if i = 0 { call print("                .bss\n") }
+                mov ent.name, nm
+                mov ent.is_public, pub
+                mov ent.size, sz
+                mov ent.align, al
+                call asm_pad(".balign")
+                call print_i64(al)
+                call print("\n")
+                call asm_pad(".type")
+                call asm_sym(p0, nm, pub)
+                call print(", @object\n")
+                call asm_pad(".size")
+                call asm_sym(p0, nm, pub)
+                call print(", ")
+                call print_i64(sz)
+                call print("\n")
+                call print("            ")
+                call asm_sym(p0, nm, pub)
+                call print(":\n")
+                call asm_pad(".zero")
+                call print_i64(sz)
+                call print("\n")
+            }
+            inc i
+        }
+    }
+}
+
+function asm_text_one {
+    regs rbx p0 : *Prog
+          r12 te : *TextEntry
+    stack nm : reads *u8
+          pub : i64
+          nlen : i64
+          raw : *u8
+
+    preserve rbx, r12 {
+        mov p, p0
+        mov ent, te
+        mov te.name, nm via rdx
+        mov te.is_public, pub via rdx
+        mov te[0].len, nlen via rdx
+        add 1, nlen
+        call asm_pad(".type")
+        call asm_sym(p0, nm, pub)
+        call print(", @object\n")
+        call asm_pad(".size")
+        call asm_sym(p0, nm, pub)
+        call print(", ")
+        call print_i64(nlen)
+        call print("\n")
+        call print("            ")
+        call asm_sym(p0, nm, pub)
+        call print(":\n")
+        call asm_pad(".asciz")
+        mov te.bytes, raw via rdx
+        mov te[0].len, nlen via rdx
+        call asm_quote(raw, nlen)
+        call print("\n")
+    }
+}
+
+function asm_ro_line {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 i : i64
+          r14 j : i64
+          r15 ent : *DataEntry
+          r8 ap : *Arg
+          r9 te : *TextEntry
+    stack nlit : i64
+          base : *TextEntry
+          y : i64
+          n : i64
+          ni : i64
+          vars : *DataEntry
+          items : *Arg
+          k : i64
+          sno : i64
+          raw : *u8
+          nlen : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov line, line0
+        mov p0.n_literal, nlit
+        mov p0.literal, base
+        mov 0, i
+        loop {
+            cmp nlit, i
+            jge break
+            lea base[i], te via rdx
+            mov te.line, y via rdx
+            if y = line0 {
+                if i = 0 { call print("                .section .rodata\n") }
+                lea base[i], te via rdx
+                call asm_text_one(p0, te)
+            }
+            inc i
+        }
+        mov p0.variable, vars
+        mov p0.n_variable, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea vars[i], ent via rdx
+            mov ent.line, y
+            if y = line0 {
+                mov ent.nitems, ni
+                mov ent.items, items
+                mov 0, j
+                loop {
+                    cmp ni, j
+                    jge break
+                    lea items[j], ap via rdx
+                    mov ap.kind, k
+                    if k = A_STRING {
+                        mov ap.bytes, raw via rdx
+                        mov ap[0].len, nlen via rdx
+                        mov asm_string_no(p0, ent, j), sno
+                        if nlit = 0 {
+                            if sno = 1 {
+                                call print("                .section .rodata\n")
+                            }
+                        }
+                        call print("            .Lstr")
+                        call print_i64(sno)
+                        call print(":\n")
+                        call asm_pad(".asciz")
+                        call asm_quote(raw, nlen)
+                        call print("\n")
+                    }
+                    inc j
+                }
+            }
+            inc i
+        }
+    }
+}
+
+function asm_list {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 n : i64
+          r14 row : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov ensure_src(p0), n
+        mov 1, i
+        loop {
+            cmp n, i
+            jg break
+            call print_i64_width(i, 4)
+            call print("  ")
+            mov src_line(p0, i), row
+            call print(row)
+            call print("\n")
+            call asm_data_line(p0, i)
+            call asm_buf_line(p0, i)
+            call asm_ro_line(p0, i)
+            inc i
+        }
+        call print("                .section .note.GNU-stack,\"\",@progbits\n")
+    }
+}
+
 function start {
     regs rbx path0 : *u8
           r12 prog : *Prog
@@ -28577,6 +29116,30 @@ function start {
 
     preserve rbx, r12, r13 {
         mov argv[1], path0
+        mov eq(path0, "asm"), y
+        if y = 1 {
+            mov 0, ok
+            if argc = 3 { mov 1, ok }
+            if argc = 4 { mov 1, ok }
+            if ok = 0 {
+                call eprint(t_usage)
+                call exit(1)
+            }
+            lea t_sys, def
+            mov copy_name(def), syscall_file
+            if argc = 4 {
+                mov argv[3], syscall_file via rax
+            }
+            mov argv[2], path0
+            mov read_one(path0), prog
+            call check_tree(prog)
+            call place_funcs(prog, 0)
+            call place_libs(prog)
+            call reach_from(prog)
+            call asm_list(prog)
+            call print_end()
+            call exit(0)
+        }
         mov eq(path0, "names"), y
         if y = 1 {
             mov 0, allow_lib

@@ -35,7 +35,11 @@ No `else if`. The tests for "both files exist" and "neither file exists" are two
 
 ## Piece 2 milestones
 
-Declaration-only files: not started.
+Declaration-only files: in. A file with no function body. `self/check asm FILE` prints the same listing as `./jp10 asm`: the numbered source, then data, buffers and text, then `.section .note.GNU-stack,"",@progbits`. A private name in a library is `library.name`. A string written in a data value is `.LstrN`. `self/atest.sh` compares those files. A file with a function body is later. The `.s` a build writes is not in this milestone: these files are libraries and errors, and a library is not built.
+
+Growth of `self/check.j10` since `1143b7a` is 540 lines, 1,808 words, 16,451 characters. The piece stop is 37,960 words, so this milestone is under it by 36,152. `sh self/test.sh`: reader 1018 files, parser 967, checker 973 files, 972 matched, none failed, later-accept 1, where and public none failed and none later, regs none failed and 1 later. The one later file is the stack-size error. The listing: 973 files, 82 matched, 891 later, none failed. `./jp10 build self/check.j10` finished with nothing on stderr.
+
+`.len` is the text-length operator, so the field is read as `name[0].len`. There is no `else if`. A large value is addressed with `via rdx`. A private name is printed as two pieces with a dot between them. The bytes of a string are quoted by hand, and an unprintable byte is three octal digits counted down by 64 and by 8.
 
 `tests/hello.j10` and the other system-call programs: not started.
 
