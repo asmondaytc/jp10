@@ -10,7 +10,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 4. Instructions. Done below.
 5. Decimals. Done below.
 6. if and calls. Done below.
-7. print, return, preserve, asm and blocks.
+7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings.
 9. jp10 names, where, places and public.
 10. The register walk.
@@ -252,6 +252,49 @@ The growth since piece 5, same reading:
 | `if` where C would write `else if` | 24 in 15 chains | |
 
 There is no `else if`. This C slice has none. The call driver has one. The checker adds no parallel arrays. The word tables stay in the parser library.
+
+## Piece 7
+
+The growth of `self/check.j10` since piece 6, against the new work in `src/check.c`: print through `check_carry` (lines 3765–4298) and `check_return_form` through `check_block` (lines 4385–4726). The call driver between them was counted in piece 6.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since piece 6 | 2,497 | 10,345 | 81,164 |
+| print through `check_carry` | 441 | 2,067 | 17,257 |
+| `check_return_form` through `check_block` | 297 | 1,497 | 12,993 |
+| the two slices together | 738 | 3,564 | 30,250 |
+
+That is 2.90 times the words. Four times these slices is about 14,300 words, so the piece is under the stop by about 3,900 words. The call driver at lines 4300–4381 is 293 words and stays in piece 6. The piece was kept whole.
+
+The whole checker is 14,373 lines, 60,493 words, 447,019 characters. `self/ptree.j10` was not edited.
+
+`sh self/ctest.sh` compared 942 files with `./jp10 check`. 816 matched and none failed. Of the files the C accepts, 191 are in the strict set. 113 files the C rejects belong to later pieces. One differs and is later: a public name that clashes with `lib/print.j10`. The three differences piece 6 left now match: `start` cannot return, `printf` takes at least one argument, and a return of no value from a function with no result. Twelve accepted files are left out of the strict set. Each warns only about a later check: a use or change the body never touches, or a line that cannot run. A pointer stepped by the wrong number of bytes matches the C checker, and so does struct padding.
+
+### Awkward counts
+
+These are counts inside the whole `self/check.j10`, comments left out, by the same reading as piece 1. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 9,004 lines | 43,962 |
+| `regs` and `stack` | 1,633 lines | 5,690 |
+| `uses`, `changes`, `returns` | 417 lines | 1,927 |
+| `preserve` | 194 lines | 965 |
+| a call moved into a name, then tested | 400 pairs | 4,182 |
+| `if` where C would write `else if` | 247 in 139 chains | |
+
+The growth since piece 6, same reading:
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 1,587 lines | 7,613 |
+| `regs` and `stack` | 302 lines | 1,026 |
+| `uses`, `changes`, `returns` | 60 lines | 277 |
+| `preserve` | 28 lines | 146 |
+| a call moved into a name, then tested | 57 pairs | 612 |
+| `if` where C would write `else if` | 37 in 21 chains | |
+
+There is no `else if`. The print-through-carry slice has 13. The return-through-block slice has none. The call driver, counted in piece 6, has one. The checker adds no parallel arrays. The word tables stay in the parser library.
 
 ## From main
 

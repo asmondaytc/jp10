@@ -310,7 +310,35 @@ owns() {
         -e 'where the result comes back' \
         -e 'start cannot be called' \
         -e 'can only be left out when' \
-        -e 'bytes long, which does not fit'
+        -e 'bytes long, which does not fit' \
+        -e 'cannot return' \
+        -e 'so return takes no value' \
+        -e 'so return needs a value' \
+        -e 'takes at least' \
+        -e 'fit must be followed by je or jne' \
+        -e 'names no registers' \
+        -e 'must be inside a loop' \
+        -e 'there is no loop named' \
+        -e 'there is already a loop named' \
+        -e 'already the name of a variable' \
+        -e 'rsp cannot be in reads' \
+        -e 'is listed twice' \
+        -e 'has two names, ' \
+        -e 'has no name in this function' \
+        -e 'needs r11 to carry one value' \
+        -e 'the arguments C takes on the stack' \
+        -e 'C passes a decimal after' \
+        -e 'width takes' \
+        -e 'print needs something to print' \
+        -e 'print needs the print library' \
+        -e 'shows only *u8' \
+        -e 'which print cannot show' \
+        -e 'hex takes a number' \
+        -e 'cannot be returned whole' \
+        -e 'returning this place needs two scratch registers' \
+        -e 'does not fit in the result' \
+        -e 'is a whole number, and the result' \
+        -e 'is a decimal, and the result'
 }
 
 # Shared with later pieces.  JP10 accepting one of these is not a failure.
