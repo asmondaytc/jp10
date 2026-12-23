@@ -526,6 +526,14 @@ text    t_dotj = ".j10"
         t_use_as = "Use as to read it as another type of the same size."
         t_printex = "(\"count: \", count, \"\\n\")"
         t_its_place = "its stack place"
+        t_jl = "jl"
+        t_jle = "jle"
+        t_jg = "jg"
+        t_jge = "jge"
+        t_jb = "jb"
+        t_jbe = "jbe"
+        t_ja = "ja"
+        t_jae = "jae"
 
 functions
     stop()
@@ -1467,6 +1475,26 @@ functions
     keeps_flags(rdi s: *Stmt)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+    arg_at(rdi base: *Arg, rsi i: i64)
+        returns rax out: *Arg
+    jump_bit(rdi jump: reads *u8)
+        returns rax bit: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    other_kind(rdi jump: reads *u8)
+        returns rax twin: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    no_flags(rdi out: *RegFlags, rsi line: i64, rdx by: reads *u8)
+    set_by(rdi out: *RegFlags, rsi s: *Stmt, rdx allowed: i64, rcx sig: i64)
+    resolve_op(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    flags_after_op(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *RegFlags, rcx out: *RegFlags)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -20637,6 +20665,616 @@ function keeps_flags {
         mov is_op(s0, "divss"), y
         if y != 0 { mov 1, ans }
         mov ans, yes
+    }
+}
+
+# ops[i].  The stride is not a power of two.
+function arg_at {
+    regs rbx base0 : *Arg
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *Arg
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(Arg), off
+        add off, raw
+        mov raw as *Arg, out0
+        mov out0, out
+    }
+}
+
+# One bit per jump name.  A variable shift is refused, so each bit is a literal.
+function jump_bit {
+    regs rbx j0 : reads *u8
+          r12 y : i64
+
+    preserve rbx, r12 {
+        mov jump, j0
+        if j0 = 0 { lea t_empty, j0 }
+        mov eq(j0, "je"), y
+        if y != 0 {
+            mov 1, bit
+            return
+        }
+        mov eq(j0, "jne"), y
+        if y != 0 {
+            mov 2, bit
+            return
+        }
+        mov eq(j0, "jz"), y
+        if y != 0 {
+            mov 4, bit
+            return
+        }
+        mov eq(j0, "jnz"), y
+        if y != 0 {
+            mov 8, bit
+            return
+        }
+        mov eq(j0, "jl"), y
+        if y != 0 {
+            mov 16, bit
+            return
+        }
+        mov eq(j0, "jle"), y
+        if y != 0 {
+            mov 32, bit
+            return
+        }
+        mov eq(j0, "jg"), y
+        if y != 0 {
+            mov 64, bit
+            return
+        }
+        mov eq(j0, "jge"), y
+        if y != 0 {
+            mov 128, bit
+            return
+        }
+        mov eq(j0, "jb"), y
+        if y != 0 {
+            mov 256, bit
+            return
+        }
+        mov eq(j0, "jbe"), y
+        if y != 0 {
+            mov 512, bit
+            return
+        }
+        mov eq(j0, "ja"), y
+        if y != 0 {
+            mov 1024, bit
+            return
+        }
+        mov eq(j0, "jae"), y
+        if y != 0 {
+            mov 2048, bit
+            return
+        }
+        mov eq(j0, "jo"), y
+        if y != 0 {
+            mov 4096, bit
+            return
+        }
+        mov eq(j0, "jno"), y
+        if y != 0 {
+            mov 8192, bit
+            return
+        }
+        mov eq(j0, "jp"), y
+        if y != 0 {
+            mov 16384, bit
+            return
+        }
+        mov eq(j0, "jnp"), y
+        if y != 0 {
+            mov 32768, bit
+            return
+        }
+        call eprint("jp10: error: internal error: the register check does not know the jump ", j0, "\n    This is a bug in jp10.\n")
+        call exit(1)
+    }
+}
+
+# jl with jb, jle with jbe, jg with ja, jge with jae.
+function other_kind {
+    regs rbx j0 : reads *u8
+          r12 y : i64
+          r13 twin0 : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov jump, j0
+        if j0 = 0 { lea t_empty, j0 }
+        mov eq(j0, "jl"), y
+        if y != 0 {
+            lea t_jb, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jb"), y
+        if y != 0 {
+            lea t_jl, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jle"), y
+        if y != 0 {
+            lea t_jbe, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jbe"), y
+        if y != 0 {
+            lea t_jle, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jg"), y
+        if y != 0 {
+            lea t_ja, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "ja"), y
+        if y != 0 {
+            lea t_jg, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jge"), y
+        if y != 0 {
+            lea t_jae, twin0
+            mov twin0, twin
+            return
+        }
+        mov eq(j0, "jae"), y
+        if y != 0 {
+            lea t_jge, twin0
+            mov twin0, twin
+            return
+        }
+        call eprint("jp10: error: internal error: no signed or unsigned twin for ", j0, "\n    This is a bug in jp10.\n")
+        call exit(1)
+    }
+}
+
+function no_flags {
+    regs rbx out0 : *RegFlags
+          r12 line0 : i64
+          r13 by0 : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov out, out0
+        mov line, line0
+        mov by, by0
+        mov 0, out0.setter
+        mov 0, out0.allowed
+        mov 0, out0.signed_set
+        mov line0, out0.lost_line
+        mov by0, out0.lost_by
+        mov 0, out0.mixed
+    }
+}
+
+function set_by {
+    regs rbx out0 : *RegFlags
+          r12 s0 : *Stmt
+          r13 allow0 : i64
+          r14 sig0 : i64
+
+    preserve rbx, r12-r14 {
+        mov out, out0
+        mov s, s0
+        mov allowed, allow0
+        mov sig, sig0
+        mov s0, out0.setter
+        mov allow0, out0.allowed
+        mov sig0, out0.signed_set
+        mov 0, out0.lost_line
+        mov 0, out0.lost_by
+        mov 0, out0.mixed
+    }
+}
+
+# Operand i of an instruction, resolved again.  The checker did not keep the place.
+function resolve_op {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 i0 : i64
+          r14 out0 : *Place
+          r15 ops : *Arg
+          rbp prog : *Prog
+    stack d0 : *Decl
+          f0 : *FuncDef
+          ln : i64
+          argp : *Arg
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov i, i0
+        mov out, out0
+        mov w0.prog, prog
+        mov w0.decl, d0
+        mov w0.func, f0
+        mov s0.line, ln
+        mov s0.ops, ops
+        mov arg_at(ops, i0), argp
+        call resolve(prog, d0, f0, argp, ln, 0, out0)
+    }
+}
+
+# The flags after one instruction.  mov, not, lea and the decimal arithmetic leave them.
+function flags_after_op {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 in0 : *RegFlags
+          r14 out0 : *RegFlags
+          r15 y : i64
+          rbp kindk : i64
+    stack op0 : reads *u8
+          sig : i64
+          bits : i64
+          took : i64
+          allow : i64
+          ln : i64
+          a : Place
+          b : Place
+          pa : *Place
+          pb : *Place
+          ta : *Type
+          tb : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov in, in0
+        mov out, out0
+        call copy_flags(out0, in0)
+        mov keeps_flags(s0), y
+        if y != 0 { return }
+        mov is_op(s0, "mov"), y
+        if y != 0 { return }
+        mov is_op(s0, "not"), y
+        if y != 0 { return }
+        mov is_op(s0, "lea"), y
+        if y != 0 { return }
+        mov is_ucomi(s0), y
+        if y != 0 {
+            mov J_ABOVE, y
+            or J_PARITY, y
+            call set_by(out0, s0, y, 0)
+            return
+        }
+        mov is_shift(s0), y
+        if y != 0 {
+            mov s0.op, op0
+            if op0 = 0 { lea t_empty, op0 }
+            mov s0.line, ln
+            call no_flags(out0, ln, op0)
+            return
+        }
+        mov is_op(s0, "fit"), y
+        if y != 0 {
+            call set_by(out0, s0, J_FIT, 0)
+            return
+        }
+        mov 0, kindk
+        mov is_op(s0, "cmp"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "test"), y
+        if y != 0 { mov 1, kindk }
+        if kindk != 0 {
+            lea a, pa
+            lea b, pb
+            call resolve_op(w0, s0, 0, pa)
+            call resolve_op(w0, s0, 1, pb)
+            mov 0, took
+            mov 0, sig
+            mov pa.kind, y
+            if y = P_CONST {
+                mov pb.ty, ta via rax
+                mov is_signed(ta), sig
+                mov 1, took
+            }
+            if took = 0 {
+                mov pa.ty, ta via rax
+                mov pb.ty, tb via rax
+                mov holds(ta, tb), y
+                if y != 0 { mov is_signed(tb), sig }
+                if y = 0 { mov is_signed(ta), sig }
+            }
+            mov J_EQUAL, allow
+            if sig != 0 { or J_SIGNED, allow }
+            if sig = 0 { or J_UNSIGNED, allow }
+            call set_by(out0, s0, allow, sig)
+            return
+        }
+        mov is_op(s0, "imul"), y
+        if y != 0 {
+            lea b, pb
+            mov s0.nops, y
+            sub 1, y
+            call resolve_op(w0, s0, y, pb)
+            mov pb.ty, ta via rax
+            mov ta.bits, bits via rax
+            mov is_signed(ta), sig
+            mov 0, took
+            if sig = 0 { mov 1, took }
+            if bits = 8 { mov 1, took }
+            if took != 0 {
+                mov s0.op, op0
+                if op0 = 0 { lea t_empty, op0 }
+                mov s0.line, ln
+                call no_flags(out0, ln, op0)
+                return
+            }
+            call set_by(out0, s0, J_OVERFLOW, 1)
+            return
+        }
+        mov 0, kindk
+        mov is_op(s0, "inc"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "dec"), y
+        if y != 0 { mov 1, kindk }
+        if kindk != 0 {
+            lea b, pb
+            mov s0.nops, y
+            sub 1, y
+            call resolve_op(w0, s0, y, pb)
+            mov pb.ty, ta via rax
+            mov is_signed(ta), sig
+            mov J_EQUAL, allow
+            if sig != 0 {
+                mov J_EQUAL, allow
+                or J_SIGNED, allow
+                or J_OVERFLOW, allow
+            }
+            call set_by(out0, s0, allow, sig)
+            return
+        }
+        mov 0, kindk
+        mov is_op(s0, "add"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "sub"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "neg"), y
+        if y != 0 { mov 1, kindk }
+        if kindk != 0 {
+            lea b, pb
+            mov s0.nops, y
+            sub 1, y
+            call resolve_op(w0, s0, y, pb)
+            mov pb.ty, ta via rax
+            mov is_signed(ta), sig
+            mov J_EQUAL, allow
+            if sig != 0 {
+                or J_SIGNED, allow
+                or J_OVERFLOW, allow
+            }
+            if sig = 0 { or J_UNSIGNED, allow }
+            call set_by(out0, s0, allow, sig)
+            return
+        }
+        mov 0, kindk
+        mov is_op(s0, "and"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "or"), y
+        if y != 0 { mov 1, kindk }
+        mov is_op(s0, "xor"), y
+        if y != 0 { mov 1, kindk }
+        if kindk != 0 {
+            lea b, pb
+            mov s0.nops, y
+            sub 1, y
+            call resolve_op(w0, s0, y, pb)
+            mov pb.ty, ta via rax
+            mov is_signed(ta), sig
+            mov J_EQUAL, allow
+            if sig != 0 { or J_SIGNED, allow }
+            if sig = 0 { or J_UNSIGNED, allow }
+            call set_by(out0, s0, allow, sig)
+            return
+        }
+        mov s0.op, op0
+        if op0 = 0 { lea t_empty, op0 }
+        mov s0.line, ln
+        call eprint("jp10: error: internal error: no flags known after ", op0, " on line ", ln, "\n    This is a bug in jp10.\n")
+        call exit(1)
+    }
+}
+
+# A jump may use only the flags the last instruction set.  The first error wins.
+# overflow_used is for --check, and this walk does not set it.
+function check_jump {
+    regs rbx w0 : *RegWalk
+          r12 jump0 : reads *u8
+          r13 line0 : i64
+          r14 st0 : *State
+          r15 f0 : *RegFlags
+          rbp setter : *Stmt
+    stack bitn : i64
+          op0 : reads *u8
+          sln : i64
+          by0 : reads *u8
+          lost : i64
+          path0 : *u8
+          y : i64
+          which : i64
+          arith : i64
+          cmpw : i64
+          twin0 : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov jump, jump0
+        mov line, line0
+        mov st, st0
+        lea st0.flags, f0
+        mov jump_bit(jump0), bitn
+        mov w0.quiet, y
+        if y > 0 { return }
+        mov st0.reachable, y
+        if y = 0 { return }
+        mov w0.path, path0
+        mov f0.setter, setter
+        if setter = 0 {
+            mov w0.path, path0
+            mov f0.mixed, y
+            if y != 0 {
+                call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but different paths reach it with different flags\n    Put a cmp or test right before the jump.\n")
+                call exit(1)
+            }
+            mov f0.lost_line, lost
+            if lost != 0 {
+                mov f0.lost_by, by0
+                if by0 = 0 { lea t_empty, by0 }
+                call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but ", by0, " on line ", lost, " destroyed them\n    Shifts and rotates, calls, division, 8-bit and unsigned imul, and if all destroy the flags.  Put a cmp or test right before the jump.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", jump0, " needs the flags, but nothing before it sets them\n    Put a cmp or test before the jump.\n")
+            call exit(1)
+        }
+        mov bitn, y
+        mov f0.allowed, which
+        and y, which
+        if which != 0 { return }
+        mov setter.op, op0
+        if op0 = 0 { lea t_empty, op0 }
+        mov setter.line, sln
+        mov is_ucomi(setter), y
+        if y != 0 {
+            mov bitn, y
+            and J_ORDERED, y
+            if y != 0 {
+                mov 0, which
+                mov eq(jump0, "jne"), y
+                if y != 0 { mov 1, which }
+                mov eq(jump0, "jnz"), y
+                if y != 0 { mov 1, which }
+                if which != 0 {
+                    call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if they were different.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
+                    call exit(1)
+                }
+                mov eq(jump0, "jb"), y
+                if y != 0 {
+                    call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
+                    call exit(1)
+                }
+                mov eq(jump0, "jbe"), y
+                if y != 0 {
+                    call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if it were below or the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
+                    call exit(1)
+                }
+                call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " needs a jp first\n    When one of the values is not a number, ", jump0, " jumps as if they were the same.  Put it inside jp { ... }, or swap the two values and use ja or jae.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", jump0, " cannot follow ", op0, "\n    After a decimal compare use ja or jae, which never jump when a value is not a number; jb, jbe, je and jne after jp; and jp or jnp.\n")
+            call exit(1)
+        }
+        mov bitn, y
+        and J_PARITY, y
+        if y != 0 {
+            mov w0.path, path0
+            call eprint(path0, ":", line0, ": error: ", jump0, " can only follow ucomisd or ucomiss\n    It says whether one of two decimals was not a number.\n")
+            call exit(1)
+        }
+        mov is_op(setter, "fit"), y
+        if y != 0 {
+            mov w0.path, path0
+            call eprint(path0, ":", line0, ": error: only je or jne can follow fit\n    je is taken when the value fitted, jne when it did not.\n")
+            call exit(1)
+        }
+        mov is_op(setter, "imul"), y
+        if y != 0 {
+            mov w0.path, path0
+            call eprint(path0, ":", line0, ": error: only jo or jno can follow imul\n    imul sets the flags for overflow only.  Use cmp for other tests.\n")
+            call exit(1)
+        }
+        mov bitn, y
+        and J_OVERFLOW, y
+        if y != 0 {
+            mov 0, arith
+            mov is_op(setter, "add"), y
+            if y != 0 { mov 1, arith }
+            mov is_op(setter, "sub"), y
+            if y != 0 { mov 1, arith }
+            mov is_op(setter, "neg"), y
+            if y != 0 { mov 1, arith }
+            mov is_op(setter, "inc"), y
+            if y != 0 { mov 1, arith }
+            mov is_op(setter, "dec"), y
+            if y != 0 { mov 1, arith }
+            mov f0.signed_set, y
+            mov 0, which
+            if arith != 0 {
+                if y = 0 { mov 1, which }
+            }
+            mov w0.path, path0
+            if which != 0 {
+                call eprint(path0, ":", line0, ": error: ", jump0, " must follow signed arithmetic, but the ", op0, " on line ", sln, " is on an unsigned value\n    Unsigned arithmetic wraps without overflow.  Use jb or jae for a carry after add or sub.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", jump0, " must follow a signed add, sub, neg, inc, dec or imul\n    The flags here come from the ", op0, " on line ", sln, ".\n")
+            call exit(1)
+        }
+        mov 0, arith
+        mov is_op(setter, "inc"), y
+        if y != 0 { mov 1, arith }
+        mov is_op(setter, "dec"), y
+        if y != 0 { mov 1, arith }
+        mov bitn, y
+        and J_UNSIGNED, y
+        if y != 0 {
+            if arith != 0 {
+                mov w0.path, path0
+                call eprint(path0, ":", line0, ": error: ", op0, " does not set the carry flag, so ", jump0, " cannot follow it\n    Use cmp before the jump.\n")
+                call exit(1)
+            }
+        }
+        mov f0.signed_set, y
+        if arith != 0 {
+            if y = 0 {
+                mov w0.path, path0
+                call eprint(path0, ":", line0, ": error: ", jump0, " after ", op0, " on an unsigned value cannot be used\n    After inc and dec on an unsigned value, only je, jne, jz and jnz work.  Use cmp before the jump.\n")
+                call exit(1)
+            }
+        }
+        mov bitn, y
+        and J_UNSIGNED, y
+        if y != 0 {
+            mov 0, cmpw
+            mov is_op(setter, "cmp"), y
+            if y != 0 { mov 1, cmpw }
+            mov is_op(setter, "test"), y
+            if y != 0 { mov 1, cmpw }
+            mov other_kind(jump0), twin0
+            mov w0.path, path0
+            if cmpw != 0 {
+                call eprint(path0, ":", line0, ": error: ", jump0, " after comparing signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", jump0, " after working on signed values: use ", twin0, "\n    ", jump0, " is for unsigned values.  The flags come from the ", op0, " on line ", sln, ".\n")
+            call exit(1)
+        }
+        mov 0, cmpw
+        mov is_op(setter, "cmp"), y
+        if y != 0 { mov 1, cmpw }
+        mov is_op(setter, "test"), y
+        if y != 0 { mov 1, cmpw }
+        mov other_kind(jump0), twin0
+        mov w0.path, path0
+        if cmpw != 0 {
+            call eprint(path0, ":", line0, ": error: ", jump0, " after comparing unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
+            call exit(1)
+        }
+        call eprint(path0, ":", line0, ": error: ", jump0, " after working on unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
+        call exit(1)
     }
 }
 
