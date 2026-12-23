@@ -1552,10 +1552,11 @@ check_learn() {     # JP10
     mkdir "$ld/tmp"
     TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
     [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
-    for lesson in count pairs bits widen items largest list months clib; do
+    for lesson in count pairs bits widen items largest list months clib casts; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
+        [ $lesson = casts ] && lsrc=tests/learn/casts.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
         [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
@@ -4046,6 +4047,14 @@ if grep -q '^use cmath$' "$LE/clib.j10" && grep -q '^use cstd$' "$LE/clib.j10" \
 else
     bad "learn: the C library calls" "$(grep -n 'use c\|printf\|perror' "$LE/clib.j10")"
 fi
+learn_lesson casts tests/learn 1        # pointers as another kind, and divisions C cuts
+if [ "$(grep -c '^#   why:  gcc: i*div[lq] .* leaves a \(quotient\|remainder\) of \(64\|32\) bits, and only the low .*decision 1)$' "$LE/casts.j10")" = 3 ] \
+   && ! grep -q "jp10's own check" "$LE/casts.j10" && grep -q 'not written in JP10: cut_quotient cut_remainder cut_int$' "$LE/casts.err" \
+   && grep -q '^ *mov malloc(8) as \*two, t' "$LE/casts.j10" && grep -q 'call memset(a as \*u8, 0, ' "$LE/casts.j10"; then
+    ok "learn: a pointer passed or returned as another kind gets its as, and a division C cuts short is refused by decision 1"
+else
+    bad "learn: pointers as another kind, and divisions C cuts short" "$(grep -n ' as \*\|why' "$LE/casts.j10")"
+fi
 # a struct refused for one of its fields goes from the top of the output,
 # and one its other fields brought in stays only where a function uses it
 $JP10 learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
@@ -4070,7 +4079,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else

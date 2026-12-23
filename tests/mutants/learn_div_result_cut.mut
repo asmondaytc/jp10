@@ -1,0 +1,7 @@
+# jp10 learn misses that C keeps only a part of a division's answer, and leaves it to jp10 check to refuse.
+file learn.c
+old
+                if (x != NULL && x->used && !x->is_ptr && x->bits != 0 && x->bits < in->op[0].bits)
+new
+                if (x != NULL && x->used && !x->is_ptr && x->bits != 0 && x->bits < 0)
+end

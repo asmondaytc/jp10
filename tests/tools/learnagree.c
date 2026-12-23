@@ -43,6 +43,7 @@
 #include "../learn/widen.c"
 #include "../learn/inplace.c"
 #include "../learn/clib.c"
+#include "../learn/casts.c"
 #include "../../learn/items.c"
 #include "../../learn/largest.c"
 #include "../../learn/list.c"
@@ -110,6 +111,10 @@ static const Spec specs[] = {
     { "clib", "text_length", R_I64, { A_TEXT }, NULL },
     { "clib", "same_text", R_I32, { A_TEXT, A_TEXT }, NULL },
     { "clib", "show", R_NONE, { A_I64, A_F64 }, NULL },
+    { "casts", "wipe", R_NONE, { A_ARR, A_N64 }, NULL },
+    { "casts", "alike", R_I32, { A_ARR, A_ARR }, NULL },
+    { "casts", "sum_two", R_I64, { A_ARR }, NULL },
+    { "casts", "both", R_I32, { A_I32, A_I32 }, NULL },
     { "list", "list_length", R_I64, { A_LIST }, NULL },
     { "list", "list_sum", R_I64, { A_LIST }, NULL },
     { "list", "list_last", R_ITEM, { A_LIST }, NULL },
@@ -244,6 +249,8 @@ static int make_input(const Spec *s, Input *in, int k)
         s->call(&copy, 1, &r, &ur);
         return !cg_ub;
     }
+    if (!strcmp(s->name, "alike") && rnd() % 2 == 0)
+        memcpy(in->arr[1], in->arr[0], 16);
     if (!strcmp(s->name, "same_text") && rnd() % 3 == 0)
         memcpy(in->text[1], in->text[0], 64);
     if (!strcmp(s->name, "days_in_month")) {
@@ -354,6 +361,10 @@ static void run_c(const Spec *s, Input *in, FILE *out)
         memcpy(&ur, &d, 8);
     } else if (!strcmp(s->name, "text_length")) r = text_length(T(0));
     else if (!strcmp(s->name, "same_text")) r = same_text(T(0), T(1));
+    else if (!strcmp(s->name, "wipe")) wipe(in->arr[0], N(1));
+    else if (!strcmp(s->name, "alike")) r = alike(in->arr[0], in->arr[1]);
+    else if (!strcmp(s->name, "sum_two")) r = sum_two(in->arr[0]);
+    else if (!strcmp(s->name, "both")) r = both((int)N(0), (int)N(1));
     else if (!strcmp(s->name, "show")) {
         double d;
 

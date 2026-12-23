@@ -1,0 +1,109 @@
+######################################################################
+##  casts.c, as gcc compiled it, in JP10: for reading
+##  Made by: jp10 learn casts.c, from gcc's -Og code
+######################################################################
+library casts
+use cstd
+
+struct  public two {
+            a: i32
+            b: i32
+        }
+
+functions
+    public wipe(rdi a: *i32, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public alike(rdi a: reads *i32, rsi b: reads *i32)
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public room()
+        returns rax *two
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public sum_two(rdi a: reads *i32)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public both(rdi x: i32, rsi y: i32)
+        returns rax i32
+        changes rdx
+
+code
+function wipe {
+    regs  rdx v1 : i64                  # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov n, v1                           # memset(a, 0, (size_t)n * sizeof *a);    gcc: leaq 0(,%rsi,4), %rdx
+    shl 2, v1
+    call memset(a as *u8, 0, v1 as u64)
+}
+
+function alike {
+    regs  rax v2 : i32                  # no name in the C
+          rax v3 : u8                   # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov memcmp(a as reads *u8, b as reads *u8, 16), v2  # return memcmp(a, b, 16) == 0;
+    test v2, v2
+    mov 0, v3                           # gcc: sete %al
+    jne { mov 1, v3 }                   # only when v2 is 0: skip this if it is not
+    return v3                           # gcc: movzbl
+}
+
+function room {
+    regs  rax v2 : *u8                  # no name in the C
+
+    # gcc: subq $8, %rsp and addq $8, %rsp, to line up the stack for a call, which JP10 does itself
+    mov malloc(8), v2                   # return malloc(sizeof(struct two));
+    return v2 as *two
+}
+
+function sum_two {
+    regs  rbp a2  : reads *i32          # a, kept across the calls
+          rax t   : *two
+          rbx t2  : *two                # t, kept across the calls
+          rbp sum : i64
+          rax v5  : i64                 # no name in the C
+
+    preserve rbp, rbx {                 # gcc: pushq %rbp, pushq %rbx; and subq $8, %rsp, to line up the stack, which JP10 does itself
+        mov a, a2
+        mov malloc(8) as *two, t        # struct two *t = malloc(sizeof *t);
+        mov t, t2
+        if t = 0 {                      # if (t != NULL) {    gcc: testq %rax, %rax; je to it
+            mov 0, sum                  # long sum = 0;
+            return sum
+        }
+        call memcpy(t as *u8, a2 as reads *u8, 8)  #     memcpy(t, a, sizeof *t);
+        mov t2.a, sum                   #     sum = (long)t->a + t->b;    gcc: movslq
+        mov t2.b, v5                    # gcc: movslq
+        add v5, sum
+        call free(t2 as *u8)            #     free(t);
+        return sum
+    }
+}
+
+function both {
+    regs  rax v1 : i32                  # no name in the C
+          rax v3 : i32                  # no name in the C
+          rdx v4 : i32                  # no name in the C
+
+    mov x, v1
+    test y, y                           # if (y < 1)
+    jg { return 0 }                     #     return 0;    only when y is at most 0: skip this if not   gcc: jle to it
+    idiv y, v1 -> v3, v4                # return x / y + x % y;    gcc: cltd; idivl %esi
+    add v4, v3
+    return v3
+}
+
+# cut_quotient: not written in JP10
+#   casts.c:53:  return (int)(x / y);
+#   gcc:  divq %rsi
+#   why:  gcc: divq %rsi leaves a quotient of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+
+# cut_remainder: not written in JP10
+#   casts.c:58:  return (int)(x % y);
+#   gcc:  idivq %rsi
+#   why:  gcc: idivq %rsi leaves a remainder of 64 bits, and only the low 32 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)
+
+# cut_int: not written in JP10
+#   casts.c:63:  return (signed char)(x / y);
+#   gcc:  idivl %esi
+#   why:  gcc: idivl %esi leaves a quotient of 32 bits, and only the low 8 are used: C cuts a value to a smaller type without a word here.  JP10 does that only through fit, so this is refused (PLAN.md, jp10 learn, decision 1)

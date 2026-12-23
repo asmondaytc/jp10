@@ -2246,6 +2246,23 @@ static void assign_types(LFn *F)
                        "part of a register only through fit, so this is refused (PLAN.md, "
                        "jp10 learn, decision 1)", in->text, o->bits, reg_names[o->reg], x->bits);
         }
+        /* a division writes both its results whole; C may keep only a part */
+        if ((starts(in, "div") || starts(in, "idiv")) && in->nops == 1) {
+            char dm[24];
+
+            base_mn(in, dm);
+            for (k2 = 0; k2 < 2 && (strcmp(dm, "div") == 0 || strcmp(dm, "idiv") == 0); k2++) {
+                int r = k2 == 0 ? RAX : RDX;
+                LWeb *x = F->dfn[i][r] >= 0 ? web_out(F, i, r) : NULL;
+
+                if (x != NULL && x->used && !x->is_ptr && x->bits != 0 && x->bits < in->op[0].bits)
+                    refuse(i, "gcc: %s leaves a %s of %d bits, and only the low %d are used: C "
+                           "cuts a value to a smaller type without a word here.  JP10 does that "
+                           "only through fit, so this is refused (PLAN.md, jp10 learn, "
+                           "decision 1)", in->text, k2 == 0 ? "quotient" : "remainder",
+                           in->op[0].bits, x->bits);
+            }
+        }
         /* lea on numbers reads its registers at the width it writes */
         if (starts(in, "lea") && in->nops == 2 && in->op[0].kind == O_MEM
             && in->op[1].kind == O_REG && in->op[1].bits == 32) {
@@ -2595,6 +2612,7 @@ static char *place(LFn *F, int i, const COp *o, int bits, char **ptype)
 
 /* An operand read as a value of the given type */
 static char *as_sign(char *src, const char *st, const char *want);
+static char *as_type(char *src, const char *st, const char *want);
 
 static char *operand(LFn *F, int i, const COp *o, const char *type, char **otype)
 {
@@ -3596,23 +3614,23 @@ static void emit_call(LFn *F, int indent, int i)
             const char *pt = ci->type[k][0] ? ci->type[k] : NULL;
             char *a = operand(F, found, &F->in[found].op[0], pt, &st);
 
-            bput(&args, "%s%s", k ? ", " : "", as_sign(a, st, pt));
+            bput(&args, "%s%s", k ? ", " : "", as_type(a, st, pt));
         } else {
             LWeb *aw = web_use(F, i, r);
 
             bput(&args, "%s%s", k ? ", " : "",
-                 as_sign(xstrdup(aw->name), aw->type, ci->type[k][0] ? ci->type[k] : NULL));
+                 as_type(xstrdup(aw->name), aw->type, ci->type[k][0] ? ci->type[k] : NULL));
         }
     }
     rr = ci->result_reg;
     if (rr != REG_NONE && F->dfn[i][rr] >= 0 && web_out(F, i, rr)->used) {
-        const char *to;
+        LWeb *to = i + 1 < F->ninsns && F->skip[i + 1] == 3
+                       ? web_out(F, i + 1, F->in[i + 1].op[1].reg) : web_out(F, i, rr);
 
-        if (i + 1 < F->ninsns && F->skip[i + 1] == 3)
-            to = web_out(F, i + 1, F->in[i + 1].op[1].reg)->name;
-        else
-            to = web_out(F, i, rr)->name;
-        code = fmt("mov %s(%s), %s", name, args.s != NULL ? args.s : "", to);
+        code = fmt("%s(%s)", name, args.s != NULL ? args.s : "");
+        if (to->is_ptr)
+            code = as_type(code, ci->result_type, to->type);
+        code = fmt("mov %s, %s", code, to->name);
     } else {
         code = fmt("call %s(%s)", name, args.s != NULL ? args.s : "");
     }
@@ -3862,6 +3880,23 @@ static char *as_sign(char *src, const char *st, const char *want)
     return sign_cast(st, want) ? fmt("%s as %s", src, want) : src;
 }
 
+/* The same, and a pointer as another kind of pointer: C's cast, or no word at
+ * all to and from void *, which is *u8 here.  Never from reads to one that may
+ * be written through: jp10's own check refuses that. */
+static char *as_type(char *src, const char *st, const char *want)
+{
+    int sr, wr;
+
+    if (st == NULL || want == NULL)
+        return src;
+    sr = strncmp(st, "reads ", 6) == 0;
+    wr = strncmp(want, "reads ", 6) == 0;
+    if (st[sr ? 6 : 0] == '*' && want[wr ? 6 : 0] == '*' && (wr || !sr)
+        && strcmp(st + (sr ? 6 : 0), want + (wr ? 6 : 0)) != 0)
+        return fmt("%s as %s", src, want);
+    return as_sign(src, st, want);
+}
+
 /* src, read the way gcc's move widens it: movs fills with the sign, movz
  * and a 32-bit movl with zeros.  JP10 widens by the type, so a value of
  * the other kind is read "as" the kind that widens the same way. */
@@ -4099,7 +4134,7 @@ static void emit_insn(LFn *F, int indent, int i)
                         refuse(j, "gcc: %s cuts %s to %d bits (C's silent cut: PLAN.md, jp10 "
                                "learn, decision 1)", m->text, v, type_bits(F->result_type));
                     v = widen_as(m, v, st, type_bits(F->result_type));
-                    v = as_sign(v, st, F->result_type);
+                    v = as_type(v, st, F->result_type);
                 }
                 if (v[0] == '"')
                     refuse(j, "the result is a text constant: a JP10 function returns numbers "
@@ -4120,7 +4155,8 @@ static void emit_insn(LFn *F, int indent, int i)
                 l = stmt(F, indent, i, fmt("return %s as %s", rw->name, F->result_type));
                 add_note(l, "the same bits, read as C's cast to %s reads them", F->result_type);
             } else {
-                l = stmt(F, indent, i, fmt("return %s", rw->name));
+                l = stmt(F, indent, i, fmt("return %s", as_type(xstrdup(rw->name), rw->type,
+                                                                F->result_type)));
             }
             l->kind = L_RETURN;
             return;
