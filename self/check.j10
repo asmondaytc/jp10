@@ -17,7 +17,8 @@
 # printed only when the program reaches that function, including one
 # handed to C.  A library checked on its own prints every warning.
 # The first error wins, as in src/check.c.  A warning is printed and the
-# check goes on.
+# check goes on.  The register walk is in this file.  place_funcs does
+# not call it yet, so a check still stops where it did.
 #
 # Run:  self/check FILE
 #       self/check FILE SYSCALLS
@@ -122,6 +123,29 @@ const   REG_NONE = -1
         PK_F64P = 9
         PK_F32P = 10
         PK_END = 11
+        S_RESTORE = 9
+        R_EMPTY = 0
+        R_GOOD = 1
+        R_LOST = 2
+        BY_CALL = 0
+        BY_ARGS = 1
+        BY_SCRATCH = 2
+        BY_VIA = 3
+        BY_SHIFT = 4
+        BY_NAME = 5
+        BY_ASM = 6
+        BY_DIV = 7
+        BY_CARRY = 8
+        J_EQUAL = 15
+        J_SIGNED = 240
+        J_UNSIGNED = 3840
+        J_OVERFLOW = 12288
+        J_FIT = 3
+        J_PARITY = 49152
+        J_ABOVE = 3072
+        J_ORDERED = 783
+        SLOT_N = 96
+        NKEEP = 15
 
 struct  Prog {
             path: *u8
@@ -288,6 +312,79 @@ struct  Prog {
             line: i64
             nm: reads *u8
         }
+        # One register, or one stack number or pointer, at one point.
+        RegInfo {
+            kind: i64
+            name: reads *u8
+            name2: reads *u8
+            line: i64
+            line2: i64
+            by: i64
+            callee: *Decl
+            original: i64
+            changed_line: i64
+            result_line: i64
+            result_of: reads *u8
+            result_stamp: i64
+            stack_addr: i64
+            valued: i64
+        }
+        # The flags at one point.  signed_set is C's is_signed.
+        RegFlags {
+            setter: *Stmt
+            allowed: i64
+            signed_set: i64
+            lost_line: i64
+            lost_by: reads *u8
+            mixed: i64
+        }
+        # Everything known at one point.  Passed by pointer: it is large.
+        State {
+            reachable: i64
+            notes: RegInfo[SLOT_N]
+            flags: RegFlags
+            saved_by: *Stmt[REG_N]
+            saved: RegInfo[REG_N]
+            saved_stamp: i64[REG_N]
+            last_plain: *Stmt
+        }
+        # A loop the walk is inside.  breaks and cont_at are heap states.
+        LoopState {
+            head: *Stmt
+            breaks: *State
+            cont_at: *State
+            nblocks: i64
+        }
+        # A preserve block the walk is inside, with the notes it copied.
+        OpenBlock {
+            stmt: *Stmt
+            copy: RegInfo[REG_N]
+            stamp: i64
+        }
+        # The walk of one function.  fit_old is the notes from before fit
+        # wrote its destination.  mixed is the "different paths" marker.
+        RegWalk {
+            prog: *Prog
+            path: *u8
+            func: *FuncDef
+            decl: *Decl
+            loops: *LoopState
+            nloops: i64
+            loop_room: i64
+            blocks: *OpenBlock
+            nblocks: i64
+            block_room: i64
+            quiet: i64
+            touched: i64[REG_N]
+            exits: i64
+            all_original: i64[REG_N]
+            fit_pending: i64
+            fit_old: *State
+            stamp: i64
+            slot_of: *i64
+            nslots: i64
+            mixed: *Stmt
+        }
 
 data    syscall_file : *u8 = 0
         nload : i64 = 0
@@ -315,6 +412,8 @@ data    syscall_file : *u8 = 0
         nseen : i64 = 0
         seen_room : i64 = 0
         home_path : reads *u8 = 0
+        # Registers kept_by offers, in the order the C checker tries them.
+        keep_order : i64[15] = { 1, 6, 12, 13, 14, 15, 8, 9, 10, 4, 5, 3, 2, 0, 11 }
 
 text    t_dotj = ".j10"
         t_lib = "lib/"
@@ -426,6 +525,7 @@ text    t_dotj = ".j10"
         t_ret_reads = "A reads pointer cannot be returned as one without reads."
         t_use_as = "Use as to read it as another type of the same size."
         t_printex = "(\"count: \", count, \"\\n\")"
+        t_its_place = "its stack place"
 
 functions
     stop()
@@ -1316,6 +1416,57 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     change_notes(rdi path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    fresh_state()
+        returns rax st: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+    copy_state(rdi dst: *State, rsi src: *State)
+        changes rax, rdx, rsi, rdi, r11
+    copy_reg(rdi dst: *RegInfo, rsi src: *RegInfo)
+        changes rax, rdx, rsi, rdi, r11
+    copy_flags(rdi dst: *RegFlags, rsi src: *RegFlags)
+        changes rax, rdx, rsi, rdi, r11
+    reg_at(rdi base: *RegInfo, rsi i: i64)
+        returns rax out: *RegInfo
+    mark_changed(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx line: i64, r8 counts: i64)
+    write_reg(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx name: reads *u8, r8 line: i64, r9 counts: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8
+    lose_reg(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx line: i64, r8 by: i64, r9 callee: *Decl, r10 counts: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8
+    reg_text(rdi r: i64)
+        returns rax nm: reads *u8
+        changes rdi
+        uses    word_names, word_kinds
+    kept_by(rdi d: *Decl)
+        returns rax keep: reads *u8
+        changes rsi, rdi, r8, r11
+        uses    word_names, word_kinds, keep_order
+    same_reg(rdi a: *RegInfo, rsi b: *RegInfo)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    merge_reg(rdi a: *RegInfo, rsi b: *RegInfo, rdx out: *RegInfo)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    merge_flags(rdi a: *RegFlags, rsi b: *RegFlags, rdx out: *RegFlags)
+        changes rax, rdx, rsi, rdi, r11
+    merge_state(rdi a: *State, rsi b: *State, rdx out: *State, rcx mark: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    same_state(rdi a: *State, rsi b: *State, rdx mark: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    read_name(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx name: reads *u8, r8 line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
+    note_state(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
+    note_jump(rdi w: *RegWalk, rsi line: i64, rdx st: *State, rcx jump: reads *u8, r8 where: reads *u8)
+    note_never(rdi w: *RegWalk, rsi s: *Stmt)
+    is_ucomi(rdi s: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    writes_only(rdi s: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    keeps_flags(rdi s: *Stmt)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -19595,6 +19746,897 @@ function shown_sys {
             inc i
         }
         mov spell, s
+    }
+}
+
+# The register walk.  place_funcs does not call it yet.
+# A note on each register, and how two paths meet.
+
+function fresh_state {
+    regs rbx n : i64
+          r12 raw : *u8
+          r13 st0 : *State
+
+    preserve rbx, r12, r13 {
+        mov sizeof(State), n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        call zero_bytes(raw, n)
+        mov raw as *State, st0
+        mov st0, st
+    }
+}
+
+function copy_state {
+    regs rbx dst0 : *State
+          r12 src0 : *State
+    stack dstb : *u8
+          srcb : *u8
+          n : i64
+
+    preserve rbx, r12 {
+        mov dst, dst0
+        mov src, src0
+        mov sizeof(State), n
+        mov dst0 as *u8, dstb
+        mov src0 as *u8, srcb
+        call copy_bytes(dstb, srcb, n)
+    }
+}
+
+function copy_reg {
+    regs rbx dst0 : *RegInfo
+          r12 src0 : *RegInfo
+    stack dstb : *u8
+          srcb : *u8
+          n : i64
+
+    preserve rbx, r12 {
+        mov dst, dst0
+        mov src, src0
+        mov sizeof(RegInfo), n
+        mov dst0 as *u8, dstb
+        mov src0 as *u8, srcb
+        call copy_bytes(dstb, srcb, n)
+    }
+}
+
+function copy_flags {
+    regs rbx dst0 : *RegFlags
+          r12 src0 : *RegFlags
+    stack dstb : *u8
+          srcb : *u8
+          n : i64
+
+    preserve rbx, r12 {
+        mov dst, dst0
+        mov src, src0
+        mov sizeof(RegFlags), n
+        mov dst0 as *u8, dstb
+        mov src0 as *u8, srcb
+        call copy_bytes(dstb, srcb, n)
+    }
+}
+
+# notes[i], or any other RegInfo array.  The stride is not a power of two,
+# so an indexed lea would need two scratch registers.
+function reg_at {
+    regs rbx base0 : *RegInfo
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *RegInfo
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(RegInfo), off
+        add off, raw
+        mov raw as *RegInfo, out0
+        mov out0, out
+    }
+}
+
+function mark_changed {
+    regs rbx raw : *u8
+          r12 off : i64
+          r13 ri : *RegInfo
+          r14 z : i64
+
+    preserve rbx, r12-r14 {
+        mov r, off
+        imul sizeof(RegInfo), off
+        lea st.notes, ri
+        mov ri as *u8, raw
+        add off, raw
+        mov raw as *RegInfo, ri
+        mov 0, ri.original
+        mov ri.changed_line, z
+        if z = 0 { mov line, ri.changed_line }
+        if counts != 0 {
+            if r < REG_N { mov 1, w.touched[r] }
+        }
+    }
+}
+
+function write_reg {
+    regs rbx st0 : *State
+          r12 regn : i64
+          r13 nm0 : reads *u8
+          r14 line0 : i64
+          r15 ri : *RegInfo
+          rbp counts0 : i64
+    stack w0 : *RegWalk
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov r, regn
+        mov name, nm0
+        mov line, line0
+        mov counts, counts0
+        call mark_changed(w0, st0, regn, line0, counts0)
+        lea st0.notes, ri
+        mov reg_at(ri, regn), ri
+        mov R_GOOD, ri.kind
+        mov nm0, ri.name
+        mov line0, ri.line
+        mov 0, ri.result_line
+        mov 0, ri.stack_addr
+        mov 1, ri.valued
+    }
+}
+
+function lose_reg {
+    regs rbx st0 : *State
+          r12 regn : i64
+          r13 line0 : i64
+          r14 byk : i64
+          r15 who : *Decl
+          rbp ri : *RegInfo
+    stack w0 : *RegWalk
+          counts0 : i64
+          skip : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov r, regn
+        mov line, line0
+        mov by, byk
+        mov callee, who
+        mov counts, counts0
+        mov 0, skip
+        if regn = RSP { mov 1, skip }
+        if regn = REG_NONE { mov 1, skip }
+        if skip != 0 { return }
+        call mark_changed(w0, st0, regn, line0, counts0)
+        lea st0.notes, ri
+        mov reg_at(ri, regn), ri
+        mov R_LOST, ri.kind
+        mov line0, ri.line
+        mov byk, ri.by
+        mov who, ri.callee
+        mov 0, ri.name
+        mov 0, ri.name2
+        mov 0, ri.result_line
+        mov 0, ri.stack_addr
+        mov 0, ri.valued
+    }
+}
+
+# A register's name, or "its stack place" for a stack note.
+function reg_text {
+    regs rbx regn : i64
+          r12 nm0 : reads *u8
+
+    preserve rbx, r12 {
+        mov r, regn
+        lea t_its_place, nm0
+        if regn < REG_N { mov reg_name(regn), nm0 }
+        mov nm0, nm
+    }
+}
+
+# The first register this declaration does not already use.
+function kept_by {
+    regs rbx d0 : *Decl
+          r12 i : i64
+          r13 regn : i64
+          r14 used : i64
+          r15 nm0 : reads *u8
+          rbp j : i64
+          r8 pa : *Param
+    stack np : i64
+          base : *Param
+          pr : i64
+          y : i64
+          hr : i64
+          rr : i64
+          sc : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        mov 0, nm0
+        if d0 = 0 {
+            mov nm0, keep
+            return
+        }
+        mov 0, i
+        loop {
+            cmp NKEEP, i
+            jge break
+            mov keep_order[i], regn
+            mov 0, used
+            mov decl_changes(d0, regn), y
+            if y != 0 { mov 1, used }
+            mov d0.has_result, hr
+            if hr != 0 {
+                mov d0.result_reg, rr
+                if rr = regn { mov 1, used }
+            }
+            mov d0.is_syscall, sc
+            if sc != 0 {
+                if regn = RAX { mov 1, used }
+            }
+            mov d0.nparams, np
+            mov d0.params, base
+            mov 0, j
+            loop {
+                cmp np, j
+                jge break
+                lea base[j], pa via rax
+                mov pa.reg, pr via rax
+                if pr = regn { mov 1, used }
+                inc j
+            }
+            if used = 0 {
+                mov reg_name(regn), nm0
+                mov nm0, keep
+                return
+            }
+            inc i
+        }
+        mov 0, keep
+    }
+}
+
+# Two notes count as the same when a loop's fixed point asks.
+# Lost reasons are not compared: two lost notes still match.
+function same_reg {
+    stack ka : i64
+          kb : i64
+          za : i64
+          zb : i64
+          na : reads *u8
+          nb : reads *u8
+          y : i64
+
+    mov 0, yes
+    mov a.kind, ka
+    mov b.kind, kb
+    if ka != kb { return }
+    mov a.original, za
+    mov b.original, zb
+    if za != zb { return }
+    mov a.valued, za
+    mov b.valued, zb
+    if za != zb { return }
+    mov 0, za
+    mov 0, zb
+    mov a.result_line, y
+    if y != 0 { mov 1, za }
+    mov b.result_line, y
+    if y != 0 { mov 1, zb }
+    if za != zb { return }
+    mov 0, za
+    mov 0, zb
+    mov a.stack_addr, y
+    if y != 0 { mov 1, za }
+    mov b.stack_addr, y
+    if y != 0 { mov 1, zb }
+    if za != zb { return }
+    if ka != R_GOOD {
+        mov 1, yes
+        return
+    }
+    mov a.name, na
+    mov b.name, nb
+    mov eq(na, nb), y
+    mov y, yes
+}
+
+function merge_reg {
+    regs rbx a0 : *RegInfo
+          r12 b0 : *RegInfo
+          r13 out0 : *RegInfo
+          r14 y : i64
+    stack ka : i64
+          kb : i64
+          na : reads *u8
+          nb : reads *u8
+          la : i64
+          lb : i64
+          oa : i64
+          ob : i64
+          ca : i64
+          cb : i64
+          ra : i64
+          rb : i64
+          ro : reads *u8
+          sa : i64
+          sb : i64
+          xa : i64
+          xb : i64
+          va : i64
+          vb : i64
+          both : i64
+          orig : i64
+          kept : i64
+          made : i64
+          val : i64
+          stmp : i64
+
+    preserve rbx, r12-r14 {
+        mov a, a0
+        mov b, b0
+        mov out, out0
+        mov a0.kind, ka
+        mov b0.kind, kb
+        mov a0.name, na
+        mov b0.name, nb
+        mov a0.line, la
+        mov b0.line, lb
+        mov a0.original, oa
+        mov b0.original, ob
+        mov a0.changed_line, ca
+        mov b0.changed_line, cb
+        mov a0.result_line, ra
+        mov b0.result_line, rb
+        mov a0.result_of, ro
+        mov a0.result_stamp, sa
+        mov b0.result_stamp, sb
+        mov a0.stack_addr, xa
+        mov b0.stack_addr, xb
+        mov a0.valued, va
+        mov b0.valued, vb
+        mov 0, both
+        if ka = R_GOOD {
+            if kb = R_GOOD { mov 1, both }
+        }
+        mov 0, y
+        if both = 1 { mov eq(na, nb), y }
+        if both = 1 {
+            call copy_reg(out0, a0)
+            if y = 0 {
+                mov R_LOST, out0.kind
+                mov BY_NAME, out0.by
+                mov nb, out0.name
+                mov lb, out0.line
+                mov na, out0.name2
+                mov la, out0.line2
+            }
+        }
+        if both = 0 {
+            if ka != R_GOOD { call copy_reg(out0, a0) }
+            if ka = R_GOOD { call copy_reg(out0, b0) }
+        }
+        mov 0, orig
+        if oa != 0 {
+            if ob != 0 { mov 1, orig }
+        }
+        mov orig, out0.original
+        mov ca, made
+        if made = 0 { mov cb, made }
+        mov made, out0.changed_line
+        mov 0, kept
+        if ra != 0 {
+            if rb != 0 {
+                mov ra, out0.result_line
+                mov ro, out0.result_of
+                mov sa, stmp
+                if sb < sa { mov sb, stmp }
+                mov stmp, out0.result_stamp
+                mov 1, kept
+            }
+        }
+        if kept = 0 {
+            mov 0, out0.result_line
+            mov 0, out0.result_of
+            mov 0, out0.result_stamp
+        }
+        mov xa, made
+        if made = 0 { mov xb, made }
+        mov made, out0.stack_addr
+        mov 0, val
+        if va != 0 {
+            if vb != 0 { mov 1, val }
+        }
+        mov val, out0.valued
+    }
+}
+
+function merge_flags {
+    regs rbx a0 : *RegFlags
+          r12 b0 : *RegFlags
+          r13 out0 : *RegFlags
+    stack sa : *Stmt
+          sb : *Stmt
+          aa : i64
+          bb : i64
+          m : i64
+          mb : i64
+
+    preserve rbx, r12, r13 {
+        mov a, a0
+        mov b, b0
+        mov out, out0
+        mov a0.setter, sa
+        mov b0.setter, sb
+        if sa != 0 {
+            if sa = sb {
+                call copy_flags(out0, a0)
+                mov a0.allowed, aa
+                mov b0.allowed, bb
+                and bb, aa
+                mov aa, out0.allowed
+                return
+            }
+        }
+        if sa = 0 {
+            if sb != 0 {
+                call copy_flags(out0, a0)
+                return
+            }
+        }
+        if sb = 0 {
+            if sa != 0 {
+                call copy_flags(out0, b0)
+                return
+            }
+        }
+        if sa = 0 {
+            if sb = 0 {
+                call copy_flags(out0, a0)
+                mov a0.mixed, m
+                mov b0.mixed, mb
+                or mb, m
+                mov m, out0.mixed
+                return
+            }
+        }
+        call copy_flags(out0, a0)
+        mov 0, out0.setter
+        mov 0, out0.allowed
+        mov 0, out0.lost_line
+        mov 1, out0.mixed
+    }
+}
+
+function merge_state {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 out0 : *State
+          r14 mark0 : *Stmt
+          r15 i : i64
+    stack aa : *RegInfo
+          bb : *RegInfo
+          oo : *RegInfo
+          sa : *Stmt
+          sb : *Stmt
+          fa : *RegFlags
+          fb : *RegFlags
+          fo : *RegFlags
+          la : *Stmt
+          lb : *Stmt
+          sta : i64
+          stb : i64
+          stmp : i64
+          reach : i64
+          base : *RegInfo
+          raw : *u8
+
+    preserve rbx, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov out, out0
+        mov mark, mark0
+        mov a0.reachable, reach
+        if reach = 0 {
+            call copy_state(out0, b0)
+            return
+        }
+        mov b0.reachable, reach
+        if reach = 0 {
+            call copy_state(out0, a0)
+            return
+        }
+        call copy_state(out0, a0)
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea a0.notes, base via rax
+            mov reg_at(base, i), aa
+            lea b0.notes, base via rax
+            mov reg_at(base, i), bb
+            lea out0.notes, base via rax
+            mov reg_at(base, i), oo
+            call merge_reg(aa, bb, oo)
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov a0.saved_by[i], sa
+            mov b0.saved_by[i], sb
+            mov 0, out0.saved_by[i]
+            if sa != 0 {
+                if sb != 0 {
+                    if sa = sb {
+                        mov sa, out0.saved_by[i]
+                        if sa != mark0 {
+                            lea a0.saved, base via rax
+                            mov reg_at(base, i), aa
+                            lea b0.saved, base via rax
+                            mov reg_at(base, i), bb
+                            lea out0.saved, base via rax
+                            mov reg_at(base, i), oo
+                            call merge_reg(aa, bb, oo)
+                            mov a0.saved_stamp[i], sta
+                            mov b0.saved_stamp[i], stb
+                            mov sta, stmp
+                            if stb > sta { mov stb, stmp }
+                            mov stmp, out0.saved_stamp[i]
+                        }
+                    }
+                    if sa != sb { mov mark0, out0.saved_by[i] }
+                }
+            }
+            inc i
+        }
+        mov 0, out0.last_plain
+        mov a0.last_plain, la
+        mov b0.last_plain, lb
+        if la != 0 {
+            if lb != 0 {
+                if la = lb { mov la, out0.last_plain }
+                if la != lb { mov mark0, out0.last_plain }
+            }
+        }
+        lea a0.flags, fa via rax
+        lea b0.flags, fb via rax
+        lea out0.flags, fo via rax
+        call merge_flags(fa, fb, fo)
+    }
+}
+
+function same_state {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 mark0 : *Stmt
+          r14 i : i64
+          r15 y : i64
+    stack aa : *RegInfo
+          bb : *RegInfo
+          sa : *Stmt
+          sb : *Stmt
+          fa : i64
+          fb : i64
+          pa : *Stmt
+          pb : *Stmt
+          need : i64
+          base : *RegInfo
+          raw : *u8
+
+    preserve rbx, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov mark, mark0
+        mov a0.reachable, fa
+        mov b0.reachable, fb
+        if fa != fb {
+            mov 0, yes
+            return
+        }
+        if fa = 0 {
+            mov 1, yes
+            return
+        }
+        mov REG_N, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea a0.notes, base via rax
+            mov reg_at(base, i), aa
+            lea b0.notes, base via rax
+            mov reg_at(base, i), bb
+            mov same_reg(aa, bb), y
+            if y = 0 {
+                mov 0, yes
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            lea a0.notes, base via rax
+            mov reg_at(base, i), aa
+            lea b0.notes, base via rax
+            mov reg_at(base, i), bb
+            mov same_reg(aa, bb), y
+            if y = 0 {
+                mov 0, yes
+                return
+            }
+            mov a0.saved_by[i], sa
+            mov b0.saved_by[i], sb
+            if sa != sb {
+                mov 0, yes
+                return
+            }
+            mov 0, need
+            if sa != 0 {
+                if sa != mark0 { mov 1, need }
+            }
+            if need = 1 {
+                lea a0.saved, base via rax
+                mov reg_at(base, i), aa
+                lea b0.saved, base via rax
+                mov reg_at(base, i), bb
+                mov same_reg(aa, bb), y
+                if y = 0 {
+                    mov 0, yes
+                    return
+                }
+            }
+            inc i
+        }
+        mov a0.last_plain, pa
+        mov b0.last_plain, pb
+        if pa != pb {
+            mov 0, yes
+            return
+        }
+        mov a0.flags.setter, pa
+        mov b0.flags.setter, pb
+        if pa != pb {
+            mov 0, yes
+            return
+        }
+        mov a0.flags.mixed, fa
+        mov b0.flags.mixed, fb
+        if fa != fb {
+            mov 0, yes
+            return
+        }
+        mov a0.flags.allowed, fa
+        mov b0.flags.allowed, fb
+        if fa != fb {
+            mov 0, yes
+            return
+        }
+        mov 1, yes
+    }
+}
+
+# A name is read: its register must hold that name.  The first error wins.
+function read_name {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 regn : i64
+          r14 line0 : i64
+          r15 nm0 : reads *u8
+          rbp ri : *RegInfo
+    stack path0 : *u8
+          rnm : reads *u8
+          held : reads *u8
+          other : reads *u8
+          other2 : reads *u8
+          oline : i64
+          kindk : i64
+          byk : i64
+          y : i64
+          keep : reads *u8
+          who : *Decl
+          cnm : reads *u8
+          quiet : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov r, regn
+        mov name, nm0
+        mov line, line0
+        lea st0.notes, ri
+        mov reg_at(ri, regn), ri
+        mov w0.path, path0
+        mov reg_text(regn), rnm
+        mov ri.kind, kindk
+        mov ri.line, oline
+        if kindk = R_GOOD {
+            mov ri.name, held
+            mov eq(held, nm0), y
+            if y = 1 {
+                mov 0, ri.result_line
+                return
+            }
+        }
+        mov w0.quiet, quiet
+        if quiet > 0 { return }
+        if kindk = R_EMPTY {
+            call eprint(path0, ":", line0, ": error: ", nm0, " has no value here\n    Nothing writes ", nm0, " before this line on at least one path to it.\n")
+            call exit(1)
+        }
+        if kindk = R_GOOD {
+            mov ri.name, held
+            mov ri.line, oline
+            if oline = 0 {
+                call eprint(path0, ":", line0, ": error: ", nm0, " has no value here: ", rnm, " holds ", held, "\n    ", nm0, " and ", held, " are two names for ", rnm, ".  It came in holding ", held, ".\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", nm0, " was destroyed by ", held, " on line ", oline, "\n    ", nm0, " and ", held, " are two names for ", rnm, "; writing one destroys the other.\n")
+            call exit(1)
+        }
+        mov ri.by, byk
+        mov ri.callee, who
+        lea t_empty, cnm
+        if who != 0 {
+            mov who.name, cnm via rax
+            if cnm = 0 { lea t_empty, cnm }
+        }
+        if byk = BY_NAME {
+            mov ri.name, other
+            mov ri.name2, other2
+            mov ri.line, oline
+            mov 0, y
+            if other != 0 { mov eq(other, nm0), y }
+            if y = 1 {
+                mov other2, other
+                mov ri.line2, oline
+            }
+            mov 0, y
+            if other != 0 {
+                if oline = 0 { mov 1, y }
+            }
+            if y = 1 {
+                call eprint(path0, ":", line0, ": error: ", nm0, " has no value here on at least one path: there ", rnm, " still holds ", other, ", which it came in with\n    ", nm0, " and ", other, " are two names for ", rnm, "; writing one destroys the other.\n")
+                call exit(1)
+            }
+            if other = 0 {
+                call eprint(path0, ":", line0, ": error: ", nm0, " has no value here on at least one path: ", rnm, " may hold another name\n    On some path to this line another name for ", rnm, " was written.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", nm0, " was destroyed by ", other, " on line ", oline, "\n    ", nm0, " and ", other, " are two names for ", rnm, "; writing one destroys the other.\n")
+            call exit(1)
+        }
+        if byk = BY_CALL {
+            mov kept_by(who), keep
+            if keep != 0 {
+                call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which ", cnm, " on line ", oline, " destroys\n    Put it in a register ", cnm, " keeps, such as ", keep, ", or preserve it first.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which ", cnm, " on line ", oline, " destroys\n    Preserve it first.\n")
+            call exit(1)
+        }
+        if byk = BY_ARGS {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which loading the arguments of ", cnm, " on line ", oline, " destroys\n    ", rnm, " is where ", cnm, " takes an argument.  Keep ", nm0, " in another register, or preserve it first.\n")
+            call exit(1)
+        }
+        if byk = BY_SCRATCH {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the scratch work on line ", oline, " destroys\n    Name another scratch register with via on that line, or keep ", nm0, " in another register.\n")
+            call exit(1)
+        }
+        if byk = BY_CARRY {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which loading the arguments of ", cnm, " on line ", oline, " uses to carry a value\n    An xmm register and a whole-number register read each other there.  Keep ", nm0, " in another register.\n")
+            call exit(1)
+        }
+        if byk = BY_VIA {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which via ", rnm, " on line ", oline, " destroys\n    Name a different register with via, or keep ", nm0, " in another register.\n")
+            call exit(1)
+        }
+        if byk = BY_SHIFT {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the shift on line ", oline, " destroys\n    A shift by a variable puts its count in cl.  Keep ", nm0, " in another register, or keep the count in rcx.\n")
+            call exit(1)
+        }
+        if byk = BY_DIV {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the division on line ", oline, " destroys\n    Division uses rax and rdx.  Keep ", nm0, " in another register, or preserve it first.\n")
+            call exit(1)
+        }
+        if byk = BY_ASM {
+            call eprint(path0, ":", line0, ": error: ", nm0, " is in ", rnm, ", which the asm block on line ", oline, " destroys\n    The block lists ", rnm, " in changes.  Keep ", nm0, " in another register, or preserve it first.\n")
+            call exit(1)
+        }
+    }
+}
+
+# Piece 11 fills these in.  The walk calls them and they record nothing.
+function note_state {
+    return
+}
+
+function note_jump {
+    return
+}
+
+function note_never {
+    return
+}
+
+function is_ucomi {
+    regs rbx s0 : *Stmt
+          r12 ans : i64
+          r13 y : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov 0, ans
+        mov is_op(s0, "ucomisd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "ucomiss"), y
+        if y != 0 { mov 1, ans }
+        mov ans, yes
+    }
+}
+
+function writes_only {
+    regs rbx s0 : *Stmt
+          r12 ans : i64
+          r13 y : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov 0, ans
+        mov is_op(s0, "sqrtsd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "sqrtss"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "cvtsi2sd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "cvtsi2ss"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "cvtss2sd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "cvtsd2ss"), y
+        if y != 0 { mov 1, ans }
+        mov ans, yes
+    }
+}
+
+function keeps_flags {
+    regs rbx s0 : *Stmt
+          r12 ans : i64
+          r13 y : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov writes_only(s0), ans
+        if ans != 0 {
+            mov ans, yes
+            return
+        }
+        mov is_op(s0, "addsd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "subsd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "mulsd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "divsd"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "addss"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "subss"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "mulss"), y
+        if y != 0 { mov 1, ans }
+        mov is_op(s0, "divss"), y
+        if y != 0 { mov 1, ans }
+        mov ans, yes
     }
 }
 

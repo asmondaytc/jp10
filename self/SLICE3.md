@@ -13,7 +13,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
 9. jp10 names, where, places and public. Names are below. A later shorten of that walk is under the names stop. Where and public are 9b, below, with their own stop.
-10. The register walk.
+10. The register walk. Notes on a register, and how two paths meet, are below. The line walk is not written, and place_funcs does not call it.
 11. The register report.
 
 ## Piece 1
@@ -558,6 +558,21 @@ The growth since `e81c58f`, same reading. These rows overlap, and they do not su
 | `preserve` | 16 lines | 73 |
 | a call moved into a name, then tested | 37 pairs | 408 |
 | `if` where C would write `else if` | the walk reads 296 in 171 chains; it read 285 in 164 on the names tree | |
+
+### Register walk
+
+This piece is the path walk in `src/regcheck.c`: through `jump_sides` (lines 1–2013) and `regcheck_function` (from line 2053). The text of `jp10 regs` (lines 2014–2052) is piece 11. The helpers that only format that text are empty calls. Together the C is 1,657 lines, 8,012 words, 63,363 characters. Four times that is 32,048 words.
+
+The notes are in, and `place_funcs` does not call them. A note says whether a register is empty, holds a name, or lost that name. The merge of two paths follows the C field for field. Reading a name prints the first error. The flag checks, preserve and restore, and the walk of each line are still ahead.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `4d87203` | 981 | 4,038 | 28,500 |
+| the C slice | 1,657 | 8,012 | 63,363 |
+
+The growth so far is 0.50 times that C. The stop is 32,048 words, so this slice is under it by 28,010. The whole checker is 19,957 lines, 81,513 words, 608,117 characters.
+
+`./jp10 check self/check.j10` and `./jp10 build self/check.j10` both finished with nothing on stderr. `sh self/test.sh` was not run. The walk is not called, so the comparison cannot change. `make check` was not run. `self/ptree.j10` was not edited. The awkward walk was not re-run for this unfinished slice.
 
 ## From main
 
