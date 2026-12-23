@@ -1,0 +1,44 @@
+# less: pages, searching, options, long lines, help, another size
+run /usr/bin/less -M sample.c
+look stdio.h
+key space \x20
+look line 25
+type jjj
+key Down \eOB
+key Up \eOA
+type kk
+look
+key Prior \e[5~
+look
+key Next \e[6~
+look
+type b
+type kk
+look
+type /line 4
+key Return \r
+look line 4
+type nnN
+look
+type G
+look return 0
+type y
+look
+type -S
+key Return \r
+look
+key Right \eOC
+look
+key Left \eOD
+look
+size 60 12
+look
+type g
+look stdio.h
+size 80 24
+look
+type h
+look SUMMARY
+type q
+look
+type q

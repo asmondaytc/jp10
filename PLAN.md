@@ -1987,7 +1987,7 @@ functions
 *For 2.0* (Ted decides; the counts are from stage 12's parts 2 to 4, about 6,500 lines):
 
 - **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
-- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none. Part 4: 35 places, and 10 not checked; 45 and 12 in all.
+- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none. Part 4: 35 places, and 10 not checked; 45 and 12 in all. Part 5: two fewer, as jpterm uses `run_exec`; 43 and 12.
 - **`fit` with a way out that can't happen:** 45 times. **Could the checker accept a `fit` it can prove, such as after `and 0xFF`? (Ted, Dec 23, 2026.)** Each of the 45 was read, for what a proof would need:
 
   | What it would need | Times | Which |
@@ -2333,7 +2333,17 @@ functions
 - *Awkward in JP10:* `else if` none, 23 in all. The other counts are in "For 2.0".
 - *System calls:* 35 places, 32 in `jppty` and 3 in `jpterm`. **Not checked: 10:** `close` 3, `rt_sigprocmask` 2, and `clock_gettime`, `rt_sigaction`, `setsid`, `poll` and `write` 1 each. Only the `write` could matter: it tells why a program did not start, and were it lost, jpterm would end with 127 and no words.
 
-Part 5 waits for Ted's word.
+*Part 5 (real programs, and measured): done (Dec 23, 2026).* `tests/jpterm/real.sh`, with a file of keys for each program in `tests/jpterm/sessions/`; in section 32.
+
+- *How it is checked:* the same keys go to the program twice: from `ptyrun`, which has a terminal and no window, and as real key presses in jpterm's window. At each place where nothing more comes, the window has to show what the screen model makes of all the program sent `ptyrun` up to there, every pixel; and at the end both have the same status. bash: 26 places (editing, history, completion, `Ctrl+R`, jobs with `Ctrl+Z` and `fg`, `Ctrl+C` in `yes`, colours, two other sizes). less: 20 (pages, searching, long lines, help, two sizes). vi: 26 (typing, undo, two windows, colours, two sizes, saving, a command). `menu`, and `keys` and `fail`, with `lib/term`: 9 and 2. In the three builds.
+- *Also:* 10 MB at once, with limits; and the window closed while `yes`, a pipe, `menu`, `cat`, vi or less runs in bash: nothing is left. Three more broken copies, 21 in all.
+- *Found:* no fault in jpterm. bash takes a terminal that is not its own by itself, so a broken copy that does not give it one is not seen with bash; the check of what a program hears when the window closes sees it.
+- *Ted's limits for the recordings hold here too:* a home folder made for it, no variables but a few, no startup files or history, and no network where `unshare` may take it away.
+- *Measured beside xterm* (`bench/jpterm/RESULTS.md`): 10 MB of text in 78 ms (xterm 305), of colours in 95 ms (5,256), 304 KB of memory (6,876 of its own), and in a minute of nothing not awake once (nor is xterm). The targets were a second, 10 MB, and nothing.
+- *Awkward in JP10:* nothing new, as no JP10 was written but a move: `jppty`'s own search of PATH is gone (107 lines), and `run_exec` in `process` does it.
+- *System calls:* none new. `jppty` has two places less, both `execve`, both checked. So the stage has 43 places, and 12 not checked.
+
+Part 6 waits for Ted's word.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

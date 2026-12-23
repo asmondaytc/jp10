@@ -1,0 +1,95 @@
+# bash: editing a line, history, completion, jobs, colours, another size
+run /usr/bin/bash --norc --noprofile
+look $
+type unset HISTFILE
+key Return \r
+type ls --color=always things
+key Return \r
+look a long name
+type echo one two three
+key ctrl+a \x01
+key Right \e[C
+key Right \e[C
+key Right \e[C
+key Right \e[C
+key Right \e[C
+type NEW 
+key ctrl+e \x05
+type  four
+key ctrl+w \x17
+type five
+key Return \r
+look NEW one two three five
+type echo a line that is so long that it goes on in the next row, because the window has only 80 columns
+look has only 80 columns
+key Home \e[H
+type echo 
+key End \e[F
+type  end
+key Left \e[D
+key Left \e[D
+key BackSpace \x7f
+key Delete \e[3~
+look
+key Return \r
+look
+key Up \e[A
+key Up \e[A
+look $ echo NEW one two three five
+key ctrl+u \x15
+type cat th
+key Tab \t
+type ap
+key Tab \t
+key Tab \t
+look apricot
+type ple
+key Return \r
+look an apple
+key ctrl+r \x12
+type one
+look reverse-i-search
+key ctrl+g \x07
+look
+type printf '\\e[1;31mred\\e[0m \\e[4munder\\e[0m \\e[48;5;25mblue\\e[K\\e[0m\\n\\u17elu\\u165 \\u4e2d\\u6587\\n'
+key Return \r
+look red under blue
+type cat
+key Return \r
+type typed to cat
+key Return \r
+look typed to cat
+key ctrl+z \x1a
+look Stopped
+type fg
+key Return \r
+look
+key ctrl+d \x04
+look
+type sleep 100
+key Return \r
+look
+key ctrl+c \x03
+look ^C
+type yes
+key Return \r
+wait 500
+key ctrl+c \x03
+wait 300
+key ctrl+l \x0c
+look $
+type head -30 sample.c
+key Return \r
+look line 25
+size 55 16
+look
+type stty size
+key Return \r
+look 16 55
+size 111 28
+look
+type stty size; echo $TERM
+key Return \r
+look 28 111
+type exit 3
+key Return \r

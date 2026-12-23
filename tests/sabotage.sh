@@ -55,7 +55,7 @@ cases() {
 27 tools/hdrcheck tools/mutate tools/xwdpng tools/gtksee.c gtk/x11.sh
 30 tools/fontpaint tools/xfake tools/xside.c tools/mutate jpterm/x11.sh jpterm/record-keys.sh jpterm/display.sh
 31 tools/screenagree tools/mutate jpterm/sizes.sh
-32 tools/screenagree tools/mutate tools/fontpaint tools/xfake tools/termscene tools/xside.c jpterm/term.sh
+32 tools/screenagree tools/mutate tools/fontpaint tools/xfake tools/termscene tools/xside.c jpterm/term.sh jpterm/real.sh tools/ptyrun
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all

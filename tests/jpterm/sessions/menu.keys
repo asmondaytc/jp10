@@ -1,0 +1,18 @@
+# menu, with lib/term: arrows, another size, choosing; and Ctrl+C in it
+run /bin/sh -c './menu; echo "status $?"; read x; ./menu; echo "status $?"; read x; exit 5'
+look Choose
+key Down \e[B
+key Down \e[B
+look
+size 100 30
+look
+size 80 24
+look
+key Up \e[A
+key Return \r
+look You chose
+key Return \r
+look Choose
+key ctrl+c \x03
+look status 130
+key Return \r

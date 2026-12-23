@@ -1,0 +1,26 @@
+# keys, with lib/term: the number of each key it read; and fail
+run /bin/sh -c './keys; ./fail; echo "status $?"; read x'
+look
+type abc
+key Up \e[A
+key Down \e[B
+key Left \e[D
+key Right \e[C
+key Home \e[H
+key End \e[F
+key Insert \e[2~
+key Delete \e[3~
+key Prior \e[5~
+key Next \e[6~
+key F1 \eOP
+key F5 \e[15~
+key F12 \e[24~
+key Tab \t
+key BackSpace \x7f
+key ctrl+a \x01
+wait 100
+key Escape \e
+wait 300
+type q
+look status 3
+key Return \r

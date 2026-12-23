@@ -5960,19 +5960,21 @@ fi      # section 31
 if section 32; then
 
 # Never on the screen in use, and never your shell or your home folder:
-# tests/jpterm/term.sh sees to both.
+# tests/jpterm/term.sh sees to both, and real.sh, which has the real programs.
 JR="$OUT/jpterm"
 rm -rf "$JR"
 mkdir -p "$JR"
 JT=tests/jpterm
 jt_missing=""
-for tool in Xvfb xdotool; do
+for tool in Xvfb xdotool bash; do
     have $tool || jt_missing="$jt_missing $tool"
 done
 [ -f /usr/include/X11/Xlib.h ] || jt_missing="$jt_missing Xlib's headers"
 jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which counts its memory
     mkdir -p "$1/heap"
-    cp apps/jpterm/*.j10 $JT/jpshow.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene "$JR/xside" "$JR"/many.* "$1/"
+    cp apps/jpterm/*.j10 $JT/jpshow.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene tests/tools/ptyrun "$JR/xside" "$JR"/many.* "$1/"
+    mkdir -p "$1/programs"
+    cp "$JR"/programs/* "$1/programs/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
     cp "$1"/*.j10 "$1/heap/"
     tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
@@ -5989,7 +5991,14 @@ elif ! gcc -std=c99 -Wall -Wextra -O1 -o "$JR/xside" tests/tools/xside.c -lX11 >
 else
     for k in $(q "1 2" "1 2 3 4 5 6 7 8 9 10 11 12"); do tests/tools/screenagree bytes $((k * 1000)) 40 > "$JR/many.$k"; done
     for f in "$JR"/many.*; do [ -s "$f" ] || bad "screenagree makes sequences for jpterm" "${f##*/} is empty"; done
-    jt_parts="load paint talk ends"
+    mkdir -p "$JR/programs"
+    for f in tests/menu tests/term/keys tests/term/fail; do
+        jbuild normal $f.j10 > "$JR/gcc.err" 2>&1 && cp $f "$JR/programs/" || bad "$f builds, to run in jpterm" "$(head -4 "$JR/gcc.err")"
+    done
+    jt_parts="load paint talk ends bash menu keys big shut"
+    if [ -x /usr/bin/less ]; then jt_parts="$jt_parts less"; else skip "less in jpterm (section 32)" "less (Debian and Ubuntu: apt install less)" 3; fi
+    if /usr/bin/vi --version 2> /dev/null | grep -q '^VIM '; then jt_parts="$jt_parts vi"; else skip "vi in jpterm (section 32)" "Vim as vi (Debian and Ubuntu: apt install vim-tiny)" 3; fi
+    jt_script() { case $1 in load|paint|talk|ends) echo $JT/term.sh ;; *) echo $JT/real.sh ;; esac; }     # PART
     for kind in normal junk check; do
         if ! jt_build "$JR/$kind" $kind; then
             bad "jpterm builds ($kind build)" "$(head -4 "$JR/$kind/build.out")"
@@ -6003,7 +6012,7 @@ else
         short=$(basename "$1" .mut)
         case $short in load_patience) ;; *) JP10_BROKEN=1; export JP10_BROKEN ;; esac      # (that one takes its time)
         jt_build "$JR/$short" normal "$1" || return
-        sh $JT/term.sh "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
+        sh $(jt_script ${short%%_*}) "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
     }
     # (they wait most of the time)
     n=0
@@ -6011,7 +6020,7 @@ else
         case $one in
             *.mut) jt_broken "$one" & ;;
             *) [ ! -x "$JR/${one%/*}/jpterm-heap" ] \
-                   || sh $JT/term.sh "$JR/${one%/*}" ${one%/*} ${one#*/} > "$JR/$one.out" 2>&1 & ;;
+                   || sh $(jt_script ${one#*/}) "$JR/${one%/*}" ${one%/*} ${one#*/} > "$JR/$one.out" 2>&1 & ;;
         esac
         n=$((n + 1))
         [ "$JOBS" -gt 1 ] && [ $((n % 4)) != 0 ] || wait

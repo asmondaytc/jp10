@@ -1,0 +1,7 @@
+# Backspace sends what Ctrl+H does.
+file xkeys.j10
+old
+            mov 127, b
+new
+            mov 8, b
+end

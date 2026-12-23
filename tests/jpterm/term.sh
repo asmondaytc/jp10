@@ -16,49 +16,9 @@
 WHO=jpterm
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"
+. "$T/window.sh"
 export LC_ALL=C
 
-window() { id=$(timeout 5 xdotool search --onlyvisible --class '^jpterm'); [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]; }
-term() {        # COMMAND...: jpterm runs it; its process in $show, its window in $id
-    : > "$W/err"
-    env --default-signal=HUP,TERM "$D/${PROGRAM:-jpterm}" "$@" 2> "$W/err" &
-    show=$!
-    await window
-}
-ended() {       # STATUS: does it end, so, by itself?
-    if await sh -c "! kill -0 $show 2> /dev/null"; then
-        wait $show
-        status=$?
-    else
-        status="still running"
-        kill -9 $show
-        wait $show 2> /dev/null
-    fi
-    show=
-    [ "$status" = "$1" ]
-}
-over() {        # what a check that failed did not end
-    [ -z "$show" ] || { kill -9 $show; wait $show; } 2> /dev/null
-    show=
-}
-quit() { "$D/xside" quit "$id"; ended 0; }
-# Does the window show what the model makes of FILE?  CURSOR is block, outline
-# or bare; then the window's size, and what jpshow is told: a size, and others
-# it got later
-shows() {       # FILE CURSOR WIDE HIGH JPSHOW'S...
-    file=$1 cursor=$2 w=$3 h=$4
-    shift 4
-    "$D/jpshow" "$@" < "$file" > "$W/dump" && "$D/termscene" "$w" "$h" "$cursor" < "$W/dump" > "$W/scene" \
-        || { echo "no scene of $file" > "$W/seen"; return 1; }
-    k=0
-    while :; do
-        "$D/xside" picture "$id" "$W/seen.ppm" 2> /dev/null
-        "$D/fontpaint" "$T/../../apps/jpterm/font" "$W/scene" "$W/seen.ppm" > "$W/seen" 2>&1 && return 0
-        k=$((k + 1))
-        [ $k -lt 30 ] || return 1
-        sleep 0.1
-    done
-}
 # A program that writes FILE as it is, says so, and then only reads
 writes() {      # FILE
     rm -f "$W/done"
@@ -374,6 +334,7 @@ hears() {       # WHAT STATUS COMMAND
     ended "$2"
     [ "$status" = "$2" ] && [ "$(cat "$W/heard" 2>&1)" = HUP ] && ! kill -0 "$child" 2> /dev/null \
         && [ "$(tail -1 "$W/err")" = "$none" ] || said="$said $1: status $status, heard $(cat "$W/heard" 2>&1), $(cat "$W/err")."
+    kill "$child" 2> /dev/null         # (one that a broken copy told nothing)
 }
 said=
 hears "the close button" 0 '"$D/xside" quit "$id"'
@@ -458,5 +419,6 @@ $none" ]; then
     pass "the X server is killed while a program prints: a line that says so, HUP for the program, and nothing left"
 else
     fail "the X server is killed" "status $status, heard $(cat "$W/heard" 2>&1)" "$(cat "$W/err")"
+    kill "$child" 2> /dev/null
 fi
 fi
