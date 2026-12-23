@@ -64,11 +64,16 @@ fake() {        # xfake's arguments: its number in $fake
     until [ -s "$W/fake.display" ] || [ $k -ge 2000 ]; do k=$((k + 1)); sleep 0.005; done
     fake=$(cat "$W/fake.display")
 }
+only_one() {    # is there one window of xdemo's, in $id?  The last one's may be on its way out
+    id=$(timeout 5 xdotool search --name '^xdemo')
+    [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]
+}
+find_window() { await only_one; }
 demo() {        # xdemo's arguments: starts it, and waits for its window, in $id
     "$D/xdemo" "$@" > "$W/out" 2>&1 &
     show=$!
     await grep -q '^draw ' "$W/out"
-    id=$(timeout 5 xdotool search --name '^xdemo' | head -1)
+    [ "$1" = error ] || find_window     # that one ends by itself
 }
 ended() {       # STATUS: did xdemo end, so?  What it said is in out
     if await sh -c "! kill -0 $show 2> /dev/null"; then
@@ -191,7 +196,7 @@ DISPLAY="unix:$number.0" "$D/xdemo" > "$W/out" 2>&1 &
 show=$!
 await grep -q '^draw ' "$W/out"
 DISPLAY=":$number"                     # xdotool knows no other way to write it
-id=$(timeout 5 xdotool search --name '^xdemo' | head -1)
+find_window
 "$D/xside" quit "$id"
 said "DISPLAY as unix:N.0 is that display" 0 "open\ndraw 0 0 420 200\nclose\n$END"
 fi
@@ -440,7 +445,7 @@ for piece in 1 7; do
     await grep -q '^draw ' "$W/out"
     DISPLAY=":$N"
     export DISPLAY
-    id=$(timeout 5 xdotool search --name '^xdemo' | head -1)
+    find_window
     looks "all that comes and goes in pieces of $piece" "$T/scene"
     "$D/xside" quit "$id"
     ended 0
