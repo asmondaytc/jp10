@@ -19625,7 +19625,10 @@ function start {
         }
         mov eq(path0, "where"), y
         if y = 1 {
-            if argc != 5 {
+            mov 0, ok
+            if argc = 5 { mov 1, ok }
+            if argc = 6 { mov 1, ok }
+            if ok = 0 {
                 call eprint(t_cmd_usage)
                 call exit(2)
             }
@@ -19638,20 +19641,36 @@ function start {
             }
             lea t_sys, def
             mov copy_name(def), syscall_file
+            if argc = 6 {
+                mov argv[5], syscall_file via rax
+            }
             mov argv[2], path0
             mov argv[4], nm via rax
             mov read_one(path0), prog
+            mov prog.is_lib, y
+            if y != 0 {
+                mov prog.unit_line, y
+                mov prog.unit, spell via rax
+                call eprint(path0, ":", y, ": error: ", path0, " is a library, not a program\n    A program starts with program NAME and has use ", spell, ".  jp10 check and jp10 asm take a library.\n")
+                call exit(1)
+            }
             call where_report(prog, line, nm)
             call exit(0)
         }
         mov eq(path0, "public"), y
         if y = 1 {
-            if argc != 3 {
+            mov 0, ok
+            if argc = 3 { mov 1, ok }
+            if argc = 4 { mov 1, ok }
+            if ok = 0 {
                 call eprint(t_cmd_usage)
                 call exit(2)
             }
             lea t_sys, def
             mov copy_name(def), syscall_file
+            if argc = 4 {
+                mov argv[3], syscall_file via rax
+            }
             mov argv[2], path0
             mov read_one(path0), prog
             mov prog.is_lib, y

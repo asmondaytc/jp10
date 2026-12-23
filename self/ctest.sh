@@ -9,7 +9,10 @@
 # libraries beside it, so both checkers find the same files.  A sibling
 # NAME.syscalls of the original program is the declarations file for
 # both.  An accepted file (./jp10 check exits 0) must match on stdout,
-# stderr and status.
+# stderr and status.  where and public are compared the same way, on
+# every one of those files.  where is run for a sample of names from
+# the file: one declaration, one function, one regs or stack name, and
+# one more, up to four.  A file with none still runs where once.
 # A padding warning is part of this piece.  A file ./jp10 check rejects
 # must match when its first error is one this piece owns.  Anything else
 # it rejects is counted as later.  A pointer stepped by the wrong number
@@ -469,7 +472,214 @@ if [ "$later_d" -ne 0 ]; then
     sort "$tmp/later-differ" | uniq -c | sort -nr | head -n 40
 fi
 
-if [ "$fail" -ne 0 ]; then
+check_fail=$fail
+
+# Up to four names: a declaration, a function, a regs or stack name, and
+# one more.  The line is the line that name is written on.  A file with
+# no name still produces one where command.
+sample_where() {
+    awk '
+        function ident(s) { return s ~ /^[A-Za-z_][A-Za-z0-9_]*$/ }
+        function isreg(s) {
+            return s ~ /^(rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|r[0-9]+|xmm[0-9]+)$/
+        }
+        function add(kind, ln, name) {
+            sub(/\{$/, "", name)
+            if (!ident(name)) return
+            if (name in any) return
+            any[name] = 1
+            n[kind]++
+            item[kind, n[kind]] = ln " " name
+            oline[++norder] = ln " " name
+        }
+        function declname(    i, w) {
+            i = 1
+            if ($i == "public") i++
+            w = $i
+            if (w != "const" && w != "data" && w != "text" && w != "struct" && w != "buffers" && w != "c" && w != "callback")
+                return ""
+            i++
+            if ($i == "public") i++
+            w = $i
+            sub(/\{$/, "", w)
+            return w
+        }
+        /^[[:space:]]*$/ {
+            if (sec == "decl" || sec == "buf") sec = "top"
+            inrun = ""
+            next
+        }
+        /^[[:space:]]*#/ { next }
+        {
+            if (first == "") {
+                for (i = 1; i <= NF; i++) {
+                    w = $i
+                    sub(/[^A-Za-z0-9_].*/, "", w)
+                    if (ident(w)) { first = NR " " w; break }
+                }
+            }
+        }
+        /^functions[[:space:]]*(#.*)?$/ { sec = "fn"; inrun = ""; next }
+        /^code[[:space:]]*(#.*)?$/ { sec = "code"; inrun = ""; next }
+        /^buffers[[:space:]]/ {
+            sec = "buf"
+            inrun = ""
+            w = declname()
+            if (w != "") add("decl", NR, w)
+            next
+        }
+        /^(public[[:space:]]+)?(const|data|text|struct|c|callback)[[:space:]]/ {
+            sec = "decl"
+            inrun = ""
+            w = declname()
+            if (w != "") add("decl", NR, w)
+            next
+        }
+        sec == "decl" && /^[[:space:]]/ {
+            w = $1
+            if (w == "public") w = $2
+            add("decl", NR, w)
+            next
+        }
+        sec == "buf" && /^[[:space:]]/ {
+            w = $1
+            if (w == "public") w = $2
+            add("decl", NR, w)
+            next
+        }
+        sec == "fn" && /^[[:space:]]/ && /\(/ {
+            i = 1
+            if ($i == "public" || $i == "c" || $i == "callback") i++
+            w = $i
+            sub(/\(.*/, "", w)
+            add("func", NR, w)
+            next
+        }
+        sec == "code" && /^    regs[[:space:]]/ {
+            inrun = "regs"
+            add("local", NR, $3)
+            next
+        }
+        sec == "code" && /^    stack[[:space:]]/ {
+            inrun = "stack"
+            w = $2
+            if (w == "public") w = $3
+            add("local", NR, w)
+            next
+        }
+        sec == "code" && inrun != "" && /^          [^[:space:]]/ {
+            if (inrun == "regs" && isreg($1)) add("local", NR, $2)
+            else add("local", NR, $1)
+            next
+        }
+        {
+            if ($0 !~ /^[[:space:]]/ && (sec == "decl" || sec == "buf")) sec = "top"
+            inrun = ""
+        }
+        END {
+            shown = 0
+            for (k = 1; k <= 3; k++) {
+                kind = k == 1 ? "decl" : (k == 2 ? "func" : "local")
+                if (n[kind] > 0 && shown < 4) {
+                    print item[kind, 1]
+                    used[item[kind, 1]] = 1
+                    shown++
+                }
+            }
+            for (i = 1; i <= norder && shown < 4; i++) {
+                if (used[oline[i]]) continue
+                print oline[i]
+                used[oline[i]] = 1
+                shown++
+            }
+            if (shown == 0) {
+                if (first != "") print first
+                else print "1 name"
+            }
+        }
+    ' "$1"
+}
+
+# where and public print these themselves.  The loader also says a file
+# "is a program, not a library", so the public line is known by its hint.
+# Any other error from ./jp10 is the loader or the register walk, still later.
+owns_cmd() {
+    printf '%s\n' "$1" | grep -q -F \
+        -e 'is a library, not a program' \
+        -e 'is not a line number' \
+        -e 'jp10 public lists what a library makes public'
+}
+
+note_where() {
+    if [ "$cs" -ne 0 ] && [ "$cs" -ne 2 ]; then
+        line=$(first_error "$tmp/c.err")
+        if ! owns_cmd "$line"; then
+            wlater=$((wlater + 1))
+            stem_of "$line" >> "$tmp/where-later"
+            return
+        fi
+    fi
+    wfail=$((wfail + 1))
+    echo "FAIL $1" | tee -a "$tmp/fail"
+    if [ "$wshown" -lt 8 ]; then
+        wshown=$((wshown + 1))
+        echo "    C status $cs, JP10 status $js" | tee -a "$tmp/fail"
+        diff -u "$tmp/c.out" "$tmp/j.out" | head -n 20 | tee -a "$tmp/fail"
+        diff -u "$tmp/c.err" "$tmp/j.err" | head -n 20 | tee -a "$tmp/fail"
+    fi
+}
+
+wfail=0
+wlater=0
+wshown=0
+: > "$tmp/where-later"
+echo "where and public"
+while IFS= read -r path; do
+    base=${path%.j10}
+    run=$(stage_of "$path")
+    sample_where "$path" > "$tmp/sample"
+    while IFS= read -r spec; do
+        line=${spec%% *}
+        name=${spec#* }
+        if [ -f "$base.syscalls" ]; then
+            JP10_SYSCALLS="$base.syscalls" ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
+            cs=$?
+            ./self/check where "$run" "$line" "$name" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+            js=$?
+        else
+            ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
+            cs=$?
+            ./self/check where "$run" "$line" "$name" > "$tmp/j.out" 2> "$tmp/j.err"
+            js=$?
+        fi
+        if [ "$cs" != "$js" ] || ! cmp -s "$tmp/c.out" "$tmp/j.out" || ! cmp -s "$tmp/c.err" "$tmp/j.err"; then
+            note_where "where $path $line $name"
+        fi
+    done < "$tmp/sample"
+    if [ -f "$base.syscalls" ]; then
+        JP10_SYSCALLS="$base.syscalls" ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check public "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    else
+        ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check public "$run" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    fi
+    if [ "$cs" != "$js" ] || ! cmp -s "$tmp/c.out" "$tmp/j.out" || ! cmp -s "$tmp/c.err" "$tmp/j.err"; then
+        note_where "public $path"
+    fi
+done < "$tmp/files"
+
+echo "where-public-fail $wfail"
+echo "where-public-later $wlater"
+if [ "$wlater" -ne 0 ]; then
+    echo "later, where or public:"
+    sort "$tmp/where-later" | uniq -c | sort -nr | head -n 20
+fi
+
+if [ "$check_fail" -ne 0 ] || [ "$wfail" -ne 0 ]; then
     echo "failed"
     exit 1
 fi
