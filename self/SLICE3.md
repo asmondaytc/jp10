@@ -12,7 +12,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
-9. jp10 names, where, places and public. Names are below. Where and public are 9b.
+9. jp10 names, where, places and public. Names are below. Where and public are 9b, below, with their own stop.
 10. The register walk.
 11. The register report.
 
@@ -479,6 +479,47 @@ The growth since `c083d83`, same reading. These rows overlap, and they do not su
 | `preserve` | 28 lines | 135 |
 | a call moved into a name, then tested | 36 pairs | 348 |
 | `if` where C would write `else if` | the walk reads 285 in 164 chains; it read 272 in 157 at `c083d83` | |
+
+### Where and public
+
+This piece is where a name is declared (`src/check.c` lines 5556–5658), what a library makes public (lines 5733–5875), and the notes printed when no name is selected (`src/users.c` lines 420–469). The register report is piece 11. A note's detail, the lines printed for one name, is not in this piece.
+
+| | lines | words | characters |
+|---|---:|---:|---:|
+| the growth since `e81c58f` | 1,308 | 4,680 | 38,124 |
+| the C slice | 247 | 1,182 | 9,793 |
+
+That is 3.96 times the words. Four times this slice is 4,728 words, so the piece is under the stop by 48 words.
+
+Where is 81 lines, 440 words, 3,649 characters. Public is 119 lines, 544 words, 4,610 characters. The notes are 47 lines, 198 words, 1,534 characters. The usage text is in the growth. It is 132 words, from `main.c`, so it is not in that C count.
+
+`jp10 where FILE LINE NAME` prints the file and the line of the declaration, or `-`, then the free registers of every function whose lines contain that line. A path that starts with `lib/` is shown from the folder in `.jp10-folder`. A syscall uses the file the C checker was built with. A constant of the program is found before a syscall of the same name. A library is searched after the libraries it uses, and the first declaration wins. `jp10 public FILE` refuses a program. On a library it checks, then prints one line for each of that file's own public declarations, then `note DATE NAME` for each dated line under `##  Changes`.
+
+Compared by hand with `./jp10`, on the same stdout, stderr and exit: `where` on `tests/wc.j10` for `27 c`, `27 fd`, `27 lines`, `66 exit`, `27 print_text`, `8 n` and `0 c`; `where` with too few arguments; `public` on `tests/wc.j10`, `lib/strings.j10`, `lib/arena.j10`, `lib/print.j10`, `lib/files.j10`, `lib/heap.j10` and `lib/strbuf.j10`. `self/test.sh` does not compare that stdout.
+
+`sh self/test.sh` after the edits: reader 978 files, parser 953 files, checker 942 files, 838 matched, none failed, strict 196, later-accept 97, later-differ 0, padding-only 0, later-warn 7. The checker built with no warnings. `make check` was not run. It does not compile `self/check.j10`, and this commit stays under `self/`. The whole checker is 19,211 lines, 78,186 words, 584,773 characters. `self/ptree.j10` was not edited.
+
+The awkward walk is the one that matched piece 7. It read 285 in 164 chains on the names tree, and it reads 296 in 171 here. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 11,938 lines | 55,372 |
+| `regs` and `stack` | 2,183 lines | 7,643 |
+| `uses`, `changes`, `returns` | 615 lines | 2,853 |
+| `preserve` | 282 lines | 1,381 |
+| a call moved into a name, then tested | 525 pairs | 5,492 |
+| `if` where C would write `else if` | 296 in 171 chains | |
+
+The growth since `e81c58f`, same reading. These rows overlap, and they do not sum to 4,680.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 859 lines | 3,220 |
+| `regs` and `stack` | 158 lines | 543 |
+| `uses`, `changes`, `returns` | 35 lines | 162 |
+| `preserve` | 16 lines | 73 |
+| a call moved into a name, then tested | 37 pairs | 408 |
+| `if` where C would write `else if` | the walk reads 296 in 171 chains; it read 285 in 164 on the names tree | |
 
 ## From main
 
