@@ -31,6 +31,7 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 - Scroll back, copy and paste, or use the mouse.
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
+- Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
 **Speed.** 10 MB of text take 78 ms here, and xterm 305; it uses about 300 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.

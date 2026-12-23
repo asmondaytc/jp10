@@ -162,6 +162,14 @@ export DISPLAY=":$number"
 # their own (Print, Pause and the like) and nothing to send; and AltGr with
 # two layouts, which the server's old table of keys does not tell apart.
 one="0 1 2 3 4 5 16 17 18 19 20 128 129 132 144 148"
+# Older keyboard data has another rule for Shift on the number pad, which
+# jpterm does not follow: with it, exactly the lines of pad.older differ.
+xkb=$(pkg-config --modversion xkeyboard-config 2> /dev/null)
+since=$(sed -n 's/^before //p' "$T/pad.older")
+older=
+case $xkb in
+    [0-9]*) [ "$xkb" = "$since" ] || [ "$(printf '%s\n' "$xkb" "$since" | sort -V | head -1)" != "$xkb" ] || older=yes ;;
+esac
 for layout in us de fr es cz gb us,gr us,ru ru,us; do
     case $layout in *,*) states="0 1 2 3 4 5 16 18 20 8192 8193 8194 8195 8196 8197 8208" ;; *) states=$one ;; esac
     if ! setxkbmap $layout 2> "$W/setxkbmap"; then
@@ -169,13 +177,22 @@ for layout in us de fr es cz gb us,gr us,ru ru,us; do
         continue
     fi
     timeout 20 "$D/keydrive" $states 2>&1 | grep -v -E '^(93|107|127|201|202) ' > "$W/got"
+    note=
+    if [ "$older" = yes ]; then
+        awk 'NR == FNR { if (/^[0-9].* = /) { split($0, half, " = "); to[half[1]] = half[2] } next }
+            $0 in to { $0 = to[$0]; n++ }
+            { print }
+            END { print n + 0 > "'"$W/pad"'" }' "$T/pad.older" "$W/got" > "$W/got.older"
+        mv "$W/got.older" "$W/got"
+        [ "$(cat "$W/pad")" = 0 ] || note=", but for the $(cat "$W/pad") of the number pad that xkeyboard-config $xkb has otherwise"
+    fi
     timeout 20 "$D/xside" keys $states 2>&1 | grep -v -E '^(93|107|127|201|202) ' > "$W/want"
     # xterm gives Ctrl and ? as 7f; Xlib leaves it as it is
     sed 's/ 3f 3f 3f$/ 3f 3f 7f/' "$W/want" > "$W/want.xterm"
     if [ "$(wc -l < "$W/want")" -gt 3000 ] && cmp -s "$W/got" "$W/want.xterm"; then
-        pass "layout $layout: every key with $(echo $states | wc -w) sets of Shift, Lock, Ctrl, Num Lock and AltGr gives the character Xlib does"
+        pass "layout $layout: every key with $(echo $states | wc -w) sets of Shift, Lock, Ctrl, Num Lock and AltGr gives the character Xlib does$note"
     else
-        fail "layout $layout: every key gives the character Xlib does" "$(wc -l < "$W/want") lines, different: $(diff "$W/got" "$W/want.xterm" | grep -c '^<')" \
+        fail "layout $layout: every key gives the character Xlib does" "$(wc -l < "$W/want") lines, xkeyboard-config ${xkb:-with no version}, different: $(diff "$W/got" "$W/want.xterm" | grep -c '^<')" \
             "$(diff "$W/got" "$W/want.xterm" | head -6)"
     fi
 done

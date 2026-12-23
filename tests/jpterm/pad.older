@@ -1,0 +1,32 @@
+# pad.older: Shift on the number pad with Num Lock on, as keyboard data
+# (xkeyboard-config) before 2.48 has it: Home, Up and so on.  From 2.48 on
+# Shift changes nothing there, and that is what jpterm always does.
+# jpterm's line, =, and Xlib's with the older data; each as keydrive and
+# "xside keys" write it: the key, its state (Shift 1, Lock 2, Num Lock 16),
+# the keysym and what it gives.  x11.sh takes these for right only with a
+# version before this one (key 91 twice: the German pad has a comma):
+before 2.48
+79 17 ffb7 37 . = 79 17 ff95 - .
+80 17 ffb8 38 . = 80 17 ff97 - .
+81 17 ffb9 39 . = 81 17 ff9a - .
+83 17 ffb4 34 . = 83 17 ff96 - .
+84 17 ffb5 35 . = 84 17 ff9d - .
+85 17 ffb6 36 . = 85 17 ff98 - .
+87 17 ffb1 31 . = 87 17 ff9c - .
+88 17 ffb2 32 . = 88 17 ff99 - .
+89 17 ffb3 33 . = 89 17 ff9b - .
+90 17 ffb0 30 . = 90 17 ff9e - .
+91 17 ffae 2e . = 91 17 ff9f - .
+79 19 ffb7 37 . = 79 19 ff95 - .
+80 19 ffb8 38 . = 80 19 ff97 - .
+81 19 ffb9 39 . = 81 19 ff9a - .
+83 19 ffb4 34 . = 83 19 ff96 - .
+84 19 ffb5 35 . = 84 19 ff9d - .
+85 19 ffb6 36 . = 85 19 ff98 - .
+87 19 ffb1 31 . = 87 19 ff9c - .
+88 19 ffb2 32 . = 88 19 ff99 - .
+89 19 ffb3 33 . = 89 19 ff9b - .
+90 19 ffb0 30 . = 90 19 ff9e - .
+91 19 ffae 2e . = 91 19 ff9f - .
+91 17 ffac 2c . = 91 17 ff9f - .
+91 19 ffac 2c . = 91 19 ff9f - .
