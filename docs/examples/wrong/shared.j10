@@ -1,0 +1,18 @@
+# refused: sum was destroyed by next on line
+program shared
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rax sum  : i64
+          rax next : i64
+
+    mov 5, sum
+    mov 2, next
+    add next, sum
+    call print(sum, "\n")
+    call exit(0)
+}

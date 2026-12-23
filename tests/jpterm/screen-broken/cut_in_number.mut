@@ -1,0 +1,12 @@
+# A number in a sequence begins again with each call of screen_feed.
+file jpscreen.j10
+old
+    preserve rbx, rbp, r12 {
+        mov s, t
+        mov p, at
+new
+    preserve rbx, rbp, r12 {
+        mov s, t
+        mov 0, t.params[0]
+        mov p, at
+end

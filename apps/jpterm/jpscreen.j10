@@ -1,0 +1,1902 @@
+######################################################################
+##  jpscreen.j10: a terminal's screen, without a window (stage 12)
+######################################################################
+# Takes the bytes programs write, as xterm would (TERM=xterm-256color), and
+# keeps what is on the screen.  It draws nothing and knows no window:
+#
+#     buffers screen : Screen
+#     ...
+#     mov screen_start(screen, 80, 24), status     # below 0: no memory
+#     call screen_feed(screen, buf, got)           # as often as they come
+#     mov screen_row(screen, y), row               # 80 of Cell
+#     call screen_end(screen)
+#
+# After screen_feed: changed[y] is 1 for each row that may look different
+# (set it to 0 when it is drawn); answer holds what the program asked for,
+# answers bytes of it, to be sent to it (then set answers to 0); and
+# new_title is 1 when title has been set.
+#
+# A colour in a cell is COLOR_DEFAULT, or COLOR_INDEX + 0 to 255, or
+# COLOR_RGB + 0xRRGGBB.
+library jpscreen
+use heap
+use jpwide
+
+const   public MOST_COLS  = 1000
+        public MOST_ROWS  = 1000
+        public TITLE_SIZE = 256        # with its zero byte
+        public ANSWER_SIZE = 256       # what does not fit is not answered
+        BEL        = 7
+        BS         = 8
+        ESC        = 27
+        PARAMS     = 32                # numbers of one sequence; more are passed over
+        BIGGEST    = 99999             # a number in a sequence stops here
+
+        public COLOR_DEFAULT = 0
+        public COLOR_INDEX   = 0x1000000
+        public COLOR_RGB     = 0x2000000
+
+        public CELL_BOLD    = 1        # the first three are xwin's STYLE_
+        public CELL_UNDER   = 2
+        public CELL_STRIKE  = 4
+        public CELL_DIM     = 8
+        public CELL_ITALIC  = 16
+        public CELL_BLINK   = 32
+        public CELL_REVERSE = 64
+        public CELL_HIDDEN  = 128
+        public CELL_WIDE    = 256      # the left half of a wide character
+        public CELL_TAIL    = 512      # its right half; ch is 0
+
+        NO_COLOR   = 0xFFFFFFFF
+
+        AT_TEXT   = 0                  # where in a sequence it is
+        AT_ESC    = 1                  # after ESC
+        AT_ESC2   = 2                  # after ESC and one of space to /
+        AT_CSI    = 3                  # after ESC [
+        AT_CSI2   = 4                  # after one of space to / in it
+        AT_LOST   = 5                  # one that makes no sense, to its end
+        AT_OSC    = 6                  # after ESC ]
+        AT_STRING = 7                  # after ESC P, X, ^ or _
+
+struct  public Cell {
+            ch    : u32
+            fore  : u32
+            back  : u32
+            style : u32
+        }
+        public Saved {                 # what ESC 7 saves
+            x       : i64
+            y       : i64
+            fore    : u32
+            back    : u32
+            style   : u32
+            wrapped : i32
+            origin  : i32
+            shift   : i32
+            sets    : u8[2]
+            _pad    : u8[6]
+        }
+        public Screen {
+            cols     : i64
+            rows     : i64
+            x        : i64             # the cursor, from 0
+            y        : i64
+            top      : i64             # the rows that scroll, first and last
+            bottom   : i64
+            fore     : u32             # what the next character gets
+            back     : u32
+            style    : u32
+            wrapped  : i32             # 1: the last column is written, and the next goes below
+            visible  : i32             # the cursor
+            autowrap : i32
+            insert   : i32
+            origin   : i32             # rows count from top
+            app_cursor : i32           # the arrows send ESC O A
+            app_pad  : i32
+            other    : i32             # 1: the other screen, which full-screen programs use
+            shift    : i32             # which of the two sets is in use
+            sets     : u8[2]           # each 'B', or '0': line drawing
+            mark     : u8              # < = > or ? after ESC [, or 0
+            middle   : u8              # one of space to / before the last, or 0; 255: several
+            need     : i32             # bytes a UTF-8 character still lacks
+            char_    : u32             # it so far
+            low      : u32             # the smallest that takes so many bytes
+            last     : u32             # the character CSI b repeats, or 0
+            state    : i32
+            after    : i64             # the number after a colour's
+            nparams  : i64
+            colons   : u32             # bit k: parameter k came after a colon
+            params   : u32[PARAMS]
+            title    : u8[TITLE_SIZE]
+            new_title : i32
+            told     : i64             # bytes of the OSC so far
+            osc      : u8[TITLE_SIZE]
+            answers  : i64
+            answer   : u8[ANSWER_SIZE]
+            cells    : *Cell           # both screens
+            lines    : **Cell          # the rows of the one in use
+            mains    : *Cell[MOST_ROWS]
+            others   : *Cell[MOST_ROWS]
+            saved    : Saved[2]        # one for each screen
+            changed  : u8[MOST_ROWS]
+            tabs     : u8[MOST_COLS]
+        }
+
+data    drawing : u16[31] = {          # ` to ~ in the line drawing set
+            0x25C6, 0x2592, 0x2409, 0x240C, 0x240D, 0x240A, 0xB0, 0xB1,
+            0x2424, 0x240B, 0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x23BA,
+            0x23BB, 0x2500, 0x23BC, 0x23BD, 0x251C, 0x2524, 0x2534, 0x252C,
+            0x2502, 0x2264, 0x2265, 0x3C0, 0x2260, 0xA3, 0xB7 }
+        styles  : u8[10] = { 0, CELL_BOLD, CELL_DIM, CELL_ITALIC, CELL_UNDER, CELL_BLINK, CELL_BLINK,
+            CELL_REVERSE, CELL_HIDDEN, CELL_STRIKE }                  # SGR 1 to 9
+
+text    vt100 = "[?1;2c"               # what CSI c is told, after ESC
+        fine  = "[0n"
+
+functions
+    public screen_start(rdi s: *Screen, rsi cols: i64, rdx rows: i64)
+        returns rax i64                # 0, or -1: no memory, or not 1 to 1,000 of each
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public screen_end(rdi s: *Screen)  # safe twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # Another number of columns and rows.  Lines are cut or made longer, and
+    # go up as far as the cursor needs.  When it says -1 nothing has changed.
+    public screen_size(rdi s: *Screen, rsi cols: i64, rdx rows: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public screen_feed(rdi s: *Screen, rsi p: reads *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    drawing, styles, wide_from, wide_to, wide_is
+    public screen_row(rdi s: reads *Screen, rsi y: i64)
+        returns rax reads *Cell
+        changes rcx
+    public char_width(rdi c: u32)      # 0, 1 or 2 columns
+        returns rax i64
+        changes rcx, rdx, rsi
+        uses    wide_from, wide_to, wide_is
+
+    # All below keep rbx, where the screen is, and rbp and r12 to r15.
+    fill(rdi at: *Cell, rcx n: i64, rsi back: u32)               # n empty cells
+        changes rcx, rdi
+    rows_changed(rbx s: *Screen, rcx from: i64, rdx to: i64)
+        changes rcx
+    split(rbx s: *Screen, rcx x: i64, rdx y: i64)   # no wide character lies across the left edge of x
+        changes rax, rcx
+    erase(rbx s: *Screen, rdx y: i64, r8 from: i64, r9 to: i64)  # row y, from up to to
+        changes rax, rcx, rsi, rdi, r9
+    scroll_up(rbx s: *Screen, r8 top: i64, r9 n: i64)            # from row top to bottom
+        changes rax, rcx, rdx, rsi, rdi, r9, r10
+    scroll_down(rbx s: *Screen, r8 top: i64, r9 n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r9, r10
+    go(rbx s: *Screen, rcx x: i64, rdx y: i64)                   # as near as the screen lets it
+        changes rcx, rdx
+    line_down(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    line_up(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    open_cells(rbx s: *Screen, r8 n: i64)                        # at the cursor; the rest moves right
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    close_cells(rbx s: *Screen, r8 n: i64)                       # the rest moves left
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    put(rbx s: *Screen, rdi c: u32)    # a character
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    drawing, wide_from, wide_to, wide_is
+    run(rbx s: *Screen, rsi p: reads *u8, rdx n: i64)            # letters, the quick way
+        returns rax done: i64          # how many it took
+        changes rcx, rdi, r8, r9, r10, rdx
+    cursor_save(rbx s: *Screen)
+        changes rax, rcx, rdx
+    cursor_back(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi
+    plain(rbx s: *Screen)              # modes, colours and rows as at the start; the cursor stays
+        changes rax, rcx, rdx
+    empty_all(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+    use_other(rbx s: *Screen, r10 m: u32, rsi on: i32)          # CSI ? m h or l
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+    first_tabs(rbx s: *Screen)
+        changes rcx
+    reset(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+    tell(rbx s: *Screen, rsi p: reads *u8, rdi first: i32)       # into answer; first: after an ESC
+        changes rax, rcx, rdx, rsi
+    tell_number(rbx s: *Screen, rdi n: i64)
+        changes rax, rcx, rdx, rdi, r8, r11
+    arg(rbx s: *Screen, rcx k: i64)    # a sequence's number k, at least 1
+        returns rax i64
+    control(rbx s: *Screen, rdi c: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    esc(rbx s: *Screen, rdi c: u32)    # the last byte of ESC and one or two
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+    colors(rbx s: *Screen)             # CSI m
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
+        uses    styles
+    far_color(rbx s: *Screen, rcx k: i64)     # the 38, 48 or 58 at k
+        returns rax color: u32         # NO_COLOR: not one; s.after: the number after it
+        changes rdx, rsi, rdi, r8, r9, rcx
+    mode(rbx s: *Screen, rdi m: u32, rsi on: i32)                # CSI ? m h or l
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10
+    csi(rbx s: *Screen, rdi c: u32)    # its last byte
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    styles, drawing, wide_from, wide_to, wide_is
+    move(rbx s: *Screen, rdi c: u32)   # the ones that only move the cursor
+        returns rax i32                # 0: another one
+        changes rcx, rdx, rsi, rdi, r8, r9, r10
+    osc_end(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+    utf8(rbx s: *Screen, rdi b: u32)   # a byte from 0x80 up
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    drawing, wide_from, wide_to, wide_is
+    byte_in(rbx s: *Screen, rdi c: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    drawing, styles, wide_from, wide_to, wide_is
+    lay_out(rdi into: **Cell, rsi at: *Cell, rdx cols: i64, r8 rows: i64)    # where each row is
+        changes rax, rcx, rsi
+    trim(rbx s: *Screen, rbp cols: i64)                          # no wide character lies across a new edge
+        changes rax, rcx, rdx
+    carry(rbx s: *Screen, rdx to: *Cell, r9 from: reads **Cell, rbp cols: i64, r12 rows: i64, r15 up: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8      # what fits of the rows from up on
+
+code
+function fill {
+    loop {
+        cmp 0, n
+        jle break
+        mov ' ', at.ch
+        mov COLOR_DEFAULT, at.fore
+        mov back, at.back
+        mov 0, at.style
+        add sizeof(Cell), at
+        dec n
+    }
+}
+
+function rows_changed {
+    loop {
+        cmp to, from
+        jg break
+        mov 1, s.changed[from]
+        inc from
+    }
+}
+
+function split {
+    regs  rax lines : **Cell
+          rax cell  : *Cell
+          rcx half  : u32
+
+    if x <= 0 || x >= s.cols { return }
+    mov s.lines, lines
+    mov lines[y], cell
+    imul sizeof(Cell), x
+    add x, cell
+    mov cell.style, half
+    and CELL_TAIL, half
+    if half != 0 {                     # both halves become empty, as if erased
+        preserve rdi, rsi {
+            sub sizeof(Cell), cell
+            call fill(cell, 2, s.back)
+        }
+    }
+}
+
+function erase {
+    regs  rax lines : **Cell
+          rdi at    : *Cell
+          rax skip  : i64
+
+    if to > s.cols { mov s.cols, to }
+    if from >= to { return }
+    call split(s, from, y)
+    call split(s, to, y)
+    mov 1, s.changed[y]
+    mov s.lines, lines
+    mov lines[y], at
+    mov from, skip
+    imul sizeof(Cell), skip
+    add skip, at
+    sub from, to
+    call fill(at, to, s.back)
+}
+
+function scroll_up {
+    regs  rdx lines : **Cell
+          rcx k     : i64
+          rax first : *Cell            # the row that goes, and comes back empty
+          rdi next  : *Cell
+          r10 rows  : i64
+
+    mov s.bottom, rows
+    sub top, rows
+    inc rows
+    if n > rows { mov rows, n }
+    loop {
+        cmp 0, n
+        jle break
+        mov s.lines, lines
+        mov lines[top], first
+        mov top, k
+        loop {
+            cmp s.bottom, k
+            jge break
+            mov lines[k + 1], next
+            mov next, lines[k]
+            inc k
+        }
+        mov first, lines[k]
+        call fill(first, s.cols, s.back)
+        dec n
+    }
+    call rows_changed(s, top, s.bottom)
+}
+
+function scroll_down {
+    regs  rdx lines : **Cell
+          rcx k     : i64
+          rax last  : *Cell
+          rdi next  : *Cell
+          r10 rows  : i64
+
+    mov s.bottom, rows
+    sub top, rows
+    inc rows
+    if n > rows { mov rows, n }
+    loop {
+        cmp 0, n
+        jle break
+        mov s.lines, lines
+        mov s.bottom, k
+        mov lines[k], last
+        loop {
+            cmp top, k
+            jle break
+            mov lines[k - 1], next
+            mov next, lines[k]
+            dec k
+        }
+        mov last, lines[k]
+        call fill(last, s.cols, s.back)
+        dec n
+    }
+    call rows_changed(s, top, s.bottom)
+}
+
+function go {
+    if x >= s.cols {
+        mov s.cols, x
+        dec x
+    }
+    if y >= s.rows {
+        mov s.rows, y
+        dec y
+    }
+    if x < 0 { mov 0, x }
+    if y < 0 { mov 0, y }
+    mov x, s.x
+    mov y, s.y
+    mov 0, s.wrapped
+}
+
+function line_down {
+    regs  rax y : i64
+
+    mov 0, s.wrapped
+    mov s.y, y
+    if y = s.bottom {
+        call scroll_up(s, s.top, 1)
+        return
+    }
+    inc y
+    if y < s.rows { mov y, s.y }
+}
+
+function line_up {
+    regs  rax y : i64
+
+    mov 0, s.wrapped
+    mov s.y, y
+    if y = s.top {
+        call scroll_down(s, s.top, 1)
+        return
+    }
+    if y > 0 { dec s.y }
+}
+
+function open_cells {
+    regs  rax lines : **Cell
+          rdi to    : *u64             # half a cell each
+          rsi from  : *u64
+          rcx k     : i64
+          rdx y     : i64
+          r9  room  : i64
+          r10 half  : u64
+          rax bytes : i64
+
+    mov s.cols, room
+    sub s.x, room
+    if n > room { mov room, n }
+    mov s.y, y
+    mov 1, s.changed[y]
+    call split(s, s.x, y)
+    mov s.cols, k
+    sub n, k
+    call split(s, k, y)
+    mov s.lines, lines
+    mov lines[y] as *u64, to
+    mov s.cols, bytes
+    imul sizeof(Cell), bytes
+    add bytes, to                      # after the last cell
+    mov to, from
+    mov n, bytes
+    imul sizeof(Cell), bytes
+    sub bytes, from
+    mov room, k
+    sub n, k
+    shl 1, k                           # halves to move
+    loop {
+        cmp 0, k
+        jle break
+        sub 8, to
+        sub 8, from
+        mov from[0], half
+        mov half, to[0]
+        dec k
+    }
+    call fill(from as *Cell, n, s.back)
+}
+
+function close_cells {
+    regs  rax lines : **Cell
+          rdi to    : *u64
+          rsi from  : *u64
+          rcx k     : i64
+          rdx y     : i64
+          r9  room  : i64
+          r10 half  : u64
+          rax bytes : i64
+
+    mov s.cols, room
+    sub s.x, room
+    if n > room { mov room, n }
+    mov s.y, y
+    mov 1, s.changed[y]
+    call split(s, s.x, y)
+    mov s.x, k
+    add n, k
+    call split(s, k, y)
+    mov s.lines, lines
+    mov lines[y] as *u64, to
+    mov s.x, bytes
+    imul sizeof(Cell), bytes
+    add bytes, to
+    mov to, from
+    mov n, bytes
+    imul sizeof(Cell), bytes
+    add bytes, from
+    mov room, k
+    sub n, k
+    shl 1, k
+    loop {
+        cmp 0, k
+        jle break
+        mov from[0], half
+        mov half, to[0]
+        add 8, to
+        add 8, from
+        dec k
+    }
+    call fill(to as *Cell, n, s.back)
+}
+
+function char_width {
+    regs  rcx low : i64
+          rdx far : i64
+          rsi mid : i64
+          rax wide : i64
+
+    if c < 0x300 {
+        if c >= 0x80 && c < 0xA0 { return 0 }      # control characters of another kind
+        return 1
+    }
+    mov 0, low
+    mov RUNS, far
+    loop {                             # low to far - 1 may still hold it
+        cmp far, low
+        jge break
+        mov low, mid
+        add far, mid
+        sar 1, mid
+        if c < wide_from[mid] {
+            mov mid, far
+        } else {
+            if c <= wide_to[mid] {
+                mov wide_is[mid], wide
+                return wide
+            }
+            mov mid, low
+            inc low
+        }
+    }
+    return 1
+}
+
+function put {
+    regs  rbp char : u32
+          r12 wide : i64
+          rax k    : i64
+          rax set  : u8
+          rax lines : **Cell
+          rdi at   : *Cell
+          rdx y    : i64
+          rcx x    : i64
+          rsi look : u32
+
+    mov s.shift, k
+    mov s.sets[k], set
+    if set = '0' && c >= '_' && c <= '~' {
+        if c = '_' {
+            mov ' ', c
+        } else {
+            mov c, k
+            mov drawing[k - '`'], c
+        }
+    }
+    preserve rbp, r12 {
+        mov c, char
+        mov char_width(c), wide
+        if wide = 0 || wide > s.cols { return }
+        mov char, s.last
+        if s.wrapped != 0 && s.autowrap != 0 {
+            mov 0, s.x
+            call line_down(s)
+        }
+        mov 0, s.wrapped
+        mov s.x, x
+        add wide, x
+        if x > s.cols {                # a wide one does not fit in the last column
+            if s.autowrap = 0 { return }
+            mov 0, s.x
+            call line_down(s)
+        }
+        if s.insert != 0 { call open_cells(s, wide) }
+        mov s.y, y
+        call split(s, s.x, y)
+        mov s.x, x
+        add wide, x
+        call split(s, x, y)
+        mov 1, s.changed[y]
+        mov s.lines, lines
+        mov lines[y], at
+        mov s.x, x
+        imul sizeof(Cell), x
+        add x, at
+        mov char, at.ch
+        mov s.fore, at.fore
+        mov s.back, at.back
+        mov s.style, look
+        if wide = 2 {
+            mov look, at.style
+            or CELL_WIDE, at.style
+            add sizeof(Cell), at
+            mov 0, at.ch
+            mov s.fore, at.fore
+            mov s.back, at.back
+            or CELL_TAIL, look
+        }
+        mov look, at.style
+        mov s.x, x
+        add wide, x
+        if x >= s.cols {
+            mov s.cols, x
+            dec x
+            mov 1, s.wrapped
+        }
+        mov x, s.x
+    }
+}
+
+# The state must be AT_TEXT with nothing special on: feed sees to that.  It
+# stops before the last column, a wide character, and all that is no letter.
+function run {
+    regs  rcx room  : i64
+          rdi lines : **Cell
+          rdi at    : *Cell
+          r8  both  : u64              # a cell's first half: ch, fore
+          r9  rest  : u64              # and its second: back, style
+          r10 color : u64
+          rcx look  : u32
+          rcx halves : *u64
+          rcx y     : i64
+          r8  b     : u32
+
+    mov 0, done
+    mov s.cols, room
+    dec room
+    sub s.x, room
+    if n > room { mov room, n }
+    mov s.lines, lines
+    mov s.y, y
+    mov lines[y], at
+    mov s.x, y
+    imul sizeof(Cell), y
+    add y, at
+    mov s.fore, color
+    shl 32, color
+    mov s.style, rest
+    shl 32, rest
+    mov s.back, both
+    or both, rest
+    loop {
+        cmp n, done
+        jge break
+        mov p[done], both
+        if both < ' ' || both > '~' { break }
+        mov at.style, look
+        and CELL_WIDE + CELL_TAIL, look
+        if look != 0 { break }
+        or color, both
+        mov at as *u64, halves
+        mov both, halves[0]
+        mov rest, halves[1]
+        add sizeof(Cell), at
+        inc done
+    }
+    if done > 0 {
+        mov s.y, y
+        mov 1, s.changed[y]
+        add done, s.x
+        mov p[done - 1], b
+        mov b, s.last
+    }
+}
+
+function cursor_save {
+    regs  rcx to : *Saved
+          rax n  : i64
+          rax v  : u32
+          rax i  : i32
+          rdx k  : i64
+          rax b  : u8
+
+    lea s.saved[0], to
+    if s.other != 0 { lea s.saved[1], to }
+    mov s.x, n
+    mov n, to.x
+    mov s.y, n
+    mov n, to.y
+    mov s.fore, v
+    mov v, to.fore
+    mov s.back, v
+    mov v, to.back
+    mov s.style, v
+    mov v, to.style
+    mov s.wrapped, i
+    mov i, to.wrapped
+    mov s.origin, i
+    mov i, to.origin
+    mov s.shift, i
+    mov i, to.shift
+    mov 0, k
+    loop {
+        mov s.sets[k], b
+        mov b, to.sets[k]
+        inc k
+        cmp 2, k
+    } jl
+}
+
+function cursor_back {
+    regs  rsi from : *Saved
+          rax v    : u32
+          rax i    : i32
+          rdx k    : i64
+          rax b    : u8
+          rcx x    : i64
+
+    lea s.saved[0], from
+    if s.other != 0 { lea s.saved[1], from }
+    call go(s, from.x, from.y)
+    mov from.fore, v
+    mov v, s.fore
+    mov from.back, v
+    mov v, s.back
+    mov from.style, v
+    mov v, s.style
+    mov from.origin, i
+    mov i, s.origin
+    mov from.shift, i
+    mov i, s.shift
+    mov s.x, x
+    inc x
+    if x = s.cols {                    # it may be another size since
+        mov from.wrapped, i
+        mov i, s.wrapped
+    }
+    mov 0, k
+    loop {
+        mov from.sets[k], b
+        mov b, s.sets[k]
+        inc k
+        cmp 2, k
+    } jl
+}
+
+function plain {
+    regs  rax n : i64
+          rcx x : i64
+          rdx y : i64
+          rcx k : i64
+
+    mov COLOR_DEFAULT, s.fore
+    mov COLOR_DEFAULT, s.back
+    mov 0, s.style
+    mov 'B', s.sets[0]
+    mov 'B', s.sets[1]
+    mov 0, s.shift
+    mov 0, s.insert
+    mov 0, s.origin
+    mov 0, s.app_cursor
+    mov 0, s.app_pad
+    mov 1, s.autowrap
+    mov 1, s.visible
+    mov 0, s.top
+    mov s.rows, n
+    dec n
+    mov n, s.bottom
+}
+
+function empty_all {
+    regs  rdx y : i64
+
+    mov 0, y
+    loop {
+        call erase(s, y, 0, s.cols)
+        inc y
+        cmp s.rows, y
+    } jl
+}
+
+# As xterm: ?1049 saves the cursor and empties the other screen when it
+# comes, ?1047 empties it when it goes, and ?47 leaves it as it is.
+function use_other {
+    regs  r8  y  : i64
+          rax to : **Cell
+
+    if on = s.other {
+        if m = 1049 {
+            if on = 0 { call cursor_back(s) } else { call empty_all(s) }
+        }
+        return
+    }
+    if on != 0 {
+        if m = 1049 { call cursor_save(s) }
+        mov 1, s.other
+        lea s.others, to
+        mov to, s.lines
+        if m = 1049 { call empty_all(s) }
+        mov 0, s.wrapped
+    } else {
+        if m = 1047 { call empty_all(s) }
+        mov 0, s.other
+        lea s.mains, to
+        mov to, s.lines
+        if m = 1049 { call cursor_back(s) }
+    }
+    mov s.rows, y
+    dec y
+    call rows_changed(s, 0, y)
+}
+
+function first_tabs {
+    regs  rcx k : i64
+
+    mov 0, k
+    loop {
+        mov 0, s.tabs[k]
+        inc k
+        cmp MOST_COLS, k
+    } jl
+    mov 8, k
+    loop {
+        mov 1, s.tabs[k]
+        add 8, k
+        cmp MOST_COLS, k
+    } jl
+}
+
+function reset {
+    regs  rax rows : **Cell
+
+    call plain(s)
+    mov 0, s.state
+    mov 0, s.need
+    mov 0, s.last
+    call go(s, 0, 0)
+    mov 1, s.other                     # both screens have their cursor saved
+    call cursor_save(s)
+    mov 0, s.other
+    call cursor_save(s)
+    lea s.mains, rows
+    mov rows, s.lines
+    call first_tabs(s)
+    call empty_all(s)
+}
+
+function tell {
+    regs  rcx n : i64
+          rdx b : u8
+
+    mov s.answers, n
+    if first != 0 {
+        mov ESC, s.answer[n]
+        inc n
+    }
+    loop {
+        mov p[0], b
+        if b = 0 { break }
+        mov b, s.answer[n]
+        inc n
+        add 1, p
+    }
+    mov n, s.answers
+}
+
+function tell_number {
+    regs  rcx unit  : i64              # 1000, 100, 10, 1
+          r8  at    : i64
+          rax digit : i64
+          rdx left  : i64
+          rdi b     : i64
+          rax one   : u8
+
+    mov 1000, unit
+    mov s.answers, at
+    mov n, left
+    loop {
+        if n >= unit || unit = 1 {
+            idiv unit, left -> digit, left
+            add '0', digit
+            fit digit, one
+            je { mov '?', one }        # it always fits: skip
+            mov one, s.answer[at]
+            inc at
+        }
+        cmp 1, unit
+        je break
+        preserve rdx {
+            idiv 10, unit -> digit, _
+        }
+        mov digit, unit
+    }
+    mov at, s.answers
+}
+
+function arg {
+    regs  rax n : i64
+
+    if k >= s.nparams { return 1 }
+    mov s.params[k], n
+    if n = 0 { mov 1, n }
+    return n
+}
+
+function control {
+    regs  rcx x : i64
+
+    if c = BS {
+        if s.x > 0 { dec s.x }
+        mov 0, s.wrapped
+        return
+    }
+    if c = '\t' {
+        mov s.x, x
+        loop {
+            inc x
+            if x >= s.cols { return }
+            mov x, s.x
+            cmp 0, s.tabs[x]
+        } je
+        return
+    }
+    if c >= '\n' && c <= 12 {
+        call line_down(s)
+        return
+    }
+    if c = '\r' {
+        mov 0, s.x
+        mov 0, s.wrapped
+        return
+    }
+    if c = 14 { mov 1, s.shift }
+    if c = 15 { mov 0, s.shift }
+}
+
+function esc {
+    regs  rax set : u8
+          rdx y   : i64
+          rcx x   : i64
+          rax lines : **Cell
+          rdi at  : *Cell
+
+    if s.middle != 0 {
+        mov 'B', set
+        if c = '0' { mov '0', set }
+        if s.middle = '(' { mov set, s.sets[0] }
+        if s.middle = ')' { mov set, s.sets[1] }
+        if s.middle = '#' && c = '8' {             # the screen full of E
+            mov 0, s.top
+            mov s.rows, y
+            dec y
+            mov y, s.bottom
+            call rows_changed(s, 0, y)
+            loop {
+                mov s.lines, lines
+                mov lines[y], at
+                call fill(at, s.cols, COLOR_DEFAULT)
+                mov s.lines, lines
+                mov lines[y], at
+                mov 0, x
+                loop {
+                    mov 'E', at.ch
+                    add sizeof(Cell), at
+                    inc x
+                    cmp s.cols, x
+                } jl
+                dec y
+                cmp 0, y
+            } jge
+            call go(s, 0, 0)
+        }
+        return
+    }
+    if c = '7' {
+        call cursor_save(s)
+        return
+    }
+    if c = '8' {
+        call cursor_back(s)
+        return
+    }
+    if c = 'D' {
+        call line_down(s)
+        return
+    }
+    if c = 'E' {
+        mov 0, s.x
+        call line_down(s)
+        return
+    }
+    if c = 'M' {
+        call line_up(s)
+        return
+    }
+    if c = 'H' {
+        mov s.x, x
+        mov 1, s.tabs[x]
+        return
+    }
+    if c = 'c' {
+        call reset(s)
+        return
+    }
+    if c = '=' { mov 1, s.app_pad }
+    if c = '>' { mov 0, s.app_pad }
+}
+
+function far_color {
+    regs  rcx next : i64
+          rdx end  : i64               # after the numbers that belong to it
+          rsi bits : u32
+          rdi kind : u32
+          r8  part : u32
+          r9  left : i64
+
+    mov NO_COLOR, color
+    inc k
+    mov k, next
+    mov next, s.after
+    if next >= s.nparams { return }
+    mov s.colons, bits
+    shr next, bits
+    mov next, end
+    and 1, bits
+    if bits != 0 {                     # 38:5:N, 38:2:R:G:B or 38:2::R:G:B
+        loop {
+            if end >= s.nparams { break }
+            mov s.colons, bits
+            preserve rcx {
+                mov end, next
+                shr next, bits
+            }
+            and 1, bits
+            cmp 0, bits
+            je break
+            inc end
+        }
+        mov end, left
+        sub next, left
+        mov s.params[next], kind
+        inc next
+        if kind = 2 && left > 4 { inc next }
+    } else {
+        mov s.params[next], kind
+        inc next
+        if kind = 5 { inc end }
+        if kind = 2 { add 3, end }
+        inc end
+    }
+    if end > s.nparams {
+        mov s.nparams, next
+        mov next, s.after
+        return
+    }
+    mov end, left
+    sub next, left
+    if kind = 5 && left >= 1 {
+        mov s.params[next], part
+        if part <= 255 {
+            mov part, color
+            or COLOR_INDEX, color
+        }
+    }
+    if kind = 2 && left >= 3 {
+        mov s.params[next], color
+        mov s.params[next + 1], part
+        mov color, bits
+        or part, bits
+        shl 8, color
+        or part, color
+        mov s.params[next + 2], part
+        or part, bits
+        shl 8, color
+        or part, color
+        or COLOR_RGB, color
+        if bits > 255 { mov NO_COLOR, color }
+    }
+    mov end, s.after
+}
+
+function colors {
+    regs  rcx k     : i64
+          rax v     : u32
+          rdx bit   : u32
+          rax color : u32
+          r10 what  : u32
+          rdi at    : i64
+
+    if s.nparams = 0 { mov 1, s.nparams }          # CSI m is CSI 0 m
+    mov 0, k
+    loop {
+        cmp s.nparams, k
+        jge break
+        mov s.params[k], what
+        if what = 38 || what = 48 || what = 58 {
+            mov far_color(s, k), color
+            mov s.after, k
+            if color != NO_COLOR {
+                if what = 38 { mov color, s.fore }
+                if what = 48 { mov color, s.back }
+            }
+            continue
+        }
+        inc k
+        if k < s.nparams {
+            mov s.colons, bit
+            shr k, bit
+            and 1, bit
+            if bit != 0 {              # 4:3 and the like: 4 alone means something
+                if what = 4 {
+                    or CELL_UNDER, s.style
+                    if s.params[k] = 0 { and 0xFFFFFFFF - CELL_UNDER, s.style }
+                }
+                loop {
+                    inc k
+                    if k >= s.nparams { break }
+                    mov s.colons, bit
+                    shr k, bit
+                    and 1, bit
+                    cmp 0, bit
+                } jne
+                continue
+            }
+        }
+        if what = 0 {
+            mov 0, s.style
+            mov COLOR_DEFAULT, s.fore
+            mov COLOR_DEFAULT, s.back
+        }
+        if what >= 1 && what <= 9 {
+            mov what, at
+            mov styles[at], bit
+            or bit, s.style
+        }
+        if what = 21 { or CELL_UNDER, s.style }    # two lines, drawn as one
+        if what = 22 { and 0xFFFFFFFF - CELL_BOLD - CELL_DIM, s.style }
+        if what = 23 { and 0xFFFFFFFF - CELL_ITALIC, s.style }
+        if what = 24 { and 0xFFFFFFFF - CELL_UNDER, s.style }
+        if what = 25 { and 0xFFFFFFFF - CELL_BLINK, s.style }
+        if what = 27 { and 0xFFFFFFFF - CELL_REVERSE, s.style }
+        if what = 28 { and 0xFFFFFFFF - CELL_HIDDEN, s.style }
+        if what = 29 { and 0xFFFFFFFF - CELL_STRIKE, s.style }
+        if what = 39 { mov COLOR_DEFAULT, s.fore }
+        if what = 49 { mov COLOR_DEFAULT, s.back }
+        mov what, v
+        if what >= 30 && what <= 37 {
+            add COLOR_INDEX - 30, v
+            mov v, s.fore
+        }
+        if what >= 40 && what <= 47 {
+            add COLOR_INDEX - 40, v
+            mov v, s.back
+        }
+        if what >= 90 && what <= 97 {
+            add COLOR_INDEX + 8 - 90, v
+            mov v, s.fore
+        }
+        if what >= 100 && what <= 107 {
+            add COLOR_INDEX + 8 - 100, v
+            mov v, s.back
+        }
+    }
+}
+
+function mode {
+    regs  rdx y : i64
+
+    if m = 1 { mov on, s.app_cursor }
+    if m = 6 {
+        mov on, s.origin
+        mov 0, y
+        if on != 0 { mov s.top, y }
+        call go(s, 0, y)
+    }
+    if m = 7 { mov on, s.autowrap }
+    if m = 25 { mov on, s.visible }
+    if m = 47 || m = 1047 || m = 1049 {
+        call use_other(s, m, on)
+        return
+    }
+    if m = 1048 {
+        if on != 0 {
+            call cursor_save(s)
+        } else {
+            call cursor_back(s)
+        }
+    }
+}
+
+function move {
+    regs  rcx x   : i64
+          rdx y   : i64
+          rsi n   : i64
+          r8  end : i64
+
+    mov arg(s, 0), n
+    mov s.x, x
+    mov s.y, y
+    if c = 'A' || c = 'F' {            # up, not past the top of the rows that scroll
+        mov 0, end
+        if y >= s.top { mov s.top, end }
+        sub n, y
+        if y < end { mov end, y }
+        if c = 'F' { mov 0, x }
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'B' || c = 'E' {
+        mov s.rows, end
+        dec end
+        if y <= s.bottom { mov s.bottom, end }
+        add n, y
+        if y > end { mov end, y }
+        if c = 'E' { mov 0, x }
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'C' || c = 'a' {
+        add n, x
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'D' {
+        sub n, x
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'e' {
+        add n, y
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'G' || c = '`' {
+        mov n, x
+        dec x
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'H' || c = 'f' || c = 'd' {
+        mov n, y
+        dec y
+        if s.origin != 0 {
+            add s.top, y
+            if y > s.bottom { mov s.bottom, y }
+        }
+        if c != 'd' {
+            mov 1, x
+            if s.nparams >= 2 { mov s.params[1], x }
+            dec x
+        }
+        call go(s, x, y)
+        return 1
+    }
+    if c = 'I' {
+        loop {
+            preserve rsi {
+                call control(s, '\t')
+            }
+            dec n
+            cmp 0, n
+        } jg
+        return 1
+    }
+    if c = 'Z' {
+        loop {
+            if x <= 0 { break }
+            dec x
+            if s.tabs[x] != 0 { dec n }
+            cmp 0, n
+        } jg
+        call go(s, x, y)
+        return 1
+    }
+    return 0
+}
+
+function csi {
+    regs  rbp n    : i64
+          r12 k    : i64
+          r14 last : u32
+          rax y    : i64
+          rcx x    : i64
+          r13 was  : u32
+          rdi m    : u32
+          rsi on   : i32
+
+    if s.nparams > PARAMS { mov PARAMS, s.nparams }
+    preserve rbp, r12, r13, r14 {
+        mov c, was
+        mov s.last, last
+        mov 0, s.last
+        if s.mark = '?' && s.middle = 0 && (was = 'h' || was = 'l') {
+            mov 0, n
+            loop {
+                if n >= s.nparams { break }
+                mov 0, on
+                if was = 'h' { mov 1, on }
+                call mode(s, s.params[n], on)
+                inc n
+            }
+            return
+        }
+        if s.mark = 0 && s.middle = '!' && was = 'p' {
+            call plain(s)
+            return
+        }
+        if s.mark != 0 || s.middle != 0 { return }
+        if was = 'm' {
+            call colors(s)
+            return
+        }
+        if s.colons != 0 { return }
+        mov move(s, c), on
+        if on != 0 { return }
+        if was = 'J' {
+            if s.params[0] > 2 { return }
+            mov 0, k                   # whole rows, from k to n - 1
+            mov s.rows, n
+            if s.params[0] = 0 {
+                mov s.y, k
+                call erase(s, k, s.x, s.cols)
+                inc k
+            }
+            if s.params[0] = 1 {
+                mov s.y, n
+                mov s.x, x
+                inc x
+                call erase(s, n, 0, x)
+            }
+            loop {
+                cmp n, k
+                jge break
+                call erase(s, k, 0, s.cols)
+                inc k
+            }
+            mov 0, s.wrapped
+            return
+        }
+        if was = 'K' {
+            if s.params[0] = 0 { call erase(s, s.y, s.x, s.cols) }
+            if s.params[0] = 1 {
+                mov s.x, x
+                inc x
+                call erase(s, s.y, 0, x)
+            }
+            if s.params[0] = 2 { call erase(s, s.y, 0, s.cols) }
+            mov 0, s.wrapped
+            return
+        }
+        if was = 's' && s.nparams = 0 { call cursor_save(s) }
+        if was = 'u' && s.nparams = 0 { call cursor_back(s) }
+        if was = 'g' {
+            if s.params[0] = 0 {
+                mov s.x, x
+                mov 0, s.tabs[x]
+            }
+            if s.params[0] = 3 {
+                mov 0, x
+                loop {
+                    mov 0, s.tabs[x]
+                    inc x
+                    cmp MOST_COLS, x
+                } jl
+            }
+            return
+        }
+        if s.params[0] = 4 {
+            if was = 'h' { mov 1, s.insert }
+            if was = 'l' { mov 0, s.insert }
+        }
+        # questions; the answer goes to the program as if it were typed
+        if (was = 'c' || was = 'n') && s.answers > ANSWER_SIZE - 32 { return }
+        if was = 'c' && s.params[0] = 0 { call tell(s, vt100, 1) }
+        if was = 'n' && s.params[0] = 5 { call tell(s, fine, 1) }
+        if was = 'n' && s.params[0] = 6 {
+            call tell(s, "[", 1)
+            mov s.y, n
+            inc n
+            if s.origin != 0 { sub s.top, n }
+            call tell_number(s, n)
+            call tell(s, ";", 0)
+            mov s.x, n
+            inc n
+            call tell_number(s, n)
+            call tell(s, "R", 0)
+        }
+        # those with how many times, 1 or more
+        if (was = 'L' || was = 'M') && (s.y < s.top || s.y > s.bottom) { return }
+        mov arg(s, 0), n
+        if was = 'b' && last != 0 {
+            mov s.cols, k              # the screen full once, and what is left of a row,
+            imul s.rows, k             # looks the same as any more
+            if n > k {
+                idiv s.cols, n -> _, n
+                add k, n
+            }
+            loop {
+                call put(s, last)
+                dec n
+                cmp 0, n
+            } jg
+            mov 0, s.last              # once: not after itself
+            return
+        }
+        if was = 'X' {
+            mov s.x, x
+            add n, x
+            call erase(s, s.y, s.x, x)
+            mov 0, s.wrapped
+            return
+        }
+        if was = '@' {
+            mov 0, s.wrapped
+            call open_cells(s, n)
+            return
+        }
+        if was = 'P' {
+            mov 0, s.wrapped
+            call close_cells(s, n)
+            return
+        }
+        if was = 'L' || was = 'M' {
+            mov s.y, y
+            mov 0, s.x
+            mov 0, s.wrapped
+            if was = 'L' {
+                call scroll_down(s, y, n)
+            } else {
+                call scroll_up(s, y, n)
+            }
+            return
+        }
+        if was = 'S' { call scroll_up(s, s.top, n) }
+        if was = 'T' && s.nparams <= 1 { call scroll_down(s, s.top, n) }
+        if was = 'r' {
+            dec n
+            mov s.rows, k
+            if s.nparams >= 2 && s.params[1] != 0 {
+                mov s.params[1], k
+                if k > s.rows { mov s.rows, k }
+            }
+            dec k
+            if n < k {
+                mov n, s.top
+                mov k, s.bottom
+                mov 0, y
+                if s.origin != 0 { mov n, y }
+                call go(s, 0, y)
+            }
+            return
+        }
+    }
+}
+
+# A title is taken whole or not at all: only UTF-8, and no control
+# characters.  One that is too long is cut between two characters.
+function osc_end {
+    regs  rcx k    : i64
+          rdx b    : u32
+          rsi more : i64               # bytes the character still lacks
+          rdi from : i64               # where it began
+          r8  char : u32
+          r9  low  : u32
+          rax one  : u8
+
+    if s.told < 2 || s.osc[1] != ';' { return }
+    if s.osc[0] != '0' && s.osc[0] != '2' { return }
+    mov 2, k
+    mov 2, from
+    mov 0, more
+    mov 0, char
+    mov 0, low
+    loop {
+        cmp s.told, k
+        jge break
+        mov s.osc[k], b
+        if more = 0 {
+            mov k, from
+            if b >= 0x80 {
+                if b < 0xC2 || b > 0xF4 { return }
+                mov 1, more
+                mov 0xA0, low          # not 0x80: those are control characters
+                mov b, char
+                and 0x1F, char
+                if b >= 0xE0 {
+                    mov 2, more
+                    mov 0x800, low
+                    and 0x0F, char
+                }
+                if b >= 0xF0 {
+                    mov 3, more
+                    mov 0x10000, low
+                    and 0x07, char
+                }
+            }
+        } else {
+            if b < 0x80 || b > 0xBF { return }
+            and 0x3F, b
+            shl 6, char
+            or b, char
+            dec more
+            if more = 0 {
+                if char < low || char > 0x10FFFF || (char >= 0xD800 && char <= 0xDFFF) { return }
+            }
+        }
+        inc k
+    }
+    if more != 0 {
+        if k < TITLE_SIZE { return }   # it ends in the middle of one, and was not cut
+        mov from, k
+    }
+    mov k, from
+    mov 2, k
+    loop {
+        cmp from, k
+        jge break
+        mov s.osc[k], one
+        mov one, s.title[k - 2]
+        inc k
+    }
+    mov 0, s.title[k - 2]
+    mov 1, s.new_title
+}
+
+function utf8 {
+    regs  rax char : u32
+
+    if s.need != 0 {
+        if b >= 0x80 && b <= 0xBF {
+            mov s.char_, char
+            shl 6, char
+            and 0x3F, b
+            or b, char
+            mov char, s.char_
+            dec s.need
+            if s.need != 0 { return }
+            if char < s.low || char > 0x10FFFF || (char >= 0xD800 && char <= 0xDFFF) { mov 0xFFFD, char }
+            call put(s, char)
+            return
+        }
+        mov 0, s.need                  # it ends before its time, and b begins another
+        preserve rdi {
+            call put(s, 0xFFFD)
+        }
+    }
+    if b < 0xC2 || b > 0xF4 {
+        call put(s, 0xFFFD)
+        return
+    }
+    mov 1, s.need
+    mov 0x80, s.low
+    mov b, char
+    and 0x1F, char
+    if b >= 0xE0 {
+        mov 2, s.need
+        mov 0x800, s.low
+        and 0x0F, char
+    }
+    if b >= 0xF0 {
+        mov 3, s.need
+        mov 0x10000, s.low
+        and 0x07, char
+    }
+    mov char, s.char_
+}
+
+function byte_in {
+    regs  rcx k   : i64
+          rax was : i32
+          rax u   : u32
+          rdx bit : u32
+          rax b   : u8
+
+    if s.need != 0 && c < 0x80 {       # the character before it was cut short
+        mov 0, s.need
+        preserve rdi {
+            call put(s, 0xFFFD)
+        }
+    }
+    if c = ESC {
+        if s.state = AT_OSC { call osc_end(s) }
+        mov AT_ESC, s.state
+        mov 0, s.middle
+        return
+    }
+    if c = 24 || c = 26 {              # these two stop any sequence
+        mov AT_TEXT, s.state
+        mov 0, s.last
+        return
+    }
+    if s.state = AT_STRING { return }
+    if s.state = AT_OSC {
+        if c = BEL {
+            mov AT_TEXT, s.state
+            call osc_end(s)
+            return
+        }
+        mov s.told, k
+        if c >= ' ' && k < TITLE_SIZE {
+            fit c, b
+            je { return }              # it always fits: skip
+            mov b, s.osc[k]
+            inc s.told
+        }
+        return
+    }
+    if c < ' ' {
+        mov 0, s.last
+        call control(s, c)
+        return
+    }
+    if c = 127 { return }
+    if s.state = AT_TEXT {
+        if c >= 0x80 {
+            call utf8(s, c)
+            return
+        }
+        call put(s, c)
+        return
+    }
+    fit c, b
+    je { return }                      # it always fits: skip
+    if s.state = AT_ESC || s.state = AT_ESC2 {
+        if c >= ' ' && c <= '/' {
+            if s.state = AT_ESC2 { mov 255, b }
+            mov b, s.middle
+            mov AT_ESC2, s.state
+            return
+        }
+        if s.state = AT_ESC {
+            if c = '[' {
+                mov AT_CSI, s.state
+                mov 0, s.mark
+                mov 0, s.nparams
+                mov 0, s.params[0]
+                mov 0, s.colons
+                return
+            }
+            if c = ']' {
+                mov AT_OSC, s.state
+                mov 0, s.told
+                return
+            }
+            if c = 'P' || c = 'X' || c = '^' || c = '_' {
+                mov AT_STRING, s.state
+                return
+            }
+        }
+        mov 0, s.last
+        mov AT_TEXT, s.state
+        call esc(s, c)
+        return
+    }
+    if c >= '@' && c < 127 {           # the last byte of a CSI sequence
+        mov s.state, was
+        mov AT_TEXT, s.state
+        if was != AT_LOST { call csi(s, c) }
+        return
+    }
+    if s.state = AT_LOST { return }
+    if c >= ' ' && c <= '/' {
+        if s.state = AT_CSI2 { mov 255, b }
+        mov b, s.middle
+        mov AT_CSI2, s.state
+        return
+    }
+    if s.state = AT_CSI2 || c >= 0x80 {
+        mov AT_LOST, s.state
+        return
+    }
+    if c >= '<' {                      # < = > ?: only right after ESC [
+        if s.nparams != 0 || s.mark != 0 {
+            mov AT_LOST, s.state
+            return
+        }
+        mov b, s.mark
+        return
+    }
+    if s.nparams = 0 { mov 1, s.nparams }
+    mov s.nparams, k
+    if c = ':' || c = ';' {
+        if k <= PARAMS { inc s.nparams }           # one too many: the rest is passed over
+        if k < PARAMS {
+            mov 0, s.params[k]
+            if c = ':' {
+                mov 1, bit
+                shl k, bit
+                or bit, s.colons
+            }
+        }
+        return
+    }
+    if k > PARAMS { return }
+    mov s.params[k - 1], u
+    imul 10, u
+    add c, u
+    sub '0', u
+    if u > BIGGEST { mov BIGGEST, u }
+    mov u, s.params[k - 1]
+}
+
+function screen_row {
+    regs  rcx lines : reads **Cell
+
+    mov s.lines, lines
+    return lines[y]
+}
+
+function screen_feed {
+    regs  rbx t    : *Screen
+          rbp at   : reads *u8
+          r12 left : i64
+          rax k    : i64
+          rax look : i32
+          rdi c    : u32
+
+    preserve rbx, rbp, r12 {
+        mov s, t
+        mov p, at
+        mov n, left
+        loop {
+            if left <= 0 { break }
+            mov t.state, look
+            or t.need, look
+            or t.insert, look
+            or t.wrapped, look
+            if look = 0 {
+                mov t.shift, k
+                if t.sets[k] = 'B' {
+                    mov run(t, at, left), k
+                    if k > 0 {
+                        add k, at
+                        sub k, left
+                        continue
+                    }
+                }
+            }
+            mov at[0], c
+            call byte_in(t, c)
+            add 1, at
+            dec left
+        }
+    }
+}
+
+function lay_out {
+    regs  rcx k    : i64
+          rax wide : i64
+
+    mov cols, wide
+    imul sizeof(Cell), wide
+    mov 0, k
+    loop {
+        mov at, into[k]
+        add wide, at
+        inc k
+        cmp rows, k
+    } jl
+}
+
+function trim {
+    regs  rdx y : i64
+
+    mov 0, y
+    loop {
+        call split(s, cols, y)
+        inc y
+        cmp s.rows, y
+    } jl
+}
+
+function carry {
+    regs  rsi at   : reads *u64        # half a cell each
+          rdi put_ : *u64
+          rcx k    : i64
+          rax half : u64
+          r8  y    : i64
+          rax n    : i64
+
+    mov 0, y
+    loop {
+        mov y, n
+        add up, n
+        if y >= rows || n >= s.rows { break }
+        mov from[n] as reads *u64, at
+        mov to as *u64, put_
+        mov cols, k
+        if k > s.cols { mov s.cols, k }
+        shl 1, k
+        loop {
+            mov at[0], half
+            mov half, put_[0]
+            add 8, at
+            add 8, put_
+            dec k
+            cmp 0, k
+        } jg
+        mov cols, k
+        imul sizeof(Cell), k
+        add k, to
+        inc y
+    }
+}
+
+function screen_size {
+    regs  rbx t     : *Screen
+          rbp wide  : i64
+          r12 high  : i64
+          r13 block : *Cell            # the main screen's rows, and the other's
+          r14 half  : *Cell
+          r15 up    : i64              # how many rows go off the top
+          rcx n     : i64
+          rcx size  : i64
+          rax p     : *u8
+          rax lines : **Cell
+          rdx y     : i64
+
+    if cols < 1 || cols > MOST_COLS || rows < 1 || rows > MOST_ROWS { return -1 }
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov s, t
+        mov cols, wide
+        mov rows, high
+        mov wide, size
+        imul high, size
+        imul 2 * sizeof(Cell), size
+        mov heap_alloc(size), p
+        if p = 0 { return -1 }
+        mov p as *Cell, block
+        mov block, half
+        mov wide, size
+        imul high, size
+        imul sizeof(Cell), size
+        add size, half
+        mov wide, n
+        imul high, n
+        shl 1, n
+        call fill(block, n, COLOR_DEFAULT)
+        if t.cells != 0 {
+            # the main screen first, with the row its cursor is in, or was
+            lea t.mains, lines
+            mov lines, t.lines
+            call trim(t, wide)
+            mov t.y, up
+            if t.other != 0 { mov t.saved[0].y, up }
+            sub high, up
+            inc up
+            if up < 0 { mov 0, up }
+            lea t.mains, lines
+            call carry(t, block, lines, wide, high, up)
+            sub up, t.saved[0].y
+            if t.other != 0 {
+                lea t.others, lines
+                mov lines, t.lines
+                call trim(t, wide)
+                mov t.y, up
+                sub high, up
+                inc up
+                if up < 0 { mov 0, up }
+                lea t.others, lines
+                call carry(t, half, lines, wide, high, up)
+                sub up, t.saved[1].y
+            }
+            sub up, t.y
+            call heap_free(t.cells as *u8)
+        }
+        # after a full row, the next character still goes below, or beside it
+        # when there is a place now
+        mov 0, up
+        if t.wrapped != 0 && wide = t.cols { mov 1, up }
+        if t.wrapped != 0 && wide > t.cols { inc t.x }
+        mov block, t.cells
+        mov wide, t.cols
+        mov high, t.rows
+        lea t.mains, lines
+        call lay_out(lines, block, wide, high)
+        lea t.others, lines
+        call lay_out(lines, half, wide, high)
+        mov 0, t.top
+        mov high, y
+        dec y
+        mov y, t.bottom
+        call rows_changed(t, 0, y)
+        call go(t, t.x, t.y)
+        if up != 0 { mov 1, t.wrapped }
+        return 0
+    }
+}
+
+function screen_start {
+    regs  rbx t     : *Screen
+          rax lines : **Cell
+          rax status : i64
+
+    preserve rbx {
+        mov s, t
+        mov 0, t.cells
+        mov 0, t.cols
+        mov 0, t.rows
+        mov 0, t.x
+        mov 0, t.y
+        mov 0, t.other
+        mov 0, t.wrapped
+        mov 0, t.answers
+        mov 0, t.told
+        mov 0, t.title[0]
+        mov 0, t.new_title
+        lea t.mains, lines
+        mov lines, t.lines
+        mov screen_size(t, cols, rows), status
+        if status < 0 { return status }
+        call reset(t)
+        return 0
+    }
+}
+
+function screen_end {
+    regs  rbx t : *Screen
+
+    preserve rbx {
+        mov s, t
+        if t.cells != 0 { call heap_free(t.cells as *u8) }
+        mov 0, t.cells
+    }
+}

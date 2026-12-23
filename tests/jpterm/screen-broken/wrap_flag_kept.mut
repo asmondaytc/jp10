@@ -1,0 +1,8 @@
+# A backspace after a full row does not end the wait for the next row.
+file jpscreen.j10
+old
+        if s.x > 0 { dec s.x }
+        mov 0, s.wrapped
+new
+        if s.x > 0 { dec s.x }
+end

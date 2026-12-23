@@ -1,0 +1,42 @@
+# Guard mode (--check): a freed piece that shared a block can still be
+# written to, but its place is not used again at once; and when it is to
+# be, the program stops, because the junk in it is no longer whole.
+program shared_written
+use heap
+
+const   MANY = 20000
+        MORE = 2000
+
+buffers ptrs : *u8[MANY]
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx p : *u8
+          r12 k : i64
+          r13 q : *u8
+
+    mov 0, k
+    loop {
+        mov heap_alloc(40), p
+        if p = 0 { call exit(2) }
+        mov p, ptrs[k]
+        inc k
+        cmp MANY, k
+    } jl
+    call heap_free(ptrs[MANY - 2])
+    mov heap_alloc(40), q
+    if q = ptrs[MANY - 2] { call exit(3) }      # not used again at once
+    call heap_free(p)
+    mov 1, p[39]                        # its last byte, after freeing it
+    mov MANY - MORE, k
+    loop {
+        call heap_free(ptrs[k])
+        mov heap_alloc(40), q           # one of these is to have its place
+        inc k
+        cmp MANY - 2, k
+    } jl
+    call exit(1)                        # it should have stopped
+}

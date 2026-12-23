@@ -1,0 +1,7 @@
+# It wakes ten times a second with nothing to do.
+file jpterm.j10
+old
+            mov -1, wait
+new
+            mov AGAIN, wait
+end

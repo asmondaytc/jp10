@@ -1,0 +1,28 @@
+# withc: the process library in a program that uses C.  C still holds the
+# text of printf when the child is made; it must come out once, not twice.
+program withc
+use cstd
+use heap
+use files
+use strbuf
+use process
+
+data    none : reads *u8[2] = { "no-such-program", "" }
+        yes  : reads *u8[2] = { "true", "" }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx a : i64
+          r12 b : i64
+
+    mov 0, none[1]
+    mov 0, yes[1]
+    call printf("held by C;")
+    mov run_wait(none), a
+    mov run_forget(yes), b
+    call printf(" %ld %ld\n", a, b)
+    call exit(0)
+}

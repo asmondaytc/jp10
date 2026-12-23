@@ -1,7 +1,7 @@
 # A place in bytes is given to GTK as one in letters.
-file mdtext.j10
+file mdlive.j10
 old
-            mov letters(t, 0, from), first
+        mov letters(t, zero, till), n
 new
-            mov from, first
+        mov till, n
 end

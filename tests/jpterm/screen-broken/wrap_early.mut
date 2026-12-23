@@ -1,0 +1,12 @@
+# The next row begins as soon as the last column is written.
+file jpscreen.j10
+old
+            mov s.cols, x
+            dec x
+            mov 1, s.wrapped
+new
+            mov 0, x
+            mov x, s.x
+            call line_down(s)
+            mov 0, x
+end

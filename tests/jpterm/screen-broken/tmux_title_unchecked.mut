@@ -1,0 +1,7 @@
+# A title is taken with a number that is not 0 or 2.
+file jpscreen.j10
+old
+    if s.osc[0] != '0' && s.osc[0] != '2' { return }
+new
+    if s.osc[0] = '7' { return }
+end

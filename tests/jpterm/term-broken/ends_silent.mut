@@ -1,0 +1,8 @@
+# A program that cannot be run is not reported.
+file jppty.j10
+old
+                if n = 4 { mov word[0], got }
+                if got != 0 {
+new
+                if got != 0 {
+end

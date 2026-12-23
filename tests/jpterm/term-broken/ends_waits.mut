@@ -1,0 +1,7 @@
+# It waits for a program that takes no notice of HUP.
+file jppty.j10
+old
+        LAST_WAIT   = 1000             # ms for a program to end after its terminal has gone
+new
+        LAST_WAIT   = 60000            # ms for a program to end after its terminal has gone
+end

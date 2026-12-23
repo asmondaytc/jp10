@@ -1,0 +1,7 @@
+# SIGTERM ends it at once, and nothing is put in order.
+file jppty.j10
+old
+    mov BIT_CHLD + BIT_TERM + BIT_HUP, held[0]
+new
+    mov BIT_CHLD + BIT_HUP, held[0]
+end

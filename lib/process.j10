@@ -1,0 +1,818 @@
+######################################################################
+##  process.j10: running other programs
+######################################################################
+# Three ways to run a program.  No C: system calls, the heap and strbuf.
+#
+#     data    args : reads *u8[4] = { "sort", "-u", "names.txt", "" }
+#     ...
+#     mov 0, args[3]                   # the list ends in 0
+#     mov run_wait(args), status
+#
+# The list is the program's name and then its arguments, and ends in 0,
+# which has to be put there in code.
+# A name with a / in it is a path; any other is looked for in the folders
+# of PATH, as a shell does.  No shell reads the list, so a space, a * or a
+# quote in an argument is just that.
+#
+# What they return: 0 to 255 is the program's own exit status, 128 + N
+# says that signal N ended it, and below 0 it never started: -2 when there
+# is no such program, -13 when it may not be run, and -256 when there is no
+# environment to give it: this library's own number, above any Linux has.
+# run_error_text has the words for all of them.  run_forget gives 0 when it
+# started.  run_exec is for a program that makes the copy of itself (fork)
+# itself: it puts the other program in this one's place.
+#
+# The program gets the environment this one was started with, read from
+# /proc/self/environ; what C's setenv changed since is not in it.  It is not
+# taken from the stack, after argv: only start is given argv, so each call
+# would have to hand it over.  Where /proc is not there or may not be read
+# nothing is started: -256.
+#
+# Text that print still holds (print_text without print_end) comes out
+# after what the other program writes: call print_end first.
+#
+# No zombie is left, on any way out.  One thing at a time: these are for a
+# program with one thread.
+library process
+use heap
+use files
+use strbuf
+
+const   PUT_FD      = 1030             # F_DUPFD_CLOEXEC: the same file, numbered 3 or more
+        AT_EXEC     = 0x80000          # O_CLOEXEC: closed when a program starts
+        NULL_FLAGS  = 0x80002          # O_RDWR, O_CLOEXEC
+        CHUNK       = 32768            # bytes read at a time
+        PIPE_CHUNK  = 4096             # bytes a pipe takes at once when poll says it can
+        PATH_MAX    = 4096
+        POLLIN      = 1
+        POLLOUT     = 4
+        SIGINT      = 2
+        SIGQUIT     = 3
+        SIGPIPE     = 13
+        SIGCHLD     = 17
+        SIG_DFL     = 0
+        SIG_IGN     = 1
+        NSIGNALS    = 4
+        ENOENT      = 2
+        EINTR       = 4
+        NO_ENVIRON  = -256             # the environment cannot be read; Linux stops at -133
+        ENOMEM      = 12
+        EACCES      = 13
+        ENOTDIR     = 20
+        EINVAL      = 22
+        ENFILE      = 23
+        EMFILE      = 24
+
+        IN_READ     = 0                # the pipes' ends, in ends
+        IN_WRITE    = 1
+        OUT_READ    = 2
+        OUT_WRITE   = 3
+        ERR_READ    = 4
+        ERR_WRITE   = 5
+        NENDS       = 6
+
+struct  SigAction {                    # what the kernel takes, 32 bytes
+            handler:  u64
+            flags:    u64
+            restorer: u64
+            mask:     u64
+        }
+        Pollfd { fd: i32, events: i16, revents: i16 }
+
+data    numbers : i32[NSIGNALS] = { SIGINT, SIGQUIT, SIGPIPE, SIGCHLD }
+        held    : i32[NSIGNALS] = { 0, 0, 0, 0 }       # 1: saved has what it was
+        ends    : i32[NENDS] = { -1, -1, -1, -1, -1, -1 }
+        tell    : i32[2] = { -1, -1 }  # the pipe that says why execve failed
+
+buffers saved   : SigAction[NSIGNALS]
+        change  : SigAction
+        polled  : Pollfd[3]
+        chunk   : u8[CHUNK]
+        found   : u8[PATH_MAX]         # a folder of PATH, / and the name
+        environ : StrBuf               # /proc/self/environ
+        word    : i32[1]               # an error, or a child's status
+
+text    folders = "/bin:/usr/bin"      # with no PATH at all, as glibc
+        no_env  = "the environment could not be read (/proc)"
+
+functions
+    public run_forget(rdi args: reads *reads *u8)
+        # Starts it, and goes on.  It is in a session of its own, so it
+        # lives on when this program or its terminal ends; it reads
+        # nothing, and what it writes is thrown away.
+        returns rax status: i64        # 0, or below 0: it did not start
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ends, tell, held, saved, change, chunk, environ, word
+        uses    numbers
+    public run_wait(rdi args: reads *reads *u8)
+        # Runs it on this program's own input and output, and waits.
+        # Ctrl+C is the other program's while it runs, not this one's.
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes tell, held, saved, change, chunk, environ, word
+        uses    numbers
+    public run_capture(rdi args: reads *reads *u8, rsi input: reads *u8, rdx length: i64, rcx out: *StrBuf, r8 errors: *StrBuf)
+        # Gives it length bytes to read, waits, and adds what it writes to
+        # out.  What it writes to standard error is added to errors; the
+        # same StrBuf as out takes both as they come; 0 leaves them where
+        # this program's own go.  -12 when a StrBuf cannot grow: it then
+        # holds the first part.  It waits until all that write there have
+        # ended, so a program left running in the background counts too.
+        returns rax status: i64        # -22: length is below 0, or out is 0
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes ends, tell, held, saved, change, polled, chunk, environ, word
+        uses    numbers
+    public run_error_text(rdi err: i64)
+        # The words for what the three above give when it is below 0:
+        # error_text's in files, and this library's own for -256.
+        returns rax words_of: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+    public run_exec(rdi args: reads *reads *u8, rsi env: reads *reads *u8)
+        # This program becomes the other one, found in the PATH that env has,
+        # and keeps its files, its folder and what it ignores.  It comes back
+        # only when that cannot be, and does nothing else: no signal is
+        # touched, no memory asked for.  For a copy that fork made, after its
+        # own setsid, dup2 and the like.
+        returns rax status: i32        # -errno: what it could not
+        changes rcx, rdx, rsi, rdi, r8-r11, found
+
+    # ---- the library's own ----
+    text_length(rdi s: reads *u8)
+        returns rax n: i64
+    high(rdi fd: i32)                  # the same file with a number above 2, so that
+        returns rax i32                # dup2 onto 0, 1 and 2 cannot lose it; or -errno
+        changes rcx, rdx, rsi, rdi, r8-r11
+    make_pipe(rdi fds: *i32)           # both ends above 2, closed at execve
+        returns rax status: i32        # 0, or -errno, and then both are -1
+        changes rcx, rdx, rsi, rdi, r8-r11
+    close_end(rdi fds: *i32, rsi k: i64)     # if it is open; it is -1 after
+        changes rax, rcx, rdi, r11
+    close_ends()
+        changes rax, rcx, rdi, rsi, r11, ends
+    hold(rdi k: i64, rsi handler: u64) # numbers[k] is handled so for now
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, held, saved, change
+        uses    numbers
+    hold_child()                       # SIGCHLD ignored: a status would be lost
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, held, saved, change
+        uses    numbers
+    put_back()                         # every signal as it was
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, held
+        uses    numbers, saved
+    wait_for(rdi pid: i32)
+        returns rax status: i64        # as run_wait gives it
+        changes rcx, rdx, rsi, rdi, r8-r11, word
+    read_environ(rdi out: **u8)
+        returns rax status: i64        # 0: out[0] is a piece, the texts in environ
+        changes rcx, rdx, rsi, rdi, r8-r11, environ, chunk
+    path_folders(rdi env: reads *reads *u8)
+        returns rax value: reads *u8   # what PATH says
+        changes rcx, rdx, rdi
+    # The child: files in, out and err (-1: as they are) at 0, 1 and 2, and
+    # then the program.  forget: a session of its own, and one fork more.
+    become(rdi args: reads *reads *u8, rsi env: reads *reads *u8, rdx in: i32, rcx out: i32, r8 err: i32, r9 forget: i32)
+        returns never
+    launch(rdi args: reads *reads *u8, rsi in: i32, rdx out: i32, rcx err: i32, r8 forget: i32)
+        returns rax status: i32        # the child's process id, or -errno: no child
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes tell, chunk, environ, word
+    take(rdi k: i64, rsi b: *StrBuf)   # what there is at ends[k]; closed at its end
+        returns rax status: i64        # 0, or -12
+        changes rcx, rdx, rsi, rdi, r8-r11, ends, chunk
+
+code
+function run_error_text {
+    if err = NO_ENVIRON {
+        lea no_env, words_of
+        return
+    }
+    mov error_text(err), words_of
+}
+
+# ---- small ones --------------------------------------------------------------
+function text_length {
+    mov 0, n
+    if s = 0 { return }
+    loop {
+        cmp 0, s[n]
+        je break
+        inc n
+    }
+}
+
+function high {
+    regs  r9  old : i32
+          r10 new : i32
+          rax r   : i32
+
+    if fd < 0 { return fd }
+    if fd > 2 { return fd }
+    mov fd, old
+    mov fcntl(old, PUT_FD, 3), new
+    mov close(old), r
+    return new
+}
+
+function make_pipe {
+    regs  rbx keep : *i32
+          r12 fd   : i32
+          rax r    : i32
+
+    preserve rbx, r12 {
+        mov fds, keep
+        mov pipe2(keep, AT_EXEC), r
+        if r < 0 {
+            mov -1, keep[0]
+            mov -1, keep[1]
+            mov r, status
+            return
+        }
+        mov high(keep[0]), fd
+        mov fd, keep[0]
+        mov high(keep[1]), fd
+        mov fd, keep[1]
+        if keep[0] >= 0 && keep[1] >= 0 {
+            mov 0, status
+            return
+        }
+        mov keep[0], fd                # one of them is an error: the other is closed
+        if fd >= 0 { mov keep[1], fd }
+        call close_end(keep, 0)
+        call close_end(keep, 1)
+        mov fd, status
+    }
+}
+
+function close_end {
+    regs  r11 none : i64
+          rax fd   : i32
+          r11 at   : *i32
+
+    lea fds[k], at
+    mov at[0], fd
+    mov -1, at[0]
+    if fd < 0 { return }
+    call close(fd)
+}
+
+function close_ends {
+    regs  rdi p : *i32
+          rsi k : i64
+          rax r : i32
+
+    mov 0, k
+    loop {
+        lea ends, p
+        call close_end(p, k)
+        inc k
+        cmp NENDS, k
+    } jl
+}
+
+# ---- signals ------------------------------------------------------------------
+function hold {
+    regs  r8  n   : i64
+          r9  sig : i32
+          rsi new : *SigAction
+          rdx old : *SigAction
+          rax r   : i32
+
+    mov k, n
+    mov numbers[n], sig
+    mov handler, change.handler
+    mov 0, change.flags
+    mov 0, change.restorer
+    mov 0, change.mask
+    lea change, new
+    lea saved[n], old
+    mov rt_sigaction(sig, new as reads *u8, old as *u8, 8), r
+    if r = 0 { mov 1, held[n] }
+}
+
+function hold_child {
+    regs  rdx old : *SigAction
+          rax r   : i32
+
+    lea saved[3], old
+    mov rt_sigaction(SIGCHLD, 0, old as *u8, 8), r
+    if r = 0 && saved[3].handler = SIG_IGN { call hold(3, SIG_DFL) }
+}
+
+function put_back {
+    regs  r8  n   : i64
+          r9  sig : i32
+          rsi was : reads *SigAction
+          rax r   : i32
+
+    mov 0, n
+    loop {
+        if held[n] != 0 {
+            mov 0, held[n]
+            mov numbers[n], sig
+            lea saved[n], was
+            mov rt_sigaction(sig, was as reads *u8, 0, 8), r
+        }
+        inc n
+        cmp NSIGNALS, n
+    } jl
+}
+
+# ---- the environment ------------------------------------------------------------
+function read_environ {
+    stack outp : **u8
+          raw  : *u8                   # list, as the heap gave it
+          err  : i64
+    regs  rbx fd   : i32
+          r12 list : *reads *u8
+          r13 at   : *u8
+          r14 left : i64
+          rbx k    : i64
+          rdi b    : *StrBuf
+          rcx n    : i64
+          rcx o    : **u8
+          rsi p    : *u8
+          rax got  : i64
+          rax q    : *u8
+
+    preserve rbx, r12, r13, r14 {
+        mov out, outp
+        mov 0, list
+        mov 0, raw
+        lea environ, b
+        mov strbuf_init(b), status
+        if status < 0 { return }
+        mov open("/proc/self/environ", AT_EXEC), fd
+        mov fd, err
+        if err >= 0 {
+            loop {
+                lea chunk, p
+                mov read(fd, p, CHUNK), got
+                cmp -EINTR, got
+                je continue            # interrupted: again
+                mov got, err
+                cmp 0, got
+                jle break              # the end, or an error
+                lea environ, b
+                mov strbuf_add_bytes(b, chunk, err), got
+                mov got, err
+                cmp 0, got
+            } je                       # it fitted: go back
+            call close(fd)
+        }
+        if err >= 0 {                  # a pointer for each text, and the 0
+            mov environ.p, at
+            mov environ.length, left
+            mov 2, n
+            loop {
+                cmp 0, left
+                je break
+                if at[0] = 0 { inc n }
+                add 1, at
+                dec left
+            }
+            shl 3, n
+            mov heap_alloc(n), q
+            mov q, raw
+            mov q as *reads *u8, list
+            if q = 0 { mov -ENOMEM, err }
+        }
+        if err < 0 {
+            lea environ, b
+            call strbuf_free(b)
+            mov err, status            # too little memory or too few files: as it is
+            if status != -ENOMEM && status != -EMFILE && status != -ENFILE {
+                mov NO_ENVIRON, status
+            }
+            return
+        }
+        mov environ.p, at
+        mov environ.length, left
+        mov 0, k
+        loop {
+            cmp 0, left
+            jle break
+            mov at, list[k]
+            inc k
+            mov text_length(at), got
+            inc got                    # the zero byte too
+            add got, at
+            sub got, left
+        }
+        mov 0, list[k]
+        mov raw, q
+        mov outp, o
+        mov q, o[0]
+        mov 0, status
+    }
+}
+
+function path_folders {
+    regs  rdx k : i64
+          rcx p : reads *u8
+
+    mov 0, k
+    loop {
+        mov env[k], p
+        cmp 0, p
+        je break
+        if p[0] = 'P' && p[1] = 'A' && p[2] = 'T' && p[3] = 'H' && p[4] = '=' {
+            lea p[5], value
+            return
+        }
+        inc k
+    }
+    lea folders, value
+}
+
+# ---- the child ------------------------------------------------------------------
+# What execvp does: a folder where it is not there, or may not be run, is
+# passed over, and -EACCES comes back only when nothing else was found.
+function run_exec {
+    stack best : i32
+    regs  rbx list  : reads *reads *u8
+          r12 envs  : reads *reads *u8
+          r13 dir   : reads *u8        # the folder of PATH now
+          r14 name  : reads *u8
+          r15 room  : i64              # bytes of the name, and its zero
+          rcx k     : i64              # where in dir
+          rdx to    : i64              # where in found
+          r8  c     : u8
+          rdi p     : *u8
+          rax r     : i32
+          rax n     : i64
+          rsi from  : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov args, list
+        mov env, envs
+        mov list[0], name
+        mov 0, k
+        loop {                         # a / in it: a path
+            mov name[k], c
+            cmp 0, c
+            je break
+            if c = '/' {
+                mov execve(name, list, envs), r
+                mov r, status
+                return
+            }
+            inc k
+        }
+        mov -ENOENT, best
+        if k > 0 {
+            mov k, room
+            inc room
+            mov path_folders(envs), dir
+            loop {
+                mov 0, k
+                loop {                 # the folder
+                    mov dir[k], c
+                    cmp 0, c
+                    je break
+                    cmp ':', c
+                    je break
+                    if k < PATH_MAX { mov c, found[k] }
+                    inc k
+                }
+                mov k, to
+                if k > 0 { inc to }    # an empty one is the folder it is in
+                mov to, n
+                add room, n
+                if n <= PATH_MAX {
+                    if k > 0 { mov '/', found[k] }
+                    mov 0, from
+                    loop {
+                        mov name[from], c
+                        mov c, found[to]
+                        inc to
+                        inc from
+                        cmp room, from
+                    } jl
+                }
+                lea dir[k], dir
+                if n <= PATH_MAX {
+                    lea found, p
+                    mov execve(p, list, envs), r
+                    if r = -EACCES { mov -EACCES, best }
+                    if r != -EACCES && r != -ENOENT && r != -ENOTDIR {
+                        mov r, status
+                        return
+                    }
+                }
+                cmp 0, dir[0]
+                je break               # that was the last
+                add 1, dir
+            }
+        }
+        mov best, status
+    }
+}
+
+function become {
+    stack listp : reads *reads *u8
+          envp  : reads *reads *u8
+          outf  : i32
+          errf  : i32
+    regs  rbx inf  : i32
+          r12 more : i32
+          rax r    : i32
+          rsi p    : *i32
+
+    mov args, listp
+    mov env, envp
+    mov out, outf
+    mov err, errf
+    mov in, inf
+    mov forget, more
+    mov 0, r
+    if more != 0 {
+        call setsid()
+        mov fork(), r
+        if r > 0 { call exit_group(0) }        # its parent has gone: the system
+    }                                          # takes the child in, and collects it
+    if r = 0 && inf >= 0 { mov dup2(inf, 0), r }
+    if r >= 0 && outf >= 0 { mov dup2(outf, 1), r }
+    if r >= 0 && errf >= 0 { mov dup2(errf, 2), r }
+    if r >= 0 {
+        call put_back()
+        mov run_exec(listp, envp), r
+    }
+    mov r, word[0]
+    lea word, p
+    call write(tell[1], p as reads *u8, 4)
+    call exit_group(127)
+}
+
+# ---- starting and waiting ----------------------------------------------------------
+function launch {
+    stack list : reads *reads *u8
+          envs : *u8
+          inf  : i32
+          outf : i32
+          errf : i32
+          more : i32
+    regs  rbx pid : i32
+          r12 got : i32
+          rax st  : i64
+          rdi ep  : **u8
+          rsi ev  : reads *reads *u8
+          rdi tp  : *i32
+          rdi q   : *u8
+          rdi eb  : *StrBuf
+          rsi p   : *i32
+          rax r   : i32
+          rax n   : i64
+
+    mov args, list
+    mov in, inf
+    mov out, outf
+    mov err, errf
+    mov forget, more
+    mov -EINVAL, status
+    if args = 0 { return }
+    if args[0] = 0 { return }
+    preserve rbx, r12 {
+        lea envs, ep
+        mov read_environ(ep), st
+        if st < 0 {
+            fit st, got
+            je { mov -EINVAL, got }    # it fit, as an error number does: skip
+            mov got, status
+            return
+        }
+        lea tell, tp
+        mov make_pipe(tp), got
+        if got >= 0 {
+            mov fork(), pid
+            if pid = 0 {
+                mov envs as reads *reads *u8, ev
+                call become(list, ev, inf, outf, errf, more)
+            }
+            lea tell, tp
+            call close_end(tp, 1)
+            mov pid, got
+            if pid > 0 {               # nothing to read: it was closed by execve
+                loop {
+                    lea word, p
+                    mov read(tell[0], p as *u8, 4), n
+                    cmp -EINTR, n
+                } je
+                if n = 4 {
+                    mov word[0], got
+                    call wait_for(pid)
+                } else {
+                    if more != 0 { call wait_for(pid) }
+                }
+            }
+            lea tell, tp
+            call close_end(tp, 0)
+        }
+        mov envs, q
+        call heap_free(q)
+        lea environ, eb
+        call strbuf_free(eb)
+        mov got, status
+    }
+}
+
+function wait_for {
+    regs  r8 id : i32
+          rsi p : *i32
+          rax r : i32
+          rcx w : i32
+
+    mov pid, id
+    loop {
+        lea word, p
+        mov wait4(id, p, 0, 0), r
+        cmp -EINTR, r
+    } je
+    if r < 0 {
+        mov r, status
+        return
+    }
+    mov word[0], w
+    and 0x7F, w
+    if w != 0 {                        # a signal ended it
+        add 128, w
+        mov w, status
+        return
+    }
+    mov word[0], w
+    sar 8, w
+    and 0xFF, w
+    mov w, status
+}
+
+function run_wait {
+    regs  rbx list : reads *reads *u8
+          rbx pid  : i32
+          r12 got  : i64
+
+    preserve rbx, r12 {
+        mov args, list
+        call hold(0, SIG_IGN)
+        call hold(1, SIG_IGN)
+        call hold_child()
+        mov launch(list, -1, -1, -1, 0), pid
+        mov pid, got
+        if got > 0 { mov wait_for(pid), got }
+        call put_back()
+        mov got, status
+    }
+}
+
+function run_forget {
+    regs  rbx list : reads *reads *u8
+          r12 got  : i32
+          rax fd   : i32
+          rsi f    : i32
+
+    preserve rbx, r12 {
+        mov args, list
+        mov open("/dev/null", NULL_FLAGS), fd
+        mov high(fd), f
+        mov f, got
+        if got >= 0 {
+            mov f, ends[IN_READ]
+            call hold_child()
+            mov launch(list, ends[IN_READ], ends[IN_READ], ends[IN_READ], 1), got
+            call put_back()
+            call close_ends()
+            if got > 0 { mov 0, got }
+        }
+        mov got, status
+    }
+}
+
+# ---- its output ---------------------------------------------------------------------
+function take {
+    regs  rbx n  : i64
+          r12 to : *StrBuf
+          r13 which : i64
+          rsi p  : *u8
+          rdi e  : *i32
+
+    preserve rbx, r12, r13 {
+        mov k, which
+        mov b, to
+        lea chunk, p
+        mov read(ends[which], p, CHUNK), n
+        mov 0, status
+        if n = -EINTR { return }
+        if n > 0 {
+            mov strbuf_add_bytes(to, chunk, n), status
+            return
+        }
+        lea ends, e
+        call close_end(e, which)
+        mov 0, status
+    }
+}
+
+function run_capture {
+    stack list : reads *reads *u8
+          outb : *StrBuf
+          errb : *StrBuf
+          pid  : i32
+    regs  rbx from : reads *u8         # what it has not read yet
+          r12 left : i64
+          r13 got  : i64
+          rax st   : i32
+          r14 bad  : i64               # an error of ours
+          rdi e    : *i32
+          rsi k    : i64
+          rcx ef   : i32
+          rdi pf   : *Pollfd
+          rax r    : i32
+          rax n    : i64
+          rdx m    : i64
+          rcx ev   : i16
+
+    mov -EINVAL, status
+    if length < 0 || out = 0 { return }
+    preserve rbx, r12, r13, r14 {
+        mov args, list
+        mov input, from
+        mov length, left
+        mov out, outb
+        mov errors, errb
+        lea ends, e
+        mov make_pipe(e), st
+        mov st, got
+        if got >= 0 {
+            lea ends[OUT_READ], e
+            mov make_pipe(e), st
+            mov st, got
+        }
+        if got >= 0 && errb != 0 && errb != outb {
+            lea ends[ERR_READ], e
+            mov make_pipe(e), st
+            mov st, got
+        }
+        if got < 0 {
+            call close_ends()
+            mov got, status
+            return
+        }
+        call hold(2, SIG_IGN)          # writing to one that has ended is an error,
+        call hold_child()              # and not this program's end
+        mov ends[ERR_WRITE], ef
+        if errb = outb { mov ends[OUT_WRITE], ef }
+        mov launch(list, ends[IN_READ], ends[OUT_WRITE], ef, 0), pid
+        mov pid, got
+        lea ends, e
+        call close_end(e, IN_READ)
+        lea ends, e
+        call close_end(e, OUT_WRITE)
+        lea ends, e
+        call close_end(e, ERR_WRITE)
+        mov 0, bad
+        if got > 0 {
+            loop {
+                if left = 0 {
+                    lea ends, e
+                    call close_end(e, IN_WRITE)
+                }
+                if ends[IN_WRITE] < 0 && ends[OUT_READ] < 0 && ends[ERR_READ] < 0 { break }
+                mov ends[IN_WRITE], polled[0].fd       # one below 0 is passed over
+                mov POLLOUT, polled[0].events
+                mov ends[OUT_READ], polled[1].fd
+                mov POLLIN, polled[1].events
+                mov ends[ERR_READ], polled[2].fd
+                mov POLLIN, polled[2].events
+                lea polled, pf
+                mov poll(pf as *u8, 3, -1), r
+                cmp -EINTR, r
+                je continue
+                mov r, bad
+                if bad < 0 { break }
+                mov 0, bad
+                if polled[1].revents != 0 {
+                    mov take(OUT_READ, outb), bad
+                    if bad < 0 { break }
+                }
+                if polled[2].revents != 0 {
+                    mov take(ERR_READ, errb), bad
+                    if bad < 0 { break }
+                }
+                if polled[0].revents != 0 {
+                    mov left, m
+                    if m > PIPE_CHUNK { mov PIPE_CHUNK, m }
+                    mov write(ends[IN_WRITE], from, m), n
+                    if n > 0 {
+                        add n, from
+                        sub n, left
+                    }
+                    if n < 0 && n != -EINTR { mov 0, left }    # it reads no more
+                }
+            }
+            call close_ends()          # after an error of ours it can write no more
+            mov wait_for(pid), got
+            if bad < 0 { mov bad, got }
+        }
+        call close_ends()
+        call put_back()
+        mov got, status
+    }
+}

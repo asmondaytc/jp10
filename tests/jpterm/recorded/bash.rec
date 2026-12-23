@@ -1,0 +1,50 @@
+[?2004hbash-5.3$ unset HISTFILE
+[?2004l[?2004hbash-5.3$ ls --color=always things
+[?2004l'a long name'   apple   apricot   [0m[01;36mlink[0m
+[?2004hbash-5.3$ echo one two three[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[4@NEW [C[C[C[C[C[C[C[C[C[C[C[C[C four[Kfive
+[?2004lNEW one two three five
+[?2004hbash-5.3$ echo a line that is so long that it goes on in the next row, because the window has only 80 columns[A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[Cecho a line that is so long that it goes on in the next row, becau[5@se th[A[C[C[C[C[C[C[C[C[C
+[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C end[1P[1P
+[?2004lecho a line that is so long that it goes on in the next row, because the window has only 80 columnend
+[?2004hbash-5.3$ echo echo a line that is so long that it goes on in the next row, because the window has only 80 columnend[A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[43PNEW one two three five
+[K[A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[Kcat things/ap
+apple    apricot  
+bash-5.3$ cat things/apple
+[?2004l[?2004hbash-5.3$ (reverse-i-search)`': o': echo echo a line that is so long that it goes on in the next row, because the window has only 80 c[7mo[27mlumnend[An': echo echo a line that is so long that it goes on in the n[1@ext row, because the window has [7mon[27mly 80 co[A[28Pe': echo NEW [7mone[27m two three five
+[K[A[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[Cbash-5.3$ [Kprintf '\e[1;31mred\e[0m \e[4munder\e[0m \e[48;5;25mblue\e[K\e[0m\n'
+[?2004l[1;31mred[0m [4munder[0m [48;5;25mblue[K[0m
+[?2004hbash-5.3$ echo 'žluťoučký kůň €'[1P
+[?2004lžluťoučký ků €
+[?2004hbash-5.3$ head -30 sample.c
+[?2004l/* sample.c: a little of everything */
+#include <stdio.h>
+
+int main(void)
+{
+	printf("line 1\n");
+	printf("line 2\n");
+	printf("line 3\n");
+	printf("line 4\n");
+	printf("line 5\n");
+	printf("line 6\n");
+	printf("line 7\n");
+	printf("line 8\n");
+	printf("line 9\n");
+	printf("line 10\n");
+	printf("line 11\n");
+	printf("line 12\n");
+	printf("line 13\n");
+	printf("line 14\n");
+	printf("line 15\n");
+	printf("line 16\n");
+	printf("line 17\n");
+	printf("line 18\n");
+	printf("line 19\n");
+	printf("line 20\n");
+	printf("line 21\n");
+	printf("line 22\n");
+	printf("line 23\n");
+	printf("line 24\n");
+	printf("line 25\n");
+[?2004hbash-5.3$ [H[2Jbash-5.3$ exit
+[?2004lexit

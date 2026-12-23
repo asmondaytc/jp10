@@ -1,0 +1,7 @@
+# The capital of the micro sign is 39c, as libX11 before 1.8.11 has it.
+file xkeys.j10
+old
+                    if one > 0xFF { add UNICODE, one }
+new
+                    if one > 0xFF && one != 0x39C { add UNICODE, one }
+end

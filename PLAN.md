@@ -91,7 +91,7 @@ Library versions. This map assumes SDL2 and GTK 3, because nasmkit already works
 - Ctrl+C cannot stop a `term` program stuck in a loop that never reads keys. Use `kill` from another terminal.
 - A crash or `kill` can leave the terminal in a bad state. Typing `reset` repairs it.
 - A callback that C keeps and runs later, as GTK does with signal handlers, can change variables while some other C call runs. Only a function that hands a callback to C lists what it uses and changes (chapter 9), so such a later call is not covered.
-- Heap guard mode (`--check`) needs two memory mappings for every piece, freed ones included, and Linux limits how many a program may have. A program that makes very many pieces stops with a message that says so.
+- Heap guard mode (`--check`) gives at most 16,000 pieces in use a page of their own, because Linux limits how many mappings a program may have. While there are more, new small pieces share blocks, and it says so once: an overrun is then found when the piece is freed, not on its line (chapter 8).
 - `reads` is a promise the translator cannot check for system calls, `asm` blocks and C libraries.
 - An `asm` block can lose a `reads`, at any level: what it returns is taken at the type its register is named with. `asm` is trusted, as before.
 - A pointer to a struct that has a `reads` field can be read with `as` as `*u8` or `*u64`, and then the field is a number that can be read back as a pointer without `reads`: the `reads` is lost in three lines. It stays allowed, because the heap and `sort_records` take records as bytes. (`as *u64` on a `*reads *u8` is refused: a list of reads pointers never becomes a list of numbers.)
@@ -957,7 +957,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 users [--check] NAME [FOLDER ...]` | Where a library declares the public NAME, and every line below the folders (the current one if none) that uses it; with `--check`, each file that uses it checked, and the library's Changes notes for NAME beside an error that is on, or names, a line using it (stage 9). It never edits |
 | `jp10 public LIBRARY` | Every public declaration of a library, one to a line in one form, and the notes of its Changes banner (stage 9) |
 
-- `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files go in a folder of their own in `$TMPDIR` or `/tmp`, deleted afterwards, because gdb only needs the `.j10`; when `as` or a linker fails they are kept, and the message says where. **A build never overwrites or deletes a file it did not make** (Ted, Dec 22, 2026; until then it wrote `FILE.s` and `FILE.o` beside the source, over any that were there, and deleted them): a file where the program goes is refused unless its symbol table names a `.j10` source. So a program that was stripped has to be deleted before it is built again. The name after `program` does not have to match the file name.
+- `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files go in a folder of their own in `$TMPDIR` or `/tmp`, deleted afterwards, also after a mistake or a signal, because gdb only needs the `.j10`; when `as` or a linker fails they are kept, and the message says where. **A build never overwrites or deletes a file it did not make** (Ted, Dec 22, 2026; until then it wrote `FILE.s` and `FILE.o` beside the source, over any that were there, and deleted them): a file where the program goes is refused unless its symbol table names a `.j10` source. So a program that was stripped has to be deleted before it is built again. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
 - `jp10 run` ends with the program's exit status.
 - With `--check`, a library NAME is read from `NAME_check.j10` instead, when the built-in folder has one: `heap_check.j10` is the heap's guard mode, and `arena_check.j10` fills new pieces with junk (chapter 8). Its first line is still `library NAME`, and it declares the same public names; a test checks that.
@@ -1215,13 +1215,16 @@ functions
 - Each function changes `rcx`, `rdx`, `rsi`, `rdi` and `r8`-`r11`, plus `rax` when it gives no result.
 - `heap_resize` keeps what was in the piece, up to the smaller of the two sizes. A size of 0 or less is a failure that leaves the piece as it was.
 - A program keeps an arena in `buffers`, as `ar : Arena`, and passes a pointer made with `lea`. `arena_init` rounds the block size up to whole pages; a piece larger than a block gets a block of its own.
-- Small pieces come from blocks of one size each; a block with no piece in use goes back to the system at once. A large piece has a mapping of its own, and grows with `mremap`, without copying. So after everything is freed, `heap_mapped` gives 0.
+- Small pieces come from blocks of one size each, and a piece's address leads to its block without a search; a block with no piece in use goes back to the system at once. A large piece has a mapping of its own, and grows with `mremap`, without copying. So after everything is freed, `heap_mapped` gives 0.
 
 **Guard mode.** With `jp10 build --check`, `use heap` reads `lib/heap_check.j10`, whose first line is still `library heap`. Each piece gets its own mapping and ends against a page of memory that cannot be touched. Running past the end crashes on that line (SIGSEGV), and gdb stops there.
 
 - A freed piece becomes untouchable and its address is never reused, so using a piece after freeing it crashes too.
 - It can miss an overrun of a few bytes, because pieces start on 16-byte boundaries. The guard bytes catch those at `heap_free`.
-- It uses at least two pages and two mappings for each piece, so it is for testing only. Linux limits how many separate mappings a program may have (`/proc/sys/vm/max_map_count`). When guard mode runs into that limit, it stops with a message that says so, instead of returning 0 as if memory had run out.
+- **Big programs.** Linux limits how many separate mappings a program may have (`/proc/sys/vm/max_map_count`, often 65,530), and a piece with a page of its own takes two until it is freed. So at most 16,000 pieces in use have one (a quarter of the limit, if that is less). While there are so many, a new piece of up to 32,744 bytes shares a block with others, and a note on standard error says so, once. A larger piece always has a page of its own.
+- What it still catches for a piece that shares a block: running past its end, by its guard bytes, when it is freed or resized (not on the line that does it, and not a read); freeing it twice; and writing to it after freeing it. Its place waits, filled with junk, until 1,000 other freed ones of its slot size wait too; if the junk has changed by the time the place is to be used again, the program stops. Reading it after freeing it gives junk and is not caught. Once its place is used again, an old pointer to it looks like the new piece.
+- When the limit is reached all the same, by the program's own mappings or very many large pieces, it stops with a message that says so, how many mappings there are and how many are allowed, instead of returning 0 as if memory had run out.
+- It uses at least a page of memory for a piece with a page of its own, and is slower, so it is for testing only.
 - It does not cover `data`, `buffers`, `stack` or the arena. Use an array index there, which `--check` tests.
 
 ## 9. Terminal and graphics libraries
@@ -1686,7 +1689,30 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - New (LANGUAGE): one constant with a variable index, `ways[k - 1]` and `files[n + 2]`, written into the address itself (chapter 4). It was an error before, so nothing already written changes. `tests/tools/memagree` uses it in half of its variable indexes; used in lightwall (3 places) and dupes (2).
 - `hdrcheck` also asks what each pointer points to, which finds the first fault, and checks unions; the tests check that every `#define` of zlib, SDL and ncurses is in the file jp10 header wrote for it.
 
-**Notes for the next version** (after 1.2).
+**Notes for version 1.3 (released Dec 22, 2026, tagged `v1.3`; `jp10 --version` prints `JP10 1.3`).** It is 1.3, not 1.2.1, because it adds to the language (`0` for a callback) and has two new libraries, `gtk3` and `process`.
+
+*Every program 1.2 built that 1.3 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.2`, and by giving both versions the 911 `.j10` files outside `lib/` at `v1.2`: 1.2 passes 207 of them, and 1.3 all of those.
+
+- A program with a library of its own called `gtk3` or `process`: JP10 has them now, and two libraries of one name are refused. Rename yours and its `library` line, or use JP10's.
+- A program with a function of its own named as one of the 15 new system calls in `lib/syscalls.j10` (listed below), or as `file_replace` if it uses `files`: rename the program's one.
+
+`jp10 build` also refuses to write over a file it did not make, whatever the program is: see below.
+
+*Everything since 1.2.*
+
+- New (stage 11): `use gtk3`, GTK 3 from `lib/gtk3.j10`, and [docs/gtk.md](docs/gtk.md). A program with a library of its own called `gtk3` is refused: use JP10's, or rename yours.
+
+- Fixed: `jp10 build`, `learn`, `header` and `users` left their folder in `/tmp` when a signal such as Ctrl+C stopped them, and `build` and `learn` also when a tool they ran failed. Now it goes on every way out but KILL, and the tool that was running is stopped too. `jp10 header` still keeps it, and names it, when its own test programs do not compile or run.
+
+- Fixed: `jp10 header --again FILE` left half a `FILE.new` beside the file when it failed or was stopped. Now only `FILE` is there, as it was.
+
+- Fixed (tests, found on Ubuntu, whose `awk` is `mawk`): a `>=` without brackets in a `printf` of `tests/mdedit/x11.sh`, which `mawk` reads as writing to a file; section 29 failed. The whole suite was then run with `mawk` as `awk`.
+
+- Fixed (tests, found on Ubuntu, with the suite under `nohup`): the process library seemed to put an ignored SIGHUP back to its default. The library was right: it puts back only the four signals it changes, to what they were. `timeout` lost it: before coreutils 9.10 it resets HUP, INT, QUIT and TERM for what it runs, and the test ran only JP10's side through it. The test now ignores them again after `timeout`. New: what each of the three functions starts ignores HUP, INT and QUIT when this program was started so (`trap ''`, and `nohup`), and a broken copy that resets them. The check with SIGCHLD ignored had tested nothing, as neither `sh`'s `trap` nor `timeout` passes that on; now `env` does.
+
+- Changed: `jp10 build` refuses to write over a file that it did not make, or a program whose symbols `strip` removed, and never deletes one.
+
+- New (Dec 22, 2026, Ted): the library `process`, for running other programs: `run_wait`, `run_capture`, `run_forget` and `run_error_text` (reference, section 22), and the system calls they are built on: `fork`, `execve`, `wait4`, `pipe2`, `dup2`, `fcntl`, `setsid`, `rt_sigaction` and `exit_group`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed. Decided while writing: the child ends by `exit_group`, because in a program that uses C `exit` is C's and would write out the parent's text again; why `execve` failed comes back through a pipe that closes when it works; a pipe gets at most 4096 bytes when `poll` says it can take some, which never blocks; and pipes are moved above 2, so that a program started with its input closed works. Tested against `sh` and against `env`, which uses C's `execvp`. Not in it, for a shell to come: pipelines, Ctrl+Z and jobs in the background. The environment is read from `/proc/self/environ`, not from the stack after `argv`: only `start` is given `argv`, and only if it asks, so a library would need it handed over in every call; nothing hidden keeps it. What C's `setenv` changed is not in it. When it cannot be read the answer is -256, a number of the library's own (Ted; Linux's errors stop at 133), and not -2, which says there is no such program; with no memory or no file left it is still -12, -24 or -23. `run_error_text` has the words for -256, and gives any other code to `error_text`, so `process` uses `files`. A version that is given the environment can come later. **Counted for the language:** a list of texts in `data` cannot hold 0 ("Questions for the language, while it is frozen").
 
 - New (stage 11): `file_replace` in `files`, which saves a file without ever losing the old one, and the system calls `openat`, `rename`, `fsync`, `fchmod`, `fchown` and `readlink`. New names can clash with a program's own function of the same name: jp10 says so, and the program's one is renamed.
 
@@ -1710,6 +1736,23 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 - Fixed (found while planning stage 11): `jp10 header` did not see that a typedef such as GTK's `gchar` is C's `char`, so `const gchar *` came out as `reads *i8`, and no text could be given to it. The compiler gives `char` the class of any whole number; it is asked by type now (`_Generic`). `signed char`, as in `gint8`, stays `*i8`. The files in `lib/` are the same as before. Tests: two functions more in the tests' own C library, with a program that gives one a text, and a broken copy.
 
 - Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
+
+**Notes for the next version** (after 1.3).
+
+- Fixed (found on Ubuntu in a container whose init collects no orphans): when a signal stopped `jp10 build`, `learn`, `header` or `users`, the `as`, `ld`, `gcc`, `pkg-config` or `find` it ran was stopped, but jp10 waited only for the `sh` between them. The tool went to init, and stayed there as a zombie. Now what `sh` leaves comes to jp10 (`PR_SET_CHILD_SUBREAPER`, set only when it is being stopped), which waits for all of it, on every signal, before it ends. A tool that has not ended after 2 seconds is killed; before, it went on alone. Tests: `tests/tools/noreap`, a parent that collects nobody's children and tells what was left; a zombie counts as stopped, but jp10 may not leave one; a tool that ignores TERM; two broken copies.
+
+- **New system calls,** in `lib/syscalls.j10`: `socket`, `connect`, `sendto`, `uname`, `clock_gettime`, `rt_sigprocmask` and `signalfd4` (which C calls `signalfd`; the names are the kernel's, as `rt_sigaction` is). **A program or library with a function of its own of one of these names has to rename it,** and so has one that declares C's `clock_gettime` or the like itself. mdedit's `connect` was one.
+
+- New in the library `process`: `run_exec(args, env)` (Ted, Dec 23, 2026), the search of `PATH` and the `execve` that the other three always used, now public. This program becomes the other one; for a copy that `fork` made. **A program that has `use process` and a function of its own named `run_exec` has to rename it.**
+
+- Fixed (Dec 22, 2026): `jp10 learn` left two kinds of function to its own check to refuse. A pointer C passes, returns or takes as another kind without a word, a struct's to `memset` or `malloc`'s to a struct's, now gets its `as`, and the function is written. A division of which C keeps only a part, `(int)(x / y)` with 64-bit numbers, is refused by decision 1 as every other silent cut, with the reason and gcc's instruction. `tests/learn/casts.c` has both. A pointer from `reads` to one that may be written through is still refused.
+
+- Fixed (found by Grok's `--check` run, Dec 23, 2026): the heap's guard mode stopped big programs with status 133, at Linux's limit on mappings. The JP10 checker written in JP10 stopped so on `mdedit`, `mdpreview`, `mdtext`, `mdwindow`, `lightwall` and itself, even with a limit of 1,048,576: a piece that is freed took mappings too, as Linux does not join memory that was written to with its neighbours. A freed piece now gets a fresh mapping in its place, which is joined, and above 16,000 pieces in use small ones share blocks (chapter 8, "Guard mode"). The checker now goes through all six, with at most 34,804 mappings, and `tests/heap/crowd.j10` has 200,000 pieces in use at once with 32,011. The table of pieces is found by address now, not searched from the start.
+
+- The heap no longer searches its list of blocks (Ted, Dec 23, 2026). `heap_free`, `heap_resize` and `heap_size` find a piece's block by its address, as guard mode does, and `heap_alloc` takes the first block from a list of those with room, one list for each slot size; that search, not the one in `heap_free`, was a fifth of the JP10 checker's time on `mdtext` (21.6 s before, 16.6 s now). The key is the 256 KB stretch of memory a block starts in, as no other can start there, or a large piece's own address. (For a day a block had to start at a multiple of 256 KB, which took more or fewer system calls as Linux placed it: the tests that stop a program at its Nth call saw that.) What the heap promises, catches and says is the same. `bench/heap` measures it beside `malloc`; `tests/heap/blocks.j10` has 46,000 pieces in use; six more broken copies.
+
+- Fixed in the tests (found on Ubuntu 24.04 as root, Dec 23, 2026): `screenagree` gave `realpath` a buffer of 600 bytes, less than the `PATH_MAX` it may fill, and Ubuntu's gcc, which has `_FORTIFY_SOURCE` on by itself, stopped it. Every C tool of the tests is now built with `-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2`, and a test checks that. bash's prompt in jpterm's tests is set with `PS1`, as root's own has a `#`.
+- Settled (Ted, Dec 23, 2026): Shift and the number pad in jpterm. With Num Lock on, xterm follows the keyboard data (`xkeyboard-config`): before 2.48, as in Ubuntu 24.04's 2.41, Shift turns the pad's digits into Home, Up and so on; from 2.48 on it changes nothing. jpterm always does the second, and stays so: the old table of keys it reads does not hold that rule, and following it would take the XKB key types. The 22 keys that differ with older data are in `tests/jpterm/pad.older`, and the layout tests take them for right only with such a version.
 
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
@@ -1946,10 +1989,55 @@ functions
 
 *The order of work from here (Ted, Dec 22, 2026).* The test audit's fixes; then 0 where C takes a callback, alone in its commit and in main before slice 3 of the JP10 translator; then the `jp10 header` fault, the name lookup, and part 2. The language is frozen while the translator is written, in a worktree of its own: 0 for a callback is the only change to it. Both worktrees run tests on this computer, so each uses `JP10_JOBS=4`.
 
+*Questions for the language, while it is frozen* (nothing is added until Ted decides; each is counted where a program needed it):
+
+- `else if`: 23 times (4 in stage 10, 12 in stage 11, 7 in stage 12).
+- `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
+
+*For 2.0* (Ted decides; the counts are from stage 12's parts 2 to 4, about 6,500 lines):
+
+- **A system call has a name of its own (Ted, Dec 22, 2026).** The new system call `connect` clashed with a function of mdedit's, the third such clash. With `ask`, system calls get their own names and can never clash with a program's functions.
+- **`ask` / `asks`:** 10 places make a system call, and the result of 2 is not checked, both `close`. Part 3 makes none. Part 4: 35 places, and 10 not checked; 45 and 12 in all. Part 5: two fewer, as jpterm uses `run_exec`; 43 and 12.
+- **`fit` with a way out that can't happen:** 45 times. **Could the checker accept a `fit` it can prove, such as after `and 0xFF`? (Ted, Dec 23, 2026.)** Each of the 45 was read, for what a proof would need:
+
+  | What it would need | Times | Which |
+  | --- | --- | --- |
+  | The lines just before it: `and` with a constant, or the remainder of a division by one | 3 | `byte_put`; the digits in `name_it` and `say_number` |
+  | Those, and what an `if` before it leaves: `if v > 32767 { mov 32767, v }` | 1 | `from_i64` |
+  | Also how large a function's result can be (`u16_at` gives 0 to 65535) | 3 | the sizes in `read_setup` |
+  | What callers pass, what `data` or a struct holds, or how a loop runs | 38 | pixels from columns, a request's length, what is left of a second |
+
+  So yes, it could, and it would be sure of 4 of the 45, or 7. The 38 are true by reasoning that no line near them shows. The next item is for those.
+- **A way to state that a case cannot happen, trapped by `--check` (Ted, Dec 23, 2026; undecided, as everything here).** 38 `fit`s in stage 12 need it. Today each has a way out that never runs and does something harmless, such as `je { mov 0, x }`, so a mistake in the reasoning would go on with a wrong value and say nothing. Stated, a normal build would cost no more than now, and `--check` would stop on the line. Open: how it is written; whether it is for `fit` only or for any place; what a normal build does if it happens after all.
+- **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
+- **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5. Part 4: 22 lists, 4 with more than 10, the longest 14; and one `changes` of 28 names, as what `data` holds goes up through every caller.
+- **Many tests of one value** (`switch` in C): 76 in part 3, a line and a block each (single tests, not chains; they stand in 9 functions). Ted asked which a table could replace; each was read:
+
+  | Function | Tests | A table of data | A table of functions | Neither |
+  | --- | --- | --- | --- | --- |
+  | `csi` | 21 | | 19 | 2 |
+  | `colors` | 15 | 11 | | 4 |
+  | `move` | 11 | 7 | 4 | |
+  | `esc` | 10 | 2 | 7 | 1 |
+  | `mode` | 6 | 3 | 3 | |
+  | `use_other`, `byte_in` | 5 and 5 | 3 | | 7 |
+  | `control`, `put` | 2 and 1 | 1 | 2 | |
+  | **All** | **76** | **27** | **35** | **14** |
+
+  *Data:* the block only sets or adds something, so a line of numbers can say it. Tried for 15 of the 27 in a copy (styles 21 to 29; the cursor's A to F, a and e): every check of section 31 passes, and the copy is 2 lines shorter. JP10 can do these today, and trap 12 of `docs/ai-start.md` says to. *Functions:* the block does work of its own. The 35 are 4 tables, by the last letter of `CSI` (`csi` and `move` together, 23), by the letter after `ESC` (7), by the mode's number (3) and by the control character (2). *Neither:* a test inside a block (`c = 'F'` within A or F), or one that asks a second thing too. The search that found the 76 missed tests written another way (`c = BS`, a range, `params[0] = 1`), so this is a sample, not all. Part 4 adds 3, all of the function kind (what happened to the window).
+
+  *What it says about a call through a table:* two places would gain from it, `csi` with `move`, and `esc`; nothing needs it. Most of the 35 blocks are 1 to 6 lines, and as functions each also needs a declaration with its `changes`. A `switch` inside one function, a jump through a table with the blocks where they are, would serve the same 35, and the 14 partly, with no new functions. Ted decides.
+- **A function with two results:** 1 in part 3 and 1 in part 4 (what a cell looks like: two colours and a style, left in `data`).
+- **A pointer to a struct or a number given as `*u8`** to a system call that fills or reads it: 11 in part 4, `p as *u8` each.
+
 *Part 2, the markdown library: done (Dec 22, 2026).* `markdown.j10` and `mdshow.j10` in `apps/mdedit/`; section 26 of the tests.
 
 - It reads a line at a time, as CommonMark's own description does, then the text of each paragraph, heading and cell once. A megabyte of anything tried takes under 0.1 s: 26 kinds of marks are in the tests.
 - **What cmark 0.30.2 has wrong.** In about 3 random documents of 1,000 it pairs `*` and `_` as CommonMark does not, or keeps spaces at the start of a line that goes on. pandoc, which has a reader of its own, sides with mdshow in every one, so where the two differ `mdagree` asks pandoc.
+- **What pandoc before 3.10 has otherwise (Dec 22, 2026, found on Ubuntu 24.04, which has 3.1.3).** It lets a `$` before a digit close math, so `$x$5` is math there. commonmark-extensions 0.2.7 ended that, and pandoc 3.10 is the first that needs it. `pandoc-math.txt` has what an older one makes of the two lines this is about; from 3.10 on that is a failure, and any other difference is one in every version.
+- **`.lite_project.lua` (Dec 22, 2026).** Lite XL's settings for this folder: `tests/out/` and `tests/errors/` are not indexed, so it lists under a thousand files, not tens of thousands after a full run. `tests/errors/` stays one file for each case (Ted).
+- **`jp10 learn` removes its folder in `/tmp` on every way out (Dec 22, 2026).** It stayed when gcc refused the C file.
+- **`jp10 build` removes its folder in `/tmp` on every way out (Dec 22, 2026; Ted).** It was kept on purpose when `as`, `ld` or `gcc` failed; the 16 folders found in `/tmp` were all programs `ld` could not link, from the broken copies of the tests. A signal left it too. Now HUP, INT, QUIT, PIPE and TERM stop the tool first, then remove the folder and any half-written program, and end jp10 by that signal; only KILL cannot be caught. `jp10 learn`, `header` and `users` do the same (one function, `own_folder`, makes and removes the folder of all three), and `jp10 header --again` leaves no `FILE.new` when it fails or is stopped. When `as` fails, the message shows the line, two before it, two after it and the JP10 line it came from; for a line of an `asm` block it says which block has the mistake, and otherwise that it is a bug in jp10.
 - **Decided while writing:** pictures stay text; a table's top row may be the last line of a longer paragraph, and a row needs no bars, as on GitHub (pandoc takes neither); a line of dashes needs a `|` or a `:`; a `$$` block may stand right under a paragraph; an address holds brackets 32 deep at most; `\|` is a bar in a cell even inside code and math.
 - **What the tests found:** an empty item's inside lay after its end; the inside of code whose last mark starts a line ended a line early; `\|` in math in a cell kept its backslash.
 - **A gap in `jp10 learn`, found by its test on JP10's own source, not mended:** an array inside a struct handed to a C function, such as `strcmp(x->kind, k)`. gcc turns `x` itself into the array's address, `add 8, x`, or leaves it as it is for the first field; learn writes that without the `as` or the `lea` it needs, so its own check refuses the function, with the reason. Nothing wrong is written. `mdplaces.c` is written so that it does not meet it.
@@ -1977,6 +2065,36 @@ functions
 - **Xvfb starts afresh when its last client leaves,** and refuses one that comes just then: 2 of 574 starts of GTK while `xdotool` was asking for windows, 0 of 3,853 with `-noreset`, which every window test now has.
 - **GVfs and the session bus.** GTK's file dialog loads GVfs, which complains on standard error when there is no session bus. The test gives it none, and sets `GIO_USE_VFS=local`, so that standard error can be checked whole (Ted: stopped at the source, not filtered).
 - **What GTK made awkward in JP10, and how often** (nothing was added): an `as` for a widget that is wanted as another kind, 56 times. **The lists of a function that hands a callback to C:** it has to list all that the callback may read and change, and so does the callback that asks for another one. In `mdtext` `text_new`, `ask`, `on_changed` and `on_cursor` each repeat the ten variables of `on_idle`, most of which they never touch: 4 long lists. jp10 names one missing variable at a time. `else if`: 3 times (`mdtools`, `mdfile`, `mdwindow`), so 16 since stage 10 began.
+
+*Part 5, lists of actions, and typing that does not depend on the file: done (Dec 22, 2026).*
+
+- **What a letter costs.** After each letter the whole text was read, styled in memory and compared, and so was the preview: 1.5 ms a letter in 1 KB, 7 ms in 100 KB and 31 ms in 1 MB (the 14 ms told for part 4 was measured while the tests were running beside it). Now it is 0.8 to 1.3 ms in all three, near the start and near the end.
+- **How:** a new library, `mdlive.j10`, which knows no GTK. The text lies in parts, and a part starts at a block that is in no other and has a blank line before it, so markdown reads it as it would by itself. A change reads its part again, with the one before and the one after. When the next part still starts where it did, all behind it is as it was; if not, twice as much is read, and so on. The text, the preview and how each byte of both looks are kept with a gap at the last change, so nothing goes through the whole text. `mdtext` and `mdpreview` no longer ask GTK for the text; the buttons still do, once for each press.
+- **What it still depends on:** the block. A list, a quote or a code block is read whole: 4 ms a letter in one list of 100 KB, 23 ms in one of 1 MB. A ``` that is typed and not closed changes how all behind it looks, so all of that is done again.
+- **Opening** 1 MB takes 3 s, of which 0.03 s is reading it and working out its looks; the rest is GTK, putting in text and tags.
+- **Tests of it.** `mdedits` (in C) changes random texts again and again, does to its own copy only what `mdlive` says to, and holds that against the whole text read afresh, to the byte and the style; and against `mdlooks` through that. And it times a letter in 10 KB and in 1 MB, where one may not cost much more than the other.
+- **Lists of actions.** `mdacts` (in C) plays a list on the real window with `xdotool`: keys, clicks on the buttons, cut, copy and paste, also from the preview, undo, saving. After each action the text, the cursor, every style and the preview have to be the model's; at the end the file, byte for byte, and the same file opened afresh. Three lists by hand, and random ones with a seed.
+- **Found by the lists:** every save after the first one asked "Another program has changed this file" (`doc_save` looked the file up by a name it had given back; a commit of its own). And what was copied stayed with GTK's clipboard at the end, with the text it came from.
+- **Clearing the clipboard is not harmless.** `gtk_clipboard_clear` empties it also when another program has copied last, so it is done only when the window that has it is no foreign one. A test with two editors holds that.
+- **Processor and memory:** the test lets a letter in 0.9 MB take 10 ms at most, as other tests run beside it. 20 files of 228 KB, one after another, take 3 MB more than two.
+- **`gtksee` could end the program it looks at:** it took its signal only once the main loop ran, and a file of 0.9 MB is still being read when the window is there. It takes it from the start now.
+- **`xdotool type` loses a new line** at the start or the end of what it types: `mdacts` presses Return instead.
+- **What GTK made awkward** (nothing was added): an answer that is not what its name says, once (`gdk_selection_owner_get` also gives the windows of other programs). `else if`: none, so still 16.
+
+*Part 6, the docs: done (Dec 22, 2026), and stage 11 with it.* `docs/gtk.md` is new, the GTK chapter: a whole small program (`words`), signals and callbacks, casts, GTK's memory, styles, shortcuts, dialogs, drawing, testing, what is awkward, and mdedit with the markdown it knows. The README has "Since 1.2, not released yet"; the reference and the cheat sheet point to the chapter.
+
+- Section 18 also looks for pieces in `apps/mdedit` and `gtkshow`, and runs a docs program that uses gtk3 with a script of its own: `tests/gtk/words.sh` types in `words`, clicks its button and reads its label, on an X display of its own, after trying it with no display. Two broken copies by hand, one that counts letters and one that misspells "clicked", were both noticed.
+- `doccheck` read at most 64 examples and left out the rest without a word. It takes 128 now, and stops when there are more.
+- **A new widget needs one line, not two:** `mov gtk_label_new("x"), w` with `w` in a register the call keeps. `gtkshow` writes it as two; mdedit and `words` as one.
+- **Processor, at the end:** idle, 1 tick of 10 ms in 10 s; 20 letters a second in a small file, 1 ms for each.
+
+*After stage 11: the text and the preview scroll together (Ted, Dec 22, 2026).* Scroll one, with the wheel, the bar or the keys, and the other goes along.
+
+- **Level by blocks, not by share.** `live_pair` in `mdlive` says which stretch of the text is which of the preview, from one block or table row to the next, for a letter of either. Inside a stretch it is by proportion.
+- **At which height they are level:** at the top of the window when the leader is at its start, at the bottom at its end, and in between in proportion. So both ends meet, with no jump on the way.
+- **`mdscroll.j10`, new,** does it for both ways, from `on_idle`, before the window is drawn. It takes the place of `preview_follow`: writing makes the text lead, and what the cursor is in is still brought into view when it is not.
+- **GTK scrolls by itself too,** when lines turn out taller than it took them for, or are gone. That must not lead, or the preview would pull the text away under the one who writes: a scroll counts as someone's when GTK is dealing with an event, or when the text is as tall as it was.
+- **Tests:** `mdedits` holds `live_pair` against the whole text read afresh; `x11.sh` turns the wheel over both, writes, and measures where a link is on both sides. Two broken copies were not caught at first, as a key that scrolls makes the text lead anyway; the tests now also write where nothing scrolls.
 
 *A page for AI agents (Ted, Dec 22, 2026).* `docs/ai-start.md`: what goes wrong when JP10 is written from habit, a wrong and a right example for each. `AGENTS.md` and `CLAUDE.md` point at it, and hold Ted's standing rules. The docs test (section 18) builds every right example, and sees each wrong one, a program in `docs/examples/wrong/`, go wrong as its first line says. Whoever trips on something new adds it there in the same session.
 
@@ -2041,6 +2159,7 @@ functions
 | `apps/mdedit/mdstyle.j10` (new, part 4) | The styles as GTK's tags |
 | `apps/mdedit/mdtext.j10` (new) | The text box, its styles and its callbacks |
 | `apps/mdedit/mdpreview.j10` (new) | The preview |
+| `apps/mdedit/mdscroll.j10` (new, after part 6) | The two scroll together |
 | `apps/mdedit/mdicons.j10` (new) | The toolbar's icons, drawn with Cairo |
 | `apps/mdedit/mdwindow.j10` (new) | The window, toolbar, shortcuts, title and dialogs |
 | `apps/mdedit/mdedit.j10` (new) | Program: `start` |
@@ -2162,7 +2281,7 @@ functions
 
 *The questions, each with the answer suggested. Ted took every one as suggested (Dec 22, 2026), with these notes:*
 
-- 1: yes, and it is the only change to the language during the freeze. As small as possible: 0 only, nothing else in a callback's place. Its own commit, with tests, and a note under "Notes for the next version" (not in `tests/public.list`, which holds `lib/` only).
+- 1: yes, and it is the only change to the language during the freeze. As small as possible: 0 only, nothing else in a callback's place. Its own commit, with tests, and a note under "Notes for version 1.3" (not in `tests/public.list`, which holds `lib/` only).
 - 2 and 3: no, as suggested.
 - 6: yes, `lib/gtk3.j10` is kept the same way as `lib/sdl2.j10`. The `gchar` fault and the slow lookup are faults of the tool, each fixed in a commit of its own.
 - 16: the name is `mdedit`, in `apps/mdedit/`.
@@ -2184,6 +2303,225 @@ functions
 14. **What it opens.** Suggested: UTF-8 text only, up to 64 MB; anything else is refused with a message and not touched. Line ends and a missing last newline are saved as they were.
 15. **More shortcuts.** Suggested: Ctrl+N, Ctrl+O, Ctrl+Shift+S, Ctrl+Q, Ctrl+K for a link, and Ctrl+Shift+Z and Ctrl+Y for redo.
 16. **Where it lives.** Suggested: `apps/mdedit/`, beside `games/`. Its libraries start with `md`, so another name would change one file and one text.
+
+**Stage 12: where it stands** (kept up to date during the stage; enough to carry on from).
+
+*What Ted asked for (Dec 22, 2026).* A terminal window written in JP10, `jpterm`, talking to the X server over its socket with system calls only: no Xlib, no XCB, no GTK, no C library. It runs a shell, shows what programs write, and sends them the keys. If the window side works, it becomes the start of a small JP10 window library for simple programs; rich programs like mdedit stay on GTK. *The finish line:* bash runs in it; the JP10 `term` programs (`tests/menu.j10` and friends) work in it; less and vi are usable in it; `cat` of a large file is quick; idle, it uses almost no processor.
+
+*Rules from Ted for the whole stage.* The language is frozen: nothing is added to it. Anything awkward goes in each part's report with a count. Each report also counts the system calls the code makes, and how many of their results are not checked: evidence for the 2.0 round (`ask` / `asks`). The X11 code starts as a library beside the program, not in `lib/`; it moves there only when Ted decides it has proved itself. Window tests only in an Xvfb of their own. Stop after each part and report. *Not in this stage,* each on the later list: register lights and a memory view in the window, the clipboard, scrollback search, Unicode beyond what the font has, input methods, Wayland.
+
+*Part 1 (on paper): done, and Ted answered the questions.* The rest of this section is it. It has no code, so no system calls to count.
+
+*Part 2 (the window library and its demo): done.* In `apps/jpterm/`: `xconn` (the connection), `xkeys` and `xsyms` (from a key to bytes), `jpfont` and `jpglyphs` (the font), `xwin` (the window; what a program uses) and `xdemo`. The tests are section 30 and `tests/jpterm/`.
+
+- *How it is checked:* `fontpaint` draws the same scene itself from X's font files, and every pixel is compared (24 and 16 bits, two screens). Every key of nine layouts is compared with Xlib, and 382 presses of the other keys with what xterm sent (`keys.xterm`, made by `record-keys.sh`). `xfake` is a server that refuses, says nothing, sends other bytes, or goes away after N bytes; and Xvfb is killed while the demo draws. Eleven broken copies.
+- *Found by comparing:* Ctrl+C under a Russian layout has to come from the other layout; Caps Lock changes Czech's letters on the number row; Shift does nothing to the number pad with today's layouts.
+- *Known limits:* with two layouts, the server's old table (GetKeyboardMapping) does not say whose the AltGr characters are when only one layout has them, so the other layout gets them too. The XKEYBOARD extension would say. Dead keys and Compose give nothing (no input methods, as planned). A time limit counts from the last thing that came or went, as JP10 has no clock call. A server that takes or answers nothing for ten seconds counts as gone, also once the window is open: another program that holds the server that long would end a terminal, so part 4 should wait longer there.
+- *Awkward in JP10:* `else if` 6 more, 22 in all. New: `fit` with an empty way out, where the value always fits, 25 times. A `*u8` read as a struct takes two lines and a second name, 18 times. `uses` lists: 37, of which 9 have more than 5 names and 2 more than 10 (the longest 14); mostly the library's own tables passed up through every caller. (The first report said 38 long ones: that was every list.)
+- *Found on the way:* mdedit had a function named `connect`, which is `attach` now. `jp10 learn` left two kinds of function to its own check to refuse; mended after this part (notes for the next version).
+- *System calls:* 10 places, all in `xconn`: `uname`, `socket`, `connect`, `poll`, `sendto`, `read`, `fcntl` twice, `close` twice. **Not checked: 2**, both `close`. (`exit` is not counted: it does not come back.)
+- *For the notes of the version after 1.3:* four new system call names, `socket`, `connect`, `sendto` and `uname`.
+
+*Part 3 (the screen model): done (Dec 23, 2026).* `apps/jpterm/jpscreen.j10`, which knows no window, and `jpwide.j10`, made from glibc's table by `font/widths.sh`. The tests are section 31.
+
+- *First, the recordings.* `tests/jpterm/record-programs.sh` runs bash, less and vi with a home folder made for it and removed after, no other variables, no startup files or history, and no network (Ted's limits). All they sent was in the list in 5, or is dropped as planned. vi sends `CSI > 4;2 m` and `CSI ? 4 m`, which must not be taken for styles.
+- *How it is checked:* `screenagree` gives the same bytes to tmux 3.8 and compares every character, colour and style, the cursor, the modes, the title and the answers: 217 sequences by hand, the recordings stopped at 144 places, and 4,000 random sequences in each of the three builds. A random one that goes wrong is made shorter by itself. The 217 are also compared with what xterm 414 showed (`record-screens.sh`; no colours there). The bytes in pieces of 1, 2, 3 and 7 give the same screen; each row that changes is marked; 90 changes of size while bytes come; every character's width; twelve broken copies.
+- *Where tmux and xterm differ, it does as xterm,* since TERM says xterm. `screens.differ` has the 64 cases where one of the two is not followed, each with its reason: 52 tmux, 11 xterm, 1 both. The commonest: after a full row tmux's cursor stands one past the last column. tmux also moves lines outside the rows that scroll, and leaves half a wide character. One is a fault in xterm 414: on a row that has scrolled it does not insert or delete characters.
+- *Other than the plan:* the three programs that only the tests use are in `tests/jpterm/`. `CSI ? 1049 l` puts the cursor back even outside the other screen, as xterm does. More than 32 numbers in a sequence are passed over.
+- *Speed:* 10 MB of text goes through the model in 0.02 to 0.04 seconds, without a window.
+- *tmux before 3.8* (Ubuntu 24.04 has 3.4) does other things in other ways, so there the tmux checks are skipped by name, and those against xterm's record run.
+- *Awkward in JP10:* `else if` 1 more, 23 in all. New: 76 tests of one letter or number (`if c = 'K' { ... }`), where C has `switch`. `fit` with an empty way out 3 more, 28. `*u8` read as a struct 1 more, 19; a cell read as two `u64` to copy it, 8. A function that needs two results, 1: the second goes in the struct. A call's result that a way out does not need has to be read all the same, or the call moved: 3 times. No long `uses` list (9, at most 5 names), as the screen is one struct whose pointer goes along in `rbx`.
+- *System calls:* **none** in the library; memory comes from `heap`. The test program has 1, `read`, and its result is checked.
+
+*Part 4 (the terminal): done (Dec 23, 2026).* `apps/jpterm/jppty.j10`, a program in a terminal of its own, and `jpterm.j10`, the loop, the colours and the drawing. The tests are section 32 and `tests/jpterm/term.sh`.
+
+- *How it waits:* one `poll` for the X socket, the pseudo-terminal and `signalfd4`'s file (Ted), with no handler: SIGCHLD when the shell ends, SIGTERM and SIGHUP. So the window closes when the shell ends, also while a program it started still has the terminal open, where reading would never give `EIO`. The program starts with no signal held back or ignored. Started by `nohup`, a HUP is nothing to jpterm.
+- *How it ends:* with the program's status, or 128 and the signal that ended it; 0 for the close button; 143 and 129 for TERM and HUP; 1 with a line when the X server goes or the program cannot be run. The kernel gives what runs there HUP; one that takes no notice is left after a second.
+- *What it draws:* only rows that changed and those the cursor left and came to, 60 times a second at most, and never while the last picture still waits to go out. With nothing to do it does not wake.
+- *How it is checked:* `termscene`, in C, makes the scene from the model's dump with xterm's 256 colours worked out by itself, and `fontpaint` compares every pixel: recordings, random streams, styles, wide characters, both cursors, four sizes. `xfake log` writes down what goes to the server, and `xfake freeze` takes nothing for a while. Signals, files, environment, memory and what is left are looked at from outside. Eighteen broken copies; four were not caught at first, and those tests were made to look closer.
+- *Changed in part 2's library:* `x_patience`. Once the window is open the server may take as long as it likes: before, one that took nothing for ten seconds counted as gone.
+- *Other than the plan:* an italic is drawn underlined, as planned, and a dim one half way to its background. What `process` does to find a program in PATH was private there, so `jppty` had it again (about 90 lines); since then it is `run_exec` there, and jpterm uses it (Ted).
+- *Awkward in JP10:* `else if` none, 23 in all. The other counts are in "For 2.0".
+- *System calls:* 35 places, 32 in `jppty` and 3 in `jpterm`. **Not checked: 10:** `close` 3, `rt_sigprocmask` 2, and `clock_gettime`, `rt_sigaction`, `setsid`, `poll` and `write` 1 each. Only the `write` could matter: it tells why a program did not start, and were it lost, jpterm would end with 127 and no words.
+
+*Part 5 (real programs, and measured): done (Dec 23, 2026).* `tests/jpterm/real.sh`, with a file of keys for each program in `tests/jpterm/sessions/`; in section 32.
+
+- *How it is checked:* the same keys go to the program twice: from `ptyrun`, which has a terminal and no window, and as real key presses in jpterm's window. At each place where nothing more comes, the window has to show what the screen model makes of all the program sent `ptyrun` up to there, every pixel; and at the end both have the same status. bash: 26 places (editing, history, completion, `Ctrl+R`, jobs with `Ctrl+Z` and `fg`, `Ctrl+C` in `yes`, colours, two other sizes). less: 20 (pages, searching, long lines, help, two sizes). vi: 26 (typing, undo, two windows, colours, two sizes, saving, a command). `menu`, and `keys` and `fail`, with `lib/term`: 9 and 2. In the three builds.
+- *Also:* 10 MB at once, with limits; and the window closed while `yes`, a pipe, `menu`, `cat`, vi or less runs in bash: nothing is left. Three more broken copies, 21 in all.
+- *Found:* no fault in jpterm. bash takes a terminal that is not its own by itself, so a broken copy that does not give it one is not seen with bash; the check of what a program hears when the window closes sees it.
+- *Ted's limits for the recordings hold here too:* a home folder made for it, no variables but a few, no startup files or history, and no network where `unshare` may take it away.
+- *Measured beside xterm* (`bench/jpterm/RESULTS.md`): 10 MB of text in 78 ms (xterm 305), of colours in 95 ms (5,256), 304 KB of memory (6,876 of its own), and in a minute of nothing not awake once (nor is xterm). The targets were a second, 10 MB, and nothing.
+- *Awkward in JP10:* nothing new, as no JP10 was written but a move: `jppty`'s own search of PATH is gone (107 lines), and `run_exec` in `process` does it.
+- *System calls:* none new. `jppty` has two places less, both `execve`, both checked. So the stage has 43 places, and 12 not checked.
+
+*Part 6 (the docs): done (Dec 23, 2026), and stage 12 with it.* `docs/jpterm.md` is new: when to take SDL, GTK or this; how to use `jpterm`, and what it does not do; a whole small program with the window library (`typed`); the library's calls; how the parts fit together; how it is tested.
+
+- *How it is checked:* `tests/jpterm/typed.sh` runs the page's program without a display, types in its window, makes it larger and compares every pixel (section 18).
+- *Found on the way:* the tests took the new program for one that "only shows a form", and passed without building it, as its constants stand in a column (`PAPER  =`). `doccheck` reads that now, and a new check fails when a program in `docs/examples/run.txt` was not found in `docs/`. A new trap is on `docs/ai-start.md`: a text cannot be moved into a register.
+- *Awkward in JP10:* in `typed`, about 140 lines: one `fit` with a way out that cannot happen, and two long `uses` lists (11 names), for the font's tables. *System calls:* none of its own.
+- *Still open:* whether the window library moves to `lib/` (Ted decides). Section 32 has not run with Ubuntu's older tools yet.
+
+*Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
+
+"Looked up" means tried or read on this computer; "expected" means not tried yet.
+
+*Ted's answers (Dec 22, 2026): all as suggested*
+
+1. The name is `jpterm`: `apps/jpterm/`, `docs/jpterm.md`.
+2. `socket`, `connect` and `uname`, and later `sendto`, go into `lib/syscalls.j10`. A program with a function of its own of one of these names has to rename it: for the notes of the version after 1.3.
+3. `TERM` is `xterm-256color`.
+4. The font is X's `9x18` and `9x18B`.
+5. `ChangeGC` and `GetModifierMapping` are used too.
+6. A table of widths; a wide character is an empty box two columns wide.
+7. On resize lines are cut or padded, not wrapped again. tmux wraps them, so the normal screen is compared only after the program has drawn afresh.
+8. No scrolling back in this stage; the screen model leaves room for it.
+
+*1. X11 requests and events*
+
+| Request | For |
+| --- | --- |
+| Connection setup | Screen, root, visual, depth, ids, order of bits and bytes, longest request |
+| CreateWindow, MapWindow | The window |
+| CreateGC, ChangeGC | Foreground and background |
+| PolyFillRectangle | Empty areas and the cursor |
+| PutImage | Text |
+| InternAtom, ChangeProperty | The title, WM_PROTOCOLS, WM_DELETE_WINDOW |
+| GetKeyboardMapping, GetModifierMapping | Keys |
+
+`GetImage` is used by the tests only.
+
+**Events:** Expose, KeyPress, ConfigureNotify, ClientMessage, FocusIn, FocusOut. **MappingNotify** comes without being asked for, when the keyboard layout changes: the keys are read again. Any other event is passed over. An error is kept, with the request it belongs to.
+
+**Text as one-bit pictures.** PutImage can send one bit per pixel, and the server fills in the GC's two colours. A row of 80 characters is about 1.7 KB that way, and 52 KB with four bytes per pixel. It also stays far below the limit of 262,140 bytes per request that holds without the BIG-REQUESTS extension. One request goes out for each run of characters of one colour.
+
+**Colours** need a TrueColor visual, whose masks give the pixel. On any other screen it says so and ends.
+
+**No deadlock:** the socket never blocks. `poll` watches it for reading always, and for writing only while something is waiting to go.
+
+*2. Finding the server*
+
+- `DISPLAY` is `:N` or `:N.S`, or `unix:N`. The socket is `/tmp/.X11-unix/XN`. A name of another computer (`host:0`, as `ssh -X` gives) is refused with a message that says so: that needs TCP, which is not in this stage.
+- The cookie comes from `$XAUTHORITY`, else `~/.Xauthority`: records of family, address, display number, name and data, with two-byte lengths, high byte first. The one taken is `MIT-MAGIC-COOKIE-1` with this display's number (or none), for this computer's name or for any. A file cut short ends the search and is never read past its end.
+- **With no cookie it still tries,** with empty authorisation, since a server may let the user in without one. If refused, it prints the server's own reason and which file it looked in, and ends with status 1.
+- No `DISPLAY`, no socket, or a refusal: one line on standard error each, before any shell is started.
+
+*3. The font*
+
+| Font | Bold | Box drawing | Licence |
+| --- | --- | --- | --- |
+| **X `9x18`, `9x18B`** | yes | all 128 | "Public domain font. Share and enjoy." |
+| X `10x20` | no | all 128 | the same |
+| X `8x13`, `8x13B` | yes | all 128 | the same |
+
+Looked up in the files installed here. 80 by 24 is 720 by 432 pixels. The bold has 15 of the 128 box characters, so those come from the regular one.
+
+**Stored** in `jpfont.j10` as an array in `data`: 18 numbers of 16 bits for each glyph, and a table of ranges for finding one. Taken: Latin, Greek, Cyrillic, punctuation, arrows, maths, box drawing, blocks and braille: 1,387 regular and 533 bold glyphs, about 70 KB. Tried with 4,766 made-up glyphs: jp10 builds that in 0.06 s, so size is no problem.
+
+A small JP10 tool turns the BDF files into it. The BDF files are kept in the repo with their public domain line. A character that is not in the font is an empty box.
+
+*4. Keys*
+
+Keysym from the keycode's row in the mapping: Shift takes the second column, Caps Lock only for letters, Num Lock only for the number pad, AltGr the third level.
+
+| Key | Bytes |
+| --- | --- |
+| A character | UTF-8 |
+| Ctrl with `@ A-Z [ \ ] ^ _` or space | 0 to 31; Ctrl+? is 127 |
+| Alt with a key | ESC, then the key's bytes |
+| Enter, Tab, Shift+Tab, Escape, Backspace | 13, 9, `ESC [ Z`, 27, 127 |
+| Arrows, Home, End | `ESC [ A`, or `ESC O A` in application mode |
+| Insert, Delete, Page Up, Page Down | `ESC [ 2 ~`, `3 ~`, `5 ~`, `6 ~` |
+| F1 to F4, F5 to F12 | `ESC O P` to `S`, `ESC [ 15 ~` to `24 ~` |
+| Those with Shift, Alt or Ctrl | xterm's form, such as `ESC [ 1 ; 5 C` |
+
+**No input methods leaves out** dead keys (´ then e), the Compose key, and typing Chinese, Japanese or Korean. AltGr characters work.
+
+*5. Escape codes*
+
+**TERM is `xterm-256color`:** it is known on nearly every computer reached by `ssh`, and has the other screen, 256 colours and the keys above. `linux` has no other screen in terminfo; `vt220` has no colours; `tmux-256color` is missing on older systems. The price: some programs then ask xterm questions, so those must be answered or passed over cleanly.
+
+| Kind | Codes |
+| --- | --- |
+| All `lib/term` sends | `CSI ?1049h/l`, `H` with and without numbers, `2J`, `m`, `?25h/l` |
+| Control | BEL (nothing), BS, TAB, LF, VT, FF, CR, SO, SI |
+| Cursor | `A B C D E F G H d f`, `ESC 7 8`, `CSI s u` |
+| Erase, insert, delete | `J K X @ P L M`; erased cells take the background colour |
+| Scroll | `r S T`, `ESC D E M` |
+| Repeat, tabs | `b`; `ESC H`, `CSI g I Z` |
+| Styles | bold, dim, italic (drawn as underlined), underline, blink (drawn steady), reverse, hidden, struck out; 16, 256 and 24-bit colours |
+| Modes | `4`, `?1 ?6 ?7 ?25 ?47 ?1047 ?1048 ?1049`, `ESC = >` |
+| Character sets | `ESC ( 0`, `ESC ( B`, and `)`: the line drawing set |
+| Answers | `CSI c` (a VT100 with extras), `5n`, `6n` |
+| Whole | `ESC c`, `CSI ! p`, `ESC # 8`; `OSC 0` and `2` set the title |
+
+**Read to their end and dropped:** every other CSI, OSC, DCS, APC and PM, however long. That covers the mouse, bracketed paste, `OSC 52` (which writes the clipboard) and colour questions. The title can never be read back, so no program can have text typed for it.
+
+**It does not do** sixel or other pictures, the mouse, blinking, double-size lines, 132 columns, right-to-left text or combining accents (dropped).
+
+This list is from terminfo and from what I know of these programs. I haven't recorded bash, less and vi sending it: that is the first job of part 3, and whatever is missing is added then.
+
+*6. The pseudo-terminal*
+
+1. Open `/dev/ptmx` (`O_RDWR`, `O_NOCTTY`, closed at exec); `TIOCSPTLCK` with 0; `TIOCGPTN` for the number; `TIOCSWINSZ`.
+2. `fork`. The child: `setsid`; opens `/dev/pts/N`; `TIOCSCTTY`; `dup2` onto 0, 1 and 2; signals back to their defaults; `execve`.
+3. Runs `$SHELL`, else `/bin/sh`; or a command given after the name.
+4. Each ConfigureNotify with a new number of rows or columns sends `TIOCSWINSZ`; the kernel then signals the program.
+5. Reading gives `EIO` when the last program there has ended: then `wait4`, the window closes, and it ends with the shell's status. Closing the window closes `/dev/ptmx`, and the kernel sends HUP to what runs there.
+
+**The process library doesn't fit here.** Its three functions give the child this program's own files, pipes or `/dev/null`, never a terminal of its own, and its way of starting a program is private. So this has its own child, about 60 lines.
+
+The environment is no problem: this is a program, not a library, so `start` has `argv`, and the environment lies right after it. `TERM` is replaced; `LINES` and `COLUMNS` are left out.
+
+*7. The referee: tmux*
+
+The same bytes go to both. tmux runs on a socket of its own, with no settings file, 80 by 24 and other sizes.
+
+- **Characters and colours:** `capture-pane -p -e -N`. Tried: it gives colours, styles, and coloured empty cells to the end of the line. A checker in C, `tests/tools/panesame.c`, turns that and the terminal's dump into cells and compares each one: character, both colours, styles.
+- **Cursor and modes:** `display-message -p` with `cursor_x`, `cursor_y`, `cursor_flag`, `alternate_on`, the scroll region, and the insert, wrap, origin and keypad flags. Tried: with the last column just written, tmux gives column 80, so that state is compared too.
+- **Known differences** go in one file, each with its reason, and a difference that never happens fails the test. Expected: resizing, combining accents, italics, and codes only tmux knows.
+- **Random sequences:** the generator uses the list in 5, and junk that both must drop. A failing one is made shorter by itself until it is a few bytes.
+- tmux 3.8 is here; Ubuntu 24.04 has an older one. Without tmux these are skipped by name.
+
+*The files*
+
+| File | What | Lines, about |
+| --- | --- | --- |
+| `xconn.j10` | Socket, cookie, setup, requests out, events in, errors | 700 |
+| `xkeys.j10` | Keycode and modifiers to keysym, to bytes | 350 |
+| `xwin.j10` | Window, rectangles, text, title, closing | 400 |
+| `jpfont.j10` | The glyphs, written by the tool | 2,000, made |
+| `bdffont.j10` | The tool | 200 |
+| `xdemo.j10` | Part 2's demo | 150 |
+| `jpscreen.j10` | The screen model; knows no window | 1,100 |
+| `jpshow.j10` | Bytes in, dump of the screen out | 150 |
+| `jppty.j10` | The pseudo-terminal | 200 |
+| `jpterm.j10` | The loop, what to redraw, `start` | 400 |
+
+The libraries know only what is above them in this order, so `jpscreen` and `xkeys` are tested without a window. No C library anywhere: a test looks for `libc` in the finished program.
+
+**A cell** is 16 bytes: character, foreground, background, styles. Each row has a mark for "changed".
+
+**The loop:** `poll` on the X socket and the terminal. It reads up to 64 KB from the program, looks at the keys, and draws at most 60 times a second, only the changed rows. Keys are looked at every round, so Ctrl+C gets through while a program prints forever. With nothing to do it sleeps in `poll` with no time limit, as the cursor doesn't blink.
+
+*The parts and their tests*
+
+| Part | Tests |
+| --- | --- |
+| 2. Window library | Xvfb of its own. Pixels read back and compared with the font. Keys by xdotool. Made to fail: no `DISPLAY`, no server, wrong cookie, no cookie, a cookie file cut short, the server ending at start and in the middle, a server that answers in small pieces (a small C program as the server) |
+| 3. Screen model | Every code by hand against tmux; recordings; random sequences and junk; the same bytes cut at every place give the same screen; the three builds; nothing written outside the screen (guard pages) |
+| 4. Terminal | The shell's `stty size` after a resize; only changed rows sent, counted; the window against the dump, pixel by pixel; no child, file or memory left |
+| 5. Real programs | bash, menu and the other `term` programs, less, vi, a large cat, Ctrl+C on a program that prints forever, closing while one runs. Measured beside xterm in the same Xvfb |
+| 6. Docs | Every example built; GTK, SDL and this one: what each is for |
+
+Each part has its own broken copies and its line in `make sabotage`.
+
+**Suggested targets, for you to change:** `cat` of 10 MB in under a second; no processor time at all in a minute idle; under 10 MB of memory.
+
+*What may go wrong*
+
+- **vi asks more questions than expected** as `xterm-256color`. Then the answer is added, or TERM changes.
+- **tmux is right only in its own way.** Where it differs from xterm, I say so and you decide.
+- **The language:** no change is needed that I can see. Expected to be awkward and counted: many byte offsets in requests, and `else if` in the parser of codes, where a table does most of it.
 
 **Version 1.0 (after stage 8).** `jp10 --version` printed `JP10 1.0`, and the commit is tagged `v1.0`. **1.0.1** fixes what running the GitHub copy on Ubuntu 24.04 with gcc 13 found, and the editor's look (chapters 7, 9 and 10); `jp10 --version` prints `JP10 1.0.1`, tagged `v1.0.1`. JP10 is under the MIT license (`LICENSE`). From here on, nothing already written may break: every program and library that builds with 1.0 builds and runs the same with every later version. A change that would break one is not made; a new form comes beside the old one instead. The tests are what holds this: a program that passes today must pass in every later version. **1.1** (Dec 21, 2026) adds to the language and the libraries, and has jp10 learn; `jp10 --version` prints `JP10 1.1`, tagged `v1.1`. Its notes are "Notes for version 1.1". **1.1.1** (Dec 21, 2026) fixes what running 1.1 with gcc 13 found; `jp10 --version` prints `JP10 1.1.1`, tagged `v1.1.1`. Its notes are "Notes for version 1.1.1". **1.2** adds SDL and `return f(x)`; `jp10 --version` prints `JP10 1.2`. Its notes are "Notes for version 1.2".
 

@@ -28,7 +28,7 @@ fit n, small                # n goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
-**2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`.
+**2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`. A shift's count goes by its name; there is no `cl`.
 
 ```j10 wrong kind_divide
 idiv 7, u -> u, _           # u is a u64
@@ -36,6 +36,10 @@ idiv 7, u -> u, _           # u is a u64
 
 ```j10 wrong kind_shift
 sar 1, u
+```
+
+```j10 wrong shift_count
+shr cl, u
 ```
 
 ```j10 wrong kind_jump
@@ -46,6 +50,7 @@ jg { call print("small\n") }
 ```j10
 div 7, u -> u, _
 shr 1, u
+shr b, u                    # b goes through rcx
 cmp 10, u
 ja { call print("small\n") }
 ```
@@ -182,6 +187,84 @@ days   : i64[4] = { 31, 28, 31, 30 }
 
 ```j10
 mov days[month], long
+```
+
+**13. Two names for one register are one value.** Writing one destroys the other, so give values that live at the same time registers of their own. And a name in `regs` cannot be one from `const`, `data` or `buffers`.
+
+```j10 wrong shared
+    regs  rax sum  : i64
+          rax next : i64
+
+    mov 5, sum
+    mov 2, next
+    add next, sum
+```
+
+```j10
+    mov 1, sum
+    mov twice(4), x
+    add x, sum
+```
+
+**14. End a list of texts in code.** `0` cannot stand in the list, and `use process` needs it at the end.
+
+```j10 wrong list_end
+data    args : reads *u8[3] = { "sort", "-u", 0 }
+```
+
+```j10
+        args   : reads *u8[3] = { "sort", "-u", "" }
+```
+
+```j10
+mov 0, args[2]
+```
+
+**15. `as` never changes a size.** It is not C's cast: it reads the same bits as another type. `mov` makes a value wider, and `fit` narrower.
+
+```j10 wrong sizes
+mov n as i32, small
+```
+
+```j10
+fit n, small                # n goes into a smaller type, if it fits
+je { call exit(1) }         # it did not fit
+```
+
+**16. Read a call's result on every way out of a `preserve`.** Put the way out before the call, when it can go there.
+
+```j10 wrong unread
+mov twice(n), x
+if n > 10 { return }
+```
+
+```j10
+if n > 10 { return }
+mov twice(n), x
+```
+
+**17. The escapes are `\n` `\t` `\r` `\0` `\\` `\"` `\'`.** Any other character goes by its number.
+
+```j10 wrong escapes
+call print("\e[1mbold\n")
+```
+
+```j10
+call print(char(27), "[1mbold\n")
+```
+
+**18. A text goes straight to a call only.** To keep its address, name it in `text` and use `lea`.
+
+```j10 wrong text_value
+mov "no memory", why
+```
+
+```j10
+text    no_memory = "no memory"
+```
+
+```j10
+lea no_memory, why
 ```
 
 ## Tripped on something new?

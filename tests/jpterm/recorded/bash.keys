@@ -1,0 +1,33 @@
+expect $ 
+send unset HISTFILE\r
+expect $ 
+send ls --color=always things\r
+expect link
+expect $ 
+send echo one two three
+wait 50
+send \x01\e[C\e[C\e[C\e[C\e[C
+send NEW \x05 four\x17five\r
+expect $ 
+send echo a line that is so long that it goes on in the next row, because the window has only 80 columns
+wait 50
+send \x01echo \x05 end\e[D\e[D\e[D\x7f\x7f\r
+expect $ 
+send \e[A\e[A
+wait 50
+send \x15cat th\tap\t\t
+wait 200
+send ple\r
+expect $ 
+send \x12one
+wait 100
+send \x07
+send printf '\\e[1;31mred\\e[0m \\e[4munder\\e[0m \\e[48;5;25mblue\\e[K\\e[0m\\n'\r
+expect $ 
+send echo 'žluťoučký kůň €'\e[D\e[D\e[D\x7f\r
+expect $ 
+send head -30 sample.c\r
+expect $ 
+send \x0c
+wait 100
+send exit\r

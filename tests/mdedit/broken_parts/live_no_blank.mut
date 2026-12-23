@@ -1,0 +1,10 @@
+# A part starts at a block with no blank line before it.
+file mdlive.j10
+old
+        mov p[k - 1], c
+        if c != '\n' { mov -1, at }
+    }
+new
+        mov p[k - 1], c
+    }
+end

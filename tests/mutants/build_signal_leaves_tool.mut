@@ -1,0 +1,8 @@
+# A signal stops jp10 build, but not the as it runs.
+file common.c
+old
+    kill(-pid, SIGTERM);
+    while ((got = waitpid(-pid, NULL, WNOHANG)) >= 0 || errno == EINTR) {
+new
+    while (got = 0, waited < 0) {
+end

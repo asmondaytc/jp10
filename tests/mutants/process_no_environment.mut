@@ -1,0 +1,7 @@
+# An environment that cannot be read looks as if there is no such program.
+file lib/process.j10
+old
+                mov NO_ENVIRON, status
+new
+                mov -ENOENT, status
+end

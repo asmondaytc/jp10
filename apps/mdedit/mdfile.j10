@@ -199,6 +199,7 @@ function doc_save {
         if s = 0 { mov doc_new(path_), s }
         if s = 0 {
             lea fresh, ip
+            mov name, path_             # path may be the old name, that is gone now
             mov file_info_follow(path_, ip), status
             if status = 0 { call keep_info() }
         }

@@ -1,0 +1,7 @@
+# The end of the shell is not noticed while another has its terminal.
+file jppty.j10
+old
+    mov BIT_CHLD + BIT_TERM + BIT_HUP, held[0]
+new
+    mov BIT_TERM + BIT_HUP, held[0]
+end

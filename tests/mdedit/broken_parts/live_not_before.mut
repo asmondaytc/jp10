@@ -1,0 +1,6 @@
+# The part before a change is not read again.
+file mdlive.j10
+old
+        if first > 0 { dec first }
+new
+end

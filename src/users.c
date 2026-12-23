@@ -17,7 +17,7 @@
  * such a line, it shows the library's Changes notes for the name beside
  * it.
  *
- * Folders are listed with find, run through system(), as jp10 runs as
+ * Folders are listed with find, run through sh (run_stoppable), as jp10 runs as
  * and ld: jp10 itself stays standard C.
  */
 #include <errno.h>
@@ -278,7 +278,7 @@ static void find_files(Files *fs, char **folders, int nfolders, const char *tmp)
     strcat(cmd, "/list 2> ");
     strcat(cmd, tmp);
     strcat(cmd, "/err");
-    if (system(cmd) == -1)
+    if (run_stoppable(cmd) == -1)
         error_plain("jp10 users could not run find\nIt lists the folders with find.");
     sprintf(cmd, "%s/list", tmp);
     list = slurp(cmd, NULL);
@@ -502,7 +502,7 @@ static int named_lines(const char *msg, int *lines, int max)
     return n;
 }
 
-/* jp10 check FILE, through system(): its error, if any, in one block. */
+/* jp10 check FILE, through sh (run_stoppable): its error, if any, in one block. */
 static void check_one(const char *self, const File *f, const File *lib, const char *name,
                       const int *uses, int nuses, const char *tmp)
 {
@@ -513,7 +513,7 @@ static void check_one(const char *self, const File *f, const File *lib, const ch
     size_t plen = strlen(f->path);
 
     sprintf(cmd, "%s check %s > %s/out 2>&1", qs, q, tmp);
-    status = system(cmd);
+    status = run_stoppable(cmd);
     sprintf(cmd, "%s/out", tmp);
     out = slurp(cmd, NULL);
     remove(cmd);
@@ -559,35 +559,13 @@ static void check_one(const char *self, const File *f, const File *lib, const ch
     free(out);
 }
 
-/* A folder of its own for find's lists and jp10 check's messages. */
-static void make_tmp(char *tmp, size_t room)
-{
-    const char *base = getenv("TMPDIR");
-    unsigned long stamp = (unsigned long)time(NULL) ^ (unsigned long)clock();
-    int tries;
-
-    if (base == NULL || base[0] == '\0')
-        base = "/tmp";
-    stamp ^= (unsigned long)(size_t)&tries;
-    for (tries = 0; tries < 100; tries++) {
-        char cmd[700];
-
-        snprintf(tmp, room, "%s/jp10-users-%lx-%d", base, stamp, tries);
-        snprintf(cmd, sizeof cmd, "mkdir -m 700 '%s' 2> /dev/null", tmp);
-        if (system(cmd) == 0)
-            return;
-    }
-    error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR.",
-                base);
-}
-
 void jp10_users(int argc, char **argv, const char *self, const char *builtin)
 {
     const char *name;
     char **folders, *builtin_folder;
     int nfolders, check = 0, at = 2, i, k, found = 0, unread = 0;
     Files fs, libs;
-    char tmp[600], rm[700];
+    const char *tmp;
 
     if (argc > at && strcmp(argv[at], "--check") == 0) {
         check = 1;
@@ -604,7 +582,7 @@ void jp10_users(int argc, char **argv, const char *self, const char *builtin)
         folders = here;
         nfolders = 1;
     }
-    make_tmp(tmp, sizeof tmp);
+    tmp = own_folder("users");
     memset(&fs, 0, sizeof fs);
     memset(&libs, 0, sizeof libs);
     find_files(&fs, folders, nfolders, tmp);
@@ -688,9 +666,6 @@ void jp10_users(int argc, char **argv, const char *self, const char *builtin)
                    nfiles == 1 ? "" : "s");
         }
     }
-    snprintf(rm, sizeof rm, "rm -rf '%s'", tmp);
-    if (system(rm) != 0)
-        fprintf(stderr, "jp10 users: could not remove %s\n", tmp);
     if (found == 0)
         error_plain("no library declares a public %s\n"
                     "jp10 users looks in the libraries that come with JP10 and in the folders "

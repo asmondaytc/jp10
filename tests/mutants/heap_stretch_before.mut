@@ -1,0 +1,8 @@
+# A piece in a block that starts in the stretch before its own is not found.
+file lib/heap.j10
+old
+            mov x as i64, i
+            sub BLOCK, i
+new
+            mov x as i64, i
+end

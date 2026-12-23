@@ -1,0 +1,51 @@
+expect main
+wait 300
+send jjjj
+wait 50
+send ione \e
+wait 50
+send onew line, typed\rand another\e
+wait 50
+send dd
+wait 50
+send 3dd
+wait 50
+send p
+wait 50
+send u
+wait 50
+send \x06
+wait 50
+send \x05\x05\x05
+wait 50
+send \x19
+wait 50
+send \x04
+wait 50
+send G
+wait 50
+send O\tžluť\e
+wait 50
+send x
+wait 50
+send /line 2\r
+wait 50
+send cwLINE\e
+wait 50
+send J
+wait 50
+send :set number\r
+wait 50
+send :syntax on\r
+wait 200
+send :set hlsearch\r
+wait 50
+send :split\r
+wait 100
+send \x04
+wait 50
+send ggdG
+wait 50
+send :q!\r
+wait 50
+send :q!\r

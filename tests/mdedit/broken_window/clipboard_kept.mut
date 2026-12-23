@@ -1,0 +1,6 @@
+# What was copied is not given back at the end.
+file mdtext.j10
+old
+                call gtk_clipboard_clear(c)
+new
+end

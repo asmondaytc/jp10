@@ -6,9 +6,12 @@
 #
 # In DIR, a new folder: files written by hand beside each source, under
 # every name a build could use, must be the same to the byte after a build
-# that works and after each way it can fail; and its own temporary folder
-# must be gone.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+# that works, after each way it can fail and after each signal that stops
+# it; and its own temporary folder must be gone, as must that of jp10 learn,
+# header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
+NOREAP=$(cd "$(dirname "$0")/tools" && pwd)/noreap
 D=$2
 chmod -R u+rwx "$D" 2> /dev/null
 rm -rf "$D"
@@ -63,7 +66,6 @@ write() {       # NAME LINE...: a program with these lines in start
 uses=
 write plain 'call exit(3)'
 write refused 'mov 1, nothing'
-write asm 'asm changes rax {' 'nonsense %rax' '}' 'call exit(3)'
 uses='use cstd'
 write withc 'call printf("%d\n", 1)' 'call exit(3)'
 
@@ -73,20 +75,169 @@ try "they survive jp10 run" plain 3 "$JP10" run "$D/plain.j10"
 try "they survive the build of a program that uses C" withc 0 "$JP10" build "$D/withc.j10"
 try "they survive a build jp10 refuses" refused 1 "$JP10" build "$D/refused.j10"
 
-# as cannot read it: jp10's own .s is kept, in a folder of its own
-by_hand asm
-"$JP10" build "$D/asm.j10" > "$D/said" 2>&1
-status=$?
-left=$(sed -n 's/^jp10: error: as could not assemble //p' "$D/said")
-if [ $status = 1 ] && case $left in "$D"/tmp/jp10-build-*/asm.s) : ;; *) false ;; esac && grep -q nonsense "$left"; then
-    rm -rf "$D"/tmp/jp10-build-*
-    wrong=$(kept)
-    [ -z "$wrong" ] && pass "when as fails, the .s it names is there, in TMPDIR, and those by hand survive" \
-        || fail "a FILE.s written by hand survives a failure of as" "$wrong"
+# says WHAT NAME TEXT: that build fails with this message, and nothing else
+says() {
+    try "$1" "$2" 1 "$JP10" build "$D/$2.j10"
+    if [ "$(cat "$D/said")" = "$3" ]; then
+        pass "$1: the message"
+    else
+        fail "$1: the message" "$(cat "$D/said")"
+    fi
+}
+# fake NAME LINE...: a NAME that is found before the system's
+SYSTEM_PATH=$PATH
+fake() {
+    rm -rf "$D/fake"
+    mkdir "$D/fake"
+    tool=$1
+    shift
+    { echo '#!/bin/sh'; printf '%s\n' "$@"; } > "$D/fake/$tool"
+    chmod +x "$D/fake/$tool"
+    PATH=$D/fake:$SYSTEM_PATH
+}
+uses=
+write asm 'regs  rcx n : i64' 'mov 5, n' 'asm changes rax {' 'movq $1, %rax' 'nonsense %rax    # why' '}' 'imul 3, n' 'call exit(3)'
+says "a mistake in an asm block" asm "$D/asm.j10:12: error: as could not assemble this line: no such instruction: \`nonsense %rax'
+            movl     \$5, %ecx
+            movq \$1, %rax
+      >     nonsense %rax
+            imulq    \$3, %rcx, %rcx
+            movl     \$3, %edi
+    The mistake is in the asm block on line 10."
+# found at the end of the file, but its asm block is what as names next
+write open 'asm changes rax {' '.if 1' '}' 'call exit(3)'
+"$JP10" build "$D/open.j10" > "$D/said" 2>&1
+if [ $? = 1 ] && grep -q '^    The mistake is in the asm block on line 8\.$' "$D/said" && grep -q '^      >     \.if 1$' "$D/said"; then
+    pass "a mistake in an asm block that as finds only at the end of the file"
 else
-    fail "when as fails, jp10 says where the .s is" "status $status" "$(cat "$D/said")"
-    rm -rf "$D"/tmp/jp10-build-*
+    fail "a mistake in an asm block that as finds only at the end of the file" "$(cat "$D/said")"
 fi
+write times 'regs  rcx n : i64' 'mov 5, n' 'imul 3, n' 'call exit(3)'
+write both 'regs  rcx n : i64' 'mov 5, n' 'asm changes rax {' 'movq $1, %rax' '}' 'imul 3, n' 'call exit(3)'
+# (an as that finds jp10's own imulq spoilt)
+fake as 'for f; do case $f in *.s) sed s/imulq/imulqq/ "$f" > "$f.new" && cat "$f.new" > "$f"; rm "$f.new" ;; esac; done' \
+    "PATH='$SYSTEM_PATH'" 'exec as "$@"'
+bug="jp10: error: as could not assemble this line: no such instruction: \`imulqq \$3,%rcx,%rcx'
+            .cfi_undefined %rip
+            movl     \$5, %ecx
+      >     imulq    \$3, %rcx, %rcx
+            movl     \$3, %edi
+            movl     \$60, %eax
+    It came from times.j10:10: imul 3, n
+    This is a bug in jp10; jp10 asm times.j10 shows all of it."
+says "a line of jp10's own that as refuses" times "$bug"
+"$JP10" build "$D/both.j10" > "$D/said" 2>&1
+if [ $? = 1 ] && grep -q '^    It came from both.j10:13: imul 3, n$' "$D/said" \
+   && grep -q '^    This is a bug in jp10, unless an asm block led to it; jp10 asm both.j10 shows all of it\.$' "$D/said"; then
+    pass "a line of jp10's own that as refuses, in a program with an asm block"
+else
+    fail "a line of jp10's own that as refuses, in a program with an asm block" "$(cat "$D/said")"
+fi
+fake ld 'exit 1'
+says "a program ld cannot link" plain "jp10: error: ld could not link the program
+    This is a bug in jp10; jp10 asm plain.j10 shows all of it."
+fake gcc 'exit 1'
+says "a program that uses C which gcc cannot link" withc "jp10: error: gcc could not link the program
+    Check that the C libraries the link lines name are installed."
+fake as 'exit 127'
+says "an as that is not there" plain "jp10: error: as is not installed
+    Install it: it is part of binutils."
+fake as 'kill -KILL $$'
+says "an as that something else ended" plain "jp10: error: as was stopped before it was done (signal 9)
+    Build the program again."
+
+# Stopped by a signal while as, ld or gcc works: the folder goes, the tool
+# is stopped too, no half a program is left, and jp10 ends by that signal.
+# (The tool sends it, to the process jp10 is: sh, then exec.  ulimit: no
+# core file for QUIT.)
+# A shell's job in the background ignores INT and QUIT, and so does all it
+# starts, jp10 too, and what nohup starts ignores HUP: that is as it should be.
+NOT_IGNORED="env --default-signal=HUP,INT,QUIT,PIPE,TERM"
+$NOT_IGNORED true 2> /dev/null || NOT_IGNORED=
+# gone: the tool has ended, though maybe nobody has collected it yet (Z, a
+# zombie: this may be a container whose init never does), and jp10 left
+# nothing it had not waited for (noreap)
+gone() {
+    [ -s "$D/tool" ] || { echo "the tool did not run"; return 1; }
+    state=$(sed 's/.*) //; s/ .*//' "/proc/$(cat "$D/tool")/stat" 2> /dev/null)
+    case $state in ""|Z|X) ;; *) echo "the tool still runs ($state)"; return 1 ;; esac
+    [ -e "$D/left" ] && [ ! -s "$D/left" ] || { echo "jp10 did not wait for: $(cat "$D/left" 2>&1)"; return 1; }
+}
+stopped() {     # TOOL PROGRAM SIGNAL NUMBER
+    fake "$1" 'for f; do [ "$last" = -o ] && echo half > "$f"; last=$f; done' \
+        "echo \$\$ > '$D/tool'" "kill -$3 \$(cat '$D/pid')" 'exec sleep 20'
+    rm -f "$D/$2" "$D/tool" "$D/left"
+    try "stopped by $3 while $1 works" "$2" $((128 + $4)) \
+        "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$2.j10"
+    if why=$(gone) && [ ! -e "$D/$2" ]; then
+        pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays"
+    else
+        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays" "$why" "$(ls -l "$D/$2" 2>&1)"
+        kill "$(cat "$D/tool")" 2> /dev/null
+    fi
+}
+stopped as plain HUP 1
+stopped as plain INT 2
+stopped as plain QUIT 3
+stopped as plain PIPE 13
+stopped as plain TERM 15
+stopped ld plain INT 2
+stopped ld plain TERM 15
+stopped gcc withc INT 2
+stopped gcc withc TERM 15
+# one that does not end when it is asked to: killed, after 2 seconds
+fake as "trap '' TERM" "echo \$\$ > '$D/tool'" "kill -TERM \$(cat '$D/pid')" 'n=0; while [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done'
+rm -f "$D/plain" "$D/tool" "$D/left"
+timeout 12 "$NOREAP" "$D/left" sh -c 'echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/plain.j10" > "$D/said" 2>&1
+status=$?
+if [ $status = 143 ] && why=$(gone) && [ -z "$(ls -A "$D/tmp")" ]; then
+    pass "an as that ignores TERM is killed when jp10 is stopped"
+else
+    fail "an as that ignores TERM is killed when jp10 is stopped" "status $status" "$why" "$(ls -A "$D/tmp")"
+    kill -KILL "$(cat "$D/pid")" "$(cat "$D/tool")" 2> /dev/null
+    rm -rf "$D"/tmp/jp10-*
+fi
+
+# The other commands with a folder of their own in TMPDIR, in the same way:
+# cut WHAT TOOL SIGNAL NUMBER ARGUMENTS...
+cut() {
+    what="$1 stopped by $3"; tool=$2; name=$3; number=$4
+    shift 4
+    fake "$tool" "echo \$\$ > '$D/tool'" "ls '$D/tmp' > '$D/there'" "kill -$name \$(cat '$D/pid')" 'exec sleep 20'
+    rm -f "$D/tool" "$D/there" "$D/left"
+    ls -A "$D/part" > "$D/part.before"
+    "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; shift; exec "$@"' sh "$D/pid" "$JP10" "$@" > "$D/said" 2>&1
+    status=$?
+    left=$(ls -A "$D/tmp"; ls -A "$D/part" | cmp - "$D/part.before" 2>&1)
+    if [ $status = $((128 + number)) ] && [ -z "$left" ] && grep -q '^jp10-' "$D/there" && why=$(gone); then
+        pass "$what leaves nothing behind, and $tool is stopped too"
+    else
+        fail "$what leaves nothing behind" "status $status" "$why" "left: $left" "there while it ran: $(cat "$D/there" 2>&1)" "$(head -3 "$D/said")"
+        kill "$(cat "$D/tool")" 2> /dev/null
+        rm -rf "$D"/tmp/jp10-*
+    fi
+}
+mkdir "$D/part"
+echo 'int one(void) { return 1; }' > "$D/part/one.c"
+PATH=$SYSTEM_PATH
+"$JP10" header ctypes ctype.h > "$D/part/ctypes.j10" 2> "$D/said"
+cp "$D/part/ctypes.j10" "$D/ctypes.old"
+for s in "HUP 1" "INT 2" "TERM 15"; do
+    cut "jp10 learn" gcc $s learn "$D/part/one.c"
+    cut "jp10 header" gcc $s header ctypes ctype.h
+    cut "jp10 header --again" gcc $s header --again "$D/part/ctypes.j10"
+    cut "jp10 users" find $s users print "$D/part"
+done
+fake gcc 'exit 1'
+"$JP10" header --again "$D/part/ctypes.j10" > "$D/said" 2>&1
+status=$?
+if [ $status = 1 ] && [ ! -e "$D/part/ctypes.j10.new" ] && [ -s "$D/ctypes.old" ] && cmp -s "$D/part/ctypes.j10" "$D/ctypes.old" && [ -z "$(ls -A "$D/tmp")" ]; then
+    pass "jp10 header --again that fails leaves the old file, and no new one"
+else
+    fail "jp10 header --again that fails leaves the old file, and no new one" "status $status" "$(ls -A "$D/part" "$D/tmp")" "$(head -3 "$D/said")"
+fi
+PATH=$SYSTEM_PATH
+rm -rf "$D/fake"
 
 # taken WHAT: plain is a file jp10 did not make
 taken() {

@@ -1,0 +1,8 @@
+# The table's last block takes a removed one's place, but the index is not told.
+file lib/heap.j10
+old
+            lea index[k], at via rdx
+            mov n, at.number
+new
+            lea index[k], at via rdx
+end

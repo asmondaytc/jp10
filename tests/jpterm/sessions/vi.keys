@@ -1,0 +1,83 @@
+# vi: typing, deleting, moving, two windows, colours, another size, saving.
+# (what u says has the seconds since the change in it: Ctrl+L takes it away)
+run /usr/bin/vi -u NONE -i NONE -n sample.c
+look main
+type jjjj
+type ione 
+key Escape \e
+wait 100
+type onew line, typed
+key Return \r
+type and another
+key BackSpace \x7f
+key Escape \e
+look and anothe
+type dd3dd
+look
+type p
+type u
+key ctrl+l \x0c
+look
+key Down \eOB
+key Down \eOB
+key ctrl+f \x06
+look
+key ctrl+e \x05
+key ctrl+e \x05
+key ctrl+y \x19
+look
+key ctrl+d \x04
+look
+type G
+type O
+key Tab \t
+type indented
+key Escape \e
+look indented
+type x
+type /line 2
+key Return \r
+look
+type cwLINE
+key Escape \e
+look LINE
+type J
+look
+type :set number
+key Return \r
+look
+type :syntax on
+key Return \r
+look
+type :set hlsearch
+key Return \r
+look
+type :split
+key Return \r
+look
+key ctrl+d \x04
+look
+size 100 30
+look
+size 80 24
+look
+type ggdG
+look
+type :q!
+key Return \r
+look
+type :1
+key Return \r
+type ddOfirst
+key Escape \e
+look first
+type :w saved.c
+key Return \r
+look saved.c
+type :!head -1 saved.c
+key Return \r
+look first
+key Return \r
+look
+type :q!
+key Return \r

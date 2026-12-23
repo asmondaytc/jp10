@@ -36,19 +36,22 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/ptyrun tests/tools/heapagree tests/tools/decagree \
         tests/tools/statsc tests/tools/cagree tests/tools/xwdpng \
         tests/tools/hdrcheck tests/tools/words tests/tools/jumpagree tests/tools/globagree tests/tools/sortagree \
-        tests/tools/strbufagree tests/tools/hashagree tests/tools/argmix \
+        tests/tools/strbufagree tests/tools/hashagree tests/tools/proctell tests/tools/noreap tests/tools/argmix \
         tests/tools/dupesfolder tests/tools/learnagree tests/tools/cgen \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
-        tests/tools/stopat tests/tools/mdpress tests/tools/mdsteps tests/tools/utf8agree \
-        tests/tools/mdlooks
+        tests/tools/stopat tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
+        tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake tests/tools/screenagree tests/tools/termscene
 
+# glibc stops a tool that writes past a buffer, on every system: Ubuntu's gcc
+# has this on by itself, Debian's has not (-U first, as one that has it warns)
+FORTIFY = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
 tests/tools/%: tests/tools/%.c
-	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
+	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $<
 
 # learnagree holds the lessons' C
 tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
-	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $< -lm
+	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $< -lm
 
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh
@@ -78,9 +81,11 @@ clean:
 	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus tests/returncall tests/divvia
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
+	      tests/process/processdrive tests/process/withc \
 	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
-	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit
+	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit \
+	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive tests/jpterm/jpshow apps/jpterm/jpterm
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

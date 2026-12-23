@@ -1,7 +1,7 @@
 /*
  * heapagree.c - the heap and the arena against a model in C (stage 7).
  *
- *   heapagree DRIVER SEED COUNT [check]
+ *   heapagree DRIVER SEED COUNT [check|crowd]
  *
  * Writes COUNT random requests for tests/heapdrive.j10 (built as DRIVER),
  * runs it once on all of them, and checks every answer against a model:
@@ -16,7 +16,8 @@
  *   - guard bytes surround each piece: the check number in front, and
  *     GUARD bytes after (not read in a --check build, where the page
  *     after the piece cannot be touched)
- *   - in a --check build ("check"), new pieces hold junk
+ *   - in a --check build ("check"), new pieces hold junk; "crowd" is one
+ *     too, where so many pieces are in use first that these share blocks
  *   - at the end nothing is in use, and in a normal build every byte is
  *     given back to the system
  *
@@ -271,13 +272,17 @@ int main(int argc, char **argv)
     Res *res;
 
     if (argc != 4 && argc != 5) {
-        fprintf(stderr, "usage: heapagree DRIVER SEED COUNT [check]\n");
+        fprintf(stderr, "usage: heapagree DRIVER SEED COUNT [check|crowd]\n");
         return 2;
     }
     driver = argv[1];
     rnd_state = strtoull(argv[2], NULL, 10) * 2654435761ULL + 88172645463325252ULL;
     count = atoi(argv[3]);
-    check = argc == 5 && strcmp(argv[4], "check") == 0;
+    check = argc != 5 ? 0 : strcmp(argv[4], "check") == 0 ? 1 : strcmp(argv[4], "crowd") == 0 ? 2 : -1;
+    if (check < 0) {
+        fprintf(stderr, "heapagree: %s is not check or crowd\n", argv[4]);
+        return 2;
+    }
 
     make_requests(count, check);
     f = fopen("heapagree.req", "wb");

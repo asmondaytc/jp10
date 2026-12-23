@@ -17,6 +17,7 @@
 # A file jp10 header wrote, such as lib/sdl2.j10, stays out of the list: it
 # changes with the C library's version, and tests/tools/hdrcheck holds it
 # against the real header instead (stage 10).
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 LIST=tests/public.list
 JP10=${2:-./jp10}
 TAB=$(printf '\t')

@@ -1,0 +1,149 @@
+######################################################################
+##  keydrive.j10: every key of the keyboard, as xkeys reads it
+######################################################################
+#   keydrive STATE...
+#
+# Opens a window, which loads the server's tables, and writes a line for each
+# key with each STATE, as tests/tools/xside does with Xlib: the key's number,
+# the state, the keysym, its character, and with Ctrl the byte.
+program keydrive
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use xsyms
+use xkeys
+use xconn
+use xwin
+
+data    hex  : u8[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' }
+
+buffers some : u8[KEY_BYTES]
+
+functions
+    show(rdi n: i64)                   # n bytes of some
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    hex, some
+    one(rdi number: i32, rsi state: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes some
+        uses    hex, keysym_from, keysym_char
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function show {
+    regs  rbx k   : i64
+          r12 all : i64
+          rax b   : i64
+          rdi c   : u64
+
+    preserve rbx, r12 {
+        mov n, all
+        call print_text(" ")
+        if all = 0 { call print_text("-") }
+        mov 0, k
+        loop {
+            cmp all, k
+            jge break
+            mov some[k], b
+            sar 4, b
+            mov hex[b], c
+            call print_char(c)
+            mov some[k], b
+            and 15, b
+            mov hex[b], c
+            call print_char(c)
+            inc k
+        }
+    }
+}
+
+function one {
+    regs  rbx code_ : i32
+          r12 st    : u32
+          r13 sym   : u32
+          r14 letter : u32
+          rax u     : u32
+          rax n     : i64
+          rdi c     : u32
+          rsi plain : u32              # the state, without Ctrl
+          rsi to    : *u8
+          rcx out   : *u8
+
+    preserve rbx, r12, r13, r14 {
+        mov number, code_
+        mov state, st
+        mov st, plain
+        and 0xFFFFFFFB, plain
+        mov key_symbol(code_, plain), u
+        mov u, sym
+        call print_i64(code_)
+        call print_text(" ")
+        call print_u64(st)
+        call print_text(" ")
+        mov key_char(sym), u
+        mov u, letter
+        if letter > 0x7F && sym > 0xFF { call print_hex(1) } else { call print_hex(sym) }
+        mov letter, c
+        mov 0, n
+        if c != 0 {
+            lea some, to
+            mov utf8_put(c, to), n
+        }
+        call show(n)
+        if sym < 0xFD00 {
+            test MOD_CTRL, st
+            jz {
+                mov key_symbol(code_, st), u
+                mov u, c
+                lea some, out
+                mov key_bytes(c, st, 0, out), n
+                if n = 1 { call show(n) } else { call print_text(" .") }
+                call print_text("\n")
+                return
+            }
+        }
+        call print_text(" .\n")
+    }
+}
+
+function start {
+    regs  rbx k    : i64
+          r12 kc   : i32
+          rcx more : **u8
+          rsi out  : *i64
+          rax r    : i64
+          rax w    : reads *u8
+          rsi st   : u32
+    stack given : i64
+
+    lea argv[argc + 1], more
+    mov win_open(more as reads *reads *u8, "keydrive", 60, 30, 0), r
+    if r < 0 {
+        mov win_why(), w
+        call print("keydrive: ", w, "\n")
+        call exit(1)
+    }
+    mov 8, kc
+    loop {
+        mov 1, k
+        loop {
+            cmp argc, k
+            jge break
+            lea given, out
+            call str_to_i64(argv[k], out)
+            fit given, st
+            je { mov 0, st }
+            call one(kc, st)
+            inc k
+        }
+        inc kc
+        cmp 255, kc
+    } jle
+    call print_end()
+    call win_close()
+    call exit(0)
+}

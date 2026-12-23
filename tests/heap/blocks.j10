@@ -1,0 +1,203 @@
+# The heap with very many blocks: 6,000 large pieces and 40,000 small ones
+# of every slot size are in use at once, so its table grows three times.
+# Large ones move as they grow, some are freed and made again, and each
+# keeps what was written in it.  Exits with the number of what went wrong,
+# or 0; with nothing in use, nothing may still be held from the system.
+program blocks
+use heap
+
+const   MANY  = 46000
+        STEP  = 7919                    # shares no factor with MANY
+        LARGE = 70000
+
+buffers ptrs  : *u8[MANY]
+        sizes : i64[MANY]
+
+functions
+    # Piece k of size bytes, its number written at both ends.
+    make(rdi k: i64, rsi size: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ptrs, sizes
+
+    mark(rdi k: i64)
+        changes rax, rcx, rdx, r11
+        uses    ptrs, sizes
+
+    # 0 if piece k is as mark left it, else 1; only is how much to look at.
+    wrong(rdi k: i64, rsi only: i64)
+        returns rax bad: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    ptrs, sizes
+
+    size_of(rdi k: i64)                 # the size piece k is made with
+        returns rax size: i64
+        changes rcx, rdx, r11
+
+    start()
+
+code
+function size_of {
+    regs  rcx n    : i64
+          rdx rest : i64
+
+    idiv 46, k -> size, rest
+    if rest < 6 {
+        add LARGE, size
+        return
+    }
+    mov rest, n                         # 6 to 45: slots of 32 bytes to 32 KB
+    idiv 11, n -> _, rest
+    mov rest, n
+    mov 16, size
+    shl n, size
+    sub 9, size
+}
+
+function make {
+    regs  rbx n    : i64
+          r12 want : i64
+          rax p    : *u8
+
+    preserve rbx, r12 {
+        mov k, n
+        mov size, want
+        mov heap_alloc(want), p
+        if p = 0 { call exit(1) }
+        mov p, ptrs[n]
+        mov want, sizes[n]
+        call mark(n)
+    }
+}
+
+function mark {
+    regs  rax p    : *u8
+          rcx last : i64
+          rdx c    : u8
+          rdx low  : i64
+
+    mov ptrs[k], p
+    mov sizes[k], last
+    dec last
+    mov k, low
+    and 127, low
+    fit low, c
+    je { mov 0, c }                    # after the and it always fits: skip
+    mov c, p[last]
+    mov c, p[0]
+}
+
+function wrong {
+    regs  rbx n    : i64
+          r12 upto : i64
+          rax p    : *u8
+          rcx last : i64
+          rdx c    : u8
+          rdx low  : i64
+          rax got  : i64
+
+    preserve rbx, r12 {
+        mov k, n
+        mov only, upto
+        mov heap_size(ptrs[n]), got
+        if got != sizes[n] {
+            mov 1, bad
+            return
+        }
+        mov ptrs[n], p
+        mov n, low
+        and 127, low
+        fit low, c
+        je { mov 0, c }                    # after the and it always fits: skip
+        mov upto, last
+        dec last
+        if p[0] != c || p[last] != c {
+            mov 1, bad
+            return
+        }
+        mov 0, bad
+    }
+}
+
+function start {
+    regs  rbx k    : i64
+          r12 at   : i64
+          r13 size : i64
+          r14 what : i64
+          r15 held : i64
+          rax bad  : i64
+          rax got  : i64
+          rax p    : *u8
+
+    mov 0, k
+    loop {
+        mov size_of(k), size
+        call make(k, size)
+        inc k
+        cmp MANY, k
+    } jl
+
+    # 1,000 pieces out of full blocks, freed and then made again: they fit
+    # where they were, so nothing more is taken from the system.
+    mov heap_mapped(), held
+    mov 16, k
+    loop {
+        call heap_free(ptrs[k])
+        add 46, k
+        cmp MANY, k
+    } jl
+    mov 16, k
+    loop {
+        call make(k, sizes[k])
+        add 46, k
+        cmp MANY, k
+    } jl
+    mov heap_mapped(), got
+    if got > held { call exit(9) }
+
+    # Every third piece, in a scattered order: freed and made again, or
+    # grown to twice its size.
+    mov 0, k
+    mov 0, at
+    loop {
+        mov sizes[at], size
+        mov wrong(at, size), bad
+        if bad != 0 { call exit(2) }
+        idiv 3, k -> _, what
+        if what = 0 {
+            call heap_free(ptrs[at])
+            call make(at, size)
+        }
+        if what = 1 {
+            add size, size
+            mov heap_resize(ptrs[at], size), p
+            if p = 0 { call exit(3) }
+            mov p, ptrs[at]
+            mov size, sizes[at]
+            sar 1, size
+            mov wrong(at, size), bad    # what was in it is there still
+            if bad != 0 { call exit(4) }
+            call mark(at)
+        }
+        add STEP, at
+        if at >= MANY { sub MANY, at }
+        inc k
+        cmp MANY, k
+    } jl
+    mov heap_in_use(), got
+    if got != MANY { call exit(5) }
+
+    mov 0, k
+    loop {
+        mov wrong(at, sizes[at]), bad
+        if bad != 0 { call exit(6) }
+        call heap_free(ptrs[at])
+        add STEP, at
+        if at >= MANY { sub MANY, at }
+        inc k
+        cmp MANY, k
+    } jl
+    mov heap_in_use(), got
+    if got != 0 { call exit(7) }
+    mov heap_mapped(), got
+    if got != 0 { call exit(8) }
+    call exit(0)
+}

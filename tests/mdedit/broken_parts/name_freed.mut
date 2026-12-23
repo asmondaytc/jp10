@@ -1,0 +1,6 @@
+# The file is looked up by a name that was given back.
+file mdfile.j10
+old
+            mov name, path_             # path may be the old name, that is gone now
+new
+end

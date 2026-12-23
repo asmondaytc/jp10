@@ -1,0 +1,11 @@
+# What another program has copied is gone when the editor ends.
+file mdtext.j10
+old
+            if kind != GDK_WINDOW_FOREIGN {
+                mov gtk_clipboard_get(atom), c
+                call gtk_clipboard_clear(c)
+            }
+new
+            mov gtk_clipboard_get(atom), c
+            call gtk_clipboard_clear(c)
+end

@@ -1,0 +1,6 @@
+# Alt is left out of the number for arrows and F1 to F12.
+file xkeys.j10
+old
+            add 2, with
+new
+end

@@ -1,0 +1,841 @@
+######################################################################
+##  jpterm.j10: a terminal in a window (stage 12)
+######################################################################
+#   jpterm                        your shell ($SHELL, or /bin/sh)
+#   jpterm COMMAND [ARGUMENT]...  another program
+#
+# It ends with the status of what ran in it.  With system calls only: xwin
+# has the window, jppty the program, and jpscreen what is on the screen.
+# This is what is between them, and it waits for all of them in one poll.
+program jpterm
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use process
+use xsyms
+use xkeys
+use xconn
+use xwin
+use jpwide
+use jpscreen
+use jppty
+
+const   COLS   = 80                    # at first
+        ROWS   = 24
+        PAPER  = 0x000000              # colours, when a program sets none
+        INK    = 0xE5E5E5
+        FRAME  = 16                    # ms from one picture to the next, at least
+        AGAIN  = 100                   # ms, when no program has the terminal open
+        CHUNK  = 4096                  # bytes read at a time
+        CHUNKS = 16                    # and so often before the keys are looked at
+        TYPED  = 65536                 # typed, and not read by the program yet
+        NO_CURSOR = 0
+        BLOCK     = 1                  # the keys come here
+        OUTLINE   = 2                  # they do not
+        SIGCHLD   = 17
+        EINTR     = 4
+        ENOMEM    = 12
+        POLLIN    = 1
+        POLLOUT   = 4
+
+struct  Pollfd { fd: i32, events: i16, revents: i16 }
+
+data    basic   : u32[16] = {          # xterm's own
+            0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5,
+            0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF }
+        steps   : u32[6] = { 0, 95, 135, 175, 215, 255 }
+        wide    : i32 = COLS * FONT_WIDE           # the window
+        high    : i32 = ROWS * FONT_HIGH
+        resized : i32 = 0              # 1: it has another size, and the screen not yet
+        edges   : i32 = 1              # 1: what is right of the columns and below the rows is to be drawn
+        focused : i32 = 0
+        cursor  : i64 = NO_CURSOR      # as it is drawn, and where
+        at_x    : i64 = 0
+        at_y    : i64 = 0
+        ink     : u32 = 0              # what look makes of a cell
+        paper   : u32 = 0
+        style   : i32 = 0
+        run_ink : u32 = 0              # those of the characters in chars
+        run_paper : u32 = 0
+        run_style : i32 = 0
+        run_empty : i32 = 1            # 1: all are spaces
+        nobody  : i32 = 0              # 1: no program has the terminal open
+        typed_n : i64 = 0
+        dirty   : i32 = 1              # 1: the window may not show what the screen has
+        shell   : reads *u8[2] = { "/bin/sh", "" }             # and 0
+
+buffers screen  : Screen
+        happened : WinEvent
+        palette : u32[256]
+        chars   : u32[MOST_COLS]
+        came_in : u8[CHUNK]
+        typed   : u8[TYPED]
+        waits   : Pollfd[3]
+
+functions
+    fill_palette()
+        changes rax, rcx, rdx, rsi, rdi, palette
+        uses    basic, steps
+    color_of(rdi c: u32, rsi none: u32)            # a cell's, as 0xRRGGBB
+        returns rax rgb: u32
+        changes rcx
+        uses    palette
+    look(rdi cell: reads *Cell, rsi turned: i32)   # turned: the cursor is on it
+        changes rax, rcx, rdx, rsi, rdi, r8, ink, paper, style
+        uses    palette
+    show_run(rdi x: i64, rsi y: i64, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    run_style, run_paper, x_screen, chars, run_ink, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, run_empty
+    outline(rdi x: i32, rsi y: i32, rdx wide_: i32, rcx high_: i32, r8 color: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    wide_one(rdi x: i64, rsi y: i64)   # a box: the font has no wide characters
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    ink, paper, style, x_screen
+    draw_row(rbx s: *Screen, rdi y: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars
+        uses    cursor, at_x, at_y, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    draw(rbx s: *Screen)               # what has changed
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, edges
+        uses    focused, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, wide, high
+    type_in(rdi from: reads *u8, rsi n: i64)       # all of it, or nothing when it is too much
+        changes rax, rcx, rdx, typed, typed_n
+    send_typed()
+        changes rax, rcx, rdx, rsi, rdi, typed, typed_n, r11
+    window_said(rbx s: *Screen)        # all that happened to the window
+        returns rax i64                # a WIN_ number, WIN_CLOSE or WIN_NOTHING, or below 0
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges
+        uses    keysym_from, keysym_char, x_screen
+    program_said(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n
+        uses    wide_from, wide_to, wide_is
+    another_size(rbx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, resized, edges, dirty, nobody
+        uses    wide, high
+    shell_of(rdi env: reads *reads *u8)            # SHELL's value, or 0
+        returns rax value: reads *u8
+        changes rcx, rdx
+    follow(rdi s_: *Screen)            # until it is over
+        returns rax i64                # what to end with, or below 0: win_why says why
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits
+        uses    keysym_from, keysym_char, x_screen, wide_from, wide_to, wide_is, palette, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+# ---- colours --------------------------------------------------------------------
+# 16 colours, 6 by 6 by 6 of red, green and blue, and 24 greys.
+function fill_palette {
+    regs  rcx k     : i64
+          rax v     : u32
+          rdx red   : i64
+          rsi green : i64
+          rdi blue  : i64
+
+    mov 0, k
+    loop {
+        mov basic[k], v
+        mov v, palette[k]
+        inc k
+        cmp 16, k
+    } jl
+    mov 0, red
+    loop {
+        mov 0, green
+        loop {
+            mov 0, blue
+            loop {
+                mov steps[red], v
+                shl 8, v
+                or steps[green], v
+                shl 8, v
+                or steps[blue], v
+                mov v, palette[k]
+                inc k
+                inc blue
+                cmp 6, blue
+            } jl
+            inc green
+            cmp 6, green
+        } jl
+        inc red
+        cmp 6, red
+    } jl
+    mov 0x080808, v
+    loop {
+        mov v, palette[k]
+        add 0x0A0A0A, v
+        inc k
+        cmp 256, k
+    } jl
+}
+
+function color_of {
+    regs  rcx k : i64
+
+    if c = COLOR_DEFAULT {
+        mov none, rgb
+        return
+    }
+    mov c, rgb
+    and 0xFFFFFF, rgb
+    if c >= COLOR_RGB { return }
+    mov c, k
+    and 0xFF, k
+    mov palette[k], rgb
+}
+
+function look {
+    regs  r8  cell_ : reads *Cell
+          rdx how   : u32
+          rsi line  : i32
+          rax v     : u32
+          rcx c     : u32
+
+    mov cell, cell_
+    mov 0, how
+    if turned != 0 { mov CELL_REVERSE, how }
+    mov color_of(cell_.fore, INK), v
+    mov v, ink
+    mov color_of(cell_.back, PAPER), v
+    mov v, paper
+    xor cell_.style, how
+    test CELL_REVERSE, how
+    jz {
+        mov ink, v
+        mov paper, c
+        mov c, ink
+        mov v, paper
+    }
+    test CELL_DIM, how
+    jz {                               # half way to what is behind it
+        mov ink, v
+        shr 1, v
+        and 0x7F7F7F, v
+        mov paper, c
+        shr 1, c
+        and 0x7F7F7F, c
+        add c, v
+        mov v, ink
+    }
+    test CELL_HIDDEN, how
+    jz {
+        mov paper, v
+        mov v, ink
+    }
+    mov how as i32, line
+    and STYLE_BOLD + STYLE_UNDER + STYLE_STRIKE, line
+    test CELL_ITALIC, how
+    jz { or STYLE_UNDER, line }        # the font has no slanted letters
+    mov line, style
+}
+
+# ---- drawing --------------------------------------------------------------------
+# Pixels from the top left.  A screen has at most 1,000 columns and rows, so
+# these fit.
+function show_run {
+    regs  rdi px   : i32
+          rsi py   : i32
+          rdx w    : i32
+          rcx h    : i32
+          r8  color : u32
+          rdx from : reads *u32
+          rcx many : i64
+          r9  under : u32
+          r10 how  : i32
+
+    imul FONT_WIDE, x
+    imul FONT_HIGH, y
+    if run_empty != 0 && run_style = 0 {           # much less to send
+        imul FONT_WIDE, n
+        fit n, w
+        je { return }                  # it always fits: skip
+        fit x, px
+        je { return }
+        fit y, py
+        je { return }
+        mov FONT_HIGH, h
+        mov run_paper, color
+        call win_fill(px, py, w, h, color)
+        return
+    }
+    mov n, many
+    lea chars, from
+    fit x, px
+    je { return }
+    fit y, py
+    je { return }
+    mov run_ink, color
+    mov run_paper, under
+    mov run_style, how
+    call win_chars(px, py, from, many, color, under, how)
+}
+
+function outline {
+    regs  rbx l : i32
+          rbp t : i32
+          r12 w : i32
+          r13 h : i32
+          r14 c : u32
+          rdi a : i32
+          rsi b : i32
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov x, l
+        mov y, t
+        mov wide_, w
+        mov high_, h
+        mov color, c
+        call win_fill(l, t, w, 1, c)
+        call win_fill(l, t, 1, h, c)
+        mov t, b
+        add h, b
+        dec b
+        call win_fill(l, b, w, 1, c)
+        mov l, a
+        add w, a
+        dec a
+        call win_fill(a, t, 1, h, c)
+    }
+}
+
+function wide_one {
+    regs  rbx l : i32
+          rbp t : i32
+          rdi a : i32
+          rsi b : i32
+          rdx w : i32
+          rcx h : i32
+          r8  c : u32
+
+    imul FONT_WIDE, x
+    imul FONT_HIGH, y
+    preserve rbx, rbp {
+        fit x, l
+        je { return }                  # it always fits: skip
+        fit y, t
+        je { return }
+        mov 2 * FONT_WIDE, w
+        mov FONT_HIGH, h
+        mov paper, c
+        call win_fill(l, t, w, h, c)
+        mov l, a
+        inc a
+        mov t, b
+        add 3, b
+        mov 2 * FONT_WIDE - 2, w       # as high as the font's box for what it has not
+        mov 11, h
+        mov ink, c
+        call outline(a, b, w, h, c)
+        mov 2 * FONT_WIDE, w
+        test STYLE_UNDER, style
+        jz {
+            mov t, b
+            add 15, b
+            mov ink, c
+            call win_fill(l, b, w, 1, c)
+        }
+        mov 2 * FONT_WIDE, w
+        test STYLE_STRIKE, style
+        jz {
+            mov t, b
+            add 9, b
+            mov ink, c
+            call win_fill(l, b, w, 1, c)
+        }
+    }
+}
+
+# A run is characters side by side that look alike; one goes out at a time.
+function draw_row {
+    stack row : i64
+    regs  rbp x    : i64
+          r12 cell : reads *Cell
+          r13 n    : i64               # of the run, which ends before x
+          rdi from : i64
+          rsi y_   : i64
+          rsi hit  : i32
+          rdi one  : reads *Cell
+          rax v    : u32
+          rcx h    : i32
+          rax k    : i32
+          rax c    : reads *Cell
+          rdi ax   : i32
+          rsi ay   : i32
+          rdx w    : i32
+
+    preserve rbp, r12, r13 {
+        mov y, row
+        mov screen_row(s, y), c
+        mov c, cell
+        mov 0, x
+        mov 0, n
+        loop {
+            cmp s.cols, x
+            jge break
+            mov 0, hit
+            if cursor = BLOCK && x = at_x {
+                mov row, from
+                if from = at_y { mov 1, hit }
+            }
+            mov cell, one
+            call look(one, hit)
+            if n > 0 {
+                mov ink, v
+                mov 0, h
+                if v = run_ink {
+                    mov paper, v
+                    if v = run_paper { mov 1, h }
+                }
+                mov style, k
+                if k != run_style { mov 0, h }
+                test CELL_WIDE, cell.style
+                jz { mov 0, h }
+                if h = 0 {
+                    mov x, from
+                    sub n, from
+                    call show_run(from, row, n)
+                    mov 0, n
+                }
+            }
+            test CELL_WIDE, cell.style
+            jz {
+                call wide_one(x, row)
+                add 2, x
+                add 2 * sizeof(Cell), cell
+                continue
+            }
+            if n = 0 {
+                mov ink, v
+                mov v, run_ink
+                mov paper, v
+                mov v, run_paper
+                mov style, h
+                mov h, run_style
+                mov 1, run_empty
+            }
+            mov cell.ch, v
+            if v = 0 { mov ' ', v }
+            if v != ' ' { mov 0, run_empty }
+            mov v, chars[n]
+            inc n
+            inc x
+            add sizeof(Cell), cell
+        }
+        if n > 0 {
+            mov x, from
+            sub n, from
+            call show_run(from, row, n)
+        }
+        if cursor = OUTLINE {
+            mov row, y_
+            if y_ = at_y {
+                mov screen_row(s, y_), c
+                mov at_x, from
+                mov FONT_WIDE, w
+                test CELL_WIDE, c[from].style
+                jz { mov 2 * FONT_WIDE, w }
+                imul FONT_WIDE, from
+                mov row, y_
+                imul FONT_HIGH, y_
+                fit from, ax
+                je { return }          # they always fit: skip
+                fit y_, ay
+                je { return }
+                call outline(ax, ay, w, FONT_HIGH, INK)
+            }
+        }
+    }
+}
+
+# The rows that changed, and those the cursor left and came to.
+function draw {
+    regs  rbp y    : i64
+          r12 how  : i64
+          rcx x    : i64
+          rax c    : reads *Cell
+          rdi a    : i32
+          rsi b    : i32
+          rdx w    : i32
+          rax h    : i32
+
+    preserve rbp, r12 {
+        mov NO_CURSOR, how
+        if s.visible != 0 {
+            mov OUTLINE, how
+            if focused != 0 { mov BLOCK, how }
+        }
+        mov s.y, y
+        mov screen_row(s, y), c
+        mov s.x, x
+        test CELL_TAIL, c[x].style
+        jz { dec x }                   # it is on all of a wide character
+        if how != cursor || x != at_x || y != at_y {
+            mov 1, s.changed[y]
+            mov at_y, y
+            if y < s.rows { mov 1, s.changed[y] }
+            mov how, cursor
+            mov x, at_x
+            mov s.y, y
+            mov y, at_y
+        }
+        mov 0, y
+        loop {
+            if s.changed[y] != 0 {
+                mov 0, s.changed[y]
+                call draw_row(s, y)
+            }
+            inc y
+            cmp s.rows, y
+        } jl
+        if edges != 0 {
+            mov 0, edges
+            mov s.cols, x
+            imul FONT_WIDE, x
+            mov 0, b
+            mov wide, w
+            fit x, a
+            je { return }              # it always fits: skip
+            sub a, w
+            mov high, h
+            call win_fill(a, b, w, h, PAPER)       # none when w is 0
+            mov s.rows, y
+            imul FONT_HIGH, y
+            mov 0, a
+            fit y, b
+            je { return }
+            mov high, h
+            sub b, h
+            call win_fill(a, b, wide, h, PAPER)
+        }
+    }
+}
+
+# ---- the keys and the program ---------------------------------------------------
+function type_in {
+    regs  rcx k  : i64
+          rdx to : i64
+          rax c  : u8
+
+    mov typed_n, to
+    add n, to
+    if n <= 0 || to > TYPED { return }
+    mov typed_n, to
+    mov 0, k
+    loop {
+        mov from[k], c
+        mov c, typed[to]
+        inc to
+        inc k
+        cmp n, k
+    } jl
+    mov to, typed_n
+}
+
+function send_typed {
+    regs  rax sent : i64
+          rcx to   : i64
+          rdx c    : u8
+          rdi from : reads *u8
+
+    if typed_n = 0 { return }
+    lea typed, from
+    mov pty_write(from, typed_n), sent
+    if sent = -PTY_LATER || sent = -EINTR { return }
+    if sent < 0 { mov typed_n, sent }  # nobody is there to read it
+    sub sent, typed_n
+    mov 0, to
+    loop {                             # what it did not take, to the front
+        cmp typed_n, to
+        jge break
+        mov typed[sent], c
+        mov c, typed[to]
+        inc sent
+        inc to
+    }
+}
+
+function program_said {
+    regs  r12 left : i64               # times to read before the keys have their turn
+          rax n    : i64
+          rdi buf  : *u8
+          rdi t    : *Screen
+          rsi p    : reads *u8
+
+    preserve r12 {
+        mov 0, nobody
+        mov CHUNKS, left
+        loop {
+            lea came_in, buf
+            mov pty_read(buf, CHUNK), n
+            if n <= 0 {
+                if n != -PTY_LATER && n != -EINTR { mov 1, nobody }
+                break
+            }
+            mov 1, dirty
+            lea came_in, p
+            call screen_feed(s, p, n)
+            if s.answers > 0 {
+                lea s.answer, p
+                call type_in(p, s.answers)
+                mov 0, s.answers
+            }
+            dec left
+            cmp 0, left
+        } jg
+    }
+}
+
+function another_size {
+    regs  rbp c : i64
+          r12 r : i64
+          rax v : i64
+          rdi t : *Screen
+
+    mov 0, resized
+    mov 1, edges
+    mov 1, dirty
+    preserve rbp, r12 {
+        mov wide, v
+        idiv FONT_WIDE, v -> v, _
+        mov v, c
+        mov high, v
+        idiv FONT_HIGH, v -> v, _
+        mov v, r
+        if c < 1 { mov 1, c }
+        if r < 1 { mov 1, r }
+        if c > MOST_COLS { mov MOST_COLS, c }
+        if r > MOST_ROWS { mov MOST_ROWS, r }
+        if c = s.cols && r = s.rows { return }
+        mov s, t
+        mov screen_size(t, c, r), v
+        if v < 0 { return }            # no memory: it stays as it is
+        mov pty_size(c, r), v
+        if v < 0 { mov 1, nobody }     # the kernel tells the program
+    }
+}
+
+# ---- the window -----------------------------------------------------------------
+function window_said {
+    regs  rbp ev   : *WinEvent
+          rax kind : i64
+          rcx y    : i64
+          rsi upto : i64
+          rdi e    : *WinEvent
+          rdi from : reads *u8
+          rax v    : i32
+
+    preserve rbp {
+        lea happened, ev
+        loop {
+            call win_arrows(s.app_cursor)
+            mov ev, e
+            mov win_event(e, 0), kind
+            if kind <= 0 || kind = WIN_CLOSE { return kind }
+            if kind = WIN_KEY {
+                lea ev.bytes, from
+                call type_in(from, ev.n)
+                continue
+            }
+            if kind = WIN_FOCUS {
+                mov ev.n, y
+                mov 0, focused
+                if y != 0 { mov 1, focused }
+                mov 1, dirty
+                continue
+            }
+            if kind = WIN_SIZE {
+                mov ev.wide, v
+                mov v, wide
+                mov ev.high, v
+                mov v, high
+                mov 1, resized
+                continue
+            }
+            mov 1, dirty               # WIN_DRAW: the rows that part touches
+            mov 1, edges
+            mov ev.y, y
+            mov ev.high, upto          # one row more than may be needed
+            add y, upto
+            idiv FONT_HIGH, y -> y, _
+            idiv FONT_HIGH, upto -> upto, _
+            if y < 0 { mov 0, y }
+            loop {
+                if y > upto || y >= s.rows { break }
+                mov 1, s.changed[y]
+                inc y
+            }
+        }
+    }
+}
+
+# Whatever can send to the server or read from it goes back to window_said
+# before poll: an event may have come with it, and would wait there unseen.
+function follow {
+    regs  rbx s     : *Screen
+          rbp next  : i64              # when the next picture may go out
+          r12 wait  : i32
+          rax v     : i64
+          rax r     : i32
+          rax kind  : i16
+          rdi title_ : reads *u8
+          rdi ps    : *Pollfd
+
+    preserve rbx, rbp, r12 {
+        mov s_, s
+        mov 0, next
+        loop {
+            mov window_said(s), v
+            if v < 0 { return v }
+            if v = WIN_CLOSE { return 0 }
+            if resized != 0 { call another_size(s) }
+            loop {
+                mov pty_signal(), v
+                cmp 0, v
+                je break
+                if v != SIGCHLD {
+                    add 128, v
+                    return v
+                }
+                mov pty_ended(), v
+                if v != PTY_RUNS { return v }
+            }
+            call program_said(s)
+            call send_typed()
+            mov -1, wait
+            if nobody != 0 { mov AGAIN, wait }
+            if dirty != 0 {
+                mov x_unsent(), v      # the last one has not gone yet: poll says when
+                if v = 0 {
+                    mov clock_ms(), v
+                    if v >= next {
+                        add FRAME, v
+                        mov v, next
+                        mov 0, dirty
+                        call draw(s)
+                        if s.new_title != 0 {
+                            mov 0, s.new_title
+                            lea s.title, title_
+                            call win_title(title_)
+                        }
+                        continue
+                    }
+                    neg v
+                    add next, v
+                    fit v, wait
+                    je { mov FRAME, wait }         # it is at most that: skip
+                }
+            }
+            mov x_socket(), r
+            mov r, waits[0].fd
+            mov POLLIN, kind
+            mov kind, waits[0].events
+            mov kind, waits[1].events
+            mov kind, waits[2].events
+            mov x_unsent(), v
+            if v != 0 { mov POLLIN + POLLOUT, waits[0].events }
+            mov pty_file(), r
+            if nobody != 0 { mov -1, r }
+            mov r, waits[1].fd
+            if typed_n != 0 { mov POLLIN + POLLOUT, waits[1].events }
+            mov pty_signals(), r
+            mov r, waits[2].fd
+            lea waits, ps
+            mov poll(ps as *u8, 3, wait), r
+            if r < 0 && r != -EINTR { return X_BROKEN }        # it never says so of files like these
+        }
+    }
+}
+
+function shell_of {
+    regs  rcx k : i64
+          rdx p : reads *u8
+
+    mov 0, k
+    loop {
+        mov env[k], p
+        cmp 0, p
+        je break
+        inc k
+        if p[0] = 'S' && p[1] = 'H' && p[2] = 'E' && p[3] = 'L' && p[4] = 'L' && p[5] = '=' && p[6] != 0 {
+            lea p[6], value
+            return
+        }
+    }
+    mov 0, value
+}
+
+function start {
+    regs  rbx s     : *Screen
+          rbp env   : reads *reads *u8
+          r12 end   : i64
+          r13 args  : reads *reads *u8
+          rax r     : i64
+          rax f     : i32
+          rcx more  : **u8
+          rax w     : reads *u8
+          rax k     : i64
+
+    lea argv[argc + 1], more
+    mov more as reads *reads *u8, env
+    lea argv[1], more
+    mov more as reads *reads *u8, args
+    loop {                             # 0, 1 and 2 are to be there: the program gets others in
+        mov open("/dev/null", O_RDWR), f           # their place
+        cmp 0, f
+        jl break
+        if f > 2 {
+            call close(f)
+            break
+        }
+    }
+    if argc > 1 {
+        mov args[0], w
+        if w[0] = '-' {
+            call eprint("usage: jpterm [COMMAND [ARGUMENT]...]\n")
+            call exit(2)
+        }
+    } else {
+        mov shell_of(env), w
+        if w != 0 { mov w, shell[0] }
+        mov 0, shell[1]
+        lea shell, args
+    }
+    lea screen, s
+    call fill_palette()
+    mov win_open(env, "jpterm", COLS * FONT_WIDE, ROWS * FONT_HIGH, PAPER), r
+    if r < 0 {
+        mov r, end
+        mov win_why(), w
+        call eprint("jpterm: ", w, "\n")
+        call exit(1)
+    }
+    call x_patience(-1)
+    mov screen_start(s, COLS, ROWS), r
+    mov r, end
+    if end < 0 { mov -ENOMEM, end }
+    if end = 0 { mov pty_open(COLS, ROWS), end }
+    if end = 0 { mov pty_start(args, env), end }
+    if end < 0 {
+        call win_close()
+        mov pty_close(), r
+        mov error_text(end), w
+        call eprint("jpterm: ", args[0], ": ", w, "\n")
+        call exit(1)
+    }
+    mov follow(s), end
+    call win_close()
+    mov pty_close(), r                 # one that does not end now is left to itself
+    call screen_end(s)
+    if end < 0 {
+        mov win_why(), w
+        call eprint("jpterm: ", w, "\n")
+        mov 1, end
+    }
+    fit end, f
+    je { mov 1, f }                    # it is 0 to 255: skip
+    call exit(f)
+}

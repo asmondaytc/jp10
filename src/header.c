@@ -29,7 +29,7 @@
  * aux-info gives; if they cannot be found there, they are a1, a2 ...
  *
  * Like the rest of jp10, this is standard C.  It runs gcc and pkg-config
- * through system(), as main.c runs as and ld.
+ * through sh (run_stoppable), as main.c runs as and ld.
  */
 #include <ctype.h>
 #include <stdarg.h>
@@ -44,7 +44,7 @@
 /* Small helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-static char tmpdir[512];
+static const char *tmpdir;       /* own_folder */
 
 static char *read_whole(const char *path)
 {
@@ -73,20 +73,6 @@ static void write_whole(const char *path, const char *text)
         error_plain("cannot write %s\nCheck that there is room in %s.", path, tmpdir);
 }
 
-static int shell(const char *cmd)
-{
-    int status;
-
-    fflush(stdout);
-    fflush(stderr);
-    status = system(cmd);
-    if (status == -1)
-        return -1;
-    if ((status & 0x7F) != 0)
-        return 128 + (status & 0x7F);
-    return (status >> 8) & 0xFF;
-}
-
 /*
  * The version of a C library as installed here, such as "zlib 1.3.1":
  * pkg-config's, for a library with a pkg-config name, or the C library's
@@ -104,7 +90,7 @@ char *jp10_library_version(const char *pkg, const char *scratch)
                  scratch);
     else
         snprintf(cmd, sizeof cmd, "getconf GNU_LIBC_VERSION > '%s' 2> /dev/null", scratch);
-    if (shell(cmd) != 0) {
+    if (run_stoppable(cmd) != 0) {
         remove(scratch);
         return NULL;
     }
@@ -261,7 +247,7 @@ static void find_system_dirs(void)
     int on = 0;
 
     snprintf(cmd, sizeof cmd, "gcc -xc -E -v /dev/null > /dev/null 2> '%s'", in_tmp("v.txt"));
-    if (shell(cmd) != 0)
+    if (run_stoppable(cmd) != 0)
         error_plain("gcc did not run\njp10 header asks gcc about the header.  Check that gcc "
                     "is installed.");
     text = read_whole(in_tmp("v.txt"));
@@ -300,7 +286,7 @@ static void find_own_bits(void)
         return;
     snprintf(cmd, sizeof cmd, "gcc -w %s -H -fsyntax-only '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("tree.txt"));
-    if (shell(cmd) != 0)
+    if (run_stoppable(cmd) != 0)
         return;
     text = read_whole(in_tmp("tree.txt"));
     for (line = text; line != NULL && *line; line = next) {
@@ -395,11 +381,13 @@ static char *run_probes(const char *head, List *lines, int *dropped)
         free(src.s);
         snprintf(cmd, sizeof cmd, "gcc -w %s -o '%s' '%s' 2> '%s'", cflags, in_tmp("probe"),
                  in_tmp("probe.c"), in_tmp("probe.err"));
-        if (shell(cmd) == 0) {
+        if (run_stoppable(cmd) == 0) {
             snprintf(cmd, sizeof cmd, "'%s' > '%s'", in_tmp("probe"), in_tmp("probe.out"));
-            if (shell(cmd) != 0)
+            if (run_stoppable(cmd) != 0) {
+                keep_own_folder();
                 error_plain("a probe of the header did not run\nThis is a bug in jp10 header.  "
                             "The files are in %s.", tmpdir);
+            }
             return read_whole(in_tmp("probe.out"));
         }
         /* drop each probe an error names */
@@ -412,11 +400,14 @@ static char *run_probes(const char *head, List *lines, int *dropped)
                 any = 1;
             }
         }
-        if (!any)
+        if (!any) {
+            keep_own_folder();
             error_plain("the probes of the header do not compile\n%s\nCheck HEADER and PKG.  The "
                         "files are in %s.", errs == NULL ? "" : errs, tmpdir);
+        }
         free(errs);
     }
+    keep_own_folder();
     error_plain("the probes of the header do not compile\nThe files are in %s.", tmpdir);
     return NULL;
 }
@@ -2042,35 +2033,6 @@ static const char *safe_name(const char *name)
 /* jp10 header                                                        */
 /* ------------------------------------------------------------------ */
 
-static void make_tmpdir(void)
-{
-    const char *base = getenv("TMPDIR");
-    unsigned long stamp = (unsigned long)time(NULL) ^ (unsigned long)clock();
-    int tries;
-
-    if (base == NULL || base[0] == '\0')
-        base = "/tmp";
-    stamp ^= (unsigned long)(size_t)&tries;       /* differs each run */
-    for (tries = 0; tries < 100; tries++) {
-        char cmd[700];
-
-        snprintf(tmpdir, sizeof tmpdir, "%s/jp10-header-%lx-%d", base, stamp, tries);
-        snprintf(cmd, sizeof cmd, "mkdir -m 700 '%s' 2> /dev/null", tmpdir);
-        if (shell(cmd) == 0)
-            return;
-    }
-    error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR.",
-                base);
-}
-
-static void remove_tmpdir(void)
-{
-    char cmd[700];
-
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmpdir);
-    shell(cmd);
-}
-
 void jp10_header(const char *name, const char *header, const char *pkg, const char *decl_path)
 {
     char cmd[6000], *text, *at;
@@ -2097,20 +2059,18 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     }
 
     header_arg = header;
-    make_tmpdir();
+    tmpdir = own_folder("header");
     put(&left, "%s", "");
 
     /* PKG's flags and include folders */
-    if (pkg != NULL && shell("pkg-config --version > /dev/null 2>&1") != 0) {
-        remove_tmpdir();
+    if (pkg != NULL && run_stoppable("pkg-config --version > /dev/null 2>&1") != 0) {
         error_plain("pkg-config is not installed\njp10 header asks it where %s's headers are.  "
                     "Install pkg-config, or leave PKG out for a header gcc finds on its own.", pkg);
     }
     if (pkg != NULL) {
         snprintf(cmd, sizeof cmd, "pkg-config --cflags '%s' > '%s' 2> /dev/null", pkg,
                  in_tmp("cflags.txt"));
-        if (shell(cmd) != 0) {
-            remove_tmpdir();
+        if (run_stoppable(cmd) != 0) {
             error_plain("pkg-config does not know %s\nInstall its development package, or "
                         "check the name with: pkg-config --list-all", pkg);
         }
@@ -2127,8 +2087,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     write_whole(in_tmp("h.c"), cmd);
     snprintf(cmd, sizeof cmd, "gcc -M %s '%s' > '%s' 2> '%s'", cflags, in_tmp("h.c"),
              in_tmp("h.d"), in_tmp("h.err"));
-    if (shell(cmd) != 0) {
-        remove_tmpdir();
+    if (run_stoppable(cmd) != 0) {
         error_plain("gcc cannot find %s\nGive it as you would #include it, such as SDL2/SDL.h, "
                     "and the pkg-config name if it has one.", header);
     }
@@ -2150,7 +2109,6 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         }
     }
     if (header_path[0] == '\0') {
-        remove_tmpdir();
         error_plain("gcc did not say where %s is\nGive it as you would #include it, such as "
                     "SDL2/SDL.h.", header);
     }
@@ -2170,8 +2128,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     /* the functions */
     snprintf(cmd, sizeof cmd, "gcc -w %s -aux-info '%s' -fsyntax-only '%s' 2> '%s'", cflags,
              in_tmp("aux.txt"), in_tmp("h.c"), in_tmp("aux.err"));
-    if (shell(cmd) != 0) {
-        remove_tmpdir();
+    if (run_stoppable(cmd) != 0) {
         error_plain("gcc -aux-info failed on %s\nCheck the header and the pkg-config name.",
                     header);
     }
@@ -2190,8 +2147,7 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
     /* the constants and structs */
     snprintf(cmd, sizeof cmd, "gcc -w %s -E -dD '%s' > '%s' 2> /dev/null", cflags,
              in_tmp("h.c"), in_tmp("pp.txt"));
-    if (shell(cmd) != 0) {
-        remove_tmpdir();
+    if (run_stoppable(cmd) != 0) {
         error_plain("gcc -E failed on %s\nCheck the header and the pkg-config name.", header);
     }
     read_preprocessed(read_whole(in_tmp("pp.txt")));
@@ -2504,5 +2460,4 @@ void jp10_header(const char *name, const char *header, const char *pkg, const ch
         put(&left, "#   %d names the C implementation keeps for itself (__x and _X)\n", kept_by_c);
     if (left.n > 0)
         printf("\n# Left out, for a person to write by hand:\n%s", left.s);
-    remove_tmpdir();
 }

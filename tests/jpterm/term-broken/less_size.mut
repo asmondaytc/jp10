@@ -1,0 +1,7 @@
+# The program is not told of another size.
+file jpterm.j10
+old
+        mov pty_size(c, r), v
+        if v < 0 { mov 1, nobody }     # the kernel tells the program
+new
+end

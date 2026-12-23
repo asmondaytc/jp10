@@ -1,0 +1,8 @@
+# The program is started with Ctrl+C ignored.
+file lib/process.j10
+old
+        call put_back()
+        mov run_exec(listp, envp), r
+new
+        mov run_exec(listp, envp), r
+end

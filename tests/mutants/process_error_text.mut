@@ -1,0 +1,7 @@
+# run_error_text has no words of its own for an environment that cannot be read.
+file lib/process.j10
+old
+    if err = NO_ENVIRON {
+new
+    if err = NSIGNALS {
+end

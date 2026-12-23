@@ -1,0 +1,8 @@
+# Signals ignored while a program runs stay ignored after it.
+file lib/process.j10
+old
+        if got > 0 { mov wait_for(pid), got }
+        call put_back()
+new
+        if got > 0 { mov wait_for(pid), got }
+end

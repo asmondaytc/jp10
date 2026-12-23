@@ -6,6 +6,8 @@
 #                                and says whether another program wrote it: 0 or 1
 #   filerun save PATH TO         opens PATH, saves it as TO, and prints the
 #                                name for the title, and "changed N"
+#   filerun twice PATH           opens PATH and saves it two times under the
+#                                name it has, and prints "changed N" after each
 #   filerun good FILE            FILE is records of 4 bytes: 1 for each that is
 #                                UTF-8 with no zero byte, else 0
 # At the end, "pieces left N" on standard error.
@@ -110,6 +112,22 @@ function start {
         call read(0, p1, 1)
         mov doc_changed(), s
         call print(s, "\n")
+    }
+    mov str_compare(cmd, "twice"), t
+    if t = 0 {
+        mov 2, k
+        loop {
+            mov doc_path(), name        # its own copy of it, as Ctrl+S gives
+            mov bytes, p1
+            mov doc_save(name, p1, size), s
+            if s < 0 {
+                call heap_free(bytes)
+                call fail(s)
+            }
+            mov doc_changed(), s
+            call print("changed ", s, "\n")
+            dec k
+        } jne
     }
     mov str_compare(cmd, "save"), t
     if t = 0 && argc = 4 {

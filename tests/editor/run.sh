@@ -15,6 +15,7 @@
 # tests/editor/find-lite-xl.sh); NASMKIT and PASCALKIT name the plugin
 # files of the other two kits, by default in Lite XL's own plugins folder.
 # What cannot run here gives one line, "skip WHAT -- WHAT IT NEEDS".
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=$1
 OUT=$2
 WITH=$3
@@ -85,7 +86,7 @@ while kill -0 "$lite" 2> /dev/null; do
     fi
 done
 
-cat "$OUT/results.txt" 2> /dev/null | grep -v '^pid '
+cat "$OUT/results.txt" 2> /dev/null | grep -v '^pid \|^files '
 if ! grep -q '^done$' "$OUT/results.txt" 2> /dev/null; then
     echo "FAIL the tests ran to their end"
     echo "      $(tail -5 "$OUT/lite-xl.log")"

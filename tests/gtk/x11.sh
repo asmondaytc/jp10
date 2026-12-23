@@ -10,6 +10,7 @@
 # program here gets DISPLAY of the new display, no Wayland display, no
 # session bus, and a home folder of its own, so no settings are read or
 # changed.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 DIR=$(cd "$1" && pwd)
 KIND=$2
 W="$DIR/x11"

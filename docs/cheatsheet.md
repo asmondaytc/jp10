@@ -180,6 +180,7 @@ call print(x, " ", places(n, 3), "\n")
 | `sort_i64(p, n)`, `sort_text(p, n)`, `sort_records(p, n, bytes, keys, nkeys)` | `use sort`: stable; `keys` is pairs of `offsetof` and `SORT_` kind, the first deciding |
 | `strbuf_init(b)`, `strbuf_add(b, s)`, `strbuf_free(b)` | `use strbuf`: text that grows; `b.p` is ready to print |
 | `hash_bytes(p, n)`, `hash_file(path, limit, out)` | `use hash`: XXH64 |
+| `run_wait(args)`, `run_capture(args, input, length, out, errors)`, `run_forget(args)`, `run_error_text(err)` | `use process`: another program; `args` ends in 0. Gives its exit status, below 0 if it never started; `run_error_text` says why. `run_exec(args, env)` puts it in this program’s place |
 
 ## Calling C
 
@@ -187,6 +188,7 @@ call print(x, " ", places(n, 3), "\n")
 use cstd                                 # printf, qsort, strcmp, malloc ...
 use cmath                                # sqrt, sin, pow ...
 use sdl2                                 # a window, keys, sound: docs/sdl.md
+use gtk3                                 # windows, buttons, text: docs/gtk.md
 ```
 
 ```
@@ -216,4 +218,4 @@ use sdl2                                 # a window, keys, sound: docs/sdl.md
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.2`. From 1.0 on, nothing already written breaks |
+| `jp10 --version` | `JP10 1.3`. From 1.0 on, nothing already written breaks |

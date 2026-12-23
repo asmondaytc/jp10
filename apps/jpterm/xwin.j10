@@ -1,0 +1,991 @@
+######################################################################
+##  xwin.j10: one window, with system calls only (stage 12)
+######################################################################
+# A window of an X server on this computer: filled areas, text in X's fixed
+# font (jpfont), and keys.  A small program is
+#
+#     lea argv[argc + 1], more                     # the environment is there
+#     mov win_open(more as reads *reads *u8, "hello", 300, 100, 0xFFFFFF), s
+#     if s < 0 { ... win_why() says why ... }
+#     loop {
+#         mov win_event(ev, -1), kind              # ev: a *WinEvent
+#         if kind = WIN_DRAW { ... win_fill, win_text ... }
+#         if kind < 0 || kind = WIN_CLOSE { break }
+#     }
+#     call win_close()
+#
+# The server keeps no picture of the window: whenever WIN_DRAW comes, that
+# part has to be drawn again.  Drawing goes out when win_event is called,
+# or at win_show.  A colour is 0xRRGGBB, and places are pixels from the top
+# left corner; what lies outside the window is not drawn.
+library xwin
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use xsyms
+use xkeys
+use xconn
+
+const   public WIN_NOTHING = 0         # what win_event gives: nothing in time
+        public WIN_KEY     = 1         # a key: key, state, and n bytes for a terminal
+        public WIN_DRAW    = 2         # x, y, wide and high have to be drawn
+        public WIN_SIZE    = 3         # the window is wide by high now
+        public WIN_CLOSE   = 4         # its close button
+        public WIN_FOCUS   = 5         # n is 1: the keys come here now; 0: no more
+        public STYLE_BOLD   = 1        # added together
+        public STYLE_UNDER  = 2
+        public STYLE_STRIKE = 4
+        MOST_CHARS  = 512              # drawn by one request
+        UNDER_ROW   = 15
+        STRIKE_ROW  = 9
+        NO_COLOR    = 0xFFFFFFFF
+
+        CREATE_WINDOW   = 1            # requests
+        MAP_WINDOW      = 8
+        INTERN_ATOM     = 16
+        CHANGE_PROPERTY = 18
+        CREATE_GC       = 55
+        CHANGE_GC       = 56
+        FILL_RECTANGLE  = 70
+        PUT_IMAGE       = 72
+        KEYBOARD_MAPPING = 101
+        MODIFIER_MAPPING = 119
+
+        KEY_PRESS  = 2                 # events
+        FOCUS_IN   = 9
+        FOCUS_OUT  = 10
+        EXPOSE     = 12
+        DESTROY    = 17
+        CONFIGURE  = 22
+        CLIENT_MESSAGE = 33
+        MAPPING    = 34
+        WANTED     = 0x228001          # KeyPress, Exposure, StructureNotify, FocusChange
+
+        ATOM_ATOM   = 4                # names every server has
+        ATOM_STRING = 31
+        ATOM_NAME   = 39
+        ATOM_CLASS  = 67
+        REPLACE     = 0                # what a property gets: instead of what it was, or after it
+        APPEND      = 2
+
+struct  public WinEvent {
+            key   : u32                # the keysym
+            state : u32                # MOD_SHIFT and the like
+            x     : i32
+            y     : i32
+            wide  : i32
+            high  : i32
+            n     : i64
+            bytes : u8[KEY_BYTES]
+        }
+        NewWindow { op: u8, depth: u8, length: u16, id: u32, parent: u32, x: i16, y: i16,
+                    wide: u16, high: u16, border: u16, kind: u16, visual: u32, mask: u32,
+                    back: u32, gravity: u32, events: u32 }
+        OneId { op: u8, _pad: u8, length: u16, id: u32 }
+        AskAtom { op: u8, only: u8, length: u16, many: u16, _pad: u16, name: u8[32] }
+        Property { op: u8, mode: u8, length: u16, window: u32, name: u32, kind: u32, bits: u8, _pad: u8[3], many: u32 }
+        NewGc { op: u8, _pad: u8, length: u16, id: u32, window: u32, mask: u32, fore: u32, back: u32, exposures: u32 }
+        SetGc { op: u8, _pad: u8, length: u16, id: u32, mask: u32, fore: u32, back: u32 }
+        Fill { op: u8, _pad: u8, length: u16, window: u32, gc: u32, x: i16, y: i16, wide: u16, high: u16 }
+        Image { op: u8, format: u8, length: u16, window: u32, gc: u32, wide: u16, high: u16,
+                x: i16, y: i16, left: u8, depth: u8, _pad: u16 }
+        AskKeys { op: u8, _pad: u8, length: u16, first: u8, many: u8, _pad2: u16 }
+
+data    window    : u32 = 0
+        gc        : u32 = 0
+        fore      : u32 = NO_COLOR     # the colours the GC has now
+        back      : u32 = NO_COLOR
+        now_wide  : i32 = 0
+        now_high  : i32 = 0
+        arrows    : i32 = 0
+        protocols : u32 = 0            # numbers for names
+        delete    : u32 = 0
+        net_name  : u32 = 0
+        utf8      : u32 = 0
+
+buffers letters : u32[MOST_CHARS]       # win_text's, decoded
+
+functions
+    # env: the environment, as it lies after argv.  back_color is what the
+    # server fills new parts of the window with.  The first title is its class
+    # too, by which window managers know a program.
+    public win_open(rdi env: reads *reads *u8, rsi title: reads *u8, rdx wide: i32, rcx high: i32, r8 back_color: u32)
+        returns rax status: i64        # 0, or below 0: win_why says why
+        changes rcx, rdx, rsi, rdi, r8-r11, fore, back, arrows, now_wide, now_high, x_screen, window, gc, protocols, delete, net_name, utf8
+    public win_close()                 # and the connection; safe twice
+        changes rax, rcx, rdi, r11
+    public win_why()
+        returns rax reads *u8
+    public win_title(rdi title: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen, window, net_name, utf8
+    public win_fill(rdi x: i32, rsi y: i32, rdx wide: i32, rcx high: i32, r8 color: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
+        uses    x_screen, gc, window
+    # n characters, each FONT_WIDE by FONT_HIGH, the first with its top left
+    # corner at x and y.
+    public win_chars(rdi x: i32, rsi y: i32, rdx chars: reads *u32, rcx n: i64, r8 color: u32, r9 behind: u32, r10 style: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
+        uses    x_screen, gc, window, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    # The same for a text in UTF-8.  What is not UTF-8 is shown as U+FFFD.
+    public win_text(rdi x: i32, rsi y: i32, rdx s: reads *u8, r8 color: u32, r9 behind: u32, r10 style: i32)
+        returns rax n: i64             # how many characters
+        changes rcx, rdx, rsi, rdi, r8-r11, letters, fore, back
+        uses    x_screen, gc, window, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    public win_show()                  # all that was drawn goes out now
+        returns rax i64                # 0, or below 0: the server has gone
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The next thing that happened.  Waits timeout ms for it: 0 not at all,
+    # -1 for ever.
+    public win_event(rdi ev: *WinEvent, rsi timeout: i32)
+        returns rax kind: i64          # below 0: win_why says why, and it is over
+        changes rcx, rdx, rsi, rdi, r8-r11, now_wide, now_high
+        uses    keysym_from, keysym_char, arrows, protocols, delete, x_screen
+    # 1: the arrow keys give ESC O and a letter from now on, 0: ESC [
+    public win_arrows(rdi on: i32)
+        changes arrows
+
+    # ---- the library's own ----
+    pixel_part(rdi v: u64, rsi mask: u64)      # 0 to 255 in the bits of mask
+        returns rax bits: u64
+        changes rcx, rdx, rdi, r8, r11
+    pixel(rdi color: u32)
+        returns rax p: u32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    set_colors(rdi color: u32, rsi behind: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, fore, back
+        uses    x_screen, gc
+    atom(rdi name: reads *u8, rsi out: *u32)   # the server's number for a name
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    put_bytes(rdi to: *u8, rsi from: reads *u8, rdx n: i64)
+        changes rax, rdx, rsi, rdi
+    property(rdi name: u32, rsi kind: u32, rdx bits: u8, rcx from: reads *u8, r8 n: i64, r9 how: u8)     # n bytes
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen, window
+    read_keys()                        # the server's table of keys
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    draw(rdi x: i32, rsi y: i32, rdx chars: reads *u32, rcx n: i64, r8 style: i32)   # up to MOST_CHARS
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen, window, gc, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    from_i64(rdi v: i64)               # for a place in the window; far outside: 32767 at most
+        returns rax i16
+        changes rdi, r11
+    utf8_next(rdi s: reads *u8, rsi c: *u32)   # the character at s
+        returns rax after: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+
+code
+function win_why {
+    return x_why()
+}
+
+function win_arrows {
+    mov on, arrows
+}
+
+function win_show {
+    return x_flush()
+}
+
+function win_close {
+    call x_close()
+}
+
+# ---- colours --------------------------------------------------------------------
+function pixel_part {
+    regs  rcx low  : u64               # the mask's lowest bit
+          r8  most : u64               # the mask, moved down to bit 0
+          rdx rest : u64
+
+    mov mask, low
+    neg low
+    and mask, low
+    div low, mask -> most, rest
+    imul most, v
+    add 127, v
+    div 255, v -> bits, rest
+    imul low, bits
+}
+
+function pixel {
+    regs  rbx all  : u64
+          r12 sum  : u64
+          rdi v    : u64
+          rsi mask : u64
+          rax part : u64
+
+    preserve rbx, r12 {
+        mov color, all
+        mov all, v
+        shr 16, v
+        and 0xFF, v
+        mov x_screen.red, mask
+        mov pixel_part(v, mask), part
+        mov part, sum
+        mov all, v
+        shr 8, v
+        and 0xFF, v
+        mov x_screen.green, mask
+        mov pixel_part(v, mask), part
+        or part, sum
+        mov all, v
+        and 0xFF, v
+        mov x_screen.blue, mask
+        mov pixel_part(v, mask), part
+        or part, sum
+        fit sum, p
+        je { mov 0, p }
+    }
+}
+
+function set_colors {
+    regs  rbx f : u32
+          r12 b : u32
+          rax p : *u8
+          r13 r : *SetGc
+          rax v : u32
+
+    if color = fore && behind = back { return }
+    preserve rbx, r12, r13 {
+        mov color, f
+        mov behind, b
+        mov f, fore
+        mov b, back
+        mov pixel(f), v
+        mov v, f
+        mov pixel(b), v
+        mov v, b
+        mov x_request(CHANGE_GC, 0, sizeof(SetGc)), p
+        mov p as *SetGc, r
+        mov gc, r.id
+        mov 0x0C, r.mask               # foreground and background
+        mov f, r.fore
+        mov b, r.back
+    }
+}
+
+# ---- setting up -------------------------------------------------------------------
+function atom {
+    stack bytes  : i64
+          given  : reads *u8
+          name_n : u16
+    regs  rbx to : *u32
+          r12 q  : reads *u8
+          r13 n  : i64
+          rax r  : i64
+          rax p  : *u8
+          rcx a  : *AskAtom
+          rdi t  : *u8
+          rdi gp : *reads *u8
+          rsi bp : *i64
+          rcx g  : reads *u8
+          rcx w  : reads *u32
+          rdx v  : u32
+
+    preserve rbx, r12, r13 {
+        mov name, q
+        mov out, to
+        mov str_length(q), r
+        mov r, n
+        mov 0, name_n
+        fit n, name_n
+        je { mov 0, name_n }
+        add 8, n
+        mov x_request(INTERN_ATOM, 0, n), p
+        mov p as *AskAtom, a
+        mov name_n, a.many
+        lea p[8], t
+        sub 8, n
+        call put_bytes(t, q, n)
+        lea given, gp
+        lea bytes, bp
+        mov x_reply(gp, bp), r
+        if r < 0 {
+            mov r, status
+            return
+        }
+        mov given, g
+        mov g as reads *u32, w
+        mov w[2], v
+        mov v, to[0]
+        mov 0, status
+    }
+}
+
+function put_bytes {
+    regs  rax c : u8
+
+    loop {
+        cmp 0, n
+        jle break
+        mov from[0], c
+        mov c, to[0]
+        add 1, from
+        add 1, to
+        dec n
+    }
+}
+
+function property {
+    regs  rbx q    : reads *u8
+          r12 many : i64
+          r13 what : u32
+          r14 type : u32
+          r15 size : u8
+          rax p    : *u8
+          rcx r    : *Property
+          rdi to   : *u8
+          rdx u    : i64
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov from, q
+        mov n, many
+        mov name, what
+        mov kind, type
+        mov bits, size
+        mov many, u
+        add sizeof(Property), u
+        if u > x_screen.most { return }
+        mov x_request(CHANGE_PROPERTY, how, u), p
+        mov p as *Property, r
+        mov window, r.window
+        mov what, r.name
+        mov type, r.kind
+        mov size, r.bits
+        mov many, u
+        if size = 32 { sar 2, u }
+        fit u, r.many
+        je { mov 0, r.many }
+        lea p[sizeof(Property)], to
+        call put_bytes(to, q, many)
+    }
+}
+
+function win_title {
+    regs  rbx q : reads *u8
+          r12 n : i64
+          rax r : i64
+
+    preserve rbx, r12 {
+        mov title, q
+        mov str_length(q), r
+        mov r, n
+        call property(ATOM_NAME, ATOM_STRING, 8, q, n, REPLACE)     # for old window managers
+        call property(net_name, utf8, 8, q, n, REPLACE)
+    }
+}
+
+function read_keys {
+    stack bytes : i64
+          given : reads *u8
+    regs  rax p     : *u8
+          rcx r     : *AskKeys
+          rdx k     : i32
+          rax s     : i64
+          rdi gp    : *reads *u8
+          rsi bp    : *i64
+          rdi g     : reads *u8
+          rdi q     : reads *u32
+          rsi first : i32
+          rsi each  : i64
+          r8  per   : i64
+          rcx n     : i64
+
+    mov x_request(KEYBOARD_MAPPING, 0, sizeof(AskKeys)), p
+    mov p as *AskKeys, r
+    mov x_screen.min_code, k
+    fit k, r.first
+    je { mov 8, r.first }
+    mov x_screen.max_code, k
+    sub x_screen.min_code, k
+    inc k
+    fit k, r.many
+    je { mov 0, r.many }
+    lea given, gp
+    lea bytes, bp
+    mov x_reply(gp, bp), s
+    if s < 0 {
+        mov s, status
+        return
+    }
+    mov given, g
+    mov g[1], per
+    if per > 0 {
+        mov per, each
+        shl 2, each
+        mov bytes, s
+        sub 32, s
+        idiv each, s -> n, _           # as many keys as the answer holds
+        add 32, g
+        mov g as reads *u32, q
+        mov x_screen.min_code, first
+        call keys_load(q, first, per, n)
+    }
+    mov x_request(MODIFIER_MAPPING, 0, 4), p
+    lea given, gp
+    lea bytes, bp
+    mov x_reply(gp, bp), s
+    if s < 0 {
+        mov s, status
+        return
+    }
+    mov given, g
+    mov g[1], per
+    mov per, each
+    shl 3, each
+    add 32, each
+    if each <= bytes {
+        add 32, g
+        call keys_mods(g, per)
+    }
+    mov 0, status
+}
+
+function win_open {
+    stack titlep : reads *u8
+          backc  : u32
+          kept   : i64
+    regs  rbx w : i32
+          r12 h : i32
+          rax s : i64
+          rax p : *u8
+          rcx r : *NewWindow
+          rcx m : *OneId
+          rcx c : *NewGc
+          rax i : u32
+          rdx d : i32
+          rsi o : *u32
+          rcx t : reads *u8
+
+    preserve rbx, r12 {
+        mov title, titlep
+        mov wide, w
+        mov high, h
+        mov back_color, backc
+        mov NO_COLOR, fore
+        mov NO_COLOR, back
+        mov 0, arrows
+        if w < 1 { mov 1, w }
+        if h < 1 { mov 1, h }
+        if w > 32000 { mov 32000, w }
+        if h > 32000 { mov 32000, h }
+        mov w, now_wide
+        mov h, now_high
+        mov x_open(env), s
+        if s < 0 {
+            mov s, status
+            return
+        }
+        mov x_new_id(), i
+        mov i, window
+        mov x_new_id(), i
+        mov i, gc
+        mov pixel(backc), i
+        mov i, backc
+        mov x_request(CREATE_WINDOW, 0, sizeof(NewWindow)), p
+        mov p as *NewWindow, r
+        mov x_screen.depth, d
+        fit d, r.depth
+        je { mov 0, r.depth }
+        mov window, r.id
+        mov x_screen.root, r.parent
+        fit w, r.wide
+        je { mov 1, r.wide }
+        fit h, r.high
+        je { mov 1, r.high }
+        mov 1, r.kind                  # one that can be drawn on
+        mov x_screen.visual, r.visual
+        mov 0x812, r.mask              # the three below
+        mov backc, r.back
+        mov 1, r.gravity               # what is there stays at the top left
+        mov WANTED, r.events
+        mov x_request(CREATE_GC, 0, sizeof(NewGc)), p
+        mov p as *NewGc, c
+        mov gc, c.id
+        mov window, c.window
+        mov 0x1000C, c.mask            # no events for every copy
+        lea protocols, o
+        mov atom("WM_PROTOCOLS", o), s
+        if s = 0 {
+            lea delete, o
+            mov atom("WM_DELETE_WINDOW", o), s
+        }
+        if s = 0 {
+            lea net_name, o
+            mov atom("_NET_WM_NAME", o), s
+        }
+        if s = 0 {
+            lea utf8, o
+            mov atom("UTF8_STRING", o), s
+        }
+        if s = 0 { mov read_keys(), s }
+        if s < 0 {
+            mov s, kept
+            call x_close()
+            mov kept, status
+            return
+        }
+        lea delete, o
+        mov o as reads *u8, t
+        call property(protocols, ATOM_ATOM, 32, t, 4, REPLACE)
+        call win_title(titlep)
+        mov str_length(titlep), s      # its class, for a window manager: the name, twice
+        inc s
+        mov s, kept
+        call property(ATOM_CLASS, ATOM_STRING, 8, titlep, kept, REPLACE)
+        call property(ATOM_CLASS, ATOM_STRING, 8, titlep, kept, APPEND)
+        mov x_request(MAP_WINDOW, 0, sizeof(OneId)), p
+        mov p as *OneId, m
+        mov window, m.id
+        mov x_flush(), status
+    }
+}
+
+# ---- drawing ----------------------------------------------------------------------
+function from_i64 {
+    regs  rax small : i16
+
+    if v > 32767 { mov 32767, v }
+    if v < -32768 { mov -32768, v }
+    mov 0, small
+    fit v, small
+    je { mov 0, small }
+    return small
+}
+
+function win_fill {
+    regs  rbx x_ : i32
+          r12 y_ : i32
+          r13 w  : i32
+          r14 h  : i32
+          rax p  : *u8
+          rbp r  : *Fill
+          rdi v  : i64
+          rax t  : i16
+          rax b  : u32
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov x, x_
+        mov y, y_
+        mov wide, w
+        mov high, h
+        if x_ < 0 {
+            add x_, w
+            mov 0, x_
+        }
+        if y_ < 0 {
+            add y_, h
+            mov 0, y_
+        }
+        if w <= 0 || h <= 0 || x_ > 32767 || y_ > 32767 { return }
+        if w > 32767 { mov 32767, w }
+        if h > 32767 { mov 32767, h }
+        mov back, b
+        if b = NO_COLOR { mov color, b }
+        call set_colors(color, b)
+        mov x_request(FILL_RECTANGLE, 0, sizeof(Fill)), p
+        mov p as *Fill, r
+        mov window, r.window
+        mov gc, r.gc
+        mov x_, v
+        mov from_i64(v), t
+        mov t, r.x
+        mov y_, v
+        mov from_i64(v), t
+        mov t, r.y
+        fit w, r.wide
+        je { mov 0, r.wide }
+        fit h, r.high
+        je { mov 0, r.high }
+    }
+}
+
+function draw {
+    stack y_   : i32
+          line : i32                   # the bytes of a row
+    regs  rbx from : reads *u32
+          rbp rows : *u8               # the picture, all 0 so far
+          r12 many : i64
+          r13 at   : i64               # pixels from the left
+          r14 how  : i32
+          r15 x_   : i32
+          rax p    : *u8
+          rax w    : i64
+          rax g    : reads *u16
+          rax t    : i16
+          rcx r    : *Image
+          rcx s    : i64               # how far in its byte a character begins
+          rdx b    : i64
+          rdx bits : u32
+          rdi v    : i64
+          rdi c    : u32
+          rdi q    : *u8
+          rsi bold : i32
+          rsi word : *u16
+          r8  row  : i64
+          r9  each : i64
+          r10 old  : u32
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov chars, from
+        mov n, many
+        mov style, how
+        mov x, x_
+        mov y, y_
+        mov many, w                    # its pixels, up to what the server pads to
+        imul FONT_WIDE, w
+        mov x_screen.pad_bits, b
+        add b, w
+        dec w
+        neg b
+        and b, w
+        sar 3, w
+        fit w, line
+        je { mov 0, line }
+        mov w, b
+        imul FONT_HIGH, b
+        add sizeof(Image), b
+        mov x_request(PUT_IMAGE, 0, b), p      # 0: one bit a pixel
+        mov p as *Image, r
+        lea p[sizeof(Image)], rows
+        mov window, r.window
+        mov gc, r.gc
+        mov many, v
+        imul FONT_WIDE, v
+        fit v, r.wide
+        je { mov 0, r.wide }
+        mov FONT_HIGH, r.high
+        mov x_, v
+        mov from_i64(v), t
+        mov t, r.x
+        mov y_, v
+        mov from_i64(v), t
+        mov t, r.y
+        mov 1, r.depth
+        mov 0, at
+        loop {
+            mov from[0], c
+            mov how, bold
+            and STYLE_BOLD, bold
+            mov font_glyph(c, bold), g
+            mov at, v
+            sar 3, v
+            lea rows[v], q
+            mov at, s
+            and 7, s
+            mov line, each
+            mov 0, row
+            loop {
+                mov g[row], bits
+                if row = UNDER_ROW {
+                    test STYLE_UNDER, how
+                    jz { mov 0x1FF, bits }
+                }
+                if row = STRIKE_ROW {
+                    test STYLE_STRIKE, how
+                    jz { mov 0x1FF, bits }
+                }
+                shl s, bits
+                mov q as *u16, word
+                mov word[0], old
+                or old, bits
+                fit bits, word[0]
+                je { mov 0, word[0] }  # 7 and 9 bits always fit: skip
+                add each, q
+                inc row
+                cmp FONT_HIGH, row
+            } jl
+            add 4, from
+            add FONT_WIDE, at
+            dec many
+            cmp 0, many
+        } jg
+    }
+}
+
+function win_chars {
+    stack styled : i32
+          color_ : u32
+          under  : u32
+    regs  rbx at   : i64
+          r12 y_   : i32
+          r13 from : reads *u32
+          r14 left : i64
+          rbp some : i64
+          rdi ax   : i32
+          r8  st   : i32
+          rax w    : i64
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov x, at
+        mov y, y_
+        mov chars, from
+        mov n, left
+        mov style, styled
+        mov color, color_
+        mov behind, under
+        if y_ <= -FONT_HIGH || y_ > 32767 { return }
+        loop {                         # those wholly to the left of the window
+            if left <= 0 || at > -FONT_WIDE { break }
+            add FONT_WIDE, at
+            add 4, from
+            dec left
+        }
+        if left <= 0 || at > 32767 { return }
+        call set_colors(color_, under)
+        loop {
+            mov left, some
+            if some > MOST_CHARS { mov MOST_CHARS, some }
+            fit at, ax
+            je { mov 0, ax }           # never: it is -8 to 32767
+            mov styled, st
+            call draw(ax, y_, from, some, st)
+            sub some, left
+            mov some, w
+            shl 2, w
+            add w, from
+            mov some, w
+            imul FONT_WIDE, w
+            add w, at
+            if left <= 0 || at > 32767 { break }
+        }
+    }
+}
+
+function utf8_next {
+    regs  rbx to   : *u32
+          rcx v    : u32
+          rdx more : i64               # bytes after the first
+          r8  low  : u32               # the smallest that needs so many
+          r9  b    : u32
+          r10 k    : i64
+
+    preserve rbx {
+        mov c, to
+        mov 0xFFFD, to[0]
+        mov s[0], v
+        lea s[1], after
+        if v < 0x80 {
+            mov v, to[0]
+            return
+        }
+        if v < 0xC2 || v > 0xF4 { return }
+        mov 1, more
+        mov 0x80, low
+        if v >= 0xE0 {
+            mov 2, more
+            mov 0x800, low
+        }
+        if v >= 0xF0 {
+            mov 3, more
+            mov 0x10000, low
+        }
+        mov 0x3F, b                    # the first byte's own bits
+        mov more, k
+        loop {
+            shr 1, b
+            dec k
+            cmp 0, k
+        } jg
+        and b, v
+        mov 1, k
+        loop {                         # a zero byte ends it here too
+            mov s[k], b
+            if b < 0x80 || b > 0xBF { return }
+            and 0x3F, b
+            shl 6, v
+            or b, v
+            inc k
+            cmp more, k
+        } jle
+        lea s[k], after
+        if v < low || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) { return }
+        mov v, to[0]
+    }
+}
+
+function win_text {
+    stack color_ : u32
+          under  : u32
+          styled : i32
+          y_     : i32
+    regs  rbx q    : reads *u8
+          r12 k    : i64
+          r13 all  : i64
+          r14 at   : i32
+          rax next : reads *u8
+          rsi to   : *u32
+          rdx from : reads *u32
+          r8  co   : u32
+          r9  un   : u32
+          r10 st   : i32
+          rsi yy   : i32
+          rax w    : i64
+          rcx some : i32
+
+    preserve rbx, r12, r13, r14 {
+        mov s, q
+        mov x, at
+        mov y, y_
+        mov color, color_
+        mov behind, under
+        mov style, styled
+        mov 0, all
+        loop {
+            mov 0, k
+            loop {
+                cmp 0, q[0]
+                je break
+                lea letters[k], to
+                mov utf8_next(q, to), next
+                mov next, q
+                inc k
+                cmp MOST_CHARS, k
+            } jl
+            cmp 0, k
+            je break
+            lea letters, from
+            mov y_, yy
+            mov color_, co
+            mov under, un
+            mov styled, st
+            call win_chars(at, yy, from, k, co, un, st)
+            add k, all
+            mov k, w
+            imul FONT_WIDE, w
+            fit w, some
+            je { mov 0, some }         # never: MOST_CHARS at most
+            add some, at
+            if at > 32767 { mov 32768, at }    # to count the rest
+        }
+        mov all, n
+    }
+}
+
+# ---- what happens -------------------------------------------------------------------
+function win_event {
+    stack given : reads *u8
+          wait  : i32
+    regs  rbx e  : *WinEvent
+          r12 q  : reads *u8
+          r13 sort : u32
+          rax s  : i64
+          rax v  : i64
+          rax sy : u32
+          rax u  : u32
+          rdi gp : *reads *u8
+          rsi t  : i32
+          rdi number : i32
+          rsi st : u32
+          rdi sy2 : u32
+          rdx ar : i32
+          rcx bp : *u8
+          rdx w  : reads *u16
+          rdx w4 : reads *u32
+
+    preserve rbx, r12, r13 {
+        mov ev, e
+        mov timeout, wait
+        loop {
+            lea given, gp
+            mov wait, t
+            mov x_event(gp, t), s
+            if s != X_EVENT {
+                mov s, kind            # WIN_NOTHING is X_NONE
+                return
+            }
+            mov given, q
+            mov q as reads *u16, w
+            mov 0, e.key
+            mov 0, e.state
+            mov 0, e.n
+            mov 0, e.x
+            mov 0, e.y
+            mov now_wide, t
+            mov t, e.wide
+            mov now_high, t
+            mov t, e.high
+            mov q[0], sort
+            and 0x7F, sort             # the high bit: another program sent it
+            if sort = KEY_PRESS {
+                mov w[14], st
+                mov st, e.state
+                mov q[1], number
+                mov key_symbol(number, st), sy
+                mov sy, e.key
+                mov sy, sy2
+                mov e.state, st
+                mov arrows, ar
+                lea e.bytes, bp
+                mov key_bytes(sy2, st, ar, bp), v
+                mov v, e.n
+                mov WIN_KEY, kind
+                return
+            }
+            if sort = EXPOSE {
+                mov w[4], t
+                mov t, e.x
+                mov w[5], t
+                mov t, e.y
+                mov w[6], t
+                mov t, e.wide
+                mov w[7], t
+                mov t, e.high
+                mov WIN_DRAW, kind
+                return
+            }
+            if sort = CONFIGURE {
+                mov w[10], t
+                mov t, e.wide
+                mov w[11], t
+                mov t, e.high
+                mov e.wide, t
+                if t != now_wide || e.high != now_high {
+                    mov t, now_wide
+                    mov e.high, t
+                    mov t, now_high
+                    mov WIN_SIZE, kind
+                    return
+                }
+            }
+            if sort = FOCUS_IN || sort = FOCUS_OUT {
+                if q[8] != 1 && q[8] != 2 {        # not the window manager's own short holds
+                    if sort = FOCUS_IN { mov 1, e.n }
+                    mov WIN_FOCUS, kind
+                    return
+                }
+            }
+            if sort = CLIENT_MESSAGE && q[1] = 32 {
+                mov q as reads *u32, w4
+                mov w4[2], u
+                if u = protocols {
+                    mov w4[3], u
+                    if u = delete {
+                        mov WIN_CLOSE, kind
+                        return
+                    }
+                }
+            }
+            if sort = DESTROY {        # someone took the window away
+                mov WIN_CLOSE, kind
+                return
+            }
+            if sort = MAPPING && q[4] < 2 {        # the layout has changed
+                mov read_keys(), s
+                if s < 0 {
+                    mov s, kind
+                    return
+                }
+            }
+        }
+    }
+}

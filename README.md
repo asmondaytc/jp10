@@ -3,7 +3,7 @@
 JP10 is a structured assembly language for x86-64 Linux. You write real
 instructions, with names for registers, declared functions, and blocks
 instead of labels; `jp10` checks what you wrote and turns it into GNU
-assembly, line for line, with nothing hidden. It is at version 1.2
+assembly, line for line, with nothing hidden. It is at version 1.3
 (`jp10 --version`): from 1.0 on, nothing already written breaks.
 
 ```
@@ -34,6 +34,50 @@ function start {
 count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
+
+## Since 1.3, not released yet
+
+- **jpterm,** a terminal window that talks to the X server with system
+  calls only, no C library: `apps/jpterm`. [docs/jpterm.md](docs/jpterm.md)
+  says how to use it, and works through a small program with its window
+  library.
+- `run_exec` in `process`, for a copy that `fork` made: it finds a program
+  in `PATH` and becomes it.
+- New system calls: `socket`, `connect`, `sendto`, `uname`,
+  `clock_gettime`, `rt_sigprocmask` and `signalfd4`. A program with a
+  function of its own of one of these names, or with `use process` and its
+  own `run_exec`, has to rename it.
+- `--check` works on big programs: the heap's guard mode no longer runs into
+  Linux's limit on memory mappings. Above 16,000 pieces in use it says what it
+  then catches later than on the guilty line.
+- The heap is faster with many pieces: in `bench/heap`, up to 6 times
+  less of the program's own time.
+- Fixes, listed in PLAN.md under "Notes for the next version".
+
+## New in 1.3
+
+- **GTK.** `use gtk3`: windows, buttons, text boxes and dialogs, through
+  GTK 3. [docs/gtk.md](docs/gtk.md) works through a small program, and
+  `apps/mdedit` is a whole one: a markdown editor with a preview.
+- **Other programs.** `use process`: `run_wait` runs one and waits,
+  `run_capture` gives it text and takes what it writes, and `run_forget`
+  starts it and goes on.
+- `0` where a C function takes a callback, for none.
+- `file_replace` in `files` saves a file without ever losing the old one.
+- `jp10 build` never writes over or deletes a file it did not make.
+- `jp10 build`, `learn`, `header` and `users` leave nothing in `/tmp` when
+  they fail or a signal such as Ctrl+C stops them, and stop the `gcc`, `as`
+  or other tool they were running.
+- `jp10 header --again FILE` leaves no `FILE.new` when it fails or is
+  stopped; `FILE` stays as it was.
+- `jp10 header` gives a C library's own names for `char`, such as GTK's
+  `gchar`, as text; and names are found faster in a large library.
+- [docs/ai-start.md](docs/ai-start.md), one page for AI agents.
+
+Two kinds of program that 1.2 built are refused: one with a library of its
+own called `gtk3` or `process`, and one with a function named as a new one
+it now gets, such as `rename`, `fsync` or `fork` in `syscalls`. Rename yours.
+The notes are in PLAN.md under "Notes for version 1.3".
 
 ## New in 1.2
 
@@ -87,7 +131,7 @@ which is gcc 16's, is compared only with gcc 16 (with another gcc that
 comparison is skipped, saying both versions, and the rest still runs).
 The notes are in PLAN.md under "Notes for version 1.1.1".
 
-The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1` and `v1.2` are the releases.
+The tags `v1.0`, `v1.0.1`, `v1.1`, `v1.1.1`, `v1.2` and `v1.3` are the releases.
 
 JP10 is free software under the MIT license: see [LICENSE](LICENSE).
 
@@ -96,8 +140,10 @@ from JP10's designer. To learn the language, start with
 [docs/getting-started.md](docs/getting-started.md). The
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
 cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
-keys and sound, [docs/why.md](docs/why.md) says why it is the
-way it is, and [PLAN.md](PLAN.md) is the design. AI agents start with
+keys and sound, [docs/gtk.md](docs/gtk.md) about desktop programs,
+[docs/jpterm.md](docs/jpterm.md) about a window with no C at all,
+[docs/why.md](docs/why.md) says why it is the way it is, and
+[PLAN.md](PLAN.md) is the design. AI agents start with
 [docs/ai-start.md](docs/ai-start.md).
 
 ## What you need
@@ -135,7 +181,9 @@ after another.
 | A C library's development package | Calling that library from JP10, through a description file `jp10 header` writes. The tests check it on zlib, SDL2, ncurses and GTK 3 when they are installed | `zlib1g-dev`, `libsdl2-dev`, `libncurses-dev`, `libgtk-3-dev` |
 | Lite XL 2.1 | The editor plugin: build, run, error marks, the register panel and its lights, debugging, declaring names (`editor/lite-xl`) | from lite-xl.com, as `lite-xl` or an AppImage in PATH, or `LITE_XL` set to it |
 | xfce4-terminal or xterm | Full-screen programs (those that `use term`) run from the editor in a terminal window | `xfce4-terminal` or `xterm` |
-| Xvfb, xdotool, xwd and xmodmap | The tests of the editor, SDL and lightwall in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
+| Xvfb, xdotool, xwd and xmodmap | The tests of the editor, SDL, lightwall, GTK and mdedit in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
+| Xvfb, xdotool and Xlib's headers | The tests of jpterm and its window library. With tmux 3.8 or newer the screen model is compared with it too, and with less and Vim those are typed at in the window | `xvfb xdotool libx11-dev tmux less vim-tiny` |
+| cmark and pandoc | The tests of mdedit's markdown against theirs | `cmark pandoc` |
 
 C's own library and its maths library (`use cstd`, `use cmath`) come with
 gcc and need nothing more.
@@ -183,7 +231,8 @@ jp10 header --again zlib.j10
 SDL2 comes with JP10 that way: `lib/sdl2.j10`, for `use sdl2`, is what
 `jp10 header` wrote for SDL 2.32.74. With another version installed, the
 same warning says how to make it again. [docs/sdl.md](docs/sdl.md) shows
-how to use it.
+how to use it. GTK 3 comes in the same way: `lib/gtk3.j10`, made from GTK
+3.24.52, for `use gtk3`, and [docs/gtk.md](docs/gtk.md).
 
 A program that uses a C library that is not installed gets one message,
 at the library's link line, naming the library and saying that its

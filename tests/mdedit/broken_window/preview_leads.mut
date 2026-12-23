@@ -1,0 +1,8 @@
+# What is typed does not lead: the preview keeps the text where it was.
+file mdscroll.j10
+old
+    mov at, cursor
+    mov TEXT, leader
+new
+    mov at, cursor
+end

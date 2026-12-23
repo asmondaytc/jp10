@@ -1,0 +1,7 @@
+# There is a picture for every piece a program writes.
+file jpterm.j10
+old
+                    if v >= next {
+new
+                    if v >= 0 {
+end

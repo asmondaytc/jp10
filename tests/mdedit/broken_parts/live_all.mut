@@ -1,0 +1,9 @@
+# Each letter has all of the text read again.
+file mdlive.j10
+old
+        mov high, last
+        inc last
+new
+        mov 0, first
+        mov count, last
+end

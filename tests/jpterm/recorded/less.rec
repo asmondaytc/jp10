@@ -1,0 +1,273 @@
+[?1049h[22;0;0t[24;1H[?1h=/* sample.c: a little of everything */
+#include <stdio.h>
+
+int main(void)
+{
+        printf("line 1\n");
+        printf("line 2\n");
+        printf("line 3\n");
+        printf("line 4\n");
+        printf("line 5\n");
+        printf("line 6\n");
+        printf("line 7\n");
+        printf("line 8\n");
+        printf("line 9\n");
+        printf("line 10\n");
+        printf("line 11\n");
+        printf("line 12\n");
+        printf("line 13\n");
+        printf("line 14\n");
+        printf("line 15\n");
+        printf("line 16\n");
+        printf("line 17\n");
+        printf("line 18\n");
+[7msample.c lines 1-23/69 30%[27m[K[K        printf("line 19\n");
+        printf("line 20\n");
+        printf("line 21\n");
+        printf("line 22\n");
+        printf("line 23\n");
+        printf("line 24\n");
+        printf("line 25\n");
+        printf("line 26\n");
+        printf("line 27\n");
+        printf("line 28\n");
+        printf("line 29\n");
+        printf("line 30\n");
+        printf("line 31\n");
+        printf("line 32\n");
+        printf("line 33\n");
+        printf("line 34\n");
+        printf("line 35\n");
+        printf("line 36\n");
+        printf("line 37\n");
+        printf("line 38\n");
+        printf("line 39\n");
+        printf("line 40\n");
+        printf("line 41\n");
+[7msample.c lines 24-46/69 62%[27m[K[K        printf("line 42\n");
+[7msample.c lines 25-47/69 63%[27m[K[K        printf("line 43\n");
+[7msample.c lines 26-48/69 65%[27m[K[K        printf("line 44\n");
+[7msample.c lines 27-49/69 66%[27m[K[K[HM        printf("line 21\n");
+[24;1H[K[7msample.c lines 26-48/69 65%[27m[K[K[HM        printf("line 20\n");
+[24;1H[K[7msample.c lines 25-47/69 63%[27m[K[K[HM        printf("line 19\n");
+[HM        printf("line 18\n");
+[HM        printf("line 17\n");
+[HM        printf("line 16\n");
+[HM        printf("line 15\n");
+[HM        printf("line 14\n");
+[HM        printf("line 13\n");
+[HM        printf("line 12\n");
+[HM        printf("line 11\n");
+[HM        printf("line 10\n");
+[HM        printf("line 9\n");
+[HM        printf("line 8\n");
+[HM        printf("line 7\n");
+[HM        printf("line 6\n");
+[HM        printf("line 5\n");
+[HM        printf("line 4\n");
+[HM        printf("line 3\n");
+[HM        printf("line 2\n");
+[HM        printf("line 1\n");
+[HM{
+[HMint main(void)
+[HM
+[HM#include <stdio.h>
+[24;1H[K[7msample.c lines 2-24/69 31%[27m[K[K[HM/* sample.c: a little of everything */
+[24;1H[K[7msample.c lines 1-23/69 30%[27m[K[K[K[7msample.c lines 1-23/69 30%[27m[K[K/[Kll[Kii[Knn[Kee[K  [K44[K[1;1H[K/* sample.c: a little of everything */
+[2;1H[K#include <stdio.h>
+[3;1H[K
+[4;1H[Kint main(void)
+[5;1H[K{
+[6;1H[K        printf("line 1\n");
+[7;1H[K        printf("line 2\n");
+[8;1H[K        printf("line 3\n");
+[9;1H[K        printf("line 4\n");
+[10;1H[K        printf("line 5\n");
+[11;1H[K        printf("line 6\n");
+[12;1H[K        printf("line 7\n");
+[13;1H[K        printf("line 8\n");
+[14;1H[K        printf("line 9\n");
+[15;1H[K        printf("line 10\n");
+[16;1H[K        printf("line 11\n");
+[17;1H[K        printf("line 12\n");
+[18;1H[K        printf("line 13\n");
+[19;1H[K        printf("line 14\n");
+[20;1H[K        printf("line 15\n");
+[21;1H[K        printf("line 16\n");
+[22;1H[K        printf("line 17\n");
+[23;1H[K        printf("line 18\n");
+[24;1H[1;1H[K/* sample.c: a little of everything */
+[2;1H[K#include <stdio.h>
+[3;1H[K
+[4;1H[Kint main(void)
+[5;1H[K{
+[6;1H[K        printf("line 1\n");
+[7;1H[K        printf("line 2\n");
+[8;1H[K        printf("line 3\n");
+[9;1H[K        printf("[7mline 4[27m\n");
+[10;1H[K        printf("line 5\n");
+[11;1H[K        printf("line 6\n");
+[12;1H[K        printf("line 7\n");
+[13;1H[K        printf("line 8\n");
+[14;1H[K        printf("line 9\n");
+[15;1H[K        printf("line 10\n");
+[16;1H[K        printf("line 11\n");
+[17;1H[K        printf("line 12\n");
+[18;1H[K        printf("line 13\n");
+[19;1H[K        printf("line 14\n");
+[20;1H[K        printf("line 15\n");
+[21;1H[K        printf("line 16\n");
+[22;1H[K        printf("line 17\n");
+[23;1H[K        printf("line 18\n");
+[24;1H        printf("line 19\n");
+        printf("line 20\n");
+        printf("line 21\n");
+        printf("line 22\n");
+        printf("line 23\n");
+        printf("line 24\n");
+        printf("line 25\n");
+        printf("line 26\n");
+[7msample.c lines 9-31/69 41%[27m[K[K/[K...skipping...
+        printf("[7mline 4[27m0\n");
+        printf("[7mline 4[27m1\n");
+        printf("[7mline 4[27m2\n");
+        printf("[7mline 4[27m3\n");
+        printf("[7mline 4[27m4\n");
+        printf("[7mline 4[27m5\n");
+        printf("[7mline 4[27m6\n");
+        printf("[7mline 4[27m7\n");
+        printf("[7mline 4[27m8\n");
+        printf("[7mline 4[27m9\n");
+        printf("line 50\n");
+        printf("line 51\n");
+        printf("line 52\n");
+        printf("line 53\n");
+        printf("line 54\n");
+        printf("line 55\n");
+        printf("line 56\n");
+        printf("line 57\n");
+        printf("line 58\n");
+        printf("line 59\n");
+        printf("line 60\n");
+    /* a line longer than the window is wide, so that it goes on in the next row  of it, and a little more */
+[7msample.c lines 45-66/69 95%[27m[K[K/[K    /* žluťoučký kůň, naïve, 10 €, ┌─┐ */
+[7msample.c lines 46-67/69 99%[27m[K[K?[K[HM        printf("[7mline 4[27m0\n");
+[24;1H[K[7msample.c lines 45-66/69 95%[27m[K[K...skipping...
+        printf("[7mline 4[27m3\n");
+        printf("[7mline 4[27m4\n");
+        printf("[7mline 4[27m5\n");
+        printf("[7mline 4[27m6\n");
+        printf("[7mline 4[27m7\n");
+        printf("[7mline 4[27m8\n");
+        printf("[7mline 4[27m9\n");
+        printf("line 50\n");
+        printf("line 51\n");
+        printf("line 52\n");
+        printf("line 53\n");
+        printf("line 54\n");
+        printf("line 55\n");
+        printf("line 56\n");
+        printf("line 57\n");
+        printf("line 58\n");
+        printf("line 59\n");
+        printf("line 60\n");
+    /* a line longer than the window is wide, so that it goes on in the next row  of it, and a little more */
+    /* žluťoučký kůň, naïve, 10 €, ┌─┐ */
+    return 0;
+}
+[7msample.c lines 48-69/69 (END)[27m[K[K[HM        printf("[7mline 4[27m2\n");
+[24;1H[K[7msample.c lines 47-68/69 100%[27m[K[K-[K[7mChop long lines  (press RETURN)[27m[24;1H[K[H[2J[H        printf("[7mline 4[27m2\n");
+        printf("[7mline 4[27m3\n");
+        printf("[7mline 4[27m4\n");
+        printf("[7mline 4[27m5\n");
+        printf("[7mline 4[27m6\n");
+        printf("[7mline 4[27m7\n");
+        printf("[7mline 4[27m8\n");
+        printf("[7mline 4[27m9\n");
+        printf("line 50\n");
+        printf("line 51\n");
+        printf("line 52\n");
+        printf("line 53\n");
+        printf("line 54\n");
+        printf("line 55\n");
+        printf("line 56\n");
+        printf("line 57\n");
+        printf("line 58\n");
+        printf("line 59\n");
+        printf("line 60\n");
+    /* a line longer than the window is wide, so that it goes on in the next ro[7m>[27m
+    /* žluťoučký kůň, naïve, 10 €, ┌─┐ */
+    return 0;
+}
+[7msample.c lines 47-69/69 (END)[27m[K[K [KESCESC[K[[[KCC[K[7msample.c lines 47-69/69 (END)[27m[K[K [KESCESC[K[[[KDD[K[7msample.c lines 47-69/69 (END)[27m[K[K[H[2J[HM        printf("line 18\n");
+[HM        printf("line 17\n");
+[HM        printf("line 16\n");
+[HM        printf("line 15\n");
+[HM        printf("line 14\n");
+[HM        printf("line 13\n");
+[HM        printf("line 12\n");
+[HM        printf("line 11\n");
+[HM        printf("line 10\n");
+[HM        printf("line 9\n");
+[HM        printf("line 8\n");
+[HM        printf("line 7\n");
+[HM        printf("line 6\n");
+[HM        printf("line 5\n");
+[HM        printf("[7mline 4[27m\n");
+[HM        printf("line 3\n");
+[HM        printf("line 2\n");
+[HM        printf("line 1\n");
+[HM{
+[HMint main(void)
+[HM
+[HM#include <stdio.h>
+[HM/* sample.c: a little of everything */
+[24;1H[K[7msample.c lines 1-23/69 30%[27m[K[K...skipping...
+
+                   [1mSUMMARY[0m [1mOF[0m [1mLESS[0m [1mCOMMANDS[0m
+
+      Commands marked with * may be preceded by a number, [4mN[24m.
+      Notes in parentheses indicate the behavior if [4mN[24m is given.
+      A key preceded by a caret indicates the Ctrl key; thus ^K is ctrl-K.
+
+  h  H                 Display this help.
+  q  :q  Q  :Q  ZZ     Exit.
+ ---------------------------------------------------------------------------
+
+                           [1mMOVING[0m
+
+  e  ^E  j  ^N  CR  *  Forward  one line   (or [4mN[24m lines).
+  y  ^Y  k  ^K  ^P  *  Backward one line   (or [4mN[24m lines).
+  f  ^F  ^V  SPACE  *  Forward  one window (or [4mN[24m lines).
+  b  ^B  ESC-v      *  Backward one window (or [4mN[24m lines).
+  z                 *  Forward  one window (and set window to [4mN[24m).
+  w                 *  Backward one window (and set window to [4mN[24m).
+  ESC-SPACE         *  Forward  one window, but don't stop at end-of-file.
+  d  ^D             *  Forward  one half-window (and set half-window to [4mN[24m).
+  u  ^U             *  Backward one half-window (and set half-window to [4mN[24m).
+  ESC-)  RightArrow *  Right one half screen width (or [4mN[24m positions).
+[7mHELP -- Press RETURN for more, or q when done[27m[K...skipping...
+/* sample.c: a little of everything */
+#include <stdio.h>
+
+int main(void)
+{
+        printf("line 1\n");
+        printf("line 2\n");
+        printf("line 3\n");
+        printf("[7mline 4[27m\n");
+        printf("line 5\n");
+        printf("line 6\n");
+        printf("line 7\n");
+        printf("line 8\n");
+        printf("line 9\n");
+        printf("line 10\n");
+        printf("line 11\n");
+        printf("line 12\n");
+        printf("line 13\n");
+        printf("line 14\n");
+        printf("line 15\n");
+        printf("line 16\n");
+        printf("line 17\n");
+        printf("line 18\n");
+[7msample.c lines 1-23/69 30%[27m[K[K[?1l>[?1049l[23;0;0t

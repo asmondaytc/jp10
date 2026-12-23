@@ -1,0 +1,8 @@
+# A server that takes nothing for ten seconds counts as gone.
+file jpterm.j10
+old
+    call x_patience(-1)
+    mov screen_start(s, COLS, ROWS), r
+new
+    mov screen_start(s, COLS, ROWS), r
+end

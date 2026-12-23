@@ -3,14 +3,22 @@
 #
 #   = MARKDOWN     both must read it the same way
 #   ! MARKDOWN     they must differ, for the reason in the lines above it
+#   < VERSION HTML pandoc before VERSION may make this of the line above it,
+#                  and nothing else; from VERSION on, what = says
 #
 # A line with ! that no longer differs fails too: pandoc has changed, or mdshow.
 = $x$ and $a*b*c$, $$y + 1$$ in a line, $\frac{1}{2}$ and $a\$b$
 = $5 and $10
 = $ x$ and \$x$
 = $x $
+#
+# A $ before a digit does not close math.  pandoc knows this from 3.10 on, the
+# first with commonmark-extensions 0.2.7; Ubuntu 24.04 has 3.1.3.
 = $x$5
+< 3.10 <p><span class="math">x</span>5</p>
 = $x$5, y$
+< 3.10 <p><span class="math">x</span>5, y$</p>
+#
 = *a $b* c$
 = **a $b$ c**
 = $$never closed

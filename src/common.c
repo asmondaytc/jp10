@@ -2,10 +2,18 @@
  * common.c - helpers used by every step: errors and warnings, memory and
  * the table of register names.
  */
+#define _POSIX_C_SOURCE 200809L    /* fork, waitpid, sigprocmask: run_stoppable */
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "jp10.h"
 
@@ -191,4 +199,166 @@ Reg reg_lookup(const char *name)
         if (strcmp(reg_names[i], name) == 0)
             return (Reg)i;
     return REG_NONE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Commands that stop when jp10 is stopped                            */
+/* ------------------------------------------------------------------ */
+
+const int stop_signals[NSTOP_SIGNALS] = { SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM };
+
+static volatile sig_atomic_t running;       /* the command's process, or 0 */
+
+void hold_stop_signals(int hold)
+{
+    sigset_t set;
+    int i;
+
+    sigemptyset(&set);
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&set, stop_signals[i]);
+    sigprocmask(hold ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
+}
+
+int run_stoppable(const char *cmd)
+{
+    int status = 0;
+    pid_t pid;
+
+    fflush(stdout);
+    fflush(stderr);
+    hold_stop_signals(1);
+    pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        signal(SIGTTOU, SIG_IGN);   /* it may write to the terminal */
+        hold_stop_signals(0);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        setpgid(pid, pid);          /* whichever of the two is first */
+        running = (sig_atomic_t)pid;
+    }
+    hold_stop_signals(0);
+    if (pid < 0)
+        return -1;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) {
+            running = 0;
+            return -1;
+        }
+    running = 0;
+    return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+}
+
+/* The command is sh, and the tool is sh's child: when sh ends first the tool
+ * becomes a child of this process (not of init, which in a container may
+ * never collect it), so all of the group can be waited for.  One that does
+ * not end within 2 seconds is killed. */
+void stop_running(void)
+{
+    pid_t pid = (pid_t)running, got;
+    int waited = 0;
+
+    if (pid == 0)
+        return;
+    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0);
+    kill(-pid, SIGTERM);
+    while ((got = waitpid(-pid, NULL, WNOHANG)) >= 0 || errno == EINTR) {
+        if (got != 0)
+            continue;               /* one has ended: the next */
+        if (waited == 2000)
+            kill(-pid, SIGKILL);
+        poll(NULL, 0, 5);
+        waited += 5;
+    }
+}
+
+static void (*volatile clean_up)(void);
+static const char *volatile half_file;
+
+void half_written(const char *path)
+{
+    half_file = path;
+}
+
+static void stopped(int sig)
+{
+    stop_running();             /* first, or it could write there again */
+    if (half_file != NULL)
+        unlink(half_file);
+    if (clean_up != NULL)
+        clean_up();
+    signal(sig, SIG_DFL);
+    raise(sig);                 /* held back until this returns */
+}
+
+void catch_stops(void (*clean)(void))
+{
+    struct sigaction catch, old;
+    int i;
+
+    clean_up = clean;
+    memset(&catch, 0, sizeof catch);
+    catch.sa_handler = stopped;
+    sigemptyset(&catch.sa_mask);
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&catch.sa_mask, stop_signals[i]);
+    for (i = 0; i < NSTOP_SIGNALS; i++)     /* one ignored, as by nohup, stays so */
+        if (sigaction(stop_signals[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN)
+            sigaction(stop_signals[i], &catch, NULL);
+}
+
+static char *folder_made;       /* by mkdtemp, or NULL: nothing to remove */
+
+/* What is in it is the command's business, so rm removes it; in a signal
+ * handler too, where only calls such as these are allowed. */
+static void remove_own_folder(void)
+{
+    char *dir = folder_made;
+    sigset_t set, before;
+    pid_t pid;
+    int i;
+
+    if (dir == NULL)
+        return;
+    sigemptyset(&set);              /* a signal now would stop rm halfway */
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&set, stop_signals[i]);
+    sigprocmask(SIG_BLOCK, &set, &before);
+    folder_made = NULL;
+    pid = fork();
+    if (pid == 0) {
+        execl("/bin/rm", "rm", "-rf", "--", dir, (char *)NULL);
+        _exit(127);
+    }
+    while (pid > 0 && waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+        ;
+    sigprocmask(SIG_SETMASK, &before, NULL);
+}
+
+const char *own_folder(const char *command)
+{
+    const char *base = getenv("TMPDIR");
+    char *dir;
+
+    if (base == NULL || base[0] == '\0')
+        base = "/tmp";
+    dir = xmalloc(strlen(base) + strlen(command) + 20);
+    sprintf(dir, "%s/jp10-%s-XXXXXX", base, command);
+    hold_stop_signals(1);
+    if (strchr(dir, '\'') != NULL || mkdtemp(dir) == NULL)
+        error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR "
+                    "to another folder, without a ' in its name.", base);
+    folder_made = dir;
+    atexit(remove_own_folder);
+    catch_stops(remove_own_folder);
+    hold_stop_signals(0);
+    return dir;
+}
+
+void keep_own_folder(void)
+{
+    folder_made = NULL;
 }

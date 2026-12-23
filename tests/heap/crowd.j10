@@ -1,0 +1,152 @@
+# Guard mode (--check) on a big program: 200,000 pieces in use at once,
+# then 200,000 more made and freed a few at a time.  Every piece keeps
+# what was written in it.  Linux often allows 65,530 mappings, and this
+# machine may allow more, so the program counts its own.  It prints the
+# most it had, and exits with the number of what went wrong, or 0.
+program crowd
+use heap
+use print
+
+const   MANY = 200000
+        STEP = 77773                    # shares no factor with MANY: every piece once
+        FEW  = 100
+
+buffers ptrs : *u8[MANY]
+        lines : u8[4096]
+
+functions
+    # A piece of 1 to 100 bytes, by its number, its first and last byte set.
+    make(rdi k: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, ptrs
+
+    # Look at piece k and free it; 0, or 1 if it is not as it was made.
+    drop(rdi k: i64)
+        returns rax bad: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    ptrs
+
+    # The lines of /proc/self/maps.
+    maps()
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r11, lines
+
+    start()
+
+code
+function make {
+    regs  rbx n    : i64
+          r12 size : i64
+          rax p    : *u8
+
+    preserve rbx, r12 {
+        mov k, n
+        idiv 100, k -> _, size
+        inc size
+        mov heap_alloc(size), p
+        if p = 0 { call exit(1) }
+        mov p, ptrs[n]
+        mov 7, p[size - 1]
+        mov 9, p[0]
+    }
+}
+
+function drop {
+    regs  rbx p    : *u8
+          r12 size : i64
+          rcx got  : i64
+
+    preserve rbx, r12 {
+        mov ptrs[k], p
+        idiv 100, k -> _, size
+        inc size
+        mov heap_size(p), got
+        mov 1, bad
+        if got != size || p[0] != 9 { return }
+        if size > 1 && p[size - 1] != 7 { return }
+        call heap_free(p)
+        mov 0, bad
+    }
+}
+
+function maps {
+    regs  rbx fd   : i32
+          r12 all  : i64
+          rdx got  : i64
+          rcx i    : i64
+
+    preserve rbx, r12 {
+        mov open("/proc/self/maps", O_RDONLY), fd
+        if fd < 0 { call exit(2) }
+        mov 0, all
+        loop {
+            mov read(fd, lines, 4096), got
+            cmp 0, got
+            jle break
+            mov 0, i
+            loop {
+                if lines[i] = '\n' { inc all }
+                inc i
+                cmp got, i
+            } jl
+        }
+        call close(fd)
+        mov all, n
+    }
+}
+
+function start {
+    regs  rbx k    : i64
+          r12 at   : i64
+          r13 most : i64
+          r14 n    : i64
+          rax bad  : i64
+          rax left : i64
+          rdx rest : i64
+
+    mov 0, k
+    loop {
+        call make(k)
+        inc k
+        cmp MANY, k
+    } jl
+    mov heap_in_use(), left
+    if left != MANY { call exit(3) }
+    mov maps(), most
+
+    # Freed in a scattered order, looking at the mappings on the way.
+    mov 0, k
+    mov 0, at
+    loop {
+        mov drop(at), bad
+        if bad != 0 { call exit(4) }
+        add STEP, at
+        if at >= MANY { sub MANY, at }
+        inc k
+        idiv 20000, k -> _, rest
+        if rest = 0 {
+            mov maps(), n
+            if n > most { mov n, most }
+        }
+        cmp MANY, k
+    } jl
+    mov heap_in_use(), left
+    if left != 0 { call exit(5) }
+
+    # Freed pieces are never used again, and must not add up either.
+    mov 0, k
+    loop {
+        call make(k)
+        if k >= FEW {
+            mov k, at
+            sub FEW, at
+            mov drop(at), bad
+            if bad != 0 { call exit(6) }
+        }
+        inc k
+        cmp MANY, k
+    } jl
+    mov maps(), n
+    if n > 1000 { call exit(7) }
+    call print(most, "\n")
+    call exit(0)
+}

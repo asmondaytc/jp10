@@ -1,0 +1,101 @@
+# heapbench COUNT SIZE: COUNT pieces of 1 to SIZE bytes in use at once,
+# then 2 * COUNT times one of them freed and another made in its place, in
+# a scattered order, then all freed.  heapbench.c does the same with malloc.
+# Prints a sum over what was in the pieces, the same from both.
+program heapbench
+use heap
+use print
+use strings
+
+const   MOST = 2000000
+        A    = 1103515245
+        MASK = 0x7FFFFFFF
+
+data    seed  : i64 = 12345
+buffers ptrs  : *u8[MOST]
+        given : i64[2]                  # COUNT and SIZE
+
+functions
+    pick(rdi upto: i64)                 # 0 to upto - 1
+        returns rax n: i64
+        changes rcx, rdx, seed
+
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function pick {
+    regs  rcx s : i64
+          rdx m : i64
+
+    mov seed, s
+    imul A, s
+    add 12345, s
+    and MASK, s
+    mov s, seed
+    sar 8, s
+    idiv upto, s -> _, n
+}
+
+function start {
+    regs  rbx k     : i64
+          r12 count : i64
+          r13 size  : i64
+          r14 at    : i64
+          r15 sum   : i64
+          rbp turns : i64
+          rax n     : i64
+          rax p     : *u8
+          rax bad   : i32
+          rsi np    : *i64
+          rcx seen  : i64
+
+    if argc != 3 { call exit(2) }
+    lea given[0], np
+    mov str_to_i64(argv[1], np), bad
+    if bad != 0 { call exit(2) }
+    lea given[1], np
+    mov str_to_i64(argv[2], np), bad
+    if bad != 0 { call exit(2) }
+    mov given[0], count
+    mov given[1], size
+    if count < 1 || count > MOST || size < 1 { call exit(2) }
+    mov 0, sum
+    mov 0, k
+    loop {
+        mov pick(size), n
+        inc n
+        mov heap_alloc(n), p
+        if p = 0 { call exit(1) }
+        mov 1, p[0]
+        mov p, ptrs[k]
+        inc k
+        cmp count, k
+    } jl
+    mov count, turns
+    add turns, turns
+    loop {
+        mov pick(count), at
+        mov ptrs[at], p
+        mov p[0], seen
+        add seen, sum
+        call heap_free(ptrs[at])
+        mov pick(size), n
+        inc n
+        mov heap_alloc(n), p
+        if p = 0 { call exit(1) }
+        mov 2, p[0]
+        mov p, ptrs[at]
+        dec turns
+    } jnz
+    mov 0, k
+    loop {
+        mov ptrs[k], p
+        mov p[0], seen
+        add seen, sum
+        call heap_free(ptrs[k])
+        inc k
+        cmp count, k
+    } jl
+    call print(sum, "\n")
+    call exit(0)
+}

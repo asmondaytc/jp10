@@ -1,0 +1,9 @@
+# Not a fault: jpterm also says how much memory it still has at the end.
+file jpterm.j10
+old
+    fit end, f
+new
+    mov heap_in_use(), r
+    call eprint(r, " pieces of the heap in use\n")
+    fit end, f
+end

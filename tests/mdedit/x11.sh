@@ -10,163 +10,7 @@
 # and in the preview with what mdlook says of the same text.  Nothing runs
 # on the screen in use, as in tests/gtk/x11.sh.  Prints "pass WHAT", or
 # "FAIL WHAT" and the details.
-DIR=$(cd "$1" && pwd)
-KIND=$2
-HERE=$(cd "$(dirname "$0")" && pwd)
-W="$DIR/x11"
-rm -rf "$W"
-mkdir -p "$W/home" "$W/run" "$W/files"
-chmod 700 "$W/run"
-
-pass() { echo "pass mdedit: $1 ($KIND build)"; }
-fail() {
-    echo "FAIL mdedit: $1 ($KIND build)"
-    shift
-    printf '%s\n' "$@" | sed 's/^/      /'
-    [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
-}
-
-# -noreset: Xvfb starts afresh when its last client leaves, and one that comes
-# just then, such as mdedit while xdotool looks for its window, is refused.
-Xvfb -noreset -displayfd 3 -screen 0 1000x700x24 -nolisten tcp 3> "$W/display" > "$W/xvfb.log" 2>&1 &
-xvfb=$!
-editor=
-trap 'kill $xvfb $editor 2> /dev/null' EXIT
-trap 'exit 1' HUP INT TERM
-TRIES=200                               # of 0.05 s
-[ "$JP10_BROKEN" = 1 ] && TRIES=40
-await() {
-    waited=0
-    until "$@" > /dev/null 2>&1; do
-        waited=$((waited + 1))
-        [ $waited -lt $TRIES ] || return 1
-        sleep 0.05
-    done
-}
-await test -s "$W/display"
-number=$(cat "$W/display")
-case "$number" in
-    ''|*[!0-9]*)
-        fail "Xvfb starts a display of its own" "$(tail -3 "$W/xvfb.log")"
-        exit 0 ;;
-esac
-unset WAYLAND_DISPLAY XDG_SESSION_TYPE GTK_THEME GTK_MODULES
-export DISPLAY=":$number" GDK_BACKEND=x11 HOME="$W/home" XDG_CONFIG_HOME="$W/home/.config" \
-    XDG_DATA_HOME="$W/home/.local/share" XDG_CACHE_HOME="$W/home/.cache" XDG_RUNTIME_DIR="$W/run" \
-    DBUS_SESSION_BUS_ADDRESS=disabled: NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory GTK_IM_MODULE=gtk-im-context-simple
-# The file dialog loads GVfs, which looks for the session bus and complains
-# that there is none; GLib's own files need no bus.  So standard error has to
-# stay empty, and all of it is checked.
-export GIO_USE_VFS=local
-
-# ---- the window ----
-
-# see: what is shown now, in $W/see; the text box's part and the preview's in
-# $W/text.see and $W/preview.see, their styles in order
-see() {
-    rm -f "$W/see"
-    kill -USR1 $editor 2> /dev/null || return 1
-    looked=0
-    until [ -f "$W/see" ]; do
-        looked=$((looked + 1))
-        [ $looked -lt 100 ] || return 1
-        sleep 0.02
-    done
-    awk -v T="$W/text.raw" -v P="$W/preview.raw" '
-        BEGIN { printf "" > T; printf "" > P }
-        /^widget GtkTextView / { n++ }
-        /^style |^line / { print > (n == 1 ? T : P) }' "$W/see"
-    in_order "$W/text.raw" > "$W/text.see"
-    in_order "$W/preview.raw" > "$W/preview.see"
-}
-# letters_to_bytes FILE N: where letter N of the file starts
-letters_to_bytes() { iconv -f UTF-8 -t UTF-32LE "$1" | head -c $(($2 * 4)) | iconv -f UTF-32LE -t UTF-8 | wc -c; }
-in_order() { grep -a '^style ' "$1" | LC_ALL=C sort; grep -a '^line ' "$1"; }
-title() { see && [ "$(sed -n 's/^window \(.* - mdedit\)$/\1/p' "$W/see")" = "$1" ]; }
-
-# shown WHAT FILE: the text box holds FILE to the byte, and it and the
-# preview look as mdlook says
-shown_now() {
-    see && cmp -s "$W/text.see" "$W/text.want" && cmp -s "$W/preview.see" "$W/preview.want"
-}
-shown() {
-    if ! "$DIR/lookrun" --seen "$2" > "$W/look" 2> "$W/look.err"; then
-        fail "$1" "lookrun: $(cat "$W/look.err")"
-        return 1
-    fi
-    sed -n '/^preview$/,$p' "$W/look" > "$W/look.2"
-    sed '/^preview$/,$d' "$W/look" > "$W/look.1"
-    in_order "$W/look.1" > "$W/text.want"
-    in_order "$W/look.2" > "$W/preview.want"
-    tries=0
-    until shown_now; do
-        tries=$((tries + 1))
-        if [ $tries -ge $((TRIES / 10)) ]; then
-            fail "$1" "$(diff "$W/text.want" "$W/text.see" | head -5)" "preview:" \
-                "$(diff "$W/preview.want" "$W/preview.see" | head -5)"
-            return 1
-        fi
-        sleep 0.05
-    done
-    return 0
-}
-ok() { [ $? = 0 ] && pass "$1"; }
-
-# click TEXT: on the button of the toolbar whose tooltip begins with TEXT;
-# answer TEXT: on the button of a box that says TEXT
-click() { press "$1" tip; }
-answer() { press "$1" words; }
-press() {
-    see
-    set -- $(awk -v T="$1" -v HOW=$2 '
-        /^widget Gtk(Tool)?Button / {
-            x = $3; y = $4; w = $5; h = $6
-            tip = $0; sub(/^widget [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* /, "", tip)
-            if (HOW == "tip" && index(tip, T) == 1) { print x + int(w / 2), y + int(h / 2); exit }
-        }
-        /^words / { if (HOW == "words" && substr($0, 7) == T && w > 0) { print x + int(w / 2), y + int(h / 2); exit } }' "$W/see")
-    [ $# = 2 ] || return 1
-    xdotool mousemove "$1" "$2" click 1
-}
-# asks TEXT: is there a box with these words?  Then it has the keys, as a
-# window manager would give them.
-asks_now() { see && grep -aq "^words $1" "$W/see"; }
-asks() {
-    await asks_now "$1" || return 1
-    for id in $(xdotool search --onlyvisible --class mdedit); do
-        [ "$id" = "$main" ] || xdotool windowfocus --sync "$id"
-    done
-}
-answered() { [ "$(grep -c '^window ' "$W/see")" = 1 ]; }
-no_box() { see && answered && xdotool windowfocus "$main"; }
-
-open_editor() {     # FILE...
-    rm -f "$W/see" "$W/see.count"
-    GTKSEE="$W/see" LD_PRELOAD="$DIR/gtksee.so" "$DIR/mdedit" "$@" > "$W/out" 2> "$W/err" &
-    editor=$!
-    await sh -c "xdotool search --onlyvisible --name ' - mdedit\$' | grep ." || return 1
-    main=$(xdotool search --onlyvisible --name ' - mdedit$' | head -1)
-    xdotool windowfocus --sync "$main"
-    await see
-}
-# ended WHAT: by itself, with status 0, GTK had no complaint, and everything
-# was given back
-ended() {
-    if await sh -c "! kill -0 $editor 2> /dev/null"; then
-        wait $editor
-        status=$?
-    else
-        kill $editor
-        status="still running"
-    fi
-    editor=
-    uneven=$(awk '$2 != $3 || ($2 == 0 && $1 != "name")' "$W/see.count" 2>&1)
-    if [ "$status" = 0 ] && [ ! -s "$W/err" ] && [ ! -s "$W/out" ] && [ -z "$uneven" ] && [ -s "$W/see.count" ]; then
-        pass "$1"
-    else
-        fail "$1" "status $status" "$(tail -5 "$W/err")" "made and given back: $(tr '\n' ';' < "$W/see.count")"
-    fi
-}
+. "$(dirname "$0")/window.sh"
 
 # ---- a file, typing, and every button ----
 
@@ -196,7 +40,6 @@ fi
 xdotool mousemove 5 690
 await no_box
 
-type_it() { printf %s "$1" | xdotool type --delay 4 --file -; }
 xdotool key ctrl+End
 type_it '## New '
 xdotool key eacute
@@ -309,6 +152,15 @@ chmod 640 notes.md
 xdotool key ctrl+s
 shown "saved" "$W/want" && await title "notes.md - mdedit" && cmp -s notes.md "$W/want" && [ "$(stat -c %a notes.md)" = 640 ]
 ok "Ctrl+S saves the text to the byte, keeps the file's permissions, and the * goes" || fail "Ctrl+S" "$(cmp notes.md "$W/want" 2>&1)" "$(grep ^window "$W/see")"
+xdotool key ctrl+s
+type_it '!'
+printf '!' >> "$W/want"
+xdotool key ctrl+s
+if await title "notes.md - mdedit" && await cmp -s notes.md "$W/want" && no_box; then
+    pass "Ctrl+S again, and again after a letter, saves with no question"
+else
+    fail "Ctrl+S again and again" "$(grep '^window\|^words' "$W/see")"
+fi
 
 # ---- another program, another name, another file ----
 
@@ -375,7 +227,7 @@ fi
 
 k=0
 while [ $k -lt 300 ]; do k=$((k + 1)); printf '## Part %d\n\nSome words.\n\n' $k; done > long.md
-down() { see && awk -v N="$1" '/^widget GtkTextView / { n++ } n == 2 && /^scroll / { exit !(N == "end" ? $2 + $3 >= $4 - 60 : $2 <= 5) }' "$W/see"; }
+down() { see && awk -v N="$1" '/^widget GtkTextView / { n++ } n == 2 && /^scroll / { exit !(N == "end" ? $2 + $3 >= $4 - 60 : $2 <= 12) }' "$W/see"; }
 if open_editor long.md && shown "a long text" long.md && await down 0 && xdotool key ctrl+End && await down end \
    && xdotool key ctrl+Home && await down 0; then
     pass "the preview shows the part of a long text the cursor is in: at its end, and at its start"
@@ -383,7 +235,89 @@ else
     fail "the preview goes where the cursor is" "$(grep '^scroll ' "$W/see")"
 fi
 xdotool key ctrl+q
-ended "with nothing changed it closes without a question"
+# (nothing was typed, so it never had to ask GTK for the text)
+ended "with nothing changed it closes without a question" text
+
+# ---- the two scroll together ----
+
+# Every code block has two lines less in the preview, and all of them stand
+# before the link.  So where the link is on each side says whether the two are
+# level, or only as far down in proportion.
+{
+    k=0
+    while [ $k -lt 60 ]; do k=$((k + 1)); printf 'Part %d\n\n```\ncode\n```\n\n' $k; done
+    printf 'Here is [the link](http://x/y).\n\n'
+    while [ $k -lt 200 ]; do k=$((k + 1)); printf 'Part %d\n\n' $k; done
+} > level.md
+# sides: of the text and then of the preview, how far down it is (0 top, 2 end,
+# or 1; the cursor leaves the margin of 12 dots out, and there is some
+# rounding) and how far below the top of the box the link is
+sides() {
+    see && awk '/^widget GtkTextView / { y = $4 }
+        /^scroll / { printf "%d ", ($2 <= 14 ? 0 : ($2 + $3 >= $4 - 14 ? 2 : 1)) }
+        /^link / { printf "%d ", $3 - y }' "$W/see"
+}
+at_ends() { [ "$(sides | cut -d' ' -f1,3)" = "$1 $1" ]; }
+# level SIDE: turned there, the wheel brings the link to the middle of SIDE (2:
+# the text, 4: the preview), and it is as high on the other one
+level() {
+    turns=0
+    while y=$(sides | cut -d' ' -f$1); [ "$y" -gt 330 ] || [ "$y" -lt 230 ]; do
+        turns=$((turns + 1))
+        [ $turns -lt 120 ] || return 1
+        way=5; [ "$y" -gt 330 ] || way=4
+        many=1; [ "$y" -lt 1200 ] && [ "$y" -gt -600 ] || many=8
+        xdotool click --repeat $many --delay 5 $way
+    done
+    await even
+}
+even() { set -- $(sides); [ $1$3 = 11 ] && [ $(($2 - $4)) -le 60 ] && [ $(($4 - $2)) -le 60 ]; }
+turn() { xdotool click --repeat $2 --delay 2 $1; }
+if open_editor level.md && shown "a text to scroll" level.md && await at_ends 0; then
+    xdotool mousemove 250 400
+    level 2 && turn 5 300 && await at_ends 2 && turn 4 300 && await at_ends 0
+    ok "the wheel over the text takes the preview along: level at a link, and to both ends" \
+        || fail "the wheel over the text takes the preview along" "$(sides)"
+    xdotool mousemove 750 400
+    level 4 && turn 5 300 && await at_ends 2 && turn 4 300 && await at_ends 0
+    ok "the wheel over the preview takes the text along, in the same way" \
+        || fail "the wheel over the preview takes the text along" "$(sides)"
+    # Empty lines high up in the window: the preview does not get them, so one
+    # of the two has to move, and it is not the one that is written in.
+    turn 5 60
+    text_at() { see && sed -n 's/^scroll \([0-9]*\) .*/\1/p' "$W/see" | head -1; }
+    sleep 0.3
+    stood=$(text_at)
+    y=$(awk '/^widget GtkTextView / { print $4; exit }' "$W/see")
+    xdotool mousemove 250 $((y + 60)) click 1 key End Return Return Return Return Return
+    sleep 0.5
+    now=$(text_at)
+    [ "$stood" -gt 1000 ] && [ "$now" = "$stood" ]
+    ok "the text stays where it is while something is typed in it" || fail "the text stays while it is typed in" "$stood, then $now"
+    xdotool mousemove 750 400
+    # the preview led last; what is typed leads again, and nothing pulls it back
+    turn 5 40
+    xdotool key ctrl+End Return Return
+    type_it 'the last line'
+    await at_ends 2 && sleep 0.3 && at_ends 2
+    ok "typing leads, though the preview was scrolled last" || fail "typing leads" "$(sides)"
+else
+    fail "a text to scroll" "$(sides)"
+fi
+xdotool key ctrl+q
+asks "Save the changes first?" && answer "Do not save"
+ended "scrolled, it closes, and gives everything back" text
+
+# All of the text is in the window, and not all of the preview, which has a
+# line between two headings: it goes where the cursor is.
+k=0
+while [ $k -lt 20 ]; do k=$((k + 1)); printf '## Part %d\n' $k; done > short.md
+open_editor short.md && shown "a text that is shorter than its preview" short.md && await down 0 && xdotool key ctrl+End && await down end \
+    && xdotool key ctrl+Home && await down 0
+ok "the preview shows what the cursor is in, though the text does not have to scroll" \
+    || fail "the preview shows what the cursor is in" "$(grep '^scroll ' "$W/see")"
+xdotool key ctrl+q
+ended "and that one closes too" text
 
 # ---- a file that is not there yet, and nothing to do ----
 
@@ -406,4 +340,36 @@ if open_editor new.md && : > "$W/want" && shown "an empty text" "$W/want" && tit
     ended "saved, it closes without a question"
 else
     fail "a file that is not there yet" "$(cat "$W/err")" "$(grep '^window' "$W/see")"
+fi
+
+# ---- the clipboard: two editors, and the first one ends ----
+
+printf 'mine' > one.md
+printf 'theirs' > two.md
+if open_editor one.md && xdotool key ctrl+a ctrl+c; then
+    "$DIR/mdedit" two.md > "$W/two.out" 2>&1 &
+    second=$!
+    trap 'kill $xvfb $editor $second 2> /dev/null' EXIT
+    await sh -c "xdotool search --onlyvisible --name '^two.md - mdedit\$' | grep ."
+    other=$(xdotool search --onlyvisible --name '^two.md - mdedit$' | head -1)
+    xdotool windowfocus --sync "$other" key ctrl+a ctrl+c
+    sleep 0.3                           # (nothing on the screen says it is done)
+    xdotool windowfocus --sync "$main" key ctrl+q
+    ended "it ends with everything given back when another program has copied since" text
+    xdotool windowfocus --sync "$other" key ctrl+End ctrl+v ctrl+s
+    printf 'theirstheirs' > "$W/want"
+    await cmp -s two.md "$W/want"
+    ok "what another program has copied is still there when the editor has ended" || fail "the other program's clipboard" "$(cat two.md)" "$(cat "$W/two.out")"
+    kill $second 2> /dev/null
+    wait $second 2> /dev/null
+else
+    fail "a file to copy from" "$(cat "$W/err")"
+fi
+if open_editor one.md; then
+    xdotool key ctrl+a ctrl+c
+    sleep 0.3
+    xdotool key ctrl+q
+    ended "what was copied in it is given back at the end" text
+else
+    fail "the file to copy from, again" "$(cat "$W/err")"
 fi

@@ -1,0 +1,9 @@
+# The heap's index is searched past an empty place: blocks after a removed one are lost.
+file lib/heap.j10
+old
+            if far >= gap {
+                lea index[hole], to via rdx
+new
+            if far < 0 {
+                lea index[hole], to via rdx
+end

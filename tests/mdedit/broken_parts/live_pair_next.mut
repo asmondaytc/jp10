@@ -1,0 +1,8 @@
+# The next stretch of the preview starts at the blank line before it.
+file mdlive.j10
+old
+        add i, x
+        mov x, o.shown_upto
+new
+        mov x, o.shown_upto
+end

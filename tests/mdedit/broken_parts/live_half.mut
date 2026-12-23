@@ -1,0 +1,8 @@
+# Half a letter of the preview is put in.
+file mdlive.j10
+old
+            if c != 0x80 && x != 0x80 { break }
+            dec from
+new
+            break
+end

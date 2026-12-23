@@ -14,6 +14,7 @@
 # If something it needs is missing, prints one line, "skip WHAT -- WHAT IT
 # NEEDS", and nothing else.  LITE_XL names the Lite XL program (else it is
 # looked for in PATH: tests/editor/find-lite-xl.sh).
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 JP10=$1
 OUT=$2
 ROOT=$(pwd)

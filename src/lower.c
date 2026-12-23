@@ -2533,6 +2533,7 @@ static void lower_stmt(Lower *L, Stmt *s)
             Step st = new_step(L_RAW, s->raw_line[i], 0);
 
             st.text = s->raw[i];
+            st.amount = s->line;
             add_step(L, st);
         }
         /* Test build: junk in what the block changes, but its result. */

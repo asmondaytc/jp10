@@ -1,0 +1,7 @@
+# run_capture writes a large piece at once, so both wait for ever.
+file lib/process.j10
+old
+                    if m > PIPE_CHUNK { mov PIPE_CHUNK, m }
+new
+                    if m > PIPE_CHUNK { mov m, m }
+end

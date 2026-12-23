@@ -1,0 +1,9 @@
+# jp10 learn leaves out the as where C passes a pointer as another kind, so jp10 check refuses what it wrote.
+file learn.c
+old
+        return fmt("%s as %s", src, want);
+    return as_sign(src, st, want);
+new
+        return src;
+    return as_sign(src, st, want);
+end

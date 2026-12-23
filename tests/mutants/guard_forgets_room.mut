@@ -1,0 +1,8 @@
+# Guard mode does not notice that a piece with a page of its own was freed.
+file lib/heap_check.j10
+old
+            sub 1, own
+            call give_up(rec.start, rec.bytes)
+new
+            call give_up(rec.start, rec.bytes)
+end

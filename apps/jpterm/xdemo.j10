@@ -1,0 +1,242 @@
+######################################################################
+##  xdemo.j10: what xwin can do, in one small window (stage 12)
+######################################################################
+#   xdemo          a window with colours and text; it says what happens to
+#                  it, a line for each thing, until it is closed
+#   xdemo wide     one line of 590 letters, more than one request can draw
+#   xdemo flood    draws without end, as fast as the server takes it
+#   xdemo again    opens the window and closes it twice, and then as xdemo
+#   xdemo error    asks for what the server has to refuse
+program xdemo
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use xsyms
+use xkeys
+use xconn
+use xwin
+
+const   WIDE  = 420
+        HIGH  = 200
+        BACK  = 0x202830
+        INK   = 0xF0F0E0
+        MAP_WINDOW = 8
+
+data    wide   : i32 = 0               # 1: the long line
+        hex    : u8[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' }
+
+        # a character no font here has, a byte that starts none, half of one
+        strange : u8[22] = { 'n', 'o', 'n', 'e', ':', ' ', 0xE4, 0xB8, 0xAD, ' ', 'b', 'r', 'o', 'k', 'e', 'n', ':', ' ',
+            0xFF, ' ', 0xC3, 0 }
+
+buffers happened : WinEvent
+        last   : u8[4 * KEY_BYTES]     # the last key's bytes in hexadecimal
+        long   : u8[600]
+
+functions
+    picture()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    wide, long, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, strange, last
+    show_key(rdi e: reads *WinEvent)   # its bytes, into last
+        changes rax, rcx, rdx, rsi, last
+        uses    hex
+    flood()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    follow()                           # until the window is closed
+        returns rax i64                # 0, or below 0: broken
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, last
+        uses    keysym_from, keysym_char, x_screen, hex, wide, long, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, strange
+
+    follow_words(rdi kind: i64, rsi e: reads *WinEvent)    # what happened, in a line
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    last
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function picture {
+    regs  rax s : i64
+
+    if wide != 0 {
+        mov win_text(3, 3, long, INK, 0x702020, 0), s
+        return
+    }
+    call win_fill(10, 10, 30, 20, 0xFF0000)
+    call win_fill(50, 10, 30, 20, 0x00FF00)
+    call win_fill(90, 10, 30, 20, 0x0000FF)
+    call win_fill(130, 10, 30, 20, 0x123456)
+    call win_fill(-5, 10, 10, 20, 0xFFFF00)    # half of it outside, on three sides
+    call win_fill(WIDE - 5, 10, 100, 20, 0xFF00FF)
+    call win_fill(170, -10, 30, 15, 0xFFFFFF)
+    call win_text(10, 40, "The quick brown fox", INK, BACK, 0)
+    call win_text(10, 58, "jumps over", INK, BACK, STYLE_BOLD)
+    call win_text(109, 58, "the lazy", INK, BACK, STYLE_UNDER)
+    call win_text(190, 58, "dog", INK, BACK, STYLE_STRIKE)
+    call win_text(226, 58, "0123456789", 0x000000, 0x80C0FF, STYLE_BOLD + STYLE_UNDER + STYLE_STRIKE)
+    call win_text(10, 76, "αβγ Жук €½ ┌─┐ ▒█", 0xFFC040, BACK, 0)
+    call win_text(10, 94, strange, INK, BACK, 0)
+    call win_text(-13, 112, "from outside", INK, 0x006000, 0)
+    call win_text(WIDE - 31, 112, "to outside", INK, 0x006000, 0)
+    call win_text(300, -8, "above", INK, 0x006000, 0)
+    call win_text(300, HIGH - 9, "below", INK, 0x006000, 0)
+    call win_fill(10, 148, 400, 18, BACK)
+    call win_text(10, 148, last, 0xFFFFFF, BACK, STYLE_BOLD)
+}
+
+function show_key {
+    regs  rcx k  : i64
+          rdx at : i64
+          rax b  : i64
+          rsi c  : u8
+
+    mov 0, k
+    mov 0, at
+    loop {
+        cmp e.n, k
+        jge break
+        mov e.bytes[k], b
+        sar 4, b
+        mov hex[b], c
+        mov c, last[at]
+        mov e.bytes[k], b
+        and 15, b
+        mov hex[b], c
+        mov c, last[at + 1]
+        mov ' ', last[at + 2]
+        add 3, at
+        inc k
+    }
+    mov 0, last[at]
+}
+
+function follow_words {
+    regs  rbx ev   : reads *WinEvent
+          r12 what : i64
+
+    preserve rbx, r12 {
+        mov e, ev
+        mov kind, what
+        if what = WIN_KEY {
+            call print_text("key ")
+            call print_hex(ev.key)
+            call print_text(" ")
+            call print_u64(ev.state)
+            call print_text(": ")
+            call print_text(last)
+            call print("\n")
+        }
+        if what = WIN_DRAW { call print("draw ", ev.x, " ", ev.y, " ", ev.wide, " ", ev.high, "\n") }
+        if what = WIN_SIZE { call print("size ", ev.wide, " ", ev.high, "\n") }
+        if what = WIN_CLOSE { call print("close\n") }
+        if what = WIN_FOCUS { call print("focus ", ev.n, "\n") }
+    }
+}
+
+function follow {
+    regs  rbx kind : i64
+          rax k    : i64
+          rdi e    : *WinEvent
+          rdi what : i64
+          rsi r    : reads *WinEvent
+          rdi re   : reads *WinEvent
+
+    preserve rbx {
+        loop {
+            lea happened, e
+            mov win_event(e, -1), k
+            mov k, kind
+            if kind < 0 { return kind }
+            if kind = WIN_KEY {
+                lea happened, re
+                call show_key(re)
+            }
+            if kind = WIN_KEY || kind = WIN_DRAW { call picture() }
+            lea happened, r
+            mov kind, what
+            call follow_words(what, r)
+            if kind = WIN_CLOSE { return 0 }
+        }
+    }
+}
+
+function flood {
+    regs  rbx color : u32
+          rax s     : i64
+
+    preserve rbx {
+        mov 0, color
+        loop {
+            call win_fill(0, 0, WIDE, HIGH, color)
+            call win_text(10, 10, "without end", INK, color, 0)
+            add 0x010203, color
+            and 0xFFFFFF, color
+            mov win_show(), s
+            if s < 0 { return s }
+        }
+    }
+}
+
+function start {
+    regs  rbx env  : reads *reads *u8
+          r12 s    : i64
+          r13 what : u8                # its argument's first letter
+          rax r    : i64
+          rax w    : reads *u8
+          rax p    : *u8
+          rcx k    : i64
+          rcx more : **u8
+          rdx letter : u8
+
+    lea argv[argc + 1], more
+    mov more as reads *reads *u8, env
+    mov 0, what
+    if argc > 1 {
+        mov argv[1], w
+        mov w[0], what
+    }
+    if what = 'w' {
+        mov 1, wide
+        mov 0, k
+        mov 'a', letter
+        loop {                         # a to z, again and again
+            mov letter, long[k]
+            inc letter
+            if letter > 'z' { mov 'a', letter }
+            inc k
+            cmp 590, k
+        } jl
+        mov 0, long[k]
+        mov win_open(env, "xdemo", 5400, 24, BACK), r
+    } else {
+        if what = 'a' {
+            mov win_open(env, "xdemo", WIDE, HIGH, INK), r
+            if r = 0 { mov win_show(), r }
+            call win_close()
+            call win_close()
+        }
+        mov win_open(env, "xdemo – ½", WIDE, HIGH, BACK), r
+    }
+    mov r, s
+    if s = 0 {
+        call print("open\n")
+        if what = 'e' {
+            mov x_request(MAP_WINDOW, 0, 8), p     # of window 0, and there is none
+        }
+        if what = 'f' { mov flood(), r } else { mov follow(), r }
+        mov r, s
+        call win_close()
+    }
+    if s < 0 {
+        mov win_why(), w
+        call print("xdemo: ", w, " (", s, ")\n")
+    }
+    mov heap_in_use(), r
+    call print("end, ", r, " pieces of the heap in use\n")
+    if s < 0 { call exit(1) }
+    call exit(0)
+}

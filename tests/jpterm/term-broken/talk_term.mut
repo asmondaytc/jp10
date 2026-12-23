@@ -1,0 +1,7 @@
+# TERM stays what it was, before the new one.
+file jppty.j10
+old
+        not_ours : reads *u8[NOT_OURS] = { "TERM=", "TERMCAP=", "LINES=", "COLUMNS=", "WINDOWID=" }
+new
+        not_ours : reads *u8[NOT_OURS] = { "TERMCAP=", "TERMCAP=", "LINES=", "COLUMNS=", "WINDOWID=" }
+end

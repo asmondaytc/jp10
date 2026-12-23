@@ -12,6 +12,7 @@
 #
 # JP10_JOBS cases run at once (4 if not set).  Not part of make test: it is
 # for when the tests themselves change.  A new tool gets a line in "cases".
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd -P)
 JOBS=${JP10_JOBS:-4}
@@ -35,23 +36,26 @@ cases() {
 10 tools/contract
 11 tools/argorder tools/argmix tools/jumpagree
 12 tools/mutate
-13 build-files.sh
+13 build-files.sh tools/noreap
 15 tools/words
 16 tools/printagree tools/stragree
-18 tools/doccheck
+18 tools/doccheck tools/fontpaint tools/xside.c jpterm/typed.sh
 19 tools/regsagree tools/pathcheck
 20 tools/xwdpng tools/ptyrun editor/run.sh editor/x11.sh
 21 tools/heapagree tools/ptyrun
 22 tools/statsc tools/hdrcheck
 23 tools/sortagree tools/strbufagree tools/hashagree tools/globagree tools/dupesfolder tools/mutate
-23 tools/stopat files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
+23 tools/proctell process/compare.sh tools/stopat files/replace.sh dupes-scripts/make-folder.sh dupes-scripts/answer.sh dupes-scripts/options.sh public-list.sh
 24 tools/learnagree tools/cgen
 25 tools/hdrcheck tools/mutate tools/wallcheck tools/wallsee
 25 sdl/tones.sh sdl/counts.sh sdl/x11.sh lightwall/x11.sh lightwall/play.sh
 26 tools/mdagree tools/mdref tools/mdplaces tools/mutate
-29 tools/gtksee.c tools/mutate mdedit/x11.sh
-28 tools/mdpress tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
+29 tools/gtksee.c tools/mutate tools/mdacts tools/mdlooks mdedit/x11.sh mdedit/window.sh mdedit/actions.sh
+28 tools/mdpress tools/mdedits tools/mdsteps tools/mdlooks tools/utf8agree tools/mutate mdedit/files.sh
 27 tools/hdrcheck tools/mutate tools/xwdpng tools/gtksee.c gtk/x11.sh
+30 tools/fontpaint tools/xfake tools/xside.c tools/mutate jpterm/x11.sh jpterm/record-keys.sh jpterm/display.sh
+31 tools/screenagree tools/mutate jpterm/sizes.sh
+32 tools/screenagree tools/mutate tools/fontpaint tools/xfake tools/termscene tools/xside.c jpterm/term.sh jpterm/real.sh tools/ptyrun
 LIST
     echo "3 gdb silent"             # a gdb that prints nothing
     echo "6 one-check hangs"        # one jp10 that never ends, and then all

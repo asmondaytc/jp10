@@ -1,0 +1,6 @@
+# A server that takes only a few bytes in a request is believed.
+file xconn.j10
+old
+        if v < 16384 { return fail(X_STRANGE, "the X server takes less in one request than the protocol says it must") }
+new
+end

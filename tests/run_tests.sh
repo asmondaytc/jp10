@@ -60,7 +60,13 @@
 #  28. Stage 11: the editor's parts that know no GTK: what each button
 #      writes, undo, the file, and how the text and the preview look
 #  29. Stage 11: the editor in a window on an X display of its own
+#  30. Stage 12: jpterm's window library, on X displays of its own, against
+#      Xlib, xterm and servers that go wrong
+#  31. Stage 12: jpterm's screen model, against tmux and xterm
+#  32. Stage 12: jpterm itself, on X displays of its own
 
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
+FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
@@ -1105,7 +1111,50 @@ check_heap() {   # JP10 [COUNT]: heapagree on the driver, in a normal build
     $1 build tests/heapdrive.j10 2> /dev/null || { why="heapdrive does not build"; return 1; }
     (cd "$OUT" && ../tools/heapagree ../heapdrive 11 "${2:-5000}") > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out" \
         || { why="$(cat "$OUT/heap.out")"; return 1; }
+    $1 build tests/heap/blocks.j10 2> /dev/null || { why="blocks does not build"; return 1; }
+    ./tests/heap/blocks > /dev/null 2> "$OUT/heap.err"
+    status=$?
+    [ $status -eq 0 ] || { why="blocks: status $status $(cat "$OUT/heap.err")"; return 1; }
     return 0
+}
+
+# Guard mode on big programs (section 21): what guard_run found is in why.
+guard_run() {   # STATUS TEXT PROGRAM...: a --check build, already made
+    gwant=$1
+    gtext=$2
+    shift 2
+    "$@" > "$OUT/guard.out" 2> "$OUT/guard.err"
+    gstatus=$?
+    why="$*: status $gstatus, not $gwant: $(head -2 "$OUT/guard.err" | tr '\n' ' ')"
+    [ "$gstatus" = "$gwant" ] || return 1
+    why="$*: it does not say \"$gtext\": $(tail -5 "$OUT/guard.err" | tr '\n' ' ')"
+    [ -z "$gtext" ] || grep -qE "$gtext" "$OUT/guard.err"
+}
+GUARD_SHARES="^heap: guard mode \(--check\): more than [1-9][0-9]* pieces are in use at once\.$"
+# 200,000 pieces, in at most 40,000 mappings by the program's own count
+guard_crowd() {
+    guard_run 0 "$GUARD_SHARES" tests/heap/crowd || return 1
+    why="crowd: $(head -1 "$OUT/guard.out") mappings, and $(wc -l < "$OUT/guard.err") lines on standard error"
+    [ "$(cat "$OUT/guard.out")" -gt 1000 ] 2> /dev/null && [ "$(cat "$OUT/guard.out")" -le 40000 ] \
+        && [ "$(wc -l < "$OUT/guard.err")" -eq 3 ]
+}
+guard_limit() {
+    guard_run 133 "^heap: heap_alloc: Linux's limit on separate memory mappings was reached$" tests/heap/many || return 1
+    why="many: it does not say how many mappings it has and may have: $(cat "$OUT/guard.err")"
+    grep -qE "^    The program has [1-9][0-9]+ and may have $(cat /proc/sys/vm/max_map_count) " "$OUT/guard.err"
+}
+GUARD_FREED="^heap: heap_free: 0x[0-9a-f]{16} was freed already$"
+GUARD_WRITTEN="^heap: heap_alloc: 0x[0-9a-f]{16} was written to after it was freed$"
+GUARD_PAST="^heap: heap_free: 0x[0-9a-f]{16} has been written past its end: its guard bytes are damaged$"
+check_guard() {   # JP10
+    for prog in crowd many nearly shared_past_end shared_again shared_written; do
+        $1 build --check tests/heap/$prog.j10 2> /dev/null || { why="$prog does not build"; return 1; }
+    done
+    guard_crowd && guard_limit && guard_run 0 "$GUARD_SHARES" tests/heap/nearly \
+        && guard_run 133 "$GUARD_PAST" tests/heap/shared_past_end \
+        && guard_run 133 "$GUARD_FREED" tests/heap/shared_again twice \
+        && guard_run 139 "$GUARD_SHARES" tests/heap/shared_again \
+        && guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
 }
 
 check_decimals() {   # JP10: decimals against C, and decimal printing (stage 8)
@@ -1172,6 +1221,13 @@ check_libs() {   # JP10
     tests/files/walkprint "$L9/difficult" > "$L9/walk.bin" 2> /dev/null
     grep -zav '^e ' "$L9/walk.bin" | sort -z > "$L9/walk.list"
     cmp -s "$L9/find.list" "$L9/walk.list" || { why="the walk differs from find"; return 1; }
+    $j10 build tests/process/processdrive.j10 2> /dev/null && $j10 build tests/process/withc.j10 2> /dev/null \
+        || { why="processdrive or withc does not build"; return 1; }
+    sh tests/process/compare.sh tests/process/processdrive tests/tools/proctell tests/process/withc \
+        "$L9/process" > "$L9/process.out" 2>&1
+    why=$(sed -n 's/^FAIL //p' "$L9/process.out" | head -1)
+    [ -z "$why" ] && grep -q '^pass in a program that uses C' "$L9/process.out" \
+        || { why="process: ${why:-compare.sh did not end}"; return 1; }
     $j10 build tests/hash/hashcheck.j10 2> /dev/null || { why="hashcheck does not build"; return 1; }
     [ -f "$L9/hash.want" ] || writes hashagree "$L9"
     tests/hash/hashcheck "$L9/hash.data" 2> /dev/null | cmp -s - "$L9/hash.want" \
@@ -1538,10 +1594,16 @@ check_learn() {     # JP10
     ld="$OUT/learn-check"
     rm -rf "$ld"
     mkdir -p "$ld"
-    for lesson in count pairs bits widen items largest list months clib; do
+    # its folder in TMPDIR goes, also when gcc refuses the C: first,
+    # as a copy that leaves it would leave one in /tmp for each lesson
+    mkdir "$ld/tmp"
+    TMPDIR=$PWD/$ld/tmp "$lj" learn tests/learn/broken.c > /dev/null 2>&1
+    [ $? = 1 ] && [ -z "$(ls -A "$ld/tmp")" ] || { why="jp10 learn leaves its folder behind"; return 1; }
+    for lesson in count pairs bits widen items largest list months clib casts; do
         lsrc=learn/$lesson.c
         [ $lesson = widen ] && lsrc=tests/learn/widen.c
         [ $lesson = clib ] && lsrc=tests/learn/clib.c
+        [ $lesson = casts ] && lsrc=tests/learn/casts.c
         "$lj" learn "$lsrc" > "$ld/$lesson.j10" 2> /dev/null
         [ "$GCC_MAJOR" != "$LEARN_GCC" ] || cmp -s "$ld/$lesson.j10" "tests/learn/$lesson.expected" \
             || { why="jp10 learn $lsrc writes something else"; return 1; }
@@ -1560,7 +1622,7 @@ check_learn() {     # JP10
         || { why="jp10 learn on the random functions failed"; return 1; }
     ! grep -q "^#   why:  jp10's own check" "$ld/random/rnd.j10" \
         || { why="jp10 check refused a random function learn wrote"; return 1; }
-    gcc -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
+    gcc $FORTIFY -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
         -lm > /dev/null 2>&1 \
         && "$ld/random/randagree" rnd "$ld/random" 100 > /dev/null 2>&1 \
         || { why="learnagree on the random functions failed"; return 1; }
@@ -1586,10 +1648,12 @@ check_files() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn guard"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
-        main.c) first=files ;;
+        main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
+        lib/heap_check.j10) first=guard ;;
+        lib/heap.j10) first=heap ;;
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
@@ -1800,10 +1864,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.2" ]; then
-    ok "jp10 --version prints JP10 1.2"
+if [ "$($JP10 --version)" = "JP10 1.3" ]; then
+    ok "jp10 --version prints JP10 1.3"
 else
-    bad "jp10 --version prints JP10 1.2" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.3" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
@@ -2057,7 +2121,7 @@ if section 18; then
 # no placeholder.
 mkdir -p "$OUT/docs"
 (ls docs/*.md; echo --; ls docs/examples/*.j10 docs/examples/wrong/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
-    games/lightwall/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+    games/lightwall/*.j10 tests/gtk/gtkshow.j10 apps/mdedit/*.j10 apps/jpterm/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind $where" in
         "skip docs/ai-start.md"*|"other docs/ai-start.md"*)
@@ -2130,6 +2194,25 @@ while read -r kind where what; do
                 fi
                 run="env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout --preserve-status -s TERM 1"
             fi
+            # One of GTK's is typed at and clicked, on an X display of its own.
+            if grep -q '^use gtk3' "$OUT/docs/$what.j10"; then
+                if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null || ! have Xvfb || ! have xdotool; then
+                    skip "docs: the program $what ($where) (section 18)" \
+                        "$NEED_PKG, GTK 3's development package, Xvfb and xdotool (Debian and Ubuntu: apt install libgtk-3-dev xvfb xdotool; Fedora: dnf install gtk3-devel xorg-x11-server-Xvfb xdotool)"
+                    continue
+                fi
+                run="timeout 120 sh tests/gtk/$what.sh"
+            fi
+            # So is one with jpterm's window library, which goes beside it.
+            if grep -q '^use xwin' "$OUT/docs/$what.j10"; then
+                if ! have Xvfb || ! have xdotool || [ ! -f /usr/include/X11/Xlib.h ]; then
+                    skip "docs: the program $what ($where) (section 18)" \
+                        "Xvfb, xdotool and Xlib's headers (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)"
+                    continue
+                fi
+                for f in xwin xconn xkeys xsyms jpfont jpglyphs; do cp "apps/jpterm/$f.j10" "$OUT/docs/"; done
+                run="timeout 120 sh tests/jpterm/$what.sh"
+            fi
             if ! jbuild normal "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
                 bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
                 continue
@@ -2154,6 +2237,17 @@ for src in docs/examples/*.j10; do
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
 done
+# (one taken for a form would be skipped, and never run)
+unrun=
+while read -r name want args; do
+    case $name in ''|'#'*) continue ;; esac
+    grep -q "^program .* $name$" "$OUT/docs.list" || unrun="$unrun $name"
+done < docs/examples/run.txt
+if [ -z "$unrun" ]; then
+    ok "docs: every program in docs/examples/run.txt was found in docs/"
+else
+    bad "docs: every program in docs/examples/run.txt was found in docs/" "not:$unrun"
+fi
 # docs/ai-start.md: its right examples do what they should, each wrong one
 # is on the page
 docs/examples/ai_start > "$OUT/docs.out" 2>&1
@@ -2634,18 +2728,44 @@ fi      # gdb
 # --- The heap and the arena (chapter 8) ----------------------------
 
 HEAP_REQUESTS=${HEAP_REQUESTS:-$(q 10000 100000)}
-for build in normal test check; do
+for build in normal test check crowd; do
     case $build in
         normal) jbuild normal tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
         test)   jbuild junk tests/heapdrive.j10 2> "$OUT/heap.err"; n=$HEAP_REQUESTS; mode="" ;;
         check)  jbuild check tests/heapdrive.j10 2> "$OUT/heap.err"; n=30000; mode=check ;;
+        crowd)  n=60000; mode=crowd ;;      # the same program: its pieces share blocks
     esac
     if (cd "$OUT" && ../tools/heapagree ../heapdrive 7 "$n" $mode) > "$OUT/heap.out" 2>&1 && grep -q '^pass [1-9]' "$OUT/heap.out"; then
-        ok "the heap and the arena agree with a model in C: $(cat "$OUT/heap.out") ($build build)"
+        ok "the heap and the arena agree with a model in C: $(tail -1 "$OUT/heap.out") ($build build)"
     else
         bad "the heap and the arena agree with a model in C ($build build)" "$(cat "$OUT/heap.out")"
     fi
 done
+
+for build in normal junk; do
+    jbuild $build tests/heap/blocks.j10 2> "$OUT/heap.err"
+    ./tests/heap/blocks 2>> "$OUT/heap.err"
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        ok "46,000 pieces of every slot size and above, freed, made again and grown, keep what is in them, and all goes back ($build build)"
+    else
+        bad "46,000 pieces of every slot size and above ($build build)" "status $status" "$(cat "$OUT/heap.err")"
+    fi
+done
+
+# Where Linux puts memory is different each time a program runs; the calls the
+# heap makes must not be, or a program cannot be stopped at the same one twice.
+jbuild normal tests/heap/blocks.j10 2> "$OUT/heap.err"
+k=0
+while [ $k -lt 20 ]; do
+    tests/tools/stopat count ./tests/heap/blocks 2>&1
+    k=$((k + 1))
+done | sort | uniq -c > "$OUT/heap.calls"
+if grep -qE '^ *20 call -1 of [1-9][0-9]*, status 0$' "$OUT/heap.calls"; then
+    ok "the heap makes the same system calls each time a program runs ($(awk '{ print $5 + 0 }' "$OUT/heap.calls") in 20 runs)"
+else
+    bad "the heap makes the same system calls each time a program runs" "$(head -5 "$OUT/heap.calls")"
+fi
 
 # heap_stops NAME TEXT: the program stops with that message and int3.
 heap_stops() {
@@ -2688,7 +2808,7 @@ fi
 
 # Guard mode: gdb stops on the line that writes past the end, and on the
 # line that uses a freed piece.
-for prog in overrun:17 after_free:14; do
+for prog in overrun:17 after_free:14 shared_again:44; do
     name=${prog%:*}
     line=${prog#*:}
     if [ $HAVE_GDB = no ]; then
@@ -2700,15 +2820,26 @@ for prog in overrun:17 after_free:14; do
     gdb_shows "SIGSEGV" "guard mode stops $name"
     gdb_shows "#0  start () at tests/heap/$name.j10:$line" "guard mode stops $name on line $line"
 done
-jbuild check tests/heap/many.j10 2> /dev/null
-tests/heap/many > /dev/null 2> "$OUT/heap.err"
-status=$?
-if [ "$status" -eq 133 ] \
-   && grep -q "^heap: heap_alloc: Linux's limit on separate memory mappings was reached$" "$OUT/heap.err"; then
-    ok "guard mode stops with a message at Linux's limit on mappings, not as if memory ran out"
-else
-    bad "guard mode at Linux's limit on mappings" "status $status" "$(cat "$OUT/heap.err")"
-fi
+# Guard mode on big programs: pieces that share blocks.
+for prog in crowd many nearly shared_past_end shared_again shared_written; do
+    jbuild check "tests/heap/$prog.j10" 2> "$OUT/heap.err" || bad "tests/heap/$prog.j10 builds" "$(cat "$OUT/heap.err")"
+done
+guard_test() {   # DESCRIPTION COMMAND...
+    what=$1
+    shift
+    if "$@"; then ok "guard mode: $what"; else bad "guard mode: $what" "$why"; fi
+}
+guard_test "200,000 pieces in use at once, and 200,000 more made and freed, take at most 40,000 mappings" guard_crowd
+guard_test "at Linux's limit on mappings it stops with a message that says so, with both numbers" guard_limit
+guard_test "with nearly all mappings used by the program, 1,000 pieces are still had" \
+    guard_run 0 "$GUARD_SHARES" tests/heap/nearly
+guard_test "writing past the end of a piece that shares a block is found when it is freed" \
+    guard_run 133 "$GUARD_PAST" tests/heap/shared_past_end
+guard_test "freeing one twice is recognised" guard_run 133 "$GUARD_FREED" tests/heap/shared_again twice
+guard_test "once there is room again, a new piece has a page of its own" \
+    guard_run 139 "$GUARD_SHARES" tests/heap/shared_again
+guard_test "writing to a freed one is found before its place is used again" \
+    guard_run 133 "$GUARD_WRITTEN" tests/heap/shared_written
 
 # --- term and menu in a pseudo-terminal (chapter 9) ----------------
 
@@ -3566,6 +3697,24 @@ for kind in normal check; do
         || bad "strbuf agrees with a C model ($kind build)" "$sb_ok"
 done
 
+# process: running other programs, against what sh and env (C's execvp) do;
+# after each run the same files are open, the same signals ignored, and no
+# child and nothing on the heap is left
+jbuild normal tests/process/withc.j10 2> "$S9/build.err" || bad "withc builds" "$(cat "$S9/build.err")"
+for kind in normal junk check; do
+    jbuild $kind tests/process/processdrive.j10 2> "$S9/build.err" \
+        || bad "processdrive builds ($kind)" "$(cat "$S9/build.err")"
+    sh tests/process/compare.sh tests/process/processdrive tests/tools/proctell tests/process/withc \
+        "$S9/process" > "$S9/process.out" 2>&1
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "process: ${line#pass } ($kind build)" ;;
+            "skip "*) skip "process: ${line#skip } ($kind build)" "$NEED_USER, or unshare" ;;
+            "FAIL "*) bad "process: ${line#FAIL } ($kind build)" "$(grep -F -A12 -e "$line" "$S9/process.out" | sed 1d)" ;;
+        esac
+    done < "$S9/process.out"
+done
+
 # hash: every length from 0 to 1000, whole and in pieces, and a large file,
 # whole and by its first bytes, against XXH64 in C
 jbuild normal tests/hash/hashcheck.j10 2> "$S9/build.err" \
@@ -3898,6 +4047,33 @@ else
     bad "the public list: a second change on the same day" "status $status" "$(cat "$S9/public.out")"
 fi
 
+# A C tool that writes past a buffer has to stop here too, and not only where
+# gcc has _FORTIFY_SOURCE on by itself, as Ubuntu's: every line that builds one.
+grep -nE '(gcc|CC\)).* -o ' Makefile tests/*.sh tests/*/*.sh \
+    | grep -E 'tests/tools|/tools/|^Makefile:.*(-O1.*\$@|xside)' > "$OUT/fortify.all"
+sh_none=$(grep -vE 'FORTIFY|fortify' "$OUT/fortify.all" | head -5)
+printf '#include <string.h>\nint main(int n, char **a) { char b[4]; return strcpy(b, a[n - 1])[0]; }\n' > "$OUT/fortify.c"
+gcc $FORTIFY -O1 -w -o "$OUT/fortify" "$OUT/fortify.c"
+"$OUT/fortify" "longer than four" > /dev/null 2> "$OUT/fortify.err"
+status=$?
+if [ $(wc -l < "$OUT/fortify.all") -ge 12 ] && [ -z "$sh_none" ] && [ $status = 134 ]; then
+    ok "every C tool is built so that writing past a buffer stops it ($(wc -l < "$OUT/fortify.all") places)"
+else
+    bad "every C tool is built so that writing past a buffer stops it" "status $status, $(wc -l < "$OUT/fortify.all") places" "$sh_none"
+fi
+
+# tmux, xterm, gdb and jpterm run what SHELL says.  A test that did not set it
+# would run the shell of whoever runs the tests, with their settings (Ted).
+sh_none=""
+for f in $(find tests -name '*.sh' ! -path 'tests/out/*'); do
+    grep -q '^export SHELL=/bin/sh ' "$f" || grep -qE '^\. .*/(display|window)\.sh"$' "$f" || sh_none="$sh_none $f"
+done
+if [ -z "$sh_none" ] && [ "$SHELL" = /bin/sh ]; then
+    ok "every script of the tests sets SHELL itself"
+else
+    bad "every script of the tests sets SHELL itself" "not in:$sh_none"
+fi
+
 chmod -R u+rwx "$S9" 2> /dev/null
 
 fi      # section 23
@@ -3914,6 +4090,32 @@ if section 24; then
 # memory left behind must be the same.
 LE="$OUT/learn"
 mkdir -p "$LE"
+
+# Its folder in TMPDIR is gone after every way out: C it can write, gcc
+# refusing the C or an option, a function that is not there, a name JP10
+# cannot have, and a function it refuses.
+LT=$OUT/learn/tmp         # said in full: it is removed
+rm -rf "$LT"
+mkdir -p "$LT"
+cp learn/count.c "$LE/2count.c"
+cp learn/count.c "$LE/loop.c"
+left=
+for try in "0 learn/count.c" "1 tests/learn/broken.c" "1 learn/count.c -- -fno-such-option" "1 learn/count.c nothing" \
+           "1 $LE/2count.c" "1 $LE/loop.c" "1 learn/bits.c"; do
+    TMPDIR=$PWD/$LT $JP10 learn ${try#* } > "$LE/left.out" 2>&1
+    status=$?
+    if [ $status != "${try%% *}" ] || [ -n "$(ls -A "$LT")" ]; then
+        left="$left jp10 learn ${try#* }: status $status, left $(ls -A "$LT");"
+        rm -rf "$LT"
+        mkdir "$LT"
+    fi
+done
+if [ -z "$left" ]; then
+    ok "learn: nothing is left in TMPDIR, whether it works or not (gcc refusing the C, and five more)"
+else
+    bad "learn: nothing is left in TMPDIR" "$left"
+fi
+
 learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/ if not given)
     src="${2:-learn}/$1.c"
     $JP10 learn "$src" > "$LE/$1.j10" 2> "$LE/$1.err"
@@ -3979,6 +4181,14 @@ if grep -q '^use cmath$' "$LE/clib.j10" && grep -q '^use cstd$' "$LE/clib.j10" \
 else
     bad "learn: the C library calls" "$(grep -n 'use c\|printf\|perror' "$LE/clib.j10")"
 fi
+learn_lesson casts tests/learn 1        # pointers as another kind, and divisions C cuts
+if [ "$(grep -c '^#   why:  gcc: i*div[lq] .* leaves a \(quotient\|remainder\) of \(64\|32\) bits, and only the low .*decision 1)$' "$LE/casts.j10")" = 3 ] \
+   && ! grep -q "jp10's own check" "$LE/casts.j10" && grep -q 'not written in JP10: cut_quotient cut_remainder cut_int$' "$LE/casts.err" \
+   && grep -q '^ *mov malloc(8) as \*two, t' "$LE/casts.j10" && grep -q 'call memset(a as \*u8, 0, ' "$LE/casts.j10"; then
+    ok "learn: a pointer passed or returned as another kind gets its as, and a division C cuts short is refused by decision 1"
+else
+    bad "learn: pointers as another kind, and divisions C cuts short" "$(grep -n ' as \*\|why' "$LE/casts.j10")"
+fi
 # a struct refused for one of its fields goes from the top of the output,
 # and one its other fields brought in stays only where a function uses it
 $JP10 learn tests/learn/closed.c > "$LE/closed.j10" 2> "$LE/closed.err"
@@ -4003,7 +4213,7 @@ else
     bad "learn: the refused parity" "$(cat "$LE/bits.err")"
 fi
 # what jp10 learn writes must build as it is, with nothing to say
-for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib; do
+for lesson in count length largest reverse pairs months fib divide bits primes widen inplace items list clib casts; do
     if (cd "$LE" && $JP10_ABS check "$lesson.j10") > "$LE/check.out" 2>&1 && [ ! -s "$LE/check.out" ]; then
         ok "learn: $lesson.j10 checks with no error or warning"
     else
@@ -4150,7 +4360,7 @@ if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/c
 else
     bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
 fi
-if ! gcc -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
+if ! gcc $FORTIFY -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
         > "$LR/randagree.build" 2>&1 \
    || ! "$LR/randagree" rnd "$LR" $RANDOM_INPUTS > "$LR/rnd.counts" 2>&1; then
     bad "learnagree on the random functions" "$(head -5 "$LR/randagree.build" "$LR/rnd.counts")"
@@ -4476,9 +4686,9 @@ sdl_run() {
 
 if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
     skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL" 40
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$SD/gcc.err" 2>&1 \
-     || ! gcc -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
+     || ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
          $(pkg-config --cflags --libs sdl2) >> "$SD/gcc.err" 2>&1; then
     bad "tests/tools/sdlcount.c builds" "$(head -5 "$SD/gcc.err")"
 else
@@ -4761,7 +4971,7 @@ wall_broken() { # MUT
 }
 if [ ! -x "$SD/sdlwindow" ] || [ ! -f "$SD/sdlcount.so" ]; then
     skip "lightwall in its window (section 25)" "$NEED_SDL" $(count_of lightwall-window)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$WIN/gcc.err" 2>&1; then
     bad "tests/tools/sdltimes.c builds" "$(head -5 "$WIN/gcc.err")"
 else
@@ -5032,39 +5242,73 @@ done
 
 # Math in a line, one paragraph for each line of pandoc-math.txt that begins
 # with = or !: pandoc must read the first kind as mdshow does, and the second
-# kind otherwise, for the reason that stands there.
-md_pandoc() {
-    list=tests/mdedit/pandoc-math.txt
-    sed -n 's/^[=!] //p' $list | sed 's/$/\n/' > "$MD/pandoc.md"
-    "$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+# kind otherwise, for the reason that stands there.  A line with < has what an
+# older pandoc may make of the one above it.
+MATHS=tests/mdedit/pandoc-math.txt
+md_maths_agree() {  # VERSION OURS THEIRS: "right", or the first that is not
+    awk -v HAVE="$1" '
+        function older(a, b,    x, y, i, n, m) {        # is version a before b?
+            n = split(a, x, "."); m = split(b, y, ".")
+            for (i = 1; i <= n || i <= m; i++)
+                if (x[i] + 0 != y[i] + 0) return x[i] + 0 < y[i] + 0
+            return 0
+        }
+        FILENAME == ARGV[1] && /^[=!] / { line[++n] = $0 }
+        FILENAME == ARGV[1] && /^< / {
+            if (older(HAVE, $2)) { html = $0; sub(/^< [^ ]* /, "", html); once[n] = html }
+        }
+        FILENAME == ARGV[1] { next }
+        FILENAME == ARGV[2] { ours[++a] = $0; next }
+        { theirs[++b] = $0 }
+        END {
+            if (HAVE !~ /^[0-9]+[.][0-9.]*$/) { print "pandoc does not say its version: " HAVE; exit }
+            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
+            for (i = 1; i <= n; i++)
+                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i]) && !(i in once && once[i] == theirs[i])) {
+                    print "line " line[i] ": mdshow " ours[i] ", pandoc " HAVE " " theirs[i]
+                    exit
+                }
+            print "right"
+        }' $MATHS "$2" "$3"
+}
+sed -n 's/^[=!] //p' $MATHS | sed 's/$/\n/' > "$MD/pandoc.md"
+"$MD/normal/mdshow" --html "$MD/pandoc.md" | sed 's/&quot;/"/g' > "$MD/pandoc.ours"
+if ! command -v pandoc > /dev/null 2>&1; then
+    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
+else
     pandoc -f commonmark+tex_math_dollars -t html --mathjax --wrap=preserve "$MD/pandoc.md" 2> /dev/null \
         | sed 's/&quot;/"/g
                s/<span class="math inline">\\(/<span class="math">/g
                s/<span class="math display">\\\[/<span class="math">/g
                s/\\[])]<\/span>/<\/span>/g' > "$MD/pandoc.theirs"
-    awk '
-        FILENAME == ARGV[1] { if ($0 ~ /^[=!] /) line[++n] = $0; next }
-        FILENAME == ARGV[2] { ours[++a] = $0; next }
-        { theirs[++b] = $0 }
-        END {
-            if (n < 20 || a != n || b != n) { print n " lines, " a " of ours, " b " of pandoc"; exit }
-            for (i = 1; i <= n; i++)
-                if ((substr(line[i], 1, 1) == "=") != (ours[i] == theirs[i])) {
-                    print "line " line[i] ": mdshow " ours[i] ", pandoc " theirs[i]
-                    exit
-                }
-            print "right"
-        }' $list "$MD/pandoc.ours" "$MD/pandoc.theirs"
-}
-if ! command -v pandoc > /dev/null 2>&1; then
-    skip "markdown: math in a line against pandoc" "$NEED_CMARK"
-else
-    said=$(md_pandoc)
+    version=$(pandoc --version | sed -n '1s/^pandoc[^ ]* //p')
+    said=$(md_maths_agree "$version" "$MD/pandoc.ours" "$MD/pandoc.theirs")
     if [ "$said" = right ]; then
-        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' tests/mdedit/pandoc-math.txt) lines), but for $(grep -c '^! ' tests/mdedit/pandoc-math.txt) that must differ, for the reason in the list"
+        ok "markdown: math in a line is what pandoc makes of it ($(grep -c '^= ' $MATHS) lines), but for $(grep -c '^! ' $MATHS) that must differ, for the reason in the list"
     else
         bad "markdown: math in a line against pandoc" "$said"
     fi
+fi
+# The comparison itself, with no pandoc: an answer of an older one is taken
+# from an older one only, and only where the list has it.
+awk 'FNR == NR { ours[FNR] = $0; next } /^= / { print ours[++n] } /^! / { n++; print "otherwise" }' \
+    "$MD/pandoc.ours" $MATHS > "$MD/pandoc.new"
+awk 'FNR == NR { theirs[FNR] = $0; m = FNR; next } /^[=!] / { n++ } /^< / { sub(/^< [^ ]* /, ""); theirs[n] = $0 }
+    END { for (i = 1; i <= m; i++) print theirs[i] }' "$MD/pandoc.new" $MATHS > "$MD/pandoc.old"
+sed '1s/.*/something else/' "$MD/pandoc.old" > "$MD/pandoc.odd"
+said=
+for try in "3.1.3 old right" "3.9.0.2 old right" "2.9.2 old right" "3.1.3 new right" "3.10 new right" "3.11 new right" \
+           "3.10 old line" "3.10.1 old line" "3.11 old line" "4.0 old line" "3.1.3 odd line"; do
+    set -- $try
+    case $(md_maths_agree $1 "$MD/pandoc.ours" "$MD/pandoc.$2") in
+        $3*) ;;
+        *) said="$said $1 with the $2 answers;" ;;
+    esac
+done
+if [ -z "$said" ] && ! cmp -s "$MD/pandoc.new" "$MD/pandoc.old"; then
+    ok "markdown: what only pandoc before 3.10 makes of math is let pass there, and is a failure from 3.10 on"
+else
+    bad "markdown: the known differences of an older pandoc" "$said"
 fi
 
 "$MD/normal/mdshow" > "$MD/usage" 2>&1; said="$? $(cat "$MD/usage")"
@@ -5136,7 +5380,7 @@ gtk_build() {   # DIR KIND
 }
 if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
     skip "GTK: lib/gtk3.j10 against the headers, and gtkshow (section 27)" "$NEED_GTK" $(count_of gtk)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
         $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$GD/gcc.err" 2>&1; then
     bad "tests/tools/gtksee.c builds" "$(head -5 "$GD/gcc.err")"
 else
@@ -5265,11 +5509,12 @@ if section 28; then
 ED="$OUT/mdparts"
 rm -rf "$ED"
 mkdir -p "$ED"
-md_parts="markdown mdtools mdundo mdfile mdlook"
+md_parts="markdown mdtools mdundo mdfile mdlook mdlive"
 md_part_copy() {    # DIR: the libraries, and the programs that try them
     mkdir -p "$1"
     for part in $md_parts; do cp "apps/mdedit/$part.j10" "$1/"; done
-    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 "$1/"
+    cp tests/mdedit/toolrun.j10 tests/mdedit/undorun.j10 tests/mdedit/filerun.j10 tests/mdedit/lookrun.j10 \
+        tests/mdedit/liverun.j10 "$1/"
 }
 # mdshow says where the blocks are; it is not the one that is tried here
 cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$ED/"
@@ -5308,6 +5553,25 @@ md_by_press_lots() {    # DIR COUNT SEED: the same, in lots of 2,000
         lots=$((lots + 1))
     done
 }
+md_by_edits() {     # DIR COUNT SEED: mdlive against reading all of it again
+    tests/tools/mdedits write $3 $2 "$1/edits.ops" || { echo "no texts"; return; }
+    timeout 100 "$1/liverun" "$1/edits.ops" > "$1/edits.out" 2> "$1/edits.err" || { echo "liverun ended with $?: $(cat "$1/edits.err")"; return; }
+    tests/tools/mdedits check $3 $2 "$1/edits.out" > "$1/edits.said" || head -c 900 "$1/edits.said"
+    grep -q "^$2 texts, read again [0-9]* times, 0 wrong: " "$1/edits.said" || echo "mdedits did not go through all $2"
+    rm -f "$1/edits.out"
+}
+# Typing costs as much in 1 MB as in 10 KB
+md_by_size() {      # DIR
+    timeout 60 tests/tools/mdedits grow "$1/liverun" "$1/size.ops" > "$1/size.said" 2>&1 || { echo "it grows with the text: $(head -c 600 "$1/size.said")"; }
+    rm -f "$1/size.ops"
+}
+md_by_edits_lots() {    # DIR COUNT SEED: the same, in lots of 100 (see above)
+    lots=0
+    while [ $((lots * 100)) -lt $2 ]; do
+        md_by_edits "$1" 100 $(($3 + lots))
+        lots=$((lots + 1))
+    done
+}
 md_by_steps() {     # DIR COUNT SEED: mdundo against the model
     tests/tools/mdsteps "$1/steps.ops" "$1/steps.want" $3 $2 || { echo "no changes"; return; }
     timeout 100 "$1/undorun" "$1/steps.ops" > "$1/steps.out" 2> "$1/steps.err" || { echo "undorun ended with $?"; return; }
@@ -5318,7 +5582,7 @@ for kind in normal junk check; do
     D="$ED/$kind"
     md_part_copy "$D"
     built=yes
-    for p in toolrun undorun filerun lookrun; do
+    for p in toolrun undorun filerun lookrun liverun; do
         jbuild $kind "$D/$p.j10" > "$D/build.out" 2>&1 || { bad "$p builds ($kind build)" "$(head -4 "$D/build.out")"; built=no; }
     done
     [ $built = yes ] || continue
@@ -5332,7 +5596,17 @@ for kind in normal junk check; do
     [ "$JOBS" -gt 1 ] || wait
     nl=$(q 1000 10000)
     md_by_looks "$D" $nl 13 > "$D/by_looks" &
+    [ "$JOBS" -gt 1 ] || wait
+    ne=$(q 400 2000)
+    by_edits=md_by_edits
+    [ $kind != check ] || by_edits=md_by_edits_lots
+    $by_edits "$D" $ne 14 > "$D/by_edits" &
     wait
+    if [ ! -s "$D/by_edits" ]; then
+        ok "mdlive: $ne random texts, each changed again and again, look after every change as when all of it is read afresh, and so does the preview ($kind build)"
+    else
+        bad "mdlive: a text that is changed against one read afresh ($kind build)" "$(cat "$D/by_edits")"
+    fi
     if [ ! -s "$D/by_looks" ]; then
         ok "mdlook: $(cat "$D/looks.count") documents made by hand and $nl random ones look as the model says, each letter of the text and of the preview ($kind build)"
     else
@@ -5364,6 +5638,13 @@ for kind in normal junk check; do
     done < "$D/files.out"
     [ $nlines -gt 0 ] || bad "mdfile's tests ran ($kind build)" "$(tail -3 "$D/files.out")"
 done
+# (alone: it is timed)
+md_by_size "$ED/normal" > "$ED/by_size"
+if [ ! -s "$ED/by_size" ]; then
+    ok "mdlive: $(cat "$ED/normal/size.said"): it does not grow with the text"
+else
+    bad "mdlive: what a letter costs" "$(cat "$ED/by_size")"
+fi
 # A megabyte selected, and a button pressed: no button may go through the
 # text again for each line or mark
 wrong= seen=0
@@ -5404,6 +5685,10 @@ md_part_broken() {  # MUT
         mdlook.j10)
             jbuild normal "$D/lookrun.j10" > "$D/build.out" 2>&1 || return
             md_by_looks "$D" 1000 13 > "$D/said" ;;
+        mdlive.j10)
+            jbuild normal "$D/liverun.j10" > "$D/build.out" 2>&1 || return
+            md_by_edits "$D" 1500 14 > "$D/said"
+            [ -s "$D/said" ] || md_by_size "$D" > "$D/said" ;;
         *)
             jbuild normal "$D/filerun.j10" > "$D/build.out" 2>&1 || return
             sh tests/mdedit/files.sh "$D/files" "$ROOT/$D/filerun" "$ROOT/tests/tools/utf8agree" 2>&1 \
@@ -5443,16 +5728,16 @@ rm -rf "$EW"
 mkdir -p "$EW"
 NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
 NEED_GTK_X11="Xvfb and xdotool (Debian and Ubuntu: apt install xvfb xdotool)"
-ed_build() {        # DIR KIND
-    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" "$1/"
+ed_build() {        # DIR KIND [MUT]
+    cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" tests/tools/mdlooks "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
-    for p in mdedit lookrun toolrun; do
+    for p in mdedit lookrun toolrun mdshow; do
         jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
     done
 }
 if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
     skip "mdedit in a window (section 29)" "$NEED_GTK" $(count_of mdedit)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
         $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$EW/gcc.err" 2>&1; then
     bad "tests/tools/gtksee.c builds" "$(head -5 "$EW/gcc.err")"
 else
@@ -5485,11 +5770,34 @@ else
             mkdir -p "$EW/$short"
             ed_build "$EW/$short" normal "$1" && ed_window $short normal
         }
+        ed_lists() {        # NAME KIND: lists of actions, by hand and random
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/actions.sh "$EW/$1" $2 lists $(q "15 2 40" "15 8 60") > "$EW/$1/lists.out" 2>&1
+        }
+        ed_costs() {        # NAME KIND
+            [ -x "$EW/$1/mdedit" ] || return
+            sh tests/mdedit/actions.sh "$EW/$1" $2 costs > "$EW/$1/costs.out" 2>&1
+        }
+        # The same as ed_broken, by the lists; cost_...: by what typing costs
+        ed_broken_lists() { # MUT
+            export JP10_BROKEN=1
+            short=$(basename "$1" .mut)
+            mkdir -p "$EW/$short"
+            ed_build "$EW/$short" normal "$1" || return
+            case $short in
+                cost_*) ed_costs $short normal; mv "$EW/$short/costs.out" "$EW/$short/x11.out" ;;
+                *) ed_lists $short normal; mv "$EW/$short/lists.out" "$EW/$short/x11.out" ;;
+            esac
+        }
         # (each waits for its window most of the time)
         [ "$JOBS" -gt 1 ] && at_once=4 || at_once=1
         n=0
-        for one in normal junk check tests/mdedit/broken_window/*.mut; do
+        for one in normal junk check costs lists_normal lists_junk lists_check \
+            tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut; do
             case $one in
+                lists_*) ed_lists ${one#lists_} ${one#lists_} & ;;
+                costs) ed_costs normal normal & ;;
+                */broken_actions/*) ed_broken_lists "$one" & ;;
                 *.mut) ed_broken "$one" & ;;
                 *) ed_window $one $one & ;;
             esac
@@ -5497,7 +5805,7 @@ else
             [ $((n % at_once)) != 0 ] || wait
         done
         wait
-        for kind in normal junk check; do
+        for said in normal/x11 junk/x11 check/x11 normal/lists junk/lists check/lists normal/costs; do
             nlines=0
             while IFS= read -r line; do
                 case $line in
@@ -5505,10 +5813,10 @@ else
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
-            done < "$EW/$kind/x11.out"
-            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($kind build)" "$(tail -3 "$EW/$kind/x11.out")"
+            done < "$EW/$said.out"
+            [ $nlines -gt 0 ] || bad "mdedit in a real window ran its tests ($said)" "$(tail -3 "$EW/$said.out")"
         done
-        for mut in tests/mdedit/broken_window/*.mut; do
+        for mut in tests/mdedit/broken_window/*.mut tests/mdedit/broken_actions/*.mut; do
             short=$(basename "$mut" .mut)
             read -r what < "$mut"
             if [ ! -s "$EW/$short/x11.out" ]; then
@@ -5522,6 +5830,347 @@ else
     fi
 fi
 fi      # section 29
+
+# ----------------------------------------------------------------------
+# 30. Stage 12: jpterm's window library, which talks to the X server itself
+# ----------------------------------------------------------------------
+if section 30; then
+
+# Never on the screen in use: tests/jpterm/x11.sh starts an Xvfb for each
+# of its parts, and gives it a home folder of its own.
+XW="$OUT/xwin"
+rm -rf "$XW"
+mkdir -p "$XW"
+# The tables that are made from other files
+if jbuild normal apps/jpterm/font/bdffont.j10 > "$XW/build.out" 2>&1 \
+   && (cd apps/jpterm/font && ./bdffont 9x18.bdf 9x18B.bdf) > "$XW/jpglyphs.j10" \
+   && cmp -s "$XW/jpglyphs.j10" apps/jpterm/jpglyphs.j10; then
+    ok "apps/jpterm/jpglyphs.j10 is what bdffont makes of the two fonts, every byte"
+else
+    bad "apps/jpterm/jpglyphs.j10 is what bdffont makes of the two fonts" "$(head -4 "$XW/build.out")" \
+        "$(diff apps/jpterm/jpglyphs.j10 "$XW/jpglyphs.j10" | head -4)"
+fi
+xw_missing=""
+for tool in Xvfb xdotool xauth setxkbmap; do
+    have $tool || xw_missing="$xw_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] && [ -f /usr/include/X11/keysymdef.h ] || xw_missing="$xw_missing Xlib's headers"
+xw_build() {        # DIR KIND [MUT]
+    mkdir -p "$1"
+    cp apps/jpterm/*.j10 tests/jpterm/keydrive.j10 tests/tools/fontpaint tests/tools/xfake "$XW/xside" "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    for p in xdemo keydrive; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+}
+if [ -n "$xw_missing" ]; then
+    skip "xwin, a window with system calls only, on an X display of its own (section 30)" \
+        "${xw_missing# } (Debian and Ubuntu: apt install xvfb xdotool xauth x11-xkb-utils libx11-dev)" $(count_of xwin)
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$XW/xside" tests/tools/xside.c -lX11 > "$XW/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c builds" "$(head -5 "$XW/gcc.err")"
+else
+    if sh apps/jpterm/font/keysyms.sh > "$XW/xsyms.j10" && cmp -s "$XW/xsyms.j10" apps/jpterm/xsyms.j10; then
+        ok "apps/jpterm/xsyms.j10 is what keysyms.sh makes of X's header, every byte"
+    else
+        bad "apps/jpterm/xsyms.j10 is what keysyms.sh makes of X's header" "$(diff apps/jpterm/xsyms.j10 "$XW/xsyms.j10" | head -4)"
+    fi
+    xw_parts="look keys allowed wrong gone"
+    for kind in normal junk check; do
+        if ! xw_build "$XW/$kind" $kind; then
+            bad "xdemo and keydrive build ($kind build)" "$(head -4 "$XW/$kind/build.out")"
+        elif [ -n "$(readelf -d "$XW/$kind/xdemo" 2>&1 | grep NEEDED)" ] || nm "$XW/$kind/xdemo" | grep -q ' U '; then
+            bad "xdemo needs no library ($kind build)" "$(readelf -d "$XW/$kind/xdemo" | head -5)"
+        else
+            ok "xdemo needs no C and no other library: $(wc -c < "$XW/$kind/xdemo") bytes in all ($kind build)"
+        fi
+    done
+    xw_broken() {       # MUT, or unbroken: the part its name begins with
+        JP10_BROKEN=1
+        export JP10_BROKEN
+        short=$(basename "$1" .mut)
+        case $1 in
+            unbroken) xw_build "$XW/$short" normal || return; todo=$xw_parts ;;
+            *) xw_build "$XW/$short" normal "$1" || return; todo=${short%%_*} ;;
+        esac
+        for part in $todo; do
+            sh tests/jpterm/x11.sh "$XW/$short" normal $part > "$XW/$short/$part.out" 2>&1 &
+            [ "$JOBS" -gt 1 ] || wait
+        done
+        wait
+        for part in $todo; do cat "$XW/$short/$part.out"; done > "$XW/$short/x11.out"
+    }
+    # (the parts wait for a server or a window most of the time, and wrong for
+    # ten seconds: those three first, together)
+    n=0
+    for one in $(for part in wrong look keys allowed gone; do echo normal/$part junk/$part check/$part; done) \
+        unbroken tests/jpterm/broken/*.mut; do
+        case $one in
+            *.mut|unbroken) xw_broken "$one" & ;;
+            *) [ ! -x "$XW/${one%/*}/keydrive" ] \
+                   || sh tests/jpterm/x11.sh "$XW/${one%/*}" ${one%/*} ${one#*/} > "$XW/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $xw_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$XW/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "xwin ran its tests ($part, $kind build)" "$(tail -3 "$XW/$kind/$part.out")"
+        done
+    done
+    # the copy with nothing broken passes, so that what fails below is the break
+    if [ "$(grep -c '^pass ' "$XW/unbroken/x11.out")" -ge 30 ] && ! grep -q '^FAIL ' "$XW/unbroken/x11.out"; then
+        ok "a copy of xwin with nothing broken passes as the broken ones are tried"
+    else
+        bad "a copy of xwin with nothing broken passes" "$(grep -A4 '^FAIL ' "$XW/unbroken/x11.out" | head -8)"
+    fi
+    for mut in tests/jpterm/broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$XW/$short/x11.out" ]; then
+            bad "xwin's broken copy $short builds and runs" "$(head -4 "$XW/$short/build.out")"
+        elif grep -q '^FAIL ' "$XW/$short/x11.out"; then
+            ok "broken copy of xwin caught: ${what#\# } ($(grep -m1 '^FAIL ' "$XW/$short/x11.out" | cut -c6-))"
+        else
+            bad "broken copy of xwin not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 30
+
+# ----------------------------------------------------------------------
+# 31. Stage 12: jpterm's screen model against tmux and xterm
+# ----------------------------------------------------------------------
+if section 31; then
+
+# No window: tests/tools/screenagree runs tmux on a socket of its own with no
+# settings, and what xterm shows is recorded (tests/jpterm/record-screens.sh).
+JS="$OUT/jpscreen"
+rm -rf "$JS"
+mkdir -p "$JS"
+JT=tests/jpterm
+js_random=$(q 400 4000)
+js_build() {        # DIR KIND [MUT]
+    mkdir -p "$1/work"
+    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    jbuild $2 "$1/jpshow.j10" > "$1/build.out" 2>&1
+}
+tests/tools/screenagree bytes 1 $(q 1000 10000) > "$JS/many"
+js_new_tmux=""
+if have tmux; then
+    case $(tmux -V) in
+        "tmux 3."[89]*|"tmux 3."[1-9][0-9]*|"tmux "[4-9]*) js_new_tmux=yes ;;
+    esac
+fi
+js_says() {         # DIR WHAT...: screenagree's answer, in $said
+    js_dir=$1
+    js_what=$2
+    shift 2
+    said=$(timeout 300 tests/tools/screenagree "$js_dir/jpshow" "$js_dir/work" $js_what "$@" 2>&1) || return
+    case $said in *" cases, as "*|*" recordings, "*|*" random sequences, "*) ;; *) return 1 ;; esac    # it has to say so
+}
+# Each check prints a line that begins with pass or FAIL
+js_check() {        # DIR KIND
+    d=$1
+    say() { if [ "$1" = 0 ]; then echo "pass jpscreen: $2 ($3 build)"; else echo "FAIL jpscreen: $2 ($3 build)"; echo "$said" | head -6 | sed 's/^/      /'; fi; }
+    js_says $d xterm $JT/screens.cases $JT/screens.differ $JT/screens.xterm
+    say $? "each sequence by hand as xterm shows it, and answers" $2
+    said=$(sh $JT/sizes.sh "$d/jpshow" 2>&1) && [ "$said" = "$(grep -vc '^#' $JT/sizes.cases) changes of size" ]
+    say $? "another size: lines cut or padded, the cursor's row kept, on both screens" $2
+    # the same bytes in pieces give the same screen
+    said=""
+    [ -s "$JS/many" ] || said="screenagree made no sequences."
+    for f in "$JS/many" $JT/recorded/*.rec; do
+        "$d/jpshow" 80 24 < "$f" > "$d/whole" 2>&1 || said="$said ${f##*/} fails: $(tail -1 "$d/whole")"
+        for piece in 1 2 3 7; do
+            "$d/jpshow" 80 24 $piece < "$f" 2>&1 | cmp -s - "$d/whole" || said="$said ${f##*/} in pieces of $piece is another screen."
+        done
+    done
+    [ -z "$said" ]
+    say $? "the same bytes in pieces of 1, 2, 3 and 7 give the same screen" $2
+    said=$(for f in "$JS/many" $JT/recorded/*.rec; do "$d/jpshow" 80 24 marks < "$f" 2>&1 || echo "${f##*/}: status $?"; done)
+    [ -z "$said" ]
+    say $? "each row that changes is marked" $2
+    # any size at any time; jpshow ends with 4 when memory is not given back
+    sizes=$(awk 'BEGIN { at = 0; for (i = 0; i < 90; i++) { at = at + 1 + (i * 7919) % 700; printf "%d %d %d ", at, 1 + (i * 37) % 150, 1 + (i * 23) % 50 } }')
+    "$d/jpshow" 80 24 0 $sizes < "$JS/many" > "$d/whole" 2>&1
+    said="status $?"
+    "$d/jpshow" 80 24 5 $sizes < "$JS/many" 2>&1 | cmp - "$d/whole" > "$d/cmp" 2>&1 || said="$said $(cat "$d/cmp")"
+    [ "$said" = "status 0" ]
+    say $? "90 sizes while bytes come, and no memory kept" $2
+    awk '/ : u(32|8)\[RUNS\]/ { k++; next } k { gsub(/[,}]/, ""); for (i = 1; i <= NF; i++) v[k, ++n[k]] = $i }
+        END { print "128 159 0"; for (i = 1; i <= n[1]; i++) print v[1, i], v[2, i], v[3, i] }' "$d/jpwide.j10" > "$d/widths"
+    said=$("$d/jpshow" widths 2>&1 | diff "$d/widths" - | head -4)
+    [ -s "$d/widths" ] && [ -z "$said" ]
+    say $? "every character is as wide as the table says" $2
+    [ -n "$js_new_tmux" ] || return
+    js_says $d cases $JT/screens.cases $JT/screens.differ
+    say $? "each sequence by hand as tmux shows it: characters, colours, styles, cursor, modes, title" $2
+    js_says $d recorded $JT/recorded/*.rec
+    say $? "what bash, less and vi send, stopped at 144 places, as tmux shows it" $2
+    js_says $d random 1 $js_random
+    say $? "$js_random random sequences as tmux shows them" $2
+}
+for kind in normal junk check; do
+    if js_build "$JS/$kind" $kind; then js_check "$JS/$kind" $kind > "$JS/$kind/out" 2>&1; else echo "FAIL jpshow builds ($kind build)" > "$JS/$kind/out"; cat "$JS/$kind/build.out" >> "$JS/$kind/out"; fi &
+    [ "$JOBS" -gt 1 ] || wait
+done
+wait
+for kind in normal junk check; do
+    while IFS= read -r line; do
+        case $line in
+            "pass "*) ok "${line#pass }" ;;
+            "FAIL "*) bad "${line#FAIL }" ;;
+            *) echo "$line" ;;
+        esac
+    done < "$JS/$kind/out"
+done
+if [ -z "$js_new_tmux" ]; then
+    skip "jpscreen against tmux (section 31)" "tmux 3.8 or newer: an older one does other things in other ways" $(count_of jpscreen-tmux)
+fi
+# the table of widths, where the C library is the one it was made from
+if [ ! -f /usr/share/i18n/charmaps/UTF-8.gz ] || ! grep -q "^# $(getconf GNU_LIBC_VERSION)\. " apps/jpterm/jpwide.j10; then
+    skip "apps/jpterm/jpwide.j10 is what widths.sh makes" "the characters of the glibc it was made from (Debian: apt install locales)" $(count_of jpscreen-widths)
+elif sh apps/jpterm/font/widths.sh > "$JS/jpwide.j10" && cmp -s "$JS/jpwide.j10" apps/jpterm/jpwide.j10; then
+    ok "apps/jpterm/jpwide.j10 is what widths.sh makes of glibc's table, every byte"
+else
+    bad "apps/jpterm/jpwide.j10 is what widths.sh makes" "$(diff apps/jpterm/jpwide.j10 "$JS/jpwide.j10" | head -4)"
+fi
+# Broken copies.  Those named tmux_ go wrong in what only tmux shows, and are
+# among the skipped above without it; the others are found without it.
+n=0
+js_muts=$(ls $JT/screen-broken/*.mut)
+[ -n "$js_new_tmux" ] || js_muts=$(ls $JT/screen-broken/*.mut | grep -v /tmux_)
+for mut in $js_muts; do
+    short=$(basename "$mut" .mut)
+    (
+        case $short in tmux_*) ;; *) js_new_tmux="" ;; esac
+        js_build "$JS/$short" check "$mut" && js_check "$JS/$short" check > "$JS/$short/out" 2>&1
+    ) &
+    n=$((n + 1))
+    [ "$JOBS" -gt 1 ] && [ $((n % JOBS)) != 0 ] || wait
+done
+wait
+for mut in $js_muts; do
+    short=$(basename "$mut" .mut)
+    read -r what < "$mut"
+    if [ ! -s "$JS/$short/out" ]; then
+        bad "jpscreen's broken copy $short builds and runs" "$(head -4 "$JS/$short/build.out")"
+    elif grep -q '^FAIL ' "$JS/$short/out"; then
+        ok "broken copy of jpscreen caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JS/$short/out" | cut -c6-))"
+    else
+        bad "broken copy of jpscreen not caught: ${what#\# }"
+    fi
+done
+fi      # section 31
+
+# ----------------------------------------------------------------------
+# 32. Stage 12: jpterm itself, in a window
+# ----------------------------------------------------------------------
+if section 32; then
+
+# Never on the screen in use, and never your shell or your home folder:
+# tests/jpterm/term.sh sees to both, and real.sh, which has the real programs.
+JR="$OUT/jpterm"
+rm -rf "$JR"
+mkdir -p "$JR"
+JT=tests/jpterm
+jt_missing=""
+for tool in Xvfb xdotool bash; do
+    have $tool || jt_missing="$jt_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] || jt_missing="$jt_missing Xlib's headers"
+jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which counts its memory
+    mkdir -p "$1/heap"
+    cp apps/jpterm/*.j10 $JT/jpshow.j10 tests/tools/fontpaint tests/tools/xfake tests/tools/termscene tests/tools/ptyrun "$JR/xside" "$JR"/many.* "$1/"
+    mkdir -p "$1/programs"
+    cp "$JR"/programs/* "$1/programs/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    cp "$1"/*.j10 "$1/heap/"
+    tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
+    for p in jpterm jpshow heap/jpterm; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+    mv "$1/heap/jpterm" "$1/jpterm-heap"
+}
+if [ -n "$jt_missing" ]; then
+    skip "jpterm in a window, on an X display of its own (section 32)" \
+        "${jt_missing# } (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)" $(count_of jpterm)
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JR/xside" tests/tools/xside.c -lX11 > "$JR/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c builds" "$(head -5 "$JR/gcc.err")"
+else
+    for k in $(q "1 2" "1 2 3 4 5 6 7 8 9 10 11 12"); do tests/tools/screenagree bytes $((k * 1000)) 40 > "$JR/many.$k"; done
+    for f in "$JR"/many.*; do [ -s "$f" ] || bad "screenagree makes sequences for jpterm" "${f##*/} is empty"; done
+    mkdir -p "$JR/programs"
+    for f in tests/menu tests/term/keys tests/term/fail; do
+        jbuild normal $f.j10 > "$JR/gcc.err" 2>&1 && cp $f "$JR/programs/" || bad "$f builds, to run in jpterm" "$(head -4 "$JR/gcc.err")"
+    done
+    jt_parts="load paint talk ends bash menu keys big shut"
+    if [ -x /usr/bin/less ]; then jt_parts="$jt_parts less"; else skip "less in jpterm (section 32)" "less (Debian and Ubuntu: apt install less)" 3; fi
+    if /usr/bin/vi --version 2> /dev/null | grep -q '^VIM '; then jt_parts="$jt_parts vi"; else skip "vi in jpterm (section 32)" "Vim as vi (Debian and Ubuntu: apt install vim-tiny)" 3; fi
+    jt_script() { case $1 in load|paint|talk|ends) echo $JT/term.sh ;; *) echo $JT/real.sh ;; esac; }     # PART
+    for kind in normal junk check; do
+        if ! jt_build "$JR/$kind" $kind; then
+            bad "jpterm builds ($kind build)" "$(head -4 "$JR/$kind/build.out")"
+        elif [ -n "$(readelf -d "$JR/$kind/jpterm" 2>&1 | grep NEEDED)" ] || nm "$JR/$kind/jpterm" | grep -q ' U '; then
+            bad "jpterm needs no library ($kind build)" "$(readelf -d "$JR/$kind/jpterm" | head -5)"
+        else
+            ok "jpterm needs no C and no other library: $(wc -c < "$JR/$kind/jpterm") bytes in all ($kind build)"
+        fi
+    done
+    jt_broken() {       # MUT: the part its name begins with
+        short=$(basename "$1" .mut)
+        case $short in load_patience) ;; *) JP10_BROKEN=1; export JP10_BROKEN ;; esac      # (that one takes its time)
+        jt_build "$JR/$short" normal "$1" || return
+        sh $(jt_script ${short%%_*}) "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
+    }
+    # (they wait most of the time)
+    n=0
+    for one in $(for part in $jt_parts; do echo normal/$part junk/$part check/$part; done) $JT/term-broken/*.mut; do
+        case $one in
+            *.mut) jt_broken "$one" & ;;
+            *) [ ! -x "$JR/${one%/*}/jpterm-heap" ] \
+                   || sh $(jt_script ${one#*/}) "$JR/${one%/*}" ${one%/*} ${one#*/} > "$JR/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 4)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $jt_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$JR/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "jpterm ran its tests ($part, $kind build)" "$(tail -3 "$JR/$kind/$part.out")"
+        done
+    done
+    for mut in $JT/term-broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$JR/$short/term.out" ]; then
+            bad "jpterm's broken copy $short builds and runs" "$(head -4 "$JR/$short/build.out")"
+        elif grep -q '^FAIL ' "$JR/$short/term.out"; then
+            ok "broken copy of jpterm caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JR/$short/term.out" | cut -c6-))"
+        else
+            bad "broken copy of jpterm not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 32
 
 section_end
 

@@ -102,6 +102,10 @@
 /tests/sort/sortcheck
 /tests/sort/sortbad
 /tests/strbuf/strbufdrive
+/tests/process/processdrive
+/tests/process/withc
+/tests/tools/proctell
+/tests/tools/noreap
 /tests/hash/hashcheck
 /tests/dupes
 /bench/primes/primes
@@ -127,6 +131,8 @@
 /tests/tools/mdplaces
 /tests/tools/stopat
 /tests/tools/mdpress
+/tests/tools/mdedits
+/tests/tools/mdacts
 /tests/tools/mdsteps
 /tests/tools/utf8agree
 /tests/tools/mdlooks
@@ -137,3 +143,12 @@
 /tests/mdedit/undorun
 /apps/mdedit/mdshow
 /tests/gtk/gtkshow
+/tests/tools/fontpaint
+/tests/tools/xfake
+/tests/tools/screenagree
+/tests/tools/termscene
+/tests/jpterm/keydrive
+/tests/jpterm/jpshow
+/apps/jpterm/jpterm
+/apps/jpterm/xdemo
+/apps/jpterm/font/bdffont

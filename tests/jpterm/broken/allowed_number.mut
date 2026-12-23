@@ -1,0 +1,7 @@
+# The first cookie is taken, whatever its display.
+file xconn.j10
+old
+                mov number_is(q, length, display), n
+                if n = 0 { mov 0, right }
+new
+end

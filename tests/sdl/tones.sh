@@ -6,6 +6,7 @@
 # FILE holds 16-bit samples, on one channel or two.  Silence aside, it must
 # be N tones and nothing else: each 88 half waves of 50 samples, 6000 then
 # -6000 in turn.  Prints what it found; exit status 1 if it is not that.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 [ -f "$1" ] || { echo "there is no $1"; exit 1; }
 od -An -v -w2 -td2 "$1" | awk -v tones="$2" '
     function half() {

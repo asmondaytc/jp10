@@ -1,0 +1,7 @@
+# The child ends by C's exit, so C's text comes out twice.
+file lib/process.j10
+old
+    call exit_group(127)
+new
+    call exit(127)
+end

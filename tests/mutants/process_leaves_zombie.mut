@@ -1,0 +1,7 @@
+# run_forget does not collect the child in the middle: a zombie.
+file lib/process.j10
+old
+                    if more != 0 { call wait_for(pid) }
+new
+                    if more != 0 { mov 0, n }
+end

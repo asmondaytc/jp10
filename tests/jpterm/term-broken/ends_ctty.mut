@@ -1,0 +1,10 @@
+# The terminal is not the program's own: nothing tells it that the window closed.
+file jppty.j10
+old
+    mov open(q, O_RDWR), fd
+    mov fd, r
+    if r >= 0 { mov ioctl(fd, TAKE, 0), r }
+new
+    mov open(q, O_RDWR + 0x100), fd    # O_NOCTTY
+    mov fd, r
+end

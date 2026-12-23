@@ -1,0 +1,7 @@
+# A program that stops reading ends this one, by SIGPIPE.
+file lib/process.j10
+old
+        call hold(2, SIG_IGN)          # writing to one that has ended is an error,
+new
+
+end

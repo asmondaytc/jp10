@@ -1,0 +1,348 @@
+######################################################################
+##  bdffont.j10: two BDF fonts into jpglyphs.j10 (stage 12)
+######################################################################
+#   bdffont REGULAR.bdf BOLD.bdf > jpglyphs.j10
+#
+# Every glyph has to be 9 pixels wide and 18 high, and their codes have to
+# go up, as in the two files beside this one.  A row of pixels becomes a
+# number whose bit 0 is the pixel on the left: the order X wants on this
+# kind of computer, so drawing is a shift and an or.
+program bdffont
+use print
+use heap
+use files
+
+const   HIGH   = 18
+        MOST   = 8192                  # glyphs of both fonts together
+
+data    nglyphs : i64 = 0
+        nruns   : i64 = 0
+
+buffers codes   : u32[MOST]
+        rows    : u16[MOST * HIGH]
+        first   : u32[MOST]            # codes that follow each other are a run
+        last    : u32[MOST]
+        at      : i64[MOST]            # the glyph of its first code
+
+functions
+    bad(rdi path: reads *u8, rsi line: i64, rdx why: reads *u8)
+        returns never
+    # Does the text at p begin with word?  Then what comes after it, else 0.
+    after(rdi p: reads *u8, rsi word: reads *u8)
+        returns rax rest: reads *u8
+        changes rcx, rdi, rsi
+    number(rdi p: reads *u8)           # in decimal, to the first other character
+        returns rax n: u32
+        changes rcx, rdi
+    row_of(rdi p: reads *u8)           # 4 hexadecimal digits, turned round
+        returns rax row: u32           # over 0x1FF: it is not a row of 9 pixels
+        changes rcx, rdx, rdi, r8
+    read_font(rdi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes nglyphs, codes, rows
+    find_runs(rdi from: i64)           # of the glyphs from there on
+        changes rax, rcx, rdi, r8, r9, nruns, first, last, at
+        uses    nglyphs, codes
+    write_runs(rdi name: reads *u8, rsi from: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    nruns, first, last, at
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function bad {
+    call eprint("bdffont: ", path, ":", line, ": ", why, "\n")
+    call exit(1)
+}
+
+function after {
+    regs  rcx c : u8
+
+    loop {
+        mov word[0], c
+        cmp 0, c
+        je break
+        if p[0] != c {
+            mov 0, rest
+            return
+        }
+        add 1, p
+        add 1, word
+    }
+    mov p, rest
+}
+
+function number {
+    regs  rcx c : u32
+
+    mov 0, n
+    loop {
+        mov p[0], c
+        sub '0', c
+        cmp 9, c
+        ja break
+        imul 10, n
+        add c, n
+        add 1, p
+    }
+}
+
+function row_of {
+    regs  rcx c    : u32
+          rdx left : i32
+          r8  bits : u32
+
+    mov 0, bits
+    mov 4, left
+    loop {
+        mov p[0], c
+        add 1, p
+        if c >= 'A' && c <= 'F' {
+            sub 'A' - 10, c
+        } else {
+            sub '0', c
+            if c > 9 {
+                mov 0xFFFF, row
+                return
+            }
+        }
+        shl 4, bits
+        or c, bits
+        dec left
+    } jne
+    mov bits, c
+    and 0x7F, c                        # beyond the 9th pixel
+    if c != 0 {
+        mov 0xFFFF, row
+        return
+    }
+    mov 0, row
+    mov 16, left
+    loop {                             # bit 15, the pixel on the left, to bit 0
+        mov bits, c
+        and 1, c
+        shr 1, bits
+        shl 1, row
+        or c, row
+        dec left
+    } jne
+}
+
+function read_font {
+    stack bytes : *u8
+          size  : i64
+    regs  rbx p     : reads *u8
+          r12 line  : i64
+          r13 left  : i64              # rows of this glyph still to come
+          r14 name  : reads *u8
+          r15 have  : i64              # 1: this glyph has a code and the right size
+          rdi out   : **u8
+          rsi out_n : *i64
+          rax s     : i64
+          rax q     : reads *u8
+          rax n     : u32
+          rcx k     : i64
+          rdx kk    : i64
+          rax c     : u8
+
+    preserve rbx, r12, r13, r14, r15 {
+        mov path, name
+        lea bytes, out
+        lea size, out_n
+        mov file_read_all(name, out, out_n), s
+        if s < 0 { call bad(name, 0, "cannot be read") }
+        mov bytes, p
+        mov 0, line
+        mov 0, left
+        mov 0, have
+        loop {
+            cmp 0, p[0]
+            je break
+            inc line
+            if left > 0 {
+                mov row_of(p), n
+                if n > 0x1FF { call bad(name, line, "not a row of 9 pixels") }
+                mov nglyphs, k
+                imul HIGH, k
+                add HIGH, k
+                sub left, k
+                fit n, rows[k]
+                je { call exit(1) }
+                dec left
+                if left = 0 { inc nglyphs }
+            } else {
+                mov after(p, "ENCODING "), q
+                if q != 0 {
+                    mov number(q), n
+                    mov nglyphs, k
+                    if k >= MOST { call bad(name, line, "too many glyphs") }
+                    mov n, codes[k]
+                    mov 0, have
+                }
+                mov after(p, "BBX 9 18 0 -4"), q
+                if q != 0 { mov 1, have }
+                mov after(p, "BITMAP"), q
+                if q != 0 {
+                    if have = 0 { call bad(name, line, "a glyph that is not 9 by 18") }
+                    mov HIGH, left
+                    mov 0, have
+                }
+            }
+            loop {                     # the next line
+                mov p[0], c
+                cmp 0, c
+                je break
+                add 1, p
+                cmp '\n', c
+            } jne
+        }
+        if left > 0 { call bad(name, line, "it ends in the middle of a glyph") }
+        call heap_free(bytes)
+    }
+}
+
+function find_runs {
+    regs  rdi k    : i64
+          rcx r    : i64
+          rax c    : u32
+          r8  prev : u32
+          r9  new  : i64
+
+    mov from, k
+    mov 0, r
+    mov 0, prev
+    loop {
+        cmp nglyphs, k
+        jge break
+        mov codes[k], c
+        mov 1, new
+        inc prev
+        if r > 0 && c = prev { mov 0, new }
+        if new != 0 {
+            mov c, first[r]
+            mov k, at[r]
+            inc r
+        }
+        mov c, last[r - 1]
+        mov c, prev
+        inc k
+    }
+    mov r, nruns
+}
+
+function write_runs {
+    regs  rbx what : reads *u8
+          r12 k    : i64
+          r13 part : i64
+          r14 base : i64
+          rax c    : u32
+          rax n    : i64
+
+    preserve rbx, r12, r13, r14 {
+        mov name, what
+        mov from, base
+        mov 0, part
+        loop {                         # three lists: first, last and glyph
+            call print_text("        public ")
+            call print_text(what)
+            if part = 0 { call print_text("_first : u32[") }
+            if part = 1 { call print_text("_last  : u32[") }
+            if part = 2 { call print_text("_glyph : i64[") }
+            call print_i64(nruns)
+            call print_text("] = {")
+            mov 0, k
+            loop {
+                mov k, n
+                and 7, n
+                if n = 0 { call print_text("\n            ") } else { call print_text(" ") }
+                if part = 0 {
+                    mov first[k], c
+                    call print_u64(c)
+                }
+                if part = 1 {
+                    mov last[k], c
+                    call print_u64(c)
+                }
+                if part = 2 { call print_i64(at[k]) }
+                inc k
+                if k < nruns { call print_text(",") }
+                cmp nruns, k
+            } jl
+            call print_text(" }\n")
+            inc part
+            cmp 3, part
+        } jl
+    }
+}
+
+function start {
+    regs  rbx plain : i64
+          r12 k     : i64
+          r13 row   : i64
+          rbp i     : i64
+          rax s     : i64
+          rax c     : u32
+    stack pixels : i64                 # rows of pixels of all the glyphs
+
+    if argc != 3 {
+        call eprint("usage: bdffont REGULAR.bdf BOLD.bdf > jpglyphs.j10\n")
+        call exit(2)
+    }
+    call read_font(argv[1])
+    mov nglyphs, plain
+    call read_font(argv[2])
+    if plain = 0 || plain = nglyphs { call bad(argv[2], 0, "no glyphs") }
+    call print_text("# Made by apps/jpterm/font/bdffont from X's fixed font, 9x18.bdf and\n")
+    call print_text("# 9x18B.bdf, which is in the public domain.  Do not change it by hand.\n")
+    call print_text("#\n# Codes that follow each other are a run: its first code, its last, and\n")
+    call print_text("# the glyph of the first.  A glyph is 18 rows of 9 pixels, from the top;\n")
+    call print_text("# bit 0 is the pixel on the left.\n")
+    call print_text("library jpglyphs\n\nconst   public GLYPHS = ")
+    call print_i64(nglyphs)
+    call print_text("\n")
+    call find_runs(plain)
+    call print_text("        public BOLD_RUNS = ")
+    call print_i64(nruns)
+    call print_text("\n")
+    mov nruns, k                       # both numbers come before the lists
+    mov nglyphs, row
+    mov plain, nglyphs
+    call find_runs(0)
+    call print_text("        public PLAIN_RUNS = ")
+    call print_i64(nruns)
+    call print_text("\n\ndata\n")
+    call write_runs("plain", 0)
+    mov row, nglyphs
+    call find_runs(plain)
+    if nruns != k { call exit(1) }
+    call write_runs("bold", plain)
+    call print_text("        public glyph_rows : u16[GLYPHS * 18] = {\n")
+    mov nglyphs, k
+    imul HIGH, k
+    mov k, pixels
+    mov 0, k
+    mov 0, i
+    loop {
+        call print_text("            ")
+        mov 0, row
+        loop {
+            call print_u64(rows[i])
+            inc i
+            inc row
+            if i < pixels { call print_text(",") } else { call print_text(" }") }
+            if row < HIGH { call print_text(" ") }
+            cmp HIGH, row
+        } jl
+        call print_text("  # ")
+        mov codes[k], c
+        call print_hex(c)
+        call print_text("\n")
+        inc k
+        cmp nglyphs, k
+    } jl
+    mov print_end(), s
+    if s < 0 {
+        call eprint("bdffont: the output could not be written\n")
+        call exit(1)
+    }
+    call exit(0)
+}

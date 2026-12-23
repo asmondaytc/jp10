@@ -11,6 +11,7 @@
 # list and must print the same bytes, and the referee (wallcheck.c, with
 # rules of its own) must agree with every step.  Nothing on the screen in
 # use and not a sound.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 ROOT=$(pwd)
 DIR=$(cd "$1" && pwd)
 KIND=$2

@@ -1,0 +1,582 @@
+######################################################################
+##  xkeys.j10: from a key to the bytes a program reads (stage 12)
+######################################################################
+# The server sends a key's number and which of Shift, Ctrl and the like are
+# down.  What is printed on the key, its keysym, is in a table the server
+# gives once and again when the layout changes (keys_load, and keys_mods for
+# which bit is Alt, Num Lock and AltGr).  key_symbol finds the keysym,
+# key_char its character, and key_bytes what xterm would send for it.
+#
+# No window and no server is needed here.  There are no input methods: dead
+# keys (an accent, then a letter) and the Compose key give nothing.
+library xkeys
+use xsyms
+
+const   public MOD_SHIFT = 1           # the bits of a key's state
+        public MOD_LOCK  = 2
+        public MOD_CTRL  = 4
+        public KEY_BYTES = 16          # the most key_bytes gives
+        KEYS     = 256
+        MOST_PER = 8                   # keysyms of one key that are looked at
+
+        SYM_BACKSPACE = 0xFF08         # keysyms
+        SYM_TAB       = 0xFF09
+        SYM_BACK_TAB  = 0xFE20
+        SYM_ENTER     = 0xFF0D
+        SYM_ESCAPE    = 0xFF1B
+        SYM_DELETE    = 0xFFFF
+        SYM_F1        = 0xFFBE
+        SYM_F12       = 0xFFC9
+        SYM_NUM_LOCK  = 0xFF7F
+        SYM_ALT_L     = 0xFFE9
+        SYM_ALT_R     = 0xFFEA
+        SYM_META_L    = 0xFFE7
+        SYM_META_R    = 0xFFE8
+        SYM_LEVEL3    = 0xFE03         # AltGr
+        SYM_MODE      = 0xFF7E         # its older name
+        PAD_FIRST     = 0xFF80         # the number pad
+        PAD_LAST      = 0xFFBD
+        UNICODE       = 0x01000000
+        UPS      = 61
+
+data    first_code : i32 = 0
+        mod_alt    : u32 = 8           # until keys_mods says so
+        mod_num    : u32 = 16
+        mod_level3 : u32 = 128
+        # Home, Left, Up, Right, Down, Page Up, Page Down, End, Begin
+        # (0xFF50 on): the letter after ESC [, or the number before ~
+        move_end   : u8[9]  = { 'H', 'D', 'A', 'C', 'B', '~', '~', 'F', 'E' }
+        move_n     : u8[9]  = { 1, 1, 1, 1, 1, 5, 6, 1, 1 }
+        # F1 to F12
+        f_n        : u8[12] = { 1, 1, 1, 1, 15, 17, 18, 19, 20, 21, 23, 24 }
+        f_end      : u8[12] = { 'P', 'Q', 'R', 'S', '~', '~', '~', '~', '~', '~', '~', '~' }
+        # the pad's keys from 0xFF95 on, as those of 0xFF50 on: Home, Left,
+        # Up, Right, Down, Page Up, Page Down, End, Begin, Insert, Delete
+        pad_sym    : u32[11] = { 0xFF50, 0xFF51, 0xFF52, 0xFF53, 0xFF54, 0xFF55, 0xFF56, 0xFF57, 0xFF58,
+            0xFF63, 0xFFFF }
+        # Small letters: from, to, 1 where only every second one is small, and
+        # the first one's large letter.  The first that fits counts.
+        up_from    : u32[UPS] = {
+            0xB5, 0x61, 0xE0, 0xF8, 0xFF, 0xDF, 0x131, 0x101, 0x13A, 0x14B, 0x17A, 0x17F, 0x180,
+            0x183, 0x188, 0x18C, 0x192, 0x195, 0x199, 0x19A, 0x19B, 0x19E, 0x1A1, 0x1A8, 0x1AD,
+            0x1B0, 0x1B4, 0x1B9, 0x1BD, 0x1BF, 0x1C5, 0x1C6, 0x1C8, 0x1C9, 0x1CB, 0x1CC, 0x1CE,
+            0x1DD, 0x1DF, 0x1F2, 0x1F3, 0x1F5, 0x1F9, 0x223, 0x23C, 0x23F, 0x242, 0x247, 0x3AC,
+            0x3AD, 0x3B1, 0x3C2, 0x3C3, 0x3CC, 0x3CD, 0x430, 0x450, 0x461, 0x48B, 0x1E01, 0x1EA1 }
+        up_to      : u32[UPS] = {
+            0xB5, 0x7A, 0xF6, 0xFE, 0xFF, 0xDF, 0x131, 0x137, 0x148, 0x177, 0x17E, 0x17F, 0x180,
+            0x185, 0x188, 0x18C, 0x192, 0x195, 0x199, 0x19A, 0x19B, 0x19E, 0x1A5, 0x1A8, 0x1AD,
+            0x1B0, 0x1B6, 0x1B9, 0x1BD, 0x1BF, 0x1C5, 0x1C6, 0x1C8, 0x1C9, 0x1CB, 0x1CC, 0x1DC,
+            0x1DD, 0x1EF, 0x1F2, 0x1F3, 0x1F5, 0x21F, 0x233, 0x23C, 0x240, 0x242, 0x24F, 0x3AC,
+            0x3AF, 0x3C1, 0x3C2, 0x3CB, 0x3CC, 0x3CE, 0x44F, 0x45F, 0x481, 0x4BF, 0x1E95, 0x1EFF }
+        up_odd     : u32[UPS] = {
+            0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            1, 1, 1 }
+        up_first   : u32[UPS] = {
+            0x39C, 0x41, 0xC0, 0xD8, 0x178, 0x1E9E, 0x49, 0x100, 0x139, 0x14A, 0x179, 0x53, 0x243,
+            0x182, 0x187, 0x18B, 0x191, 0x1F6, 0x198, 0x23D, 0xA7DC, 0x220, 0x1A0, 0x1A7, 0x1AC,
+            0x1AF, 0x1B3, 0x1B8, 0x1BC, 0x1F7, 0x1C4, 0x1C4, 0x1C7, 0x1C7, 0x1CA, 0x1CA, 0x1CD,
+            0x18E, 0x1DE, 0x1F1, 0x1F1, 0x1F4, 0x1F8, 0x222, 0x23B, 0x2C7E, 0x241, 0x246, 0x386,
+            0x388, 0x391, 0x3A3, 0x3A3, 0x38C, 0x38E, 0x410, 0x400, 0x460, 0x48A, 0x1E00, 0x1EA0 }
+
+buffers syms : u32[KEYS * MOST_PER]
+
+functions
+    # The server's table: per keysyms for each of n keys, the first being
+    # key number first.
+    public keys_load(rdi p: reads *u32, rsi first: i32, rdx per: i64, rcx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, first_code, syms
+    # The keys that are each of the 8 modifiers, per numbers for each.  Call
+    # it after keys_load.
+    public keys_mods(rdi p: reads *u8, rsi per: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, mod_alt, mod_num, mod_level3
+        uses    syms
+    public key_symbol(rdi number: i32, rsi state: u32)
+        returns rax sym: u32           # 0: none
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    syms, mod_num, mod_level3, keysym_from, keysym_char, up_from, up_to, up_odd, up_first
+    public key_char(rdi sym: u32)
+        returns rax u32                # 0: it stands for no character
+        changes rcx, rdx, rdi, r8, r11
+        uses    keysym_from, keysym_char
+    # What a program in a terminal reads for this key, into out.  moved: 1
+    # when the program asked for ESC O before the arrows (application mode).
+    public key_bytes(rdi sym: u32, rsi state: u32, rdx moved: i32, rcx out: *u8)
+        returns rax n: i64             # how many bytes, 0 to KEY_BYTES
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    keysym_from, keysym_char, mod_alt, move_end, move_n, f_n, f_end, pad_sym
+    public utf8_put(rdi c: u32, rsi out: *u8)  # the bytes of one character
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8, r11
+
+    # ---- the library's own ----
+    upper(rdi c: u32)                  # the large letter of a small one, or c
+        returns rax u32
+        changes rcx, rdx, rdi
+        uses    up_from, up_to, up_odd, up_first
+    byte_put(rdi out: *u8, rsi at: i64, rdx b: u32)    # its low 8 bits
+        changes rdx, r11
+    # ESC [ n ; with last.  A with of 1, no Shift or the like, is left out,
+    # and then an n of 1 too: ESC, lead, last.
+    code_put(rdi out: *u8, rsi n: i64, rdx last: u8, rcx with: i64, r8 lead: u8)
+        returns rax at: i64            # how many bytes
+        changes rcx, rdx, rsi, r9, r10, r11
+
+code
+function byte_put {
+    regs  rdx low : u32
+
+    and 0xFF, b
+    fit b, out[at]
+    je { mov 0, out[at] }              # it always fits: skip
+}
+
+function utf8_put {
+    regs  r8  all : u32
+          rcx o   : *u8
+          rdi o_  : *u8
+          rsi at  : i64
+          rdx b   : u32
+
+    mov c, all
+    mov out, o
+    mov o, o_
+    mov 0, at
+    mov 1, n
+    if all < 0x80 {
+        call byte_put(o_, at, all)
+        return
+    }
+    if all < 0x800 {
+        mov 2, n
+        mov all, b
+        shr 6, b
+        or 0xC0, b
+        call byte_put(o_, 0, b)
+    } else {
+        if all < 0x10000 {
+            mov 3, n
+            mov all, b
+            shr 12, b
+            or 0xE0, b
+            call byte_put(o_, 0, b)
+        } else {
+            mov 4, n
+            mov all, b
+            shr 18, b
+            or 0xF0, b
+            call byte_put(o_, 0, b)
+            mov all, b
+            shr 12, b
+            and 0x3F, b
+            or 0x80, b
+            call byte_put(o_, 1, b)
+        }
+        mov all, b
+        shr 6, b
+        and 0x3F, b
+        or 0x80, b
+        mov n, at
+        sub 2, at
+        call byte_put(o_, at, b)
+    }
+    mov all, b
+    and 0x3F, b
+    or 0x80, b
+    mov n, at
+    dec at
+    call byte_put(o_, at, b)
+}
+
+function keys_load {
+    regs  r8  kc   : i64
+          r9  k    : i64
+          r10 to   : i64
+          rax sym  : u32
+          rsi each : i64
+
+    mov first, first_code
+    mov first, kc
+    mov 0, to
+    loop {                             # keys the server says nothing about
+        mov 0, syms[to]
+        inc to
+        cmp KEYS * MOST_PER, to
+    } jl
+    loop {
+        cmp 0, n
+        jle break
+        if kc < 0 || kc >= KEYS { break }
+        mov kc, to
+        imul MOST_PER, to
+        mov 0, k
+        loop {
+            cmp per, k
+            jge break
+            if k < MOST_PER {
+                mov p[k], sym
+                mov sym, syms[to]
+                inc to
+            }
+            inc k
+        }
+        mov per, each
+        shl 2, each
+        add each, p
+        inc kc
+        dec n
+    }
+}
+
+function keys_mods {
+    regs  r8  m    : i64               # which modifier
+          r9  k    : i64
+          r10 bit  : u32
+          rcx at   : i64
+          rax kc   : i64
+          rdx sym  : u32
+          r11 j    : i64
+
+    mov 0, m
+    mov 1, bit
+    loop {
+        mov 0, k
+        loop {
+            cmp per, k
+            jge break
+            mov p[0], kc
+            add 1, p
+            inc k
+            cmp 0, kc
+            je continue
+            imul MOST_PER, kc
+            mov 0, j
+            loop {
+                mov syms[kc], sym
+                if m >= 3 {            # Shift, Lock and Ctrl are always the same
+                    if sym >= SYM_META_L && sym <= SYM_ALT_R { mov bit, mod_alt }
+                    if sym = SYM_NUM_LOCK { mov bit, mod_num }
+                    if sym = SYM_LEVEL3 || sym = SYM_MODE { mov bit, mod_level3 }
+                }
+                inc kc
+                inc j
+                cmp MOST_PER, j
+            } jl
+        }
+        shl 1, bit
+        inc m
+        cmp 8, m
+    } jl
+}
+
+function key_char {
+    regs  rcx low : i64
+          rdx mid : i64
+          r8  far : i64
+          r11 s   : u32
+
+    if sym >= ' ' && sym <= '~' { return sym }
+    if sym >= 0xA0 && sym <= 0xFF { return sym }
+    if sym >= UNICODE + 0xA0 && sym <= UNICODE + 0x10FFFF {
+        sub UNICODE, sym
+        return sym
+    }
+    if sym >= PAD_FIRST && sym <= PAD_LAST {       # the number pad's 0 to 9 * + , - . / =
+        sub PAD_FIRST, sym
+        if sym = 0 || (sym >= 0x2A && sym <= 0x39) || sym = 0x3D {
+            if sym = 0 { mov ' ', sym }
+            return sym
+        }
+        return 0
+    }
+    mov 0, low
+    mov KEYSYMS, far
+    loop {
+        cmp far, low
+        jge break
+        mov low, mid
+        add far, mid
+        sar 1, mid
+        mov keysym_from[mid], s
+        if s = sym {
+            mov keysym_char[mid], s
+            return s
+        }
+        if s < sym {
+            mov mid, low
+            inc low
+        } else {
+            mov mid, far
+        }
+    }
+    return 0
+}
+
+function upper {
+    regs  rcx k   : i64
+          rdx off : u32
+
+    mov 0, k
+    loop {
+        if c >= up_from[k] && c <= up_to[k] {
+            mov c, off
+            sub up_from[k], off
+            and up_odd[k], off
+            if off = 0 {
+                sub up_from[k], c
+                add up_first[k], c
+            }
+            return c
+        }
+        inc k
+        cmp UPS, k
+    } jl
+    return c
+}
+
+function key_symbol {
+    stack row  : i64                   # its first keysym
+    regs  rbx a    : u32               # the two that Shift chooses from
+          rbp b    : u32
+          r12 mods : u32
+          r13 at   : i64
+          r13 big  : u32
+          r14 up   : u32               # not 0: the second of the two
+          r15 k    : i64
+          r15 one  : u32               # the one chosen
+          rdx t    : u32
+          rax r    : u32
+          rdi c    : u32
+          rcx j    : i64
+
+    if number < 0 || number >= KEYS {
+        mov 0, sym
+        return
+    }
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov state, mods
+        mov number, at
+        imul MOST_PER, at
+        mov at, row
+        # A key's keysyms: two of the first layout, two of the second (or the
+        # first's again), and then AltGr's: two of the first, if it has any,
+        # and two of the second.
+        mov at, k
+        mov mods, t
+        shr 13, t
+        and 3, t
+        if t = 1 && syms[at + 2] != 0 {
+            mov syms[at + 2], a
+            mov syms[at + 3], b
+            if a != syms[at] || b != syms[at + 1] { add 2, k }
+        }
+        mov mods, t
+        and mod_level3, t
+        if t != 0 {
+            mov at, j                  # the first layout's, or the second's if that has none
+            add 4, j
+            if k != at {
+                mov syms[k + 4], t
+                or syms[k + 5], t
+                if t != 0 { add 2, j }
+            }
+            mov syms[j], t
+            or syms[j + 1], t
+            if t != 0 { mov j, k }
+        }
+        mov k, at
+        mov syms[at], a
+        mov syms[at + 1], b
+        if b = 0 { mov a, b }
+        mov mods, up
+        and MOD_SHIFT, up
+        if (a >= PAD_FIRST && a <= PAD_LAST) || (b >= PAD_FIRST && b <= PAD_LAST) {
+            mov mods, up               # Num Lock: the digits; Shift changes nothing
+            and mod_num, up
+        }
+        mov a, one
+        if up != 0 { mov b, one }
+        test MOD_LOCK, mods
+        jz {
+            mov key_char(a), r
+            mov r, c
+            mov upper(c), r
+            mov r, big
+            mov key_char(b), r
+            if big = r && big != 0 && a != b {     # the two are one letter: as Shift
+                mov a, one
+                if up = 0 { mov b, one }
+            } else {                   # such as Czech, with letters before the digits
+                mov key_char(one), r
+                mov r, big
+                mov r, c
+                mov upper(c), r
+                if r != big {
+                    mov r, one
+                    if one > 0xFF { add UNICODE, one }
+                }
+            }
+        }
+        # Ctrl goes with ASCII: in a layout with other letters, such as
+        # Russian, it is what the key has in the other layout.
+        test MOD_CTRL, mods
+        jz {
+            mov key_char(one), r
+            if r > '~' {
+                mov row, j
+                if up != 0 { inc j }
+                mov syms[j], t
+                if t <= '~' && t > ' ' && syms[j + 2] != t { mov t, one }
+                mov syms[j + 2], t
+                if t <= '~' && t > ' ' && syms[j] != t { mov t, one }
+            }
+        }
+        mov one, sym
+    }
+}
+
+function code_put {
+    regs  r9  end : u8
+          r10 one : i64
+
+    mov last, end
+    mov 27, out[0]
+    if with = 1 && n = 1 {
+        mov lead, out[1]
+        mov end, out[2]
+        mov 3, at
+        return
+    }
+    mov '[', out[1]
+    mov 2, at
+    mov n, one
+    if one >= 10 {
+        mov '1', out[2]
+        sub 10, one
+        if one >= 10 {
+            mov '2', out[2]
+            sub 10, one
+        }
+        mov 3, at
+    }
+    add '0', one
+    fit one, out[at]
+    je { mov '0', out[at] }            # a digit always fits: skip
+    inc at
+    if with != 1 {
+        mov ';', out[at]
+        mov with, one
+        add '0', one
+        fit one, out[at + 1]
+        je { mov '0', out[at + 1] }
+        add 2, at
+    }
+    mov end, out[at]
+    inc at
+}
+
+function key_bytes {
+    regs  rbx key  : u32
+          rbp mods : u32
+          r12 o    : *u8
+          r13 put  : i64               # bytes already there: the ESC of Alt
+          r14 with : i64               # xterm's number for Shift, Alt and Ctrl
+          r15 app  : i32
+          rcx k    : i64
+          rcx c    : u32
+          rdx e    : u8
+          rsi num  : i64
+          rax t    : u32
+          rdx b    : u32
+          r8  lead : u8
+          rdi to   : *u8
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov sym, key
+        mov state, mods
+        mov moved, app
+        mov out, o
+        mov 1, with
+        test MOD_SHIFT, mods
+        jz { add 1, with }
+        test MOD_CTRL, mods
+        jz { add 4, with }
+        mov 0, put
+        mov mods, t
+        and mod_alt, t
+        if t != 0 {
+            add 2, with
+            mov 27, o[0]
+            mov 1, put
+        }
+        if key >= 0xFF95 && key <= 0xFF9F {        # the pad's arrows and the like
+            mov key, k
+            sub 0xFF95, k
+            mov pad_sym[k], key
+        }
+        if key = 0xFF8D { mov SYM_ENTER, key }
+        if key >= 0xFF50 && key <= 0xFF58 {
+            mov key, k
+            sub 0xFF50, k
+            mov move_n[k], num
+            mov move_end[k], e
+            mov '[', lead
+            if app != 0 { mov 'O', lead }
+            mov code_put(o, num, e, with, lead), n
+            return
+        }
+        if key = 0xFF63 {
+            mov code_put(o, 2, '~', with, '['), n
+            return
+        }
+        if key = SYM_DELETE {
+            mov code_put(o, 3, '~', with, '['), n
+            return
+        }
+        if key >= SYM_F1 && key <= SYM_F12 {
+            mov key, k
+            sub SYM_F1, k
+            mov f_n[k], num
+            mov f_end[k], e
+            mov code_put(o, num, e, with, 'O'), n
+            return
+        }
+        mov 256, b                     # none yet
+        if key = SYM_BACKSPACE {
+            mov 127, b
+            test MOD_CTRL, mods
+            jz { mov 8, b }
+        }
+        if key = SYM_TAB || key = SYM_BACK_TAB {
+            mov 9, b
+            test MOD_SHIFT, mods
+            jz { mov SYM_BACK_TAB, key }
+            if key = SYM_BACK_TAB {
+                mov code_put(o, 1, 'Z', 1, '['), n
+                return
+            }
+        }
+        if key = SYM_ENTER { mov 13, b }
+        if key = SYM_ESCAPE { mov 27, b }
+        if b = 256 {
+            mov key_char(key), t
+            if t = 0 {
+                mov 0, n
+                return
+            }
+            mov t, c
+            test MOD_CTRL, mods
+            jz {
+                if c >= '@' && c <= '~' { and 0x1F, c }
+                if c = ' ' || c = '2' { mov 0, c }
+                if c >= '3' && c <= '7' { sub '3' - 27, c }
+                if c = '8' || c = '?' { mov 127, c }
+                if c = '/' { mov 31, c }
+            }
+            mov c, b
+        }
+        lea o[put], to
+        mov utf8_put(b, to), n
+        add put, n
+    }
+}

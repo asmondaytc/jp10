@@ -1,0 +1,8 @@
+# A part of the preview starts after its first bullet.
+file mdlive.j10
+old
+                            cmp '\n', t[till - 1]
+                            je break
+new
+                            break
+end

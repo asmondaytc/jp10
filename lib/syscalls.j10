@@ -160,3 +160,94 @@ syscall 93 fchown(rdi fd: i32, rsi uid: u32, rdx gid: u32)
 syscall 89 readlink(rdi path: reads *u8, rsi buf: *u8, rdx count: i64)
     returns rax i64
     changes rcx, r11
+
+# Running another program (for the process library).  fork makes a copy of
+# this program, which goes on from the same place: it gives 0 in the copy,
+# the child, and the child's process id here.  execve puts another program
+# in the place of this one, so it only comes back with an error; args and
+# env are lists of texts that end in 0.  wait4 waits for the child pid to
+# end and puts how it ended in status[0]; until then an ended child is kept
+# as a zombie.  pipe2 fills fds[0], to read, and fds[1], to write.  dup2
+# makes new_fd the same file as fd.  exit_group ends this program at once,
+# also where exit is C's: for a child after fork, which must not write out
+# what C still holds for its parent.
+syscall 57 fork()
+    returns rax i32
+    changes rcx, r11
+
+syscall 59 execve(rdi path: reads *u8, rsi args: reads *reads *u8, rdx env: reads *reads *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 61 wait4(rdi pid: i32, rsi status: *i32, rdx options: i32, r10 usage: *u8)
+    returns rax i32
+    changes rcx, r11
+
+syscall 293 pipe2(rdi fds: *i32, rsi flags: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 33 dup2(rdi fd: i32, rsi new_fd: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 72 fcntl(rdi fd: i32, rsi command: i32, rdx arg: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 112 setsid()
+    returns rax i32
+    changes rcx, r11
+
+syscall 13 rt_sigaction(rdi signal: i32, rsi action: reads *u8, rdx old: *u8, r10 mask_size: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 231 exit_group(rdi status: i32)
+    returns never
+
+# Talking to a server on this computer through a socket (stage 12, for the
+# X server).  address is the kind of socket, 2 bytes, and for AF_UNIX (1)
+# the path after it.  uname fills 6 texts of 65 bytes each, zero bytes
+# after them; the second, from byte 65, is this computer's name.
+syscall 41 socket(rdi domain: i32, rsi kind: i32, rdx protocol: i32)
+    returns rax i32
+    changes rcx, r11
+
+syscall 42 connect(rdi fd: i32, rsi address: reads *u8, rdx length: i32)
+    returns rax i32
+    changes rcx, r11
+
+# As write, for a socket.  With MSG_NOSIGNAL (0x4000) in flags, one whose
+# other end has gone gives -EPIPE, and no SIGPIPE ends the program.  address
+# is 0 and length 0 for a socket that is connected.
+syscall 44 sendto(rdi fd: i32, rsi buf: reads *u8, rdx count: i64, r10 flags: i32, r8 address: reads *u8, r9 length: i32)
+    returns rax i64
+    changes rcx, r11
+
+syscall 63 uname(rdi names: *u8)
+    returns rax i32
+    changes rcx, r11
+
+# The clock, and signals that are read from a file (stage 12, for a program
+# that waits for them and for other files in one poll).  clock_gettime puts
+# seconds in time[0] and nanoseconds in time[1]; clock 1 (CLOCK_MONOTONIC)
+# never goes back.  A set of signals is one u64, bit N - 1 for signal N, and
+# size is 8.  rt_sigprocmask holds signals back: how is 0 to add set to
+# those held, 1 to take it out, 2 to hold exactly set; old gets what it was,
+# or is 0.  signalfd4, C's signalfd, gives a file that can be read when one
+# of set is held back and has come: 128 bytes each, the first u32 its
+# number.  fd is -1 for a new file; flags are O_NONBLOCK (0x800) and
+# O_CLOEXEC (0x80000).  A child starts with the same signals held back, and
+# execve keeps them so.
+syscall 228 clock_gettime(rdi clock: i32, rsi time: *i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 14 rt_sigprocmask(rdi how: i32, rsi set: reads *u64, rdx old: *u64, r10 size: i64)
+    returns rax i32
+    changes rcx, r11
+
+syscall 289 signalfd4(rdi fd: i32, rsi set: reads *u64, rdx size: i64, r10 flags: i32)
+    returns rax i32
+    changes rcx, r11

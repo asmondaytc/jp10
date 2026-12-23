@@ -1,0 +1,8 @@
+# A large piece that moves as it grows is no longer in the heap's index.
+file lib/heap.j10
+old
+                dec number
+                call put(b, number)
+new
+                dec number
+end

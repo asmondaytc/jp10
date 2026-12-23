@@ -1,0 +1,14 @@
+# refused: cl is not declared
+program shift_count
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx u : u64
+
+    mov 100, u
+    shr cl, u
+    call exit(0)
+}

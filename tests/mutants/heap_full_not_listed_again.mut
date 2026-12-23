@@ -1,0 +1,7 @@
+# A full block that gets room again is never used for a new piece.
+file lib/heap.j10
+old
+        if from.free = 0 && from.bump >= from.end { call list_room(from) }  # it was full
+new
+        # it was full
+end

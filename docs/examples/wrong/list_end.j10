@@ -1,0 +1,12 @@
+# refused: must be a string or a name from text
+program list_end
+
+data    args : reads *u8[3] = { "sort", "-u", 0 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

@@ -1,0 +1,249 @@
+# screens.cases - what programs write, for the tests of jpscreen
+#
+# NAME COLUMNSxROWS BYTES: \e is ESC, \xNN any byte.  Each is given to tmux as well,
+# and to xterm by record-screens.sh, which has to run again when this changes.
+
+# the last column: the next character goes below only when it comes
+last-column 10x4 abcdefghij
+last-column-next 10x4 abcdefghijk
+last-column-left 10x4 abcdefghij\e[DX
+last-column-back 10x4 abcdefghij\bX
+last-column-right 10x4 abcdefghij\e[CX
+last-column-up 10x4 abcdefghij\e[AX
+last-column-down 10x4 abcdefghij\e[BX
+last-column-line 10x4 abcdefghij\nX
+last-column-return 10x4 abcdefghij\rX
+last-column-tab 10x4 abcdefghij\tX
+last-column-row 10x4 abcdefghij\e[2dX
+last-column-reverse 10x4 abcdefghij\eM X
+last-column-colour 10x4 abcdefghij\e[1mX
+last-column-erase 10x4 abcdefghij\e[KX
+last-column-erase-left 10x4 abcdefghij\e[1KX
+last-column-erase-below 10x4 abcdefghij\e[JX
+last-column-erase-some 10x4 abcdefghij\e[X
+last-column-insert 10x4 abcdefghij\e[@X
+last-column-delete 10x4 abcdefghij\e[1P
+last-column-saved 10x4 abcdefghij\e7\e[H\e8X
+no-wrap 10x4 \e[?7labcdefghijklm
+no-wrap-late 10x4 abcdefghij\e[?7lX
+no-wrap-ends 10x4 \e[?7labcdefghijk\e[?7hlm
+back-from-below 10x4 abcdefghijk\b\b\bX
+
+# the cursor
+goto 10x4 \e[2;3HX\e[HY\e[4HZ
+goto-far 10x4 \e[99;99HX
+goto-f 10x4 \e[2;4fX
+goto-empty 10x4 ab\e[;5HX
+up-down 10x4 \e[3;3HX\e[2AY\e[BZ
+up-too-far 10x4 ab\e[9AX
+left-too-far 10x4 ab\e[9DX
+next-previous-line 10x4 abc\e[EX\e[FY
+column 10x4 abc\e[5GX\e[2`Y
+row 10x4 ab\e[3dX
+right-and-down-old 10x4 abc\e[2;5H\e[aX\e[eY
+zero-is-one 10x4 ab\e[0CX\e[0DY
+saved 10x4 ab\e7\r\ncd\e8X
+saved-s-u 10x4 ab\e[s\r\ncd\e[uX
+never-saved 10x4 abc\e8X
+saved-twice 10x4 a\e7b\e8X\e8Y
+saved-style 10x4 \e[1;31ma\e7\e[mb\e8c
+saved-set 10x4 \e(0\e7\e(Bq\e8q
+saved-origin 10x4 a\e[2;3H\e7\e[?6h\e[H\e8X
+hidden 10x4 a\e[?25l
+shown 10x4 \e[?25l\e[?25ha
+
+# erasing, with the colour that is set
+erase-right 10x4 abcdef\e[3G\e[K
+erase-left 10x4 abcdef\e[3G\e[1K
+erase-row 10x4 abcdef\e[3G\e[2K
+erase-colour 10x4 abcdef\e[3G\e[44m\e[KX
+erase-reverse 10x4 abc\e[7;41m\e[K
+erase-below 10x4 a\r\nb\r\nc\r\nd\e[2;1H\e[J
+erase-above 10x4 a\r\nb\r\nc\r\nd\e[2;1H\e[1J
+erase-all 10x4 abc\e[42m\e[2JX
+erase-kept-lines 10x4 a\r\nb\r\nc\r\nd\e[3J
+erase-unknown 10x4 abc\e[H\e[5J\e[5K
+erase-some 10x4 abcdef\e[2G\e[45m\e[3X
+erase-too-many 10x4 abcdef\e[2G\e[99X
+
+# inserting and deleting
+insert-cells 10x4 abcdef\e[2G\e[41m\e[2@X
+insert-many 10x4 1234567890\e[4G\e[6@
+delete-cells 10x4 abcdef\e[2G\e[41m\e[2P
+delete-many 10x4 abcdef\e[2G\e[99P
+insert-mode 10x4 abc\e[1G\e[4hXY\e[4lZ
+insert-mode-full 10x4 abcdefghij\e[2G\e[4hXY
+insert-mode-wrap 10x4 \e[2;6f:A\e[4h\e[1;10H`rn
+insert-lines 10x4 a\r\nb\r\nc\r\nd\e[2;1H\e[43m\e[2L
+delete-lines 10x4 a\r\nb\r\nc\r\nd\e[2;1H\e[43m\e[2M
+insert-lines-column 10x4 ab\r\ncde\e[LX
+delete-lines-column 10x4 ab\r\ncde\e[MX
+insert-lines-in-rows 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[2;1H\e[L
+insert-lines-outside 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[1;1H\e[LX
+delete-lines-outside 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[1;1H\e[MX
+delete-after-scroll 10x4 ab\e[L\e[2;1H\e[P
+insert-after-scroll 10x4 \n\n\n\nab\r\e[2@
+
+# the rows that scroll
+scroll 10x4 a\r\nb\r\nc\r\nd\ne
+scroll-colour 10x4 a\r\nb\r\nc\r\nd\e[44m\ne
+wrap-colour 10x4 \e[4;1H\e[44mabcdefghijk
+rows 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[3;1H\nX
+rows-below 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[4;1H\nX
+rows-reverse 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[2;1H\eM\eMX
+rows-reverse-top 10x4 a\r\nb\r\nc\r\nd\eMX
+rows-up 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[SX
+rows-down 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[TX
+scroll-up-far 10x4 a\r\nb\r\nc\r\nd\e[99S
+scroll-down-two 10x4 a\r\nb\r\nc\r\nd\e[2T
+mouse-is-no-scroll 10x4 a\r\nb\r\nc\r\nd\e[1;2;3;4;5T
+rows-stop-up 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[4;1H\e[9AX
+rows-stop-down 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[1;1H\e[9BX
+rows-backwards 10x4 a\r\nb\r\nc\r\nd\e[3;2rX
+rows-one 10x4 a\r\nb\r\nc\r\nd\e[2;2rX
+rows-zero 10x4 a\r\nb\r\nc\r\nd\e[0;0rX
+rows-all 10x4 a\r\nb\r\nc\r\nd\e[2;3r\e[rX
+rows-too-far 10x4 a\r\nb\r\nc\r\nd\e[3;99r\e[4;1H\nX
+index 10x4 a\r\nb\r\nc\r\nd\e[2;1H\eDX\eEY
+origin 10x4 \e[2;3r\e[?6hX\e[2;2HY
+origin-far 10x4 \e[2;3r\e[?6h\e[9;9HX
+origin-row 10x4 \e[2;3r\e[?6h\e[2dX
+origin-off 10x4 \e[2;3r\e[?6h\e[?6lX
+origin-then-rows 10x4 \e[?6h\e[2;3rX
+origin-asked 10x4 \e[2;3r\e[?6h\e[2;5H\e[6n
+
+# tabs
+tab 10x4 a\tb
+tab-20 20x3 a\tb\tc\td
+tab-set 10x4 \e[4G\eH\r\tX
+tab-cleared 20x3 \e[9G\e[g\r\tX
+tab-none 20x3 \e[3g\r\tX
+tab-back 20x3 \e[19G\e[ZX\e[2ZY
+tab-forward 20x3 \e[2IX
+tab-keeps-text 10x4 abcdefghi\r\tX
+
+# the other screen
+other 10x4 abc\e[?1049hX\e[?1049lY
+other-47 10x4 abc\e[?47hX\e[?47lY
+other-1047 10x4 abc\e[?1047hX\e[?1047lY
+other-stays 10x4 \e[31mab\e[?1049hX
+other-colour 10x4 \e[44mab\e[?1049hcd
+other-twice 10x4 abc\e[?1049h\e[3;3H\e[?1049hX\e[?1049lY
+other-again 10x4 abc\e[?1049hX\e[?1049l\e[?1049hY
+other-not-there 10x4 abc\e[2;2H\e7\e[4;4H\e[?1049lY
+other-kept 10x4 abc\e[?1049hxyz\e[?47lA\e[?47hB
+other-not-kept 10x4 abc\e[?1047hxyz\e[?1047lA\e[?47hB
+other-saved 10x4 abc\e[?1049h\e[3;3H\e7\e[H\e8X\e[?47lY\e8Z
+other-style 10x4 \e[1;31mab\e[?1049h\e[mc\e[?1049ld
+other-reset 10x4 main\e[?1049halt\ecX
+cursor-1048 10x4 a\e[?1048h\e[3;3Hb\e[?1048lc
+
+# colours and styles
+styles 20x3 \e[1ma\e[2mb\e[3mc\e[4md\e[5me\e[7mf\e[8mg\e[9mh\e[mi
+styles-off 20x3 \e[1;2;3;4;5;7;8;9ma\e[22mb\e[23mc\e[24md\e[25me\e[27mf\e[28mg\e[29mh
+colours 40x3 \e[30ma\e[31ma\e[32ma\e[33ma\e[34ma\e[35ma\e[36ma\e[37ma\e[90ma\e[91ma\e[92ma\e[93ma\e[94ma\e[95ma\e[96ma\e[97ma\e[39mb
+backgrounds 40x3 \e[40ma\e[41ma\e[42ma\e[43ma\e[44ma\e[45ma\e[46ma\e[47ma\e[100ma\e[101ma\e[102ma\e[103ma\e[104ma\e[105ma\e[106ma\e[107ma\e[49mb
+colours-256 10x4 \e[38;5;0ma\e[38;5;255mb\e[48;5;16mc\e[38:5:99md
+colours-rgb 10x4 \e[38;2;1;2;3ma\e[48;2;255;254;253mb\e[38:2::9:8:7mc\e[38:2:4:5:6md
+colours-then-more 10x4 \e[38;5;1;1ma\e[m\e[48;2;1;2;3;4mb
+underline-colour 10x4 \e[4;58;5;3ma\e[58:2::1:2:3;1mb\e[59mc
+underlines 10x4 \e[4:3ma\e[4:0mb\e[21mc\e[24md
+style-with-colon 10x4 \e[1:2ma\e[31mb
+style-unknown 10x4 \e[31;99;6;53;10ma
+style-empty 10x4 \e[31ma\e[;4mb
+style-many 10x4 \e[1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;31ma
+
+# sets of characters
+drawing 10x4 \e(0lqqk\e(Bq
+drawing-all 40x3 \e(0_`abcdefghijklmnopqrstuvwxyz{|}~
+drawing-g1 10x4 q\e)0\x0eq\x0fq
+drawing-capitals 10x4 \e(0ABC123
+set-other 10x4 \e(Ab#
+set-g2 10x4 a\e*0q\e+0q
+utf8-chosen 10x4 a\e%Gb
+
+# repeating
+repeat 10x4 ab\e[3bc
+repeat-wraps 10x4 abcdefgh\e[5bX
+repeat-far 10x4 f\e[99bg
+repeat-nothing 10x4 \e[3bX
+repeat-after-move 10x4 ab\e[2G\e[2bZ
+repeat-after-style 10x4 ab\e[m\e[1bZ
+repeat-once 10x4 ab\e[1b\e[1bZ
+repeat-wide 10x4 \xe4\xb8\xad\e[2bZ
+repeat-drawing 10x4 \e(0q\e[3b
+
+# wide characters
+wide 10x4 \xe4\xb8\xada
+wide-last-column 10x4 abcdefghi\xe4\xb8\xadx
+wide-last-no-wrap 10x4 \e[?7labcdefghi\xe4\xb8\xadx
+wide-over-left 10x4 \xe4\xb8\xad\xe4\xb8\xadx\e[1;1HZ
+wide-over-right 10x4 \xe4\xb8\xad\xe4\xb8\xadx\e[1;2HZ
+wide-over-wide 10x4 a\xe4\xb8\xad\xe4\xb8\xad\e[1;1H\xe4\xb8\xad
+wide-erase 10x4 \xe4\xb8\xad\xe4\xb8\xad\e[1;2H\e[KZ
+wide-erase-left 10x4 \xe4\xb8\xad\xe4\xb8\xad\e[1;3H\e[1K
+wide-delete 10x4 \xe4\xb8\xad\xe4\xb8\xad\e[1;2H\e[PZ
+wide-insert 10x4 \xe4\xb8\xad\xe4\xb8\xad\e[1;2H\e[@Z
+wide-erase-some 10x4 \xe4\xb8\xad\xe4\xb8\xad\e[1;2H\e[XZ
+wide-pushed-out 10x4 abcdefgh\xe4\xb8\xad\e[1;1H\e[@Z
+wide-insert-mode 10x4 \e[4hab\e[1;1HX\xe4\xb8\xad
+wide-back 10x4 \xe4\xb8\xad\bX
+wide-one-column 1x3 a\xe4\xb8\xadb
+
+# UTF-8, and what is not
+utf8 10x4 \xc3\xa9\xe2\x82\xac\xe2\x94\x80
+utf8-accent 10x4 e\xcc\x81x
+utf8-no-width 10x4 a\xe2\x80\x8bb\xe2\x80\x8dc\xef\xb8\x8fd
+utf8-control 10x4 a\xc2\x9b2Cb
+utf8-short 10x4 a\xe4\xb8(b
+utf8-short-line 10x4 a\xe4\xb8\nb
+utf8-short-escape 10x4 a\xe4\xb8\eEb
+utf8-short-then-whole 10x4 a\xe4\xb8\xe4\xb8\xadb
+utf8-alone 10x4 a\x80\x80b
+utf8-too-long 10x4 a\xe0\x80\x80b
+utf8-half-a-pair 10x4 a\xed\xa0\x80b
+utf8-too-big 10x4 a\xf4\x90\x80\x80b
+utf8-never 10x4 a\xff\xfeb
+utf8-last 10x4 a\xe4\xb8
+
+# sequences cut short, unknown or too long
+control-inside 10x4 a\e[2\nCb
+cancelled 10x4 a\e[2\x18Cb
+cancelled-26 10x4 a\e[2\x1aCb
+escape-inside 10x4 a\e[2\e[3Cb
+delete-is-nothing 10x4 a\x7fb\e[2\x7fCc
+nothing 10x4 a\x00\x05\x07b
+vertical 10x4 a\x0b\x0cb
+colon-inside 10x4 a\e[2:3Cb
+number-too-big 10x4 a\e[99999999999Cb
+minus 10x4 a\e[-1Cb
+marks 10x4 a\e[>4;2mb\e[?4mc\e[?1;2 qd
+mark-late 10x4 a\e[1;?25lb
+numbers-too-many 10x4 a\e[1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1Cb
+keyboard-and-paste 10x4 a\e[?2004h\e[>1u\e[?1006h\e[22;0;0tb
+unknown-escape 10x4 a\eQb\e#3c\e Fd
+string-dcs 10x4 a\ePq#1\e\\b
+string-apc 10x4 a\e^foo\x07b\e\\c
+string-sos 10x4 a\eXfoo\e\\b
+string-cancelled 10x4 a\ePabc\x18b
+string-escape 10x4 a\ePabc\e[2Cb
+title 10x4 \e]0;hello\x07a
+title-2 10x4 \e]2;\xc5\xbelu\xc5\xa5\e\\a
+title-icon 10x4 \e]1;icon\x07a
+title-cut 10x4 a\e]0;foo\e[1mb
+title-cancelled 10x4 a\e]0;t\x18b
+clipboard 10x4 a\e]52;c;AAAA\x07b
+colour-question 10x4 a\e]11;?\e\\b
+whole-reset 10x4 \e[2;3r\e[1;31ma\e[?7l\e(0\ecq\n\n\n\nb
+soft-reset 10x4 \e[4habc\e[2;3r\e[?6h\e[1;31m\e(0\e[!pX\e[1;1Hq
+screen-of-e 10x4 \e[2;3r\e[31m\e#8\nx
+modes 10x4 \e=\e[?1h
+modes-off 10x4 \e=\e[?1h\e>\e[?1l
+
+# questions
+ask-status 10x4 a\e[5n
+ask-cursor 10x4 ab\r\nc\e[6n
+ask-who 10x4 \e[c\e[0c
+ask-who-else 10x4 a\e[1c\e[=cb
+ask-cursor-other 10x4 a\e[?6nb
+ask-far 120x40 \e[40;117H\e[6n

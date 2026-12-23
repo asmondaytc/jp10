@@ -1,0 +1,8 @@
+# The program starts with signals held back.
+file jppty.j10
+old
+    call rt_sigprocmask(HOLD_ONLY, none, 0, SET_BYTES)
+    call setsid()                      # it is no group's leader, so this cannot fail
+new
+    call setsid()                      # it is no group's leader, so this cannot fail
+end

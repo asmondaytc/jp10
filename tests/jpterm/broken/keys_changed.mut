@@ -1,0 +1,7 @@
+# A new layout is not read.
+file xwin.j10
+old
+            if sort = MAPPING && q[4] < 2 {        # the layout has changed
+new
+            if sort = MAPPING && q[4] > 2 {        # the layout has changed
+end

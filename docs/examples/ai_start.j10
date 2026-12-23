@@ -6,6 +6,9 @@ data    count  : i64 = 0
         total  : i64 = 0
         primes : i64[3] = { 2, 3, 5 }
         days   : i64[4] = { 31, 28, 31, 30 }
+        args   : reads *u8[3] = { "sort", "-u", "" }
+
+text    no_memory = "no memory"
 
 functions
     twice(rdi n: i64)
@@ -16,6 +19,8 @@ functions
     show(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
 
+    short(rbx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     start()
 
 code
@@ -34,6 +39,16 @@ function show {
     call print(n, "\n")
 }
 
+function short {
+    regs  rbp x : i64
+
+    preserve rbp {
+        if n > 10 { return }
+        mov twice(n), x
+        call print(x, "\n")
+    }
+}
+
 function start {
     regs  rbx n     : i64
           rbx u     : u64
@@ -46,6 +61,7 @@ function start {
           r12 long  : i64
           r12 small : i32
           rax x     : i64
+          r13 why   : reads *u8
 
     mov 5, n
     if n > 0 { call print("above 0\n") }
@@ -54,9 +70,11 @@ function start {
     cmp 0, n
     jle { call print("above 0\n") }
 
+    mov 1, b
     mov 100, u
     div 7, u -> u, _
     shr 1, u
+    shr b, u                    # b goes through rcx
     cmp 10, u
     ja { call print("small\n") }
 
@@ -110,5 +128,11 @@ function start {
     fit n, small                # n goes into a smaller type, if it fits
     je { call exit(1) }         # it did not fit
     call print(small, "\n")
+    mov 0, args[2]
+    if args[2] = 0 { call print("ends in 0\n") }
+    call short(5)
+    call print(char(27), "[1mbold\n")
+    lea no_memory, why
+    call print(why, "\n")
     call exit(0)
 }

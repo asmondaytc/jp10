@@ -1,6 +1,6 @@
 # JP10 reference
 
-This covers JP10 1.2, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.3, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
 **From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
 
@@ -297,7 +297,7 @@ asm reads rdi returns rax changes rcx {
 }
 ```
 
-The lines inside are plain GAS. The clauses come in the order `reads`, `returns`, `uses`, `changes`, and each is optional. JP10 trusts what they say. The `returns` register needs exactly one name in `regs`, and that name then holds the value.
+The lines inside are plain GAS. The clauses come in the order `reads`, `returns`, `uses`, `changes`, and each is optional. JP10 trusts what they say. The `returns` register needs exactly one name in `regs`, and that name then holds the value. If GAS cannot read one of them, `jp10 build` shows it, with the lines around it and the line of its `asm`.
 
 ## 12. Printing: use print
 
@@ -374,6 +374,18 @@ Text to number allows a `-` for `i64`, then digits only. If it fails, `out` is l
 | `munmap(addr, len)`, `mprotect(addr, len, prot)` | `i32` |
 | `mremap(addr, old_len, new_len, flags)` | `i64`: the address, maybe moved with `MREMAP_MAYMOVE` |
 | `ioctl(fd, request, arg)`, `poll(fds, count, timeout_ms)` | `i32` |
+| `fork()` | `i32`: 0 in the copy, its process id in this program. To run another program, use `process` (section 22) |
+| `execve(path, args, env)` | `i32`: another program in the place of this one; it only comes back with an error |
+| `wait4(pid, status, options, usage)` | `i32`: the child that ended |
+| `pipe2(fds, flags)`, `dup2(fd, new_fd)`, `fcntl(fd, command, arg)` | `i32` |
+| `setsid()`, `rt_sigaction(signal, action, old, mask_size)` | `i32` |
+| `socket(domain, kind, protocol)`, `connect(fd, address, length)` | `i32`: the file, and 0 |
+| `sendto(fd, buf, count, flags, address, length)` | `i64`: how many bytes went. `MSG_NOSIGNAL` (0x4000) in `flags` makes a connection whose other end has gone `-EPIPE`, and no signal |
+| `uname(names)` | `i32`. Six texts of 65 bytes; the second is the computer’s name |
+| `clock_gettime(clock, time)` | `i32`. Seconds in `time[0]`, nanoseconds in `time[1]`; clock 1 never goes back |
+| `rt_sigprocmask(how, set, old, size)` | `i32`. Holds signals back: a set is one `u64`, bit N - 1 for signal N, and `size` is 8 |
+| `signalfd4(fd, set, size, flags)` | `i32`: a file that gives the signals held back, for `poll`. C calls it `signalfd` |
+| `exit_group(status)` | Never returns. In a program that uses C, `exit` is C’s, and this one is not |
 
 Failure is a negative error number. Each one destroys `rax`, `rcx` and `r11`, plus the argument registers it loads. The flags for `open` are `O_RDONLY`, `O_WRONLY`, `O_RDWR` and `O_APPEND`; for `mmap`, `PROT_NONE`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE` and `MAP_ANONYMOUS`.
 
@@ -418,7 +430,8 @@ Both hand out pieces from memory they map with `mmap`. A piece starts at a multi
 
 - Freeing a piece twice, or a pointer the heap never gave out (0 too), stops the program with a message on standard error, then `int3`: gdb stops there, and without gdb the status is 133. So does a piece whose guard bytes were overwritten, when it is freed or resized, and a damaged arena piece at `arena_reset` and `arena_free`.
 - All of them destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`, and `rax` when they give nothing.
-- **Guard mode.** `jp10 build --check` uses `lib/heap_check.j10` for the heap: each piece ends against a page that cannot be touched, so writing past the end crashes on that line, and so does using a freed piece. New pieces of the heap and the arena hold junk. Guard mode takes two memory mappings for every piece, and stops with a message if it reaches Linux's limit.
+- **Guard mode.** `jp10 build --check` uses `lib/heap_check.j10` for the heap: each piece ends against a page that cannot be touched, so writing past the end crashes on that line, and so does using a freed piece. New pieces of the heap and the arena hold junk. Up to 16,000 pieces in use have a page of their own, because Linux limits a program's memory mappings, often to 65,530.
+- **Guard mode with more pieces than that** says so once, on standard error. New pieces up to 32,744 bytes then share blocks until there is room again. For those, writing past the end is caught when the piece is freed or resized, not on the line that does it; so is freeing one twice; and writing to a freed one is caught when its place is about to be used again, after at least 1,000 others of its size. Reading past the end is not caught, nor is reading a freed one, which gives junk. If the limit is reached all the same, the program stops and says so, with both numbers.
 
 ## 17. Full-screen programs: use term
 
@@ -742,7 +755,69 @@ function start {
 }
 ```
 
-## 22. Calling C
+## 22. Running other programs: use process
+
+| Function | Does | Gives |
+| --- | --- | --- |
+| `run_wait(args)` | Runs a program on this one’s own input and output, and waits for it | `i64`: how it ended |
+| `run_capture(args, input, length, out, errors)` | Gives it `length` bytes to read, waits, and adds what it writes to the `StrBuf` `out`, and its standard error to `errors` | `i64`: how it ended |
+| `run_forget(args)` | Starts it and goes on. It lives on when this program ends, reads nothing, and what it writes is thrown away | `i64`: 0 |
+| `run_exec(args, env)` | This program becomes the other one: the same process, files and folder. `env` is a list like `args`; its `PATH` is searched. For a copy that `fork` made, after its own `setsid` or `dup2` | `i32`, and only when it cannot: below 0 |
+| `run_error_text(err)` | The words for an answer below 0: “the environment could not be read (/proc)” for -256, and what `error_text` in `files` says for any other | `reads *u8` |
+
+**How it ended:** 0 to 255 is the program’s own exit status, and 128 + n says that signal n ended it. Below 0 it never started: -2 when there is no such program, -13 when it may not be run, and -256 when the environment cannot be read (the library’s own number; Linux’s stop at 133). `run_error_text` has the words for each. `run_capture` also gives -12 when a `StrBuf` cannot grow, with the first part in it, and -22 for a `length` below 0 or no `out`.
+
+**`args`** is the program’s name and then its arguments, and ends in 0. That 0 cannot stand in the list in `data`: leave a place for it, and put it there with `mov`. A `**u8`, such as part of `argv`, goes in with `as reads *reads *u8`. A name with a `/` in it is a path; any other is looked for in the folders of `PATH`. No shell reads the list, so a space or a `*` in an argument is just that. A file that is a script needs its `#!` line.
+
+- `errors` may be the same `StrBuf` as `out`, which then takes both as they come, or 0, which leaves standard error where this program’s own goes. `input` may be 0 when `length` is 0.
+- `run_capture` can give and take any amount at once. It waits until everything that writes there has ended, also a program the other one left running.
+- Ctrl+C while `run_wait` waits stops the other program, not this one.
+- The other program gets the environment this one was started with, read from `/proc/self/environ`; what C’s `setenv` changed since is not in it. It is not taken from the stack, after `argv`: only `start` is given `argv`, so each call would have to hand it over. Where `/proc` is not mounted, as in a bare `chroot`, or may not be read, as in a program whose file may be run but not read, nothing is started and the answer is -256.
+- Text that `print` still holds comes out after what the other program writes, so call `print_end` first.
+- No zombie is left, and no file open. The first three are for a program with one thread.
+
+All destroy `rcx` `rdx` `rsi` `rdi` and `r8`-`r11`.
+
+```
+program sorted
+use print
+use heap
+use files
+use strbuf
+use process
+
+data    sort : reads *u8[3] = { "sort", "-r", "" }
+        none : reads *u8[2] = { "no-such-program", "" }
+
+buffers out : StrBuf
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx o : *StrBuf
+          rax s : i64
+          rax t : reads *u8
+
+    mov 0, sort[2]                     # each list ends in 0
+    mov 0, none[1]
+    lea out, o
+    mov strbuf_init(o), s
+    if s < 0 { call exit(1) }
+    mov run_capture(sort, "one\ntwo\nsix\n", 12, o, 0), s
+    call print(out.p, "status ", s, "\n")
+    call strbuf_free(o)
+    mov run_wait(none), s
+    if s < 0 {
+        mov run_error_text(s), t
+        call print("no-such-program: ", t, "\n")
+    }
+    call exit(0)
+}
+```
+
+## 23. Calling C
 
 **Description files.** A C library comes in as a library whose `functions` section holds `c` lines. `lib/cstd.j10` covers C's standard library (`printf`, `qsort`, `strcmp`, `malloc` ...) and `lib/cmath.j10` its maths (`link lib m`). Only a library may have `c` and `link` lines; for C of your own, put a small one in the program's folder.
 
@@ -783,7 +858,11 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **SDL.** `use sdl2` brings in `lib/sdl2.j10`: windows, keys and sound. [sdl.md](sdl.md) works through a small program and shows what a game needs.
 
-## 23. Commands
+**A window with no C.** [jpterm.md](jpterm.md): a terminal with system calls only, and its small window library, for coloured areas, text and keys.
+
+**GTK.** `use gtk3` brings in `lib/gtk3.j10`: windows, buttons, text boxes and dialogs, with GLib, Pango and Cairo. [gtk.md](gtk.md) works through a small program, and shows how signals, casts and GTK's memory look in JP10.
+
+## 24. Commands
 
 | Command | Does |
 | --- | --- |
@@ -792,16 +871,16 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
 | `jp10 check FILE` | Reports mistakes without building. FILE may be a library |
-| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 22) |
+| `jp10 header NAME HEADER [PKG]` | Writes a description file for a C library (section 23) |
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
-| `jp10 --version` | Prints the version, such as `JP10 1.2` |
+| `jp10 --version` | Prints the version, such as `JP10 1.3` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
 
-## 24. Limits and weak spots
+## 25. Limits and weak spots
 
 - A function can have 64 numbers and pointers on its stack. Arrays do not count.
 - One array or struct can be up to 1 GiB, and so can `data` and `buffers` together.
@@ -812,6 +891,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 - A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.
 - The translator trusts description files, as it trusts system calls: `reads` and the types are your word.
-- A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them.
+- A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them ([gtk.md](gtk.md), section 3).
+- Nothing checks that a callback has the arguments its GTK signal gives.
 - Nothing checks that an event's kind and the struct it is read as belong together ([sdl.md](sdl.md), section 3).
 - A library's unused `data` and `buffers` still go into the program; its unused functions and texts do not.

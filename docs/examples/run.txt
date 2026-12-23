@@ -13,3 +13,6 @@ ages 0
 line 0
 hashes 0
 box 0
+words 0
+typed 0
+sorted 0

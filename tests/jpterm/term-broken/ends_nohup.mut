@@ -1,0 +1,8 @@
+# A HUP ends it also when it was started by nohup.
+file jppty.j10
+old
+    if r = 0 && old.handler = SIG_IGN { mov BIT_CHLD + BIT_TERM, held[0] }     # nohup's
+    lea held, new
+new
+    lea held, new
+end

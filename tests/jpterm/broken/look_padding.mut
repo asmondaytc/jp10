@@ -1,0 +1,7 @@
+# Rows of a picture end where they like, not where the server pads to.
+file xwin.j10
+old
+        mov x_screen.pad_bits, b
+new
+        mov 8, b
+end

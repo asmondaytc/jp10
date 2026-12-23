@@ -1,0 +1,19 @@
+size 420 200 202830
+fill 10 10 30 20 ff0000
+fill 50 10 30 20 00ff00
+fill 90 10 30 20 0000ff
+fill 130 10 30 20 123456
+fill -5 10 10 20 ffff00
+fill 415 10 100 20 ff00ff
+fill 170 -10 30 15 ffffff
+text 10 40 f0f0e0 202830 0 The quick brown fox
+text 10 58 f0f0e0 202830 1 jumps over
+text 109 58 f0f0e0 202830 2 the lazy
+text 190 58 f0f0e0 202830 4 dog
+text 226 58 000000 80c0ff 7 0123456789
+text 10 76 ffc040 202830 0 αβγ Жук €½ ┌─┐ ▒█
+text 10 94 f0f0e0 202830 0 none: 中 broken: \xff \xc3
+text -13 112 f0f0e0 006000 0 from outside
+text 389 112 f0f0e0 006000 0 to outside
+text 300 -8 f0f0e0 006000 0 above
+text 300 191 f0f0e0 006000 0 below

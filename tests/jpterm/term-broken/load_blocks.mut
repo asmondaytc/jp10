@@ -1,0 +1,7 @@
+# Writing to the program waits until it reads.
+file jppty.j10
+old
+        MASTER      = 0x80902          # O_RDWR, O_NOCTTY, O_NONBLOCK, O_CLOEXEC
+new
+        MASTER      = 0x80102          # O_RDWR, O_NOCTTY, O_NONBLOCK, O_CLOEXEC
+end

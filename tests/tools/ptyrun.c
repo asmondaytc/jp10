@@ -15,6 +15,8 @@
  *                   expect holds TEXT, with the same escapes
  *   resize R C      make the window R rows and C columns
  *   count TEXT      print how many times TEXT is in the output so far
+ *   quiet MS        wait until nothing has come for MS milliseconds (20 s at
+ *                   most), and print "at N": the bytes of output so far
  *
  * Afterwards it waits (up to 5 s) for the program to end, and writes all
  * it printed to OUTPUT.  On standard output it says:
@@ -228,6 +230,15 @@ int main(int argc, char **argv)
                 ioctl(master, TIOCSWINSZ, &ws);
             }
             drain(20);
+        } else if (strncmp(line, "quiet ", 6) == 0) {
+            size_t was;
+
+            end = now_ms() + 20000;
+            do {
+                was = nout;
+                drain(atoi(line + 6));
+            } while (nout != was && now_ms() < end);
+            printf("at %lu\n", (unsigned long)nout);
         } else if (strncmp(line, "count ", 6) == 0) {
             size_t n = unescape(line + 6, text), at, from = 0;
             int count = 0;

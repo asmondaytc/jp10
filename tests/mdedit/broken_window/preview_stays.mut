@@ -1,6 +1,6 @@
-# The preview does not go where the cursor is.
+# The preview does not go along when something is typed.
 file mdtext.j10
 old
-        call preview_follow(at)
+    call scroll_cursor(at)              # the preview goes along
 new
 end

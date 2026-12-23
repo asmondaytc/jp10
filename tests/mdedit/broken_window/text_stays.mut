@@ -1,0 +1,10 @@
+# The preview is scrolled, and the text stays where it is.
+file mdscroll.j10
+old
+        mov leader, k
+        mov bars[k], bar
+new
+        mov leader, k
+        if k = PREVIEW { return }
+        mov bars[k], bar
+end

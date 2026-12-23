@@ -1,0 +1,7 @@
+# Guard mode never shares a block: two mappings for every piece in use.
+file lib/heap_check.j10
+old
+        if own < most || want > SMALL {
+new
+        if own < most || want > 0 {
+end

@@ -1,0 +1,21 @@
+# sizes.cases - a screen that gets another size (jpterm's own rules: lines are
+# cut or padded, not wrapped again, and go up as far as the cursor needs)
+#
+# NAME~SIZE~BYTES~NEW SIZE~BYTES AFTER~THE CURSOR'S X Y AND WHETHER THE NEXT GOES BELOW, AND THE ROWS
+wider~10x4~abcdefghijk~12x4~~1 1 0 abcdefghij|k|||
+narrower~10x4~abcdefghijk\e[1;3H~5x4~X~3 0 0 abXde|k|||
+narrower, the cursor beyond~10x4~abcdefgh~5x4~X~4 0 1 abcdX||||
+lower, the cursor at the bottom~10x4~a\r\nb\r\nc\r\nd~10x2~X~2 1 0 c|dX|
+lower, the cursor at the top~10x4~a\r\nb\r\nc\r\nd\e[H~10x2~X~1 0 0 X|b|
+lower, the cursor between~10x4~a\r\nb\r\nc\r\nd\e[3;1H~10x2~~0 1 0 b|c|
+higher~10x2~a\r\nb~10x4~~1 1 0 a|b|||
+higher after a full row~10x2~abcdefghij~10x4~k~1 1 0 abcdefghij|k|||
+wider after a full row~10x2~abcdefghij~12x2~k~11 0 0 abcdefghijk||
+a wide character cut~10x2~ab中c~3x2~\r~0 0 0 ab||
+a wide character that just fits~10x2~ab中c~4x2~\r~0 0 0 ab中||
+the rows that scroll are all again~10x4~a\r\nb\r\nc\r\nd\e[2;3r~10x3~\e[3;1H\nX~1 2 0 b|c|X|
+the other screen, and the main one after it~10x4~a\r\nb\r\nc\r\nd\e[?1049h\e[Hother~10x2~\e[?1049lX~2 1 0 c|dX|
+the other screen keeps what fits~10x4~\e[?1049h\e[Hother\e[4;1Hlast~8x2~~4 1 0 |last|
+a saved cursor goes with its row~10x4~a\r\nb\r\nc\r\nd\e7~10x2~\e[H\e8X~2 1 0 c|dX|
+one place~10x4~abc~1x1~xy~0 0 1 y|
+a tab in the new part~10x2~\r~30x2~\e[17G\tX~25 0 0                         X||

@@ -1,0 +1,8 @@
+# The arrows stay as they are when a program asks for the others.
+file jpterm.j10
+old
+            call win_arrows(s.app_cursor)
+            mov ev, e
+new
+            mov ev, e
+end

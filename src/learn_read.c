@@ -54,13 +54,6 @@ static char *read_file(const char *path)
     return text;
 }
 
-static int shell(const char *cmd)
-{
-    fflush(stdout);
-    fflush(stderr);
-    return system(cmd);
-}
-
 /* Split text into lines, in place. */
 static char **split_lines(char *text, int *count)
 {
@@ -736,7 +729,7 @@ static char *run_capture(const char *cmd, const char *out, int *status)
     char full[2000];
 
     snprintf(full, sizeof full, "%s > '%s' 2>&1", cmd, out);
-    *status = shell(full);
+    *status = run_stoppable(full);
     return read_file(out);
 }
 

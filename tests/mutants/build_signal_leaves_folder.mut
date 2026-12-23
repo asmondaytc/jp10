@@ -1,0 +1,8 @@
+# A signal that stops jp10 leaves its folder behind.
+file common.c
+old
+    if (clean_up != NULL)
+        clean_up();
+new
+    (void)clean_up;
+end

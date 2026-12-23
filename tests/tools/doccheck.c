@@ -36,7 +36,7 @@
 #include <string.h>
 
 #define MAX_LINES 4000
-#define MAX_FILES 64
+#define MAX_FILES 128
 
 typedef struct {
     char *path;
@@ -131,13 +131,19 @@ static int cur_n;
 
 static int defined_in_block(const char *w)
 {
-    char pattern[160];
     int i;
 
-    snprintf(pattern, sizeof pattern, "%s =", w);
-    for (i = 0; i < cur_n; i++)
-        if (strstr(cur_block[i], pattern) != NULL)
+    for (i = 0; i < cur_n; i++) {
+        const char *at = strstr(cur_block[i], w);
+
+        if (at == NULL)
+            continue;
+        at += strlen(w);
+        while (*at == ' ')              /* names in a column */
+            at++;
+        if (*at == '=')
             return 1;
+    }
     return 0;
 }
 
@@ -225,10 +231,12 @@ int main(int argc, char **argv)
         if (*t == '\0')
             continue;
         if (in_examples) {
-            if (nexamples < MAX_FILES) {
-                load(&examples[nexamples], t);
-                drop_blank_lines(&examples[nexamples++]);
+            if (nexamples == MAX_FILES) {
+                fprintf(stderr, "doccheck: more than %d examples\n", MAX_FILES);
+                return 2;
             }
+            load(&examples[nexamples], t);
+            drop_blank_lines(&examples[nexamples++]);
         } else if (ndocs < MAX_FILES) {
             docs[ndocs++] = dup(t);
         }
