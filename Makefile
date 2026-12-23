@@ -85,7 +85,7 @@ clean:
 	      tests/hash/hashcheck tests/dupes games/lightwall/walltext games/lightwall/lightwall tests/sdl/sdlshow \
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
 	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit \
-	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive tests/jpterm/jpshow tests/jpterm/jptext apps/jpterm/jpterm
+	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive tests/jpterm/jpshow tests/jpterm/jptext tests/jpterm/capcheck apps/jpterm/jpterm
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

@@ -2255,7 +2255,7 @@ while read -r kind where what; do
                         "Xvfb, xdotool and Xlib's headers (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)"
                     continue
                 fi
-                for f in xwin xconn xkeys xsyms jpfont jpglyphs; do cp "apps/jpterm/$f.j10" "$OUT/docs/"; done
+                for f in xwin xconn xkeys xsyms jpcaps jpfont jpglyphs; do cp "apps/jpterm/$f.j10" "$OUT/docs/"; done
                 run="timeout 120 sh tests/jpterm/$what.sh"
             fi
             if ! jbuild normal "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
@@ -5902,9 +5902,9 @@ done
 [ -f /usr/include/X11/Xlib.h ] && [ -f /usr/include/X11/keysymdef.h ] || xw_missing="$xw_missing Xlib's headers"
 xw_build() {        # DIR KIND [MUT]
     mkdir -p "$1"
-    cp apps/jpterm/*.j10 tests/jpterm/keydrive.j10 tests/tools/fontpaint tests/tools/xfake "$XW/xside" "$1/"
+    cp apps/jpterm/*.j10 tests/jpterm/keydrive.j10 tests/jpterm/capcheck.j10 tests/tools/fontpaint tests/tools/xfake "$XW/xside" "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
-    for p in xdemo keydrive; do
+    for p in xdemo keydrive capcheck; do
         jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
     done
 }
@@ -5919,6 +5919,20 @@ else
     else
         bad "apps/jpterm/xsyms.j10 is what keysyms.sh makes of X's header" "$(diff apps/jpterm/xsyms.j10 "$XW/xsyms.j10" | head -4)"
     fi
+    # capitals, from the version of Unicode that jpcaps names
+    xw_say() { if [ "$1" = 0 ]; then ok "$2"; else bad "$2" "$3"; fi; }
+    grep -v '^#' tests/jpterm/case.txt > "$XW/case.want"
+    if ! grep -qs "^# CaseFolding-$(sed -n '1s/.* Unicode \(.*\)\.  Do.*/\1/p' apps/jpterm/jpcaps.j10)\.txt" /usr/share/unicode/CaseFolding.txt; then
+        skip "apps/jpterm/jpcaps.j10 is what capitals.sh makes" "the version of Unicode it was made from (Debian: apt install unicode-data)" $(count_of xwin-capitals)
+    else
+        sh apps/jpterm/font/capitals.sh > "$XW/jpcaps.j10"
+        [ -s "$XW/jpcaps.j10" ] && cmp -s "$XW/jpcaps.j10" apps/jpterm/jpcaps.j10
+        xw_say $? "apps/jpterm/jpcaps.j10 is what capitals.sh makes of Unicode's table, every byte" "$(diff apps/jpterm/jpcaps.j10 "$XW/jpcaps.j10" | head -4)"
+        said=$(awk -F ';' 'length($1) == 4 && $13 != "" { print $1, $13 } $1 == "1E9E" { print $14, $1 }' /usr/share/unicode/UnicodeData.txt \
+            | LC_ALL=C sort | diff - "$XW/case.want" 2>&1 | head -4)
+        [ -z "$said" ]
+        xw_say $? "tests/jpterm/case.txt has each letter up to U+FFFF with a capital in Unicode's table, and no other" "$said"
+    fi
     xw_parts="look keys allowed wrong gone"
     for kind in normal junk check; do
         if ! xw_build "$XW/$kind" $kind; then
@@ -5928,6 +5942,9 @@ else
         else
             ok "xdemo needs no C and no other library: $(wc -c < "$XW/$kind/xdemo") bytes in all ($kind build)"
         fi
+        said=$("$XW/$kind/capcheck" 2>&1 | diff "$XW/case.want" - | head -4)
+        [ -s "$XW/case.want" ] && [ -z "$said" ]
+        xw_say $? "of all characters in Unicode just the $(wc -l < "$XW/case.want") in case.txt have a capital, and that one ($kind build)" "$said"
     done
     xw_broken() {       # MUT, or unbroken: the part its name begins with
         JP10_BROKEN=1

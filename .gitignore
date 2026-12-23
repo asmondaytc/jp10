@@ -151,6 +151,7 @@
 /tests/jpterm/keydrive
 /tests/jpterm/jpshow
 /tests/jpterm/jptext
+/tests/jpterm/capcheck
 /apps/jpterm/jpterm
 /apps/jpterm/xdemo
 /apps/jpterm/font/bdffont

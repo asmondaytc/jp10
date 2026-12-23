@@ -1,0 +1,57 @@
+######################################################################
+##  capcheck.j10: every character that has a capital, and which
+######################################################################
+# Goes through all of Unicode, and writes a line for each character whose
+# capital is another one: the two numbers, as in case.txt.
+program capcheck
+use print
+use jpcaps
+
+data    digits : u8[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' }
+
+functions
+    four(rdi n: u32)                   # n with four digits, or more
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    digits
+    start()
+
+code
+function four {
+    regs  rbx c     : u32
+          r12 shift : i64
+          rax one   : u64
+
+    preserve rbx, r12 {
+        mov n, c
+        mov 12, shift
+        if c > 0xFFFF { mov 20, shift }
+        loop {
+            mov c, one
+            shr shift, one
+            and 15, one
+            call print_char(digits[one])
+            sub 4, shift
+            cmp 0, shift
+        } jge
+    }
+}
+
+function start {
+    regs  rbx c  : u32
+          r12 up : u32
+
+    mov 0, c
+    loop {
+        mov capital(c), up
+        if up != c {
+            call four(c)
+            call print_text(" ")
+            call four(up)
+            call print_text("\n")
+        }
+        inc c
+        cmp 0x110000, c
+    } jb
+    call print_end()
+    call exit(0)
+}

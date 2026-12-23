@@ -5,6 +5,8 @@
  *                        a letter that has two), its character in UTF-8, and with Ctrl the byte
  *   xside letters 0      gives keys an asterisk and with Shift one small letter,
  *                        and says which: the key's number and the keysym
+ *   xside letters - < L  the same with the characters in L, a hexadecimal
+ *                        number on each line, 47 at most
  *   xside letters N      the same with as many characters as there are keys, from U+N on
  *   xside quit ID        presses the window's close button
  *   xside noise ID       sends it messages it did not ask for
@@ -143,13 +145,16 @@ int main(int argc, char **argv)
         KeySym pair[2] = { XK_asterisk, 0 };
         int code = 10, sym;
         unsigned long next = strtoul(argv[2], NULL, 16);
-        for (; next && code < 62; code++) {
+        int listed = !strcmp(argv[2], "-");
+        for (; (next || listed) && code < 62; code++) {
             if (code == 22 || code == 23 || code == 36 || code == 37 || code == 50) continue;
-            pair[1] = 0x1000000 + next++;
+            if (listed && scanf("%lx", &next) != 1) break;
+            pair[1] = next < 0x100 ? next : 0x1000000 + next;       /* Latin-1's are their own */
+            next++;
             XChangeKeyboardMapping(d, code, 2, pair, 1);
-            printf("%d %lx\n", code, pair[1] - 0x1000000);
+            printf("%d %lx\n", code, next - 1);
         }
-        for (sym = 0xb5; !next && sym <= 0x100; sym++) {
+        for (sym = 0xb5; !next && !listed && sym <= 0x100; sym++) {
             if (sym > 0xb5 && sym < 0xdf) sym = 0xdf;
             if (sym == 0xf7) continue;              /* the division sign */
             while (code == 22 || code == 23 || code == 36 || code == 37) code++;    /* not Shift and the like */

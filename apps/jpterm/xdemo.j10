@@ -16,6 +16,7 @@ use strings
 use jpglyphs
 use jpfont
 use xsyms
+use jpcaps
 use xkeys
 use xconn
 use xwin

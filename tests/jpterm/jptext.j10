@@ -16,6 +16,7 @@ use strings
 use jpwide
 use jpscreen
 use xsyms
+use jpcaps
 use xkeys
 use jpselect
 

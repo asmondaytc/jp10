@@ -11,6 +11,7 @@
 # keys (an accent, then a letter) and the Compose key give nothing.
 library xkeys
 use xsyms
+use jpcaps
 
 const   public MOD_SHIFT = 1           # the bits of a key's state
         public MOD_LOCK  = 2
@@ -37,7 +38,6 @@ const   public MOD_SHIFT = 1           # the bits of a key's state
         PAD_FIRST     = 0xFF80         # the number pad
         PAD_LAST      = 0xFFBD
         UNICODE       = 0x01000000
-        UPS      = 61
 
 data    first_code : i32 = 0
         mod_alt    : u32 = 8           # until keys_mods says so
@@ -54,30 +54,6 @@ data    first_code : i32 = 0
         # Up, Right, Down, Page Up, Page Down, End, Begin, Insert, Delete
         pad_sym    : u32[11] = { 0xFF50, 0xFF51, 0xFF52, 0xFF53, 0xFF54, 0xFF55, 0xFF56, 0xFF57, 0xFF58,
             0xFF63, 0xFFFF }
-        # Small letters: from, to, 1 where only every second one is small, and
-        # the first one's large letter.  The first that fits counts.
-        up_from    : u32[UPS] = {
-            0xB5, 0x61, 0xE0, 0xF8, 0xFF, 0xDF, 0x131, 0x101, 0x13A, 0x14B, 0x17A, 0x17F, 0x180,
-            0x183, 0x188, 0x18C, 0x192, 0x195, 0x199, 0x19A, 0x19B, 0x19E, 0x1A1, 0x1A8, 0x1AD,
-            0x1B0, 0x1B4, 0x1B9, 0x1BD, 0x1BF, 0x1C5, 0x1C6, 0x1C8, 0x1C9, 0x1CB, 0x1CC, 0x1CE,
-            0x1DD, 0x1DF, 0x1F2, 0x1F3, 0x1F5, 0x1F9, 0x223, 0x23C, 0x23F, 0x242, 0x247, 0x3AC,
-            0x3AD, 0x3B1, 0x3C2, 0x3C3, 0x3CC, 0x3CD, 0x430, 0x450, 0x461, 0x48B, 0x1E01, 0x1EA1 }
-        up_to      : u32[UPS] = {
-            0xB5, 0x7A, 0xF6, 0xFE, 0xFF, 0xDF, 0x131, 0x137, 0x148, 0x177, 0x17E, 0x17F, 0x180,
-            0x185, 0x188, 0x18C, 0x192, 0x195, 0x199, 0x19A, 0x19B, 0x19E, 0x1A5, 0x1A8, 0x1AD,
-            0x1B0, 0x1B6, 0x1B9, 0x1BD, 0x1BF, 0x1C5, 0x1C6, 0x1C8, 0x1C9, 0x1CB, 0x1CC, 0x1DC,
-            0x1DD, 0x1EF, 0x1F2, 0x1F3, 0x1F5, 0x21F, 0x233, 0x23C, 0x240, 0x242, 0x24F, 0x3AC,
-            0x3AF, 0x3C1, 0x3C2, 0x3CB, 0x3CC, 0x3CE, 0x44F, 0x45F, 0x481, 0x4BF, 0x1E95, 0x1EFF }
-        up_odd     : u32[UPS] = {
-            0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-            1, 1, 1 }
-        up_first   : u32[UPS] = {
-            0x39C, 0x41, 0xC0, 0xD8, 0x178, 0x1E9E, 0x49, 0x100, 0x139, 0x14A, 0x179, 0x53, 0x243,
-            0x182, 0x187, 0x18B, 0x191, 0x1F6, 0x198, 0x23D, 0xA7DC, 0x220, 0x1A0, 0x1A7, 0x1AC,
-            0x1AF, 0x1B3, 0x1B8, 0x1BC, 0x1F7, 0x1C4, 0x1C4, 0x1C7, 0x1C7, 0x1CA, 0x1CA, 0x1CD,
-            0x18E, 0x1DE, 0x1F1, 0x1F1, 0x1F4, 0x1F8, 0x222, 0x23B, 0x2C7E, 0x241, 0x246, 0x386,
-            0x388, 0x391, 0x3A3, 0x3A3, 0x38C, 0x38E, 0x410, 0x400, 0x460, 0x48A, 0x1E00, 0x1EA0 }
 
 buffers syms : u32[KEYS * MOST_PER]
 
@@ -94,7 +70,7 @@ functions
     public key_symbol(rdi number: i32, rsi state: u32)
         returns rax sym: u32           # 0: none
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    syms, mod_num, mod_level3, keysym_from, keysym_char, up_from, up_to, up_odd, up_first
+        uses    syms, mod_num, mod_level3, keysym_from, keysym_char
     public key_char(rdi sym: u32)
         returns rax u32                # 0: it stands for no character
         changes rcx, rdx, rdi, r8, r11
@@ -110,10 +86,6 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r11
 
     # ---- the library's own ----
-    upper(rdi c: u32)                  # the large letter of a small one, or c
-        returns rax u32
-        changes rcx, rdx, rdi
-        uses    up_from, up_to, up_odd, up_first
     byte_put(rdi out: *u8, rsi at: i64, rdx b: u32)    # its low 8 bits
         changes rdx, r11
     # ESC [ n ; with last.  A with of 1, no Shift or the like, is left out,
@@ -312,28 +284,6 @@ function key_char {
     return 0
 }
 
-function upper {
-    regs  rcx k   : i64
-          rdx off : u32
-
-    mov 0, k
-    loop {
-        if c >= up_from[k] && c <= up_to[k] {
-            mov c, off
-            sub up_from[k], off
-            and up_odd[k], off
-            if off = 0 {
-                sub up_from[k], c
-                add up_first[k], c
-            }
-            return c
-        }
-        inc k
-        cmp UPS, k
-    } jl
-    return c
-}
-
 function key_symbol {
     stack row  : i64                   # its first keysym
     regs  rbx a    : u32               # the two that Shift chooses from
@@ -400,7 +350,7 @@ function key_symbol {
         jz {
             mov key_char(a), r
             mov r, c
-            mov upper(c), r
+            mov capital(c), r
             mov r, big
             mov key_char(b), r
             if big = r && big != 0 && a != b {     # the two are one letter: as Shift
@@ -410,7 +360,7 @@ function key_symbol {
                 mov key_char(one), r
                 mov r, big
                 mov r, c
-                mov upper(c), r
+                mov capital(c), r
                 if r != big {
                     mov r, one
                     if one > 0xFF { add UNICODE, one }

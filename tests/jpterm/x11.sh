@@ -173,6 +173,7 @@ romanian="0 1 2 3 4 5 16 17 18 19 20 128 130 132 144 146"
 version_of() { pkg-config --modversion "$1" 2> /dev/null; }
 older() {       # FILE VERSION: is it before the one the file names?
     since=$(sed -n 's/^before //p' "$T/$1")
+    [ "$since" != never ] || return 0
     case $2 in
         [0-9]*) [ "$2" != "$since" ] && [ "$(printf '%s\n' "$2" "$since" | sort -V | head -1)" = "$2" ] ;;
         *) return 1 ;;
@@ -191,7 +192,7 @@ known() {       # FILE VERSION WORDS: puts its lines in the place of jpterm's in
 }
 xkb=$(version_of xkeyboard-config)
 xlib=$(version_of x11)
-for layout in us de fr es cz gb vn ro "ro -variant std" us,gr us,ru ru,us; do
+for layout in us de fr es cz gb vn tr ro "ro -variant std" us,gr us,ru ru,us; do
     case $layout in *,*) states="0 1 2 3 4 5 16 18 20 8192 8193 8194 8195 8196 8197 8208" ;; ro*) states=$romanian ;; *) states=$one ;; esac
     without="93|107|127|201|202"
     case $layout in ro*) without="$without|91" ;; esac
@@ -203,6 +204,7 @@ for layout in us de fr es cz gb vn ro "ro -variant std" us,gr us,ru ru,us; do
     note=
     known pad.older "$xkb" "of the number pad that xkeyboard-config"
     known caps.older "$xlib" "with Caps Lock that libX11"
+    [ "$layout" != tr ] || known turkish.differ "$xlib" "with Caps Lock and i that libX11"
     timeout 20 "$D/xside" keys $states 2>&1 | grep -v -E "^($without) " > "$W/want"
     # xterm gives Ctrl and ? as 7f; Xlib leaves it as it is
     sed 's/ 3f 3f 3f$/ 3f 3f 7f/' "$W/want" > "$W/want.xterm"
@@ -249,7 +251,9 @@ else
 fi
 # And each character from U+017F to U+024F, against Unicode's own list of
 # capitals: 47 keys at a time.  Romanian and Vietnamese have letters there.
-grep -v '^#' "$T/case.txt" > "$W/case"
+awk 'function value(s,  k, n) { for (k = 1; k <= length(s); k++) n = n * 16 + index("0123456789ABCDEF", substr(s, k, 1)) - 1; return n }
+    !/^#/ { up[value($1)] = $2 }
+    END { for (c = 383; c <= 591; c++) { here = sprintf("%04X", c); print here, c in up ? up[c] : here } }' "$T/case.txt" > "$W/case"
 xdotool key Caps_Lock keydown shift
 : > "$W/pressed"
 for first in 17F 1AE 1DD 20C 23B; do
@@ -273,6 +277,25 @@ else
 fi
 "$D/xside" quit "$id"
 ended 0
+# And every letter that has a capital, 47 at a time on the keys, read as keys
+# are but not pressed (keydrive writes 1 for a keysym beyond Latin-1)
+grep -v '^#' "$T/case.txt" > "$W/all"
+split -l 47 "$W/all" "$W/some."
+: > "$W/got"
+for some in "$W"/some.*; do
+    cut -d' ' -f1 "$some" | "$D/xside" letters - > "$W/letters"
+    timeout 20 "$D/keydrive" 3 2>&1 | awk 'NR == FNR { on[$1] = 1; next } $1 in on { print $3, $4 }' "$W/letters" - >> "$W/got"
+done
+awk 'function value(s,  k, n) { for (k = 1; k <= length(s); k++) n = n * 16 + index("0123456789ABCDEF", substr(s, k, 1)) - 1; return n }
+    { c = value($2)
+      if (c < 128) printf "%x %02x\n", c, c
+      else if (c < 2048) printf "%s %02x%02x\n", (c < 256 ? sprintf("%x", c) : "1"), 192 + int(c / 64), 128 + c % 64
+      else printf "1 %02x%02x%02x\n", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64 }' "$W/all" > "$W/want"
+if [ "$(wc -l < "$W/want")" = 1199 ] && cmp -s "$W/want" "$W/got"; then
+    pass "Caps Lock with each of the 1199 letters up to U+FFFF that have a capital in Unicode gives that"
+else
+    fail "Caps Lock with each letter that has a capital in Unicode gives that" "$(diff "$W/want" "$W/got" | head -8)"
+fi
 sh "$T/record-keys.sh" "$D/xdemo" > "$W/keys" 2>&1
 if [ "$(wc -l < "$T/keys.xterm")" -gt 300 ] && cmp -s "$W/keys" "$T/keys.xterm"; then
     pass "$(wc -l < "$T/keys.xterm") presses of arrows, F1 to F12, Enter and the like, with Shift, Alt and Ctrl, give the bytes xterm sends"

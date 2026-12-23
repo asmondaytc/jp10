@@ -10,7 +10,7 @@
 | [GTK](gtk.md) | Desktop programs: buttons, text boxes, menus, dialogs, every script and input method | GTK 3 |
 | `xwin`, here | Small tools: coloured areas, text in one fixed font, and keys | An X server, and nothing to install or link |
 
-`xwin` has no pictures and no widgets, and has one window. The mouse's buttons come as events, and copy and paste are a file beside it, `xclip`. A program that uses it is one file that runs on any x86-64 Linux with an X server. It is not in `lib/` yet: copy `xwin`, `xconn`, `xkeys`, `xsyms`, `jpfont` and `jpglyphs` from `apps/jpterm` into your program's folder.
+`xwin` has no pictures and no widgets, and has one window. The mouse's buttons come as events, and copy and paste are a file beside it, `xclip`. A program that uses it is one file that runs on any x86-64 Linux with an X server. It is not in `lib/` yet: copy `xwin`, `xconn`, `xkeys`, `xsyms`, `jpcaps`, `jpfont` and `jpglyphs` from `apps/jpterm` into your program's folder.
 
 ## 2. jpterm
 
@@ -46,7 +46,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
 - Three things about keys that Xlib, and so xterm, does otherwise:
   - Turkish, Caps Lock with the `i` that has a dot: I, where Xlib gives İ. With Shift as well it is İ, where Xlib gives i.
-  - Polish, Caps Lock with AltGr: q gives Π and with Shift Ω, where Xlib gives Ω and π. j gives ə and with Shift Ə, where Xlib gives them the other way round.
+  - Polish, Caps Lock with AltGr: q gives Π and with Shift Ω, where Xlib gives Ω and π.
   - Romanian, Shift and AltGr on a key that has nothing for the two: the character it has with AltGr alone, where Xlib gives nothing.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
@@ -66,6 +66,7 @@ use strings
 use jpglyphs
 use jpfont
 use xsyms
+use jpcaps
 use xkeys
 use xconn
 use xwin
@@ -240,6 +241,7 @@ A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies ou
 | --- | --- |
 | `xconn.j10` | The connection: the socket, the cookie, requests out, answers and events in |
 | `xkeys.j10`, `xsyms.j10` | From a key to its number, and to bytes |
+| `jpcaps.j10` | The capital of every small letter up to U+FFFF, from Unicode's table |
 | `jpfont.j10`, `jpglyphs.j10` | X's font `9x18`, as numbers |
 | `xwin.j10` | The window |
 | `xclip.j10` | Copy and paste with other programs, large texts in pieces |

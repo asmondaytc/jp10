@@ -17,6 +17,7 @@ use jpglyphs
 use jpfont
 use process
 use xsyms
+use jpcaps
 use xkeys
 use xconn
 use xwin

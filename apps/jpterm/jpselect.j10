@@ -15,6 +15,7 @@ use files
 use strbuf
 use strings
 use xsyms
+use jpcaps
 use xkeys                              # utf8_put
 use jpwide
 use jpscreen

@@ -1,0 +1,7 @@
+# No capital for one letter of Cherokee, near the end of the table.
+file jpcaps.j10
+old
+        if c <= caps_to[k] {
+new
+        if c <= caps_to[k] && c != 0xAB90 {
+end

@@ -34,7 +34,7 @@
 27    43    43
 28    64    64
 29    123   123
-30    139   139
+30    151   151
 31    40    40
 32    108   108
 33    81    81
@@ -52,9 +52,10 @@ gtk               42   42
 gtk-x11           34   34
 mdedit            97   97
 mdedit-x11        94   94
-xwin              138  138
+xwin              150  150
 jpscreen-tmux     12   12
 jpscreen-widths   1    1
+xwin-capitals     2    2
 jpterm            108  108
 jpclip            81   81
 
