@@ -1799,15 +1799,20 @@ fi      # section 12
 # ------------------------------------------------------------------
 if section 13; then
 
-# What the check at the end finds in a /tmp: a file, a folder, the lock of a
-# server that is gone, and what a program of this run still uses; not what
-# was there, nor what another program uses.
+# What the check at the end finds in a /tmp: what has a name of our tools, the
+# lock of a server that is gone, and what a program of this run uses or was
+# seen using.  Another file or folder is a note; what was there, and what
+# another program uses, is nothing.
 LF="$ROOT/$OUT/left"
 mkdir -p "$LF/was" "$LF/.X11-unix"
 sh tests/left-in-tmp.sh list "$LF" > "$OUT/left.before"
 mkdir "$LF/folder" "$LF/ours" "$LF/anothers" "$LF/told"
 : > "$LF/named"
 : > "$LF/file"
+mkdir "$LF/jp10-build-Ab12Cd"
+: > "$LF/ccAb12Cd.s"
+: > "$LF/tmp.Ab12Cd34Ef"
+: > "$LF/cstd.asm"
 echo " 999999999" > "$LF/.X7-lock"
 : > "$LF/.X11-unix/X7"
 (cd "$LF/ours" && exec sleep 60) &
@@ -1829,11 +1834,29 @@ sh tests/left-in-tmp.sh watch "$OUT/left.before" "$TMPDIR" $! "$LF"
 LEFT_SECONDS=1 sh tests/left-in-tmp.sh new "$OUT/left.before" "$TMPDIR" "$LF" 2>&1 | sed "s|^$LF/||" | sort > "$OUT/left.out"
 kill $left_pids
 wait $left_pids 2> /dev/null
-printf '%s\n' .X11-unix/X7 .X7-lock file folder our-log ours | LC_ALL=C sort > "$OUT/left.want"
+printf '%s\n' .X11-unix/X7 .X7-lock ccAb12Cd.s jp10-build-Ab12Cd our-log ours tmp.Ab12Cd34Ef \
+    "note: $LF/cstd.asm" "note: $LF/file" "note: $LF/folder" | LC_ALL=C sort > "$OUT/left.want"
 if LC_ALL=C sort "$OUT/left.out" | cmp -s - "$OUT/left.want"; then
     ok "what a run leaves in /tmp is found, and what others have there is passed over"
 else
     bad "what a run leaves in /tmp is found" "$(diff "$OUT/left.want" "$OUT/left.out")"
+fi
+# Nothing in tests/ names /tmp, but for what tests/tmp.allowed has
+in_tests=$(find Makefile tests editor/tests -path tests/out -prune -o -type f \
+    ! -name '*.md' ! -name '*.expected' ! -name 'tmp.*' -print 2> /dev/null | xargs grep -lI '/tmp')
+echo 'tests/tmp.sample|rm -f "/tmp/.X' > "$LF/allowed"
+found=$(sh tests/left-in-tmp.sh names "$LF/allowed" tests/tmp.sample | cut -d: -f2 | tr '\n' ' ')
+if [ "$found" = "2 3 4 5 " ]; then
+    ok "a script that writes to /tmp by name is found"
+else
+    bad "a script that writes to /tmp by name is found" "lines $found"
+fi
+found=$(sh tests/left-in-tmp.sh names tests/tmp.allowed $in_tests)
+if [ -z "$found" ] && [ -n "$in_tests" ]; then
+    ok "no test script writes to /tmp by name"
+else
+    bad "no test script writes to /tmp by name" "$(printf '%s\n' "$found" | head -20)" \
+        "(write to \$TMPDIR or tests/out; tests/tmp.allowed has the few that must)"
 fi
 
 command_error "a file that does not end in .j10" 1 \
@@ -6332,12 +6355,13 @@ fi
 # (not in tests/sabotage.sh, where many run at once with tools that fail)
 if [ "$JP10_TMP_CHECK" != 0 ]; then
     left=$(sh tests/left-in-tmp.sh new "$OUT/tmp.before" "$TMPDIR" 2>&1)
-    if [ -z "$left" ]; then
+    ours=$(printf '%s\n' "$left" | grep -v '^note: ')
+    if [ -z "$ours" ]; then
         ok "the tests left nothing new in /tmp"
     else
-        bad "the tests left nothing new in /tmp" "$(printf '%s\n' "$left" | head -8)" \
-            "(it can be another program's that made it within a second: this cannot tell)"
+        bad "the tests left nothing new in /tmp" "$(printf '%s\n' "$ours" | head -8)"
     fi
+    printf '%s\n' "$left" | sed -n 's/^note: /note  new in \/tmp, and not known to be of this run: /p'
 fi
 
 echo

@@ -1,0 +1,20 @@
+tests/left-in-tmp.sh|"${2:-/tmp}"
+tests/left-in-tmp.sh|F=${5:-/tmp}
+tests/left-in-tmp.sh|F=${4:-/tmp}
+tests/run_tests.sh|&& TMPDIR=/tmp exec sleep 60) &
+tests/run_tests.sh|TMPDIR=/tmp sh -c 'sleep 60; :' "$LF/named" > /dev/null 2>&1 &
+tests/run_tests.sh|(TMPDIR=/tmp exec sleep 3 > "$LF/log") &
+tests/run_tests.sh|"what a run leaves in /tmp is found
+tests/run_tests.sh|xargs grep -lI '/tmp')
+tests/run_tests.sh|echo 'tests/tmp.sample|rm -f "/tmp/.X' > "$LF/allowed"
+tests/run_tests.sh|script writes to /tmp by name"
+tests/run_tests.sh|"a script that writes to /tmp by name is found"
+tests/run_tests.sh|"the tests left nothing new in /tmp"
+tests/run_tests.sh|'s/^note: /note  new in \/tmp,
+tests/jpterm/term.sh|rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
+tests/jpterm/x11.sh|rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
+tests/jpterm/x11.sh|"no X server answers at /tmp/.X11-unix/X31999"
+tests/jpterm/clip.sh|tm=${TMPDIR:-/tmp}
+tests/jpterm/clip.sh|[ ${#tm} -le 65 ] || tm=/tmp
+tests/tools/screenagree.c|tmp = "/tmp";
+tests/tools/xfake.c|"/tmp/.X11-unix/X%d"

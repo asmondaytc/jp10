@@ -4,19 +4,26 @@
 #   sh tests/left-in-tmp.sh list [FOLDER]             what is there now
 #   sh tests/left-in-tmp.sh watch LIST OURS PID [FOLDER]
 #                                                     while PID runs: what another
-#                                                     program writes goes in LIST
+#                                                     program uses goes in LIST, and
+#                                                     what this run uses in LIST.ours
 #   sh tests/left-in-tmp.sh new LIST OURS [FOLDER]    what is there and not in LIST
+#   sh tests/left-in-tmp.sh names ALLOWED FILE...     lines that name /tmp itself
 #
 # FOLDER is /tmp if not said.  /tmp may be a RAM disk, so what the tests
 # write goes to TMPDIR, tests/out/tmp, which OURS names.  X servers and
 # their sockets have to be in /tmp, and go when they end.
 #
-# Everything new counts, but for what is another user's, and what a program
-# uses that is still running and has another TMPDIR, so is not of this run.
-# So "watch" looks every second while the tests run, as whose a file is can
-# only be seen while a program uses it.  What another program made and left
-# within a second still counts.  New things have ten seconds to go
-# (LEFT_SECONDS).
+# "new" prints a path alone if this run left it: it has a name that our tools
+# make (below), or a program of this run was seen using it.  Anything else new
+# comes after "note: ", as another program may have made it, and is no mistake.
+# What another user has, or a running program with another TMPDIR uses, is
+# passed over.  "watch" looks every second while the tests run, as whose a file
+# is can only be seen while a program uses it.  New things have ten seconds to
+# go (LEFT_SECONDS).
+#
+# So a test that writes /tmp/x by name, within a second, would be a note only.
+# "names" finds that in the scripts: each line that names /tmp, but for
+# comments and those that ALLOWED has, as FILE|TEXT (the TEXT is in the line).
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 export LC_ALL=C
 list() {
@@ -39,11 +46,18 @@ users() {        # (cat: a lock may go at any time, and the shell's < would say 
     # (the name comes by a pipe, so that this grep is not one of them)
     printf '%s\n' "$1" | grep -lsFf - /proc/[0-9]*/environ /proc/[0-9]*/cmdline | cut -d/ -f3
 }
-anothers() {        # PATH: does a program use it, and none of this run?
+our_name() {        # PATH: jp10's folders, gcc's files, mktemp's, the tests', an X server's
+    case ${1##*/} in
+        jp10-*|cc??????|cc??????.*|tmp.??????????|jpscreen-??????|jpclip-??????|.X*-lock) return 0 ;;
+    esac
+    case $1 in */.X11-unix/X*) return 0 ;; esac
+    return 1
+}
+whose() {           # PATH: 0, another program uses it; 1, no one; 2, this run does
     found=1
     for pid in $(users "$1" | sort -u); do
         [ -d "/proc/$pid" ] || continue
-        if cat "/proc/$pid/environ" 2> /dev/null | tr '\0' '\n' | grep -qxF "TMPDIR=$OURS"; then return 1; fi
+        if cat "/proc/$pid/environ" 2> /dev/null | tr '\0' '\n' | grep -qxF "TMPDIR=$OURS"; then return 2; fi
         found=0
     done
     return $found
@@ -59,7 +73,11 @@ case $1 in
                 [ "$(printf '%s' "$seen" | grep -cxF -- "$p")" -lt 5 ] || continue
                 seen="$seen$p
 "
-                if anothers "$p"; then echo "$p" >> "$2"; fi
+                whose "$p"
+                case $? in
+                    0) echo "$p" >> "$2" ;;
+                    2) echo "$p" >> "$2.ours" ;;
+                esac
             done
             sleep 1
         done
@@ -72,13 +90,37 @@ case $1 in
         while :; do
             left=$(list "$F" | grep -vxFf "$2" | while IFS= read -r p; do
                 [ -n "$(find "$p" -maxdepth 0 -user "$(id -u)" 2> /dev/null)" ] || continue
-                anothers "$p" || echo "$p"
+                whose "$p"
+                case $? in
+                    0) continue ;;
+                    2) echo "$p"; continue ;;
+                esac
+                if our_name "$p" || grep -qxF -- "$p" "$2.ours" 2> /dev/null; then echo "$p"; else echo "note: $p"; fi
             done)
             k=$((k + 1))
-            [ -n "$left" ] && [ $k -lt "${LEFT_SECONDS:-10}" ] || break
+            printf '%s\n' "$left" | grep -qv '^note: \|^$' && [ $k -lt "${LEFT_SECONDS:-10}" ] || break
             sleep 1
         done
         [ -z "$left" ] || printf '%s\n' "$left"
         ;;
-    *) echo "usage: left-in-tmp.sh list [FOLDER] | watch LIST OURS PID [FOLDER] | new LIST OURS [FOLDER]"; exit 2 ;;
+    names)
+        allowed=$2
+        shift 2
+        # (not $D/tmp, "$D"/tmp or x/tmp: another folder's.  A comment is a line
+        # that starts with # or *, or what follows a # after a space.)
+        names="(^|[^]A-Za-z0-9_}\"'./*)])/tmp([^A-Za-z0-9_]|\$)|(^|[^A-Za-z0-9_})])[\"']/tmp([^A-Za-z0-9_]|\$)"
+        grep -nE "$names" /dev/null "$@" \
+            | while IFS= read -r l; do
+            file=${l%%:*}
+            text=${l#*:*:}
+            code=$(printf '%s\n' "$text" | sed 's/^[[:space:]]*[#*].*//; s/[[:space:]]#[[:space:]].*//; s|/\*.*\*/||')
+            printf '%s\n' "$code" | grep -qE "$names" || continue
+            while IFS='|' read -r f t; do
+                [ "$f" = "$file" ] || continue
+                case $code in *"$t"*) continue 2 ;; esac
+            done < "$allowed"
+            printf '%s\n' "$l"
+        done
+        ;;
+    *) echo "usage: left-in-tmp.sh list [FOLDER] | watch LIST OURS PID [FOLDER] | new LIST OURS [FOLDER] | names ALLOWED FILE..."; exit 2 ;;
 esac

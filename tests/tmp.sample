@@ -1,0 +1,8 @@
+# /tmp in a comment
+echo x > /tmp/x.out        # found
+T=/tmp
+gcc -o "/tmp/prog" x.c
+cd /tmp && ls
+echo x > "$D/tmp/x"        # /tmp
+echo x > "$D"/tmp/x
+rm -f "/tmp/.X$n-lock"
