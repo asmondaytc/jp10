@@ -151,7 +151,7 @@ static const char *const index_types[] = { "i8", "i16", "i32", "i64", "u8", "u16
 
 /* The index variable of the first place of a line, which the second
  * place must not write again. */
-static char first_index[32];
+static char first_index[48];
 
 /* The text of a place: an item's field, reached one of several ways.
  * 'needs' is how many scratch registers its address takes. */

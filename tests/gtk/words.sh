@@ -15,7 +15,7 @@ W="$program.x11"
 rm -rf "$W"
 mkdir -p "$W/home" "$W/run"
 chmod 700 "$W/run"
-gcc -std=c99 -O1 -shared -fPIC -o "$W/gtksee.so" tests/tools/gtksee.c \
+gcc -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -std=c99 -O1 -shared -fPIC -o "$W/gtksee.so" tests/tools/gtksee.c \
     $(pkg-config --cflags --libs gtk+-3.0) -ldl || exit 98
 
 unset DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE GTK_THEME GTK_MODULES

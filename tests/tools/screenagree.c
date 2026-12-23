@@ -27,6 +27,7 @@
  * does, and printed as a case. */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -618,8 +619,7 @@ static const char *line_of(const char *text, const char *name)
  * U+FFFD its font has not. */
 static char *against_xterm(const Case *c, const char *want)
 {
-    static char why[4000];
-    char got[3000];
+    static char why[4000], got[2 * sizeof ((Seen *)0)->answer + MOSTR * (4 * MOSTC + 1) + 2];
     Seen *s = ours(c, "\030\033[6n", NULL);
     size_t n = 0, k;
     int x, y;
@@ -1121,7 +1121,7 @@ static int randoms(uint64_t first, int n)
 
 int main(int argc, char **argv)
 {
-    static char me[600], dir[600];
+    static char me[PATH_MAX], dir[PATH_MAX];      /* what realpath may write */
 
     if (argc >= 4 && strcmp(argv[1], "feed") == 0)
         return feed(argv + 2, argc > 4);

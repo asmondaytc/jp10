@@ -49,7 +49,7 @@ for name in bash less vi; do
         less) set -- /usr/bin/less -M sample.c ;;
         vi) set -- /usr/bin/vi -u NONE -i NONE -n sample.c ;;
     esac
-    (cd "$H" && exec env -i HOME="$H" SHELL=/bin/sh PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 LESSHISTFILE=- \
+    (cd "$H" && exec env -i HOME="$H" SHELL=/bin/sh PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 LESSHISTFILE=- PS1='bash-5.3$ ' \
         unshare -c -n "$W/ptyrun" "$to/$name.rec" "$T/recorded/$name.keys" "$@") > "$W/said" 2>&1
     if [ $? != 0 ] || ! grep -q '^status 0$' "$W/said"; then
         echo "record-programs: $name: $(cat "$W/said")" >&2

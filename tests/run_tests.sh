@@ -66,6 +66,7 @@
 #  32. Stage 12: jpterm itself, on X displays of its own
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
+FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
 JP10=${JP10:-./jp10}   # "make sanitize" runs the tests with another build
 case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a test in another folder
 
@@ -1621,7 +1622,7 @@ check_learn() {     # JP10
         || { why="jp10 learn on the random functions failed"; return 1; }
     ! grep -q "^#   why:  jp10's own check" "$ld/random/rnd.j10" \
         || { why="jp10 check refused a random function learn wrote"; return 1; }
-    gcc -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
+    gcc $FORTIFY -std=c99 -O1 -DLEARN_RANDOM -I"$ld/random" -o "$ld/random/randagree" tests/tools/learnagree.c \
         -lm > /dev/null 2>&1 \
         && "$ld/random/randagree" rnd "$ld/random" 100 > /dev/null 2>&1 \
         || { why="learnagree on the random functions failed"; return 1; }
@@ -2751,6 +2752,20 @@ for build in normal junk; do
         bad "46,000 pieces of every slot size and above ($build build)" "status $status" "$(cat "$OUT/heap.err")"
     fi
 done
+
+# Where Linux puts memory is different each time a program runs; the calls the
+# heap makes must not be, or a program cannot be stopped at the same one twice.
+jbuild normal tests/heap/blocks.j10 2> "$OUT/heap.err"
+k=0
+while [ $k -lt 20 ]; do
+    tests/tools/stopat count ./tests/heap/blocks 2>&1
+    k=$((k + 1))
+done | sort | uniq -c > "$OUT/heap.calls"
+if grep -qE '^ *20 call -1 of [1-9][0-9]*, status 0$' "$OUT/heap.calls"; then
+    ok "the heap makes the same system calls each time a program runs ($(awk '{ print $5 + 0 }' "$OUT/heap.calls") in 20 runs)"
+else
+    bad "the heap makes the same system calls each time a program runs" "$(head -5 "$OUT/heap.calls")"
+fi
 
 # heap_stops NAME TEXT: the program stops with that message and int3.
 heap_stops() {
@@ -4032,6 +4047,21 @@ else
     bad "the public list: a second change on the same day" "status $status" "$(cat "$S9/public.out")"
 fi
 
+# A C tool that writes past a buffer has to stop here too, and not only where
+# gcc has _FORTIFY_SOURCE on by itself, as Ubuntu's: every line that builds one.
+grep -nE '(gcc|CC\)).* -o ' Makefile tests/*.sh tests/*/*.sh \
+    | grep -E 'tests/tools|/tools/|^Makefile:.*(-O1.*\$@|xside)' > "$OUT/fortify.all"
+sh_none=$(grep -vE 'FORTIFY|fortify' "$OUT/fortify.all" | head -5)
+printf '#include <string.h>\nint main(int n, char **a) { char b[4]; return strcpy(b, a[n - 1])[0]; }\n' > "$OUT/fortify.c"
+gcc $FORTIFY -O1 -w -o "$OUT/fortify" "$OUT/fortify.c"
+"$OUT/fortify" "longer than four" > /dev/null 2> "$OUT/fortify.err"
+status=$?
+if [ $(wc -l < "$OUT/fortify.all") -ge 12 ] && [ -z "$sh_none" ] && [ $status = 134 ]; then
+    ok "every C tool is built so that writing past a buffer stops it ($(wc -l < "$OUT/fortify.all") places)"
+else
+    bad "every C tool is built so that writing past a buffer stops it" "status $status, $(wc -l < "$OUT/fortify.all") places" "$sh_none"
+fi
+
 # tmux, xterm, gdb and jpterm run what SHELL says.  A test that did not set it
 # would run the shell of whoever runs the tests, with their settings (Ted).
 sh_none=""
@@ -4330,7 +4360,7 @@ if (cd "$LR" && $JP10_ABS check rnd.j10) > "$LR/check.out" 2>&1 && [ ! -s "$LR/c
 else
     bad "learn: the random functions' JP10 checks" "$(head -5 "$LR/check.out")"
 fi
-if ! gcc -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
+if ! gcc $FORTIFY -std=c99 -O1 -DLEARN_RANDOM -I"$LR" -o "$LR/randagree" tests/tools/learnagree.c -lm \
         > "$LR/randagree.build" 2>&1 \
    || ! "$LR/randagree" rnd "$LR" $RANDOM_INPUTS > "$LR/rnd.counts" 2>&1; then
     bad "learnagree on the random functions" "$(head -5 "$LR/randagree.build" "$LR/rnd.counts")"
@@ -4656,9 +4686,9 @@ sdl_run() {
 
 if [ $HAVE_PKG = no ] || ! pkg-config --exists sdl2 2> /dev/null; then
     skip "SDL: lib/sdl2.j10 against the header, and sdlshow (section 25)" "$NEED_SDL" 40
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$SD/sdlcount.so" tests/tools/sdlcount.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$SD/gcc.err" 2>&1 \
-     || ! gcc -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
+     || ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -DPROGRAM -o "$SD/sdlwindow" tests/tools/sdlcount.c \
          $(pkg-config --cflags --libs sdl2) >> "$SD/gcc.err" 2>&1; then
     bad "tests/tools/sdlcount.c builds" "$(head -5 "$SD/gcc.err")"
 else
@@ -4941,7 +4971,7 @@ wall_broken() { # MUT
 }
 if [ ! -x "$SD/sdlwindow" ] || [ ! -f "$SD/sdlcount.so" ]; then
     skip "lightwall in its window (section 25)" "$NEED_SDL" $(count_of lightwall-window)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$WIN/sdltimes.so" tests/tools/sdltimes.c \
          $(pkg-config --cflags --libs sdl2) -ldl > "$WIN/gcc.err" 2>&1; then
     bad "tests/tools/sdltimes.c builds" "$(head -5 "$WIN/gcc.err")"
 else
@@ -5350,7 +5380,7 @@ gtk_build() {   # DIR KIND
 }
 if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
     skip "GTK: lib/gtk3.j10 against the headers, and gtkshow (section 27)" "$NEED_GTK" $(count_of gtk)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$GD/gtksee.so" tests/tools/gtksee.c \
         $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$GD/gcc.err" 2>&1; then
     bad "tests/tools/gtksee.c builds" "$(head -5 "$GD/gcc.err")"
 else
@@ -5707,7 +5737,7 @@ ed_build() {        # DIR KIND [MUT]
 }
 if [ $HAVE_PKG = no ] || ! pkg-config --exists gtk+-3.0 2> /dev/null; then
     skip "mdedit in a window (section 29)" "$NEED_GTK" $(count_of mdedit)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -shared -fPIC -o "$EW/gtksee.so" tests/tools/gtksee.c \
         $(pkg-config --cflags --libs gtk+-3.0) -ldl > "$EW/gcc.err" 2>&1; then
     bad "tests/tools/gtksee.c builds" "$(head -5 "$EW/gcc.err")"
 else
@@ -5836,7 +5866,7 @@ xw_build() {        # DIR KIND [MUT]
 if [ -n "$xw_missing" ]; then
     skip "xwin, a window with system calls only, on an X display of its own (section 30)" \
         "${xw_missing# } (Debian and Ubuntu: apt install xvfb xdotool xauth x11-xkb-utils libx11-dev)" $(count_of xwin)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -o "$XW/xside" tests/tools/xside.c -lX11 > "$XW/gcc.err" 2>&1; then
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$XW/xside" tests/tools/xside.c -lX11 > "$XW/gcc.err" 2>&1; then
     bad "tests/tools/xside.c builds" "$(head -5 "$XW/gcc.err")"
 else
     if sh apps/jpterm/font/keysyms.sh > "$XW/xsyms.j10" && cmp -s "$XW/xsyms.j10" apps/jpterm/xsyms.j10; then
@@ -6075,7 +6105,7 @@ jt_build() {        # DIR KIND [MUT]: jpterm, jpshow, and jpterm-heap, which cou
 if [ -n "$jt_missing" ]; then
     skip "jpterm in a window, on an X display of its own (section 32)" \
         "${jt_missing# } (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)" $(count_of jpterm)
-elif ! gcc -std=c99 -Wall -Wextra -O1 -o "$JR/xside" tests/tools/xside.c -lX11 > "$JR/gcc.err" 2>&1; then
+elif ! gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JR/xside" tests/tools/xside.c -lX11 > "$JR/gcc.err" 2>&1; then
     bad "tests/tools/xside.c builds" "$(head -5 "$JR/gcc.err")"
 else
     for k in $(q "1 2" "1 2 3 4 5 6 7 8 9 10 11 12"); do tests/tools/screenagree bytes $((k * 1000)) 40 > "$JR/many.$k"; done

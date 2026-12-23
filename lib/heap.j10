@@ -17,9 +17,9 @@
 #
 # Nothing here searches a list of blocks, however many there are.  Each
 # slot size has a list of its blocks with room, and a piece takes the first.
-# A block of slots starts at a multiple of BLOCK, and a large piece HEADER
-# bytes into its mapping, so a piece's address says where its block can
-# start; an index by those addresses says which block that is, if any.
+# From a piece's address an index gives its block.  Cut memory into
+# stretches of BLOCK bytes: only one block of slots can start in each, so
+# its key is that stretch, and 1 more; a large piece's is where it starts.
 #
 # Anything wrong, such as freeing a piece twice or a pointer the heap
 # never gave out, stops the program: a message on standard error, then
@@ -28,7 +28,7 @@ library heap
 
 const   PAGE     = 4096
         HEADER   = 16                   # the size and the check number
-        BLOCK    = 262144               # bytes in a block of small pieces, and what it starts at a multiple of
+        BLOCK    = 262144               # bytes in a block of small pieces
         SMALL    = 65536                # the largest slot in a block
         MAX_SIZE = 0x400000000000       # 64 TiB: no bookkeeping can overflow
         USED     = 0x4A50313055534544   # "JP10USED"
@@ -37,21 +37,23 @@ const   PAGE     = 4096
         CLASSES  = 12                   # slot sizes: 32, 64, and so on to SMALL
         TABLE    = 1024                 # blocks the first table has room for, 2 to the BITS
         BITS     = 10
-        EACH     = sizeof(Block) + 16   # bytes of table for each: its record, and two places in the index
+        EACH     = sizeof(Block) + 2 * sizeof(Place)     # bytes of table for each block
         SPREAD   = 0x9E3779B97F4A7C15   # an address times this: its top bits are well mixed
 
 # Block: one mapping the heap holds, a block of small pieces or one
 # large piece (slot 0); bump is the first slot never handed out yet.
 # next and prev are its neighbours in the list of blocks with room, each a
 # number in the table and 1 more, 0 for none.
+# Place: one in the index: a block's key, and its number and 1 more, or 0.
 # Head: what is in front of each piece; next links a free slot to the next.
 struct  Block { start: *u8, end: *u8, slot: i64, used: i64, free: *u8, bump: *u8, next: i64, prev: i64 }
         Head  { size: i64, magic: i64, next: *u8 }
+        Place { key: u64, number: i64 }
 
 data    table  : *Block = 0             # every mapping the heap holds
         count  : i64 = 0                # blocks in table
         room   : i64 = 0                # blocks it has room for, a power of two
-        index  : *i64 = 0               # after the table's records: 2 * room places, 0 or a block's number and 1 more
+        index  : *Place = 0             # 2 * room places, after the table's records
         shift  : i64 = 0                # 64 less the bits of a place in it
         pieces : i64 = 0                # pieces given out and not freed
         mapped : i64 = 0                # bytes held from the system
@@ -100,22 +102,26 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    table, room, index, shift
 
-    # Where in the index the block that starts at x is, or would go: there
-    # it says 0.  The index is never more than half full.
+    # Where in the index the block with the key x is, or would go: there
+    # its number is 0.  The index is never more than half full.
     place_of(rdi x: u64)
         returns rax k: i64
         changes rcx, rdx, r8, r9, r11
+        uses    room, index, shift
+
+    # The block with the key x that p is in, or 0.
+    look(rdi x: u64, rsi p: reads *u8)
+        returns rax b: *Block
+        changes rcx, rdx, r8, r9, r11
         uses    table, room, index, shift
 
-    # Take the block that starts at x out of the index.
+    key_of(rdi b: reads *Block)
+        returns rax x: u64
+
+    # Take the block with the key x out of the index.
     unindex(rdi x: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    table, room, index, shift
-
-    # BLOCK bytes that start at a multiple of BLOCK, or -errno.
-    map_block()
-        returns rax at: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    room, index, shift
 
     # Its first place in the index, if no other block had it.
     home_of(rdi x: u64)
@@ -141,6 +147,11 @@ functions
         returns rax b: *Block
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, index, shift, mapped
+
+    # Put block i of the table in the index.
+    put(rdi b: reads *Block, rsi i: i64)
+        changes rax, rcx, rdx, rdi, r8, r9, r11
+        uses    room, index, shift
 
     # Give a mapping back to the system and take it out of the table.
     remove_block(rdi b: *Block)
@@ -225,7 +236,7 @@ function heap_alloc {
             dec k
             lea table[k], b via rcx
             if k < 0 {                  # there is none
-                mov map_block(), got
+                mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
                 cmp 0, got
                 jge {                   # mapped: skip the failure
                     mov 0, p
@@ -269,6 +280,7 @@ function heap_resize {
           rbp want  : i64
           rax got   : i64
           r12 number : i64              # the block's, and 1 more
+          rcx place : *Place
           rax k     : i64
           rdi was   : u64
           rcx c     : u8
@@ -320,15 +332,15 @@ function heap_resize {
             }
             mov got, i
             if i as *u8 != b.start {    # it moved: the index has to know
-                mov b.start as u64, was
+                mov key_of(b), was
                 mov place_of(was), k
-                mov index[k], number
-                mov b.start as u64, was
+                lea index[k], place via rdx
+                mov place.number, number
+                mov key_of(b), was
                 call unindex(was)
                 mov i as *u8, b.start
-                mov i as u64, was
-                mov place_of(was), k
-                mov number, index[k]
+                dec number
+                call put(b, number)
             }
             add need, i
             mov i as *u8, b.end
@@ -411,27 +423,32 @@ function piece_block {
         mov who, name
         if table = 0 { call stop(who, p, "is not a piece in use") }
 
-        # The mapping p is in: a large piece's own, or the block of slots
-        # that starts at the multiple of BLOCK before p.  p as a number: as
-        # cannot read a reads pointer as one; the heap only does sums with it.
+        # The block p is in: one of slots that starts in its stretch of
+        # BLOCK bytes or in the one before, or a large piece's own.  p as a
+        # number: as cannot read a reads pointer as one; the heap only does
+        # sums with it.
         asm reads rbx returns r13 {
             movq %rbx, %r13
         }
-        mov x, x2
-        sub HEADER, x2
-        mov place_of(x2), k
-        mov index[k], i
-        if i = 0 {
+        mov x as i64, i
+        and -BLOCK, i
+        inc i
+        mov i as u64, x2
+        mov look(x2, where), b
+        if b = 0 {
             mov x as i64, i
+            sub BLOCK, i
             and -BLOCK, i
+            inc i
             mov i as u64, x2
-            mov place_of(x2), k
-            mov index[k], i
-            if i = 0 { call stop(name, where, "is not a piece in use") }
+            mov look(x2, where), b
         }
-        dec i
-        lea table[i], b via r8
-        if where < b.start || where >= b.end { call stop(name, where, "is not a piece in use") }
+        if b = 0 {
+            mov x, x2
+            sub HEADER, x2
+            mov look(x2, where), b
+        }
+        if b = 0 { call stop(name, where, "is not a piece in use") }
         mov x as i64, off
         mov where, p
         mov name, who
@@ -488,33 +505,55 @@ function home_of {
 }
 
 function place_of {
-    regs  r8  last : i64
-          r9  e    : i64
-          rcx b    : *Block
+    regs  r8 last : i64
+          rcx at  : *Place
 
     mov home_of(x), k
     mov room, last
     add last, last
     dec last
     loop {
-        mov index[k], e
-        if e = 0 { return }
-        dec e
-        lea table[e], b via rdx
-        if b.start as u64 = x { return }
+        lea index[k], at via rdx
+        if at.key = x || at.number = 0 { return }
         inc k
         and last, k                     # past the last one is the first
     }
+}
+
+function look {
+    regs  rax k  : i64
+          rcx at : *Place
+          rcx n  : i64
+
+    mov place_of(x), k
+    lea index[k], at via rdx
+    mov at.number, n
+    mov 0, b
+    if n = 0 { return }
+    dec n
+    lea table[n], b via rdx
+    if p >= b.start && p < b.end { return }
+    mov 0, b
+}
+
+function key_of {
+    regs  rax at : i64
+
+    mov b.start as i64, at
+    if b.slot != 0 {
+        and -BLOCK, at
+        inc at
+    }
+    mov at as u64, x
 }
 
 function unindex {
     regs  rbx hole : i64
           r12 at   : i64
           r13 last : i64
-          rsi e    : i64
-          rcx b    : *Block
+          rsi from : *Place
+          r8  to   : *Place
           rax k    : i64
-          rdi start : u64
           rcx far  : i64
           rdx gap  : i64
 
@@ -531,13 +570,9 @@ function unindex {
         loop {
             inc at
             and last, at
-            mov index[at], e
-            if e = 0 { break }
-            mov e, k
-            dec k
-            lea table[k], b via rdx
-            mov b.start as u64, start
-            mov home_of(start), k
+            lea index[at], from via rdx
+            if from.number = 0 { break }
+            mov home_of(from.key), k
             mov at, far
             sub k, far
             and last, far
@@ -545,11 +580,15 @@ function unindex {
             sub hole, gap
             and last, gap
             if far >= gap {
-                mov e, index[hole]
+                lea index[hole], to via rdx
+                mov from.key, to.key
+                mov from.number, to.number
                 mov at, hole
             }
         }
-        mov 0, index[hole]
+        lea index[hole], to via rdx
+        mov 0, to.key
+        mov 0, to.number
     }
 }
 
@@ -622,44 +661,6 @@ function unlist {
     mov prev, near.prev
 }
 
-function map_block {
-    regs  rbx start : i64
-          r12 left  : i64
-          r13 good  : i64
-          rax got   : i64
-          rcx over  : i64
-
-    # Mostly the system puts a block right below the last one, and so at a
-    # multiple of BLOCK.  When it does not, twice as much has one in it.
-    preserve rbx, r12, r13 {
-        mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), start
-        mov start, over
-        and BLOCK - 1, over
-        if start < 0 || over = 0 {
-            mov start, at
-            return
-        }
-        call munmap(start as *u8, BLOCK)
-        mov mmap(0, 2 * BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), start
-        if start < 0 {
-            mov start, at
-            return
-        }
-        mov start, good
-        add BLOCK - 1, good
-        and -BLOCK, good
-        mov good, left
-        sub start, left                 # bytes before it
-        if left > 0 { call munmap(start as *u8, left) }
-        mov good, start
-        add BLOCK, start
-        neg left
-        add BLOCK, left                 # and after it
-        if left > 0 { call munmap(start as *u8, left) }
-        mov good, at
-    }
-}
-
 function add_block {
     regs  rbx at    : *u8
           r12 size  : i64
@@ -669,10 +670,7 @@ function add_block {
           rbp old   : i64                 # the bytes it has now
           r14 i     : i64
           rax got   : i64
-          rax k     : i64
           rcx each  : *Block
-          rcx n1    : i64
-          rdi start2 : u64
 
     preserve rbx, r12-r15, rbp {
         mov start, at
@@ -710,23 +708,16 @@ function add_block {
             # old size is less than where it starts.
             imul sizeof(Block), n
             add n, got
-            mov got as *i64, index
+            mov got as *Place, index
             mov 0, i
             loop {
                 cmp count, i
                 jge break
                 lea table[i], each via r8
-                mov each.start as u64, start2
-                mov place_of(start2), k
+                call put(each, i)
                 inc i
-                mov i, index[k]
             }
         }
-        mov at as u64, start2
-        mov place_of(start2), k
-        mov count, n1
-        inc n1
-        mov n1, index[k]
         mov count, i
         lea table[i], b via r8
         mov at, b.start
@@ -738,8 +729,28 @@ function add_block {
         mov b.start, b.bump
         mov 0, b.next
         mov 0, b.prev
+        preserve rax
+        call put(b, count)
+        restore rax
         inc count
         add size, mapped
+    }
+}
+
+function put {
+    regs  rbx number : i64
+          r12 key    : u64
+          rax k      : i64
+          rcx at     : *Place
+
+    preserve rbx, r12 {
+        mov i, number
+        inc number
+        mov key_of(b), key
+        mov place_of(key), k
+        lea index[k], at via rdx
+        mov key, at.key
+        mov number, at.number
     }
 }
 
@@ -752,6 +763,7 @@ function remove_block {
           rax k     : i64
           rcx i     : i64
           rcx near  : *Block
+          rcx at    : *Place
           rdi x     : u64
 
     preserve rbx, r12-r15 {
@@ -761,10 +773,11 @@ function remove_block {
         mov gone.end as i64, bytes
         mov start as i64, i
         sub i, bytes
-        mov start as u64, x
+        mov key_of(gone), x
         mov place_of(x), k
-        mov index[k], n
-        mov start as u64, x
+        lea index[k], at via rdx
+        mov at.number, n
+        mov key_of(gone), x
         call unindex(x)
         call munmap(start, bytes)
         sub bytes, mapped
@@ -774,9 +787,10 @@ function remove_block {
         mov count, i
         lea table[i], last via r8
         if last != gone {
-            mov last.start as u64, x
+            mov key_of(last), x
             mov place_of(x), k
-            mov n, index[k]
+            lea index[k], at via rdx
+            mov n, at.number
             mov last.start, gone.start
             mov last.end, gone.end
             mov last.slot, gone.slot

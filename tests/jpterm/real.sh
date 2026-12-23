@@ -48,8 +48,9 @@ new_home() {    # the same things in each; a program begins there
         print "    /* \305\276lu\305\245ou\304\215k\303\275 k\305\257\305\210, na\303\257ve, 10 \342\202\254, \342\224\214\342\224\200\342\224\220 */"
         print "    return 0;\n}" }' > "$H/sample.c"
 }
+# PS1: root's own prompt has a # and other versions of bash another number
 bare() {        # COMMAND...: with these variables and no others; in ( ), whose place it takes
-    exec env -i HOME="$H" SHELL=/bin/sh PATH=/usr/bin:/bin LANG=C.UTF-8 LESSHISTFILE=- TERM=xterm-256color \
+    exec env -i HOME="$H" SHELL=/bin/sh PATH=/usr/bin:/bin LANG=C.UTF-8 LESSHISTFILE=- TERM=xterm-256color PS1='bash-5.3$ ' \
         ${DISPLAY:+DISPLAY="$DISPLAY"} "$@"
 }
 words() {       # what the dumped screen says, a line for each row (? for what is not ASCII)

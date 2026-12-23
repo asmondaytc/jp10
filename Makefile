@@ -43,12 +43,15 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/stopat tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
         tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake tests/tools/screenagree tests/tools/termscene
 
+# glibc stops a tool that writes past a buffer, on every system: Ubuntu's gcc
+# has this on by itself, Debian's has not (-U first, as one that has it warns)
+FORTIFY = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
 tests/tools/%: tests/tools/%.c
-	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $<
+	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $<
 
 # learnagree holds the lessons' C
 tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
-	$(CC) -std=c99 -Wall -Wextra -O1 -o $@ $< -lm
+	$(CC) -std=c99 -Wall -Wextra -O1 $(FORTIFY) -o $@ $< -lm
 
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh

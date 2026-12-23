@@ -14,7 +14,7 @@ program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 mkdir -p "$program.x11"
 set -- "$program.x11" normal window
 . "$T/display.sh"
-gcc -std=c99 -O1 -o "$W/xside" "$T/../tools/xside.c" -lX11 || exit 98
+gcc -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -std=c99 -O1 -o "$W/xside" "$T/../tools/xside.c" -lX11 || exit 98
 timeout 20 "$program" 2>&1
 echo "status $?"
 
