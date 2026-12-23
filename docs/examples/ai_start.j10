@@ -8,6 +8,8 @@ data    count  : i64 = 0
         days   : i64[4] = { 31, 28, 31, 30 }
         args   : reads *u8[3] = { "sort", "-u", "" }
 
+text    no_memory = "no memory"
+
 functions
     twice(rdi n: i64)
         returns rax i64
@@ -59,6 +61,7 @@ function start {
           r12 long  : i64
           r12 small : i32
           rax x     : i64
+          r13 why   : reads *u8
 
     mov 5, n
     if n > 0 { call print("above 0\n") }
@@ -127,5 +130,7 @@ function start {
     if args[2] = 0 { call print("ends in 0\n") }
     call short(5)
     call print(char(27), "[1mbold\n")
+    lea no_memory, why
+    call print(why, "\n")
     call exit(0)
 }

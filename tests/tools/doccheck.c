@@ -131,13 +131,19 @@ static int cur_n;
 
 static int defined_in_block(const char *w)
 {
-    char pattern[160];
     int i;
 
-    snprintf(pattern, sizeof pattern, "%s =", w);
-    for (i = 0; i < cur_n; i++)
-        if (strstr(cur_block[i], pattern) != NULL)
+    for (i = 0; i < cur_n; i++) {
+        const char *at = strstr(cur_block[i], w);
+
+        if (at == NULL)
+            continue;
+        at += strlen(w);
+        while (*at == ' ')              /* names in a column */
+            at++;
+        if (*at == '=')
             return 1;
+    }
     return 0;
 }
 

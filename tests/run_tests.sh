@@ -2075,7 +2075,7 @@ if section 18; then
 # no placeholder.
 mkdir -p "$OUT/docs"
 (ls docs/*.md; echo --; ls docs/examples/*.j10 docs/examples/wrong/*.j10 tests/tac.j10 tests/menu.j10 tests/stats.j10 tests/csort.j10 \
-    games/lightwall/*.j10 tests/gtk/gtkshow.j10 apps/mdedit/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
+    games/lightwall/*.j10 tests/gtk/gtkshow.j10 apps/mdedit/*.j10 apps/jpterm/*.j10 lib/*.j10) | writes doccheck docs docs/examples "$OUT/docs" > "$OUT/docs.list"
 while read -r kind where what; do
     case "$kind $where" in
         "skip docs/ai-start.md"*|"other docs/ai-start.md"*)
@@ -2157,6 +2157,16 @@ while read -r kind where what; do
                 fi
                 run="timeout 120 sh tests/gtk/$what.sh"
             fi
+            # So is one with jpterm's window library, which goes beside it.
+            if grep -q '^use xwin' "$OUT/docs/$what.j10"; then
+                if ! have Xvfb || ! have xdotool || [ ! -f /usr/include/X11/Xlib.h ]; then
+                    skip "docs: the program $what ($where) (section 18)" \
+                        "Xvfb, xdotool and Xlib's headers (Debian and Ubuntu: apt install xvfb xdotool libx11-dev)"
+                    continue
+                fi
+                for f in xwin xconn xkeys xsyms jpfont jpglyphs; do cp "apps/jpterm/$f.j10" "$OUT/docs/"; done
+                run="timeout 120 sh tests/jpterm/$what.sh"
+            fi
             if ! jbuild normal "$OUT/docs/$what.j10" 2> "$OUT/docs.err"; then
                 bad "docs: the program $what ($where) builds" "$(cat "$OUT/docs.err")"
                 continue
@@ -2181,6 +2191,17 @@ for src in docs/examples/*.j10; do
         bad "docs: the example ${src#docs/examples/} builds" "$(cat "$OUT/docs.err")"
     fi
 done
+# (one taken for a form would be skipped, and never run)
+unrun=
+while read -r name want args; do
+    case $name in ''|'#'*) continue ;; esac
+    grep -q "^program .* $name$" "$OUT/docs.list" || unrun="$unrun $name"
+done < docs/examples/run.txt
+if [ -z "$unrun" ]; then
+    ok "docs: every program in docs/examples/run.txt was found in docs/"
+else
+    bad "docs: every program in docs/examples/run.txt was found in docs/" "not:$unrun"
+fi
 # docs/ai-start.md: its right examples do what they should, each wrong one
 # is on the page
 docs/examples/ai_start > "$OUT/docs.out" 2>&1

@@ -1997,7 +1997,8 @@ functions
   | Also how large a function's result can be (`u16_at` gives 0 to 65535) | 3 | the sizes in `read_setup` |
   | What callers pass, what `data` or a struct holds, or how a loop runs | 38 | pixels from columns, a request's length, what is left of a second |
 
-  So yes, it could, and it would be sure of 4 of the 45, or 7. The 38 are true by reasoning that no line near them shows. For those only a way to say "this cannot happen" would help, that `--check` stops on if it does. Nothing is decided.
+  So yes, it could, and it would be sure of 4 of the 45, or 7. The 38 are true by reasoning that no line near them shows. The next item is for those.
+- **A way to state that a case cannot happen, trapped by `--check` (Ted, Dec 23, 2026; undecided, as everything here).** 38 `fit`s in stage 12 need it. Today each has a way out that never runs and does something harmless, such as `je { mov 0, x }`, so a mistake in the reasoning would go on with a wrong value and say nothing. Stated, a normal build would cost no more than now, and `--check` would stop on the line. Open: how it is written; whether it is for `fit` only or for any place; what a normal build does if it happens after all.
 - **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
 - **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5. Part 4: 22 lists, 4 with more than 10, the longest 14; and one `changes` of 28 names, as what `data` holds goes up through every caller.
 - **Many tests of one value** (`switch` in C): 76 in part 3, a line and a block each (single tests, not chains; they stand in 9 functions). Ted asked which a table could replace; each was read:
@@ -2343,7 +2344,12 @@ functions
 - *Awkward in JP10:* nothing new, as no JP10 was written but a move: `jppty`'s own search of PATH is gone (107 lines), and `run_exec` in `process` does it.
 - *System calls:* none new. `jppty` has two places less, both `execve`, both checked. So the stage has 43 places, and 12 not checked.
 
-Part 6 waits for Ted's word.
+*Part 6 (the docs): done (Dec 23, 2026), and stage 12 with it.* `docs/jpterm.md` is new: when to take SDL, GTK or this; how to use `jpterm`, and what it does not do; a whole small program with the window library (`typed`); the library's calls; how the parts fit together; how it is tested.
+
+- *How it is checked:* `tests/jpterm/typed.sh` runs the page's program without a display, types in its window, makes it larger and compares every pixel (section 18).
+- *Found on the way:* the tests took the new program for one that "only shows a form", and passed without building it, as its constants stand in a column (`PAPER  =`). `doccheck` reads that now, and a new check fails when a program in `docs/examples/run.txt` was not found in `docs/`. A new trap is on `docs/ai-start.md`: a text cannot be moved into a register.
+- *Awkward in JP10:* in `typed`, about 140 lines: one `fit` with a way out that cannot happen, and two long `uses` lists (11 names), for the font's tables. *System calls:* none of its own.
+- *Still open:* whether the window library moves to `lib/` (Ted decides). Section 32 has not run with Ubuntu's older tools yet.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

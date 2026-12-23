@@ -1,0 +1,235 @@
+# jpterm: a terminal, and a window with no C at all
+
+`jpterm` is a terminal window written in JP10. It talks to the X server over its socket, with system calls only: no Xlib, no GTK, no C library. This chapter says how to use it, works through a small program with the same window library, and shows how the parts fit together. All of it is in `apps/jpterm`.
+
+## 1. SDL, GTK, or this
+
+| | For | Needs |
+| --- | --- | --- |
+| [SDL](sdl.md) | Games: pictures, sound, a clock, many keys at once | SDL2 |
+| [GTK](gtk.md) | Desktop programs: buttons, text boxes, menus, dialogs, every script and input method | GTK 3 |
+| `xwin`, here | Small tools: coloured areas, text in one fixed font, and keys | An X server, and nothing to install or link |
+
+`xwin` has no mouse, no clipboard, no pictures and no widgets, and has one window. A program that uses it is one file that runs on any x86-64 Linux with an X server. It is not in `lib/` yet: copy `xwin`, `xconn`, `xkeys`, `xsyms`, `jpfont` and `jpglyphs` from `apps/jpterm` into your program's folder.
+
+## 2. jpterm
+
+```text
+jp10 build apps/jpterm/jpterm.j10
+apps/jpterm/jpterm                    your shell: $SHELL, or /bin/sh
+apps/jpterm/jpterm less notes.md      another program, with its arguments
+```
+
+It starts with 80 columns and 24 rows, and the program is told of each new size. The cursor is a full block while the window has the keys, and an outline when it has not.
+
+**How it ends.** When the program ends, the window closes, and `jpterm` exits with the program's status, or 128 and the number of the signal that ended it. The close button closes the terminal, so what runs in it gets SIGHUP, and `jpterm` exits with 0. If there is no display, or the program cannot be run, it says so in one line and exits with 1.
+
+**What it knows.** `TERM` is `xterm-256color`: colours, 256 and exact ones; bold, dim, underlined, reversed, hidden and struck out (an italic is underlined); the other screen that full-screen programs use; the title. bash, less, vi and the programs with `use term` are tested in it, key by key.
+
+**What it does not do:**
+
+- Scroll back, copy and paste, or use the mouse.
+- Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
+- Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
+- Another computer's screen, as with `ssh -X`: the X server has to be on this one.
+
+**Speed.** 10 MB of text take 78 ms here, and xterm 305; it uses about 300 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
+
+## 3. A window: typed
+
+It shows what you type. Backspace takes the last character away; Escape or closing the window ends it, and the text is printed.
+
+```
+program typed
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use xsyms
+use xkeys
+use xconn
+use xwin
+
+const   PAPER  = 0x202830
+        INK    = 0xF0F0E0
+        ESCAPE = 0xFF1B                # a key's number: its keysym
+        ERASE  = 127                   # what Backspace gives
+        NO_MEMORY = -12
+
+data    wide  : i32 = 400              # the window now
+        high  : i32 = 100
+
+buffers event : WinEvent
+        line  : StrBuf                 # what was typed
+
+functions
+    draw()                             # the whole window
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    wide, high, line, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    key(rbx e: reads *WinEvent)        # one went down
+        returns rax i64                # below 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, line
+    follow()                           # until Escape, or the window is closed
+        returns rax i64                # 0, or below 0: something is wrong
+        changes rcx, rdx, rsi, rdi, r8-r11, event, line, wide, high
+        uses    keysym_from, keysym_char, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function draw {
+    regs  rax n : i64
+          rdi x : i32
+
+    call win_fill(0, 0, wide, high, PAPER)
+    call win_text(10, 10, "Type, and Escape ends:", 0x80C0FF, PAPER, STYLE_BOLD)
+    mov win_text(10, 40, line.p, INK, PAPER, 0), n
+    imul FONT_WIDE, n
+    add 10, n                          # after the last character
+    fit n, x
+    je { mov 0, x }
+    call win_fill(x, 40, 2, FONT_HIGH, 0xFFC040)
+}
+
+function key {
+    regs  rdi l : *StrBuf
+          rcx k : i64
+          rax b : u8
+
+    if e.n = 0 { return 0 }            # Shift, or one that gives nothing
+    mov e.bytes[0], b
+    if b = ERASE && line.length > 0 {
+        mov line.length, k
+        loop {                         # a character may be several bytes
+            dec k
+            mov line.p[k], b
+            and 0xC0, b
+            if k = 0 || b != 0x80 { break }
+        }
+        mov k, line.length
+        mov 0, line.p[k]
+        return 0
+    }
+    if b < ' ' || b = ERASE { return 0 }
+    lea line, l
+    return strbuf_add_bytes(l, e.bytes, e.n)
+}
+
+function follow {
+    regs  rbx e    : reads *WinEvent
+          r12 kind : i64
+          rdi ev   : *WinEvent
+          rax s    : i64
+          rax v    : i32
+
+    preserve rbx, r12 {
+        lea event, e
+        loop {
+            lea event, ev
+            mov win_event(ev, -1), kind            # -1: however long it takes
+            if kind < 0 { return kind }
+            if kind = WIN_CLOSE { return 0 }
+            if kind = WIN_SIZE {
+                mov e.wide, v
+                mov v, wide
+                mov e.high, v
+                mov v, high
+            }
+            if kind = WIN_KEY {
+                if e.key = ESCAPE { return 0 }
+                mov key(e), s
+                if s < 0 { return s }
+            }
+            if kind != WIN_FOCUS { call draw() }
+        }
+    }
+}
+
+function start {
+    regs  rbx status : i64
+          rcx more   : **u8
+          rdi env    : reads *reads *u8
+          rdi l      : *StrBuf
+          rax s      : i64
+          rax why    : reads *u8
+
+    lea line, l
+    mov strbuf_init(l), s
+    if s < 0 { call exit(1) }
+    lea argv[argc + 1], more           # the environment, after the arguments
+    mov more as reads *reads *u8, env
+    mov win_open(env, "typed", 400, 100, PAPER), s
+    if s = 0 { mov follow(), s }
+    mov s, status
+    if status = 0 { call print(line.p, "\n") }
+    if status = NO_MEMORY { call eprint("typed: too little memory\n") }
+    if status < 0 && status != NO_MEMORY {
+        mov win_why(), why
+        call eprint("typed: ", why, "\n")
+    }
+    call win_close()
+    lea line, l
+    call strbuf_free(l)
+    if status < 0 { call exit(1) }
+    call exit(0)
+}
+```
+
+What to notice:
+
+- **The environment comes from `start`.** It lies right after the arguments. `win_open` finds `DISPLAY` and the server's cookie in it.
+- **Everything is an event.** `win_event` waits, sends what was drawn, and says what happened: `WIN_KEY`, `WIN_DRAW`, `WIN_SIZE`, `WIN_FOCUS`, `WIN_CLOSE`, or `WIN_NOTHING` when the time you gave is over. Below 0 the connection is gone, and `win_why` says why.
+- **The server keeps no picture.** On `WIN_DRAW` a part of the window has to be drawn again. `typed` draws all of it each time, which is fine at this size; the event says which part, in `x`, `y`, `wide` and `high`.
+- **A key comes twice:** `key` is its number (a keysym: `0xFF1B` is Escape, whatever the layout), and `bytes` with `n` what a terminal would send, in UTF-8. Shift alone has an `n` of 0.
+- **Drawing never fails.** Once the server has gone, what you draw is thrown away, and the next `win_event` or `win_show` says so. So only those two are looked at.
+- **Long `uses` lists.** The font's tables are in `data`, and a function that draws names them all, and so does every function that calls it.
+
+## 4. The window library
+
+| Call | Does |
+| --- | --- |
+| `win_open(env, title, wide, high, color)` | Opens the window. 0, or below 0 |
+| `win_event(ev, ms)` | The next thing that happened, into a `WinEvent`. Waits `ms`: 0 not at all, -1 for ever |
+| `win_fill(x, y, wide, high, color)` | A filled area |
+| `win_text(x, y, text, color, behind, style)` | UTF-8 text, 9 by 18 pixels a character. Gives how many characters it drew |
+| `win_chars(x, y, chars, n, color, behind, style)` | The same from a list of `u32` characters |
+| `win_show()` | Sends what was drawn now. 0, or below 0 |
+| `win_title(title)`, `win_arrows(on)` | Another title; the arrows as `ESC O A`, as some programs ask for |
+| `win_why()` | What went wrong, in words |
+| `win_close()` | Closes it. Safe twice |
+
+A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies outside the window is left out. A style is `STYLE_BOLD`, `STYLE_UNDER` and `STYLE_STRIKE`, added together. The screen has to be a TrueColor one, as all are today.
+
+**To wait for something else too,** `poll` it beside `x_socket()`, as `jpterm` does. Call `win_event` with 0 until it gives `WIN_NOTHING`, and only then `poll`: an event may have been read already. Watch for writing as well while `x_unsent()` is above 0.
+
+## 5. How it works
+
+| File | What it does |
+| --- | --- |
+| `xconn.j10` | The connection: the socket, the cookie, requests out, answers and events in |
+| `xkeys.j10`, `xsyms.j10` | From a key to its number, and to bytes |
+| `jpfont.j10`, `jpglyphs.j10` | X's font `9x18`, as numbers |
+| `xwin.j10` | The window |
+| `jpscreen.j10`, `jpwide.j10` | What is on a terminal's screen: it reads the bytes a program sends, and knows no window |
+| `jppty.j10` | A program in a terminal of its own |
+| `jpterm.j10` | One loop between them |
+| `xdemo.j10` | What `xwin` can do, in one window |
+
+**One loop, no handler, no thread.** `jpterm` waits in one `poll` for three files: the X server's socket, the pseudo-terminal, and a `signalfd`, through which SIGCHLD, SIGTERM and SIGHUP come as something to read. A signal then cannot arrive in the middle of anything.
+
+**A picture is what is there now,** not what was sent. The bytes change the screen model, which marks the rows that changed; at most 60 times a second those rows are drawn, and not before the last picture has gone out. That is why a program that prints for ever costs little.
+
+**Neither side waits for the other.** No socket or terminal blocks. While something waits to be sent, what comes in is read too, and Ctrl+C gets through while a program prints.
+
+**A dead server is an error, not a signal:** `sendto` with `MSG_NOSIGNAL` gives -EPIPE where `write` would end the program.
+
+## 6. Testing
+
+The tests start an X display of their own (`Xvfb`) and press keys with `xdotool`. `tests/jpterm/typed.sh` is the shortest, and tests the program above.
+
+- **Every pixel is compared.** `tests/tools/fontpaint.c` draws the same picture from X's own font files and knows nothing of `jpfont`.
+- **The screen model is compared with tmux and xterm,** on sequences made by hand, recordings and thousands of random ones. Where the two differ, it does as xterm; `tests/jpterm/screens.differ` has each case with its reason.
+- **Real programs are typed at twice,** without a window and in one, and have to show the same (`tests/jpterm/real.sh`).
+- `tests/tools/xfake.c` is a server that goes wrong: it refuses, says nothing, stops taking anything, or goes away after so many bytes.

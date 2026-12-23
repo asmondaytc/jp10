@@ -1,0 +1,15 @@
+# refused: a string cannot be an operand of mov
+program text_value
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx why : reads *u8
+
+    mov "no memory", why
+    call print(why, "\n")
+    call exit(0)
+}

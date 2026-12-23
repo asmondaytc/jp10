@@ -39,7 +39,7 @@ cases() {
 13 build-files.sh tools/noreap
 15 tools/words
 16 tools/printagree tools/stragree
-18 tools/doccheck
+18 tools/doccheck tools/fontpaint tools/xside.c jpterm/typed.sh
 19 tools/regsagree tools/pathcheck
 20 tools/xwdpng tools/ptyrun editor/run.sh editor/x11.sh
 21 tools/heapagree tools/ptyrun

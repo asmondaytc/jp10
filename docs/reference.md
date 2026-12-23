@@ -857,6 +857,8 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 **SDL.** `use sdl2` brings in `lib/sdl2.j10`: windows, keys and sound. [sdl.md](sdl.md) works through a small program and shows what a game needs.
 
+**A window with no C.** [jpterm.md](jpterm.md): a terminal with system calls only, and its small window library, for coloured areas, text and keys.
+
 **GTK.** `use gtk3` brings in `lib/gtk3.j10`: windows, buttons, text boxes and dialogs, with GLib, Pango and Cairo. [gtk.md](gtk.md) works through a small program, and shows how signals, casts and GTK's memory look in JP10.
 
 ## 24. Commands

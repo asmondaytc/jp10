@@ -682,7 +682,7 @@ function start {
 
 It prints `the long side is 5.0`, then `abs gives 7`, in that order: `print` writes what `printf` still holds first.
 
-For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same way.
+For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same way. [jpterm](jpterm.md) shows a window with system calls only.
 
 ## When something is wrong
 

@@ -35,6 +35,20 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
+## Since 1.3, not released yet
+
+- **jpterm,** a terminal window that talks to the X server with system
+  calls only, no C library: `apps/jpterm`. [docs/jpterm.md](docs/jpterm.md)
+  says how to use it, and works through a small program with its window
+  library.
+- `run_exec` in `process`, for a copy that `fork` made: it finds a program
+  in `PATH` and becomes it.
+- New system calls: `socket`, `connect`, `sendto`, `uname`,
+  `clock_gettime`, `rt_sigprocmask` and `signalfd4`. A program with a
+  function of its own of one of these names, or with `use process` and its
+  own `run_exec`, has to rename it.
+- Fixes, listed in PLAN.md under "Notes for the next version".
+
 ## New in 1.3
 
 - **GTK.** `use gtk3`: windows, buttons, text boxes and dialogs, through
@@ -122,6 +136,7 @@ from JP10's designer. To learn the language, start with
 [reference](docs/reference.md) and the [cheat sheet](docs/cheatsheet.md)
 cover the whole language, [docs/sdl.md](docs/sdl.md) is about windows,
 keys and sound, [docs/gtk.md](docs/gtk.md) about desktop programs,
+[docs/jpterm.md](docs/jpterm.md) about a window with no C at all,
 [docs/why.md](docs/why.md) says why it is the way it is, and
 [PLAN.md](PLAN.md) is the design. AI agents start with
 [docs/ai-start.md](docs/ai-start.md).
@@ -162,6 +177,7 @@ after another.
 | Lite XL 2.1 | The editor plugin: build, run, error marks, the register panel and its lights, debugging, declaring names (`editor/lite-xl`) | from lite-xl.com, as `lite-xl` or an AppImage in PATH, or `LITE_XL` set to it |
 | xfce4-terminal or xterm | Full-screen programs (those that `use term`) run from the editor in a terminal window | `xfce4-terminal` or `xterm` |
 | Xvfb, xdotool, xwd and xmodmap | The tests of the editor, SDL, lightwall, GTK and mdedit in a real window, on an X display of their own, with pictures of it | `xvfb xdotool x11-apps x11-xserver-utils` |
+| Xvfb, xdotool and Xlib's headers | The tests of jpterm and its window library. With tmux 3.8 or newer the screen model is compared with it too, and with less and Vim those are typed at in the window | `xvfb xdotool libx11-dev tmux less vim-tiny` |
 | cmark and pandoc | The tests of mdedit's markdown against theirs | `cmark pandoc` |
 
 C's own library and its maths library (`use cstd`, `use cmath`) come with

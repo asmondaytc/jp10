@@ -44,6 +44,9 @@ server() {      # NAME XVFB'S OPTIONS: starts one; its number in $number, its pr
         ''|*[!0-9]*) fail "Xvfb starts a display of its own" "$(tail -3 "$W/$name.log")"; exit 0 ;;
     esac
 }
+# One that is to be killed gets a number no other will take: what it leaves in
+# /tmp is removed by that number, and must not be another server's by then.
+own_number() { echo ":$((1000 + $$ % 50000))"; }
 fake() {        # xfake's arguments: its number in $fake
     : > "$W/fake.display"
     "$D/xfake" "$@" > "$W/fake.display" 2> "$W/fake.err" &

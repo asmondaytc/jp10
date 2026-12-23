@@ -248,6 +248,20 @@ call print("\e[1mbold\n")
 call print(char(27), "[1mbold\n")
 ```
 
+**18. A text goes straight to a call only.** To keep its address, name it in `text` and use `lea`.
+
+```j10 wrong text_value
+mov "no memory", why
+```
+
+```j10
+text    no_memory = "no memory"
+```
+
+```j10
+lea no_memory, why
+```
+
 ## Tripped on something new?
 
 Put it on this page in the same session, so that every later one gets it for free: a line that says what to do, a wrong example and a right one. The wrong one is a small program, `docs/examples/wrong/NAME.j10`, shown here in a fence that starts with `j10 wrong NAME`. Its first line says how it goes wrong: `# refused: ` and words from the message, or `# prints: ` and what it prints. The right one goes in `docs/examples/ai_start.j10`. Then run `JP10_SECTIONS=18 make check`. Keep it to one page: join two traps, or cut the weakest, before adding a long one.

@@ -403,7 +403,7 @@ ended 5 || said="$said started with no files open: $status."
 if [ -z "$said" ]; then pass "it runs \$SHELL, or /bin/sh when that says nothing, also when started with no files open"; else fail "it runs \$SHELL" "$said"; fi
 
 # The server is killed
-server doomed -screen 0 900x600x24
+server doomed "$(own_number)" -screen 0 900x600x24
 DISPLAY=":$number"
 rm -f "$W/heard" "$W/ready"
 term sh -c 'trap "echo HUP > \"$1\"; exit" HUP; : > "$2"; while :; do echo more; done' sh "$W/heard" "$W/ready"

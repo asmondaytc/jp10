@@ -372,7 +372,7 @@ for at in 5000 100000 2000000; do
 xdemo: $gone ($BROKEN)
 $END" ] || odd="$odd, after $at bytes: status $status $(tail -2 "$W/out")"
 done
-server doomed -screen 0 640x480x24
+server doomed "$(own_number)" -screen 0 640x480x24
 DISPLAY=":$number" "$D/xdemo" flood > "$W/out" 2>&1 &
 show=$!
 await grep -q '^open' "$W/out"
