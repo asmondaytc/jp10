@@ -545,6 +545,7 @@ text    t_dotj = ".j10"
         t_its_place = "its stack place"
         t_oddix = "the index of an odd-sized item"
         t_asmblk = "the asm block"
+        t_call = "the call"
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -1601,6 +1602,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
     walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds, keep_order
+    val_at(rdi base: *Val, rsi i: i64)
+        returns rax out: *Val
+    walk_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, keep_order
@@ -23309,6 +23316,320 @@ function walk_test {
         call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pbp)
         call read_place(w0, st0, pap, line0)
         call read_place(w0, st0, pbp, line0)
+    }
+}
+
+# vals[i].  Val's stride is not a power of two.
+function val_at {
+    regs rbx base0 : *Val
+          r12 i0 : i64
+          r13 raw : *u8
+          r14 off : i64
+          r15 out0 : *Val
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov i, i0
+        mov base0 as *u8, raw
+        mov i0, off
+        imul sizeof(Val), off
+        add off, raw
+        mov raw as *Val, out0
+        mov out0, out
+    }
+}
+
+# A call reads every argument before it writes a parameter register.
+# The statement does not keep the declaration, the values, or the r11
+# carry, so each is worked out again.  A call of this same function does
+# not count toward the registers it changes.  print walks its body from
+# the statement walk, not from here.  Moving the result into memory goes
+# through r11 when that place needs one scratch; a call has no operands,
+# so the instruction scratch pass does not apply.
+function walk_call {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          r14 cal : *Decl
+          r15 dp : *Place
+          rbp vp : *Val
+          r8 t0 : i64
+          r9 pa : *Param
+    stack line0 : i64
+          counts : i64
+          dest_reg : i64
+          narg : i64
+          np : i64
+          lens : i64
+          mode : i64
+          ai : i64
+          i : i64
+          y : i64
+          regn : i64
+          preg : i64
+          bits : i64
+          wide : i64
+          nch : i64
+          bytes : i64
+          path0 : *u8
+          who : reads *u8
+          nm0 : reads *u8
+          selfd : *Decl
+          vals : *Val
+          args : *Arg
+          ap : *Arg
+          pbase : *Param
+          pp : *Place
+          pty : *Type
+          rawp : *u8
+          neu : *State
+          rib : *RegInfo
+          ri : *RegInfo
+          fp : *RegFlags
+          dst : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        mov is_print_call(s0), t0
+        if t0 != 0 { return }
+        mov s0.line, t0
+        mov t0, line0
+        mov w0.path, path0
+        mov s0.callee, who
+        if who = 0 { lea t_empty, who }
+        mov find_decl(w0.prog, who), cal
+        if cal = 0 {
+            mov find_syscall(w0.prog, who), cal
+        }
+        if cal = 0 {
+            call eprint("jp10: error: internal error: ", who, " on line ", line0, " has no declaration, and the register check does not know it\n    This is a bug in jp10.\n")
+            call exit(1)
+        }
+        mov cal.varargs, t0
+        if t0 != 0 {
+            mov varargs_decl(w0.prog, w0.decl, w0.func, s0, cal), cal
+        }
+        mov w0.decl, selfd
+        mov 1, t0
+        mov t0, counts
+        if cal = selfd { mov 0, counts }
+        lea dst, dp
+        call clear_place(dp)
+        mov REG_NONE, t0
+        mov t0, dest_reg
+        mov s0.has_dest, t0
+        if t0 != 0 {
+            lea s0.dest, ap
+            call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, dp)
+            mov dp.kind, t0
+            if t0 = P_REG {
+                mov dp.reg, t0
+                mov t0, dest_reg
+            }
+        }
+        mov s0.nargs, t0
+        mov t0, narg
+        mov count_lens(cal), t0
+        mov t0, lens
+        mov 0, mode
+        mov cal.nparams, t0
+        mov t0, np
+        mov narg, t0
+        if t0 = np { mov 1, mode }
+        mov mode, t0
+        if t0 = 0 {
+            mov lens, t0
+            if t0 > 0 {
+                mov np, t0
+                mov t0, y
+                mov lens, t0
+                sub t0, y
+                mov narg, t0
+                if t0 = y { mov 2, mode }
+            }
+        }
+        mov mode, t0
+        if t0 = 0 {
+            call eprint("jp10: error: internal error: the register check lost the arguments of ", who, " on line ", line0, "\n    This is a bug in jp10.\n")
+            call exit(1)
+        }
+        mov 0, vals
+        mov np, t0
+        if t0 > 0 {
+            mov t0, bytes
+            imul sizeof(Val), bytes
+            mov heap_alloc(bytes), rawp
+            if rawp = 0 { call stop() }
+            call zero_bytes(rawp, bytes)
+            mov rawp as *Val, vals
+        }
+        mov cal.params, pbase
+        mov s0.args, args
+        mov 0, ai
+        mov 0, i
+        loop {
+            mov i, t0
+            cmp np, t0
+            jge break
+            mov at_param(pbase, i), pa
+            mov pa.length_of, t0
+            mov 0, y
+            mov mode, t0
+            if t0 = 2 {
+                mov pa.length_of, t0
+                if t0 >= 0 { mov 1, y }
+            }
+            if y != 0 {
+                mov val_at(vals, i), vp
+                mov V_NUMBER, vp.kind
+            }
+            if y = 0 {
+                mov arg_at(args, ai), ap
+                inc ai
+                mov val_at(vals, i), vp
+                call fill_val(w0.prog, w0.decl, w0.func, cal, ap, i, vp)
+            }
+            inc i
+        }
+        mov 0, i
+        loop {
+            mov i, t0
+            cmp np, t0
+            jge break
+            mov val_at(vals, i), vp
+            mov vp.kind, t0
+            if t0 = V_PLACE {
+                lea vp.pl, pp
+                call read_place(w0, st0, pp, line0)
+            }
+            mov val_at(vals, i), vp
+            mov vp.kind, t0
+            if t0 = V_ADDRESS {
+                lea vp.pl, pp
+                call read_address(w0, st0, pp, line0)
+            }
+            inc i
+        }
+        mov needs_carrier(cal, vals), t0
+        if t0 != 0 {
+            call lose_reg(w0, st0, R11, line0, BY_CARRY, cal, counts)
+        }
+        mov 0, i
+        loop {
+            mov i, t0
+            cmp np, t0
+            jge break
+            mov at_param(pbase, i), pa
+            mov pa.reg, t0
+            mov t0, preg
+            mov pa.type, pty
+            mov val_at(vals, i), vp
+            mov vp.kind, t0
+            mov 0, y
+            if t0 = V_PLACE {
+                mov vp.pl.kind, t0
+                if t0 = P_REG {
+                    mov vp.pl.reg, t0
+                    mov preg, regn
+                    if t0 = regn { mov 1, y }
+                }
+            }
+            if y != 0 {
+                mov vp.pl.ty, pty
+                mov type_bits(pty), t0
+                mov t0, bits
+                mov at_param(pbase, i), pa
+                mov pa.type, pty
+                mov type_bits(pty), t0
+                mov t0, wide
+                mov bits, t0
+                if t0 < wide {
+                    call mark_changed(w0, st0, preg, line0, counts)
+                }
+            }
+            if y = 0 {
+                call lose_reg(w0, st0, preg, line0, BY_ARGS, cal, counts)
+            }
+            inc i
+        }
+        mov cal.is_syscall, t0
+        if t0 != 0 {
+            call lose_reg(w0, st0, RAX, line0, BY_CALL, cal, counts)
+        }
+        mov cal.never_returns, t0
+        if t0 != 0 {
+            mov unreachable(), neu
+            call copy_state(st0, neu)
+            return
+        }
+        mov cal.nchanges, t0
+        mov t0, nch
+        mov 0, i
+        loop {
+            mov i, t0
+            cmp nch, t0
+            jge break
+            mov cal.ch_regs[t0], regn
+            call lose_reg(w0, st0, regn, line0, BY_CALL, cal, counts)
+            inc i
+        }
+        mov cal.has_result, t0
+        if t0 != 0 {
+            mov cal.result_reg, t0
+            mov t0, regn
+            mov dest_reg, t0
+            if t0 = regn {
+                mov dp.name, nm0
+                if nm0 = 0 { lea t_empty, nm0 }
+                call write_reg(w0, st0, regn, nm0, line0, counts)
+            }
+            mov dest_reg, t0
+            if t0 != regn {
+                call lose_reg(w0, st0, regn, line0, BY_CALL, cal, counts)
+                mov s0.has_dest, t0
+                if t0 != 0 {
+                    call read_address(w0, st0, dp, line0)
+                }
+                mov 0, y
+                mov s0.has_dest, t0
+                if t0 != 0 {
+                    mov dp.kind, t0
+                    if t0 = P_MEM {
+                        mov dp.needs, t0
+                        mov t0, y
+                        mov type_bits(cal.result_type), t0
+                        mov t0, bits
+                        mov type_bits(dp.ty), t0
+                        if t0 != bits { inc y }
+                    }
+                }
+                mov y, t0
+                if t0 = 1 {
+                    call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
+                }
+                mov s0.has_dest, t0
+                if t0 != 0 {
+                    call write_place(w0, st0, dp, line0)
+                }
+            }
+            mov dest_reg, t0
+            if t0 != REG_NONE {
+                lea st0.notes, rib
+                mov reg_at(rib, dest_reg), ri
+                mov line0, ri.result_line via rax
+                mov cal.name, nm0
+                if nm0 = 0 { lea t_empty, nm0 }
+                mov nm0, ri.result_of via rax
+                mov w0.stamp, t0
+                add 1, t0
+                mov t0, w0.stamp
+                mov t0, ri.result_stamp via rax
+            }
+        }
+        lea st0.flags, fp
+        call no_flags(fp, line0, t_call)
     }
 }
 
