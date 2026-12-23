@@ -43,7 +43,6 @@
 #define _POSIX_C_SOURCE 200809L    /* fork, pipe, waitpid: jp10 regs --probes; mkdtemp */
 #include <elf.h>
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -647,7 +646,6 @@ static void check_output(const char *base, const char *path)
  * over a file beside the source.  It goes on every way out: at the end, at
  * an error (atexit), and when a signal stops jp10. */
 static char *work_folder, *work_s, *work_o, *work_check;
-static const char *half_program;    /* the program, while ld writes it */
 
 /* Only what a signal handler may call. */
 static void remove_work(void)
@@ -666,31 +664,11 @@ static void clear_work(void)
     work_folder = NULL;
 }
 
-/* Stopped: as, ld or gcc first, or it could write into the folder again. */
-static void stopped(int sig)
+/* For a signal handler. */
+static void stop_work(void)
 {
-    stop_running();
-    if (half_program != NULL)
-        unlink(half_program);
     if (work_folder != NULL)
         remove_work();
-    signal(sig, SIG_DFL);
-    raise(sig);                 /* held back until this returns */
-}
-
-static void catch_signals(void)
-{
-    struct sigaction catch, old;
-    int i;
-
-    memset(&catch, 0, sizeof catch);
-    catch.sa_handler = stopped;
-    sigemptyset(&catch.sa_mask);
-    for (i = 0; i < NSTOP_SIGNALS; i++)
-        sigaddset(&catch.sa_mask, stop_signals[i]);
-    for (i = 0; i < NSTOP_SIGNALS; i++)     /* one ignored, as by nohup, stays so */
-        if (sigaction(stop_signals[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN)
-            sigaction(stop_signals[i], &catch, NULL);
 }
 
 static void make_work(const char *base)
@@ -714,7 +692,7 @@ static void make_work(const char *base)
     sprintf(work_check, "%s/check", folder);
     work_folder = folder;
     atexit(clear_work);
-    catch_signals();
+    catch_stops(stop_work);
     hold_stop_signals(0);
 }
 
@@ -851,7 +829,7 @@ static char *build(const char *path)
         free(said);
     }
 
-    half_program = base;
+    half_written(base);             /* while ld writes it */
     if (!low->uses_c) {
         sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
         status = run_stoppable(cmd);
@@ -887,7 +865,7 @@ static char *build(const char *path)
             error_plain("gcc could not link the program\nCheck that the C libraries the link "
                         "lines name are installed.");
     }
-    half_program = NULL;
+    half_written(NULL);
 
     clear_work();
     free(cmd);
@@ -994,6 +972,15 @@ static void regs_probe(const char *path, Source *src, char *line)
     }
 }
 
+/* jp10 header --again: the new file, until it is in the old one's place */
+static const char *half_again;
+
+static void remove_half_again(void)
+{
+    if (half_again != NULL)
+        remove(half_again);
+}
+
 static void usage(void)
 {
     fputs("usage: jp10 build FILE   translate, assemble and link\n"
@@ -1094,6 +1081,10 @@ int main(int argc, char **argv)
                             "header ...\" line near its top, so there is nothing to make again.",
                             argv[3]);
             tmp = join(argv[3], "", ".new");
+            catch_stops(NULL);
+            half_written(tmp);
+            half_again = tmp;
+            atexit(remove_half_again);
             if (freopen(tmp, "w", stdout) == NULL)
                 error_plain("cannot write %s\nCheck that you can write to that folder.", tmp);
             jp10_header(words[0], words[1], nwords == 3 ? words[2] : NULL, decl_path);
@@ -1101,6 +1092,8 @@ int main(int argc, char **argv)
                 remove(tmp);
                 error_plain("cannot write %s\nCheck that you can write to that folder.", argv[3]);
             }
+            half_written(NULL);
+            half_again = NULL;
             return 0;
         }
         if (argc != 4 && argc != 5)

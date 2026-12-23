@@ -1,7 +1,7 @@
 # jp10 learn's folder in /tmp stays when gcc refuses the C.
-file learn.c
+file common.c
 old
-            atexit(remove_tmpdir);
+    atexit(remove_own_folder);
 new
-            (void)remove_tmpdir;
+    (void)atexit;
 end

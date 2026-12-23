@@ -1,9 +1,8 @@
-# A signal that stops jp10 build leaves its folder behind.
-file main.c
+# A signal that stops jp10 leaves its folder behind.
+file common.c
 old
-    if (work_folder != NULL)
-        remove_work();
-    signal(sig, SIG_DFL);
+    if (clean_up != NULL)
+        clean_up();
 new
-    signal(sig, SIG_DFL);
+    (void)clean_up;
 end

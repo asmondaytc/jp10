@@ -4886,39 +4886,8 @@ static void write_function(LFn *F)
 /* Checking with jp10 itself                                          */
 /* ------------------------------------------------------------------ */
 
-static char tmpdir[600];
+static const char *tmpdir;       /* own_folder */
 static char self_path[1024];
-
-/* The folder goes when jp10 ends, also at an error (atexit). */
-static void remove_tmpdir(void)
-{
-    char cmd[800];
-
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", tmpdir);
-    if (system(cmd) != 0)
-        return;
-}
-
-static void make_tmpdir(void)
-{
-    const char *base = getenv("TMPDIR");
-    unsigned long stamp = (unsigned long)time(NULL) ^ ((unsigned long)getpid() << 8);
-    int tries;
-
-    if (base == NULL || base[0] == '\0')
-        base = "/tmp";
-    for (tries = 0; tries < 100; tries++) {
-        char cmd[800];
-
-        snprintf(tmpdir, sizeof tmpdir, "%s/jp10-learn-%lx-%d", base, stamp, tries);
-        snprintf(cmd, sizeof cmd, "mkdir -m 700 '%s' 2> /dev/null", tmpdir);
-        if (system(cmd) == 0) {
-            atexit(remove_tmpdir);
-            return;
-        }
-    }
-    error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR.", base);
-}
 
 typedef struct {
     int fn;                     /* which function a line of the file belongs to, or -1 */
@@ -5121,7 +5090,7 @@ static int check_text(CFile *f, const char *text, LineOwner *own, int nown, char
         error_plain("cannot write %s\nCheck that there is room in %s.", path, tmpdir);
     snprintf(cmd, sizeof cmd, "cd '%s' && '%s' check '%s.j10' > '%s' 2>&1", tmpdir, self_path,
              f->base, out);
-    status = system(cmd);
+    status = run_stoppable(cmd);
     {
         FILE *rf = fopen(out, "rb");
         long n;
@@ -5313,7 +5282,7 @@ int learn_main(int argc, char **argv)
                         "It runs jp10 check on what it writes.");
         self_path[n] = '\0';
     }
-    make_tmpdir();
+    tmpdir = own_folder("learn");
     f = learn_read(cpath, tmpdir);
     {
         size_t i;

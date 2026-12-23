@@ -259,3 +259,91 @@ void stop_running(void)
     kill(-pid, SIGTERM);
     waitpid(pid, NULL, 0);
 }
+
+static void (*volatile clean_up)(void);
+static const char *volatile half_file;
+
+void half_written(const char *path)
+{
+    half_file = path;
+}
+
+static void stopped(int sig)
+{
+    stop_running();             /* first, or it could write there again */
+    if (half_file != NULL)
+        unlink(half_file);
+    if (clean_up != NULL)
+        clean_up();
+    signal(sig, SIG_DFL);
+    raise(sig);                 /* held back until this returns */
+}
+
+void catch_stops(void (*clean)(void))
+{
+    struct sigaction catch, old;
+    int i;
+
+    clean_up = clean;
+    memset(&catch, 0, sizeof catch);
+    catch.sa_handler = stopped;
+    sigemptyset(&catch.sa_mask);
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&catch.sa_mask, stop_signals[i]);
+    for (i = 0; i < NSTOP_SIGNALS; i++)     /* one ignored, as by nohup, stays so */
+        if (sigaction(stop_signals[i], NULL, &old) == 0 && old.sa_handler != SIG_IGN)
+            sigaction(stop_signals[i], &catch, NULL);
+}
+
+static char *folder_made;       /* by mkdtemp, or NULL: nothing to remove */
+
+/* What is in it is the command's business, so rm removes it; in a signal
+ * handler too, where only calls such as these are allowed. */
+static void remove_own_folder(void)
+{
+    char *dir = folder_made;
+    sigset_t set, before;
+    pid_t pid;
+    int i;
+
+    if (dir == NULL)
+        return;
+    sigemptyset(&set);              /* a signal now would stop rm halfway */
+    for (i = 0; i < NSTOP_SIGNALS; i++)
+        sigaddset(&set, stop_signals[i]);
+    sigprocmask(SIG_BLOCK, &set, &before);
+    folder_made = NULL;
+    pid = fork();
+    if (pid == 0) {
+        execl("/bin/rm", "rm", "-rf", "--", dir, (char *)NULL);
+        _exit(127);
+    }
+    while (pid > 0 && waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+        ;
+    sigprocmask(SIG_SETMASK, &before, NULL);
+}
+
+const char *own_folder(const char *command)
+{
+    const char *base = getenv("TMPDIR");
+    char *dir;
+
+    if (base == NULL || base[0] == '\0')
+        base = "/tmp";
+    dir = xmalloc(strlen(base) + strlen(command) + 20);
+    sprintf(dir, "%s/jp10-%s-XXXXXX", base, command);
+    hold_stop_signals(1);
+    if (strchr(dir, '\'') != NULL || mkdtemp(dir) == NULL)
+        error_plain("cannot make a folder in %s\nCheck that you can write there, or set TMPDIR "
+                    "to another folder, without a ' in its name.", base);
+    folder_made = dir;
+    atexit(remove_own_folder);
+    catch_stops(remove_own_folder);
+    hold_stop_signals(0);
+    return dir;
+}
+
+void keep_own_folder(void)
+{
+    folder_made = NULL;
+}

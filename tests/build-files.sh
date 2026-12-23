@@ -7,7 +7,8 @@
 # In DIR, a new folder: files written by hand beside each source, under
 # every name a build could use, must be the same to the byte after a build
 # that works, after each way it can fail and after each signal that stops
-# it; and its own temporary folder must be gone.  Prints "pass WHAT", or "FAIL WHAT" and the details.
+# it; and its own temporary folder must be gone, as must that of jp10 learn,
+# header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 D=$2
 chmod -R u+rwx "$D" 2> /dev/null
@@ -173,6 +174,45 @@ stopped ld plain INT 2
 stopped ld plain TERM 15
 stopped gcc withc INT 2
 stopped gcc withc TERM 15
+
+# The other commands with a folder of their own in TMPDIR, in the same way:
+# cut WHAT TOOL SIGNAL NUMBER ARGUMENTS...
+cut() {
+    what="$1 stopped by $3"; tool=$2; name=$3; number=$4
+    shift 4
+    fake "$tool" "echo \$\$ > '$D/tool'" "ls '$D/tmp' > '$D/there'" "kill -$name \$(cat '$D/pid')" 'exec sleep 20'
+    rm -f "$D/tool" "$D/there"
+    ls -A "$D/part" > "$D/part.before"
+    $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; shift; exec "$@"' sh "$D/pid" "$JP10" "$@" > "$D/said" 2>&1
+    status=$?
+    left=$(ls -A "$D/tmp"; ls -A "$D/part" | cmp - "$D/part.before" 2>&1)
+    if [ $status = $((128 + number)) ] && [ -z "$left" ] && grep -q '^jp10-' "$D/there" && ! kill -0 "$(cat "$D/tool")" 2> /dev/null; then
+        pass "$what leaves nothing behind, and $tool is stopped too"
+    else
+        fail "$what leaves nothing behind" "status $status" "left: $left" "there while it ran: $(cat "$D/there" 2>&1)" "$(head -3 "$D/said")"
+        kill "$(cat "$D/tool")" 2> /dev/null
+        rm -rf "$D"/tmp/jp10-*
+    fi
+}
+mkdir "$D/part"
+echo 'int one(void) { return 1; }' > "$D/part/one.c"
+PATH=$SYSTEM_PATH
+"$JP10" header ctypes ctype.h > "$D/part/ctypes.j10" 2> "$D/said"
+cp "$D/part/ctypes.j10" "$D/ctypes.old"
+for s in "HUP 1" "INT 2" "TERM 15"; do
+    cut "jp10 learn" gcc $s learn "$D/part/one.c"
+    cut "jp10 header" gcc $s header ctypes ctype.h
+    cut "jp10 header --again" gcc $s header --again "$D/part/ctypes.j10"
+    cut "jp10 users" find $s users print "$D/part"
+done
+fake gcc 'exit 1'
+"$JP10" header --again "$D/part/ctypes.j10" > "$D/said" 2>&1
+status=$?
+if [ $status = 1 ] && [ ! -e "$D/part/ctypes.j10.new" ] && [ -s "$D/ctypes.old" ] && cmp -s "$D/part/ctypes.j10" "$D/ctypes.old" && [ -z "$(ls -A "$D/tmp")" ]; then
+    pass "jp10 header --again that fails leaves the old file, and no new one"
+else
+    fail "jp10 header --again that fails leaves the old file, and no new one" "status $status" "$(ls -A "$D/part" "$D/tmp")" "$(head -3 "$D/said")"
+fi
 PATH=$SYSTEM_PATH
 rm -rf "$D/fake"
 
