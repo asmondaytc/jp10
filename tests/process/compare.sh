@@ -15,7 +15,7 @@ if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; t
     COMPARE_AGAIN=1 exec env --default-signal=INT,QUIT sh "$0" "$@"
 fi
 full() { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
-DRIVE=$(full "$1"); TELL=$(full "$2"); WITHC=$(full "$3")
+SELF=$(full "$0"); DRIVE=$(full "$1"); TELL=$(full "$2"); WITHC=$(full "$3")
 D=${4:?a folder}
 rm -rf "$D"
 mkdir -p "$D"
@@ -27,9 +27,21 @@ fail() {
     shift
     printf '%s\n' "$@" | head -12 | sed 's/^/      /'
 }
+# limit COMMAND...: 30 seconds for it, and the signals ignored here are ignored
+# there.  timeout itself loses some: HUP, INT, QUIT and TERM before coreutils
+# 9.10, as on Ubuntu 24.04.
+limit() {
+    mask=0x$(sed -n 's/^SigIgn:[^0-9a-f]*//p' /proc/self/status)
+    keep=
+    for signal in HUP=1 INT=2 QUIT=3 ALRM=14 TERM=15 TTIN=21 TTOU=22; do
+        [ $((mask >> (${signal#*=} - 1) & 1)) = 0 ] || keep="$keep,${signal%=*}"
+    done
+    if [ -n "$keep" ]; then set -- env --ignore-signal="${keep#,}" "$@"; fi
+    timeout 30 "$@"
+}
 # drive MODE INPUT COMMAND...: processdrive's output in got, "same" in err
 drive() {
-    timeout 30 "$DRIVE" "$@" > got 2> err
+    limit "$DRIVE" "$@" > got 2> err
     ended=$?
 }
 # check WHAT: want and got are the same, and so is processdrive
@@ -45,6 +57,25 @@ counted() {     # STATUS FILE: what processdrive writes for that much output
     echo "out $(wc -c < "$2")"
     cat "$2"
 }
+
+# ignored NUMBER, run by a shell that ignores that signal: what sh starts and
+# what the three functions start ignore it too; says what is not so
+ignored() {
+    "$TELL" tell > plain < /dev/null
+    grep -qx "ignored $1" plain || { echo "sh does not pass on signal $1"; return; }
+    { cat plain plain; echo "status 7"; } > want
+    "$DRIVE" wait - "$TELL" tell > got 2> err < /dev/null
+    cmp -s want got && [ "$(cat err)" = same ] || echo "run_wait: $(diff want got | head -3) $(cat err)"
+    counted 7 plain > want
+    "$DRIVE" out - "$TELL" tell > got 2> err < /dev/null
+    cmp -s want got && [ "$(cat err)" = same ] || echo "run_capture: $(diff want got | head -3) $(cat err)"
+    rm -f told
+    "$DRIVE" forget - sh -c "'$TELL' tell > told.new; mv told.new told" > got 2> err < /dev/null
+    n=0
+    until [ -s told ] || [ $n = 100 ]; do sleep 0.1; n=$((n + 1)); done
+    grep -qx "ignored $1" told && [ "$(cat err)" = same ] || echo "run_forget: signal $1 is not ignored, $(cat err)"
+}
+if [ -n "$COMPARE_IGNORED" ]; then ignored "$COMPARE_IGNORED"; exit; fi
 
 # ---- what the program is given ----
 set -- "" "two  words" '*' '$HOME' "it's" "a
@@ -70,10 +101,10 @@ check "run_capture: an environment of more than 100,000 bytes"
 # this program's own files 0, 1 and 2 may be closed
 "$TELL" tell > plain < /dev/null 2> /dev/null
 { echo "status 7"; echo "out $(wc -c < plain)"; cat plain; echo "err 0"; } > want
-timeout 30 "$DRIVE" both - "$TELL" tell > got 2> err <&-
+limit "$DRIVE" both - "$TELL" tell > got 2> err <&-
 ended=$?
 check "run_capture: with standard input closed"
-timeout 30 "$DRIVE" both - sh -c 'cat; echo to 1; echo to 2 >&2; exit 4' > got 2> err <&-
+limit "$DRIVE" both - sh -c 'cat; echo to 1; echo to 2 >&2; exit 4' > got 2> err <&-
 ended=$?
 printf 'status 4\nout 5\nto 1\nerr 5\nto 2\n' > want
 check "run_capture: the pipes are not mixed up with standard input closed"
@@ -91,7 +122,7 @@ for n in 0 1 2 77 126 127 128 200 255; do
 done
 for n in 1 2 3 6 9 13 15; do
     { (ulimit -c 0; "$TELL" end $n); echo "status $?" > want; } 2> /dev/null
-    (ulimit -c 0; timeout 30 "$DRIVE" wait - "$TELL" end $n > got 2> err)
+    (ulimit -c 0; limit "$DRIVE" wait - "$TELL" end $n > got 2> err)
     cmp -s want got && [ "$(cat err)" = same ] || wrong="$wrong signal $n: $(cat got err);"
 done
 [ -z "$wrong" ] && pass "the status is sh's: 9 exit statuses and 7 signals" || fail "the status is sh's" "$wrong"
@@ -166,7 +197,7 @@ drive out - sh -c '(sleep 0.3; echo end) &'
 check "run_capture: it waits for what a program left running still writes"
 echo "status 0" > want
 echo "out 0" >> want
-timeout 30 "$DRIVE" out - sh -c 'echo said >&2' > got 2> err
+limit "$DRIVE" out - sh -c 'echo said >&2' > got 2> err
 ended=$?
 [ "$(head -2 err | tr '\n' ' ')" = "said said " ] && sed -i 1,2d err
 check "run_capture: with 0 for errors they go where this program's do"
@@ -178,8 +209,18 @@ check "run_capture: a length below 0, or no StrBuf, is refused"
 printf 'status 4\n' > want
 drive wait - sh -c 'kill -INT $PPID; kill -QUIT $PPID; exit 4'
 check "run_wait: Ctrl+C is for the other program, not this one"
+# a signal ignored when this program started stays ignored in the other one
+for signal in HUP=1 INT=2 QUIT=3; do
+    what=$(trap '' "${signal%=*}"; ignored "${signal#*=}")
+    [ -z "$what" ] && pass "SIG${signal%=*} ignored before it starts is ignored in what it runs, as with sh" \
+        || fail "SIG${signal%=*} ignored before it starts is ignored in what it runs" "$what"
+done
+mkdir -p nohup
+what=$(COMPARE_IGNORED=1 nohup sh "$SELF" "$DRIVE" "$TELL" "$WITHC" "$PWD/nohup" 2>&1 < /dev/null)
+[ -z "$what" ] && pass "under nohup what it runs ignores SIGHUP too, as with sh" \
+    || fail "under nohup what it runs ignores SIGHUP too" "$what"
 printf 'status 5\n' > want
-(trap '' CHLD; exec timeout 30 "$DRIVE" wait - sh -c 'exit 5' > got 2> err)
+env --ignore-signal=CHLD "$DRIVE" wait - sh -c 'exit 5' > got 2> err      # sh's trap does not
 ended=$?
 check "run_wait: the status is there when SIGCHLD is ignored"
 
@@ -215,7 +256,7 @@ none() {        # HOW COMMAND...: the start of a command line that ends in proce
         rm -f ran
         echo "status -256" > want
         [ $mode = out ] && echo "out 0" >> want
-        timeout 30 "$@" $mode - sh -c 'echo ran > ran' > got 2> err
+        limit "$@" $mode - sh -c 'echo ran > ran' > got 2> err
         cmp -s want got && [ "$(cat err)" = same ] && [ ! -e ran ] || wrong="$wrong $how, $mode: $(cat got err | tr '\n' ' ');"
     done
     tried="$tried $how"
@@ -247,7 +288,7 @@ done
 [ "$(head -1 got)" = "status -24" ] || wrong="$wrong 5 files are enough?"
 [ -z "$wrong" ] && pass "with too few files left it says so, and leaves none open" || fail "with too few files left it says so" "$wrong"
 echo "status -12" > want
-(ulimit -v 65536; exec timeout 30 "$DRIVE" out - head -c 100000000 /dev/zero) > part 2> err
+(ulimit -v 65536; limit "$DRIVE" out - head -c 100000000 /dev/zero) > part 2> err
 ended=$?
 head -n 1 part > got
 check "with too little memory for the output: -12, and nothing left"
