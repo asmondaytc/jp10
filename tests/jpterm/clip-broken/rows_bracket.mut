@@ -1,0 +1,6 @@
+# Brackets join in every word, not only in addresses.
+file jpselect.j10
+old
+        if w.web = 0 { return 1 }
+new
+end

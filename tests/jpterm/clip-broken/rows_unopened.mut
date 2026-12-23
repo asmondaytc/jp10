@@ -1,0 +1,7 @@
+# A bracket that stays open is in the address.
+file jpselect.j10
+old
+    if w.round = 0 && w.square = 0 {   # so far, all are pairs
+new
+    if w.round >= 0 && w.square = 0 {   # so far, all are pairs
+end

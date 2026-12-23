@@ -11,9 +11,10 @@
 #
 # A word is made so that a web address is one, which xterm has only where the
 # system's settings say so: letters, digits and : / . ? = & - _ % + ~ # @.
-# What ends a sentence is not in it: of a word's end . : and ? are left off,
-# as many as there are; , ; ! brackets and quotes are in no word.  Any other
-# character, and one left off, goes with equal ones beside it.
+# In an address, a word with :// in it or www. at its start, ( ) and [ ] join
+# too, where they are pairs.  Elsewhere brackets end a word.  Of a word's end
+# . : ? are left off, as many as there are.  Any other character, and one left
+# off, goes with equal ones beside it.
 library jpselect
 use print
 use heap
@@ -36,6 +37,18 @@ struct  public Range {                 # from x0 in row y0 up to x1 in row y1, w
             y0 : i64
             x1 : i64
             y1 : i64
+        }
+        Finder {                         # over the cells of a line, to find a word
+            x      : i64               # where it is
+            y      : i64
+            start  : i64               # the word's first cell and its last, counted
+            last   : i64               # from the screen's first; -1: none yet
+            before : i64               # the last cell of the word before
+            round  : i64               # how many ( are open in it, and how many [
+            square : i64
+            web    : i64               # 1: it is an address
+            scheme : i64               # how much of :// it has just had
+            www    : i64               # how much of www. it starts with; -1: it does not
         }
 
 functions
@@ -61,22 +74,34 @@ functions
     char_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # a space where nothing is
         returns rax u32
         changes rcx, rdi, r11
-    next(rbx s: *Screen, rbp r: *Range)        # x1 and y1 go to the line's next cell
-        returns rax i32                # 1; 0: there is none
-        changes rcx, rdx, rsi, rdi, r11
-    word_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # what a word there is made of: WORD, or
-        returns rax u32                # its character, also for one that is left off
-        changes rcx, rdx, rsi, rdi, r11
     joined(rbx s: *Screen, rsi y: i64) # does row y's line go on below?  Its CELL_ marks, or 0
         returns rax u32
         changes rcx, rdi, r11
     row_end(rbx s: *Screen, rsi y: i64)        # after the last cell of its text
         returns rax n: i64
         changes rcx, rdx, rdi, r11
-    word_start(rbx s: *Screen, rbp r: *Range)  # x0 and y0 go back to it
-        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
-    word_end(rbx s: *Screen, rbp r: *Range)    # x1 and y1, on a character, go after the last
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    next(rbx s: *Screen, rbp w: *Finder) # to the line's next cell
+        returns rax i32                # 1; 0: there is none
+        changes rcx, rdx, rsi, rdi, r11
+    prev(rbx s: *Screen, rbp w: *Finder) # and to the one before
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r11
+    here(rbx s: *Screen, rbp w: *Finder) # the cell's number
+        returns rax n: i64
+    letter(rbx s: *Screen, rbp w: *Finder)       # what is in it
+        returns rax u32
+        changes rcx, rdx, rsi, rdi, r11
+    in_run(rdi c: u32)                 # 1: a word may have it
+        returns rax i32
+    take(rbx s: *Screen, rbp w: *Finder, rdi c: u32)     # c is the word's next, or its first
+        returns rax i32                # 1: no, it ends the word before it
+    address(rbp w: *Finder, rdi c: u32)        # is it one, with c in it?
+    word_ends(rbx s: *Screen, rbp w: *Finder, r12 at: i64)     # 1: the cell is in the word
+        returns rax i32                # that ends here; 2: a bracket in it stays open, and
+        changes rcx, rdx, rsi, rdi, r11        # it goes on from what is after the word
+    word_at(rbx s: *Screen, rdi x: i64, rsi y: i64, rdx end: i32)
+        returns rax i64                # the number of its first cell, or with end of its last
+        changes rcx, rdx, rsi, rdi, r8-r11
 
 code
 function kind {
@@ -157,13 +182,13 @@ function row_end {
 }
 
 function next {
-    regs  rdx x : i64
-          rsi y : i64
-          rax k : u32
+    regs  rdx x    : i64
+          rsi y    : i64
+          rax k    : u32
           rcx ends : i64               # after the row's last cell
 
-    mov r.x1, x
-    mov r.y1, y
+    mov w.x, x
+    mov w.y, y
     inc x
     mov joined(s, y), k
     mov s.cols, ends
@@ -177,108 +202,233 @@ function next {
         if y >= s.rows { return 0 }
         mov 0, x
     }
-    mov x, r.x1
-    mov y, r.y1
+    mov x, w.x
+    mov y, w.y
     return 1
 }
 
-function word_at {
-    stack place : Range
-    regs  r12 first : u32
-          rax c     : u32
-          rax k     : u32
-          rdi one   : u32
-          rax more  : i32
-          rbp r     : *Range
+function prev {
+    regs  rdx x : i64
+          rsi y : i64
+          rax k : u32
 
-    preserve rbp, r12 {
-        lea place, r
-        mov x, r.x1
-        mov y, r.y1
-        mov char_at(s, x, y), c
-        mov c, first
-        mov kind(first), k
-        if k != WORD { return first }
-        loop {                         # what is left off has nothing but such after it
-            mov char_at(s, r.x1, r.y1), c
-            mov c, one
-            mov kind(one), k
-            if k != WORD { return first }
-            mov ends_off(one), more
-            if more = 0 { return WORD }
-            mov next(s, r), more
-            if more = 0 { return first }
-        }
+    mov w.x, x
+    mov w.y, y
+    if x > 0 {
+        dec x
+    } else {
+        if y = 0 { return 0 }
+        dec y
+        mov joined(s, y), k
+        if k = 0 { return 0 }
+        mov s.cols, x
+        dec x
+        and CELL_SKIP, k
+        if k != 0 { dec x }
     }
+    mov x, w.x
+    mov y, w.y
+    return 1
 }
 
-function word_start {
-    regs  r8  what : u32
-          r9  x    : i64
-          rsi y    : i64
-          rax k    : u32
-          rdx up   : i64
-          rdi c    : u32
+function here {
+    mov w.y, n
+    imul s.cols, n
+    add w.x, n
+    return
+}
 
-    mov r.x0, x
-    mov r.y0, y
-    mov word_at(s, x, y), what
-    mov r.y0, y
-    loop {
-        if x > 0 {
-            dec x
+function letter {
+    regs  rax c : u32
+
+    mov char_at(s, w.x, w.y), c
+    return c
+}
+
+function in_run {
+    regs  rax k : u32
+
+    if c = '(' || c = ')' || c = '[' || c = ']' { return 1 }
+    mov kind(c), k
+    if k = WORD { return 1 }
+    return 0
+}
+
+function address {
+    if c = ':' {
+        mov 1, w.scheme
+    } else {
+        if c = '/' && w.scheme > 0 {
+            inc w.scheme
+            if w.scheme = 3 { mov 1, w.web }
         } else {
-            if y = 0 { break }
-            mov y, up
-            dec y
-            mov joined(s, y), k
-            if k = 0 { break }
-            mov s.cols, x
-            dec x
-            and CELL_SKIP, k
-            if k != 0 { dec x }
+            mov 0, w.scheme
         }
-        mov char_at(s, x, y), k
-        if what = WORD {
-            mov k, c
-            mov kind(c), k
-        }
-        if k != what { break }
-        mov x, r.x0
-        mov y, r.y0
     }
+    if w.www < 0 { return }
+    if w.www = 4 {                     # a full stop at the end is not in the word
+        if c != '.' && c != ':' && c != '?' { mov 1, w.web }
+        return
+    }
+    if (w.www < 3 && c = 'w') || (w.www = 3 && c = '.') {
+        inc w.www
+        return
+    }
+    mov -1, w.www
 }
 
-function word_end {
-    regs  r8  what : u32
-          r9  x    : i64               # the last one that is in it
-          r10 y    : i64
-          rax k    : u32
-          rdi c    : u32
-          rax more : i32
+function take {
+    regs  rax n   : i64
+          rax off : i32
 
-    mov r.x1, x
-    mov r.y1, y
-    mov word_at(s, x, y), what
-    loop {
-        mov next(s, r), more
-        if more = 0 { break }
-        mov char_at(s, r.x1, r.y1), k
-        if what = WORD {
-            mov k, c
-            mov kind(c), k
-            if k != WORD { break }
-            mov ends_off(c), more
-            if more != 0 { continue }          # it is, if one that is not left off follows
-            mov WORD, k
+    if c = '(' || c = ')' || c = '[' || c = ']' {
+        if w.start < 0 { return 0 }
+        if w.web = 0 { return 1 }
+        if c = '(' { inc w.round }
+        if c = '[' { inc w.square }
+        if c = ')' {
+            if w.round = 0 { return 1 }
+            dec w.round
         }
-        if k != what { break }
-        mov r.x1, x
-        mov r.y1, y
+        if c = ']' {
+            if w.square = 0 { return 1 }
+            dec w.square
+        }
+    } else {
+        if w.start < 0 {
+            mov here(s, w), n
+            mov n, w.start
+            mov 0, w.round
+            mov 0, w.square
+            mov 0, w.web
+            mov 0, w.scheme
+            mov 0, w.www
+        }
+        call address(w, c)
+        mov ends_off(c), off
+        if off != 0 { return 0 }
     }
-    inc x
-    mov x, r.x1
-    mov y, r.y1
+    if w.round = 0 && w.square = 0 {   # so far, all are pairs
+        mov here(s, w), n
+        mov n, w.last
+    }
+    return 0
+}
+
+function word_ends {
+    regs  rax n    : i64
+          rax some : i32
+
+    mov w.last, n
+    if n >= at && at >= w.start && w.start >= 0 { return 1 }
+    mov -1, w.start
+    if n < 0 { return 0 }
+    if n < at { mov n, w.before }
+    if w.round != 0 || w.square != 0 {
+        loop {
+            mov prev(s, w), some
+            if some = 0 { break }
+            mov here(s, w), n
+            if n <= w.last { break }
+        }
+        call next(s, w)
+        mov -1, w.last
+        return 2
+    }
+    mov -1, w.last
+    return 0
+}
+
+function word_at {
+    stack walk : Finder
+    regs  rbp w    : *Finder
+          r12 at   : i64               # the cell it is about
+          r13 what : u32               # its character
+          r14 want : i32
+          r15 run  : i32               # 1: the run goes on
+          rdi c    : u32
+          rax got  : u32
+          rax yes  : i32
+          rax n    : i64
+          r8  xx   : i64
+          r9  yy   : i64
+
+    preserve rbp, r12, r13, r14, r15 {
+        lea walk, w
+        mov end, want
+        mov x, w.x
+        mov y, w.y
+        mov x, xx
+        mov y, yy
+        mov -1, w.start
+        mov -1, w.last
+        mov -1, w.before
+        mov here(s, w), n
+        mov n, at
+        mov letter(s, w), got
+        mov got, what
+        mov in_run(what), yes
+        if yes != 0 {
+            loop {                     # back to the first that a word may have
+                mov prev(s, w), yes
+                if yes = 0 { break }
+                mov letter(s, w), got
+                mov got, c
+                mov in_run(c), yes
+                if yes = 0 {
+                    call next(s, w)
+                    break
+                }
+            }
+            loop {                     # and from there word by word
+                mov letter(s, w), got
+                mov got, c
+                mov in_run(c), run
+                mov 1, yes
+                if run != 0 { mov take(s, w, c), yes }
+                if yes = 0 {
+                    mov next(s, w), run
+                    if run != 0 { continue }
+                }
+                mov word_ends(s, w, at), yes
+                if yes = 1 {
+                    if want = 0 { return w.start }
+                    return w.last
+                }
+                if yes = 2 { continue }
+                if run = 0 { break }
+                mov next(s, w), run
+                if run = 0 { break }
+            }
+        }
+        mov xx, w.x                    # in no word: with its equals
+        mov yy, w.y
+        mov at, w.start
+        mov at, w.last
+        if want = 0 {
+            loop {
+                mov prev(s, w), yes
+                if yes = 0 { break }
+                mov here(s, w), n
+                if n <= w.before { break }
+                mov letter(s, w), got
+                if got != what { break }
+                mov here(s, w), n
+                mov n, w.start
+            }
+        } else {
+            loop {
+                mov next(s, w), yes
+                if yes = 0 { break }
+                mov letter(s, w), got
+                if got != what { break }
+                mov here(s, w), n
+                mov n, w.last
+            }
+        }
+        if want = 0 { return w.start }
+        return w.last
+    }
 }
 
 function select_range {
@@ -334,8 +484,15 @@ function select_range {
             dec x
             if r.x0 > x { mov x, r.x0 }
             if r.x1 > x { mov x, r.x1 }
-            call word_start(s, r)
-            call word_end(s, r)
+            mov word_at(s, r.x0, r.y0, 0), x
+            idiv s.cols, x -> x, a
+            mov x, r.y0
+            mov a, r.x0
+            mov word_at(s, r.x1, r.y1, 1), x
+            idiv s.cols, x -> x, a
+            mov x, r.y1
+            inc a
+            mov a, r.x1
             return
         }
         if r.x0 = r.x1 && r.y0 = r.y1 { return }

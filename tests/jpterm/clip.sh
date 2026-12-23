@@ -80,7 +80,7 @@ while IFS='|' read -r line from to want; do
     got=$(printf '%b' "$(printf '%s' "$line" | sed 's/\\/\\0/g')" | "$D/jptext" 40 8 "$from" 0 "$to" 0 2; echo .)
     [ "$got" = "$(printf '%b.' "$(printf '%s' "$want" | sed 's/\\/\\0/g')")" ] || wrong="$wrong|$line at $from to $to: \"${got%.}\", and not \"$want\""
 done < "$T/words.cases"
-if [ -z "$wrong" ] && [ $k = "$(grep -vc '^#' "$T/words.cases")" ] && [ $k -ge 55 ]; then
+if [ -z "$wrong" ] && [ $k = "$(grep -vc '^#' "$T/words.cases")" ] && [ $k -ge 108 ]; then
     pass "a double click takes a word or a whole web address, without what ends the sentence: $k cases"
 else
     fail "a double click takes a word or a whole web address" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"

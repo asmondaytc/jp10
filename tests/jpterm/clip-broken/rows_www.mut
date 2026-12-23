@@ -1,0 +1,6 @@
+# Only :// makes an address, and not www. at its start.
+file jpselect.j10
+old
+        if c != '.' && c != ':' && c != '?' { mov 1, w.web }
+new
+end
