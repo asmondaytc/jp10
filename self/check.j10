@@ -1495,6 +1495,27 @@ functions
         uses    word_names, word_kinds
     check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    stack_slot(rdi w: *RegWalk, rsi pl: *Place)
+        returns rax slot: i64
+    read_address(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
+    read_place(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
+    read_direct(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names, word_kinds, keep_order
+    write_place(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
+    stack_addr_of(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place)
+        returns rax made: i64
+        changes rdi, rsi, r11
+    carry_stack_addr(rdi w: *RegWalk, rsi st: *State, rdx dst: *Place, rcx made: i64, r8 line: i64)
+        changes rax, rsi, rdi, r11
+    unreachable()
+        returns rax st: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -21276,6 +21297,265 @@ function check_jump {
         call eprint(path0, ":", line0, ": error: ", jump0, " after working on unsigned values: use ", twin0, "\n    ", jump0, " is for signed values.  The flags come from the ", op0, " on line ", sln, ".\n")
         call exit(1)
     }
+}
+
+# The note of a stack number or pointer, or -1 when the place has none.
+function stack_slot {
+    regs rbx w0 : *RegWalk
+          r12 p0 : *Place
+          r13 k : i64
+          r14 at : i64
+          r15 ty : *Type
+          rbp slots : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov pl, p0
+        mov -1, slot
+        mov p0.kind, k
+        if k != P_MEM { return }
+        mov p0.base, k
+        if k != AB_STACK { return }
+        mov p0.whole, k
+        if k = 0 { return }
+        mov p0.ty, ty
+        if ty = 0 { return }
+        mov ty.letter, k
+        if k = 'a' { return }
+        if k = 's' { return }
+        mov p0.stack_at, at
+        mov w0.slot_of, slots
+        mov slots[at], slot
+    }
+}
+
+# An address reads the pointer, the index, and a pointer loaded from memory.
+function read_address {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 line0 : i64
+          r15 k : i64
+          rbp idx : *Place
+    stack regn : i64
+          nm0 : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov pl, p0
+        mov line, line0
+        mov p0.kind, k
+        if k != P_MEM { return }
+        mov p0.base, k
+        if k = AB_REG {
+            mov p0.addr_reg, regn
+            mov p0.reg_name, nm0
+            call read_name(w0, st0, regn, nm0, line0)
+        }
+        mov p0.base, k
+        if k = AB_LOAD {
+            mov p0.load, idx
+            call read_place(w0, st0, idx, line0)
+        }
+        mov p0.index, idx
+        if idx != 0 { call read_place(w0, st0, idx, line0) }
+    }
+}
+
+function read_place {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 line0 : i64
+          r15 k : i64
+    stack slotn : i64
+          regn : i64
+          nm0 : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov pl, p0
+        mov line, line0
+        mov stack_slot(w0, p0), slotn
+        mov p0.kind, k
+        if k = P_REG {
+            mov p0.reg, regn
+            mov p0.name, nm0
+            call read_name(w0, st0, regn, nm0, line0)
+        }
+        call read_address(w0, st0, p0, line0)
+        if slotn >= 0 {
+            mov p0.name, nm0
+            call read_name(w0, st0, slotn, nm0, line0)
+        }
+    }
+}
+
+# A direct address reads its base, and a power-of-two register index.
+function read_direct {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 line0 : i64
+          r15 idx : *Place
+          rbp k : i64
+    stack regn : i64
+          nm0 : reads *u8
+          ty : *Type
+          bits : i64
+          ok : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov pl, p0
+        mov line, line0
+        mov p0.kind, k
+        if k != P_MEM { return }
+        mov p0.base, k
+        if k = AB_REG {
+            mov p0.addr_reg, regn
+            mov p0.reg_name, nm0
+            call read_name(w0, st0, regn, nm0, line0)
+        }
+        mov p0.index, idx
+        if idx = 0 { return }
+        mov idx.kind, k
+        if k != P_REG { return }
+        mov 0, ok
+        mov idx.ty, ty
+        if ty != 0 {
+            mov ty.bits, bits via rax
+            if bits = 64 { mov 1, ok }
+        }
+        mov p0.odd, k
+        if k != 0 { mov 0, ok }
+        if ok = 0 { return }
+        mov idx.reg, regn
+        mov idx.name, nm0
+        call read_name(w0, st0, regn, nm0, line0)
+    }
+}
+
+function write_place {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 line0 : i64
+          r15 k : i64
+    stack slotn : i64
+          regn : i64
+          nm0 : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov pl, p0
+        mov line, line0
+        mov stack_slot(w0, p0), slotn
+        mov p0.kind, k
+        if k = P_REG {
+            mov p0.reg, regn
+            mov p0.name, nm0
+            call write_reg(w0, st0, regn, nm0, line0, 1)
+        }
+        if slotn >= 0 {
+            mov p0.name, nm0
+            call write_reg(w0, st0, slotn, nm0, line0, 0)
+        }
+    }
+}
+
+function stack_addr_of {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 k : i64
+          r15 ri : *RegInfo
+    stack slotn : i64
+          regn : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov pl, p0
+        mov p0.kind, k
+        if k = P_REG {
+            mov p0.reg, regn
+            lea st0.notes, ri
+            mov reg_at(ri, regn), ri
+            mov ri.stack_addr, made
+            return
+        }
+        mov stack_slot(w0, p0), slotn
+        if slotn < 0 {
+            mov 0, made
+            return
+        }
+        lea st0.notes, ri
+        mov reg_at(ri, slotn), ri
+        mov ri.stack_addr, made
+    }
+}
+
+function carry_stack_addr {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 p0 : *Place
+          r14 line0 : i64
+          r15 made0 : i64
+          rbp ri : *RegInfo
+          r9 nm0 : reads *u8
+    stack k : i64
+          slotn : i64
+          regn : i64
+          quiet : i64
+          path0 : *u8
+          d0 : *Decl
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov st, st0
+        mov dst, p0
+        mov made, made0
+        mov line, line0
+        if made0 = 0 { return }
+        mov p0.kind, k
+        if k = P_MEM {
+            mov p0.base, regn
+            if regn != AB_STACK {
+                mov w0.quiet, quiet
+                if quiet = 0 {
+                    mov w0.path, path0
+                    mov w0.decl, d0
+                    mov d0.name, nm0
+                    if nm0 = 0 { lea t_empty, nm0 }
+                    call eprint(path0, ":", line0, ": error: this stores an address on the stack of ", nm0, ", made on line ", made0, ", outside the stack\n    The stack is given back when ", nm0, " returns, so the address would point to nothing.  Keep it in a register or on the stack.\n")
+                    call exit(1)
+                }
+                return
+            }
+        }
+        mov stack_slot(w0, p0), slotn
+        mov p0.kind, k
+        if k = P_REG {
+            mov p0.reg, regn
+            lea st0.notes, ri
+            mov reg_at(ri, regn), ri
+            mov made0, ri.stack_addr
+            return
+        }
+        if slotn < 0 { return }
+        lea st0.notes, ri
+        mov reg_at(ri, slotn), ri
+        mov made0, ri.stack_addr
+    }
+}
+
+function unreachable {
+    mov fresh_state(), st
 }
 
 function start {
