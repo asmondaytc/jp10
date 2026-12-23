@@ -1,0 +1,7 @@
+# A double click is two clicks.
+file jpterm.j10
+old
+            inc clicks
+new
+            mov 1, clicks
+end

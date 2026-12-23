@@ -1,5 +1,5 @@
 # Made by apps/jpterm/font/widths.sh from the table of characters of
-# glibc 2.43.  Do not change it by hand.  The runs of characters, in order,
+# glibc 2.44.  Do not change it by hand.  The runs of characters, in order,
 # that do not take one column: the first, the last, and how many each takes.
 library jpwide
 

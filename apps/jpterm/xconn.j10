@@ -95,6 +95,7 @@ data    fd       : i32 = -1
         patience : i32 = ANSWER_MS     # so long is the server waited for
 
 buffers public x_screen : XScreen
+        may_fail : u8[0x10000]         # 1: x_may_fail was said of the request of this number
         out      : u8[OUT_ROOM]
         came     : u8[IN_ROOM]
         cookie   : u8[COOKIE_MOST]
@@ -137,8 +138,13 @@ functions
     public x_request(rdi op: u8, rsi extra: u8, rdx bytes: i64)
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes state, out_from, out_upto, in_upto, in_from, sequence, why, out, came, waits
+        changes state, out_from, out_upto, in_upto, in_from, sequence, why, out, came, waits, may_fail
         uses    fd, x_screen, patience
+    # Of the last request: if the server refuses it, nobody has to hear of
+    # it.  For another program's window, which may be gone by then.
+    public x_may_fail()
+        changes rax, r11, may_fail
+        uses    sequence
     public x_flush()                   # all of it sent
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -159,7 +165,7 @@ functions
         returns rax status: i64        # X_EVENT or X_NONE
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, event
-        uses    fd, out, errors
+        uses    fd, out, errors, may_fail
     # For a program that waits for other files too: the socket, and how much
     # is still to be sent (then wait until it can be written as well).
     public x_socket()
@@ -251,6 +257,14 @@ function x_why {
 
 function x_patience { mov ms, patience }
 function x_socket { return fd }
+
+function x_may_fail {
+    regs  rax n : u32
+
+    mov sequence, n
+    and 0xFFFF, n
+    mov 1, may_fail[n]
+}
 
 function x_unsent {
     mov out_upto, n
@@ -1027,6 +1041,7 @@ function x_request {
           r13 many  : i64
           rax r     : i64
           rcx k     : i64
+          rcx seq   : u32
           rdx h     : *XRequest
           rsi all   : *u32
 
@@ -1048,6 +1063,9 @@ function x_request {
             mov 0, out_upto
         }
         inc sequence
+        mov sequence, seq
+        and 0xFFFF, seq
+        mov 0, may_fail[seq]
         mov out_upto, k
         add many, out_upto
         lea out[k], p
@@ -1229,8 +1247,12 @@ function x_event {
                 mov 0, in_from
                 mov 0, in_upto
             }
-            cmp 1, event[0]            # an answer nobody waits for
-            jne break
+            if event[0] = 1 { continue }           # an answer nobody waits for
+            if event[0] != 0 { break }
+            lea event, q
+            mov u16_at(q, 2), r
+            cmp 0, may_fail[r]
+            je break
         }
         lea event, q
         if event[0] = 0 {

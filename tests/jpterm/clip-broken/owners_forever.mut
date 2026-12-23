@@ -1,0 +1,7 @@
+# A text that never comes is waited for without end.
+file xclip.j10
+old
+            if left <= 0 { call clip_done() } else { mov left, most }
+new
+            mov 100, most
+end

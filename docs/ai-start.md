@@ -93,7 +93,7 @@ data    count  : i64 = 0
         total  : i64 = 0
 ```
 
-**6. Step a pointer with `add`, in bytes.** Not `inc`. An index counts items: `p[1]`.
+**6. Step a pointer with `add`, in bytes.** Not `inc`. An index counts items: `p[1]`. One pointer cannot be taken from another: keep a count.
 
 ```j10 wrong pointers
 lea primes, p
@@ -103,6 +103,17 @@ inc p
 ```j10
 lea primes, p
 add sizeof(i64), p
+```
+
+```j10 wrong apart
+lea primes, first
+lea primes[2], p
+sub first, p
+```
+
+```j10
+mov 2, k                    # how far it is, as a number
+mov primes[k], x
 ```
 
 **7. Only `mov` keeps a call's result.** Calls do not nest, either.

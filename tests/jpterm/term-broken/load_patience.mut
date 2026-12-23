@@ -2,7 +2,7 @@
 file jpterm.j10
 old
     call x_patience(-1)
-    mov screen_start(s, COLS, ROWS), r
+    mov clip_start(), r
 new
-    mov screen_start(s, COLS, ROWS), r
+    mov clip_start(), r
 end

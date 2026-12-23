@@ -1473,6 +1473,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 - **Leaving out a library's unused `data` and `buffers`** (Ted, Dec 21, 2026). A library's unused data and buffers still go into the program, though its unused functions and texts do not. What it would save today, measured on eight programs (every variable no instruction and no array in `data` refers to): in the file, 40 to 108 bytes of `data` (`wc`, `tac`, `menu` and `csort` 40, `sdlshow` and lightwall 56, `dupes` 72, `walltext` 108); in memory while it runs, 5.6 to 9.7 KB of `buffers` (`wc`, `tac`, `menu` 5,600, lightwall and `sdlshow` 8,481, `walltext` 8,505, `dupes` 8,553, `csort` 9,720), which are zeros and take no room in the file. Nearly all of it is what `print` and `strings` need for decimals (`print.big`, `strings.bigA` and the like, 800 to 1,040 bytes each), and `print.out` or `print.err` where a program uses only one of the two. lightwall is 60,240 bytes, so it is worth little until a library has large tables.
+- **Three things about jpterm's keys that Xlib does otherwise** (Ted, Dec 23, 2026; compared key by key with Xlib, `docs/jpterm.md` has the characters). Turkish `i` with Caps Lock gives I, not İ: the table of capitals is Unicode's and knows no language. Polish AltGr+q with Caps Lock gives Π, not Ω: the capital of what the key has, where Xlib takes the key's next character. Romanian Shift+AltGr on a key with nothing for the two gives what AltGr alone does, not nothing.
 
 **What "nothing already written may break" does not cover.** A new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A bug fix that refuses something that was never safe can also stop a program from building. Both are listed in the notes for each version.
 
@@ -2350,7 +2351,7 @@ functions
 - *Also:* 10 MB at once, with limits; and the window closed while `yes`, a pipe, `menu`, `cat`, vi or less runs in bash: nothing is left. Three more broken copies, 21 in all.
 - *Found:* no fault in jpterm. bash takes a terminal that is not its own by itself, so a broken copy that does not give it one is not seen with bash; the check of what a program hears when the window closes sees it.
 - *Ted's limits for the recordings hold here too:* a home folder made for it, no variables but a few, no startup files or history, and no network where `unshare` may take it away.
-- *Measured beside xterm* (`bench/jpterm/RESULTS.md`): 10 MB of text in 78 ms (xterm 305), of colours in 95 ms (5,256), 304 KB of memory (6,876 of its own), and in a minute of nothing not awake once (nor is xterm). The targets were a second, 10 MB, and nothing.
+- *Measured beside xterm* (`bench/jpterm/RESULTS.md`): 10 MB of text in 78 ms (xterm 305), of colours in 95 ms (5,256), 304 KB of memory (6,876 of its own), and in a minute of nothing not awake once (nor is xterm). The targets were a second, 10 MB, and nothing. After part 7 (the clipboard) measured again: the same speed, 20 KB more memory, 23.6 KB more program, and still not awake.
 - *Awkward in JP10:* nothing new, as no JP10 was written but a move: `jppty`'s own search of PATH is gone (107 lines), and `run_exec` in `process` does it.
 - *System calls:* none new. `jppty` has two places less, both `execve`, both checked. So the stage has 43 places, and 12 not checked.
 
@@ -2360,6 +2361,85 @@ functions
 - *Found on the way:* the tests took the new program for one that "only shows a form", and passed without building it, as its constants stand in a column (`PAPER  =`). `doccheck` reads that now, and a new check fails when a program in `docs/examples/run.txt` was not found in `docs/`. A new trap is on `docs/ai-start.md`: a text cannot be moved into a register.
 - *Awkward in JP10:* in `typed`, about 140 lines: one `fit` with a way out that cannot happen, and two long `uses` lists (11 names), for the font's tables. *System calls:* none of its own.
 - *Still open:* whether the window library moves to `lib/` (Ted decides). Section 32 has not run with Ubuntu's older tools yet.
+
+*Part 7 (the clipboard): on paper first (Dec 23, 2026). Ted: all seven answers as suggested. What was done is after the questions.*
+
+*What was tried here first* (xterm 414, xclip 0.13, xsel 1.2.1, in an Xvfb):
+
+- xterm asks for UTF8_STRING, then TEXT, COMPOUND_TEXT and STRING, with the time of the click. It turns `\n` into `\r` and `\r\n` into two `\r`, keeps tabs, and writes ESC, 3, 4, backspace and 127 as spaces, but lets 1, 2 and U+009B through.
+- A selection in xterm takes a wrapped line as one line, ends other lines with `\n`, keeps spaces that were written at the end of a line, and takes a wide character whole from either half. It is still handed out after its text on the screen is overwritten. When xterm is killed, the server says that nobody has it.
+- xterm does nothing special with Ctrl+Shift+C and V (it sends 3 and 22), and Shift+Insert pastes PRIMARY.
+- 1 MB comes from xclip as INCR in 2 pieces, the larger 1,048,575 bytes; from xsel in 263, of 4,000 at most. xterm takes 1 MB in 106 ms.
+- jpterm has no lines above the screen, so 1 MB can only be selected from a very large window: 1000 by 350 characters of 3 bytes each is 1.05 MB. jpterm opens at that size in an Xvfb of 9000 by 6300, which takes 289 MB, or 181 with 16-bit colours.
+
+*What in jpterm has to change first*
+
+| Now | Then |
+| --- | --- |
+| Any request the server refuses ends jpterm. A program that asks for text and closes would do that | Requests on another program's window are marked, by their number, as ones that may fail; those errors are passed over. All others still end it |
+| `win_event` takes any DestroyNotify for its own window's | It looks at which window |
+| `type_in` drops what does not fit in 64 KB, and `send_typed` moves the rest to the front each time | A queue on the heap that grows, with a place it is read from. Keys typed after a paste go behind it |
+| An answer from the server is at most 32 KB | Stays: text is read 32,000 bytes at a time, however large the pieces are |
+| The screen does not know which rows were wrapped | One mark for each row, kept through scrolling, erasing, the other screen and a new size |
+| `?2004` is dropped | Kept in `Screen`; off again after `ESC c` |
+
+*Selecting.* The left button and moving selects, by characters, in reverse; the text is copied when the button is let go, and jpterm then owns PRIMARY. A click alone takes the highlight away. The highlight also goes when a row under it changes or another program takes PRIMARY; in the first case the text stays available, as in xterm. A wrapped line comes out as one line. Programs that ask for the mouse still do not get it, so selecting works in them too. Only movement with the button down is asked of the server, so idle still means no waking.
+
+*Pasting.* The middle button asks for PRIMARY, Ctrl+Shift+V for CLIPBOARD: as UTF8_STRING, and if that is refused as STRING, which is Latin-1. The whole text is gathered first and then goes to the program, so an owner that ends halfway leaves nothing behind instead of half a command. `\n` and `\r\n` become one `\r`. Tabs stay; every other control character, U+0080 to U+009F included, is left out, so no text can hold the `ESC [ 201 ~` that ends a bracketed paste. Bytes that are not UTF-8 become U+FFFD. The brackets go around it if the program has them on when it is sent. With them off, a line end runs the command, as in every terminal.
+
+*Handing out.* TARGETS, TIMESTAMP, MULTIPLE, UTF8_STRING, `text/plain;charset=utf-8`, TEXT, and STRING with `?` for what Latin-1 has not. Up to 64 KB at once, more by INCR in pieces of 64 KB, each when the other program has taken the last. Up to 8 at a time; a ninth is refused. A transfer keeps the text it began with if something else is selected meanwhile. PRIMARY and CLIPBOARD are two copies. A request that names jpterm's own window is refused, and jpterm pastes its own text without the server: asking for events on "the other window" would otherwise replace its own.
+
+*Time.* Ownership is taken and given up with the time of the click or key, never 0, as X's rules ask. A transfer where nothing happens for 10 seconds is dropped; only while one runs does `poll` have a time limit for it.
+
+*The files*
+
+| File | What | Lines, about |
+| --- | --- | --- |
+| `jpselect.j10` (new) | From two places on the screen to text; knows no window | 200 |
+| `xclip.j10` (new) | Owning, handing out, asking, INCR both ways; knows no terminal | 600 |
+| `xconn`, `xwin` | Requests that may fail; the mouse; events of other windows | 120 more |
+| `jpscreen` | Wrap marks, `?2004` | 60 more |
+| `jpterm` | Highlight, the two keys, the queue, cleaning what is pasted | 250 more |
+
+**System calls:** no new one. Everything goes over the socket that is there, and `clock_gettime` is in `lib/syscalls.j10` already.
+
+*The tests,* section 33, each in an Xvfb of its own
+
+| What | How |
+| --- | --- |
+| Rows to text | `jpselect` alone, against `tmux capture-pane -J` for wrapping, and random screens against a model in C |
+| The same drag in xterm and jpterm | The same text shown in both, `xclip -o` compared; differences by decision are listed |
+| Copy and paste | jpterm to xterm, xterm to jpterm, jpterm to jpterm, to itself; PRIMARY and CLIPBOARD; xclip and xsel both ways |
+| 1 MB in | From xclip (2 large pieces), xsel (263 small ones) and another jpterm: every byte |
+| 1 MB out | From the 1000 by 350 window to xclip, xsel, xterm and jpterm |
+| Bracketed paste | On, off, turned off by `ESC c`, and a text that holds the end mark; bash gets a line and does not run it |
+| Owners and askers that end | A small C program that stops at each step: before answering, between pieces, after asking, with a window already gone, with nonsense for a property. jpterm goes on, and gives its memory back |
+| Rules | The same C program: every target, old times, MULTIPLE, nine at once, a new selection in the middle of a transfer |
+| Idle | Still no waking with a selection held |
+
+In the three builds, with broken copies of its own. xterm to jpterm with 1 MB needs a selection reaching back through xterm's saved lines; tried with 14 KB only so far. If 1 MB cannot be made reliable, a very large xterm window is used instead.
+
+*It will not do:* scroll while selecting, `OSC 52` (a program writing or reading the clipboard), COMPOUND_TEXT, pictures, or keep the text after jpterm ends. A clipboard manager, if one runs, may keep it.
+
+*The questions, each with the answer suggested*
+
+1. **Double and triple click** for a word and a line? Suggested: yes, with xterm's idea of a word (letters, digits, `_`), and a triple click taking the whole wrapped line, as far as the screen has it.
+2. **Spaces at the end of a line.** The screen does not know written spaces from empty cells. Suggested: leave them out, unless the line goes on in the next row. xterm keeps written ones.
+3. **Control characters in a paste.** Suggested: left out, as above. xterm writes some as spaces and lets others through.
+4. **Shift+Insert** pastes PRIMARY, as in xterm? Suggested: yes; it sends `ESC [ 2 ; 2 ~` to the program now.
+5. **The most a paste may be.** Suggested: 64 MB; more is not pasted at all.
+6. **Ctrl+Shift+C with nothing selected.** Suggested: CLIPBOARD stays as it is, and the program gets nothing.
+7. **Right button** makes the selection longer, as in xterm? Suggested: not in this part.
+
+*Part 7: done (Dec 23, 2026).* As on paper, with all seven answers as suggested. `xclip` came to 1,230 lines instead of 600 and `jpselect` to 360. The tests are section 33 and `tests/jpterm/clip.sh`, with `clipside` (a program that has a text or asks for one, and does it wrong when told to) and `selagree` (a model of selecting).
+
+- *How it is checked:* 44 drags and clicks are done in xterm and in jpterm, and `clipside` compares what is selected; random parts of random screens against the model; wrapped lines against `tmux capture-pane -J`. 1,051,615 bytes go from jpterm to xclip, xsel, xterm and another jpterm, and from xclip, xsel and xterm to jpterm, every byte. 64 MB are pasted, and of one byte more nothing is.
+- *Otherwise than xterm, on purpose:* no spaces at the end of a line; a double click goes on past a row that ended early because a wide character did not fit.
+- *Learnt from xterm by comparing:* a wide character is taken once the mouse is past it, and a drag that begins right of a line's end does not take that line's end.
+- *Found by the tests in the new code:* a program that asks for a long text and is gone at once kept its place among the eight for ten seconds. The window is looked at first now, after its events were asked for. A window that is there and takes nothing, such as the root window, still keeps its place that long.
+- *Known limits:* what is on the screen is all that can be selected, and there is no scrolling while selecting. The other limits are in the paper above.
+- *Awkward in JP10:* `else if` 3 more, 26 in all. Tests of one letter or number where C has `switch`: 44 more, 23 of them in `xclip`. `fit` with a way out that cannot happen: 2. A `*u8` read as another pointer: 15, all in `xclip`. `uses` lists: 32 more, of which 5 have more than 5 names; the longest is `jpterm`'s, 16 (it was 14). One pointer cannot be taken from another, so a count goes along: now in `docs/ai-start.md`.
+- *System calls:* no new one, and no new place that makes one, so no more results that are not checked.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

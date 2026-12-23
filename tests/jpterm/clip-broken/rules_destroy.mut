@@ -1,0 +1,7 @@
+# Another window that goes is taken for its own.
+file xwin.j10
+old
+            if sort = DESTROY && u = window {      # someone took the window away
+new
+            if sort = DESTROY && u != 0 {
+end

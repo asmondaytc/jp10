@@ -17,11 +17,14 @@ use jpglyphs
 use jpfont
 use process
 use xsyms
+use jpcaps
 use xkeys
 use xconn
 use xwin
 use jpwide
 use jpscreen
+use jpselect
+use xclip
 use jppty
 
 const   COLS   = 80                    # at first
@@ -32,7 +35,9 @@ const   COLS   = 80                    # at first
         AGAIN  = 100                   # ms, when no program has the terminal open
         CHUNK  = 4096                  # bytes read at a time
         CHUNKS = 16                    # and so often before the keys are looked at
-        TYPED  = 65536                 # typed, and not read by the program yet
+        TYPED  = CLIP_MOST + 65536     # typed or pasted, and not read by the program yet, at most
+        CLICKS = 250                   # ms from one click to the next of a double one: xterm's
+        KEY_INSERT = 0xFF63
         NO_CURSOR = 0
         BLOCK     = 1                  # the keys come here
         OUTLINE   = 2                  # they do not
@@ -64,7 +69,21 @@ data    basic   : u32[16] = {          # xterm's own
         run_style : i32 = 0
         run_empty : i32 = 1            # 1: all are spaces
         nobody  : i32 = 0              # 1: no program has the terminal open
-        typed_n : i64 = 0
+        typed   : *u8 = 0              # typed or pasted, for the program: from typed_at on,
+        typed_n : i64 = 0              # so many bytes
+        typed_at : i64 = 0
+        typed_room : i64 = 0
+        shown   : i32 = 0              # 1: part is selected, and drawn so
+        held    : i32 = 0              # 1: button 1 is down, and part follows the mouse
+        by      : i32 = BY_CHARACTER
+        from_x  : i64 = 0              # where it went down
+        from_y  : i64 = 0
+        bracket_on  : u8[6] = { 27, '[', '2', '0', '0', '~' }
+        bracket_off : u8[6] = { 27, '[', '2', '0', '1', '~' }
+        part_x  : i64 = 0              # the mouse, in cells
+        part_y  : i64 = 0
+        click_at : u32 = 0             # when
+        clicks  : i32 = 0              # how often, in the same place
         dirty   : i32 = 1              # 1: the window may not show what the screen has
         shell   : reads *u8[2] = { "/bin/sh", "" }             # and 0
 
@@ -73,7 +92,9 @@ buffers screen  : Screen
         palette : u32[256]
         chars   : u32[MOST_COLS]
         came_in : u8[CHUNK]
-        typed   : u8[TYPED]
+        clean   : u8[CHUNK + 4]        # a paste, on its way to typed
+        part    : Range
+        again   : u8[MOST_ROWS]        # 1: a row to draw, though the screen did not change
         waits   : Pollfd[3]
 
 functions
@@ -98,31 +119,63 @@ functions
         uses    ink, paper, style, x_screen
     draw_row(rbx s: *Screen, rdi y: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars
-        uses    cursor, at_x, at_y, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        uses    cursor, at_x, at_y, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, shown, part
     draw(rbx s: *Screen)               # what has changed
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, edges
-        uses    focused, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, wide, high
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, edges, again
+        uses    focused, palette, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, wide, high, shown, part
+    type_room(rdi n: i64)              # for n bytes more
+        returns rax i32                # 1; 0: it is too much, or no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, typed_at, typed, typed_room
+        uses    typed_n
+    # What is pasted, as a program may have it.  A line end is a carriage
+    # return, as Enter sends; what is no UTF-8 is U+FFFD; and of the control
+    # characters only tabs stay, so that nothing can end the brackets.
+    # send: 0 only counts.
+    cleaned(rdi from: reads *u8, rsi size: i64, rdx send: i32)
+        returns rax i64                # how many bytes that is
+        changes rcx, rdx, rsi, rdi, r8-r11, clean, typed_at, typed, typed_room, typed_n
+    paste(rdi s: *Screen)              # clip_text goes to the program: all of it, or none
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, clean, typed_at, typed, typed_room, typed_n
+        uses    bracket_on, bracket_off
+    rows_again()
+        changes rax, again, dirty
+        uses    shown, part
+    unselect()
+        changes rax, again, dirty, shown, held
+        uses    part
+    cell_at(rdi s: *Screen, rsi x: i32, rcx y: i32)    # into part_x and part_y
+        changes rax, rdx, r8, part_x, part_y, r11
+    select_to(rdi s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, again, dirty, shown, part
+        uses    from_x, from_y, part_x, part_y, by
+    mouse(rdi ev: reads *WinEvent, rsi kind: i64, rdx s: *Screen)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, part_x, part_y, again, dirty, shown, part, clean, typed_at, typed, typed_room, typed_n, clicks, click_at, by, from_x, from_y, held
+        uses    x_screen, bracket_on, bracket_off
+    clip_key(rdi ev: reads *WinEvent, rsi s: *Screen)
+        returns rax i32                # 1: it was one
+        changes rcx, rdx, rsi, rdi, r8-r11, clean, typed_at, typed, typed_room, typed_n
+        uses    x_screen, bracket_on, bracket_off
     type_in(rdi from: reads *u8, rsi n: i64)       # all of it, or nothing when it is too much
-        changes rax, rcx, rdx, typed, typed_n
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, typed_at, typed, typed_room, typed_n
     send_typed()
-        changes rax, rcx, rdx, rsi, rdi, typed, typed_n, r11
+        changes rax, rcx, rdx, rsi, rdi, typed, typed_n, r11, typed_at, typed_room, r8, r9, r10
     window_said(rbx s: *Screen)        # all that happened to the window
         returns rax i64                # a WIN_ number, WIN_CLOSE or WIN_NOTHING, or below 0
-        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges
-        uses    keysym_from, keysym_char, x_screen
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held
+        uses    keysym_from, keysym_char, x_screen, bracket_on, bracket_off
     program_said(rbx s: *Screen)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n
-        uses    wide_from, wide_to, wide_is
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n, again, shown, held, typed_at, typed_room
+        uses    wide_from, wide_to, wide_is, part
     another_size(rbx s: *Screen)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, resized, edges, dirty, nobody
-        uses    wide, high
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, resized, edges, dirty, nobody, again, shown, held
+        uses    wide, high, part
     shell_of(rdi env: reads *reads *u8)            # SHELL's value, or 0
         returns rax value: reads *u8
         changes rcx, rdx
     follow(rdi s_: *Screen)            # until it is over
         returns rax i64                # what to end with, or below 0: win_why says why
-        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits
-        uses    keysym_from, keysym_char, x_screen, wide_from, wide_to, wide_is, palette, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held
+        uses    keysym_from, keysym_char, x_screen, wide_from, wide_to, wide_is, palette, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, bracket_on, bracket_off
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -358,6 +411,8 @@ function draw_row {
           rdi from : i64
           rsi y_   : i64
           rsi hit  : i32
+          rax v2   : i32
+          rdi rg   : reads *Range
           rdi one  : reads *Cell
           rax v    : u32
           rcx h    : i32
@@ -377,9 +432,14 @@ function draw_row {
             cmp s.cols, x
             jge break
             mov 0, hit
+            if shown != 0 {
+                lea part, rg
+                mov select_has(rg, x, row), v2
+                mov v2, hit
+            }
             if cursor = BLOCK && x = at_x {
                 mov row, from
-                if from = at_y { mov 1, hit }
+                if from = at_y { xor 1, hit }      # seen inside the selection too
             }
             mov cell, one
             call look(one, hit)
@@ -474,9 +534,9 @@ function draw {
         test CELL_TAIL, c[x].style
         jz { dec x }                   # it is on all of a wide character
         if how != cursor || x != at_x || y != at_y {
-            mov 1, s.changed[y]
+            mov 1, again[y]
             mov at_y, y
-            if y < s.rows { mov 1, s.changed[y] }
+            if y < s.rows { mov 1, again[y] }
             mov how, cursor
             mov x, at_x
             mov s.y, y
@@ -484,8 +544,9 @@ function draw {
         }
         mov 0, y
         loop {
-            if s.changed[y] != 0 {
+            if s.changed[y] != 0 || again[y] != 0 {
                 mov 0, s.changed[y]
+                mov 0, again[y]
                 call draw_row(s, y)
             }
             inc y
@@ -515,46 +576,354 @@ function draw {
 }
 
 # ---- the keys and the program ---------------------------------------------------
-function type_in {
-    regs  rcx k  : i64
-          rdx to : i64
-          rax c  : u8
+function type_room {
+    regs  rbx all  : i64
+          rax m    : *u8
+          rdi p    : *u8
+          rsi size : i64
+          rcx k    : i64
+          rdx to   : i64
+          rax c    : u8
 
-    mov typed_n, to
-    add n, to
-    if n <= 0 || to > TYPED { return }
-    mov typed_n, to
-    mov 0, k
-    loop {
-        mov from[k], c
-        mov c, typed[to]
-        inc to
-        inc k
-        cmp n, k
-    } jl
-    mov to, typed_n
+    preserve rbx {
+        mov n, all
+        add typed_n, all
+        if all > TYPED { return 0 }
+        if typed_at > 0 {              # what is there, to the front
+            mov typed, p
+            mov typed_at, k
+            mov 0, to
+            loop {
+                cmp typed_n, to
+                jge break
+                mov p[k], c
+                mov c, p[to]
+                inc k
+                inc to
+            }
+            mov 0, typed_at
+        }
+        if all <= typed_room { return 1 }
+        mov all, size
+        shl 1, size
+        if size < 4096 { mov 4096, size }
+        mov size, all
+        mov typed, p
+        if p = 0 { mov heap_alloc(size), m } else { mov heap_resize(p, size), m }
+        if m = 0 { return 0 }
+        mov m, typed
+        mov all, typed_room
+        return 1
+    }
+}
+
+function type_in {
+    regs  rbx p    : reads *u8
+          r12 many : i64
+          rcx k    : i64
+          rdx to   : *u8
+          rax c    : u8
+          rax ok   : i32
+
+    if n <= 0 { return }
+    preserve rbx, r12 {
+        mov from, p
+        mov n, many
+        mov typed_at, k
+        add typed_n, k
+        add many, k
+        if k > typed_room {
+            mov type_room(many), ok
+            if ok = 0 { return }
+        }
+        mov typed, to
+        add typed_at, to
+        add typed_n, to
+        mov 0, k
+        loop {
+            mov p[k], c
+            mov c, to[k]
+            inc k
+            cmp many, k
+        } jl
+        add many, typed_n
+    }
 }
 
 function send_typed {
     regs  rax sent : i64
-          rcx to   : i64
-          rdx c    : u8
-          rdi from : reads *u8
+          rdi from : *u8
+          rsi many : i64
 
     if typed_n = 0 { return }
-    lea typed, from
-    mov pty_write(from, typed_n), sent
+    mov typed, from
+    add typed_at, from
+    mov typed_n, many
+    if many > 65536 { mov 65536, many }            # the terminal takes no more at once
+    mov pty_write(from, many), sent
     if sent = -PTY_LATER || sent = -EINTR { return }
     if sent < 0 { mov typed_n, sent }  # nobody is there to read it
+    add sent, typed_at
     sub sent, typed_n
-    mov 0, to
-    loop {                             # what it did not take, to the front
-        cmp typed_n, to
-        jge break
-        mov typed[sent], c
-        mov c, typed[to]
-        inc sent
-        inc to
+    if typed_n = 0 {
+        mov 0, typed_at
+        if typed_room > 65536 {        # a large paste has gone: its memory goes back
+            mov 0, typed_room
+            mov typed, from
+            mov 0, typed
+            call heap_free(from)
+        }
+    }
+}
+
+# ---- copy and paste -------------------------------------------------------------
+# What is pasted, as a program may have it: a line end is a carriage return,
+# as Enter sends; what is no UTF-8 is U+FFFD; and no control characters but
+# tabs, so that nothing in it can end the brackets.  All of it, or none.
+function cleaned {
+    stack c_    : u32
+    regs  rbx p : reads *u8
+          rbp made : i64               # bytes in clean
+          r12 upto : reads *u8
+          r13 all  : i64
+          r14 real : i32
+          r15 last : u32               # the character before
+          rax q    : reads *u8
+          rax n    : i64
+          rdi c    : u32
+          rdi rq   : reads *u8
+          rsi cp   : *u32
+          rsi to   : *u8
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov from, p
+        mov p, upto
+        add size, upto
+        mov send, real
+        mov 0, made
+        mov 0, all
+        mov 0, last
+        loop {
+            cmp upto, p
+            jae break
+            lea c_, cp
+            mov utf8_next(p, cp), q
+            mov q, p
+            mov c_, c
+            if c = 10 && last = 13 {   # CR LF is one line end
+                mov 0, last
+                continue
+            }
+            mov c, last
+            if c = 10 { mov 13, c }
+            if (c < 32 && c != 9 && c != 13) || (c >= 127 && c < 0xA0) { continue }
+            lea clean[made], to
+            mov utf8_put(c, to), n
+            add n, made
+            add n, all
+            if made >= CHUNK {
+                if real != 0 {
+                    lea clean, rq
+                    call type_in(rq, made)
+                }
+                mov 0, made
+            }
+        }
+        if real != 0 {
+            lea clean, rq
+            call type_in(rq, made)
+        }
+        return all
+    }
+}
+
+function paste {
+    stack n : i64
+    regs  rbx t     : *Screen
+          r12 p     : reads *u8
+          rax text_ : reads *u8
+          rax v     : i64
+          rax ok    : i32
+          rdi np    : *i64
+          rdi q     : reads *u8
+
+    preserve rbx, r12 {
+        mov s, t
+        lea n, np
+        mov clip_text(np), text_
+        mov text_, p
+        mov cleaned(p, n, 0), v        # how much it is
+        if v > 0 {
+            add 12, v
+            mov type_room(v), ok
+            if ok != 0 {
+                if t.paste != 0 {
+                    lea bracket_on, q
+                    call type_in(q, 6)
+                }
+                mov cleaned(p, n, 1), v
+                if t.paste != 0 {
+                    lea bracket_off, q
+                    call type_in(q, 6)
+                }
+            }
+        }
+        call clip_done()
+    }
+}
+
+# The highlight: its rows are drawn again when it comes, changes or goes.
+function rows_again {
+    regs  rax y : i64
+
+    if shown = 0 { return }
+    mov part.y0, y
+    loop {
+        if y > part.y1 || y >= MOST_ROWS { break }
+        mov 1, again[y]
+        inc y
+    }
+    mov 1, dirty
+}
+
+function unselect {
+    call rows_again()
+    mov 0, shown
+    mov 0, held
+}
+
+# The cell at a place in the window; right of the last column is one more.
+function cell_at {
+    regs  rax v : i64
+          r8  t : *Screen
+
+    mov s, t
+    mov x, v
+    if v < 0 { mov 0, v }
+    idiv FONT_WIDE, v -> v, _
+    if v > t.cols { mov t.cols, v }
+    mov v, part_x
+    mov y, v
+    if v < 0 {
+        mov 0, v
+        mov 0, part_x
+    }
+    idiv FONT_HIGH, v -> v, _
+    if v >= t.rows {
+        mov t.rows, v
+        dec v
+        mov t.cols, part_x
+    }
+    mov v, part_y
+}
+
+# The part from where the button went down to where the mouse is.
+function select_to {
+    regs  rsi rg : *Range
+          rax v  : i64
+          rdx how : i32
+
+    call rows_again()
+    mov 0, shown
+    mov from_x, v
+    mov v, part.x0
+    mov from_y, v
+    mov v, part.y0
+    mov part_x, v
+    mov v, part.x1
+    mov part_y, v
+    mov v, part.y1
+    if by = BY_CHARACTER && part_x = from_x && part_y = from_y { return }
+    lea part, rg
+    mov by, how
+    call select_range(s, rg, how)
+    mov 1, shown
+    call rows_again()
+}
+
+function mouse {
+    stack n    : i64
+          when : u32
+    regs  rbx t    : *Screen
+          rbp e    : reads *WinEvent
+          r12 what : i64
+          rax v    : i64
+          rax u    : u32
+          rax p    : *u8
+          rsi rg   : reads *Range
+          rdx np   : *i64
+          r13 kept : *u8
+
+    preserve rbx, rbp, r12, r13 {
+        mov s, t
+        mov ev, e
+        mov kind, what
+        mov e.time, when
+        call cell_at(t, e.x, e.y)
+        if what = WIN_DRAG {
+            if held != 0 { call select_to(t) }
+            return
+        }
+        if what = WIN_PRESS {
+            if e.n = 2 {
+                mov clip_ask(CLIP_PRIMARY, when), v
+                if v = CLIP_TEXT { call paste(t) }
+                return
+            }
+            if e.n != 1 { return }
+            mov when, u
+            sub click_at, u
+            if u > CLICKS || part_x != from_x || part_y != from_y || clicks >= BY_LINE { mov 0, clicks }
+            inc clicks
+            mov when, click_at
+            mov clicks, by
+            mov part_x, from_x
+            mov part_y, from_y
+            mov 1, held
+            call select_to(t)
+            return
+        }
+        if e.n != 1 || held = 0 { return }
+        mov 0, held
+        if shown = 0 { return }
+        lea part, rg
+        lea n, np
+        mov select_text(t, rg, np), p
+        if p = 0 { return }
+        mov p, kept
+        if n != 0 { call clip_take(CLIP_PRIMARY, kept, n, when) }          # nothing is not a text
+        call heap_free(kept)
+    }
+}
+
+# The keys that copy and paste, which the program does not get.
+function clip_key {
+    regs  rcx m : u32
+          rdx k : u32
+          rax v : i64
+          r12 t : *Screen
+
+    mov ev.state, m
+    and MOD_SHIFT + MOD_CTRL, m
+    mov ev.key, k
+    preserve r12 {
+        mov s, t
+        if m = MOD_SHIFT && k = KEY_INSERT {
+            mov clip_ask(CLIP_PRIMARY, ev.time), v
+            if v = CLIP_TEXT { call paste(t) }
+            return 1
+        }
+        if m != MOD_SHIFT + MOD_CTRL { return 0 }
+        if k = 'c' || k = 'C' {
+            call clip_copy(ev.time)
+            return 1
+        }
+        if k = 'v' || k = 'V' {
+            mov clip_ask(CLIP_CLIPBOARD, ev.time), v
+            if v = CLIP_TEXT { call paste(t) }
+            return 1
+        }
+        return 0
     }
 }
 
@@ -564,6 +933,7 @@ function program_said {
           rdi buf  : *u8
           rdi t    : *Screen
           rsi p    : reads *u8
+          rcx y    : i64
 
     preserve r12 {
         mov 0, nobody
@@ -576,8 +946,28 @@ function program_said {
                 break
             }
             mov 1, dirty
+            if shown != 0 {            # what changed before it does not count
+                mov part.y0, y
+                loop {
+                    if y > part.y1 || y >= s.rows { break }
+                    if s.changed[y] != 0 { mov 1, again[y] }
+                    mov 0, s.changed[y]
+                    inc y
+                }
+            }
             lea came_in, p
             call screen_feed(s, p, n)
+            if shown != 0 {            # a row under it is another now
+                mov part.y0, y
+                loop {
+                    if y > part.y1 || y >= s.rows { break }
+                    if s.changed[y] != 0 {
+                        call unselect()
+                        break
+                    }
+                    inc y
+                }
+            }
             if s.answers > 0 {
                 lea s.answer, p
                 call type_in(p, s.answers)
@@ -610,6 +1000,7 @@ function another_size {
         if c > MOST_COLS { mov MOST_COLS, c }
         if r > MOST_ROWS { mov MOST_ROWS, r }
         if c = s.cols && r = s.rows { return }
+        call unselect()
         mov s, t
         mov screen_size(t, c, r), v
         if v < 0 { return }            # no memory: it stays as it is
@@ -625,6 +1016,8 @@ function window_said {
           rcx y    : i64
           rsi upto : i64
           rdi e    : *WinEvent
+          rdi ce   : reads *WinEvent
+          rsi was  : i64
           rdi from : reads *u8
           rax v    : i32
 
@@ -636,8 +1029,27 @@ function window_said {
             mov win_event(e, 0), kind
             if kind <= 0 || kind = WIN_CLOSE { return kind }
             if kind = WIN_KEY {
+                mov ev, ce
+                mov clip_key(ce, s), v
+                if v != 0 { continue }
                 lea ev.bytes, from
                 call type_in(from, ev.n)
+                continue
+            }
+            if kind >= WIN_PRESS && kind <= WIN_DRAG {
+                mov ev, ce
+                mov kind, was
+                call mouse(ce, was, s)
+                continue
+            }
+            if kind = WIN_OTHER {
+                mov ev, ce
+                mov clip_event(ce), kind
+                if kind = CLIP_TEXT {
+                    call paste(s)
+                    continue
+                }
+                if kind = CLIP_LOST { call unselect() }
                 continue
             }
             if kind = WIN_FOCUS {
@@ -665,7 +1077,7 @@ function window_said {
             if y < 0 { mov 0, y }
             loop {
                 if y > upto || y >= s.rows { break }
-                mov 1, s.changed[y]
+                mov 1, again[y]
                 inc y
             }
         }
@@ -729,6 +1141,15 @@ function follow {
                     je { mov FRAME, wait }         # it is at most that: skip
                 }
             }
+            mov clip_busy(), r
+            if r != 0 {                # nobody may keep a text half way for ever
+                mov clock_ms(), v
+                mov clip_wait(v), v
+                if v >= 0 && (wait < 0 || v < wait) {
+                    fit v, wait
+                    je { mov AGAIN, wait }         # it is at most ten seconds: skip
+                }
+            }
             mov x_socket(), r
             mov r, waits[0].fd
             mov POLLIN, kind
@@ -777,6 +1198,7 @@ function start {
           rax f     : i32
           rcx more  : **u8
           rax w     : reads *u8
+          rdi rest  : *u8
           rax k     : i64
 
     lea argv[argc + 1], more
@@ -814,6 +1236,12 @@ function start {
         call exit(1)
     }
     call x_patience(-1)
+    mov clip_start(), r
+    if r < 0 {
+        mov win_why(), w
+        call eprint("jpterm: ", w, "\n")
+        call exit(1)
+    }
     mov screen_start(s, COLS, ROWS), r
     mov r, end
     if end < 0 { mov -ENOMEM, end }
@@ -827,6 +1255,9 @@ function start {
         call exit(1)
     }
     mov follow(s), end
+    call clip_end()
+    mov typed, rest
+    if rest != 0 { call heap_free(rest) }
     call win_close()
     mov pty_close(), r                 # one that does not end now is left to itself
     call screen_end(s)

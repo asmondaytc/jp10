@@ -10,7 +10,7 @@
 | [GTK](gtk.md) | Desktop programs: buttons, text boxes, menus, dialogs, every script and input method | GTK 3 |
 | `xwin`, here | Small tools: coloured areas, text in one fixed font, and keys | An X server, and nothing to install or link |
 
-`xwin` has no mouse, no clipboard, no pictures and no widgets, and has one window. A program that uses it is one file that runs on any x86-64 Linux with an X server. It is not in `lib/` yet: copy `xwin`, `xconn`, `xkeys`, `xsyms`, `jpfont` and `jpglyphs` from `apps/jpterm` into your program's folder.
+`xwin` has no pictures and no widgets, and has one window. The mouse's buttons come as events, and copy and paste are a file beside it, `xclip`. A program that uses it is one file that runs on any x86-64 Linux with an X server. It is not in `lib/` yet: copy `xwin`, `xconn`, `xkeys`, `xsyms`, `jpcaps`, `jpfont` and `jpglyphs` from `apps/jpterm` into your program's folder.
 
 ## 2. jpterm
 
@@ -26,15 +26,31 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 
 **What it knows.** `TERM` is `xterm-256color`: colours, 256 and exact ones; bold, dim, underlined, reversed, hidden and struck out (an italic is underlined); the other screen that full-screen programs use; the title. bash, less, vi and the programs with `use term` are tested in it, key by key.
 
+**Copy and paste.**
+
+| | |
+| --- | --- |
+| Drag with the left button | Selects. The text can be pasted at once |
+| Double click, triple click | A word (letters, digits and `_`), or a whole line, however many rows it has. Drag on to take more of them |
+| Middle button, or Shift+Insert | Pastes what was selected last, here or in another program |
+| Ctrl+Shift+C | Copies the selection to the clipboard. With nothing selected, the clipboard stays as it is |
+| Ctrl+Shift+V | Pastes the clipboard |
+
+Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too long for its row is copied as one line, and spaces at the end of a line are left out. In a paste, a line end is Enter, and control characters other than tabs are left out. A program that asks for it, as bash does, gets a paste in brackets (`ESC [200~` and `ESC [201~`), so that a pasted command waits for Enter; without them each line runs at once. The text is there for others while `jpterm` runs, and goes with it. A paste of more than 64 MB is not pasted at all.
+
 **What it does not do:**
 
-- Scroll back, copy and paste, or use the mouse.
+- Scroll back, or tell a program about the mouse.
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
+- Three things about keys that Xlib, and so xterm, does otherwise:
+  - Turkish, Caps Lock with the `i` that has a dot: I, where Xlib gives İ. With Shift as well it is İ, where Xlib gives i.
+  - Polish, Caps Lock with AltGr: q gives Π and with Shift Ω, where Xlib gives Ω and π.
+  - Romanian, Shift and AltGr on a key that has nothing for the two: the character it has with AltGr alone, where Xlib gives nothing.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
-**Speed.** 10 MB of text take 78 ms here, and xterm 305; it uses about 300 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
+**Speed.** 10 MB of text take 79 ms here, and xterm 308; it uses about 340 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
 
 ## 3. A window: typed
 
@@ -50,6 +66,7 @@ use strings
 use jpglyphs
 use jpfont
 use xsyms
+use jpcaps
 use xkeys
 use xconn
 use xwin
@@ -181,7 +198,7 @@ function start {
 What to notice:
 
 - **The environment comes from `start`.** It lies right after the arguments. `win_open` finds `DISPLAY` and the server's cookie in it.
-- **Everything is an event.** `win_event` waits, sends what was drawn, and says what happened: `WIN_KEY`, `WIN_DRAW`, `WIN_SIZE`, `WIN_FOCUS`, `WIN_CLOSE`, or `WIN_NOTHING` when the time you gave is over. Below 0 the connection is gone, and `win_why` says why.
+- **Everything is an event.** `win_event` waits, sends what was drawn, and says what happened: `WIN_KEY`, `WIN_DRAW`, `WIN_SIZE`, `WIN_FOCUS`, `WIN_CLOSE`, a mouse button in `WIN_PRESS`, `WIN_RELEASE` and `WIN_DRAG`, or `WIN_NOTHING` when the time you gave is over. Below 0 the connection is gone, and `win_why` says why.
 - **The server keeps no picture.** On `WIN_DRAW` a part of the window has to be drawn again. `typed` draws all of it each time, which is fine at this size; the event says which part, in `x`, `y`, `wide` and `high`.
 - **A key comes twice:** `key` is its number (a keysym: `0xFF1B` is Escape, whatever the layout), and `bytes` with `n` what a terminal would send, in UTF-8. Shift alone has an `n` of 0.
 - **Drawing never fails.** Once the server has gone, what you draw is thrown away, and the next `win_event` or `win_show` says so. So only those two are looked at.
@@ -198,10 +215,23 @@ What to notice:
 | `win_chars(x, y, chars, n, color, behind, style)` | The same from a list of `u32` characters |
 | `win_show()` | Sends what was drawn now. 0, or below 0 |
 | `win_title(title)`, `win_arrows(on)` | Another title; the arrows as `ESC O A`, as some programs ask for |
+| `win_id()`, `win_wants(events)`, `win_atom(name, n)` | For `xclip`: the window's number, more kinds of events, and the number of a name |
 | `win_why()` | What went wrong, in words |
 | `win_close()` | Closes it. Safe twice |
 
 A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies outside the window is left out. A style is `STYLE_BOLD`, `STYLE_UNDER` and `STYLE_STRIKE`, added together. The screen has to be a TrueColor one, as all are today.
+
+**Copy and paste** are in `xclip.j10`, beside it:
+
+| Call | Does |
+| --- | --- |
+| `clip_start()`, `clip_end()` | After `win_open`, and before `win_close` |
+| `clip_take(which, p, n, time)` | This text is the selection now: `CLIP_PRIMARY` or `CLIP_CLIPBOARD`. `time` is the one in the event that asked for it |
+| `clip_copy(time)` | What is in PRIMARY goes to CLIPBOARD too |
+| `clip_ask(which, time)` | Asks for the text. `CLIP_NOTHING`: it comes later; `CLIP_TEXT`: it is there at once |
+| `clip_event(ev)` | For each `WIN_OTHER`. Gives `CLIP_TEXT` when the text is there, `CLIP_REFUSED` when it will not come, `CLIP_LOST` when another program has PRIMARY |
+| `clip_text(n)`, `clip_done()` | The text that came, and its bytes in `n`; then that it was used |
+| `clip_busy()`, `clip_wait(now)` | Is a text on its way, and how long `poll` may wait |
 
 **To wait for something else too,** `poll` it beside `x_socket()`, as `jpterm` does. Call `win_event` with 0 until it gives `WIN_NOTHING`, and only then `poll`: an event may have been read already. Watch for writing as well while `x_unsent()` is above 0.
 
@@ -211,8 +241,11 @@ A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies ou
 | --- | --- |
 | `xconn.j10` | The connection: the socket, the cookie, requests out, answers and events in |
 | `xkeys.j10`, `xsyms.j10` | From a key to its number, and to bytes |
+| `jpcaps.j10` | The capital of every small letter up to U+FFFF, from Unicode's table |
 | `jpfont.j10`, `jpglyphs.j10` | X's font `9x18`, as numbers |
 | `xwin.j10` | The window |
+| `xclip.j10` | Copy and paste with other programs, large texts in pieces |
+| `jpselect.j10` | From two places on the screen to the text between them |
 | `jpscreen.j10`, `jpwide.j10` | What is on a terminal's screen: it reads the bytes a program sends, and knows no window |
 | `jppty.j10` | A program in a terminal of its own |
 | `jpterm.j10` | One loop between them |
@@ -233,4 +266,5 @@ The tests start an X display of their own (`Xvfb`) and press keys with `xdotool`
 - **Every pixel is compared.** `tests/tools/fontpaint.c` draws the same picture from X's own font files and knows nothing of `jpfont`.
 - **The screen model is compared with tmux and xterm,** on sequences made by hand, recordings and thousands of random ones. Where the two differ, it does as xterm; `tests/jpterm/screens.differ` has each case with its reason.
 - **Real programs are typed at twice,** without a window and in one, and have to show the same (`tests/jpterm/real.sh`).
+- **Copy and paste go through xclip, xsel and xterm,** and `tests/tools/clipside.c` is a program that has a text and ends, says nothing, or breaks the rules (`tests/jpterm/clip.sh`).
 - `tests/tools/xfake.c` is a server that goes wrong: it refuses, says nothing, stops taking anything, or goes away after so many bytes.

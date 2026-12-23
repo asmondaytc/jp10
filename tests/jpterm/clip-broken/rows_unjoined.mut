@@ -1,0 +1,8 @@
+# A line too long for its row ends there.
+file jpscreen.j10
+old
+            call join(s, CELL_JOINED)
+            mov 0, s.x
+new
+            mov 0, s.x
+end

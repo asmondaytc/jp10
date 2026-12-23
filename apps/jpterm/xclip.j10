@@ -1,0 +1,1229 @@
+######################################################################
+##  xclip.j10: copy and paste between windows (stage 12)
+######################################################################
+# X11's two selections: PRIMARY, which the mouse makes and the middle button
+# pastes, and CLIPBOARD.  Nothing is kept in the server.  Whoever has a
+# selection is asked for its text, and gives it out for as long as it runs.
+#
+#     call clip_start()                            after win_open
+#     clip_take(CLIP_PRIMARY, p, n, ev.time)       it is ours now, with this text
+#     clip_ask(CLIP_CLIPBOARD, ev.time)            CLIP_TEXT comes, now or later
+#     clip_event(ev)                               for each WIN_OTHER
+#     clip_wait(now)                               how long poll may wait at most
+#
+# Text is UTF-8.  It goes to others as UTF8_STRING, as STRING (Latin-1) for
+# old programs, and in pieces when it is long (INCR); it is asked for in the
+# same ways.  Times are the server's, from the event that asked for it, but
+# for clip_wait's, which may be any clock in ms.
+#
+# Whoever asks may end at any moment.  So what goes to another window may
+# fail, and one that takes nothing for WAIT ms is forgotten.
+library xclip
+use print
+use heap
+use files
+use strbuf
+use strings
+use jpglyphs
+use jpfont
+use xsyms
+use jpcaps
+use xkeys
+use xconn
+use xwin
+
+const   public CLIP_PRIMARY   = 0
+        public CLIP_CLIPBOARD = 1
+        public CLIP_NOTHING   = 0      # what clip_event and clip_ask give: nothing yet
+        public CLIP_TEXT      = 1      # the text that was asked for is there: clip_text
+        public CLIP_LOST      = 2      # another program has PRIMARY now
+        public CLIP_REFUSED   = 3      # nobody has it, or not as text, or it is too long
+        public CLIP_MOST      = 0x4000000          # bytes of a text that is asked for: 64 MB
+        PIECE   = 65536                # given at once; more goes in pieces of this
+        READS   = 32000                # an answer from the server is at most 32 KB
+        GIVES   = 8                    # texts on their way in pieces at one time
+        PAIRS   = 64                   # asked for in one MULTIPLE
+        TARGETS_ = 8                   # those that can be had
+        WAIT    = 10000                # ms
+
+        CHANGE_WINDOW   = 2            # requests
+        CHANGE_PROPERTY = 18
+        GET_PROPERTY    = 20
+        SET_OWNER       = 22
+        GET_OWNER       = 23
+        CONVERT         = 24
+        SEND_EVENT      = 25
+        DESTROY         = 17           # events
+        PROPERTY_NOTIFY = 28
+        CLEAR           = 29
+        REQUEST         = 30
+        NOTIFY          = 31
+        PROPERTY_EVENTS = 0x400000     # in a window's list of events
+        WINDOW_EVENTS   = 0x020000
+
+        ATOM_PRIMARY = 1               # names every server has
+        ATOM_ATOM    = 4
+        ATOM_CUT     = 9               # CUT_BUFFER0 to 7: the properties a text comes in
+        ATOM_INTEGER = 19
+        ATOM_STRING  = 31
+
+        IDLE    = 0                    # what was asked for
+        ASKED   = 1                    # and no answer yet
+        COMES   = 2                    # in pieces
+
+struct  Text {                         # and then its bytes
+            users : i64
+            n     : i64
+        }
+        Give {                         # one on its way to another window
+            body     : *Text           # 0: this one is free
+            at       : i64             # given so far
+            late     : i64             # clip_wait's time when it has taken too long; 0: not set
+            window   : u32
+            property : u32
+            target   : u32
+            _pad     : u32
+        }
+        SetWindow { op: u8, _pad: u8, length: u16, window: u32, mask: u32, events: u32 }
+        Property { op: u8, mode: u8, length: u16, window: u32, name: u32, kind: u32, bits: u8, _pad: u8[3], many: u32 }
+        AskProperty { op: u8, remove: u8, length: u16, window: u32, name: u32, kind: u32, from: u32, many: u32 }
+        SetOwner { op: u8, _pad: u8, length: u16, owner: u32, which: u32, time: u32 }
+        AskOwner { op: u8, _pad: u8, length: u16, which: u32 }
+        Convert { op: u8, _pad: u8, length: u16, window: u32, which: u32, target: u32, name: u32, time: u32 }
+        Send { op: u8, _pad: u8, length: u16, window: u32, mask: u32, event: u32[8] }
+
+data    clipboard : u32 = 0            # the server's numbers for names
+        a_targets : u32 = 0
+        a_time    : u32 = 0
+        a_multiple : u32 = 0
+        a_utf8    : u32 = 0
+        a_mime    : u32 = 0
+        a_text    : u32 = 0
+        a_incr    : u32 = 0
+        asking    : i64 = IDLE
+        asked     : u32 = 0            # the selection,
+        asked_as  : u32 = 0            # as what,
+        asked_at  : u32 = 0            # when,
+        asked_in  : u32 = ATOM_CUT     # and the property it is to come in
+        asked_late : i64 = 0
+        got       : *u8 = 0            # what has come of it
+        got_n     : i64 = 0
+        got_room  : i64 = 0
+        names     : reads *u8[8] = { "CLIPBOARD", "TARGETS", "TIMESTAMP", "MULTIPLE", "UTF8_STRING",
+            "text/plain;charset=utf-8", "TEXT", "INCR" }
+
+buffers owned   : *Text[2]             # ours; 0: another's
+        since   : u32[2]
+        gives   : Give[GIVES]
+        pairs   : u32[2 * PAIRS]
+
+functions
+    public clip_start()                # once, after win_open
+        returns rax i64                # 0, or below 0
+        changes rcx, rdx, rsi, rdi, r8-r11, clipboard, a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, a_incr
+        uses    names, x_screen
+    public clip_end()                  # gives the memory back; before win_close, or after
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, asking, owned, gives, got, got_n, got_room
+    # The n bytes are copied, and which is ours from time on.
+    public clip_take(rdi which: i64, rsi p: reads *u8, rdx n: i64, rcx time: u32)
+        returns rax i32                # 1; 0: another was later, or no memory
+        changes rdi, rsi, rdx, rcx, r8-r11, owned, since
+        uses    clipboard, x_screen
+    # What PRIMARY has, when it is ours, is CLIPBOARD's too.
+    public clip_copy(rdi time: u32)
+        returns rax i32                # 1; 0: it is not ours
+        changes rcx, rdx, rsi, rdi, r8-r11, owned, since
+        uses    clipboard, x_screen
+    public clip_ask(rdi which: i64, rsi time: u32)
+        returns rax i64                # CLIP_TEXT or CLIP_REFUSED at once, or CLIP_NOTHING
+        changes rcx, rdx, rsi, rdi, r8-r11, asked_in, asked, asked_at, asked_as, asking, asked_late, got, got_n, got_room
+        uses    clipboard, owned, a_utf8, x_screen
+    # What came of the last clip_ask, until clip_done, which has to follow:
+    # n bytes, and a zero byte after them.  They may be anything.
+    public clip_text(rdi n: *i64)
+        returns rax p: reads *u8
+        uses    got, got_n
+        changes r11
+    public clip_done()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, asking, got, got_n, got_room
+    public clip_event(rdi ev: reads *WinEvent)
+        returns rax i64                # CLIP_
+        changes rcx, rdx, rsi, rdi, r8-r11, gives, asking, got_n, got, got_room, asked_as, asked_late, pairs, since, owned
+        uses    asked, x_screen, asked_in, asked_at, a_incr, a_utf8, a_mime, clipboard, a_multiple, a_targets, a_time, a_text
+    # How many ms from now until something here has taken too long; -1: there
+    # is nothing.  What has is forgotten.
+    public clip_wait(rdi now: i64)
+        returns rax ms: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, asked_late, asking, got, got_n, got_room, gives
+        uses    x_screen
+    public clip_busy()                 # 1: clip_wait has something to say
+        returns rax i32
+        changes rcx, rdx, gives, r11
+        uses    asking
+
+    # ---- the library's own ----
+    text_new(rsi p: reads *u8, rdx n: i64)
+        returns rax t: *Text           # with one user; 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    text_latin(rdi from: *Text)        # in Latin-1, ? for what that has not
+        returns rax t: *Text
+        changes rcx, rdx, rsi, rdi, r8-r11
+    let_go(rdi t: *Text)               # one user less
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    set_owner(rdi which: i64, rsi time: u32)
+        returns rax i32                # 1: the server agrees
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    clipboard, x_screen
+    events_of(rdi window_: u32, rsi events: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    # n bytes of from into a property of a window, items of bits bits
+    put_property(rdi window_: u32, rsi name: u32, rdx kind: u32, rcx from: reads *u8, r8 n: i64, r9 bits: u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    # Asks for up to n bytes of a property from byte at on; the answer is in
+    # p, its text from p[32], and the property goes when that was the rest.
+    get_property(rdi window_: u32, rsi name: u32, rdx at: i64, rcx n: i64, r8 p: *reads *u8)
+        returns rax i64                # 0, or below 0
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    x_screen
+    tell_convert(rdi target: u32)      # asks the selection's owner
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, asked_as, asking, asked_late
+        uses    x_screen, asked, asked_in, asked_at
+    take_in()                          # what is in the property, onto got
+        returns rax i64                # its bytes; -1: INCR; -2: it is no text, too long, or no memory
+        changes rcx, rdx, rsi, rdi, r8-r11, asked_as, got_room, got, got_n
+        uses    asked_in, x_screen, a_incr, a_utf8, a_mime
+    add_got(rdi p: reads *u8, rsi n: i64)
+        returns rax i64                # 0; -2
+        changes rcx, rdx, rsi, rdi, r8-r11, got_room, got, got_n
+    from_latin()                       # got becomes UTF-8
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, got_n, got
+    came_all(rdi status: i64)
+        returns rax i64                # CLIP_TEXT or CLIP_REFUSED
+        changes rcx, rdx, rsi, rdi, r8-r11, asking, got_n, got, got_room
+        uses    asked_as
+    answered(rdi raw: reads *u32)      # SelectionNotify
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, asking, got_n, got, got_room, asked_as, asked_late
+        uses    asked, x_screen, asked_in, asked_at, a_incr, a_utf8, a_mime
+    more_came()                        # one piece
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11, asked_as, got_room, got, got_n, asking, asked_late
+        uses    asked_in, x_screen, a_incr, a_utf8, a_mime
+    # The text t, as target, into a property of a window: at once, or its
+    # first step.
+    give(rdi window_: u32, rsi name: u32, rdx target: u32, rcx t: *Text)
+        returns rax i32                # 1; 0: there is no room for it
+        changes rcx, rdx, rsi, rdi, r8-r11, gives
+        uses    a_text, a_utf8, x_screen, a_incr
+    give_as(rdi window_: u32, rsi name: u32, rdx target: u32, rcx which: i64)
+        returns rax i32                # 1; 0: refused
+        changes rcx, rdx, rsi, rdi, r8-r11, since, gives
+        uses    a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, x_screen, owned, a_incr
+    give_many(rdi window_: u32, rsi name: u32, rdx which: i64)    # MULTIPLE
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11, pairs, since, gives
+        uses    x_screen, a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, owned, a_incr
+    asked_for(rdi raw: reads *u32)     # SelectionRequest
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, pairs, since, gives
+        uses    clipboard, owned, a_multiple, x_screen, a_targets, a_time, a_utf8, a_mime, a_text, a_incr
+    give_on(rdi window_: u32, rsi name: u32)   # the property is gone: the next piece
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, gives
+        uses    x_screen
+    give_over(rdi k: i64)              # number k has ended
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, gives
+        uses    x_screen
+    forget(rcx g: *Give)               # its text, and it is free
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    window_gone(rdi window_: u32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, gives
+code
+# ---- texts, which several may still be giving out ----------------------------
+function text_new {
+    regs  rbx from : reads *u8
+          r12 size : i64
+          rax m    : *u8
+          rcx k    : i64
+          rdx c    : u8
+          rdi all  : i64
+          rdi to   : *u8
+
+    preserve rbx, r12 {
+        mov p, from
+        mov n, size
+        mov size, all
+        add sizeof(Text), all
+        mov heap_alloc(all), m
+        mov m as *Text, t
+        if t = 0 { return }
+        mov 1, t.users
+        mov size, t.n
+        mov t as *u8, to
+        add sizeof(Text), to
+        mov 0, k
+        loop {
+            cmp size, k
+            jge break
+            mov from[k], c
+            mov c, to[k]
+            inc k
+        }
+    }
+}
+
+function let_go {
+    if t = 0 { return }
+    dec t.users
+    if t.users = 0 { call heap_free(t as *u8) }
+}
+
+function text_latin {
+    regs  rbx old  : *Text
+          rsi p    : reads *u8
+          rdi to   : *u8
+          rdi all  : i64
+          rax m    : *u8
+          rcx k    : i64
+          r8  made : i64
+          rdx c    : u8
+          rdx d    : u8
+          r9  high : u8
+
+    preserve rbx {
+        mov from, old
+        mov old.n, all
+        add sizeof(Text), all
+        mov heap_alloc(all), m
+        mov m as *Text, t
+        if t = 0 { return }
+        mov 1, t.users
+        mov t as *u8, to
+        add sizeof(Text), to
+        mov old as *u8, p
+        add sizeof(Text), p
+        mov 0, k
+        mov 0, made
+        loop {
+            cmp old.n, k
+            jge break
+            mov p[k], c
+            inc k
+            if c >= 0x80 {
+                mov '?', high          # U+0080 to U+00FF are C2 or C3, and a byte
+                if c = 0xC2 || c = 0xC3 {
+                    mov 0, high
+                    if c = 0xC3 { mov 0x40, high }
+                    if k < old.n {
+                        mov p[k], c
+                        or c, high
+                    }
+                }
+                loop {                 # to the next character
+                    cmp old.n, k
+                    jge break
+                    mov p[k], d
+                    if d < 0x80 || d >= 0xC0 { break }
+                    inc k
+                }
+                mov high, c
+            }
+            mov c, to[made]
+            inc made
+        }
+        mov made, t.n
+    }
+}
+
+# ---- requests -------------------------------------------------------------------
+function clip_start {
+    regs  rbx k  : i64
+          rax s  : i64
+          rax own : u32
+          rsi all : u32
+          rsi o  : *u32
+
+    preserve rbx {
+        mov 0, k
+        loop {
+            lea clipboard, o
+            if k = 1 { lea a_targets, o }
+            if k = 2 { lea a_time, o }
+            if k = 3 { lea a_multiple, o }
+            if k = 4 { lea a_utf8, o }
+            if k = 5 { lea a_mime, o }
+            if k = 6 { lea a_text, o }
+            if k = 7 { lea a_incr, o }
+            mov win_atom(names[k], o), s
+            if s < 0 { return s }
+            inc k
+            cmp 8, k
+        } jl
+        mov win_wants(), own
+        or PROPERTY_EVENTS, own
+        mov own, all
+        mov win_id(), own
+        call events_of(own, all)
+        return x_flush()
+    }
+}
+
+function events_of {
+    regs  rbx w : u32
+          r12 e : u32
+          rax p : *u8
+          rcx r : *SetWindow
+
+    preserve rbx, r12 {
+        mov window_, w
+        mov events, e
+        mov x_request(CHANGE_WINDOW, 0, sizeof(SetWindow)), p
+        mov p as *SetWindow, r
+        mov w, r.window
+        mov 0x800, r.mask
+        mov e, r.events
+        call x_may_fail()
+    }
+}
+
+function put_property {
+    regs  rbx w    : u32
+          rbp what : u32
+          r12 sort : u32
+          r13 p    : reads *u8
+          r14 size : i64
+          r15 each : u8
+          rax q    : *u8
+          rcx r    : *Property
+          rdx all  : i64
+          rdx c    : u8
+          rcx k    : i64
+          rdx many_ : i64
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov window_, w
+        mov name, what
+        mov kind, sort
+        mov from, p
+        mov n, size
+        mov bits, each
+        mov size, all
+        add sizeof(Property), all
+        mov x_request(CHANGE_PROPERTY, 0, all), q
+        mov q as *Property, r
+        mov w, r.window
+        mov what, r.name
+        mov sort, r.kind
+        mov each, r.bits
+        mov size, many_
+        if each = 32 { sar 2, many_ }
+        fit many_, r.many
+        je { mov 0, r.many }           # it is at most a piece: skip
+        add sizeof(Property), q
+        mov 0, k
+        loop {
+            cmp size, k
+            jge break
+            mov p[k], c
+            mov c, q[k]
+            inc k
+        }
+        call x_may_fail()
+    }
+}
+
+function get_property {
+    stack where : i64
+          many_ : i64
+          outp  : *reads *u8
+          bytes : i64
+    regs  rbx w    : u32
+          rbp what : u32
+          rax q    : *u8
+          rcx r    : *AskProperty
+          rdx v    : i64
+          rdx own  : u32
+          rdi gp   : *reads *u8
+          rsi bp   : *i64
+
+    preserve rbx, rbp {
+        mov window_, w
+        mov name, what
+        mov at, where
+        mov n, many_
+        mov p, outp
+        mov x_request(GET_PROPERTY, 0, sizeof(AskProperty)), q
+        mov q as *AskProperty, r
+        mov w, r.window
+        mov what, r.name
+        mov where, v                   # both in fours
+        sar 2, v
+        fit v, r.from
+        je { return -1 }
+        mov many_, v
+        sar 2, v
+        fit v, r.many
+        je { return -1 }
+        mov win_id(), own
+        if own = w { mov 1, r.remove }
+        mov outp, gp
+        lea bytes, bp
+        return x_reply(gp, bp)
+    }
+}
+
+function set_owner {
+    stack bytes : i64
+          given : reads *u8
+    regs  rbx sort : u32
+          r12 when : u32
+          rax q    : *u8
+          rcx r    : *SetOwner
+          rcx a    : *AskOwner
+          rdi gp   : *reads *u8
+          rsi bp   : *i64
+          rax s    : i64
+          rcx g    : reads *u8
+          rcx w    : reads *u32
+          rax own  : u32
+
+    preserve rbx, r12 {
+        mov ATOM_PRIMARY, sort
+        if which != CLIP_PRIMARY { mov clipboard, sort }
+        mov time, when
+        mov x_request(SET_OWNER, 0, sizeof(SetOwner)), q
+        mov q as *SetOwner, r
+        mov win_id(), own
+        mov own, r.owner
+        mov sort, r.which
+        mov when, r.time
+        mov x_request(GET_OWNER, 0, sizeof(AskOwner)), q
+        mov q as *AskOwner, a
+        mov sort, a.which
+        lea given, gp
+        lea bytes, bp
+        mov x_reply(gp, bp), s
+        if s < 0 { return 0 }
+        mov win_id(), own
+        mov given, g
+        mov g as reads *u32, w
+        if own = w[2] { return 1 }
+        return 0
+    }
+}
+
+# ---- ours -----------------------------------------------------------------------
+function clip_take {
+    regs  rbx sel  : i64
+          rbp t    : *Text
+          r12 when : u32
+          rax m    : *Text
+          rax ok   : i32
+
+    preserve rbx, rbp, r12 {
+        mov which, sel
+        mov time, when
+        mov text_new(p, n), m
+        if m = 0 { return 0 }
+        mov m, t
+        mov set_owner(sel, when), ok
+        if ok = 0 {
+            call let_go(t)
+            return 0
+        }
+        call let_go(owned[sel])
+        mov t, owned[sel]
+        mov when, since[sel]
+        return 1
+    }
+}
+
+function clip_copy {
+    regs  rbx t    : *Text
+          r12 when : u32
+          rax ok   : i32
+
+    preserve rbx, r12 {
+        mov owned[CLIP_PRIMARY], t
+        mov time, when
+        if t = 0 { return 0 }
+        mov set_owner(CLIP_CLIPBOARD, when), ok
+        if ok = 0 { return 0 }
+        inc t.users
+        call let_go(owned[CLIP_CLIPBOARD])
+        mov t, owned[CLIP_CLIPBOARD]
+        mov when, since[CLIP_CLIPBOARD]
+        return 1
+    }
+}
+
+function clip_end {
+    regs  rbx k : i64
+          rcx g : *Give
+
+    preserve rbx {
+        call clip_done()
+        mov IDLE, asking
+        call let_go(owned[0])
+        call let_go(owned[1])
+        mov 0, owned[0]
+        mov 0, owned[1]
+        mov 0, k
+        loop {
+            lea gives[k], g
+            call let_go(g.body)
+            lea gives[k], g
+            mov 0, g.body
+            inc k
+            cmp GIVES, k
+        } jl
+    }
+}
+
+# ---- asking another -------------------------------------------------------------
+function tell_convert {
+    regs  rbx how : u32
+          rax q   : *u8
+          rcx r   : *Convert
+          rax own : u32
+
+    preserve rbx {
+        mov target, how
+        mov how, asked_as
+        mov ASKED, asking
+        mov 0, asked_late
+        mov x_request(CONVERT, 0, sizeof(Convert)), q
+        mov q as *Convert, r
+        mov win_id(), own
+        mov own, r.window
+        mov asked, r.which
+        mov how, r.target
+        mov asked_in, r.name
+        mov asked_at, r.time
+    }
+}
+
+function clip_ask {
+    regs  rbx sel : i64
+          r12 when : u32
+          rcx t   : *Text
+          rdi p   : reads *u8
+          rax s   : i64
+
+    preserve rbx, r12 {
+        mov which, sel
+        mov time, when
+        call clip_done()               # an earlier one that has not come is forgotten: its
+        inc asked_in                   # answer would come in another property
+        if asked_in > ATOM_CUT + 7 { mov ATOM_CUT, asked_in }
+        mov ATOM_PRIMARY, asked
+        if sel != CLIP_PRIMARY { mov clipboard, asked }
+        mov when, asked_at
+        mov owned[sel], t
+        if t != 0 {
+            mov a_utf8, asked_as
+            mov t as *u8, p
+            add sizeof(Text), p
+            mov add_got(p, t.n), s
+            return came_all(s)
+        }
+        call tell_convert(a_utf8)
+        return CLIP_NOTHING
+    }
+}
+
+function clip_text {
+    mov got_n, n[0]
+    mov got, p
+}
+
+function clip_done {
+    mov IDLE, asking
+    if got != 0 { call heap_free(got) }
+    mov 0, got
+    mov 0, got_n
+    mov 0, got_room
+}
+
+function add_got {
+    regs  rbx from : reads *u8
+          r12 many : i64
+          rdi q    : *u8
+          rsi size : i64
+          rax m    : *u8
+          rcx k    : i64
+          rdx c    : u8
+
+    preserve rbx, r12 {
+        mov p, from
+        mov n, many
+        mov got_n, size
+        add many, size
+        if size > CLIP_MOST { return -2 }
+        inc size                       # for a zero byte after it
+        if size > got_room {
+            shl 1, size
+            if size < 4096 { mov 4096, size }
+            mov size, got_room
+            mov got, q
+            if q = 0 {
+                mov heap_alloc(size), m
+            } else {
+                mov heap_resize(q, size), m
+            }
+            if m = 0 { return -2 }
+            mov m, got
+        }
+        mov got, q
+        add got_n, q
+        mov 0, k
+        loop {
+            cmp many, k
+            jge break
+            mov from[k], c
+            mov c, q[k]
+            inc k
+        }
+        mov 0, q[k]
+        add many, got_n
+        return 0
+    }
+}
+
+function take_in {
+    stack given : reads *u8
+    regs  rbx at   : i64
+          r12 p    : reads *u8
+          r13 many : i64
+          r14 left : u32
+          rax s    : i64
+          rax own  : u32
+          rcx w    : reads *u32
+          rdx kind : u32
+          r8  gp   : *reads *u8
+
+    preserve rbx, r12, r13, r14 {
+        mov 0, at
+        loop {
+            lea given, gp
+            mov win_id(), own
+            mov get_property(own, asked_in, at, READS, gp), s
+            if s < 0 { return -2 }
+            mov given, p
+            mov p as reads *u32, w
+            mov w[2], kind
+            if kind = a_incr { return -1 }
+            if p[1] != 8 { return -2 }
+            if kind = ATOM_STRING {
+                mov ATOM_STRING, asked_as
+            } else {
+                if kind != a_utf8 && kind != a_mime { return -2 }
+                mov a_utf8, asked_as
+            }
+            mov w[4], s
+            mov s, many
+            mov w[3], left
+            add 32, p
+            if many > READS { return -2 }
+            mov add_got(p, many), s
+            if s < 0 { return s }
+            add many, at
+            cmp 0, left
+        } jne
+        return at
+    }
+}
+
+function from_latin {
+    regs  rbx fresh : *u8
+          rcx k    : i64
+          rdi all  : i64
+          rax m    : *u8
+          rsi from : *u8
+          rdx c    : u8
+          rax made : i64
+
+    preserve rbx {
+        mov got_n, all
+        if all = 0 { return 0 }
+        shl 1, all
+        inc all
+        mov heap_alloc(all), m
+        if m = 0 { return -2 }
+        mov m, fresh
+        mov got, from
+        mov 0, k
+        mov 0, made
+        loop {
+            mov from[k], c
+            if c >= 0x80 {
+                mov 0xC2, fresh[made]
+                if c >= 0xC0 { mov 0xC3, fresh[made] }
+                inc made
+                and 0xBF, c
+            }
+            mov c, fresh[made]
+            inc made
+            inc k
+            cmp got_n, k
+        } jl
+        mov 0, fresh[made]
+        mov made, got_n
+        call heap_free(got)
+        mov fresh, got
+        return 0
+    }
+}
+
+function came_all {
+    regs  rax s : i64
+
+    mov IDLE, asking
+    mov status, s
+    if s >= 0 && asked_as = ATOM_STRING { mov from_latin(), s }
+    if s < 0 {
+        call clip_done()
+        return CLIP_REFUSED
+    }
+    return CLIP_TEXT
+}
+
+function answered {
+    regs  rax s : i64
+          rcx v : u32
+
+    mov raw[3], v
+    if asking != ASKED || v != asked { return CLIP_NOTHING }
+    mov raw[5], v
+    if v = 0 {
+        mov raw[4], v
+        if v != asked_as { return CLIP_NOTHING }       # of an earlier one
+        if v = ATOM_STRING { return came_all(-2) }
+        call tell_convert(ATOM_STRING)
+        return CLIP_NOTHING
+    }
+    if v != asked_in { return CLIP_NOTHING }
+    mov take_in(), s
+    if s = -1 {
+        mov COMES, asking
+        mov 0, asked_late
+        return CLIP_NOTHING
+    }
+    return came_all(s)
+}
+
+function more_came {
+    regs  rax s : i64
+
+    mov take_in(), s
+    if s <= 0 { return came_all(s) }
+    mov 0, asked_late
+    return CLIP_NOTHING
+}
+
+# ---- another asks ---------------------------------------------------------------
+function give {
+    stack size  : u32
+          given : reads *u8
+    regs  rbx w    : u32
+          rax s    : i64
+          r8  gp   : *reads *u8
+          rbp what : u32
+          r12 as_  : u32
+          r13 one  : *Text
+          r14 k    : i64
+          r15 free : i64
+          rcx g    : *Give
+          rcx p    : reads *u8
+          rcx sp   : *u32
+
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov window_, w
+        mov name, what
+        mov target, as_
+        mov t, one
+        if as_ = a_text { mov a_utf8, as_ }
+        mov -1, free
+        mov 0, k
+        loop {
+            lea gives[k], g
+            if g.body != 0 && g.window = w && g.property = what {
+                call give_over(k)      # it asks for something else in the same place
+            }
+            lea gives[k], g
+            if g.body = 0 { mov k, free }
+            inc k
+            cmp GIVES, k
+        } jl
+        if one.n <= PIECE {
+            mov one as *u8, p
+            add sizeof(Text), p
+            call put_property(w, what, as_, p, one.n, 8)
+            return 1
+        }
+        if free < 0 { return 0 }
+        call events_of(w, PROPERTY_EVENTS + WINDOW_EVENTS)
+        lea given, gp                  # is it still there?  From now on it is heard when it goes
+        mov get_property(w, what, 0, 4, gp), s
+        if s < 0 { return 0 }
+        lea gives[free], g
+        inc one.users
+        mov one, g.body
+        mov 0, g.at
+        mov 0, g.late
+        mov w, g.window
+        mov what, g.property
+        mov as_, g.target
+        fit one.n, size
+        je { mov 0, size }             # it is only a hint
+        lea size, sp
+        call put_property(w, what, a_incr, sp as reads *u8, 4, 32)
+        return 1
+    }
+}
+
+function give_as {
+    stack list : u32[8]
+    regs  rbx w    : u32
+          rbp what : u32
+          r12 sel  : i64
+          r13 t    : *Text
+          rcx lp   : *u32
+          r14 done : i32
+          rax r    : i32
+          rax m    : *Text
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov window_, w
+        mov name, what
+        mov which, sel
+        if target = a_targets {
+            mov a_targets, list[0]
+            mov a_time, list[1]
+            mov a_multiple, list[2]
+            mov a_utf8, list[3]
+            mov a_mime, list[4]
+            mov a_text, list[5]
+            mov ATOM_STRING, list[6]
+            lea list, lp
+            call put_property(w, what, ATOM_ATOM, lp as reads *u8, 28, 32)
+            return 1
+        }
+        if target = a_time {
+            lea since[sel], lp
+            call put_property(w, what, ATOM_INTEGER, lp as reads *u8, 4, 32)
+            return 1
+        }
+        if target = a_utf8 || target = a_mime || target = a_text { return give(w, what, target, owned[sel]) }
+        if target != ATOM_STRING { return 0 }
+        mov text_latin(owned[sel]), m
+        if m = 0 { return 0 }
+        mov m, t
+        mov give(w, what, ATOM_STRING, t), r
+        mov r, done
+        call let_go(t)
+        return done
+    }
+}
+
+function give_many {
+    stack given : reads *u8
+          kind  : u32
+          sel   : i64
+    regs  rbx w    : u32
+          rbp what : u32
+          r12 k    : i64
+          r13 many : i64
+          r14 lost : i64               # that were refused
+          rax s    : i64
+          rax r    : i32
+          rcx p    : reads *u8
+          rcx pw   : reads *u32
+          rcx pp   : *u32
+          rdx v    : u32
+          r8  gp   : *reads *u8
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov window_, w
+        mov name, what
+        mov which, sel
+        lea given, gp
+        mov get_property(w, what, 0, PAIRS * 8, gp), s
+        if s < 0 { return 0 }
+        mov given, p
+        if p[1] != 32 { return 0 }
+        mov p as reads *u32, pw
+        mov pw[2], kind
+        mov pw[4], s
+        sar 1, s
+        if pw[3] != 0 || s > PAIRS { return 0 }
+        mov s, many
+        mov 0, k
+        mov 0, lost
+        shl 1, s
+        loop {
+            cmp s, k
+            jge break
+            mov pw[k + 8], v
+            mov v, pairs[k]
+            inc k
+        }
+        mov 0, k
+        loop {
+            cmp many, k
+            jge break
+            shl 1, k                   # (a pair is two)
+            mov give_as(w, pairs[k + 1], pairs[k], sel), r
+            if r = 0 {
+                mov 0, pairs[k + 1]
+                inc lost
+            }
+            shr 1, k as u64
+            inc k
+        }
+        if lost > 0 {
+            lea pairs, pp
+            shl 3, many
+            call put_property(w, what, kind, pp as reads *u8, many, 32)
+        }
+        return 1
+    }
+}
+
+function asked_for {
+    regs  rbx r    : reads *u32
+          r12 prop : u32
+          r13 sel  : i64
+          rax ok   : i32
+          rax q    : *u8
+          rcx n    : *Send
+          rcx v    : u32
+          rdi own  : u32
+
+    preserve rbx, r12, r13 {
+        mov raw, r
+        mov win_id(), own
+        if own = r[3] { return }       # ours asks us: not in earnest
+        mov r[6], prop
+        if prop = 0 { mov r[5], prop } # as old programs do
+        mov -1, sel
+        if r[4] = ATOM_PRIMARY { mov CLIP_PRIMARY, sel }
+        if r[4] = clipboard { mov CLIP_CLIPBOARD, sel }
+        mov 0, ok
+        if sel >= 0 {
+            if owned[sel] != 0 {
+                mov r[1], v            # from before it was ours: it means another's
+                sub since[sel], v
+                if r[1] = 0 || v < 0x80000000 {
+                    if r[5] = a_multiple {
+                        mov 0, ok
+                        if r[6] != 0 { mov give_many(r[3], prop, sel), ok }
+                    } else {
+                        mov give_as(r[3], prop, r[5], sel), ok
+                    }
+                }
+            }
+        }
+        if ok = 0 { mov 0, prop }
+        mov x_request(SEND_EVENT, 0, sizeof(Send)), q
+        mov q as *Send, n
+        mov r[3], n.window
+        mov NOTIFY, n.event[0]
+        mov r[1], n.event[1]
+        mov r[3], n.event[2]
+        mov r[4], n.event[3]
+        mov r[5], n.event[4]
+        mov prop, n.event[5]
+        call x_may_fail()
+    }
+}
+
+function give_over {
+    regs  rbx w : u32
+          rcx g : *Give
+          rax j : i64
+
+    preserve rbx {
+        lea gives[k], g
+        mov g.window, w
+        mov 0, g.window
+        call forget(g)
+        mov 0, j
+        loop {                         # another goes to the same window?
+            lea gives[j], g
+            if g.body != 0 && g.window = w { return }
+            inc j
+            cmp GIVES, j
+        } jl
+        call events_of(w, 0)
+    }
+}
+
+function forget {
+    regs  rbx one : *Give
+
+    preserve rbx {
+        mov g, one
+        call let_go(one.body)
+        mov 0, one.body
+    }
+}
+
+function window_gone {
+    regs  rbx k : i64
+          r12 w : u32
+          rcx g : *Give
+
+    preserve rbx, r12 {
+        mov window_, w
+        mov 0, k
+        loop {
+            lea gives[k], g
+            if g.body != 0 && g.window = w { call forget(g) }
+            inc k
+            cmp GIVES, k
+        } jl
+    }
+}
+
+function give_on {
+    regs  rbx k    : i64
+          rbp one  : *Give
+          r12 size : i64
+          rcx g    : *Give
+          rcx p    : *u8
+          rax t    : *Text
+          rax most : i64
+
+    preserve rbx, rbp, r12 {
+        mov 0, k
+        loop {
+            lea gives[k], g
+            if g.body != 0 && g.window = window_ && g.property = name { break }
+            inc k
+            if k >= GIVES { return }
+        }
+        mov g, one
+        mov one.body, t
+        mov t.n, size
+        sub one.at, size
+        if size > PIECE { mov PIECE, size }
+        mov x_screen.most, most
+        sub sizeof(Property), most
+        if size > most { mov most, size }
+        mov one.body, t
+        mov t as *u8, p
+        add sizeof(Text), p
+        add one.at, p
+        call put_property(one.window, one.property, one.target, p, size, 8)
+        add size, one.at
+        mov 0, one.late
+        if size = 0 { call give_over(k) }          # nothing at all: that was the end
+    }
+}
+
+# ---- what happens -----------------------------------------------------------------
+function clip_event {
+    regs  rbx r    : reads *u32
+          rax sort : u32
+          rax v    : u32
+          rcx t    : *Text
+          rdx k    : i64
+
+    preserve rbx {
+        lea ev.raw, r
+        mov r[0], sort
+        and 0x7F, sort
+        if sort = DESTROY {
+            call window_gone(r[2])
+            return CLIP_NOTHING
+        }
+        if sort = NOTIFY { return answered(r) }
+        if sort = REQUEST {
+            call asked_for(r)
+            return CLIP_NOTHING
+        }
+        if sort = CLEAR {
+            mov 0, k
+            if r[3] != ATOM_PRIMARY { mov 1, k }
+            mov owned[k], t
+            mov r[1], v
+            sub since[k], v
+            if t = 0 || v >= 0x80000000 { return CLIP_NOTHING }
+            mov 0, owned[k]
+            call let_go(t)
+            if r[3] = ATOM_PRIMARY { return CLIP_LOST }
+            return CLIP_NOTHING
+        }
+        mov r[4], v
+        and 0xFF, v
+        if v = 1 {
+            call give_on(r[1], r[2])
+            return CLIP_NOTHING
+        }
+        mov win_id(), v
+        if v = r[1] && asking = COMES {
+            mov r[2], v
+            if v = asked_in { return more_came() }
+        }
+        return CLIP_NOTHING
+    }
+}
+
+function clip_busy {
+    regs  rcx k : i64
+          rdx g : *Give
+
+    if asking != IDLE { return 1 }
+    mov 0, k
+    loop {
+        lea gives[k], g
+        if g.body != 0 { return 1 }
+        inc k
+        cmp GIVES, k
+    } jl
+    return 0
+}
+
+function clip_wait {
+    regs  rbx t    : i64
+          rbp k    : i64
+          r12 most : i64
+          rcx g    : *Give
+          rax left : i64
+
+    preserve rbx, rbp, r12 {
+        mov now, t
+        mov -1, most
+        if asking != IDLE {
+            if asked_late = 0 {
+                mov t, asked_late
+                add WAIT, asked_late
+            }
+            mov asked_late, left
+            sub t, left
+            if left <= 0 { call clip_done() } else { mov left, most }
+        }
+        mov 0, k
+        loop {
+            lea gives[k], g
+            if g.body != 0 {
+                if g.late = 0 {
+                    mov t, g.late
+                    add WAIT, g.late
+                }
+                mov g.late, left
+                sub t, left
+                if left <= 0 {
+                    call give_over(k)
+                } else {
+                    if most < 0 || left < most { mov left, most }
+                }
+            }
+            inc k
+            cmp GIVES, k
+        } jl
+        mov most, ms
+    }
+}

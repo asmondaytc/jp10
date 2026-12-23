@@ -1,0 +1,7 @@
+# What does not fit in 64 KB is not typed.
+file jpterm.j10
+old
+        if all > TYPED { return 0 }
+new
+        if all > 65536 { return 0 }
+end

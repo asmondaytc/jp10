@@ -1,7 +1,7 @@
 # No capitals from U+0180 to U+024F, where Romanian and Vietnamese have letters.
-file xkeys.j10
+file jpcaps.j10
 old
-        if c >= up_from[k] && c <= up_to[k] {
+        if c <= caps_to[k] {
 new
-        if c >= up_from[k] && c <= up_to[k] && (c < 0x180 || c > 0x24F) {
+        if c <= caps_to[k] && (c < 0x180 || c > 0x24F) {
 end

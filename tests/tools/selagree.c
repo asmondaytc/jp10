@@ -1,0 +1,160 @@
+/* selagree.c - what is selected of a screen, against rules of its own
+ *
+ *   selagree check JPTEXT SEED COUNT   COUNT screens, each with places to select
+ *           between: does JPTEXT (tests/jpterm/jptext.j10) give the same text?
+ *   selagree bytes SEED COLS           lines of every length for a screen COLS wide
+ *
+ * It keeps the lines as they were written, and where each character of them
+ * went.  A part of the screen is then the characters that have a cell in it,
+ * and the ends of lines that it goes past.  Of a wide one the last cell counts.
+ */
+#define _DEFAULT_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MOST = 4000 };
+static const struct { const char *bytes; int wide; int kind; } letters[] = {
+    { "a", 1, 1 }, { "b", 1, 1 }, { "Z", 1, 1 }, { "7", 1, 1 }, { "_", 1, 1 }, { " ", 1, 2 }, { " ", 1, 2 }, { " ", 1, 2 },
+    { "-", 1, 3 }, { "=", 1, 4 }, { "/", 1, 5 }, { "\303\251", 1, 1 }, { "\303\267", 1, 6 }, { "\302\265", 1, 7 },
+    { "\316\261", 1, 1 }, { "\342\224\200", 1, 8 }, { "\344\270\255", 2, 1 }, { "\360\237\230\200", 2, 1 } };
+enum { LETTERS = sizeof letters / sizeof *letters };
+struct put { int letter, line, x, y; };                 /* one character; a line's end has letter -1 */
+static struct put puts_[MOST];
+static int n, cols, rows, lines;
+
+static unsigned long long state;
+static int any(int k)
+{
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (int) ((state >> 33) % (unsigned) k);
+}
+
+/* some lines, laid out; the bytes go to f */
+static void screen(FILE *f)
+{
+    int y = 0, k, last;
+    n = 0;
+    lines = 1 + any(rows + 3);
+    for (k = 0; k < lines; k++) {
+        int x = 0, long_ = any(4) ? any(cols + 2) : any(cols * 3), full = any(4) == 0;
+        if (n + long_ + 2 * cols + 40 > MOST) long_ = 0;
+        while (long_-- > 0 || (full && x < cols)) {     /* full: it ends in the last column */
+            int c = any(LETTERS);
+            if (long_ < 0 && x + letters[c].wide > cols) break;
+            if (x + letters[c].wide > cols) { x = 0; y++; }
+            puts_[n].letter = c;
+            puts_[n].line = k;
+            puts_[n].x = x;
+            puts_[n++].y = y;
+            x += letters[c].wide;
+            fputs(letters[c].bytes, f);
+        }
+        puts_[n].letter = -1;
+        puts_[n].line = k;
+        puts_[n].x = x;
+        puts_[n++].y = y;
+        if (k + 1 < lines) { fputs("\r\n", f); y++; }
+    }
+    for (last = y + 1; last < rows; last++) {           /* rows nothing was written in are empty lines */
+        puts_[n].letter = -1;
+        puts_[n].line = k++;
+        puts_[n].x = 0;
+        puts_[n++].y = last;
+    }
+    last = y - rows + 1;                                /* the first rows have gone off the top */
+    if (last > 0) for (k = 0; k < n; k++) puts_[k].y -= last;
+}
+static int kind(int k) { return puts_[k].letter < 0 ? -1 : letters[puts_[k].letter].kind; }
+/* Spaces at the very end, in the row where the line ends, do not count: is
+ * character k one of them? */
+static int blank(int k)
+{
+    int j = k;
+    while (kind(j) == 2 && puts_[j].line == puts_[k].line) j++;
+    return puts_[j].letter < 0 && puts_[j].y == puts_[k].y;
+}
+/* the text of the characters with a cell between the two, and of line ends */
+static int expected(int x0, int y0, int x1, int y1, char *to)
+{
+    long from = (long) y0 * cols + x0, upto = (long) y1 * cols + (x1 > cols ? cols : x1);
+    int k, at = 0;
+    for (k = 0; k < n; k++) {
+        long p = (long) puts_[k].y * cols + puts_[k].x;
+        if (puts_[k].y < 0) continue;
+        if (puts_[k].letter < 0) {
+            int e = k, last_x;                          /* where the text of its row ends */
+            while (e > 0 && puts_[e - 1].line == puts_[k].line && puts_[e - 1].y == puts_[k].y && blank(e - 1)) e--;
+            last_x = puts_[e].x;
+            if (puts_[k].y >= y0 && (puts_[k].y < y1 || (puts_[k].y == y1 && x1 > last_x)) && (puts_[k].y > y0 || x0 <= last_x)) to[at++] = '\n';
+            continue;
+        }
+        if (blank(k) || p + letters[puts_[k].letter].wide <= from || p + letters[puts_[k].letter].wide > upto) continue;
+        strcpy(to + at, letters[puts_[k].letter].bytes);
+        at += (int) strlen(to + at);
+    }
+    return at;
+}
+static int run(const char *program, const char *file, int x0, int y0, int x1, int y1, int by, char *to)
+{
+    char command[1000];
+    int k = 0, r;
+    FILE *p;
+    snprintf(command, sizeof command, "'%s' %d %d %d %d %d %d %d < '%s'", program, cols, rows, x0, y0, x1, y1, by, file);
+    p = popen(command, "r");
+    if (!p) return -1;
+    while ((r = (int) fread(to + k, 1, (size_t) (MOST * 4 - k), p)) > 0) k += r;
+    return pclose(p) ? -1 : k;
+}
+int main(int argc, char **argv)
+{
+    static char want[MOST * 5], got[MOST * 5], file[4096];
+    int count, k, j, wrong = 0, tried = 0;
+    if (argc == 4 && !strcmp(argv[1], "bytes")) {
+        state = strtoull(argv[2], NULL, 0);
+        cols = atoi(argv[3]);
+        rows = 20;
+        screen(stdout);
+        return 0;
+    }
+    if (argc != 5 || strcmp(argv[1], "check")) { fprintf(stderr, "usage: selagree check JPTEXT SEED COUNT\n"); return 2; }
+    state = strtoull(argv[3], NULL, 0);
+    count = atoi(argv[4]);
+    snprintf(file, sizeof file, "%s.%s.bytes", argv[2], argv[3]);
+    for (k = 0; k < count && wrong < 5; k++) {
+        FILE *f = fopen(file, "wb");
+        if (!f) return 2;
+        cols = 2 + any(25);
+        rows = 2 + any(9);
+        screen(f);
+        fclose(f);
+        for (j = 0; j < 6; j++) {
+            int x0 = any(cols + 1), y0 = any(rows), x1 = any(cols + 1), y1 = any(rows), by = 1 + j / 2, w, g;
+            if (by == 1) {
+                if (y1 < y0 || (y1 == y0 && x1 < x0)) w = expected(x1, y1, x0, y0, want);
+                else if (x0 == x1 && y0 == y1) continue;
+                else w = expected(x0, y0, x1, y1, want);
+            } else {                                    /* a click on a character */
+                int c = any(n), a, b;
+                if (puts_[c].letter < 0 || puts_[c].y < 0 || blank(c)) continue;
+                x0 = x1 = puts_[c].x + any(letters[puts_[c].letter].wide);
+                y0 = y1 = puts_[c].y;
+                a = b = c;
+                while (a > 0 && puts_[a - 1].line == puts_[c].line && puts_[a - 1].y >= 0 && (by == 3 || kind(a - 1) == kind(c))) a--;
+                while (puts_[b + 1].line == puts_[c].line && b + 1 < n && puts_[b + 1].letter >= 0 && (by == 3 || kind(b + 1) == kind(c))) b++;
+                w = expected(puts_[a].x, puts_[a].y, by == 3 ? cols + 1 : puts_[b].x + letters[puts_[b].letter].wide, puts_[b].y, want);
+            }
+            g = run(argv[2], file, x0, y0, x1, y1, by, got);
+            tried++;
+            if (g != w || memcmp(got, want, (size_t) w)) {
+                want[w] = 0;
+                got[g < 0 ? 0 : g] = 0;
+                printf("seed %s, screen %d, %d by %d, from %d %d to %d %d by %d: \"%s\", and not \"%s\"\n", argv[3], k, cols, rows, x0, y0, x1, y1, by, got, want);
+                wrong++;
+                break;
+            }
+        }
+    }
+    printf("%d parts, %d wrong\n", tried, wrong);
+    return wrong != 0;
+}

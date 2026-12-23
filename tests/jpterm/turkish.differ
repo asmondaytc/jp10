@@ -1,0 +1,8 @@
+# The one letter whose capital jpterm has otherwise than Xlib: the Turkish i
+# with a dot.  Its capital is I in Unicode's table, which knows no language,
+# and the key has a capital I with a dot.  Always so, whatever the version.
+before never
+48 2 49 49 . = 48 2 1 c4b0 .
+48 3 1 c4b0 . = 48 3 69 69 .
+48 18 49 49 . = 48 18 1 c4b0 .
+48 19 1 c4b0 . = 48 19 69 69 .

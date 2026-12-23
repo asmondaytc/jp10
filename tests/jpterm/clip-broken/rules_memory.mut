@@ -1,0 +1,8 @@
+# A window that is gone is still to get its text.
+file xclip.j10
+old
+            call window_gone(r[2])
+            return CLIP_NOTHING
+new
+            return CLIP_NOTHING
+end
