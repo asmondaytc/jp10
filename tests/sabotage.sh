@@ -16,7 +16,13 @@ export SHELL=/bin/sh             # a test never runs the shell of whoever starte
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd -P)
 JOBS=${JP10_JOBS:-4}
-WORK=$(mktemp -d) || exit 1
+# (on disk, as /tmp may be a RAM disk; what a run left that was stopped goes)
+WORK=$ROOT/tests/out/sabotage
+[ -d "$WORK" ] && chmod -R u+rwx "$WORK" 2> /dev/null
+rm -rf "$WORK"
+mkdir -p "$WORK/tmp" || exit 1
+export TMPDIR="$WORK/tmp"
+export JP10_TMP_CHECK=0          # many run at once: what is whose cannot be told
 trap 'chmod -R u+rwx "$WORK" 2> /dev/null; rm -rf "$WORK"' EXIT
 trap 'kill $(jobs -p) 2> /dev/null; exit 1' HUP INT TERM
 [ -x ./jp10 ] || { echo "sabotage.sh: run make test first: there is no jp10"; exit 1; }

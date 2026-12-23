@@ -55,7 +55,7 @@ typedef struct {
 typedef struct { char *p; size_t n; int cols, rows; char name[64]; } Case;
 
 static const char *show, *work, *self;
-static char sock[64], place[64];   /* tmux's socket, in a folder made for it */
+static char sock[64], place[120];   /* tmux's socket, in a folder made for it */
 
 static void die(const char *f, ...)
 {
@@ -456,14 +456,19 @@ static void stopped(int sig)
 static void start_tmux(void)
 {
     char *none[] = { "TMUX", "TMUX_PANE", "TMUX_TMPDIR", NULL };
+    const char *tmp = getenv("TMPDIR");
     int k;
 
     for (k = 0; none[k] != NULL; k++)
         unsetenv(none[k]);
     setenv("HOME", work, 1);
-    strcpy(place, "/tmp/jpscreen-XXXXXX");
+    /* A socket's name has 107 characters at most, so not in a folder that is
+     * far down: then in /tmp, for as long as this runs. */
+    if (tmp == NULL || tmp[0] != '/' || strlen(tmp) > 65)
+        tmp = "/tmp";
+    snprintf(place, sizeof place, "%s/jpscreen-XXXXXX", tmp);
     if (mkdtemp(place) == NULL)
-        die("no folder in /tmp");
+        die("no folder in TMPDIR");
     setenv("TMUX_TMPDIR", place, 1);
     strcpy(sock, "screens");
     signal(SIGHUP, stopped);

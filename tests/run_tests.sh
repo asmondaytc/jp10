@@ -109,7 +109,14 @@ fail=0
 # (stage 9's folders have parts that cannot be read: make them deletable)
 [ -d "$OUT" ] && chmod -R u+rwx "$OUT" 2> /dev/null
 rm -rf "$OUT"
-mkdir -p "$OUT"
+# Everything a test writes is in there: also what gcc, jp10 and mktemp put
+# in /tmp otherwise, which may be a RAM disk.  So the line above also takes
+# away what a run left that was stopped, and /tmp has nothing new at the end.
+mkdir -p "$OUT/tmp"
+export TMPDIR="$ROOT/$OUT/tmp"
+sh tests/left-in-tmp.sh list > "$OUT/tmp.before"
+# (no child of this shell: wait must not wait for it)
+(sh tests/left-in-tmp.sh watch "$OUT/tmp.before" "$TMPDIR" $$ > /dev/null 2>&1 &)
 # jp10 reads the lib/ of the folder it was built for.  In a copy of the
 # project with the jp10 of the first folder, every test would test that
 # folder's libraries: stop.  make builds jp10 again in a copy.
@@ -1750,7 +1757,7 @@ if [ "$JOBS" -gt 1 ] && [ "$nmut" -gt 1 ]; then
         W="$ROOT/$OUT/work/$s"
         mkdir -p "$W/$OUT"
         tar -cf - --exclude=./.git --exclude="./$OUT" . | (cd "$W" && tar -xf -)
-        (cd "$OUT" && tar -cf - --exclude=./work --exclude=./mutants --exclude=./mutres .) \
+        (cd "$OUT" && tar -cf - --exclude=./work --exclude=./mutants --exclude=./mutres --exclude=./tmp .) \
             | (cd "$W/$OUT" && tar -xf -)
         (
             cd "$W" || exit 1
@@ -1790,6 +1797,43 @@ fi      # section 12
 # 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
 if section 13; then
+
+# What the check at the end finds in a /tmp: a file, a folder, the lock of a
+# server that is gone, and what a program of this run still uses; not what
+# was there, nor what another program uses.
+LF="$ROOT/$OUT/left"
+mkdir -p "$LF/was" "$LF/.X11-unix"
+sh tests/left-in-tmp.sh list "$LF" > "$OUT/left.before"
+mkdir "$LF/folder" "$LF/ours" "$LF/anothers" "$LF/told"
+: > "$LF/named"
+: > "$LF/file"
+echo " 999999999" > "$LF/.X7-lock"
+: > "$LF/.X11-unix/X7"
+(cd "$LF/ours" && exec sleep 60) &
+left_pids=$!
+(cd "$LF/anothers" && TMPDIR=/tmp exec sleep 60) &
+left_pids="$left_pids $!"
+TMPDIR="$LF/told" sleep 60 &
+left_pids="$left_pids $!"
+echo " $!" > "$LF/.X8-lock"
+TMPDIR=/tmp sh -c 'sleep 60; :' "$LF/named" > /dev/null 2>&1 &
+left_pids="$left_pids $!"
+: > "$LF/.X11-unix/X8"
+sleep 0.2
+# A log that another program wrote and closed, and one of this run's
+(TMPDIR=/tmp exec sleep 3 > "$LF/log") &
+left_pids="$left_pids $!"
+sleep 3 > "$LF/our-log" &
+sh tests/left-in-tmp.sh watch "$OUT/left.before" "$TMPDIR" $! "$LF"
+LEFT_SECONDS=1 sh tests/left-in-tmp.sh new "$OUT/left.before" "$TMPDIR" "$LF" 2>&1 | sed "s|^$LF/||" | sort > "$OUT/left.out"
+kill $left_pids
+wait $left_pids 2> /dev/null
+printf '%s\n' .X11-unix/X7 .X7-lock file folder our-log ours | LC_ALL=C sort > "$OUT/left.want"
+if LC_ALL=C sort "$OUT/left.out" | cmp -s - "$OUT/left.want"; then
+    ok "what a run leaves in /tmp is found, and what others have there is passed over"
+else
+    bad "what a run leaves in /tmp is found" "$(diff "$OUT/left.want" "$OUT/left.out")"
+fi
 
 command_error "a file that does not end in .j10" 1 \
 "jp10: error: tests/hello.expected does not end in .j10
@@ -6179,6 +6223,16 @@ if cmp -s "$OUT/lib.before" "$OUT/lib.after"; then
     ok "the tests wrote nothing into lib/"
 else
     bad "the tests wrote nothing into lib/" "$(diff "$OUT/lib.before" "$OUT/lib.after")"
+fi
+# (not in tests/sabotage.sh, where many run at once with tools that fail)
+if [ "$JP10_TMP_CHECK" != 0 ]; then
+    left=$(sh tests/left-in-tmp.sh new "$OUT/tmp.before" "$TMPDIR" 2>&1)
+    if [ -z "$left" ]; then
+        ok "the tests left nothing new in /tmp"
+    else
+        bad "the tests left nothing new in /tmp" "$(printf '%s\n' "$left" | head -8)" \
+            "(it can be another program's that made it within a second: this cannot tell)"
+    fi
 fi
 
 echo
