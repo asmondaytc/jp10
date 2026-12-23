@@ -12,7 +12,7 @@ The checks are `src/check.c` and `src/regcheck.c`. Each piece is measured with `
 6. if and calls. Done below.
 7. print, return, preserve, asm and blocks. Done below.
 8. uses, changes, library and reached warnings. Library names and the uses walk are below. Reached warnings are 8b, below, with their own stop.
-9. jp10 names, where, places and public. Names are below. Where and public are 9b, below, with their own stop.
+9. jp10 names, where, places and public. Names are below. A later shorten of that walk is under the names stop. Where and public are 9b, below, with their own stop.
 10. The register walk.
 11. The register report.
 
@@ -479,6 +479,38 @@ The growth since `c083d83`, same reading. These rows overlap, and they do not su
 | `preserve` | 28 lines | 135 |
 | a call moved into a name, then tested | 36 pairs | 348 |
 | `if` where C would write `else if` | the walk reads 285 in 164 chains; it read 272 in 157 at `c083d83` | |
+
+`e81c58f` is 4.83 times its C because each category scan, and each walk over one top-level array, is its own function. The C keeps the scans inside `is_global_name` and `is_local_name`, and it keeps those walks inside `names_report`. A JP10 register holds one type for the whole function, so the scans and the walks were split, and each one has a `regs` line, a `stack` line, a `preserve` line and a `uses` / `changes` signature. Those prologues are the 732 words past 3,520.
+
+A later shorten keeps one scan, `has_row`, for every array whose first field is the name. A regs row keeps the register number first, so that scan starts eight bytes in and steps a whole `RegEntry`. A register word is already reserved, so `name_used` relies on `is_reserved`. The finders stay out of this walk. They also search the names imported from libraries, and those arrays are filled while the file is read. The C fills them while it checks. `has_public_decl`, `has_lib_name` and `has_param_name` stay. A public flag, a nested library and a result name are not the first field of one uniform row.
+
+Growth of the names piece since `c083d83`, after this shorten, is 1,007 lines, 3,423 words, 27,138 characters. That is 3.89 times the 880 words. Four times this slice is 3,520 words, so the shorten is under the stop by 97 words. `e81c58f` itself remains past the stop. Where and public stay the growth recorded in the next section. The whole checker, including where and public, is 18,957 lines, 77,357 words, 578,863 characters. On the 942 files the checker comparison uses, this shorten prints the same stdout, stderr and status as the checker from `e81c58f`.
+
+`sh self/test.sh` after the edits: reader 978 files (C 0.651 seconds, JP10 0.388 seconds), parser 953 files (C 1.006 seconds, JP10 0.750 seconds), checker 942 files, 838 matched, none failed, strict 196, later-accept 97, later-differ 0, padding-only 0, later-warn 7. The checker built with no warnings. `make check` was not run. It does not compile `self/check.j10`, and this commit stays under `self/`.
+
+A piece that passes its stop stops and is reported before it is committed. This shorten is that report for the names walk.
+
+The awkward walk is the one that matched piece 7. After the shorten the names piece reads 284 in 163 chains. It read 285 in 164 at `e81c58f`, and 272 in 157 at `c083d83`. The one-operation lines are the logic. The contract, register and `preserve` lines sit outside that. The last two rows are inside the logic, so their words are also in the one-operation row.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 10,957 lines | 51,816 |
+| `regs` and `stack` | 2,012 lines | 7,035 |
+| `uses`, `changes`, `returns` | 561 lines | 2,585 |
+| `preserve` | 257 lines | 1,263 |
+| a call moved into a name, then tested | 478 pairs | 5,011 |
+| `if` where C would write `else if` | 284 in 163 chains | |
+
+The growth since `c083d83`, same reading. These rows overlap, and they do not sum to 3,423.
+
+| | count | words |
+|---|---:|---:|
+| one operation a line | 599 lines | 2,092 |
+| `regs` and `stack` | 106 lines | 385 |
+| `uses`, `changes`, `returns` | 55 lines | 262 |
+| `preserve` | 19 lines | 90 |
+| a call moved into a name, then tested | 26 pairs | 275 |
+| `if` where C would write `else if` | the walk reads 284 in 163 chains; it read 272 in 157 at `c083d83` | |
 
 ### Where and public
 
