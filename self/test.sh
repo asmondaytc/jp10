@@ -26,6 +26,7 @@ APARTS=4
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"
+make -s self/where.j10 || exit 2
 if [ -n "${JP10_BUILD_CHECK:-}" ]; then
     echo "jp10 build --check"
     ./jp10 build --check self/check.j10 || exit 2

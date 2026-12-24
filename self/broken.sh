@@ -171,6 +171,7 @@ row() {
 }
 rows
 
+make -s self/where.j10 || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10 build "$top/whole/check.j10" || exit 2
 for test in $(sort -u "$top/tests"); do

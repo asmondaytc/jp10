@@ -30,6 +30,7 @@ export TMPDIR="${TMPDIR:-self/scratch}"
 # self/test.sh has built it, and sets JP10_BUILT.
 if [ -z "${JP10_BUILT:-}" ]; then
     echo "building the JP10 checker"
+    make -s self/where.j10 || exit 2
     # JP10_BUILD_CHECK=1 builds with jp10 build --check. The ordinary run does not.
     if [ -n "${JP10_BUILD_CHECK:-}" ]; then
         echo "jp10 build --check"

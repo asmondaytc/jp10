@@ -27,6 +27,14 @@ SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regchec
 jp10: $(SOURCES) src/jp10.h src/learn.h .jp10-folder
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(SYSCALLS)"' -o $@ $(SOURCES)
 
+# The same folder for the translator written in JP10 (self/): a library
+# with the whole path of lib/ in it, written again when the folder changes.
+self/where.j10: .jp10-folder Makefile
+	@printf '%s\n' '# Written by make: where lib/ is.  jp10 has the same path built in.' \
+	    'library where' '' \
+	    'text    public lib_dir  = "$(CURDIR)/lib/"' \
+	    '        public sys_file = "$(SYSCALLS)"' > $@
+
 # Programs the tests use: the forms checker and the agreement generator.
 TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/contract tests/tools/argorder tests/tools/mutate \
@@ -74,7 +82,7 @@ public-list: jp10
 	sh tests/public-list.sh write
 
 clean:
-	rm -f jp10 jp10-sanitize .jp10-folder $(TOOLS)
+	rm -f jp10 jp10-sanitize .jp10-folder self/where.j10 $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
 	      tests/arrays tests/shiftindex tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint \

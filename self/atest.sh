@@ -17,6 +17,7 @@ export TMPDIR=self/scratch
 # self/test.sh has built it, and sets JP10_BUILT.
 if [ -z "${JP10_BUILT:-}" ]; then
     echo "building the JP10 checker"
+    make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
 
@@ -300,7 +301,7 @@ while IFS= read -r path; do
             cbs=$?
         fi
         if [ -f "$tmp/c.s" ]; then
-            # ./jp10 has the whole path of lib/ in it, and self/check does not.
+            # The whole path of lib/, made short in both.
             sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/c.s"
             # Not built when a function is later: ld would fail.
             if ! libs_lowered "$tmp/c.s"; then
@@ -318,6 +319,7 @@ while IFS= read -r path; do
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
         fi
+        [ ! -f "$tmp/j.s" ] || sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/j.s"
         # A build that stops before the .s, as for a C library that is not
         # installed, has to stop so in both.
         if [ "$cbs" -ne 0 ] && [ ! -f "$tmp/c.s" ] && [ ! -f "$tmp/j.s" ]; then

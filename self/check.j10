@@ -38,6 +38,7 @@ use files
 use strbuf
 use strings
 use sh
+use where
 
 const   REG_NONE = -1
         RAX = 0
@@ -567,7 +568,6 @@ data    syscall_file : *u8 = 0
         seen_list : **u8 = 0
         nseen : i64 = 0
         seen_room : i64 = 0
-        home_path : reads *u8 = 0
         # Registers kept_by offers, in the order the C checker tries them.
         keep_order : i64[15] = { 1, 6, 12, 13, 14, 15, 8, 9, 10, 4, 5, 3, 2, 0, 11 }
         # -1 when jp10 regs was not asked.  0 asks for every line.  A line number
@@ -580,11 +580,9 @@ data    syscall_file : *u8 = 0
 buffers gasb : StrBuf
 
 text    t_dotj = ".j10"
-        t_lib = "lib/"
         t_liblist = "print, strings, arena, heap, term, files, sort, strbuf, hash, process, cstd, cmath, sdl2, gtk3"
         t_uses = " uses "
         t_ncurses = "ncurses"
-        t_sys = "lib/syscalls.j10"
         t_empty = ""
         t_dash = "-"
         t_jo = ", then jo to test for one"
@@ -599,7 +597,6 @@ text    t_dotj = ".j10"
         t_kept = " is a word JP10 keeps for itself\n    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.\n"
         t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
         t_usage = "jp10: error: check needs one file\n    Write it as: check FILE\n"
-        t_folder = ".jp10-folder"
         t_hexd = "0123456789abcdef"
         t_changes = "##  Changes"
         t_hash4 = "####"
@@ -793,7 +790,6 @@ functions
     show_path(rdi path: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    syscall_file
     texts_same(rdi pa: reads *u8, rsi pb: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1389,10 +1385,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, syscall_file
-    shown_sys()
-        returns rax s: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
-        uses    syscall_file
     buf_add(rdi b: *StrBuf, rsi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
@@ -1618,35 +1610,22 @@ functions
     line_number(rdi s: reads *u8)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    project_dir()
-        returns rax dir: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
-    shown_file(rdi path: reads *u8)
-        returns rax s: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
     where_say(rdi path: *u8, rsi ln: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
     where_named(rdi got: reads *u8, rsi want: reads *u8, rdx path: *u8, rcx ln: i64)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
     where_lib(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
     where_found(rdi p: *Prog, rsi nm: reads *u8, rdx ln: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
         uses    syscall_file
     where_free(rdi p: *Prog, rsi ln: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
     where_report(rdi p: *Prog, rsi ln: i64, rdx nm: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes home_path
         uses    syscall_file, word_names, word_kinds
     quote_text(rdi p: *u8, rsi n: i64)
         returns rax s: reads *u8
@@ -2049,9 +2028,6 @@ functions
     regs_places(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
         changes hit_lib
-    abs_path(rdi path: *u8)
-        returns rax s: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
     lib_path(rdi top: *Prog, rsi child: *Prog)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2852,7 +2828,7 @@ function find_lib {
             mov found, path
             return
         }
-        mov join_lib(t_lib, name), path0
+        mov join_lib(lib_dir, name), path0
         mov path0 as reads *u8, rd
         mov exists_file(rd), y
         if y = 1 { mov path0, found }
@@ -3180,7 +3156,7 @@ function got_add {
 # wherever that folder is.
 function show_path {
     regs rbx s0 : reads *u8
-          r12 dir : *u8
+          r12 dir : reads *u8
           r13 n0 : i64
           r14 m0 : i64
           r15 at : i64
@@ -3188,13 +3164,11 @@ function show_path {
     stack ch : u8
           i : i64
           y : i64
-          rd : reads *u8
 
     preserve rbx, rbp, r12-r15 {
         mov path, s0
-        mov dir_prefix(syscall_file), dir
-        mov dir as reads *u8, rd
-        mov begins(s0, rd), y
+        lea lib_dir, dir
+        mov begins(s0, dir), y
         if y = 0 {
             mov s0, s
             return
@@ -6273,7 +6247,7 @@ function check_globals {
                     if i >= own { mov 1, cross }
                 }
                 if cross = 1 {
-                    mov shown_sys(), where
+                    mov show_path(syscall_file), where
                     call eprint(path0, ":", first, ": error: ", nm, " is already declared, in ", where, " on line ", line, "\n    The system call declarations come with every program, and their names are taken.  Give yours another name.\n")
                     call exit(1)
                 }
@@ -17198,6 +17172,7 @@ function clash_one {
           hitf : *u8
           hitlib : reads *u8
           hitn : reads *u8
+          at_file : reads *u8
           filep : **u8
           linep : *i64
           libp : *reads *u8
@@ -17221,15 +17196,16 @@ function clash_one {
         lea hitlib, libp
         mov seek_name(prog, name, limit0, filep, linep, libp), y
         if y = 0 { return }
+        mov show_path(where0), at_file
         if hitlib = 0 {
             if hitf = 0 { mov prog.path, hitf }
-            call eprint(hitf, ":", hitl, ": error: ", name, " is also a public name of the ", lib0, " library, in ", where0, " on line ", line0, "\n    Give yours another name.\n")
+            call eprint(hitf, ":", hitl, ": error: ", name, " is also a public name of the ", lib0, " library, in ", at_file, " on line ", line0, "\n    Give yours another name.\n")
             call exit(1)
         }
         mov prog.path, path0
         lea t_empty, hitn
-        if hitf != 0 { mov hitf as reads *u8, hitn }
-        call eprint(path0, ":", use0, ": error: ", name, " is a public name of both the ", hitlib, " library (", hitn, ", line ", hitl, ") and the ", lib0, " library (", where0, ", line ", line0, ")\n    Rename one of them.  Public names of every library a program uses share one set of names.\n")
+        if hitf != 0 { mov show_path(hitf), hitn }
+        call eprint(path0, ":", use0, ": error: ", name, " is a public name of both the ", hitlib, " library (", hitn, ", line ", hitl, ") and the ", lib0, " library (", at_file, ", line ", line0, ")\n    Rename one of them.  Public names of every library a program uses share one set of names.\n")
         call exit(1)
     }
 }
@@ -19973,116 +19949,8 @@ function line_number {
     }
 }
 
-function project_dir {
-    regs rbx raw : *u8
-          r12 nlen : i64
-          r13 i : i64
-          r14 st : i64
-          r15 ch : u8
-    stack buf : *u8
-          op : **u8
-          np : *i64
-          nbytes : i64
-          spell : reads *u8
-
-    preserve rbx, r12-r15 {
-        mov home_path, spell
-        if spell != 0 {
-            mov spell, dir
-            return
-        }
-        lea t_folder, spell
-        lea buf, op
-        lea nbytes, np
-        mov file_read_all(spell, op, np), st
-        if st < 0 {
-            lea t_empty, spell
-            mov spell, home_path
-            mov spell, dir
-            return
-        }
-        mov buf, raw
-        mov nbytes, nlen
-        if nlen = 0 {
-            lea t_empty, spell
-            mov spell, home_path
-            mov spell, dir
-            return
-        }
-        mov 0, i
-        loop {
-            cmp nlen, i
-            jge break
-            mov raw[i], ch
-            if ch = 10 { break }
-            if ch = 13 { break }
-            inc i
-        }
-        if i > 0 {
-            mov i, st
-            sub 1, st
-            mov raw[st], ch
-            if ch = '/' { mov st, i }
-        }
-        mov 0, ch
-        mov ch, raw[i]
-        mov raw, home_path
-        mov raw, dir
-    }
-}
-
-function shown_file {
-    regs rbx path0 : reads *u8
-          r12 nlen : i64
-          r13 y : i64
-          r14 home : reads *u8
-          r15 raw : *u8
-    stack buf : StrBuf
-          bp : *StrBuf
-          st : i64
-          lit : reads *u8
-
-    preserve rbx, r12-r15 {
-        mov path, path0
-        mov str_length(path0), nlen
-        if nlen < 4 {
-            mov path0, s
-            return
-        }
-        lea t_lib, lit
-        mov bytes_equal(path0, lit, 4), y
-        if y != 1 {
-            mov path0, s
-            return
-        }
-        mov project_dir(), home
-        mov str_length(home), nlen
-        if nlen = 0 {
-            mov path0, s
-            return
-        }
-        lea buf, bp
-        mov strbuf_init(bp), st
-        if st != 0 { call stop() }
-        call buf_add(bp, home)
-        call buf_add(bp, "/")
-        call buf_add(bp, path0)
-        mov buf.p, raw
-        mov raw, s
-    }
-}
-
 function where_say {
-    regs rbx path0 : *u8
-          r12 line0 : i64
-          r13 full : reads *u8
-
-    preserve rbx, r12, r13 {
-        mov path, path0
-        mov ln, line0
-        mov shown_file(path0), full
-        call print(full, ":", line0, "\n")
-    }
+    call print(path, ":", ln, "\n")
 }
 
 function where_named {
@@ -21194,61 +21062,6 @@ function check_tree {
             inc i
         }
         call check_piece(prog)
-    }
-}
-
-function shown_sys {
-    regs rbx path0 : reads *u8
-          r12 n : i64
-          r13 m : i64
-          r14 i : i64
-          r15 spell : reads *u8
-          rbp at : i64
-    stack ch : u8
-          ch2 : u8
-          j : i64
-          y : i64
-
-    preserve rbx, rbp, r12-r15 {
-        mov syscall_file, path0
-        lea t_sys, spell
-        mov eq(path0, spell), y
-        if y = 1 {
-            mov spell, s
-            return
-        }
-        mov str_length(path0), n
-        mov str_length(spell), m
-        if n < m {
-            mov path0, s
-            return
-        }
-        mov n, at
-        sub m, at
-        if at > 0 {
-            mov at, j
-            sub 1, j
-            mov path0[j], ch via rax
-            if ch != '/' {
-                mov path0, s
-                return
-            }
-        }
-        mov 0, i
-        loop {
-            cmp m, i
-            jge break
-            mov at, j
-            add i, j
-            mov path0[j], ch via rax
-            mov spell[i], ch2 via rax
-            if ch != ch2 {
-                mov path0, s
-                return
-            }
-            inc i
-        }
-        mov spell, s
     }
 }
 
@@ -28847,56 +28660,6 @@ function regs_places {
     }
 }
 
-# An absolute path when path is relative.  An absolute path is kept.
-function abs_path {
-    regs rbx path0 : *u8
-          r12 n0 : i64
-          r13 raw : *u8
-          r14 ch : u8
-    stack buf : u8[4096]
-          b : StrBuf
-          bp : *StrBuf
-          st : i64
-          spell : reads *u8
-
-    preserve rbx, r12-r14 {
-        mov path, path0
-        if path0 = 0 {
-            mov 0, s
-            return
-        }
-        mov path0[0], ch
-        if ch = '/' {
-            mov path0, s
-            return
-        }
-        lea buf, raw
-        mov readlink("/proc/self/cwd", raw, 4095), n0
-        if n0 < 1 {
-            mov path0, s
-            return
-        }
-        if n0 > 4094 { mov 4094, n0 }
-        mov 0, ch
-        mov ch, buf[n0]
-        lea b, bp
-        mov strbuf_init(bp), st
-        if st != 0 { call stop() }
-        lea buf, raw
-        mov raw as reads *u8, spell
-        call buf_add(bp, spell)
-        call buf_add(bp, "/")
-        mov path0 as reads *u8, spell
-        call buf_add(bp, spell)
-        mov b.p, raw
-        if raw = 0 {
-            mov path0, s
-            return
-        }
-        mov raw, s
-    }
-}
-
 # The path jp10 regs prints for this library.  The built-in copy wins, and
 # a program that uses C reads print_c.j10 for use print.
 function lib_path {
@@ -28944,17 +28707,6 @@ function lib_path {
                 }
                 if y != 0 { mov built, chosen }
             }
-        }
-        mov 0, y
-        if chosen != 0 {
-            mov syscall_file as reads *u8, rd
-            mov eq(rd, t_sys), y
-        }
-        if y != 0 {
-            mov chosen as reads *u8, rd
-            mov dir as reads *u8, scall
-            mov begins(rd, scall), y
-            if y != 0 { mov abs_path(chosen), chosen }
         }
         mov chosen, s
     }
@@ -29083,7 +28835,7 @@ function regs_run {
         }
         mov args0[2], path0
         mov 0, line
-        lea t_sys, def
+        lea sys_file, def
         mov copy_name(def), syscall_file
         if n0 = 4 {
             mov args0[3], raw
@@ -33383,7 +33135,7 @@ function start {
                 call eprint(t_usage)
                 call exit(1)
             }
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
             if argc = 4 {
                 mov argv[3], syscall_file via rax
@@ -33409,7 +33161,7 @@ function start {
                 call eprint(t_usage)
                 call exit(1)
             }
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
             if argc = 4 {
                 mov argv[3], syscall_file via rax
@@ -33433,7 +33185,7 @@ function start {
                 call eprint(t_usage)
                 call exit(1)
             }
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
             mov argv[2], path0
             mov read_one(path0), prog
@@ -33457,7 +33209,7 @@ function start {
                 call eprint("jp10: error: ", spell, " is not a line number\n    Write it as: jp10 where FILE 12 NAME\n")
                 call exit(1)
             }
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
             if argc = 6 {
                 mov argv[5], syscall_file via rax
@@ -33484,7 +33236,7 @@ function start {
                 call eprint(t_cmd_usage)
                 call exit(2)
             }
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
             if argc = 4 {
                 mov argv[3], syscall_file via rax
@@ -33517,7 +33269,7 @@ function start {
         }
         if argc = 3 { mov argv[2], syscall_file via rax }
         if argc = 2 {
-            lea t_sys, def
+            lea sys_file, def
             mov copy_name(def), syscall_file
         }
         mov argv[1], path0
