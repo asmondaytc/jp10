@@ -3,9 +3,11 @@
 #
 #   sh self/atest.sh
 #
-# The same files as self/ctest.sh.  A straight-line program is compared,
-# listing and the .s a build writes.  Any other function body is later.
-# A file with no function body is compared on the listing only.
+# The same files as self/ctest.sh.  A file that ./jp10 refuses is compared
+# whatever is in it: nothing of it is lowered.  A straight-line file is
+# compared, the listing, and for a program the .s a build writes too.  Any
+# other function body is later.  A file with no function body is compared on
+# the listing only.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -97,10 +99,10 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
-# A straight-line program: system calls, and the instructions this piece
+# Straight-line code: system calls, and the instructions this piece
 # lowers.  A regs or stack line may continue on the next line.  A mov of
 # a call stays later.
-is_syscall() {
+is_straight() {
     awk '
         BEGIN {
             while ((getline line < "lib/syscalls.j10") > 0) {
@@ -116,13 +118,11 @@ is_syscall() {
             sub(/#.*/, "", line)
             gsub(/^[ \t]+|[ \t]+$/, "", line)
             if (line == "") next
-            if (line ~ /^program /) prog = 1
             if (line ~ /^code$/) { incode = 1; next }
             if (!incode) next
             if (line ~ /^function /) next
             if (line == "}") next
             if (line ~ /^call /) {
-                calls++
                 name = line
                 sub(/^call[ ]+/, "", name)
                 sub(/\(.*/, "", name)
@@ -139,7 +139,7 @@ is_syscall() {
             if (line ~ /:/) next
             other = 1
         }
-        END { exit (prog && calls && !other && !bad) ? 0 : 1 }
+        END { exit (!other && !bad) ? 0 : 1 }
     ' "$1"
 }
 
@@ -160,28 +160,31 @@ later=0
 fail=0
 n=0
 built=0
+refused=0
 
 while IFS= read -r path; do
     n=$((n + 1))
-    sys=0
-    if has_body "$path"; then
-        if is_syscall "$path"; then
-            sys=1
-        else
-            later=$((later + 1))
-            continue
-        fi
-    fi
     base=${path%.j10}
     run=$(stage_of "$path")
     if [ -f "$base.syscalls" ]; then
         JP10_SYSCALLS="$base.syscalls" ./jp10 asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check asm "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
-        js=$?
     else
         ./jp10 asm "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
+    fi
+    body=0
+    if has_body "$path"; then
+        body=1
+        if [ "$cs" -eq 0 ] && ! is_straight "$path"; then
+            later=$((later + 1))
+            continue
+        fi
+    fi
+    if [ -f "$base.syscalls" ]; then
+        ./self/check asm "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+    else
         ./self/check asm "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     fi
@@ -194,15 +197,20 @@ while IFS= read -r path; do
         diff -u "$tmp/c.err" "$tmp/j.err" | head -n 30
         diff -u "$tmp/c.out" "$tmp/j.out" | head -n 40
     fi
-    if [ "$ok" -eq 1 ] && [ "$sys" -eq 1 ] && [ "$cs" -eq 0 ]; then
+    if [ "$cs" -ne 0 ]; then
+        refused=$((refused + 1))
+    fi
+    if [ "$ok" -eq 1 ] && [ "$body" -eq 1 ] && [ "$cs" -eq 0 ] && grep -q '^program ' "$path"; then
         bdir=$tmp/bld
         rm -rf "$bdir"
         mkdir -p "$bdir"
-        if [ "$run" = "$path" ]; then
-            cp "$run" "$bdir/$(basename "$run")"
-        else
-            cp "$(dirname "$run")"/*.j10 "$bdir/"
-        fi
+        # The program, and its own libraries, which stage_of found.  No .s
+        # is left from the file before this one.
+        rm -f "$tmp/c.s" "$tmp/j.s"
+        cp "$run" "$bdir/$(basename "$run")"
+        while IFS= read -r row; do
+            cp "${row#*	}" "$bdir/${row%%	*}.j10"
+        done < "$tmp/closure"
         src=$bdir/$(basename "$run")
         if [ -f "$base.syscalls" ]; then
             JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
@@ -219,9 +227,15 @@ while IFS= read -r path; do
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
         fi
+        # A build that stops before the .s, as for a C library that is not
+        # installed, has to stop so in both.
+        if [ "$cbs" -ne 0 ] && [ ! -f "$tmp/c.s" ] && [ ! -f "$tmp/j.s" ]; then
+            : > "$tmp/c.s"
+            : > "$tmp/j.s"
+        fi
         if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
             && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
-            built=$((built + 1))
+            [ "$cbs" -ne 0 ] || built=$((built + 1))
         else
             ok=0
             echo "FAIL .s $path"
@@ -239,6 +253,7 @@ done < "$tmp/files"
 
 echo "files $n"
 echo "match $match"
+echo "refused $refused"
 echo "later $later"
 echo "built $built"
 echo "fail $fail"
