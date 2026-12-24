@@ -18,64 +18,82 @@ if [ "$#" -eq 0 ]; then
     set -- self/parse.j10 self/cparse/parse.c
 fi
 
-python3 - "$@" << 'PY'
-import pathlib, re, subprocess, sys
+# The bytes of one file on standard input, and its three counts.  The C
+# locale reads bytes, so a character is a byte that does not continue one
+# (UTF-8's 128 to 191), whatever awk this is.
+count() {
+    LC_ALL=C awk -v kind="$1" '
+        # A line of JP10 up to its comment.  A # inside a text is not one.
+        function jp10(s,    i, n, c, quote) {
+            if (!index(s, "#")) return s
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (quote) {
+                    if (c == "\\") i++
+                    else if (c == "\"") quote = 0
+                } else if (c == "\"") {
+                    quote = 1
+                } else if (c == "#") {
+                    s = substr(s, 1, i - 1)
+                    sub(/[ \t]+$/, "", s)
+                    return s
+                }
+            }
+            return s
+        }
+        function add(s) {
+            if (s !~ /[^ \t\r\f\v]/) return
+            lines++
+            words += split(s, part, /[ \t\r\f\v]+/)
+            if (s ~ /^[ \t\r\f\v]/) words--
+            if (s ~ /[ \t\r\f\v]$/) words--
+            gsub(/[\200-\277]/, "", s)
+            chars += length(s) + 1
+        }
+        kind != "c" { add(jp10($0)); next }
+        # C: a comment that goes over lines joins what is before and after it.
+        {
+            s = $0
+            while (1) {
+                if (inside) {
+                    at = index(s, "*/")
+                    if (!at) next
+                    s = substr(s, at + 2)
+                    inside = 0
+                }
+                at = index(s, "/*")
+                if (!at) break
+                held = held substr(s, 1, at - 1)
+                s = substr(s, at + 2)
+                inside = 1
+            }
+            s = held s
+            held = ""
+            at = index(s, "//")
+            if (at) s = substr(s, 1, at - 1)
+            add(s)
+        }
+        END { printf "lines %d  words %d  chars %d\n", lines, words, chars }
+    '
+}
 
-def strip_j(text):
-    out = []
-    for line in text.splitlines(True):
-        s = line
-        i = 0
-        quote = False
-        esc = False
-        cut = None
-        while i < len(s):
-            c = s[i]
-            if quote:
-                if esc:
-                    esc = False
-                elif c == "\\":
-                    esc = True
-                elif c == '"':
-                    quote = False
-            else:
-                if c == '"':
-                    quote = True
-                elif c == "#":
-                    cut = i
-                    break
-            i += 1
-        if cut is not None:
-            s = s[:cut]
-            if not s.endswith("\n"):
-                s = s.rstrip(" \t") + ("\n" if line.endswith("\n") else "")
-        out.append(s)
-    return "".join(out)
-
-def strip_c(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//.*?$", "", text, flags=re.M)
-    return text
-
-def load(spec):
-    if ":" in spec and not spec.startswith("/"):
-        rev, path = spec.split(":", 1)
-        data = subprocess.check_output(["git", "show", spec])
-        return spec, data.decode("utf-8"), path
-    text = pathlib.Path(spec).read_text()
-    return spec, text, spec
-
-def stats(text):
-    lines = [ln.rstrip("\n") for ln in text.splitlines() if ln.strip()]
-    blob = "\n".join(lines) + ("\n" if lines else "")
-    return len(lines), len(blob.split()), len(blob)
-
-for spec in sys.argv[1:]:
-    label, text, path = load(spec)
-    if path.endswith(".c"):
-        text = strip_c(text)
-    else:
-        text = strip_j(text)
-    lines, words, chars = stats(text)
-    print(f"{label}  lines {lines}  words {words}  chars {chars}")
-PY
+for spec in "$@"; do
+    case $spec in
+        *.c) kind=c ;;
+        *) kind=j10 ;;
+    esac
+    case $spec in
+        /*) rev= ;;
+        *:*) rev=1 ;;
+        *) rev= ;;
+    esac
+    if [ -n "$rev" ]; then
+        git cat-file -e "$spec" || exit 1
+        counts=$(git show "$spec" | count $kind)
+    else
+        [ -f "$spec" ] || { echo "size.sh: there is no file $spec" >&2; exit 1; }
+        counts=$(count $kind < "$spec")
+    fi
+    echo "$spec  $counts"
+done
