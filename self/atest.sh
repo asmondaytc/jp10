@@ -134,6 +134,7 @@ is_syscall() {
                 simple = 1
                 next
             }
+            if (line ~ /^return([ \t]|$)/) next
             if (line ~ /^(regs|stack)[ \t]/) next
             if (line ~ /:/) next
             other = 1

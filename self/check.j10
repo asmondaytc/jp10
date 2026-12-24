@@ -23,7 +23,7 @@
 # asks.  self/check regs FILE prints the same lines as ./jp10 regs.
 # self/check asm FILE prints the same listing as ./jp10 asm.  A file
 # with no function body, a program of system calls, and a straight-line
-# program: mov, the arithmetic and shift instructions, and lea.
+# program: mov, the arithmetic and shift instructions, lea, and return.
 # self/check build FILE writes the same .s and assembles it.
 #
 # Run:  self/check FILE
@@ -2018,10 +2018,14 @@ functions
         uses    gas_on
     stack_as_reg(rdi p: *Prog, rsi f: *FuncDef, rdx pl: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    emit_close(rdi fd: *FuncDef)
+    emit_close(rdi p: *Prog, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, hit_lib
         uses    gas_on
+    emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx last: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
         changes rdx, r11
@@ -29573,8 +29577,10 @@ function syscall_only {
             }
             if k != S_CALL {
                 if k != S_OP {
-                    mov 0, yes
-                    return
+                    if k != S_RETURN {
+                        mov 0, yes
+                        return
+                    }
                 }
             }
             inc i
@@ -29877,18 +29883,162 @@ function emit_open {
 }
 
 function emit_close {
-    regs rbx f0 : *FuncDef
-          r12 nm : reads *u8
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 nm : reads *u8
+          r14 d0 : *Decl
+          r15 y : i64
+    stack hold : i64
+          hp : *i64
+          offs : *i64
+          val : u64
+          gon : i64
+          line0 : i64
 
-    preserve rbx, r12 {
+    preserve rbx, r12-r15 {
+        mov p, p0
         mov fd, f0
         mov f0.name, nm
+        mov eq(nm, "start"), y
+        if y = 0 {
+            mov find_decl(p0, nm), d0
+            mov d0.never_returns, y
+            if y = 0 {
+                mov gas_on, gon
+                if gon = 0 { call gout("            ") }
+                call gout(".L")
+                call gout(nm)
+                call gout("_exit:\n")
+                lea hold, hp
+                mov lay_slots(p0, f0, hp), offs
+                mov f0.end_line, line0 via rdx
+                if gon != 0 {
+                    call gout("\t.loc\t1 ")
+                    mov line0 as u64, val
+                    call gout_u64(val)
+                    call gout(" 0\n")
+                }
+                if hold > 0 {
+                    call gop0(".cfi_remember_state")
+                    call ginst("addq")
+                    call gout("$")
+                    mov hold as u64, val
+                    call gout_u64(val)
+                    call gout(", %rsp\n")
+                    call ginst(".cfi_adjust_cfa_offset")
+                    call gout("-")
+                    mov hold as u64, val
+                    call gout_u64(val)
+                    call gout("\n")
+                }
+                call gop0("ret")
+                if hold > 0 { call gop0(".cfi_restore_state") }
+            }
+        }
         call gop0(".cfi_endproc")
         call ginst(".size")
         call gout(nm)
         call gout(", .-")
         call gout(nm)
         call gout("\n")
+    }
+}
+
+function emit_return {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 d0 : *Decl
+          r15 bits0 : i64
+    stack sa : Place
+          pa : *Place
+          a0 : *Arg
+          ty : *Type
+          raw : *u8
+          nm : reads *u8
+          k : i64
+          id : i64
+          fromb : i64
+          sig : i64
+          need : i64
+          has0 : i64
+          last0 : i64
+          y : i64
+          neg0 : i64
+          val : u64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov last, last0
+        mov f0.name, nm via rdx
+        mov find_decl(p0, nm), d0
+        mov s0.has_value, has0 via rdx
+        if has0 != 0 {
+            mov d0.result_reg, id via rdx
+            mov 64, bits0
+            mov d0.result_type, ty via rdx
+            if ty != 0 { mov ty.bits, bits0 via rdx }
+            lea s0.value, a0 via rdx
+            lea sa, pa
+            mov pa as *u8, raw
+            call zero_bytes(raw, sizeof(Place))
+            mov s0.line, k via rdx
+            call resolve(p0, d0, f0, a0, k, 0, pa)
+            call stack_as_reg(p0, f0, pa)
+            mov sa.kind, k via rdx
+            if k = P_MEM {
+                mov sa.needs, need via rdx
+                if need > 0 { call prepare_mem(pa, R11) }
+            }
+            mov bits0, fromb
+            mov sa.ty, ty via rdx
+            if ty != 0 { mov ty.bits, fromb via rdx }
+            mov 0, y
+            if k = P_REG {
+                mov sa.reg, sig via rdx
+                if sig = id {
+                    if fromb = bits0 { mov 1, y }
+                }
+            }
+            if y = 0 {
+                if k = P_CONST {
+                    if bits0 = 64 {
+                        mov sa.negative, neg0 via rdx
+                        mov sa.value, val via rdx
+                        call emit_imm(neg0, val, id, 64)
+                    }
+                    if bits0 != 64 {
+                        call emit_sized("mov", bits0)
+                        call emit_place(pa, bits0)
+                        call gout(", ")
+                        call gas_reg(id, bits0)
+                        call gout("\n")
+                    }
+                }
+                if k != P_CONST {
+                    if fromb != bits0 {
+                        mov 0, sig
+                        if ty != 0 { mov is_signed(ty), sig }
+                        call emit_widen(pa, fromb, bits0, sig, id)
+                    }
+                    if fromb = bits0 {
+                        call emit_sized("mov", bits0)
+                        call emit_place(pa, bits0)
+                        call gout(", ")
+                        call gas_reg(id, bits0)
+                        call gout("\n")
+                    }
+                }
+            }
+        }
+        if last0 = 0 {
+            call ginst("jmp")
+            call gout(".L")
+            call gout(nm)
+            call gout("_exit\n")
+        }
     }
 }
 
@@ -30964,6 +31114,8 @@ function asm_func_line {
           st : *Stmt
           upto : i64
           ln : i64
+          at : i64
+          last : i64
 
     preserve rbx, rbp, r12-r15 {
         mov p, p0
@@ -30986,8 +31138,14 @@ function asm_func_line {
             if ln = line0 {
                 if from0 < 0 { mov i, from0 }
                 mov st.kind, y
+                mov 0, last
+                mov i, at
+                inc at
+                cmp n, at
+                jl { mov 1, last }
                 if y = S_OP { call emit_op(p0, f0, st) }
                 if y = S_CALL { call emit_call(p0, f0, st) }
+                if y = S_RETURN { call emit_return(p0, f0, st, last) }
                 mov i, upto
                 inc upto
             }
@@ -30995,7 +31153,7 @@ function asm_func_line {
         }
         if from0 >= 0 { call emit_strings(p0, f0, stmts, from0, upto) }
         mov f0.end_line, ln via rdx
-        if ln = line0 { call emit_close(f0) }
+        if ln = line0 { call emit_close(p0, f0) }
     }
 }
 
@@ -31248,6 +31406,10 @@ function gas_func {
           st : *Stmt
           from0 : i64
           ln : i64
+          at : i64
+          last : i64
+          peek : i64
+          quiet : i64
 
     preserve rbx, r12-r15 {
         mov p, p0
@@ -31264,9 +31426,30 @@ function gas_func {
             mov stmts[i], st via rdx
             mov st.line, line0 via rdx
             mov i, from0
-            call gout("\t.loc\t1 ")
-            call gout_u64(line0 as u64)
-            call gout(" 0\n")
+            mov 1, quiet
+            mov i, peek
+            loop {
+                cmp n, peek
+                jge break
+                mov peek, y
+                mov stmts[y], st via rdx
+                mov st.line, ln via rdx
+                if ln != line0 { break }
+                mov st.kind, y
+                if y != S_RETURN { mov 0, quiet }
+                mov st.has_value, y
+                if y != 0 { mov 0, quiet }
+                mov peek, at
+                inc at
+                cmp n, at
+                jge { mov 0, quiet }
+                inc peek
+            }
+            if quiet = 0 {
+                call gout("\t.loc\t1 ")
+                call gout_u64(line0 as u64)
+                call gout(" 0\n")
+            }
             loop {
                 cmp n, i
                 jge break
@@ -31274,13 +31457,19 @@ function gas_func {
                 mov st.line, ln via rdx
                 if ln != line0 { break }
                 mov st.kind, y
+                mov 0, last
+                mov i, at
+                inc at
+                cmp n, at
+                jl { mov 1, last }
                 if y = S_OP { call emit_op(p0, f0, st) }
                 if y = S_CALL { call emit_call(p0, f0, st) }
+                if y = S_RETURN { call emit_return(p0, f0, st, last) }
                 inc i
             }
             call emit_strings(p0, f0, stmts, from0, i)
         }
-        call emit_close(f0)
+        call emit_close(p0, f0)
     }
 }
 
