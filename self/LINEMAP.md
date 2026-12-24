@@ -1,0 +1,128 @@
+# The line map and the build ID
+
+Approved by Ted on December 24, 2026. It is written in C on main first, and then in `self/check`, after the next merge of main.
+
+`jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line. `jp10 run` builds, so it writes one too.
+
+## The format
+
+One entry to a line. Fields have one space between. The first word says what the entry is. A name or a path is the last field and goes on to the end of the line, so it may have spaces.
+
+```
+jplmap 1
+id 78ba684a06f8aba6d1e30e7fc02cbe7b7dfc731f
+build plain
+file 1 394 6c0c89d3b1937034 sum.j10
+file 2 38690 97f2b79fa8a61d07 /home/ted/development/jp10-self/lib/print.j10
+func 401000 40100e 1 11 17 total
+func 40100e 401047 1 19 30 start
+func 401047 40105c 2 172 178 print_text
+...
+loop 401005 40100d 1 13 16 total_loop1
+loop 401013 40103b 1 24 28 start_loop1 rounds
+line 401000 401005 1 12
+line 401005 401008 1 14
+line 401008 40100b 1 15
+line 40100b 40100d 1 16
+line 40100d 40100e 1 17
+line 40100e 401013 1 23
+line 401013 40101d 1 25
+...
+end 132
+```
+
+| Entry | Fields |
+|---|---|
+| `jplmap` | the version of the format, always the first line |
+| `id` | the program's build ID, 40 hex digits |
+| `build` | `plain`, `check`, `test` or `check test` |
+| `file` | its number, its size in bytes, its checksum, its path |
+| `func` | from, to, file, first line, last line, name |
+| `loop` | from, to, file, first line, last line, label, and its own name if it has one |
+| `line` | from, to, file, line |
+| `end` | how many entries there are between `build` and this one |
+
+- **Addresses** are hex, small letters, no `0x`: as `objdump`, `nm` and `perf` print them. Numbers of any other kind are decimal. A range has its first address in it and its last one not. They are the addresses the program runs at: JP10's programs are at fixed addresses, with C too.
+- **Order:** `file` by number, then `func`, `loop` and `line`, each by its first address. A loop inside another comes after it. No two `line` ranges share an address, and no two `func` ranges, so a reader can search by halves.
+- **A line may have several ranges.** A range with nothing in it is left out.
+- **The checksum** is XXH64 of the whole file, 16 hex digits. `lib/hash` has it, so a JP10 program checks a file with one call of `hash_file`. It is of the bytes the translator read, not of the file read again.
+- **A path** is from the folder of the map, for the program and libraries beside it, and whole for JP10's own. So a folder can be moved. A newline in a path is `\n`, and a `\` is `\\`.
+- **`end`** is there so that half a map is not taken for a map.
+- **The start of a loop** is where it is repeated from. A jump at the top of a loop runs once, before that, and is not in its range.
+- **A name in a library** is as in the program's symbols: `print.flush`. `start` is `start`, also in a program that uses C, where the symbol is `main`.
+- **New entries** may come later under the same version. A reader passes over a first word it does not know. The version goes up only when an old reader would read something wrong.
+
+## The build ID
+
+`ld --build-id=sha1`, and `gcc -Wl,--build-id=sha1` for a program that uses C: gcc has it on in some systems and not in others. The translator reads the ID back from the program and writes it in the map. A profiler compares the two, and refuses a map that is of another program.
+
+Measured on `sum`: 80 bytes more, and no address moves. The same source, built twice in the same folder, has the same ID. In another folder it has another one, since the folder is in the debug information.
+
+The ID is of the program, and the checksums are of the source. Changing a word in a comment gives a program with the same ID. The checksum is what shows it.
+
+## How the addresses are found
+
+The translator does not know them: `as` and `ld` decide. It puts a label of its own at each `.loc`, `.Ljp10_map1` and so on, and at the end of the `.s` a table of how far each is from the first function. The table is in a section `.jplmap` marked `e`, which `ld` leaves out. After linking it reads the table from the `.o`, and the address of `start` (or `main`) from the program.
+
+Tried by hand with a script on `sum`, `tests/csort.j10`, which uses C, and `self/check.j10`: the program is byte for byte the one without the table. `as` takes 0.13 s for `self/check` where it took 0.11.
+
+`jp10 asm` does not show the labels or the table, as it does not show `.loc`.
+
+**An `asm` block that changes section.** The distance between two sections is not a number `as` can write, so a label in such a block would stop a program that builds today. A block with a directive in it that is not known to be harmless gets one label, at its start, and all of it counts as its first line. What it puts in another section is in no entry. It was tried: with labels inside, `as` refuses it.
+
+The other way is to read `.debug_line`. It needs no table, but a reader of that packed format in both translators, for each version of it that `as` writes, and it has no loops.
+
+## --check and test builds
+
+They write a map like any other, and `build` says which they are. Profiling one measures the tests too, so a profiler should say so.
+
+With `--check` a test that fails goes to code after the function. It has the line it tests, so the line has two ranges:
+
+```
+line 401005 40100a 1 14
+line 40100a 40100f 1 15
+line 40100f 401011 1 16
+line 401011 401012 1 17
+line 401012 401025 1 14
+line 401025 401038 1 15
+```
+
+The routine they all go to has no line. It is a function of file 0, `func ... ... 0 0 0 jp10.check_fail`, and has no `line` entries.
+
+A test build's own code counts for the line it stands at, as in the debug information.
+
+## Libraries
+
+- Each library the program uses is a `file`, also one whose functions are not in the program.
+- Its functions, loops and lines are there as the program's are. Only what the program reaches is in it, so only that is in the map.
+- C's own libraries, and what gcc puts in front of `main`, are not in the map. An address outside every `func` is not JP10's: a profiler looks at the caller, or says "outside JP10".
+- `jp10 check` of a library writes no map, as it makes no program.
+
+## Writing it
+
+- **It never writes over a file it did not make**, as the program does not. A `sum.jplmap` that does not start with `jplmap ` stops the build before anything is written.
+- An old map is removed before `ld` starts. The new one is written under another name and then renamed. When the build fails, or a signal stops it, there is no map.
+- If the map cannot be written, the build fails, and leaves neither.
+- There is no option to leave it out. `self/check`'s is 1 MB, for a program of 0.7 MB and 1 MB of source. `sum`'s is 3 KB.
+
+## What else changes
+
+- `.gitignore`: `*.jplmap`.
+- The tests that list a folder after a build, and `tests/build-files.sh`: a map written by hand is kept, and none is left after a failure or a signal.
+- The reference: a chapter with the format, and the build ID.
+- `self/`: its reader of symbols and files is there already, and so is XXH64 in `lib/hash`. In C the hash is new, about 50 lines.
+
+## How the gate proves the two are the same
+
+1. **The same bytes.** `self/atest.sh` builds 183 programs with both, plain, with `--check`, in the test build, and with both. It compares the `.s`. It will also compare the program and the map, byte for byte. Both build in the same folder under the same name, so the ID is the same too, or something is wrong.
+2. **The right bytes.** Two translators can agree and both be wrong. `tests/mapcheck.sh` compares a map with tools that know nothing of it: lines with `objdump --dwarf=decodedline`, functions with `nm -S`, loops with the labels of `as --keep-locals`, the ID with `readelf -n`, and checksums with the XXH64 in C of `tests/tools/hashagree`. It also looks at the order, that no two ranges share an address, and that a function's lines cover it. It runs in `make check` for `./jp10`, and in the gate for `self/check`.
+3. **When it goes wrong.** A map written by hand, a folder that cannot be written to, a failing `as` and `ld`, a signal, and an `asm` block that changes section: the same files left, the same message and the same status from both.
+4. **That the tests can fail.** Rows in `self/broken.sh` and `.mut` files in `tests/`: an end one too far, a loop's label for another's, a library's file number, a checksum of one byte less, the ID of the program before.
+
+Point 2 was tried by hand on `sum` and `self/check`: all 34,524 line entries and 1,052 functions agree.
+
+## Decided by Ted
+
+1. **Addresses are hex.** They match every other tool. `lib/strings` reads decimal only, so a JP10 reader needs a loop of about ten lines.
+2. **There is no option to leave the map out.**
+3. **A build whose map cannot be written fails,** and leaves neither the program nor the map.
