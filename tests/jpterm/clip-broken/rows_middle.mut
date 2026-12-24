@@ -1,0 +1,8 @@
+# A word ends at its first full stop, also in the middle.
+file jpselect.j10
+old
+    mov ends_off(c), off
+new
+    mov ends_off(c), off
+    if off != 0 { return 1 }
+end

@@ -1470,9 +1470,12 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
 - **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
 - **Starting values for structs in `data`, and for arrays of them** (after stage 10, Ted, Dec 21, 2026). Two programs asked: `dupes`, whose lists of sort keys (`by_key` and the others) are pairs of numbers in an `i64` array, as `sort_records` could not take a list of structs; and lightwall's `tests/lightwall/wallpos.j10`, whose 21 positions are six arrays side by side.
+- **The window library in `lib/`** (decided after stage 12: not yet). `xwin` and what it uses stay in `apps/jpterm/` until a second program uses them, not counting the demo and the example in the docs. With one user it cannot be told what belongs in a library and what is only jpterm's own need.
 - **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 - **Leaving out a library's unused `data` and `buffers`** (Ted, Dec 21, 2026). A library's unused data and buffers still go into the program, though its unused functions and texts do not. What it would save today, measured on eight programs (every variable no instruction and no array in `data` refers to): in the file, 40 to 108 bytes of `data` (`wc`, `tac`, `menu` and `csort` 40, `sdlshow` and lightwall 56, `dupes` 72, `walltext` 108); in memory while it runs, 5.6 to 9.7 KB of `buffers` (`wc`, `tac`, `menu` 5,600, lightwall and `sdlshow` 8,481, `walltext` 8,505, `dupes` 8,553, `csort` 9,720), which are zeros and take no room in the file. Nearly all of it is what `print` and `strings` need for decimals (`print.big`, `strings.bigA` and the like, 800 to 1,040 bytes each), and `print.out` or `print.err` where a program uses only one of the two. lightwall is 60,240 bytes, so it is worth little until a library has large tables.
+- **The wheel in programs that ask for the mouse, in jpterm** (Ted, Dec 23, 2026). They get nothing from it for now. First try what Claude Code and Grok do with arrows and with Page Up, then decide.
+- **Telling a program about the mouse, in jpterm** (Ted, Dec 23, 2026). If it is ever added, it is off by default. And Shift with a drag, and Shift with the middle button, always use jpterm's own selection and PRIMARY, even when a program asks for the mouse. Claude Code and Grok's CLI both ask for it (part 8).
 - **Three things about jpterm's keys that Xlib does otherwise** (Ted, Dec 23, 2026; compared key by key with Xlib, `docs/jpterm.md` has the characters). Turkish `i` with Caps Lock gives I, not İ: the table of capitals is Unicode's and knows no language. Polish AltGr+q with Caps Lock gives Π, not Ω: the capital of what the key has, where Xlib takes the key's next character. Romanian Shift+AltGr on a key with nothing for the two gives what AltGr alone does, not nothing.
 
 **What "nothing already written may break" does not cover.** A new name in `lib/syscalls.j10` or a new public name in a library that a program uses can clash with a function or name of the program's own; the error says so, and the fix is to rename the program's one. A bug fix that refuses something that was never safe can also stop a program from building. Both are listed in the notes for each version.
@@ -2360,7 +2363,8 @@ functions
 - *How it is checked:* `tests/jpterm/typed.sh` runs the page's program without a display, types in its window, makes it larger and compares every pixel (section 18).
 - *Found on the way:* the tests took the new program for one that "only shows a form", and passed without building it, as its constants stand in a column (`PAPER  =`). `doccheck` reads that now, and a new check fails when a program in `docs/examples/run.txt` was not found in `docs/`. A new trap is on `docs/ai-start.md`: a text cannot be moved into a register.
 - *Awkward in JP10:* in `typed`, about 140 lines: one `fit` with a way out that cannot happen, and two long `uses` lists (11 names), for the font's tables. *System calls:* none of its own.
-- *Still open:* whether the window library moves to `lib/` (Ted decides). Section 32 has not run with Ubuntu's older tools yet.
+- *Decided (Ted, Dec 23, 2026):* the window library stays in `apps/jpterm/` until a second program uses it ("Later, if needed", chapter 11).
+- *Still open:* section 32 has not run with Ubuntu's older tools yet.
 
 *Part 7 (the clipboard): on paper first (Dec 23, 2026). Ted: all seven answers as suggested. What was done is after the questions.*
 
@@ -2434,12 +2438,212 @@ In the three builds, with broken copies of its own. xterm to jpterm with 1 MB ne
 *Part 7: done (Dec 23, 2026).* As on paper, with all seven answers as suggested. `xclip` came to 1,230 lines instead of 600 and `jpselect` to 360. The tests are section 33 and `tests/jpterm/clip.sh`, with `clipside` (a program that has a text or asks for one, and does it wrong when told to) and `selagree` (a model of selecting).
 
 - *How it is checked:* 44 drags and clicks are done in xterm and in jpterm, and `clipside` compares what is selected; random parts of random screens against the model; wrapped lines against `tmux capture-pane -J`. 1,051,615 bytes go from jpterm to xclip, xsel, xterm and another jpterm, and from xclip, xsel and xterm to jpterm, every byte. 64 MB are pasted, and of one byte more nothing is.
+- *Changed since (Ted, Dec 23, 2026): a web address is one word,* whatever xterm does. Words are letters, digits and `: / . ? = & - _ % + ~ # @`, without a trailing `. : ?`. Brackets end a word, but in an address (`://` in it, or `www.` at its start) those that are pairs join. `tests/jpterm/words.cases` has 108 cases, and `selagree` a model of it. *Why xterm 390 on Ubuntu took all of `http://a.b/c_d-e?f=1&g=2`:* a patch of Ubuntu's, `950_ubuntu_charclass_highlight.diff`, turns on the `charClass` line in `/etc/X11/app-defaults/XTerm`, which xterm ships as a comment and Debian leaves so (seen in the package 390-1ubuntu3). xterm's built-in classes are the same. The comparison with xterm now sets its own classes, so that it is the same on every system.
 - *Otherwise than xterm, on purpose:* no spaces at the end of a line; a double click goes on past a row that ended early because a wide character did not fit.
 - *Learnt from xterm by comparing:* a wide character is taken once the mouse is past it, and a drag that begins right of a line's end does not take that line's end.
 - *Found by the tests in the new code:* a program that asks for a long text and is gone at once kept its place among the eight for ten seconds. The window is looked at first now, after its events were asked for. A window that is there and takes nothing, such as the root window, still keeps its place that long.
 - *Known limits:* what is on the screen is all that can be selected, and there is no scrolling while selecting. The other limits are in the paper above.
 - *Awkward in JP10:* `else if` 3 more, 26 in all. Tests of one letter or number where C has `switch`: 44 more, 23 of them in `xclip`. `fit` with a way out that cannot happen: 2. A `*u8` read as another pointer: 15, all in `xclip`. `uses` lists: 32 more, of which 5 have more than 5 names; the longest is `jpterm`'s, 16 (it was 14). One pointer cannot be taken from another, so a count goes along: now in `docs/ai-start.md`.
 - *System calls:* no new one, and no new place that makes one, so no more results that are not checked.
+
+*Part 8 (scrollback): done (Dec 23, 2026). The paper comes first, and what was found and measured after it.*
+
+*What Ted asked for.* Lines that scroll off the top are kept, by memory and not by count: 32 MB, adjustable, stored compactly. Shift+Page Up, Shift+Page Down and the wheel move through them, and a key that goes to the program returns to the bottom. Selecting and copying work there too. The other screen keeps none. The store is a small library of its own, a ring of lines with a memory limit. The cost is measured beside part 5's numbers.
+
+*How many lines 32 MB hold* (counted by a trial of the format below, rows of 80 columns)
+
+| What | Characters | Colour changes | Bytes a line | Lines in 32 MB |
+| --- | --- | --- | --- | --- |
+| JP10 source, all of it | 42 | 0 | 51 | 659,000 |
+| `git log -p --color` | 21 | 0.9 | 42 | 791,000 |
+| The docs, long lines over several rows | 49 | 0 | 58 | 583,000 |
+| `ls -l --color /usr/bin` | 57 | 1.1 | 79 | 424,000 |
+| `ls --color` in columns | 46 | 3 | 91 | 369,000 |
+| `grep --color -n` | 46 | 6.3 | 131 | 256,000 |
+| 80 plain characters in each | 80 | 0 | 88 | 381,000 |
+| A colour of its own for every cell | 80 | 80 | 1,048 | 32,000 |
+
+So about 250,000 to 800,000 typical lines, and 32,000 at the worst here. As cells, 16 bytes each, a line of 80 takes 1,280 bytes, and 32 MB would hold 26,000. xterm keeps 1,024 lines unless told otherwise.
+
+*What was tried here first* (xterm 414, in an Xvfb)
+
+- It saves what leaves row 1 on the main screen: also when only rows 1 to 5 scroll, for `CSI S`, and for `CSI M` in row 1. Rows that scroll lower down are not saved, and `CSI 2 J` saves nothing.
+- `CSI 3 J` empties what is saved, and so does `ESC c`. `clear` sends `CSI 3 J` (terminfo's `E3`).
+- The other screen adds nothing and cannot be scrolled; coming back, the saved lines are there.
+- Shift+Page Up moves half a screen, a notch of the wheel five lines. New output goes back to the bottom, unless `scrollTtyOutput` is off; then the same lines stay in view.
+- Made taller, it takes saved lines back onto the screen. Made shorter, the rows that go off the top are saved.
+
+*The store, `linering.j10`.* It knows lines as bytes, and nothing of characters, colours or terminals.
+
+- `ring_start(r, limit)`, `ring_add(r, p, n)`, `ring_get(r, number)`, `ring_cut(r, n)` (the newest n go), `ring_clear`, `ring_end`. A line keeps its number for good, from 0 on; the ring says which is its first and how many it has.
+- Blocks of 128 KB, taken from the heap as they are needed, so an empty store costs nothing. At the limit the oldest block is used again: about 2,000 lines go at once, and no system call is made. The blocks' own overhead counts towards the limit.
+- One block of 32 MB would be simpler, but this system gives large pages (2 MB) to large pieces, so one line could cost 2 MB.
+- A line is found by its number: its block by halving, then along the block. No list of all lines, which would cost 8 bytes for each.
+- With no memory for a block, the oldest is used again; with none at all, the line is not kept. jpterm goes on.
+
+*A line, `jpline.j10`.* From a row of cells to bytes and back. In front 8 bytes: how many bytes, colour changes and cells, and the wrap marks. Then 12 bytes for each change of colour or style, with the column where it begins, and then the characters in UTF-8. Empty cells at the end are left out unless they have a colour. A line of 1,000 columns at its worst takes 16 KB, so it always fits a block. `Cell` and its `CELL_` numbers move here from `jpscreen`, which uses it.
+
+*In jpterm*
+
+- **What is shown** starts at a line's number, not so many lines above the bottom, so output does not move it. If that line is dropped, it goes to the oldest there is.
+- **The cursor** is drawn only where its row is in view.
+- **What returns to the bottom:** a key that sends bytes, and a paste. Not Shift alone, not Ctrl+Shift+C, and not the answers jpterm gives a program.
+- **Selecting** goes by line numbers too. So the highlight moves up with its text and stays while output goes on; now it is lost at the first scroll. It goes when its text is changed, or dropped. For that a row's "written" mark moves with the row, beside `changed`, which says what to draw.
+- **While the button is down** the wheel and Shift+Page Up work, so more than a screen can be taken. Double and triple clicks go on into the saved lines.
+- **Another size:** rows that go off the top are saved, and come back when it is made taller, as in xterm. Lines are not wrapped again (answer 7 of part 1): one that is wider than the window is shown cut, but is kept whole, and copying past its edge takes all of it.
+- **With 32 MB full of plain text** a selection of everything is about 30 MB, which goes out by INCR as now.
+
+*The size* is an option before the command: `jpterm --back 64 vi`, in MB, 0 for none, 4,096 at most. Anything else is a message and exit status 2.
+
+*What it should cost,* to be measured
+
+| What | Part 5 | With the clipboard | Expected |
+| --- | --- | --- | --- |
+| 10 MB of text (ms) | 78 | 79 | about 90: 158,000 lines at 70 ns, tried in C |
+| 10 MB of colour (ms) | 95 | 94 | about 105 |
+| 10 MB of jumps (ms) | 103 | 95 | the same: nothing scrolls |
+| Memory, before anything scrolled (KB) | not measured | not measured | about 30 more than now |
+| Memory after 10 MB of text (KB) | 304 | 336 | about 11,500, as all 158,000 lines are kept |
+| Memory when full | | | 32 MB and what there is now |
+| A minute of nothing: times awake | 0 | 0 | 0 |
+
+The memory after 10 MB is the number that will look worse, and is what was asked for. So these are added: before anything scrolled, when full, with `--back 0`, speed once the ring is full, and a step back at the oldest end. Beside xterm as it comes, and with `-sl 158000`, which keeps the same lines.
+
+*The files*
+
+| File | What | Lines, about |
+| --- | --- | --- |
+| `linering.j10` (new) | The ring of lines | 250 |
+| `jpline.j10` (new) | A row of cells to bytes and back | 200 |
+| `jpscreen` | Rows that leave go to the store; `CSI 3 J`; another size | 120 more |
+| `jpselect` | Rows by line number, from the screen or the store | 80 more |
+| `jpterm` | What is shown, keys, wheel, `--back` | 200 more |
+
+The clipboard came to twice what its paper said, so this may too. `linering` stays in `apps/jpterm/` like `xwin`, until a second program uses it.
+
+**System calls:** no new one. The heap's `mmap` gives the blocks.
+
+*The tests,* a new section 34, in the three builds, with broken copies of its own
+
+| What | How |
+| --- | --- |
+| The ring | Random adding, reading, cutting and emptying, with limits from one block up, against a model in C; memory never above the limit; no memory at each block |
+| A line there and back | Random rows: every width, wide characters on the edge, a colour in every cell, coloured spaces at the end |
+| What is kept | All the recordings and random screens of section 31: the whole of it against `tmux capture-pane -S -`, and the differences listed |
+| What is shown | The same steps with keys and wheel in xterm and jpterm, and the text on top compared; pixels for colours |
+| Selecting | `selagree` with lines above the screen; 1 MB from an ordinary window, which part 7 needed a huge one for |
+| While output runs | The view and the highlight stay; the oldest lines dropped under them |
+| The other screen, `CSI 3 J`, `ESC c`, sizes | Each as tried above |
+| Idle | No waking when scrolled back |
+
+*It will not do:* a scroll bar, searching, wrapping saved lines again, saving them to a file, or telling a program about the wheel.
+
+*The questions, each with the answer suggested*
+
+1. **New output while scrolled back.** Suggested: the view stays where it is. xterm goes to the bottom, so reading while something runs is not possible there. It would be a listed difference.
+2. **How far.** Suggested: as xterm, half a screen for the keys and five lines for a notch of the wheel.
+3. **Shift+Page Up on the other screen.** Suggested: it goes to the program, as now, since there is nothing to scroll. The wheel does nothing there.
+4. **`clear` empties the saved lines,** as in xterm, because it sends `CSI 3 J`. Suggested: yes. Ctrl+L in bash does not.
+5. **Dragging above or below the window** scrolls while the button is held. Suggested: yes, a line every 50 ms, with a timer only for that time.
+6. **The option's name and range.** Suggested: `--back MB`, 0 to 4,096, 32 without it.
+7. **A sign that you are scrolled back.** Suggested: none, as in xterm; the cursor is not to be seen, and any key returns.
+
+*Ted's answers:* 1, 2, 3, 5 and 6 as suggested. 7: yes, a small count of the lines below, in the top right corner, only while scrolled back. 4: first see what Claude Code and Grok's CLI send.
+
+*What the two send* (Claude Code 2.1.357, Grok 1.0.116; a question, an answer of 60 lines, two other sizes of the window, `/clear` and the end, recorded with `script` inside jpterm; each also kept off the other screen by its own setting)
+
+| | Other screen | `ESC [3J` | `ESC c` | Asks for the mouse |
+| --- | --- | --- | --- | --- |
+| Claude Code | yes | no | no | yes |
+| Claude Code, on the main screen | no | no | no | no |
+| Grok | yes | no | no | yes |
+| Grok, on the main screen | no | no | no | yes |
+
+Neither sent the code that empties saved lines, so by Ted's rule `CSI 3 J` and `ESC c` empty them, as in xterm. Both programs have `[3J` in their files, so they may send it at another time. As they draw on the other screen and get no mouse from jpterm, the wheel does nothing in them.
+
+*What came out*
+
+- 10 MB of text: 99 ms, where it was 82 on the same day; colour 133, was 108; jumps the same. Memory: 316 KB before anything has scrolled (288 before this part), 11.5 MB after those 10 MB, 33.2 MB when full. With `--back 0` 304 and 352 KB, and the old speed. `bench/jpterm/RESULTS.md` has all of it. The step at the oldest end was not measured.
+- xterm with as many lines takes 363 MB.
+- `written` moves with its row, and the numbers of the lines written before they went are one range, from the first to the last. So the highlight may go though its own line did not change, when others around it did; it never stays when its text is another.
+- A selection may come from lines that were wider than the window is now: they come whole.
+- tmux differs from xterm in one thing: it also keeps rows that scroll out of a region lower down.
+- Known differences from xterm: new output does not go to the bottom, a key does (xterm's `scrollKey`), the count in the corner, and turning the wheel while the button is held goes on selecting from where it began.
+- `linering` and `jpline` came to 420 and 370 lines, with 250 and 200 on paper; the changes to the other three to about 1,000, with 400 on paper.
+
+*Part 8b (the wheel on the other screen): done (Dec 23, 2026). The paper comes first, and Ted's answers and what was done after it.*
+
+*What Ted asked for.* On the other screen the wheel sends Up and Down arrow keys, three for each notch, as xterm's `alternateScroll`, when the program has not been given the mouse, which in jpterm is always.
+
+*What xterm sends* (414, tried in an Xvfb with a real wheel, the bytes the program gets)
+
+| | One notch up |
+| --- | --- |
+| As it comes | Nothing: `alternateScroll` is off |
+| `alternateScroll` on, or after `CSI ? 1007 h` | `ESC [ A` five times, not three: as many as the wheel's lines on the main screen |
+| The same after `CSI ? 1 h` (arrows for applications) | `ESC O A` five times |
+| Down | The same with `B` |
+| With Shift or Alt | The same five |
+| With Ctrl | Twelve: half a screen |
+| While the left button is held | The same five |
+| The main screen | Nothing: it scrolls |
+| After `CSI ? 1007 l` | Nothing |
+| After `ESC c` | As before it: a reset does not touch it |
+| The program asked for the mouse (1000 and 1006) | A mouse report, `ESC [ < 64 ; 17 ; 8 M`, and no arrows |
+| Shift+Page Up on the other screen | Twelve Up arrows; jpterm sends `ESC [ 5 ; 2 ~`, as decided in part 8 |
+
+*What programs do with it* (in the same xterm, told to send three, then five; 200 numbered lines, the screen read from what the program wrote)
+
+| | One notch down | Ten more, after one back up | |
+| --- | --- | --- | --- |
+| `less`, 3 | The text moves 3 lines | Line 34 is first | `ESC O B`: it asks for application arrows |
+| `less`, 5 | 5 lines | Line 56 is first | |
+| `vi` (vim 9.2 with no settings), 3 | The cursor goes from line 1 to 4, the text stays | The cursor is on line 34, line 12 is first | The text moves only when the cursor is at the edge |
+| `vi`, 5 | The cursor goes to line 6 | On line 56, line 34 is first | |
+| `nano`, 3 | The cursor, as in vi | The cursor is on line 34 | |
+| `man`, 3 | 3 lines, as `less` | Line 34 | |
+| `top`, `less -X` | Nothing | Nothing | They stay on the main screen, where the wheel goes through the saved lines |
+
+None of them, nor Claude Code or Grok in the recordings of part 8, sends `CSI ? 1007`.
+
+*What jpterm would do*
+
+- On the other screen a notch puts three arrows in the queue for the program, together, as `ESC [ A` or `ESC O A`, whichever the arrow keys send then. On the main screen nothing changes.
+- Shift, Ctrl and Alt make no difference. `--back 0` makes none either.
+- While the left button is held nothing is sent: the program would draw again and the marked part would go.
+- It is in `mouse` in `jpterm.j10`, with one more number in `Screen` if question 2 is yes: about 40 lines. No new system call.
+
+*The tests*
+
+- `less.keys` and `vi.keys` get a step `wheel up 2` or `wheel down 2`: the program gets the arrows in the terminal without a window and the wheel in jpterm's window, and both have to show the same, every pixel, as at each look now.
+- Section 34: the exact bytes, in both arrow modes, up and down; none on the main screen, none with the button held; the case in it now that says "the wheel does nothing there" changes.
+- Beside xterm told to send three: the same bytes.
+- Broken copies: the other direction, always `ESC [`, sent on the main screen too, sent while the button is held.
+
+*The questions, each with the answer suggested*
+
+1. **Three or five.** xterm sends five; it is not xterm's number that is three. Suggested: three, as Ted said. In less a notch then moves 3 lines, and on the main screen 5.
+2. **`CSI ? 1007 l` and `h`,** by which a program turns this off and on. Suggested: yes, on at first and again after `ESC c`. xterm is off at first.
+3. **Programs that ask for the mouse,** as Claude Code and Grok do. xterm sends them reports; jpterm would send arrows, by the rule above. In a box where one types, Up often means the prompt before this one and not a line up, so there the wheel may change what is typed. This was not tried. Suggested: send nothing to a program that has asked for the mouse, until that is tried.
+
+*Ted's answers:* 1: five, the same as on the main screen. 2: yes, `ESC [?1007l` and `h`, on at the start. 3: a program that asked for the mouse gets nothing from the wheel for now; what Claude Code and Grok do with arrows and Page Up is to be tried first ("Later, if needed").
+
+*What was done*
+
+- `wheel_keys` in `jpterm.j10`, and two numbers in `Screen`, for `?1007` and for a mouse mode (9, 1000 to 1003). No new system call.
+- 16 states against the exact bytes, 11 of them also against xterm with `alternateScroll` on. In the other five jpterm differs on purpose or xterm starts otherwise.
+- `less.keys` and `vi.keys` turn the wheel, and every pixel is compared.
+
+*Found first: a test that failed once on Ubuntu* (vi, place 13, junk build). The test was wrong, not jpterm. Without a window the recording of vi is cut at each look after 200 ms of silence. At `:syntax on` vim reads its syntax files; when the disk takes longer than that, the recording ends before the colours, and the window, which has them, is compared with a picture without. The first cell vim colours is the pixel in the message.
+
+| 25 runs, junk build, the file made to take 400 ms and the window compared 0.2 s later | Failed |
+| --- | --- |
+| The test as it was | 25, each with Ubuntu's message |
+| With the fix | 0 |
+
+As it comes it failed in 0 of 50 runs here before the fix, and in 0 of 50 after it. Now the recording waits for the colour itself (`comes` in a file of keys).
+
+*What part 8 reads before it is set:* one thing, and not the cause. `screen_start` read `kept` before anything had set it, which is 0 in `buffers` and so did no harm in jpterm; a `Screen` in other memory would have crashed. It sets all its fields now, the test drivers start with junk in the screen and the ring, and a broken copy holds it. jpterm with junk in all its buffers at the start passed the window tests, and valgrind found nothing on the stack.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

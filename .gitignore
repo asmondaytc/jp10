@@ -150,6 +150,7 @@
 /tests/tools/xfake
 /tests/tools/screenagree
 /tests/tools/selagree
+/tests/tools/ringagree
 /tests/tools/termscene
 /tests/jpterm/keydrive
 /tests/jpterm/jpshow

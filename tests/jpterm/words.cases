@@ -1,0 +1,122 @@
+# What a double click takes: LINE|FROM|TO|THE TEXT, the columns from 0.  FROM
+# and TO differ where the mouse is dragged after it.  This is jpterm's own rule,
+# not xterm's.  A screen of 40 columns and 8 rows.  \ooo is a byte.
+# An address, whole from anywhere in it, and without what ends the sentence
+see http://a.b/c.|6|6|http://a.b/c
+see http://a.b/c.|4|4|http://a.b/c
+see http://a.b/c.|15|15|http://a.b/c
+see http://a.b/c.|16|16|.
+(http://a.b)|1|1|http://a.b
+(http://a.b)|10|10|http://a.b
+(http://a.b)|11|11|)
+(http://a.b)|0|0|(
+http://a.b/c_d-e?f=1&g=2|8|8|http://a.b/c_d-e?f=1&g=2
+https://a.org:80/~b/%7e+c#d@e|20|20|https://a.org:80/~b/%7e+c#d@e
+# Each that is left off, and more than one
+a.b.|0|0|a.b
+a.b,|0|0|a.b
+a.b;|0|0|a.b
+a.b:|0|0|a.b
+a.b!|0|0|a.b
+a.b?|0|0|a.b
+a.b)|0|0|a.b
+a.b]|0|0|a.b
+a.b'|0|0|a.b
+a.b"|0|0|a.b
+"see (http://a.b/)."|8|8|http://a.b/
+so http://a.b/c?:.. then|5|5|http://a.b/c
+so http://a.b/c?:.. then|17|17|..
+so http://a.b/c?:.. then|15|15|?
+[http://a.b/c?],|5|5|http://a.b/c
+# In the middle they stay, and at the start
+a..b|1|1|a..b
+file.c:12: no|6|6|file.c:12
+what?no|4|4|what?no
+.bashrc|3|3|.bashrc
+../x/y.|0|0|../x/y
+--help|4|4|--help
+me@x.org|3|3|me@x.org
+# Nothing but such
+x ... y|3|3|...
+x --== y|3|3|--==
+x .:. y|3|3|:
+.|0|0|.
+/|0|0|/
+# In no word
+it's|1|1|it
+it's|2|2|'
+a,b|0|0|a
+a!b;c|2|2|b
+$HOME/x|2|2|HOME/x
+a*b|1|1|*
+a  b|1|1|  
+# In an address, brackets that are pairs join
+https://en.wikipedia.org/wiki/Mercury_(planet)|38|38|https://en.wikipedia.org/wiki/Mercury_(planet)
+https://en.wikipedia.org/wiki/Mercury_(planet)|5|5|https://en.wikipedia.org/wiki/Mercury_(planet)
+https://en.wikipedia.org/wiki/Mercury_(planet).|5|5|https://en.wikipedia.org/wiki/Mercury_(planet)
+(see https://a.b/x_(y))|10|10|https://a.b/x_(y)
+(see https://a.b/x_(y))|20|20|https://a.b/x_(y)
+(see https://a.b/x_(y))|21|21|https://a.b/x_(y)
+(see https://a.b/x_(y))|22|22|)
+(see https://a.b/x_(y))|1|1|see
+(see https://a.b/x_(y)).|10|10|https://a.b/x_(y)
+(https://a.b/x_(y))|3|3|https://a.b/x_(y)
+[see https://a.b/x_[y]]|10|10|https://a.b/x_[y]
+[see https://a.b/x_[y]]|22|22|]
+http://[::1]:80/a|9|9|http://[::1]:80/a
+www.a.b/x_(y).|0|0|www.a.b/x_(y)
+www.a.b/x_(y).|11|11|www.a.b/x_(y)
+http://a.b/((c)(d)[e]).|1|1|http://a.b/((c)(d)[e])
+[a](http://a.b/c_(d))|1|1|a
+[a](http://a.b/c_(d))|8|8|http://a.b/c_(d)
+[a](http://a.b/c_(d))|20|20|)
+url(http://a.b/c)|1|1|url
+url(http://a.b/c)|6|6|http://a.b/c
+url(www.a.b)|6|6|www.a.b
+# and one that has no other ends it
+http://a.b/c(d|0|0|http://a.b/c
+http://a.b/c(d|12|12|(
+http://a.b/c(d|13|13|d
+http://a.b/c(d(e)|0|0|http://a.b/c
+http://a.b/c(d(e)|15|15|e
+http://a.b/(c)(d|0|0|http://a.b/(c)
+http://a.b/c.(d|0|0|http://a.b/c
+http://a.b/c.(d|12|12|.
+http://a.b/c.(d|14|14|d
+http://a.b/c(http://d.e|18|18|http://d.e
+http://a.b/c]d|0|0|http://a.b/c
+http://a.b/c]d|13|13|d
+# Elsewhere brackets end a word
+call write(1, "x")|7|7|write
+call write(1, "x")|10|10|(
+call write(1, "x")|11|11|1
+f(x)|0|0|f
+f(x)|2|2|x
+f(x)|1|1|(
+f(x)|3|3|)
+f(x, y)|0|0|f
+primes[k]|2|2|primes
+primes[k]|7|7|k
+a.b/x_(y)|0|0|a.b/x_
+www(x)|0|0|www
+www.(x)|0|0|www
+xwww.a(x)|0|0|xwww.a
+wwww.a(x)|0|0|wwww.a
+a:/b(x)|0|0|a:/b
+((a))|2|2|a
+((a))|0|0|((
+()|0|0|(
+# Letters of other languages, and wide ones, on either half
+http://\344\270\255.b/\303\251.|7|7|http://\344\270\255.b/\303\251
+http://\344\270\255.b/\303\251.|8|8|http://\344\270\255.b/\303\251
+a\303\267b|1|1|\303\267
+# Over the end of a row: 40 columns
+see http://a.b/a-long-address/that-goes-on/in-the-next.html.|10|10|http://a.b/a-long-address/that-goes-on/in-the-next.html
+see http://a.b/a-long-address/that-goes-on/in-the-next.html.|38|38|http://a.b/a-long-address/that-goes-on/in-the-next.html
+0123456789012345678901234567890123456/a..|5|5|0123456789012345678901234567890123456/a
+0123456789012345678901234567890123456/a.b|5|5|0123456789012345678901234567890123456/a.b
+a://b/01234567890123456789012345678901(56)). x|4|4|a://b/01234567890123456789012345678901(56)
+# Dragged on: from the start of one to the end of the other
+go to http://a.b/c. now|3|8|to http://a.b/c
+go to http://a.b/c. now|8|3|to http://a.b/c
+go to http://a.b/c. now|8|21|http://a.b/c. now

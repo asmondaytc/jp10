@@ -37,6 +37,12 @@ type g
 look stdio.h
 size 80 24
 look
+wheel down 1
+look
+wheel down 3
+look
+wheel up 2
+look
 type h
 look SUMMARY
 type q

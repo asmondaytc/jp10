@@ -17,7 +17,12 @@
 #   run COMMAND       the program, in a home folder made for it
 #   type TEXT         characters, one key each
 #   key NAME BYTES    a key as xdotool names it, and what a terminal sends
+#   wheel up|down N   so many notches of the wheel over the window; without one, the
+#                     arrows it is to send: five for each, as the program asked for them
 #   wait MS
+#   comes BYTES       without a window, wait until the program has sent these, after
+#                     the last ones waited for: for what may take it a while.  After
+#                     20 seconds without them the test fails
 #   look TEXT         compare, when nothing more comes; TEXT is on the screen
 #   size COLS ROWS    compare, and then another size of the window, in characters
 #
@@ -75,7 +80,9 @@ session() {     # NAME
     # with no window
     awk '$1 == "type" { print "send " substr($0, 6) }
          $1 == "key"  { print "send " $3 }
+         $1 == "wheel" { s = ""; for (k = 0; k < 5 * $3; k++) s = s ($2 == "up" ? "\\eOA" : "\\eOB"); print "send " s }
          $1 == "wait" { print }
+         $1 == "comes" { print "expect " substr($0, 7) }
          $1 == "look" { print "quiet 200" }
          $1 == "size" { print "quiet 200"; print "resize " $3 " " $2 }' "$keys" > "$W/steps"
     new_home
@@ -104,12 +111,13 @@ session() {     # NAME
         case $line in
             type\ *) printf '%s' "$rest" | sed 's/\\\\/\\/g' | xdotool type --delay 4 --file - ;;
             key\ *) xdotool key "${rest%% *}" ;;
+            wheel\ *) xdotool mousemove --window "$id" 200 100 click --repeat "${rest#* }" --delay 10 "$([ "${rest% *}" = up ] && echo 4 || echo 5)" ;;
             wait\ *) sleep "$(echo "$rest" | awk '{ print $1 / 1000 }')" ;;
             size\ *|look*)
                 read -r at <&4
                 looks=$((looks + 1))
                 head -c "$at" "$W/sent" > "$W/now"
-                if ! shows "$W/now" block $wide $high 80 24 0 $sizes; then
+                if ! shows "$W/now" block $wide $high 80 24 kept $sizes; then
                     fail "$1 in the window shows what it sends" "place $looks, '$line': $(head -3 "$W/seen")" "$(cat "$W/err")" "$(said_so)"
                     over
                     return
@@ -143,7 +151,10 @@ awk 'BEGIN { for (k = 0; n < 10000000; k++) {
     s = sprintf("%d: the quick brown fox jumps over the lazy dog, %d times\n", k, k * 7919 % 10007)
     n += length(s); printf "%s", s } }' > "$W/ten"
 awk '{ printf "%s\r\n", $0 }' "$W/ten" > "$W/ten.sent"         # (as the terminal passes it on)
-term sh -c 'date +%s%N > "$2.from"; cat "$1"; date +%s%N > "$2.to"; echo > "$2"; read x' sh "$W/ten" "$W/ten.done"
+for back in 0 32; do                   # without the lines above the screen, and with all of them
+[ $back = 0 ] && most=10240 || most=14336
+rm -f "$W/ten.done"
+term --back $back sh -c 'date +%s%N > "$2.from"; cat "$1"; date +%s%N > "$2.to"; echo > "$2"; read x' sh "$W/ten" "$W/ten.done"
 TRIES=1200 await test -s "$W/ten.done"
 ms=$((($(cat "$W/ten.done.to") - $(cat "$W/ten.done.from")) / 1000000))
 shows "$W/ten.sent" outline 720 432 80 24 && seen=yes || seen=no
@@ -151,12 +162,13 @@ kb=$(sed -n 's/^VmHWM:[^0-9]*\([0-9]*\).*/\1/p' "/proc/$show/status")
 xdotool windowfocus --sync "$id" 2> /dev/null
 xdotool key Return
 ended 0
-if [ $seen = yes ] && [ "$status" = 0 ] && [ $ms -lt 10000 ] && [ "$kb" -lt 10240 ]; then
-    pass "10 MB at once: in less than 10 seconds and 10 MB of memory, and the end of it is there"
+if [ $seen = yes ] && [ "$status" = 0 ] && [ $ms -lt 10000 ] && [ "$kb" -lt $most ]; then
+    pass "10 MB at once with --back $back: in less than 10 seconds and $((most / 1024)) MB of memory, and the end of it is there"
 else
-    fail "10 MB at once" "$ms ms, $kb KB, seen $seen, status $status" "$(cat "$W/seen" "$W/err")"
+    fail "10 MB at once with --back $back" "$ms ms, $kb KB, seen $seen, status $status" "$(cat "$W/seen" "$W/err")"
     over
 fi
+done
 
 # ----------------------------------------------------------------------
 elif [ "$PART" = shut ]; then

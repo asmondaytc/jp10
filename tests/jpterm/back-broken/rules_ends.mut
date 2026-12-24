@@ -1,0 +1,10 @@
+# It goes on when the button is no longer held.
+file jpterm.j10
+old
+        mov 0, held
+        mov 0, drift
+        if shown = 0 { return }
+new
+        mov 0, held
+        if shown = 0 { return }
+end

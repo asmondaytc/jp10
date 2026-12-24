@@ -16,13 +16,18 @@
 #
 # With PIECE "time" it prints nothing, for measuring.  With "marks" it feeds
 # 16 bytes at a time, and looks whether each row that is another afterwards
-# is marked as changed.
+# is marked as changed.  With "wrote" it keeps the lines that go off the top,
+# and looks whether screen_wrote knows of each line that is another, wherever
+# it is now.  With "kept" it takes the bytes as they come and keeps the lines
+# that go off the top too, so that a size with more rows gets them back.
 #
 #   jpshow widths                      # the characters that do not take one column
 program jpshow
 use print
 use strings
 use heap
+use linering
+use jpline
 use jpwide
 use jpscreen
 
@@ -35,7 +40,9 @@ data    wide  : i64 = 0
         from  : i64 = 0
         now   : i64 = 0
         marks : i64 = 0
+        base  : i64 = 0                # the number of the first line in before
 buffers screen : Screen
+        ring   : Ring
         buf    : u8[SIZE]
         before : u64[2 * 200 * 100]    # the rows as they were, for marks
 
@@ -53,8 +60,13 @@ functions
     marked(rbx s: *Screen)             # ends the program if a row is another, and not marked
         changes rax, rcx, rdx, rsi, r8, r9, r11
         uses    before
+    wrote(rbx s: *Screen)              # the same for screen_wrote
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    before, base, ring
     show(rbx s: *Screen)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    spoil()                            # junk in screen and ring, so that what is read before
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, screen, ring  # it is set does not happen to be 0
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -215,6 +227,61 @@ function marked {
     } jl
 }
 
+function wrote {
+    regs  rbp y    : i64
+          r12 at   : i64
+          r13 no   : i64
+          rdi t    : *Screen
+          rdi t_   : reads *Screen
+          rax line : reads *Cell
+          rsi row  : reads *u64
+          r9  halves : i64
+          rcx k    : i64
+          rax v    : u64
+          rax r    : i32
+
+    preserve rbp, r12, r13 {
+        mov 0, y
+        loop {
+            mov base, no
+            add y, no
+            mov s.cols, at
+            shl 1, at
+            imul y, at
+            if no >= ring.first {
+                mov s, t
+                mov screen_line(t, no), line
+                mov line as reads *u64, row
+                mov s.cols, halves
+                if halves > s.line_wide { mov s.line_wide, halves }
+                shl 1, halves
+                mov 0, k
+                loop {
+                    cmp halves, k
+                    jge break
+                    mov row[k], v
+                    xor before[at], v
+                    test 1, k
+                    jz { and LOOKS, v }
+                    if v != 0 {
+                        mov s, t_
+                        mov screen_wrote(t_, no, no), r
+                        if r = 0 {
+                            call print("line ", no, " is another, and screen_wrote does not know\n")
+                            call exit(5)
+                        }
+                        break
+                    }
+                    inc at
+                    inc k
+                }
+            }
+            inc y
+            cmp s.rows, y
+        } jl
+    }
+}
+
 function show {
     regs  r12 k : i64
           rax p : *u8
@@ -257,6 +324,33 @@ function show {
     }
 }
 
+function spoil {
+    regs  rcx k : i64
+          rdx s : *Screen
+          rdx r : *Ring
+          rdi r_ : *Ring
+          rax p : *u8
+
+    lea screen, s
+    mov s as *u8, p
+    mov sizeof(Screen), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r
+    mov r as *u8, p
+    mov sizeof(Ring), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r_
+    call ring_start(r_, 0)             # none are kept, until it says so
+}
+
 function start {
     regs  rbx s     : *Screen
           rbp piece : i64
@@ -270,6 +364,9 @@ function start {
           rcx rows  : i64
           rax k     : i64
           rdx c     : u8
+          rdi rp    : *Ring
+          rsi rq    : *Ring
+          rdi t     : reads *Screen
 
     if argc = 2 {
         call widths()
@@ -277,6 +374,7 @@ function start {
     }
     if argc < 3 { call exit(2) }
     lea screen, s
+    call spoil()
     mov number(argv, 1), n
     mov n, wide
     mov number(argv, 2), n
@@ -297,13 +395,26 @@ function start {
         if c = 't' {
             mov 1, quiet
         }
+        if c = 'w' { mov 2, marks }
+        if c = 'k' { mov 3, marks }
         if c = 'm' {
             mov 1, marks
             mov 1, quiet
             mov 16, piece
         }
-        if c != 't' && c != 'm' {
+        if c >= '0' && c <= '9' {
             mov number(argv, 3), piece
+        }
+        if marks = 2 {
+            mov 1, quiet
+            mov 16, piece
+        }
+        if marks >= 2 {
+            lea ring, rp
+            mov ring_start(rp, 3000000), n
+            if n < 0 { call exit(3) }
+            lea ring, rq
+            call screen_keep(s, rq)
         }
     }
     mov 0, total
@@ -341,11 +452,18 @@ function start {
                 sub total, n
                 if now > n { mov n, now }
             }
-            if marks != 0 { call remember(s) }
+            if marks = 1 || marks = 2 { call remember(s) }
+            if marks = 2 {
+                call screen_watch(s)
+                mov s, t
+                mov screen_base(t), n
+                mov n, base
+            }
             lea buf, at
             add from, at
             call screen_feed(s, at, now)
-            if marks != 0 { call marked(s) }
+            if marks = 1 { call marked(s) }
+            if marks = 2 { call wrote(s) }
             add now, from
             add now, total
             sub now, got
@@ -353,6 +471,8 @@ function start {
     }
     if quiet = 0 { call show(s) }
     call screen_end(s)
+    lea ring, rp
+    call ring_end(rp)
     mov heap_in_use(), n
     if n != 0 { call exit(4) }
     call exit(0)

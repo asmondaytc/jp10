@@ -1,0 +1,6 @@
+# The arrows are never the ones for applications.
+file jpterm.j10
+old
+    if s.app_cursor != 0 { mov 'O', c }
+new
+end

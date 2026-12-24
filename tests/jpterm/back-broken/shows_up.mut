@@ -1,0 +1,6 @@
+# Rows that do not fit any more are not kept.
+file jpscreen.j10
+old
+                        call keep_row(t, gone)
+new
+end

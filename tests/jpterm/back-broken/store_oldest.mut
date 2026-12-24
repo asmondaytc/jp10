@@ -1,0 +1,6 @@
+# The first line there is does not move when a block is used again.
+file linering.j10
+old
+            add n, r.first
+new
+end

@@ -6,6 +6,7 @@ old
     if n > room { mov room, n }
     mov s.y, y
     mov 1, s.changed[y]
+    mov 1, s.written[y]
     call split(s, s.x, y)
     mov s.cols, k
 new
@@ -13,6 +14,7 @@ new
     sub s.x, room
     mov s.y, y
     mov 1, s.changed[y]
+    mov 1, s.written[y]
     call split(s, s.x, y)
     mov s.cols, k
 end

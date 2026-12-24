@@ -1,0 +1,7 @@
+# The memory of the lines is not given back.
+file jpterm.j10
+old
+    lea back, rg
+    call ring_end(rg)
+new
+end

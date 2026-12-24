@@ -1,0 +1,7 @@
+# What was in view stays when the program goes to the other screen.
+file jpterm.j10
+old
+    if s.other != 0 || top >= v { call to_bottom() }
+new
+    if top >= v { call to_bottom() }
+end

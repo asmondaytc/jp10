@@ -19,8 +19,8 @@ T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"
 . "$T/window.sh"
 export LC_ALL=C.UTF-8
-others= tm_place=
-trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home" $tm_place' EXIT
+others=
+trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home"' EXIT
 
 # A program that writes FILE as it is, and keeps what it is sent in $W/keys
 shown() {       # FILE [WHAT IT WRITES THEN, for printf]
@@ -71,13 +71,24 @@ if [ $n = 0 ] && [ "$(cat "$W"/model.* | wc -l)" = "$(echo $seeds | wc -w)" ]; t
 else
     fail "parts of random screens: the text the model has" "$(cat "$W"/model.* | head -12)"
 fi
+# Words: jpterm's own rule, case by case
+wrong=
+k=0
+while IFS='|' read -r line from to want; do
+    case $line in '#'*) continue ;; esac
+    k=$((k + 1))
+    got=$(printf '%b' "$(printf '%s' "$line" | sed 's/\\/\\0/g')" | "$D/jptext" 40 8 "$from" 0 "$to" 0 2; echo .)
+    [ "$got" = "$(printf '%b.' "$(printf '%s' "$want" | sed 's/\\/\\0/g')")" ] || wrong="$wrong|$line at $from to $to: \"${got%.}\", and not \"$want\""
+done < "$T/words.cases"
+if [ -z "$wrong" ] && [ $k = "$(grep -vc '^#' "$T/words.cases")" ] && [ $k -ge 108 ]; then
+    pass "a double click takes a word or a whole web address, without what ends the sentence: $k cases"
+else
+    fail "a double click takes a word or a whole web address" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"
+fi
 if command -v tmux > /dev/null; then
-    # (its socket is in TMPDIR, or in /tmp where that name is too long for one)
-    tm=${TMPDIR:-/tmp}
-    [ ${#tm} -le 65 ] || tm=/tmp
-    tm_place=$(mktemp -d "$tm/jpclip-XXXXXX") || exit 1
-    export TMUX_TMPDIR="$tm_place"
-    tm="tmux -L clip -f /dev/null"
+    # (a socket's whole path may be too long for one, so it is named from its folder)
+    cd "$W" || exit 1
+    tm="tmux -S tmux.socket -f /dev/null"
     wrong=
     for seed in 1 2 3 4 5 6; do
         cols=$((10 + seed * 7))
@@ -97,7 +108,6 @@ if command -v tmux > /dev/null; then
         done
     done
     $tm kill-server
-    rm -rf "$tm_place"
     if [ -z "$wrong" ]; then pass "lines that are too long for a row are one line, as tmux joins them"; else fail "lines too long for a row are one line, as in tmux" "$wrong"; fi
 fi
 exit 0
@@ -165,9 +175,7 @@ selected() {    # WHO: does all the steps; what is selected after each, in $W/WH
     k=0
     while read -r what; do
         k=$((k + 1))
-        "$D/clipside" own "$W/words" whole > "$W/other.$1" &   # so that what follows is new
-        other=$!
-        await grep -q ready "$W/other.$1"
+        own "$W/words" whole "other.$1"   # so that what follows is new
         sleep 0.3                      # not one more click of the last ones
         $what
         await grep -q lost "$W/other.$1"
@@ -182,7 +190,10 @@ server second -screen 0 1400x900x24
 (
     trap - EXIT
     export DISPLAY=":$number"
-    xterm -b 0 -bw 0 +sb -geometry 80x24+0+0 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
+    # (charClass: xterm's own words, only _ besides letters and digits, as it is
+    # without a setting.  Ubuntu's /etc/X11/app-defaults/XTerm sets more, for web
+    # addresses, by a patch of Ubuntu's; Debian's has that line as a comment.)
+    xterm -xrm '*charClass: 95:48' -b 0 -bw 0 +sb -geometry 80x24+0+0 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
     xterm=$!
     await test -e "$W/there"
     eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvisible --class xterm | tail -1)" | grep -E '^(WIDTH|HEIGHT)=')"
@@ -205,13 +216,16 @@ while read -r what; do
                                        # a line, and a word goes on past a wrap at a wide character
         "drag 0 11 20 11"|"drag 60 12 0 0") sed -i 's/ *$//' "$W/xterm.$k" ;;
         "drag 2 11 8 11") printf 'aces\n' > "$W/xterm.$k" ;;      # and past the text is past the line
+        # and what words are made of: words.cases has jpterm's rule
+        "clicks 2 14 1"|"clicks 2 16 1") printf '%s' '--==' > "$W/xterm.$k" ;;
+        "clicks 2 8 4"|"clicks 2 13 4") printf '%s' 'http://a.b/c_d-e?f=1&g=2' > "$W/xterm.$k" ;;
         "clicks 2 30 7") printf '\344\270\255' >> "$W/xterm.$k" ;;
     esac
     [ -s "$W/jpterm.$k" ] && cmp -s "$W/xterm.$k" "$W/jpterm.$k" \
         || wrong="$wrong|$what: \"$(cat "$W/jpterm.$k" 2> /dev/null)\", and xterm has \"$(cat "$W/xterm.$k" 2> /dev/null)\""
 done < "$W/steps"
 if [ -z "$wrong" ] && [ $k = 44 ]; then
-    pass "$k drags, double and triple clicks select what they do in xterm"
+    pass "$k drags, double and triple clicks select what they do in xterm, but for words, which web addresses are here"
 else
     fail "drags, double and triple clicks select what they do in xterm" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"
 fi
@@ -265,14 +279,11 @@ printf '\033[1;1Ho\033[4;1H' >&9
 await looks "$W/before.ppm" && goes=yes || goes="no"
 printf 'two t' > "$W/want"
 has PRIMARY && kept=yes || kept="no: \"$(cat "$W/has")\""
-"$D/clipside" own "$W/words" whole > "$W/other" &
-other=$!
-await grep -q ready "$W/other"
+own "$W/words" whole
 kill $other; wait $other 2> /dev/null
 drag 4 0 9 0
 await has PRIMARY
-"$D/clipside" own "$W/words" whole > "$W/other" &
-other=$!
+own "$W/words" whole
 await looks "$W/before.ppm" && lost=yes || lost="no"
 kill $other; wait $other 2> /dev/null
 quit
@@ -348,10 +359,10 @@ wrong=
 shown "$W/nothing"
 : > "$W/want"
 now() { printf "$1" >> "$W/want"; await sent || { tell "$2: $(od -An -tx1 "$W/keys" | tail -2), not $(od -An -tx1 "$W/want" | tail -2)"; cp "$W/keys" "$W/want"; }; }
-printf 'h\303\251 \342\202\254' | xclip -i -selection clipboard
+printf 'h\303\251 \342\202\254' | takes CLIPBOARD xclip -i -selection clipboard
 xdotool key ctrl+shift+v
 now 'h\303\251 \342\202\254' "CLIPBOARD from xclip"
-printf 'xsel one' | xsel -p -i
+printf 'xsel one' | takes PRIMARY xsel -p -i
 xdotool mousemove 100 100 click 2
 now 'xsel one' "PRIMARY from xsel"
 xterm -b 0 -bw 0 +sb -geometry 80x24+0+450 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
@@ -359,16 +370,13 @@ xterm=$!
 others="$others $xterm"
 await test -e "$W/there"
 sleep 0.2
-xdotool mousemove 1 460 mousedown 1 mousemove 60 473 mouseup 1
-sleep 0.2
+takes PRIMARY xdotool mousemove 1 460 mousedown 1 mousemove 60 473 mouseup 1
 xdotool mousemove 100 100 click 2
 now 'one two\rthree \303\251\342\202\254\344\270\255' "PRIMARY from xterm"
 kill $xterm
 wait $xterm 2> /dev/null
 printf 'caf\351 \265\n' > "$W/latin"
-"$D/clipside" own "$W/latin" latin > "$W/other" &
-other=$!
-await grep -q ready "$W/other"
+own "$W/latin" latin
 xdotool click 2
 now 'caf\303\251 \302\265\r' "from a program that has only Latin-1"
 [ "$(cat "$W/other")" = "ready
@@ -378,9 +386,7 @@ kill $other
 wait $other 2> /dev/null
 # line ends, control characters, and what is no UTF-8
 printf 'a\nb\r\nc\rd\te\001\033\010\177\302\233f\377\340\200g\0h\n\n' > "$W/odd"
-"$D/clipside" own "$W/odd" whole > "$W/other" &
-other=$!
-await grep -q ready "$W/other"
+own "$W/odd" whole
 xdotool click 2
 now 'a\rb\rc\rd\tef\357\277\275\357\277\275\357\277\275gh\r\r' "line ends, control characters and broken UTF-8"
 kill $other
@@ -388,7 +394,7 @@ wait $other 2> /dev/null
 xdotool key ctrl+c ctrl+v
 now '\003\026' "Ctrl+C and Ctrl+V, which are the program's"
 xdotool key ctrl+shift+c
-xclip -i -selection clipboard < "$W/words"
+takes CLIPBOARD xclip -i -selection clipboard < "$W/words"
 xdotool key ctrl+shift+c
 sleep 0.2
 [ "$(xclip -o -selection clipboard | cksum)" = "$(cksum < "$W/words")" ] || tell "Ctrl+Shift+C with nothing selected takes CLIPBOARD"
@@ -403,9 +409,7 @@ fi
 # Brackets, when the program asked for them
 wrong=
 printf 'ls\nrm\033[201~x\n' > "$W/command"
-"$D/clipside" own "$W/command" whole > "$W/other" &
-other=$!
-await grep -q ready "$W/other"
+own "$W/command" whole
 for one in '\033[?2004h=\033[200~ls\rrm[201~x\r\033[201~' '\033[?2004h\033[?2004l=ls\rrm[201~x\r' '\033[?2004h\033c=ls\rrm[201~x\r' \
            '\033[?2004h\033[!p=\033[200~ls\rrm[201~x\r\033[201~'; do
     shown "$W/nothing" "${one%%=*}"
@@ -428,7 +432,7 @@ term env -i HOME="$W/home/bash" TERM=xterm-256color PATH=/usr/bin:/bin LC_ALL=C.
     sh -c 'cd; exec bash --norc --noprofile -i'
 sleep 0.6
 xdotool windowfocus "$id"
-printf 'touch one\ntouch two\n' | xclip -i -selection clipboard
+printf 'touch one\ntouch two\n' | takes CLIPBOARD xclip -i -selection clipboard
 xdotool key ctrl+shift+v
 sleep 0.6
 early=$(ls "$W/home/bash")
@@ -457,9 +461,7 @@ shown "$W/nothing"
 wrong=
 : > "$W/want"
 for how in dies=0 dies=1 dies=3 other silent endless; do
-    "$D/clipside" own "$W/long" $how > "$W/other" &
-    other=$!
-    await grep -q ready "$W/other"
+    own "$W/long" $how
     xdotool mousemove 100 100 click 2
     await grep -q asked "$W/other" || wrong="$wrong $how: it is not asked."
     case $how in dies=*) await sh -c "! kill -0 $other 2> /dev/null" ;; *) sleep 0.3 ;; esac
@@ -468,9 +470,7 @@ for how in dies=0 dies=1 dies=3 other silent endless; do
     kill -0 $show 2> /dev/null || { wrong="$wrong $how: jpterm ended, $(cat "$W/err")."; break; }
     sent || { wrong="$wrong $how: a part was pasted."; : > "$W/keys"; }
     # and the next one is pasted at once, whatever became of that one
-    "$D/clipside" own "$W/good" whole > "$W/other" &
-    other=$!
-    await grep -q ready "$W/other"
+    own "$W/good" whole
     xdotool click 2
     printf good >> "$W/want"
     await sent || wrong="$wrong $how: the next one does not come."
@@ -486,9 +486,7 @@ await sent || wrong="$wrong Nobody has it: $(tail -c 40 "$W/keys")."
 for size in 1 3 1000 31999 32001; do
     file=long
     [ $size -lt 1000 ] && file=good
-    "$D/clipside" own "$W/$file" pieces=$size > "$W/other" &
-    other=$!
-    await grep -q ready "$W/other"
+    own "$W/$file" pieces=$size
     xdotool click 2
     if [ $file = long ]; then cat "$W/long.keys"; else cat "$W/good"; fi >> "$W/want"
     await sent || wrong="$wrong In pieces of $size: $(cmp "$W/keys" "$W/want")."
@@ -496,15 +494,12 @@ for size in 1 3 1000 31999 32001; do
     wait $other 2> /dev/null
 done
 # An owner whose answer comes while the next one's text does
-"$D/clipside" own "$W/long" late > "$W/other" &
-late=$!
-await grep -q ready "$W/other"
+own "$W/long" late
+late=$other
 xdotool click 2
 await grep -q asked "$W/other"
 head -n 80 "$W/long" > "$W/some"
-"$D/clipside" own "$W/some" slow > "$W/other2" &
-other=$!
-await grep -q ready "$W/other2"
+own "$W/some" slow other2
 xdotool click 2
 tr '\n' '\r' < "$W/some" >> "$W/want"
 await sent || wrong="$wrong Two at a time: $(cmp "$W/keys" "$W/want")."
@@ -527,9 +522,7 @@ wrong=
 for size in 67108865 67108864; do
     shown "$W/nothing"
     yes 'a line of thirty-one characters' | head -c $size > "$W/huge"
-    "$D/clipside" own "$W/huge" pieces=4000000 > "$W/other" &
-    other=$!
-    await grep -q ready "$W/other"
+    own "$W/huge" pieces=4000000
     xdotool mousemove 100 100 click 2
     await grep -q asked "$W/other" || wrong="$wrong $size bytes: not asked."
     k=0                                # until it has nothing more to do
@@ -557,9 +550,7 @@ else
 fi
 # with nothing to come any more, the waiting ends too, and it sleeps
 shown "$W/nothing"
-"$D/clipside" own "$W/long" silent > "$W/other" &
-other=$!
-await grep -q ready "$W/other"
+own "$W/long" silent
 xdotool mousemove 100 100 click 2
 await grep -q asked "$W/other"
 sleep 11
@@ -719,8 +710,8 @@ cp "$W/want.keys" "$W/want"
 for who in xclip xsel xterm; do
     shown "$W/nothing"
     case $who in
-        xclip) xclip -i -selection primary < "$W/text" ;;
-        xsel) xsel -p -i < "$W/text" ;;
+        xclip) takes PRIMARY xclip -i -selection primary < "$W/text" ;;
+        xsel) takes PRIMARY xsel -p -i < "$W/text" ;;
         xterm)
             rm -f "$W/there"
             xterm -b 0 -bw 0 +sb -geometry 1000x351+0+450 -fn 6x13 -e sh -c 'stty raw -echo; cat "$1"; : > "$2"; exec sleep 100' sh "$W/large" "$W/there" 2> "$W/xterm.err" &
@@ -730,8 +721,8 @@ for who in xclip xsel xterm; do
             xid=$(xdotool search --onlyvisible --class xterm | tail -1)
             eval "$(xdotool getwindowgeometry --shell "$xid" | grep -E '^(WIDTH|HEIGHT|X|Y)=')"
             sleep 0.5
-            xdotool mousemove $((X + 2)) $((Y + 5)) mousedown 1 mousemove $((X + 999 * (WIDTH / 1000) + 2)) $((Y + 350 * (HEIGHT / 351) + 5)) mouseup 1
-            from_xterm() { "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null; cmp -s "$W/has" "$W/text"; }
+            takes PRIMARY xdotool mousemove $((X + 2)) $((Y + 5)) mousedown 1 mousemove $((X + 999 * (WIDTH / 1000) + 2)) $((Y + 350 * (HEIGHT / 351) + 5)) mouseup 1
+            from_xterm() { rm -f "$W/has"; "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null; cmp -s "$W/has" "$W/text"; }
             await from_xterm || tell "xterm does not have it"
             xdotool windowraise "$id"
             ;;

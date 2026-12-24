@@ -85,11 +85,11 @@ writes "$f"
 wrong=
 shows "$f" outline 720 432 80 24 || wrong="$wrong at first: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 500 300 2> /dev/null
-shows "$f" outline 500 300 80 24 0 "$bytes" 55 16 || wrong="$wrong smaller: $(cat "$W/seen")."
+shows "$f" outline 500 300 80 24 kept "$bytes" 55 16 || wrong="$wrong smaller: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 1000 517 2> /dev/null
-shows "$f" outline 1000 517 80 24 0 "$bytes" 55 16 "$bytes" 111 28 || wrong="$wrong larger: $(cat "$W/seen")."
+shows "$f" outline 1000 517 80 24 kept "$bytes" 55 16 "$bytes" 111 28 || wrong="$wrong larger: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 5 5 2> /dev/null
-shows "$f" outline 5 5 80 24 0 "$bytes" 55 16 "$bytes" 111 28 "$bytes" 1 1 || wrong="$wrong 5 by 5: $(cat "$W/seen")."
+shows "$f" outline 5 5 80 24 kept "$bytes" 55 16 "$bytes" 111 28 "$bytes" 1 1 || wrong="$wrong 5 by 5: $(cat "$W/seen")."
 quit || wrong="$wrong it ends with $status."
 if [ -z "$wrong" ]; then
     pass "made smaller, larger, and smaller than one character: the screen for that size, and nothing beside it"
@@ -380,7 +380,7 @@ cannot 1 "jpterm: no-such-program: No such file or directory" no-such-program
 cannot 1 "jpterm: /none/x: No such file or directory" /none/x
 cannot 1 "jpterm: $W: Permission denied" "$W"
 cannot 1 "jpterm: : No such file or directory" ""
-cannot 2 "usage: jpterm [COMMAND [ARGUMENT]...]" -x
+cannot 2 "usage: jpterm [--back MB] [COMMAND [ARGUMENT]...]" -x
 rm -f "$W/ran"
 DISPLAY= cannot 1 "jpterm: DISPLAY is empty, so there is no X server to draw on" sh -c ': > "$1"' sh "$W/ran"
 [ ! -e "$W/ran" ] || said="$said without a display the program ran."

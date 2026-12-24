@@ -1,0 +1,6 @@
+# CSI 3 J leaves the lines.
+file jpscreen.j10
+old
+            if s.params[0] = 3 { call forget(s) }
+new
+end

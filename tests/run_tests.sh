@@ -1799,15 +1799,54 @@ fi      # section 12
 # ------------------------------------------------------------------
 if section 13; then
 
-# What the check at the end finds in a /tmp: a file, a folder, the lock of a
-# server that is gone, and what a program of this run still uses; not what
-# was there, nor what another program uses.
+# Every broken copy can still be made: the text it changes is where it was.  None
+# is built, so a change that moves those lines shows here, and not only in a
+# full run.  First the check itself, on a small project with four that do not
+# fit and one that does.
+BF="$OUT/broken-fit"
+rm -rf "$BF"
+mkdir -p "$BF/p/apps" "$BF/p/src" "$BF/p/tests/tools" "$BF/p/tests/mutants"
+cp tests/tools/mutate "$BF/p/tests/tools/"
+printf 'one\ntwo\ntwo\nthree\n' > "$BF/p/apps/a.j10"
+cp "$BF/p/apps/a.j10" "$BF/p/src/a.c"
+fit_mut() { printf '# %s\nfile %s\nold\n%s\nnew\n%s\nend\n' "$1" "$2" "$3" "$4" > "$BF/p/tests/$1.mut"; }     # NAME FILE OLD NEW
+fit_mut mutants/fits a.c one 1
+fit_mut gone a.j10 four 4
+fit_mut nofile b.j10 one 1
+fit_mut same a.j10 one one
+fit_mut twice a.j10 two 2
+cat > "$BF/want" << 'END'
+tests/gone.mut: its old text is not in a.j10
+tests/nofile.mut: there is not one file b.j10:
+tests/same.mut: it changes nothing
+tests/twice.mut: its old text is more than once in a.j10
+END
+if ! sh tests/broken-fit.sh "$BF/p" "$BF/work" > "$BF/said" 2>&1 && sed 's/ *$//' "$BF/said" | cmp -s - "$BF/want"; then
+    ok "a broken copy whose text is gone, there twice or left as it is, or whose file is gone, is found"
+else
+    bad "a broken copy that cannot be made is found" "$(diff "$BF/want" "$BF/said")"
+fi
+if sh tests/broken-fit.sh . "$BF/work" > "$BF/said" 2>&1; then
+    ok "all $(cat "$BF/said") broken copies can still be made from the files as they are"
+    enough broken-fit "$(cat "$BF/said")" "the broken copies that can be made"
+else
+    bad "a broken copy cannot be made from the files as they are: change its text with them" "$(cat "$BF/said")"
+fi
+
+# What the check at the end finds in a /tmp: what has a name of our tools, the
+# lock of a server that is gone, and what a program of this run uses or was
+# seen using.  Another file or folder is a note; what was there, and what
+# another program uses, is nothing.
 LF="$ROOT/$OUT/left"
 mkdir -p "$LF/was" "$LF/.X11-unix"
 sh tests/left-in-tmp.sh list "$LF" > "$OUT/left.before"
 mkdir "$LF/folder" "$LF/ours" "$LF/anothers" "$LF/told"
 : > "$LF/named"
 : > "$LF/file"
+mkdir "$LF/jp10-build-Ab12Cd"
+: > "$LF/ccAb12Cd.s"
+: > "$LF/tmp.Ab12Cd34Ef"
+: > "$LF/cstd.asm"
 echo " 999999999" > "$LF/.X7-lock"
 : > "$LF/.X11-unix/X7"
 (cd "$LF/ours" && exec sleep 60) &
@@ -1829,11 +1868,69 @@ sh tests/left-in-tmp.sh watch "$OUT/left.before" "$TMPDIR" $! "$LF"
 LEFT_SECONDS=1 sh tests/left-in-tmp.sh new "$OUT/left.before" "$TMPDIR" "$LF" 2>&1 | sed "s|^$LF/||" | sort > "$OUT/left.out"
 kill $left_pids
 wait $left_pids 2> /dev/null
-printf '%s\n' .X11-unix/X7 .X7-lock file folder our-log ours | LC_ALL=C sort > "$OUT/left.want"
+printf '%s\n' .X11-unix/X7 .X7-lock ccAb12Cd.s jp10-build-Ab12Cd our-log ours tmp.Ab12Cd34Ef \
+    "note: $LF/cstd.asm" "note: $LF/file" "note: $LF/folder" | LC_ALL=C sort > "$OUT/left.want"
 if LC_ALL=C sort "$OUT/left.out" | cmp -s - "$OUT/left.want"; then
     ok "what a run leaves in /tmp is found, and what others have there is passed over"
 else
     bad "what a run leaves in /tmp is found" "$(diff "$OUT/left.want" "$OUT/left.out")"
+fi
+# The same with a find that crashes, as the real one now and then does in /proc:
+# twice is no matter, and three times is said, also when it was while watching
+FC="$ROOT/$OUT/find-crash"
+rm -rf "$FC"
+mkdir -p "$FC/bin" "$FC/in"
+cat > "$FC/bin/find" << END
+#!/bin/sh
+ulimit -c 0
+case \$1 in
+    /proc/*)
+        echo >> "$FC/calls"
+        [ \$(wc -l < "$FC/calls") -gt \$CRASHES ] || kill -ABRT \$\$ ;;
+esac
+exec $(command -v find) "\$@"
+END
+chmod +x "$FC/bin/find"
+crash_new() {       # CRASHES: what "new" says, with that many
+    : > "$FC/calls"
+    CRASHES=$1 PATH="$FC/bin:$PATH" LEFT_SECONDS=1 \
+        sh tests/left-in-tmp.sh new "$FC/list" "$TMPDIR" "$FC/in" 2>&1
+}
+sh tests/left-in-tmp.sh list "$FC/in" > "$FC/list"
+mkdir "$FC/in/jp10-build-Ab12Cd"
+said=$(crash_new 2)
+if [ "$said" = "$FC/in/jp10-build-Ab12Cd" ] && [ "$(wc -l < "$FC/calls")" = 3 ]; then
+    ok "a find that crashes twice is run again, and what was left is found"
+else
+    bad "a find that crashes twice is run again" "$(wc -l < "$FC/calls") calls: $said"
+fi
+said=$(crash_new 99)
+: > "$FC/calls"
+sleep 1 &
+CRASHES=99 PATH="$FC/bin:$PATH" sh tests/left-in-tmp.sh watch "$FC/list" "$TMPDIR" $! "$FC/in"
+rmdir "$FC/in/jp10-build-Ab12Cd"
+watched=$(crash_new 0)
+case "$said|$watched" in
+    *"find crashed three times"*"|"*"find crashed three times"*)
+        ok "a find that crashes three times is a mistake, also while watching" ;;
+    *) bad "a find that crashes three times is a mistake, also while watching" "$said | $watched" ;;
+esac
+# Nothing in tests/ names /tmp, but for what tests/tmp.allowed has
+in_tests=$(find Makefile tests editor/tests -path tests/out -prune -o -type f \
+    ! -name '*.md' ! -name '*.expected' ! -name 'tmp.*' -print 2> /dev/null | xargs grep -lI '/tmp')
+echo 'tests/tmp.sample|rm -f "/tmp/.X' > "$LF/allowed"
+found=$(sh tests/left-in-tmp.sh names "$LF/allowed" tests/tmp.sample | cut -d: -f2 | tr '\n' ' ')
+if [ "$found" = "2 3 4 5 " ]; then
+    ok "a script that writes to /tmp by name is found"
+else
+    bad "a script that writes to /tmp by name is found" "lines $found"
+fi
+found=$(sh tests/left-in-tmp.sh names tests/tmp.allowed $in_tests)
+if [ -z "$found" ] && [ -n "$in_tests" ]; then
+    ok "no test script writes to /tmp by name"
+else
+    bad "no test script writes to /tmp by name" "$(printf '%s\n' "$found" | head -20)" \
+        "(write to \$TMPDIR or tests/out; tests/tmp.allowed has the few that must)"
 fi
 
 command_error "a file that does not end in .j10" 1 \
@@ -6022,7 +6119,7 @@ JT=tests/jpterm
 js_random=$(q 400 4000)
 js_build() {        # DIR KIND [MUT]
     mkdir -p "$1/work"
-    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
+    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpline.j10 apps/jpterm/linering.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
     jbuild $2 "$1/jpshow.j10" > "$1/build.out" 2>&1
 }
@@ -6321,6 +6418,91 @@ else
 fi
 fi      # section 33
 
+# ----------------------------------------------------------------------
+# 34. Stage 12: the lines above the screen in jpterm
+# ----------------------------------------------------------------------
+if section 34; then
+
+# tests/jpterm/back.sh, whose parts without a window are tests/tools/ringagree
+# against the two libraries, and with one xterm, and pictures of the window.
+JB="$OUT/jpback"
+rm -rf "$JB"
+mkdir -p "$JB"
+JT=tests/jpterm
+jb_missing=""
+for tool in Xvfb xdotool xterm; do
+    have $tool || jb_missing="$jb_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] || jb_missing="$jb_missing Xlib's headers"
+jb_build() {        # DIR KIND [MUT]: the program, jpterm-heap, which counts its memory, and the drivers
+    mkdir -p "$1/heap"
+    cp apps/jpterm/*.j10 $JT/jptext.j10 $JT/jpshow.j10 $JT/ringdrive.j10 "$JB/xside" "$JB/clipside" \
+        tests/tools/ringagree tests/tools/screenagree tests/tools/termscene tests/tools/fontpaint "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    cp "$1"/*.j10 "$1/heap/"
+    tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
+    for p in jpterm jptext jpshow ringdrive heap/jpterm; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+    mv "$1/heap/jpterm" "$1/jpterm-heap"
+}
+if [ -n "$jb_missing" ]; then
+    skip "the lines above the screen in jpterm, on X displays of its own (section 34)" \
+        "${jb_missing# } (Debian and Ubuntu: apt install xvfb xdotool xterm libx11-dev)" $(count_of jpback)
+elif ! { gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/xside" tests/tools/xside.c -lX11 \
+         && gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/clipside" tests/tools/clipside.c -lX11; } > "$JB/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c and clipside.c build" "$(head -5 "$JB/gcc.err")"
+else
+    jb_parts="store same wheel shows rules"
+    have tmux || skip "all that was kept against tmux (section 34)" "tmux (Debian and Ubuntu: apt install tmux)" 3
+    for kind in normal junk check; do
+        jb_build "$JB/$kind" $kind || bad "jpterm and its drivers build ($kind build)" "$(head -4 "$JB/$kind/build.out")"
+    done
+    jb_broken() {       # MUT: the part its name begins with
+        JP10_BROKEN=1
+        export JP10_BROKEN
+        short=$(basename "$1" .mut)
+        jb_build "$JB/$short" normal "$1" || return
+        sh $JT/back.sh "$JB/$short" normal ${short%%_*} > "$JB/$short/back.out" 2>&1
+    }
+    n=0                 # (they wait most of the time)
+    for one in $(for part in $jb_parts; do echo normal/$part junk/$part check/$part; done) $JT/back-broken/*.mut; do
+        case $one in
+            *.mut) jb_broken "$one" & ;;
+            *) [ ! -x "$JB/${one%/*}/jpterm-heap" ] \
+                   || sh $JT/back.sh "$JB/${one%/*}" ${one%/*} ${one#*/} > "$JB/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $jb_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$JB/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "jpterm's saved lines ran their tests ($part, $kind build)" "$(tail -3 "$JB/$kind/$part.out")"
+        done
+    done
+    for mut in $JT/back-broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$JB/$short/back.out" ]; then
+            bad "the saved lines' broken copy $short builds and runs" "$(head -4 "$JB/$short/build.out")"
+        elif grep -q '^FAIL ' "$JB/$short/back.out"; then
+            ok "broken copy of the saved lines caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JB/$short/back.out" | cut -c6-))"
+        else
+            bad "broken copy of the saved lines not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 34
+
 section_end
 
 ls -la --time-style=+%s lib > "$OUT/lib.after"
@@ -6332,12 +6514,13 @@ fi
 # (not in tests/sabotage.sh, where many run at once with tools that fail)
 if [ "$JP10_TMP_CHECK" != 0 ]; then
     left=$(sh tests/left-in-tmp.sh new "$OUT/tmp.before" "$TMPDIR" 2>&1)
-    if [ -z "$left" ]; then
+    ours=$(printf '%s\n' "$left" | grep -v '^note: ')
+    if [ -z "$ours" ]; then
         ok "the tests left nothing new in /tmp"
     else
-        bad "the tests left nothing new in /tmp" "$(printf '%s\n' "$left" | head -8)" \
-            "(it can be another program's that made it within a second: this cannot tell)"
+        bad "the tests left nothing new in /tmp" "$(printf '%s\n' "$ours" | head -8)"
     fi
+    printf '%s\n' "$left" | sed -n 's/^note: /note  new in \/tmp, and not known to be of this run: /p'
 fi
 
 echo

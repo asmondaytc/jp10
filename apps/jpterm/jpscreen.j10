@@ -20,6 +20,8 @@
 # COLOR_RGB + 0xRRGGBB.
 library jpscreen
 use heap
+use linering
+use jpline
 use jpwide
 
 const   public MOST_COLS  = 1000
@@ -36,21 +38,6 @@ const   public MOST_COLS  = 1000
         public COLOR_INDEX   = 0x1000000
         public COLOR_RGB     = 0x2000000
 
-        public CELL_BOLD    = 1        # the first three are xwin's STYLE_
-        public CELL_UNDER   = 2
-        public CELL_STRIKE  = 4
-        public CELL_DIM     = 8
-        public CELL_ITALIC  = 16
-        public CELL_BLINK   = 32
-        public CELL_REVERSE = 64
-        public CELL_HIDDEN  = 128
-        public CELL_WIDE    = 256      # the left half of a wide character
-        public CELL_TAIL    = 512      # its right half; ch is 0
-        public CELL_JOINED  = 1024     # in a row's last cell: its line goes on in the next row
-        public CELL_SKIP    = 2048     # and with it: this cell is not in the line, as a wide
-                                       # character did not fit there
-        public CELL_LOOKS   = 1023     # all the others
-
         NO_COLOR   = 0xFFFFFFFF
 
         AT_TEXT   = 0                  # where in a sequence it is
@@ -62,13 +49,7 @@ const   public MOST_COLS  = 1000
         AT_OSC    = 6                  # after ESC ]
         AT_STRING = 7                  # after ESC P, X, ^ or _
 
-struct  public Cell {
-            ch    : u32
-            fore  : u32
-            back  : u32
-            style : u32
-        }
-        public Saved {                 # what ESC 7 saves
+struct  public Saved {                 # what ESC 7 saves
             x       : i64
             y       : i64
             fore    : u32
@@ -97,6 +78,8 @@ struct  public Cell {
             origin   : i32             # rows count from top
             app_cursor : i32           # the arrows send ESC O A
             app_pad  : i32
+            wheel    : i32             # 1: on the other screen the wheel sends arrows, ?1007
+            mouse    : i32             # 1: the program asked to be told about the mouse
             paste    : i32             # a paste comes in brackets, ESC [ 200 ~ and 201 ~
             _pad     : i32
             other    : i32             # 1: the other screen, which full-screen programs use
@@ -124,7 +107,18 @@ struct  public Cell {
             mains    : *Cell[MOST_ROWS]
             others   : *Cell[MOST_ROWS]
             saved    : Saved[2]        # one for each screen
-            changed  : u8[MOST_ROWS]
+            changed  : u8[MOST_ROWS]   # 1: to be drawn; whoever draws takes it away
+            written  : u8[MOST_ROWS]   # 1: another text; it moves with its row, where changed does not
+            kept     : *Ring           # the lines that went off the top, or 0
+            wrote_from : i64           # which of them were written before they went, from the
+            wrote_to : i64             # first to the last; none when from is the larger
+            old_is   : i64             # the one in old_cells, or -1, and the same two of it
+            old_wide : i64
+            line_wide : i64            # of the line that screen_line gave: its cells,
+            line_marks : u32           # and its CELL_JOINED and CELL_SKIP
+            old_marks : u32
+            old_cells : Cell[MOST_COLS]            # a line that is off the screen
+            packed   : u8[16 * MOST_COLS + 8]
             tabs     : u8[MOST_COLS]
         }
 
@@ -156,6 +150,26 @@ functions
     public screen_row(rdi s: reads *Screen, rsi y: i64)
         returns rax reads *Cell
         changes rcx
+    # Lines that leave the top of the main screen go to this ring from now on,
+    # and those of a row come back when the screen gets more rows.
+    public screen_keep(rdi s: *Screen, rsi ring: *Ring)
+        changes rax
+    # Every line has a number: the ring's have theirs, and those on the screen
+    # go on from there.  This is the first of these.
+    public screen_base(rdi s: reads *Screen)
+        returns rax i64
+    # The cells of a line, on the screen or in the ring, and in s.line_wide and
+    # s.line_marks how many it has, at least s.cols, and whether it goes on.
+    # Good until the next one.
+    public screen_line(rdi s: *Screen, rsi number: i64)
+        returns rax reads *Cell
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # Was one of these lines written since the last screen_watch?
+    public screen_watch(rdi s: *Screen)
+        changes rcx
+    public screen_wrote(rdi s: reads *Screen, rsi from: i64, rdx to: i64)
+        returns rax i32
+        changes rcx, rsi, rdx
     public char_width(rdi c: u32)      # 0, 1 or 2 columns
         returns rax i64
         changes rcx, rdx, rsi
@@ -166,6 +180,12 @@ functions
         changes rcx, rdi
     rows_changed(rbx s: *Screen, rcx from: i64, rdx to: i64)
         changes rcx
+    keep_row(rbx s: *Screen, rdi row: reads *Cell)               # it goes to the ring
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    forget(rbx s: *Screen)             # the ring is empty
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    bring_back(rbx s: *Screen, rdi at: *Cell, rbp cols: i64, r14 n: i64)     # the newest n lines
+        changes rax, rcx, rdx, rsi, rdi, r8-r11    # of the ring, into rows of so many cells
     split(rbx s: *Screen, rcx x: i64, rdx y: i64)   # no wide character lies across the left edge of x
         changes rax, rcx
     erase(rbx s: *Screen, rdx y: i64, r8 from: i64, r9 to: i64)  # row y, from up to to
@@ -264,6 +284,7 @@ function rows_changed {
         cmp to, from
         jg break
         mov 1, s.changed[from]
+        mov 1, s.written[from]
         inc from
     }
 }
@@ -298,6 +319,7 @@ function erase {
     call split(s, from, y)
     call split(s, to, y)
     mov 1, s.changed[y]
+    mov 1, s.written[y]
     mov s.lines, lines
     mov lines[y], at
     mov from, skip
@@ -307,21 +329,49 @@ function erase {
     call fill(at, to, s.back)
 }
 
+# What leaves the first row of the main screen is kept, as in xterm: also when
+# only some rows scroll, or CSI M takes it out.
 function scroll_up {
+    stack keep : i32
     regs  rdx lines : **Cell
           rcx k     : i64
           rax first : *Cell            # the row that goes, and comes back empty
           rdi next  : *Cell
+          rdi gone  : reads *Cell
+          rdi b     : u8
           r10 rows  : i64
 
     mov s.bottom, rows
     sub top, rows
     inc rows
     if n > rows { mov rows, n }
+    mov 0, keep
+    if top = 0 && s.other = 0 && s.kept != 0 { mov 1, keep }
     loop {
         cmp 0, n
         jle break
         mov s.lines, lines
+        if keep != 0 {
+            preserve r8, r9, r10, r11 {
+                mov lines[0], gone
+                call keep_row(s, gone)
+            }
+            mov s.lines, lines
+            mov 0, k                   # the marks go up with their lines
+            loop {
+                cmp s.bottom, k
+                jge break
+                mov s.written[k + 1], b
+                mov b, s.written[k]
+                inc k
+            }
+            loop {                     # and here are others now
+                cmp s.rows, k
+                jge break
+                mov 1, s.written[k]
+                inc k
+            }
+        }
         mov lines[top], first
         mov top, k
         loop {
@@ -335,7 +385,244 @@ function scroll_up {
         call fill(first, s.cols, s.back)
         dec n
     }
-    call rows_changed(s, top, s.bottom)
+    if keep = 0 {
+        call rows_changed(s, top, s.bottom)
+        return
+    }
+    mov top, k
+    loop {
+        cmp s.bottom, k
+        jg break
+        mov 1, s.changed[k]
+        inc k
+    }
+}
+
+function keep_row {
+    regs  r12 cells : reads *Cell
+          rax n  : i64
+          rcx no : i64
+          rdi r  : *Ring
+          rdi c  : reads *Cell
+          rsi p  : reads *u8
+          rdx to : *u8
+
+    preserve r12 {
+        mov row, cells
+        mov s.kept, r
+        if s.written[0] != 0 {
+            mov r.next, no
+            if s.wrote_from > no { mov no, s.wrote_from }
+            mov no, s.wrote_to
+        }
+        mov 0, n
+        if r.most > 0 {
+            mov cells, c
+            lea s.packed, to
+            mov line_pack(c, s.cols, to), n
+        }
+        mov s.kept, r
+        lea s.packed, p
+        call ring_add(r, p, n)
+    }
+}
+
+function forget {
+    regs  rdi r : *Ring
+
+    if s.kept = 0 { return }
+    mov s.kept, r
+    call ring_clear(r)
+}
+
+# The oldest of them goes in the first row.  A line of another width is cut,
+# or is no longer one with the row after it.
+function bring_back {
+    stack size : i64
+    regs  r12 to   : *Cell
+          r13 no   : i64
+          r15 left : i64
+          rdi r    : *Ring
+          rsi m    : i64
+          rdx sp   : *i64
+          rax p    : reads *u8
+          rcx keep : reads *u8
+          rax v    : i64
+          rax marks : u32
+          rcx last : *Cell
+          rdi from : reads *u8
+          rsi into : *Cell
+
+    preserve r12, r13, r15 {
+        mov at, to
+        mov s.kept, r
+        mov r.next, no
+        sub n, no
+        mov n, left
+        loop {
+            cmp 0, left
+            jle break
+            mov s.kept, r
+            lea size, sp
+            mov ring_get(r, no, sp), p
+            if p != 0 {                # it is there: they were counted
+                mov p, from
+                preserve rdi {
+                    mov to, into
+                    mov line_unpack(from, into, cols), v
+                }
+                if v = cols {
+                    mov line_marks(from), marks
+                    mov cols, m
+                    dec m
+                    imul sizeof(Cell), m
+                    mov to, last
+                    add m, last
+                    or marks, last.style
+                }
+            }
+            mov cols, m
+            imul sizeof(Cell), m
+            add m, to
+            inc no
+            dec left
+        }
+        mov s.kept, r
+        call ring_cut(r, n)
+        mov -1, s.old_is
+    }
+}
+
+function screen_keep {
+    mov ring, s.kept
+    mov -1, s.old_is
+}
+
+function screen_base {
+    regs  rax r : reads *Ring
+
+    if s.kept = 0 { return 0 }
+    mov s.kept, r
+    return r.next
+}
+
+function screen_line {
+    stack size : i64
+          base : i64
+    regs  rbx t    : *Screen
+          r12 no   : i64
+          rdi ts   : reads *Screen
+          rax v    : i64
+          rax u    : u32
+          rcx y    : i64
+          rdx lines : **Cell
+          rax at   : *Cell
+          rdi r    : *Ring
+          rdx sp   : *i64
+          rax p    : reads *u8
+          rbp from : reads *u8
+          rdi f    : reads *u8
+          rsi to   : *Cell
+          rdx cols : i64
+          rdi out  : *Cell
+
+    preserve rbx, r12, rbp {
+        mov s, t
+        mov number, no
+        mov t, ts
+        mov screen_base(ts), v
+        mov no, y
+        sub v, y
+        if y >= 0 {                    # on the screen
+            mov v, base
+            mov t.lines, lines
+            mov lines[y], at
+            mov t.cols, y
+            mov y, t.line_wide
+            dec y
+            mov at[y].style, u
+            and CELL_JOINED + CELL_SKIP, u
+            mov u, t.line_marks
+            mov no, y
+            sub base, y
+            mov lines[y], at
+            return at
+        }
+        if no != t.old_is {
+            mov t.kept, r
+            lea size, sp
+            mov ring_get(r, no, sp), p
+            mov p, from
+            if from = 0 {              # it is not there: an empty one
+                mov t.cols, y
+                lea t.old_cells, out
+                call fill(out, y, COLOR_DEFAULT)
+                mov t.cols, v
+                mov v, t.line_wide
+                mov 0, t.line_marks
+                mov -1, t.old_is
+                lea t.old_cells, at
+                return at
+            }
+            mov from, f
+            lea t.old_cells, to
+            mov line_unpack(f, to, t.cols), v
+            if v > t.cols {            # longer than the screen is wide now: all of it
+                mov v, cols
+                mov from, f
+                lea t.old_cells, to
+                mov line_unpack(f, to, cols), v
+            }
+            mov v, t.old_wide
+            mov from, f
+            mov line_marks(f), u
+            mov u, t.old_marks
+            mov t.cols, y
+            if u = 0 && y > t.old_wide { mov y, t.old_wide }
+            mov no, t.old_is
+        }
+        mov t.old_wide, y
+        mov y, t.line_wide
+        mov t.old_marks, u
+        mov u, t.line_marks
+        lea t.old_cells, at
+        return at
+    }
+}
+
+function screen_watch {
+    regs  rcx k : i64
+
+    mov 0, k
+    loop {
+        mov 0, s.written[k]
+        inc k
+        cmp s.rows, k
+    } jl
+    mov 0x7FFFFFFFFFFFFFFF, k
+    mov k, s.wrote_from
+    mov -1, s.wrote_to
+}
+
+function screen_wrote {
+    regs  rcx base : i64
+          rax r    : reads *Ring
+
+    if from <= s.wrote_to && to >= s.wrote_from { return 1 }
+    mov 0, base
+    if s.kept != 0 {
+        mov s.kept, r
+        mov r.next, base
+    }
+    sub base, from
+    sub base, to
+    if from < 0 { mov 0, from }
+    loop {
+        if from > to || from >= s.rows { break }
+        if s.written[from] != 0 { return 1 }
+        inc from
+    }
+    return 0
 }
 
 function scroll_down {
@@ -425,6 +712,7 @@ function open_cells {
     if n > room { mov room, n }
     mov s.y, y
     mov 1, s.changed[y]
+    mov 1, s.written[y]
     call split(s, s.x, y)
     mov s.cols, k
     sub n, k
@@ -468,6 +756,7 @@ function close_cells {
     if n > room { mov room, n }
     mov s.y, y
     mov 1, s.changed[y]
+    mov 1, s.written[y]
     call split(s, s.x, y)
     mov s.x, k
     add n, k
@@ -590,6 +879,7 @@ function put {
         add wide, x
         call split(s, x, y)
         mov 1, s.changed[y]
+        mov 1, s.written[y]
         mov s.lines, lines
         mov lines[y], at
         mov s.x, x
@@ -669,6 +959,7 @@ function run {
     if done > 0 {
         mov s.y, y
         mov 1, s.changed[y]
+        mov 1, s.written[y]
         add done, s.x
         mov p[done - 1], b
         mov b, s.last
@@ -834,6 +1125,8 @@ function reset {
 
     call plain(s)
     mov 0, s.paste
+    mov 1, s.wheel
+    mov 0, s.mouse
     mov 0, s.state
     mov 0, s.need
     mov 0, s.last
@@ -846,6 +1139,7 @@ function reset {
     mov rows, s.lines
     call first_tabs(s)
     call empty_all(s)
+    preserve r10, r11 { call forget(s) }
 }
 
 function tell {
@@ -1179,6 +1473,8 @@ function mode {
     if m = 7 { mov on, s.autowrap }
     if m = 25 { mov on, s.visible }
     if m = 2004 { mov on, s.paste }
+    if m = 1007 { mov on, s.wheel }
+    if m = 9 || (m >= 1000 && m <= 1003) { mov on, s.mouse }
     if m = 47 || m = 1047 || m = 1049 {
         call use_other(s, m, on)
         return
@@ -1318,6 +1614,7 @@ function csi {
         mov move(s, c), on
         if on != 0 { return }
         if was = 'J' {
+            if s.params[0] = 3 { call forget(s) }
             if s.params[0] > 2 { return }
             mov 0, k                   # whole rows, from k to n - 1
             mov s.rows, n
@@ -1808,11 +2105,18 @@ function carry {
 }
 
 function screen_size {
-    regs  rbx t     : *Screen
+    stack down : i64                   # how many come back from the ring
+          row  : i64
+    regs  rdi r     : *Ring
+          rdi gone  : reads *Cell
+          rdi to    : *Cell
+          rdx first : *Cell
+          rbx t     : *Screen
           rbp wide  : i64
           r12 high  : i64
           r13 block : *Cell            # the main screen's rows, and the other's
           r14 half  : *Cell
+          r14 some  : i64
           r15 up    : i64              # how many rows go off the top
           rcx n     : i64
           rcx size  : i64
@@ -1844,14 +2148,54 @@ function screen_size {
             # the main screen first, with the row its cursor is in, or was
             lea t.mains, lines
             mov lines, t.lines
-            call trim(t, wide)
             mov t.y, up
             if t.other != 0 { mov t.saved[0].y, up }
             sub high, up
             inc up
             if up < 0 { mov 0, up }
+            mov 0, down
+            if t.kept != 0 {
+                mov t.kept, r
+                if up > 0 {            # as they are, before they are cut
+                    mov 0, y
+                    mov y, row
+                    loop {
+                        mov t.mains[y], gone
+                        call keep_row(t, gone)
+                        inc row
+                        mov row, y
+                        cmp up, y
+                    } jl
+                } else {               # those that went last come back
+                    mov high, y
+                    sub t.rows, y
+                    if y > 0 {
+                        mov r.next, n
+                        sub r.first, n
+                        if y > n { mov n, y }
+                        mov y, down
+                    }
+                }
+            }
+            call trim(t, wide)
+            if down > 0 {
+                preserve r14 {
+                    mov down, some
+                    mov block, to
+                    call bring_back(t, to, wide, some)
+                }
+            }
+            mov down, n
+            imul wide, n
+            imul sizeof(Cell), n
+            mov block, first
+            add n, first
             lea t.mains, lines
-            call carry(t, block, lines, wide, high, up)
+            preserve r12 {
+                sub down, high
+                call carry(t, first, lines, wide, high, up)
+            }
+            sub down, up
             sub up, t.saved[0].y
             if t.other != 0 {
                 lea t.others, lines
@@ -1884,6 +2228,7 @@ function screen_size {
         mov high, y
         dec y
         mov y, t.bottom
+        mov -1, t.old_is
         call rows_changed(t, 0, y)
         call go(t, t.x, t.y)
         if up != 0 { mov 1, t.wrapped }
@@ -1898,6 +2243,14 @@ function screen_start {
 
     preserve rbx {
         mov s, t
+        mov 0, t.kept
+        mov -1, t.old_is
+        mov 0, t.old_wide
+        mov 0, t.old_marks
+        mov 0, t.line_wide
+        mov 0, t.line_marks
+        mov 0, t.wrote_from
+        mov -1, t.wrote_to
         mov 0, t.cells
         mov 0, t.cols
         mov 0, t.rows

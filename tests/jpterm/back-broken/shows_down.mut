@@ -1,0 +1,7 @@
+# More rows are added below, and no line comes back.
+file jpscreen.j10
+old
+                        mov y, down
+new
+                        mov 0, down
+end

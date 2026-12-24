@@ -1,0 +1,6 @@
+# A new screen does not say that it keeps no lines.
+file jpscreen.j10
+old
+        mov 0, t.kept
+new
+end

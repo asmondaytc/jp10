@@ -1,0 +1,11 @@
+# The wheel sends Up for Down.
+file jpterm.j10
+old
+    mov 'B', c
+    if n < 0 {
+        mov 'A', c
+new
+    mov 'A', c
+    if n < 0 {
+        mov 'B', c
+end

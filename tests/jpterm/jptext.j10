@@ -1,18 +1,24 @@
 ######################################################################
 ##  jptext.j10: what of a screen is selected from one place to another
 ######################################################################
-#   jptext COLS ROWS X0 Y0 X1 Y1 BY < BYTES
+#   jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]] < BYTES
 #
 # The bytes go to a screen of that size, and it writes the text from the one
 # place to the other: BY is 1 for characters, 2 for words, 3 for lines.  With
 # BY 0 it writes every row, joined where lines go on, as tmux does with
 # capture-pane -J; spaces at the end of a line are left out.
+#
+# With LIMIT the lines that go off the top are kept in so many bytes: Y0 and
+# Y1 are below 0 for those, and BY 0 begins with the oldest.  Then the screen
+# gets another size, if there is one.
 program jptext
 use print
 use heap
 use files
 use strbuf
 use strings
+use linering
+use jpline
 use jpwide
 use jpscreen
 use xsyms
@@ -23,14 +29,44 @@ use jpselect
 const   CHUNK = 65536
 
 buffers screen : Screen
+        ring   : Ring
         part   : Range
         bytes  : u8[CHUNK]
-        given  : i64[8]
+        given  : i64[11]
 
 functions
+    spoil()                            # junk in screen and ring, so that what is read before
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, screen, ring  # it is set does not happen to be 0
     start(r14 argc: i64, r15 argv: **u8)
 
 code
+function spoil {
+    regs  rcx k : i64
+          rdx s : *Screen
+          rdx r : *Ring
+          rdi r_ : *Ring
+          rax p : *u8
+
+    lea screen, s
+    mov s as *u8, p
+    mov sizeof(Screen), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r
+    mov r as *u8, p
+    mov sizeof(Ring), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r_
+    call ring_start(r_, 0)             # none are kept, until it says so
+}
+
 function start {
     stack n  : i64
     regs  rbx k   : i64
@@ -47,9 +83,12 @@ function start {
           rax text_ : *u8
           r12 s_  : *u8
           rdx left : i64
+          rdi rp   : *Ring
+          rsi rq   : *Ring
+          rdi t_   : reads *Screen
 
-    if argc != 8 {
-        call eprint("usage: jptext COLS ROWS X0 Y0 X1 Y1 BY < BYTES\n")
+    if argc != 8 && argc != 9 && argc != 11 {
+        call eprint("usage: jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]] < BYTES\n")
         call exit(2)
     }
     mov 1, k
@@ -58,12 +97,21 @@ function start {
         mov str_to_i64(argv[k], out), r
         if r != 0 { call exit(2) }
         inc k
-        cmp 8, k
+        cmp argc, k
     } jl
     lea screen, s
+    call spoil()
     mov s, t
     mov screen_start(t, given[1], given[2]), r
     if r < 0 { call exit(2) }
+    if argc > 8 {
+        lea ring, rp
+        mov ring_start(rp, given[8]), r
+        if r < 0 { call exit(2) }
+        mov s, t
+        lea ring, rq
+        call screen_keep(t, rq)
+    }
     loop {
         lea bytes, q
         mov read(0, q, CHUNK), r
@@ -73,6 +121,19 @@ function start {
         lea bytes, p
         call screen_feed(t, p, r)
     }
+    if argc > 10 {
+        mov s, t
+        mov screen_size(t, given[9], given[10]), r
+        if r < 0 { call exit(2) }
+        mov given[9], v
+        mov v, given[1]
+        mov given[10], v
+        mov v, given[2]
+    }
+    mov s, t_                          # rows are lines, by their number
+    mov screen_base(t_), r
+    add r, given[4]
+    add r, given[6]
     mov given[3], v
     mov v, part.x0
     mov given[4], v
@@ -85,12 +146,16 @@ function start {
     lea part, rg
     if given[7] = 0 {
         mov 0, part.x0
-        mov 0, part.y0
+        mov ring.first, v
+        mov v, part.y0
         mov given[1], v
         inc v
         mov v, part.x1
         mov given[2], v
         dec v
+        mov s, t_
+        mov screen_base(t_), r
+        add r, v
         mov v, part.y1
     } else {
         fit given[7], by
@@ -116,6 +181,8 @@ function start {
     call heap_free(s_)
     mov s, t
     call screen_end(t)
+    lea ring, rp
+    call ring_end(rp)
     mov heap_in_use(), r
     if r != 0 { call exit(3) }
     call exit(0)

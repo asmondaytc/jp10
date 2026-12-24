@@ -1,0 +1,6 @@
+# Above the window with the button held, the lines stay.
+file jpterm.j10
+old
+            if e.y < 0 { mov -1, v }
+new
+end

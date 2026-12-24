@@ -1,0 +1,10 @@
+# The block found last is still taken for the same one when it is used again.
+file linering.j10
+old
+            mov -1, r.near
+        }
+        mov r.count, k
+new
+        }
+        mov r.count, k
+end

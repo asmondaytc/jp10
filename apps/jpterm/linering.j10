@@ -1,0 +1,422 @@
+######################################################################
+##  linering.j10: many lines in little memory, the oldest going first
+######################################################################
+# A ring keeps the last lines it was given, as many as go into the memory it
+# may have.  It knows a line as bytes, and nothing of what they mean.
+#
+# Every line has a number, from 0 on, and keeps it for good: the ring has
+# those from first up to next, without next.  ring_cut takes the newest away
+# again, and their numbers are given out once more.
+#
+# The memory comes in blocks of RING_BLOCK bytes, each when it is needed, so that a
+# ring with few lines is small.  At the limit the oldest block goes, with all
+# that is in it, and is used again.  Many small blocks, and not one large one:
+# a system that gives memory in pages of 2 MB would give one for a single line.
+#
+# A line is found by its number: which block by halving, and then along it.
+# The place of the last one is kept, so the one after it is found at once.
+library linering
+use heap
+
+const   public RING_BLOCK = 131072          # what one block takes from the system, all told
+        ROOM = RING_BLOCK - 32              # what goes into it: the heap has something around it
+        public RING_LINE = ROOM - 4    # bytes of one line, at most
+
+struct  public RingBlock {             # a block: lines, each with its length in front, 4 bytes,
+            at    : *u8                # and starting at a multiple of 4
+            used  : i64
+            first : i64                # its first line's number
+            count : i64
+        }
+        public Ring {
+            first  : i64               # the oldest line there is
+            next   : i64               # the number the next one gets
+            most   : i64               # how many blocks it may have; 0: it only counts
+            pieces : *RingBlock            # room for so many, going round
+            oldest : i64               # which of them is the oldest
+            count  : i64               # how many there are
+            near   : i64               # a line whose place is known, or -1
+            near_piece : i64           # how many blocks after the oldest,
+            near_at : i64              # and where in it
+        }
+
+functions
+    # limit: bytes, in whole blocks but at least one; with 0 no line is kept,
+    # and they are only counted.
+    public ring_start(rdi r: *Ring, rsi limit: i64)
+        returns rax i64                # 0, or -1: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public ring_end(rdi r: *Ring)      # safe twice
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # A copy of these bytes is the newest line.  When there is no memory for
+    # another block the oldest is used again, and without one it is not kept.
+    public ring_add(rdi r: *Ring, rsi p: reads *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # A line, and in size how long it is; 0 when it is not there.  It is good
+    # until the next change of the ring.
+    public ring_get(rdi r: *Ring, rsi number: i64, rdx size: *i64)
+        returns rax p: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public ring_cut(rdi r: *Ring, rsi n: i64)      # the newest n lines go
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public ring_clear(rdi r: *Ring)    # all go, and their memory; the numbers go on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public ring_memory(rdi r: reads *Ring)         # bytes its blocks take
+        returns rax i64
+
+    # ---- the library's own ----
+    piece(rdi r: *Ring, rcx k: i64)    # the one that is k after the oldest
+        returns rax p: *RingBlock
+        changes rcx
+    another(rbx r: *Ring)              # an empty block, the newest
+        returns rax p: *RingBlock          # 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    find(rdi r: *Ring, rsi number: i64)            # near goes to this line, which is there
+        returns rax at: *u8            # its length, and then the line
+        changes rcx, rdx, r8-r11
+
+code
+function ring_start {
+    regs  rbx t : *Ring
+          rax p : *u8
+          rdi size : i64
+
+    preserve rbx {
+        mov r, t
+        mov 0, t.first
+        mov 0, t.next
+        mov 0, t.pieces
+        mov 0, t.oldest
+        mov 0, t.count
+        mov -1, t.near
+        mov 0, t.near_piece
+        mov 0, t.near_at
+        mov 0, t.most
+        if limit <= 0 { return 0 }
+        mov limit, size
+        idiv RING_BLOCK, size -> size, _
+        if size = 0 { mov 1, size }
+        mov size, t.most
+        imul sizeof(RingBlock), size
+        mov heap_alloc(size), p
+        if p = 0 {
+            mov 0, t.most
+            return -1
+        }
+        mov p as *RingBlock, t.pieces
+        return 0
+    }
+}
+
+function ring_end {
+    regs  rbx t : *Ring
+
+    preserve rbx {
+        mov r, t
+        call ring_clear(t)
+        if t.pieces != 0 { call heap_free(t.pieces as *u8) }
+        mov 0, t.pieces
+        mov 0, t.most
+    }
+}
+
+function piece {
+    add r.oldest, k
+    if k >= r.most { sub r.most, k }
+    imul sizeof(RingBlock), k
+    mov r.pieces, p
+    add k, p
+    return
+}
+
+function another {
+    regs  rax got : *u8
+          rcx k   : i64
+          rdx q   : *RingBlock
+          rsi n   : i64
+          r12 mem : *u8
+
+    mov 0, p
+    if r.most = 0 { return }
+    preserve r12 {
+        mov 0, mem
+        if r.count < r.most {
+            mov heap_alloc(ROOM), got
+            mov got, mem
+        }
+        if mem = 0 {                   # the oldest again
+            if r.count = 0 {
+                mov 0, p
+                return
+            }
+            mov piece(r, 0), p
+            mov p, q
+            mov q.at, mem
+            mov q.count, n
+            add n, r.first
+            dec r.count
+            inc r.oldest
+            mov r.oldest, k
+            if k = r.most { mov 0, r.oldest }
+            mov -1, r.near
+        }
+        mov r.count, k
+        inc r.count
+        mov piece(r, k), p
+        mov mem, p.at
+        mov 0, p.used
+        mov 0, p.count
+        mov r.next, n
+        mov n, p.first
+        return
+    }
+}
+
+function ring_add {
+    regs  rbx t    : *Ring
+          rbp from : reads *u8
+          r12 size : i64
+          rax q    : *RingBlock
+          rcx k    : i64
+          rdi to   : *u8
+          rsi at   : reads *u8
+          r8  room : i64
+          rdx word : u64
+          rcx left : i64
+          rdx byte : u8
+          rdx len  : u32
+          r9  head : *u32
+          r9  tw   : *u64
+          r10 fw   : reads *u64
+
+    preserve rbx, rbp, r12 {
+        mov r, t
+        mov p, from
+        mov n, size
+        if size > RING_LINE {
+            call ring_clear(t)         # nothing may be missing in the middle
+            inc t.next
+            mov t.next, k
+            mov k, t.first
+            return
+        }
+        mov 0, q
+        if t.count > 0 {
+            mov t.count, k
+            dec k
+            mov piece(t, k), q
+            mov q.used, room
+            add size, room
+            add 4, room
+            if room > ROOM { mov 0, q }
+        }
+        if q = 0 {
+            mov another(t), q
+            if q = 0 {
+                inc t.next
+                mov t.next, k
+                mov k, t.first
+                return
+            }
+        }
+        mov q.at, to
+        add q.used, to
+        fit size, len
+        je { return }                  # it is no more than RING_LINE: skip
+        mov to as *u32, head
+        mov len, head[0]
+        add 4, to
+        mov size, room                 # with what it is filled up by
+        add 7, room
+        and -4, room
+        add room, q.used
+        inc q.count
+        inc t.next
+        mov from, at
+        mov size, left
+        loop {                         # eight bytes at a time
+            cmp 8, left
+            jl break
+            mov at as reads *u64, fw
+            mov fw[0], word
+            mov to as *u64, tw
+            mov word, tw[0]
+            add 8, at
+            add 8, to
+            sub 8, left
+        }
+        loop {
+            cmp 0, left
+            jle break
+            mov at[0], byte
+            mov byte, to[0]
+            add 1, at
+            add 1, to
+            dec left
+        }
+    }
+}
+
+function find {
+    regs  r8  low  : i64
+          r9  high : i64
+          rcx k    : i64
+          rax q    : *RingBlock
+          rdx left : i64
+          r10 v    : i64
+          r11 offset : i64
+          r10 len  : u32
+          rcx sizes : reads *u32
+
+    if r.near >= 0 && number >= r.near {
+        mov r.near_piece, k
+        mov piece(r, k), q
+        mov q.first, v
+        add q.count, v
+        if number < v {                # after the one that is known, and in its block
+            mov r.near_at, offset
+            mov number, left
+            sub r.near, left
+            mov q.at, at
+            add offset, at
+            loop {
+                cmp 0, left
+                je break
+                mov at as reads *u32, sizes
+                mov sizes[0], len
+                mov len, v
+                add 7, v
+                and -4, v
+                add v, at
+                add v, offset
+                dec left
+            }
+            mov number, r.near
+            mov offset, r.near_at
+            return
+        }
+    }
+    mov 0, low                         # the last block that begins no later
+    mov r.count, high
+    loop {
+        mov high, v
+        sub low, v
+        if v <= 1 { break }
+        sar 1, v
+        add low, v
+        mov v, k
+        mov piece(r, k), q
+        if q.first <= number { mov v, low } else { mov v, high }
+    }
+    mov low, r.near_piece
+    mov low, k
+    mov piece(r, k), q
+    mov number, left
+    sub q.first, left
+    mov q.at, at
+    mov 0, offset
+    loop {
+        cmp 0, left
+        je break
+        mov at as reads *u32, sizes
+        mov sizes[0], len
+        mov len, v
+        add 7, v
+        and -4, v
+        add v, at
+        add v, offset
+        dec left
+    }
+    mov number, r.near
+    mov offset, r.near_at
+}
+
+function ring_get {
+    regs  rcx v : i64
+          rcx len : u32
+          r8  sizes : reads *u32
+
+    mov 0, p
+    if number < r.first || number >= r.next { return }
+    preserve rdx { mov find(r, number), p }
+    mov p as reads *u32, sizes
+    mov sizes[0], len
+    mov len, v
+    mov v, size[0]
+    add 4, p
+    return
+}
+
+function ring_cut {
+    regs  rbx t  : *Ring
+          r12 to : i64                 # the first that goes
+          rax q  : *RingBlock
+          rcx k  : i64
+          rdi mem : *u8
+          rdx v  : i64
+
+    if n <= 0 { return }
+    preserve rbx, r12 {
+        mov r, t
+        mov t.next, to
+        sub n, to
+        mov t.first, v
+        if to <= v {                   # all of them
+            mov v, to
+            call ring_clear(t)
+            mov to, t.next
+            mov to, t.first
+            return
+        }
+        mov -1, t.near
+        loop {                         # whole blocks
+            mov t.count, k
+            dec k
+            mov piece(t, k), q
+            if q.first < to { break }
+            dec t.count
+            mov q.at, mem
+            call heap_free(mem)
+        }
+        mov to, v
+        sub q.first, v
+        mov v, q.count
+        mov to, t.next
+        mov q.at, mem                  # and of the last one, what is after the line
+        preserve rax { mov find(t, to), mem }
+        mov t.near_at, v
+        mov v, q.used
+        mov -1, t.near
+    }
+}
+
+function ring_clear {
+    regs  rbx t : *Ring
+          rax q : *RingBlock
+          rdi mem : *u8
+          rcx k : i64
+
+    preserve rbx {
+        mov r, t
+        loop {
+            if t.count = 0 { break }
+            dec t.count
+            mov t.count, k
+            mov piece(t, k), q
+            mov q.at, mem
+            call heap_free(mem)
+        }
+        mov 0, t.oldest
+        mov -1, t.near
+        mov t.next, k
+        mov k, t.first
+    }
+}
+
+function ring_memory {
+    regs  rax v : i64
+
+    mov r.count, v
+    imul RING_BLOCK, v
+    return v
+}

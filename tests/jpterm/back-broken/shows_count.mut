@@ -1,0 +1,6 @@
+# The count stays as it was.
+file jpterm.j10
+old
+            mov 1, again[0]            # the count
+new
+end

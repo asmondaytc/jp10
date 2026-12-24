@@ -1,0 +1,7 @@
+# A click three times in one place takes lines on the screen only.
+file jpselect.j10
+old
+                if r.y0 <= x { break }
+new
+                if r.y0 <= x || r.y0 > 0 { break }
+end

@@ -1,0 +1,8 @@
+# Page Up goes a whole screen.
+file jpterm.j10
+old
+    sar 1, n
+    if n = 0 { mov 1, n }
+new
+    if n = 0 { mov 1, n }
+end

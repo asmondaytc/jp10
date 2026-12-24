@@ -1,0 +1,7 @@
+# A slash ends a word, so an address is not one.
+file jpselect.j10
+old
+(c >= '-' && c <= '/') { return WORD }
+new
+(c >= '-' && c <= '.') { return WORD }
+end
