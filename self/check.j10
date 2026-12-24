@@ -122,6 +122,10 @@ const   REG_NONE = -1
         V_ADDRESS = 3
         V_DECIMAL = 4
         V_SKIP = 5
+        M_PLACE = 0
+        M_ADDR = 1
+        M_NUMBER = 2
+        M_TEXT = 3
         PK_TEXT = 0
         PK_CHAR = 1
         PK_HEX = 2
@@ -335,6 +339,26 @@ struct  Prog {
             carried: i64
             dst: i64
             on: i64[REG_N]
+        }
+        # One argument on its way to its register.  bits is the size it gets
+        # there, and from the size it has.
+        Move {
+            kind: i64
+            dst: i64
+            bits: i64
+            from: i64
+            label: i64                   # the string's, .LstrN
+            name: reads *u8              # or the name of a text
+            v: Val
+        }
+        # The ones that wait, in order, and those extended where they are, last.
+        Moves {
+            n: i64
+            nlast: i64
+            other: i64                   # the register a circle was found by
+            wait: *Move[MAX_PARAMS]
+            last: *Move[MAX_PARAMS]
+            all: Move[MAX_PARAMS]
         }
         # Where seek_name found a name.  lib is 0 when the name is this
         # file's own.  yes is 0 when the hit belongs to a later library.
@@ -2077,11 +2101,39 @@ functions
     text_len(rdi p: *Prog, rsi ap: *Arg)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r10, r11
+    # The arguments of a call: each waits until no other one still reads the
+    # register it goes into.
+    take_move(rdi p: *Prog, rsi v: *Val, rdx a: *Arg, rcx m: *Move)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    widen_move(rdi m: *Move, rsi from: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    put_move(rdi m: *Move)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    next_move(rdi w: *Moves, rsi circle: i64)
+        returns rax i64
+        changes rsi, rdi, r11
+    drop_move(rdi w: *Moves, rsi at: i64)
+        changes rax, rcx, rsi
+    swap_regs(rdi pl: *Place, rsi a: i64, rdx b: i64)
+        changes rax
+    turn_circle(rdi w: *Moves)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    at_home(rdi w: *Moves, rsi m: *Move)
+        returns rax i64
+        changes r11
+    settle_moves(rdi w: *Moves)
+        changes rax, rcx, rsi, rdi, r11
+    emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
-    emit_val(rdi p: *Prog, rsi fd: *FuncDef, rdx ap: *Arg, rcx reg: i64, r8 bits: i64)
+    emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
@@ -30038,234 +30090,397 @@ function emit_return {
     }
 }
 
-function emit_val {
-    regs rbx p0 : *Prog
-          r12 f0 : *FuncDef
-          r13 a0 : *Arg
-          r14 id : i64
-          r15 bits0 : i64
-    stack d0 : *Decl
-          sa : Place
-          pa : *Place
-          ty : *Type
-          raw : *u8
-          nm : reads *u8
-          k : i64
-          fromb : i64
-          sig : i64
-          need : i64
-          neg0 : i64
-          val : u64
+# What has to be loaded for one argument.  A string and a name from text are
+# addresses, and so is an array.
+function take_move {
+    regs rbx v0 : *Val
+          r12 a0 : *Arg
+          r13 m0 : *Move
+          r14 p0 : *Prog
+          rax k : i64
+          rax te : *TextEntry
+          rax num : i64
+          rax nm : reads *u8
 
-    preserve rbx, r12-r15 {
+    preserve rbx, r12-r14 {
         mov p, p0
-        mov fd, f0
-        mov ap, a0
-        mov reg, id
-        mov bits, bits0
-        mov f0.name, nm via rdx
-        mov find_decl(p0, nm), d0
-        lea sa, pa
-        mov pa as *u8, raw
-        call zero_bytes(raw, sizeof(Place))
-        mov a0.line, k via rdx
-        call resolve(p0, d0, f0, a0, k, 0, pa)
-        call stack_as_reg(p0, f0, pa)
-        mov sa.kind, k via rdx
-        if k = P_MEM {
-            mov sa.needs, need via rdx
-            if need > 0 { call prepare_mem(pa, R11, R11) }
+        mov v, v0
+        mov a, a0
+        mov m, m0
+        mov 0, m0.label
+        mov 0, m0.name
+        mov v0.kind, k
+        mov M_PLACE, m0.kind
+        if k = V_ADDRESS { mov M_ADDR, m0.kind }
+        if k = V_NUMBER { mov M_NUMBER, m0.kind }
+        if k != V_SKIP { return }
+        mov M_TEXT, m0.kind
+        if a0.kind = A_STRING {
+            mov a0.label, num
+            mov num, m0.label
+            return
         }
-        mov bits0, fromb
-        mov sa.ty, ty via rdx
-        if ty != 0 { mov ty.bits, fromb via rdx }
-        if k = P_CONST {
-            if bits0 = 64 {
-                mov sa.negative, neg0 via rdx
-                mov sa.value, val via rdx
-                call emit_imm(neg0, val, id, 64)
+        mov find_lit(p0, a0.name), te
+        if te != 0 {
+            mov sym_name(p0, te.name, te.is_public), nm
+            mov nm, m0.name
+        }
+    }
+}
+
+# The value of a move goes from its place to its register.  from is its size.
+function widen_move {
+    regs rbx m0 : *Move
+          r12 from0 : i64
+          rax ty : *Type
+          rax sig : i64
+          rdi pl : *Place
+
+    preserve rbx, r12 {
+        mov m, m0
+        mov from, from0
+        mov m0.v.pl.ty, ty
+        mov is_signed(ty), sig
+        lea m0.v.pl, pl
+        call emit_widen(pl, from0, m0.bits, sig, m0.dst)
+    }
+}
+
+function put_move {
+    regs rbx m0 : *Move
+          rax w : i64
+          rax num : i64
+          rdi pl : *Place
+
+    preserve rbx {
+        mov m, m0
+        if m0.kind = M_PLACE {
+            if m0.from < m0.bits {
+                call widen_move(m0, m0.from)
                 return
             }
-            call emit_sized("mov", bits0)
-            call emit_place(pa, bits0)
-            call gout(", ")
-            call gas_reg(id, bits0)
-            call gout("\n")
+            # A register moves whole.
+            mov m0.bits, w
+            if m0.v.pl.kind = P_REG { mov 64, w }
+            lea m0.v.pl, pl
+            call emit_widen(pl, w, w, 0, m0.dst)
             return
         }
-        if fromb != bits0 {
-            mov 0, sig
-            if ty != 0 { mov is_signed(ty), sig }
-            call emit_widen(pa, fromb, bits0, sig, id)
+        if m0.kind = M_NUMBER {
+            call emit_imm(m0.v.minus, m0.v.num, m0.dst, m0.bits)
             return
         }
-        call emit_sized("mov", bits0)
-        mov 0, sig
-        if k = P_REG { mov 1, sig }
-        if sig = 1 {
-            mov sa.reg, k via rdx
-            call gas_reg(k, bits0)
+        call ginst("leaq")
+        if m0.kind = M_ADDR {
+            lea m0.v.pl, pl
+            call emit_place(pl, 64)
+        } else {
+            if m0.name != 0 {
+                call gout(m0.name)
+            } else {
+                call gout(".Lstr")
+                mov m0.label, num
+                call gout_u64(num as u64)
+            }
+            call gout("(%rip)")
         }
-        if sig = 0 { call emit_place(pa, bits0) }
         call gout(", ")
-        call gas_reg(id, bits0)
+        call gas_reg(m0.dst, 64)
         call gout("\n")
     }
 }
 
-function emit_call {
-    regs rbx p0 : *Prog
-          r12 f0 : *FuncDef
-          r13 s0 : *Stmt
-          r14 cal : *Decl
-          r15 i : i64
-          rbp si : i64
-          r8 pa : *Param
-          r9 ap : *Arg
-    stack np : i64
-          na : i64
-          lens : i64
-          mode : i64
-          ps : *Param
-          y : i64
-          reg : i64
-          pbits : i64
-          let : i64
-          ty : *Type
-          k : i64
-          nm : reads *u8
-          te : *TextEntry
-          bu : *BufEntry
-          ce : *ConstEntry
-          minus : i64
-          val : u64
-          ln : i64
-          sno : i64
-          num : u64
-          pathn : i64
-          ahold : *Arg
+# Which waiting move is next, or -1.  Registers first, then the rest in the
+# order written.  circle = 0: one whose register no other still reads.
+# circle = 1: one that reads the register of another, kept in w.other.
+function next_move {
+    regs rbx w0 : *Moves
+          r12 circle0 : i64
+          r13 i : i64
+          r14 j : i64
+          r15 mi : *Move
+          rbp mj : *Move
+          rdi pl : *Place
+          rax y : i64
+          rax isr : i64
+    stack pass : i64
+          reads_it : i64
 
-    preserve rbx, rbp, r8, r9, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov circle, circle0
+        mov 0, pass
+        loop {
+            mov 0, i
+            loop {
+                cmp w0.n, i
+                jge break
+                mov w0.wait[i], mi
+                mov 1, isr
+                if mi.kind = M_PLACE && mi.v.pl.kind = P_REG { mov 0, isr }
+                if isr = pass {
+                    mov 0, reads_it
+                    mov 0, j
+                    loop {
+                        cmp w0.n, j
+                        jge break
+                        if j != i {
+                            mov w0.wait[j], mj
+                            if circle0 = 0 {
+                                lea mj.v.pl, pl
+                                mov place_uses_reg(pl, mi.dst), y
+                            } else {
+                                lea mi.v.pl, pl
+                                mov place_uses_reg(pl, mj.dst), y
+                            }
+                            if y != 0 {
+                                mov 1, reads_it
+                                mov mj.dst, y
+                                mov y, w0.other
+                                break
+                            }
+                        }
+                        inc j
+                    }
+                    if reads_it = circle0 { return i }
+                }
+                inc i
+            }
+            inc pass
+            cmp 2, pass
+        } jl
+        return -1
+    }
+}
+
+# A move that is done.  The last takes the place of a register's, as in C;
+# after another, the rest move up.
+function drop_move {
+    regs rax m : *Move
+          rcx n : i64
+
+    dec w.n
+    mov w.n, n
+    mov w.wait[at], m
+    if m.kind = M_PLACE && m.v.pl.kind = P_REG {
+        mov w.wait[n], m
+        mov m, w.wait[at]
+        return
+    }
+    loop {
+        cmp n, at
+        jge break
+        mov w.wait[at + 1], m
+        mov m, w.wait[at]
+        inc at
+    }
+}
+
+# After xchg a, b: whatever read one finds it in the other.
+function swap_regs {
+    regs rax ip : *Place
+
+    if pl.kind = P_REG {
+        if pl.reg = a {
+            mov b, pl.reg
+        } else {
+            if pl.reg = b { mov a, pl.reg }
+        }
+        return
+    }
+    if pl.kind != P_MEM { return }
+    if pl.base = AB_REG {
+        if pl.addr_reg = a {
+            mov b, pl.addr_reg
+        } else {
+            if pl.addr_reg = b { mov a, pl.addr_reg }
+        }
+    }
+    mov pl.index, ip
+    if ip != 0 {
+        preserve rdi { call swap_regs(ip, a, b) }
+    }
+}
+
+# Is the value in its own register already?  Then the move is done, or is one
+# of those extended last.
+function at_home {
+    regs rax n : i64
+
+    if m.kind != M_PLACE || m.v.pl.kind != P_REG || m.v.pl.reg != m.dst { return 0 }
+    if m.from < m.bits {
+        mov w.nlast, n
+        mov m, w.last[n]
+        inc w.nlast
+    }
+    return 1
+}
+
+function settle_moves {
+    regs rbx w0 : *Moves
+          r12 i : i64
+          rcx m : *Move
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov w, w0
+        mov 0, i
+        loop {
+            cmp w0.n, i
+            jge break
+            mov w0.wait[i], m
+            mov at_home(w0, m), y
+            if y != 0 {
+                call drop_move(w0, i)
+            } else {
+                inc i
+            }
+        }
+    }
+}
+
+# Only circles are left.  xchg turns one, and needs no other register.
+function turn_circle {
+    regs rbx w0 : *Moves
+          r12 a : i64
+          r13 b : i64
+          r14 i : i64
+          rax m : *Move
+          rdi pl : *Place
+
+    preserve rbx, r12-r14 {
+        mov w, w0
+        mov next_move(w0, 1), i
+        if i < 0 { call stop() }
+        mov w0.wait[i], m
+        mov m.dst, b
+        mov w0.other, a
+        if m.kind = M_PLACE && m.v.pl.kind = P_REG { mov m.v.pl.reg, a }
+        call ginst("xchgq")
+        call gas_reg(a, 64)
+        call gout(", ")
+        call gas_reg(b, 64)
+        call gout("\n")
+        mov 0, i
+        loop {
+            cmp w0.n, i
+            jge break
+            mov w0.wait[i], m
+            lea m.v.pl, pl
+            call swap_regs(pl, a, b)
+            inc i
+        }
+    }
+}
+
+# Load the parameters' registers.  Every argument is read before a register it
+# is in is written; then come those extended where they are.
+function emit_args {
+    regs rbx s0 : *Stmt
+          r12 cal0 : *Decl
+          r13 i : i64
+          r14 m : *Move
+          r15 a : *Arg
+          rbp mode : i64
+          rax pa : *Param
+          rax ty : *Type
+          rax n : i64
+          rax v : *Val
+          rax fn : *FuncDef
+          rdi pl : *Place
+          rdi wp : *Moves
+    stack p0 : *Prog
+          f0 : *FuncDef
+          d0 : *Decl
+          of : i64
+          moves : Moves
+
+    preserve rbx, rbp, r12-r15 {
         mov p, p0
         mov fd, f0
         mov st, s0
-        mov s0.callee, nm
-        mov find_syscall(p0, nm), cal
-        if cal = 0 { return }
-        mov cal.nparams, np
-        mov cal.params, ps
-        mov 0, lens
-        mov 0, i
-        loop {
-            cmp np, i
-            jge break
-            lea ps[i], pa via rdx
-            mov pa.length_of, y via rax
-            if y >= 0 { inc lens }
-            inc i
-        }
-        mov s0.nargs, na
+        mov cal, cal0
+        mov f0, fn
+        mov find_decl(p0, fn.name), d0
+        mov 0, moves.n
+        mov 0, moves.nlast
+        # A length left out is the size of the argument it belongs to.
         mov 1, mode
-        if na != np { mov 2, mode }
-        mov 0, si
+        mov s0.nargs, n
+        if n != cal0.nparams { mov 2, mode }
         mov 0, i
         loop {
-            cmp np, i
+            cmp cal0.nparams, i
             jge break
-            mov cal.params, ps
-            lea ps[i], pa via rdx
-            mov pa.reg, reg via rax
-            mov 64, pbits
-            mov 0, let
-            mov pa.type, ty via rax
-            if ty != 0 {
-                mov ty.bits, pbits via rdx
-                mov ty.letter, let via rdx
+            lea moves.all[i], m
+            mov cal0.params, pa
+            lea pa[i], pa
+            mov pa.length_of, of via rcx
+            mov pa.reg, m.dst via rcx
+            mov pa.type, ty
+            mov ty.bits, m.bits via rcx
+            if mode = 2 && of >= 0 {
+                mov arg_of(s0, cal0, mode, of), a
+                mov text_len(p0, a), n
+                mov M_NUMBER, m.kind
+                mov 0, m.v.minus
+                mov n as u64, m.v.num
+                mov P_CONST, m.v.pl.kind
+            } else {
+                mov arg_of(s0, cal0, mode, i), a
+                lea m.v, v
+                call fill_val(p0, d0, f0, cal0, a, i, v)
+                lea m.v, v
+                call take_move(p0, v, a, m)
+                lea m.v.pl, pl
+                call stack_as_reg(p0, f0, pl)
+                mov 0, m.from
+                mov m.v.pl.ty, ty
+                if ty != 0 { mov ty.bits, m.from via rcx }
             }
-            if let = '*' { mov 64, pbits }
-            mov pa.length_of, y via rax
-            mov 0, k
-            if mode = 2 {
-                if y >= 0 { mov 1, k }
-            }
-            if k = 1 {
-                mov arg_of(s0, cal, mode, y), ap
-                mov text_len(p0, ap), ln
-                mov ln as u64, val
-                call emit_imm(0, val, reg, pbits)
-            }
-            if k = 0 {
-                mov arg_of(s0, cal, mode, i), ap
-                mov ap, ahold
-                mov ap.kind, y
-                mov ap.name, nm via rdx
-                mov ap.negative, minus via rdx
-                mov ap.value, val via rdx
-                mov ap.npath, pathn via rdx
-                if let = '*' {
-                    if y = A_STRING {
-                        mov ap.label, sno via rdx
-                        call ginst("leaq")
-                        call gout(".Lstr")
-                        mov sno as u64, val
-                        call gout_u64(val)
-                        call gout("(%rip), ")
-                        call gas_reg(reg, 64)
-                        call gout("\n")
-                    }
-                    if y = A_NAME {
-                        if pathn > 0 { call emit_val(p0, f0, ahold, reg, 64) }
-                        if pathn = 0 {
-                            mov find_lit(p0, nm), te
-                            if te != 0 {
-                                mov te.name, nm via rdx
-                                call ginst("leaq")
-                                call gout(nm)
-                                call gout("(%rip), ")
-                                call gas_reg(reg, 64)
-                                call gout("\n")
-                            }
-                            if te = 0 {
-                                mov find_memo(p0, nm), bu
-                                if bu != 0 {
-                                    mov bu.name, nm via rdx
-                                    call ginst("leaq")
-                                    call gout(nm)
-                                    call gout("(%rip), ")
-                                    call gas_reg(reg, 64)
-                                    call gout("\n")
-                                }
-                                if bu = 0 { call emit_val(p0, f0, ahold, reg, 64) }
-                            }
-                        }
-                    }
-                }
-                if let != '*' {
-                    if y = A_NUMBER {
-                        call emit_imm(minus, val, reg, pbits)
-                    }
-                    if y = A_LEN {
-                        mov arg_of(s0, cal, mode, i), ap
-                        mov text_len(p0, ap), ln
-                        mov ln as u64, val
-                        call emit_imm(0, val, reg, pbits)
-                    }
-                    if y = A_NAME {
-                        mov find_const(p0, nm), ce
-                        if ce != 0 {
-                            mov ce.negative, minus via rdx
-                            mov ce.number, val via rdx
-                            call emit_imm(minus, val, reg, pbits)
-                        }
-                        if ce = 0 { call emit_val(p0, f0, ahold, reg, pbits) }
-                    }
-                }
-                inc si
+            lea moves, wp
+            mov at_home(wp, m), n
+            if n = 0 {
+                mov moves.n, n
+                mov m, moves.wait[n]
+                inc moves.n
             }
             inc i
         }
-        mov cal.number, num
-        call emit_imm(0, num, RAX, 32)
+        loop {
+            cmp 0, moves.n
+            jle break
+            lea moves, wp
+            mov next_move(wp, 0), i
+            if i >= 0 {
+                call put_move(moves.wait[i])
+                lea moves, wp
+                call drop_move(wp, i)
+            } else {
+                lea moves, wp
+                call turn_circle(wp)
+                lea moves, wp
+                call settle_moves(wp)
+            }
+        }
+        mov 0, i
+        loop {
+            cmp moves.nlast, i
+            jge break
+            mov moves.last[i], m
+            call widen_move(m, m.from)
+            inc i
+        }
+    }
+}
+
+function emit_call {
+    regs rbx cal : *Decl
+
+    preserve rbx {
+        preserve rsi, rdx, rdi { mov find_syscall(p, st.callee), cal }
+        call emit_args(p, fd, st, cal)
+        call emit_imm(0, cal.number, RAX, 32)
         call gop0("syscall")
     }
 }

@@ -68,3 +68,7 @@ Faults of piece 2 are fixed. No file the comparison had reached them. A place re
 No language change was needed.
 
 Growth of `self/check.j10` since the harness commit `b431843` is 661 lines, 2,399 words, 17,362 characters, and `self/ptree.j10` has one field more, 2 words. The piece stop is 6,700 words. `sh self/test.sh`: reader 1022 files, parser 971, checker 977 files, 977 matched, none failed, later-accept 0, where and public none later, regs none later. The listing: 977 files, 803 matched, 174 later, 40 built, none failed.
+
+## Piece 2, a fault found after piece 3 began
+
+The arguments of a system call were loaded from left to right. `write(c, b, a)` wrote `rdi` before it read it. `emit_args` is C's `load_arguments` now, without decimals and C's own arguments: a load waits until no other one reads its register, `xchg` turns a circle, and a value extended in its own register comes last. A name from a library's text is `library.name`. `self/asm/args.j10` has the cases. Growth 514 words, counted to piece 2: its stop is 37,960, and with the 11,159 before piece 3 it is at 11673.
