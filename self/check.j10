@@ -2028,6 +2028,12 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     stack_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    reach_list, nreach
+    libs_limit(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    reach_list, nreach
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -28472,6 +28478,8 @@ function stack_limit {
           r12 i : i64
           r13 f0 : *FuncDef
           r14 n : i64
+          rax d : *Decl
+          rax y : i64
     stack bodies : **FuncDef
           hold : i64
           sp : *i64
@@ -28490,7 +28498,9 @@ function stack_limit {
             cmp n, i
             jge break
             mov bodies[i], f0 via rdx
-            if f0 != 0 {
+            mov find_decl(p0, f0.name), d
+            mov saw_reach(d), y
+            if y != 0 {
                 lea hold, sp
                 mov lay_slots(p0, f0, sp), offs
                 if hold > 2147483647 {
@@ -28501,6 +28511,26 @@ function stack_limit {
                     call exit(1)
                 }
             }
+            inc i
+        }
+    }
+}
+
+# The same for its libraries, each after those it uses.
+function libs_limit {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          rax kids : **Prog
+
+    preserve rbx, r12 {
+        mov p, p0
+        mov 0, i
+        loop {
+            cmp p0.n_child, i
+            jge break
+            mov p0.child, kids
+            preserve rax { call libs_limit(kids[i]) }
+            call stack_limit(kids[i])
             inc i
         }
     }
@@ -29011,9 +29041,10 @@ function regs_run {
         call regs_set_top(prog)
         call check_tree(prog)
         call place_funcs(prog, 0)
-        call stack_limit(prog)
         call place_libs(prog)
         call reach_from(prog)
+        call stack_limit(prog)
+        call libs_limit(prog)
         lea set, sp
         mov sp as *u8, raw
         call zero_bytes(raw, sizeof(NameSet))
@@ -32657,9 +32688,10 @@ function start {
             mov read_one(path0), prog
             call check_tree(prog)
             call place_funcs(prog, 0)
-            call stack_limit(prog)
             call place_libs(prog)
             call reach_from(prog)
+            call stack_limit(prog)
+            call libs_limit(prog)
             call gas_build(prog)
             call print_end()
             call exit(0)
@@ -32682,9 +32714,10 @@ function start {
             mov read_one(path0), prog
             call check_tree(prog)
             call place_funcs(prog, 0)
-            call stack_limit(prog)
             call place_libs(prog)
             call reach_from(prog)
+            call stack_limit(prog)
+            call libs_limit(prog)
             call asm_list(prog)
             call print_end()
             call exit(0)
@@ -32787,9 +32820,10 @@ function start {
         mov read_one(path0), prog
         call check_tree(prog)
         call place_funcs(prog, 0)
-        call stack_limit(prog)
         call place_libs(prog)
         call reach_from(prog)
+        call stack_limit(prog)
+        call libs_limit(prog)
         call exit(0)
     }
 }

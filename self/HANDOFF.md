@@ -8,7 +8,7 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3 is control flow. `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions and `print` are in; `preserve` and `restore` are not. Its stop is 6,700 words, measured from `b431843`, and 3,393 are used. 1,564 are kept for `preserve`. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,634. The listing: 984 files, 867 matched, 117 later, none failed; 739 of the matched are files `./jp10` refuses. The `.s`: 56 matched, 44 built-later.
+Piece 3 is control flow. `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions and `print` are in; `preserve` and `restore` are not. Its stop is 6,700 words, measured from `b431843`, and 3,393 are used. 1,564 are kept for `preserve`. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,726. The listing: 984 files, 867 matched, 117 later, none failed; 739 of the matched are files `./jp10` refuses. The `.s`: 56 matched, 44 built-later.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 

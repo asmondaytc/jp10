@@ -44,6 +44,10 @@ rows() {
     row entry emit_open '8(%rsp), ' '16(%rsp), '
     row entry1 emit_open 'if hold > 0 || n > 0 {' 'if hold > 0 {'
     row entry1 emit_open 'if y = 1 && p0.with_c = 0 {' 'if p0.with_c = 0 {'
+    # The largest frame, in the libraries too
+    row big libs_limit 'call stack_limit(kids[i])' ''
+    row big libs_limit 'preserve rax { call libs_limit(kids[i]) }' ''
+    row small stack_limit 'if y != 0 {' 'if i >= 0 {'
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -56,9 +60,12 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    ./jp10 asm "self/asm/$2.j10" > "$3/c.out" 2>&1 || { echo "./jp10 refuses $2"; exit 2; }
+    ./jp10 asm "self/asm/$2.j10" > "$3/c.out" 2>&1
+    cs=$?
     timeout 20 "$1" asm "self/asm/$2.j10" > "$3/j.out" 2>&1
-    cmp -s "$3/c.out" "$3/j.out" || return 1
+    [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" || return 1
+    # Some tests are for what ./jp10 refuses.
+    [ "$cs" -eq 0 ] || return 0
     grep -q '^program ' "self/asm/$2.j10" || return 0
     # The same folder for both: its name is in the .s.
     rm -f "$3/c.s" "$3/j.s"

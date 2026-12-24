@@ -1,0 +1,13 @@
+# The same library, but nothing reaches its large frames, so it builds.
+program small
+use biglib
+use bigdeep
+
+functions
+    start()
+
+code
+function start {
+    call narrow()
+    call exit(0)
+}

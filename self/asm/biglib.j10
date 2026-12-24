@@ -1,0 +1,21 @@
+# The library of big.j10 and small.j10.
+library biglib
+use bigdeep
+
+functions
+    public wide()
+    public narrow()
+
+code
+function wide {
+    stack line : u8[1073741824]
+          more : u8[1073741824]
+
+    call deep()
+}
+
+function narrow {
+    stack line : u8[16]
+
+    return
+}

@@ -1,0 +1,14 @@
+# A frame too large in a library, for self/atest.sh: ./jp10 refuses it when
+# the program reaches it, and names the library's file.
+program big
+use biglib
+use bigdeep
+
+functions
+    start()
+
+code
+function start {
+    call wide()
+    call exit(0)
+}

@@ -110,3 +110,7 @@ Suggestion: build the same path into the JP10 translator, and leave `./jp10` as 
 Two other ways are worse. Finding the folder from `/proc/self/exe` gives another path than the Makefile's when a folder on the way is a link. Writing `lib/` in both means changing `./jp10`, and gdb would find the source only from one folder.
 
 Not done yet: it needs a rule in the Makefile, which is outside `self/`. Until then "identical" means after that `sed`.
+
+## Piece 2, the largest frame, in the libraries too
+
+A frame has to fit in a signed 32-bit size. `./jp10` refuses a larger one in any function that goes out, and `self/check` looked only at the file asked about, so it took a program that reaches such a function in a library. `libs_limit` looks at them now, each library after those it uses, once it is known what the program reaches. `self/asm/big.j10` and `small.j10` have the cases, with `biglib.j10` and `bigdeep.j10`, and `self/broken.sh` has three rows for it. That is 92 words more, so piece 2 is at 10,726.

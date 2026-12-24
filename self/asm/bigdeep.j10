@@ -1,0 +1,22 @@
+# What biglib.j10 uses.  deep is too large too, and comes first.
+library bigdeep
+
+functions
+    public deep()
+    public slack()
+
+code
+function deep {
+    stack line : u8[1073741824]
+          more : u8[1073741824]
+
+    return
+}
+
+# Nothing reaches this one.
+function slack {
+    stack line : u8[1073741824]
+          more : u8[1073741824]
+
+    return
+}
