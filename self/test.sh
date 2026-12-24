@@ -6,9 +6,9 @@
 #   JP10_JOBS=2 sh self/test.sh
 #
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
-# self/utest.sh, self/htest.sh, self/ftest.sh, self/ctest.sh and self/atest.sh.
-# The last two take their files in parts, and JP10_JOBS parts run at once (4 if
-# not set).  The parts are the same for any number of jobs,
+# self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ctest.sh
+# and self/atest.sh.  The last two take their files in parts, and JP10_JOBS parts
+# run at once (4 if not set).  The parts are the same for any number of jobs,
 # and their counts are added up, so the totals are those of one run after
 # another.  The times of the readers and the parsers are only a rough guide:
 # other parts run too.
@@ -55,6 +55,7 @@ export parts
     echo "utest 0 1"
     echo "htest 0 1"
     echo "ftest 0 1"
+    echo "mtest 0 1"
     k=0
     while [ "$k" -lt "$APARTS" ]; do
         echo "atest $k $APARTS"
@@ -131,6 +132,8 @@ echo "header"
 report htest 1
 echo "the rows of self/broken.sh"
 report ftest 1
+echo "memory"
+report mtest 1
 # Against ./jp10 check, where, public and regs.
 echo "the checker"
 report ctest "$CPARTS"

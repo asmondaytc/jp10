@@ -269,6 +269,16 @@ In: `jp10 header NAME HEADER [PKG]` and `jp10 header --again FILE`. `self/header
 
 `JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`, all sections: 2,711 pass and 52 fail, and each of the 52 needs `learn`. `sh self/test.sh`: listing 1021 files, all matched, 746 of them refused. `.s`: 183 built, all matched. In the other modes: 1384 comparisons, all matched.
 
+## Memory
+
+`self/check regs self/check.j10` took 11 GB, and `asm` and `check` of it 3 GB. Now it is 0.64, 0.52 and 0.50 GB, where `./jp10` takes 1.07, 1.0 and 0.98. The output is the same.
+
+- 7.7 GB was the report's list of notes: each note copied the whole list to a new one. It doubles now.
+- 2.2 GB was the register walk's states, which C has on its stack. `pool_take`, `pool_mark` and `pool_back` in `self/drive.j10` do the same: `walk_block` gives back what a statement took, but for its result. What lives longer is written in place: a loop's states for `break` and `continue`, and the state at its top. The one of `fit` is the walk's own.
+- The rest was the moves of `needs_carrier`, on the stack now, and the lists of open loops and blocks.
+
+`self/mtest.sh` runs the three, and `check` of a function of 30,000 lines, with 1 GB of addresses. It is part of the gate. Once, by hand: a build that fills each state with junk as it goes back, on 1,048 files with `check`, `regs`, `asm` and `asm --check`: nothing reads one afterwards. `sh self/broken.sh`: 347 of 347 caught.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
@@ -280,4 +290,4 @@ It says "the JP10 translator has no learn yet", with status 2. It is not in the 
 Also open:
 
 - Messages with very long paths are cut in C, at 2,047 bytes for the text and 600 or less for some paths. Only the messages about `as` are cut here.
-- `self/check regs self/check.j10` takes 11 GB of memory at its peak, and `./jp10` 1 GB; `asm` takes 3 GB, and `./jp10` 1 GB. So two gates at once can fill a computer of 32 GB.
+- `regs` on a program whose stack is too large: both refuse it with the same message, but `./jp10` prints the `use` lines first, and `self/check` nothing.

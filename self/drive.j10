@@ -73,6 +73,10 @@ data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE T
         stop_set : u64 = STOP_MASK
         running : i32 = 0              # the tool's process, or 0
         half    : reads *u8 = 0        # what the linker is writing, or 0
+        pool    : **u8 = 0             # the pieces of pool_take
+        pool_room : i64 = 0
+        pool_made : i64 = 0            # how many there are
+        pool_used : i64 = 0            # how many of them are taken
         work    : *u8 = 0              # the folder, or 0: there is none
         public work_s     : *u8 = 0
         public work_o     : *u8 = 0
@@ -214,6 +218,18 @@ functions
     public zero_room(rdi n: i64)                   # n bytes, all 0
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    # Pieces of one size that go back in the order C's stack would give them
+    # back.  A piece is not cleared.  pool_back(pool_mark()) later gives back all
+    # that was taken since.
+    public pool_take(rdi n: i64)                   # always the same n
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pool, pool_room, pool_made, pool_used
+    public pool_mark()
+        returns rax n: i64
+        uses    pool_used
+    public pool_back(rdi n: i64)
+        changes pool_used
     public letter_kind(rdi c: u8)                  # 1 starts a word, 2 a digit, or 0
         returns rax kind: i64
 code
@@ -1275,6 +1291,47 @@ function is_reserved {
         }
         mov ans, yes
     }
+}
+
+function pool_take {
+    regs  rbx size : i64
+          r12 k    : i64
+    stack bytes : i64
+
+    preserve rbx, r12 {
+        mov n, size
+        mov pool_used, k
+        if k >= pool_made {
+            if k >= pool_room {
+                mov pool_room, bytes via rax
+                add bytes, bytes via rax
+                add 64, bytes
+                mov bytes, pool_room via rax
+                imul 8, bytes via rax
+                if pool = 0 {
+                    mov heap_alloc(bytes), p
+                } else {
+                    mov heap_resize(pool as *u8, bytes), p
+                }
+                if p = 0 { call out_of_memory() }
+                mov p as **u8, pool
+            }
+            mov heap_alloc(size), p
+            if p = 0 { call out_of_memory() }
+            mov p, pool[k] via rcx
+            inc pool_made
+        }
+        mov pool[k], p via rcx
+        inc pool_used
+    }
+}
+
+function pool_mark {
+    mov pool_used, n
+}
+
+function pool_back {
+    mov n, pool_used
 }
 
 function zero_room {

@@ -1,0 +1,53 @@
+#!/bin/sh
+# self/mtest.sh - the memory self/check needs for the largest file there is.
+#
+#   sh self/mtest.sh [TRANSLATOR]
+#
+# check, asm and regs of self/check.j10, with 1 GB of addresses and no more, which
+# is what ./jp10 takes.  What is printed has to be ./jp10's.  regs once took 11 GB:
+# a list copied for each line of it, and no state of the register walk ever given
+# back.  Then check of one function of 30,000 lines, since what a statement takes
+# has to come back before its function ends.  self/broken.sh gives a TRANSLATOR to
+# try.
+
+cd "$(dirname "$0")/.." || exit 2
+mkdir -p self/scratch
+export TMPDIR="${TMPDIR:-self/scratch}"
+J=${1:-self/check}
+if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
+    make -s self/where.j10 || exit 2
+    ./jp10 build self/check.j10 || exit 2
+fi
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+
+cases=0
+fail=0
+# same COMMAND FILE
+same() {
+    ./jp10 "$1" "$2" > "$d/c.out" 2> "$d/c.err"
+    cs=$?
+    (ulimit -v 1048576 && exec timeout 60 "./$J" "$1" "$2") > "$d/j.out" 2> "$d/j.err"
+    js=$?
+    cases=$((cases + 1))
+    if [ "$cs" -ne "$js" ] || ! cmp -s "$d/c.out" "$d/j.out" || ! cmp -s "$d/c.err" "$d/j.err"; then
+        fail=$((fail + 1))
+        echo "FAIL $1 ${2##*/} in 1 GB: status $js, and ./jp10's is $cs"
+        head -n 5 "$d/j.err"
+    fi
+}
+
+same check self/check.j10
+same asm self/check.j10
+same regs self/check.j10
+
+awk 'BEGIN {
+    print "program long\nuse print\n\nfunctions\n    start()\n\ncode"
+    print "function start {\n    regs  rbx a : i64\n\n    mov 0, a"
+    for (i = 0; i < 30000; i++) print "    add 1, a"
+    print "    call exit(0)\n}"
+}' > "$d/long.j10"
+same check "$d/long.j10"
+echo "memory-cases $cases"
+echo "memory-fail $fail"
+[ "$fail" -eq 0 ]

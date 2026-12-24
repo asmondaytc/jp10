@@ -379,6 +379,13 @@ rows() {
     row header remove_again 'call unlink(half_again)' ''
     row header remove_work 'if p != 0 { call unlink(p) }' ''
     row header keep_work 'mov 0, work' ''
+    # What the register walk and its report give back
+    row mem kept_state 'call pool_back(n)' ''
+    row mem kept_state 'if dst0 != src0 { call copy_state(dst0, src0) }' ''
+    row mem walk_leave 'call copy_state(ls.breaks, edge)' ''
+    row mem walk_leave 'call copy_state(ls.cont_at, edge)' ''
+    row mem note_keep 'mov heap_resize(noted as *u8, nbytes), raw' 'mov heap_alloc(nbytes), raw'
+    row mem pool_back 'mov n, pool_used' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -391,10 +398,11 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
+        [ "$2" != mem ] || t=self/mtest.sh
         DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
@@ -442,7 +450,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

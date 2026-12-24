@@ -1454,9 +1454,9 @@ functions
         changes r11
     needs_carrier(rdi cal: *Decl, rsi vals: *Val)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8, r11
     check_carry(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl, rcx vals: *Val)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
     check_return_form(rdi p: *Prog, rsi d: *Decl, rdx s: *Stmt, rcx has: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
@@ -1934,6 +1934,9 @@ functions
         uses    word_names, word_kinds
     state_copy(rdi src: *State)
         returns rax st: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+    kept_state(rdi n: i64, rsi st: *State)
+        returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
     merged(rdi a: *State, rsi b: *State, rdx w: *RegWalk)
         returns rax out: *State
@@ -11730,7 +11733,7 @@ function needs_carrier {
           bytes : i64
           saved_src : i64
           saved_dst : i64
-          raw : *u8
+          room : SimMove[MAX_PARAMS]
           src : *u8
           dstb : *u8
           base : *Param
@@ -11747,10 +11750,8 @@ function needs_carrier {
         mov 0, moves
         mov sizeof(SimMove), bytes
         imul MAX_PARAMS, bytes
-        mov heap_alloc(bytes), raw
-        if raw = 0 { call stop() }
-        call zero_bytes(raw, bytes)
-        mov raw as *SimMove, moves
+        lea room, moves
+        call zero_bytes(moves as *u8, bytes)
         mov 0, turns
         if cal0 = 0 {
             mov 0, yes
@@ -21755,8 +21756,7 @@ function fresh_state {
 
     preserve rbx, r12, r13 {
         mov sizeof(State), n
-        mov heap_alloc(n), raw
-        if raw = 0 { call stop() }
+        mov pool_take(n), raw
         call zero_bytes(raw, n)
         mov raw as *State, st0
         mov st0, st
@@ -23127,7 +23127,6 @@ function note_keep {
     stack y : i64
           count : i64
           nbytes : i64
-          old : *u8
           base : *Noted
           fn0 : *FuncDef
           got : *FuncDef
@@ -23162,21 +23161,25 @@ function note_keep {
             }
             inc i
         }
+        # Full at 0 and at each power of two: then twice the room.
         mov nnoted, count
-        mov count, nbytes via rax
-        add 1, nbytes
-        imul sizeof(Noted), nbytes
-        mov heap_alloc(nbytes), raw
-        if raw = 0 { call stop() }
-        call zero_bytes(raw, nbytes)
-        if count > 0 {
-            mov count, nbytes
+        mov count, i
+        dec i
+        and count, i
+        if i = 0 {
+            mov count, nbytes via rax
+            add nbytes, nbytes via rax
+            if nbytes = 0 { mov 1, nbytes }
             imul sizeof(Noted), nbytes
-            mov noted as *u8, old
-            call copy_bytes(raw, old, nbytes)
+            if count = 0 {
+                mov heap_alloc(nbytes), raw
+            } else {
+                mov heap_resize(noted as *u8, nbytes), raw
+            }
+            if raw = 0 { call stop() }
+            mov raw as *Noted, noted
         }
-        mov raw as *Noted, base
-        mov base, noted
+        mov noted, base
         mov noted_at(base, count), n0
         mov line0, n0.line
         mov fn0, n0.func via rax
@@ -24407,10 +24410,12 @@ function note_never {
           stmts : **Stmt
           s1 : *Stmt
           line0 : i64
+          base : i64
 
     preserve rbx, r12-r15 {
         mov w, w0
         mov s, s0
+        mov pool_mark(), base
         mov unreachable(), none
         mov s0.line, line0
         call note_state(w0, line0, none)
@@ -24442,6 +24447,7 @@ function note_never {
         lea s0.other, bp
         mov bp.close_line, line0
         if line0 > 0 { call note_state(w0, line0, none) }
+        call pool_back(base)
     }
 }
 
@@ -26707,7 +26713,8 @@ function walk_op {
           r15 b0 : *Place
           rbp old : *State
           r8 t0 : i64
-    stack line0 : i64
+    stack raw : *u8
+          line0 : i64
           nops : i64
           took : i64
           made : i64
@@ -26864,7 +26871,9 @@ function walk_op {
                 mov 1, w0.fit_pending
                 mov w0.fit_old, old
                 if old = 0 {
-                    mov fresh_state(), old
+                    mov heap_alloc(sizeof(State)), raw
+                    if raw = 0 { call stop() }
+                    mov raw as *State, old
                     mov old, w0.fit_old
                 }
                 call copy_state(old, st0)
@@ -27698,12 +27707,32 @@ function if_scratch {
 function state_copy {
     regs rbx src0 : *State
           r12 dst0 : *State
+          rax raw : *u8
 
     preserve rbx, r12 {
         mov src, src0
-        mov fresh_state(), dst0
+        mov pool_take(sizeof(State)), raw
+        mov raw as *State, dst0
         call copy_state(dst0, src0)
         mov dst0, st
+    }
+}
+
+# st, with every state taken since pool_mark gave n handed back.  It moves to the
+# first of them, unless it is there.  What a loop keeps is below n: walk_leave
+# writes into it.
+function kept_state {
+    regs rbx src0 : *State
+          r12 dst0 : *State
+          rax raw : *u8
+
+    preserve rbx, r12 {
+        mov st, src0
+        call pool_back(n)
+        mov pool_take(sizeof(State)), raw
+        mov raw as *State, dst0
+        if dst0 != src0 { call copy_state(dst0, src0) }
+        mov dst0, out
     }
 }
 
@@ -27818,14 +27847,12 @@ function walk_leave {
             mov s0.kind, k
             mov 0, edge
             if k = S_BREAK {
-                mov ls.breaks, edge
-                mov merged(edge, taken, w0), edge
-                mov edge, ls.breaks
+                mov merged(ls.breaks, taken, w0), edge
+                call copy_state(ls.breaks, edge)
             }
             if k != S_BREAK {
-                mov ls.cont_at, edge
-                mov merged(edge, taken, w0), edge
-                mov edge, ls.cont_at
+                mov merged(ls.cont_at, taken, w0), edge
+                call copy_state(ls.cont_at, edge)
             }
         }
         mov fall, out
@@ -28103,6 +28130,7 @@ function walk_pblock {
             imul sizeof(OpenBlock), ncopy
             mov old as *u8, oldb
             call copy_bytes(raw, oldb, ncopy)
+            call heap_free(oldb)
         }
         mov raw as *OpenBlock, blocks
         mov blocks, w0.blocks
@@ -28204,6 +28232,7 @@ function walk_loop {
           loops : *LoopState
           mark : *Stmt
           where0 : reads *u8
+          base : i64
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -28233,6 +28262,7 @@ function walk_loop {
             imul sizeof(LoopState), ncopy
             mov old as *u8, oldb
             call copy_bytes(raw, oldb, ncopy)
+            call heap_free(oldb)
         }
         mov raw as *LoopState, loops
         mov loops, w0.loops
@@ -28244,6 +28274,7 @@ function walk_loop {
         add 1, t0
         mov t0, w0.nloops
         mov state_copy(fall), top
+        mov pool_mark(), base
         mov w0.quiet, quiet
         add 1, quiet
         mov quiet, w0.quiet
@@ -28264,8 +28295,10 @@ function walk_loop {
             mov w0.mixed, mark
             mov same_state(nxt, top, mark), y
             if y != 0 { break }
-            mov nxt, top
+            call copy_state(top, nxt)
+            call pool_back(base)
         }
+        call pool_back(base)
         mov w0.quiet, quiet
         sub 1, quiet
         mov quiet, w0.quiet
@@ -28393,6 +28426,7 @@ function walk_block {
           q : i64
           line0 : i64
           path0 : *u8
+          base : i64
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -28401,6 +28435,7 @@ function walk_block {
         mov b0.n, n
         mov b0.stmts, stmts
         mov 0, warned
+        mov pool_mark(), base
         mov 0, i
         loop {
             cmp n, i
@@ -28422,6 +28457,7 @@ function walk_block {
             }
             if reach != 0 {
                 mov walk_stmt(w0, s0, cur), cur
+                mov kept_state(base, cur), cur
                 mov 0, y
                 mov s0.kind, k
                 if k = S_OP {
@@ -28532,6 +28568,7 @@ function regcheck_function {
             mov 1, w0.all_original[i]
             inc i
         }
+        call pool_back(0)
         mov unreachable(), st0
         mov 1, st0.reachable via rax
         lea st0.notes, nbase via rax
@@ -28753,6 +28790,12 @@ function regcheck_function {
                 inc i
             }
         }
+        mov w0.loops as *u8, raw via rax
+        if raw != 0 { call heap_free(raw) }
+        mov w0.blocks as *u8, raw via rax
+        if raw != 0 { call heap_free(raw) }
+        mov w0.fit_old as *u8, raw via rax
+        if raw != 0 { call heap_free(raw) }
     }
 }
 
