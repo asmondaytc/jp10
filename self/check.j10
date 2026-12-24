@@ -16372,16 +16372,18 @@ function check_test {
             mov 0, xs
             mov in_xmm(side), y
             if y = 0 { mov 1, xs }
+            # Both addresses are made before either value is read, in r11.
             mov 0, need
             mov pap.kind, lk
-            if lk = P_MEM {
-                mov pap.needs, y
-                if y > 0 { mov 1, need }
-            }
+            if lk = P_MEM { mov pap.needs, need }
             mov pbp.kind, rk
             if rk = P_MEM {
                 mov pbp.needs, y
-                if y > 0 { mov 1, need }
+                add y, need
+            }
+            if need > 1 {
+                call eprint(path0, ":", line0, ": error: this test needs two scratch registers, and if has no via\n    Its addresses need them.  Put one of the values in an xmm register first, with mov.\n")
+                call exit(1)
             }
             mov 0, acc
             mov acc, tmp
@@ -33547,14 +33549,10 @@ function dec_test {
         mov right, y
         mov t, t0
         mov f, f0
-        # if has r11 and no other.  ./jp10 stops here too, with these words.
+        # At most one address needs a register: check_test refused the others.
         mov x.needs, v
         add y.needs, v
         mov v, addrs
-        if v > 1 {
-            call eprint("jp10: error: internal error: line ", c0.line, " has too few scratch registers for its addresses\n    This is a bug in jp10.\n")
-            call exit(1)
-        }
         call prepare_mem(x, R11, R11)
         call prepare_mem(y, R11, R11)
         mov x.ty, ty
@@ -36702,7 +36700,7 @@ function start {
     mov argv[1], cmd
     mov eq(cmd, "--version"), y
     if y != 0 && argc = 2 {
-        call print("JP10 1.3\n")
+        call print("JP10 1.4\n")
         call exit(0)
     }
     mov eq(cmd, "learn"), y
