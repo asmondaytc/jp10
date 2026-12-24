@@ -2084,8 +2084,8 @@ functions
     emit_open(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8)
         returns rax frame: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
-        uses    gas_on
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
     stack_as_reg(rdi p: *Prog, rsi f: *FuncDef, rdx pl: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     emit_close(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8, rcx loc: i64)
@@ -29468,12 +29468,15 @@ function emit_open {
           r13 y : i64
           r14 nm : reads *u8
           r15 c : i64
+          rbp n : i64
+          rax d : *Decl
+          rax pa : *Param
     stack hold : i64
           hp : *i64
           offs : *i64
           val : u64
 
-    preserve rbx, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
         mov p, p0
         mov fd, f0
         mov name, nm
@@ -29498,15 +29501,43 @@ function emit_open {
         }
         lea hold, hp
         mov lay_slots(p0, f0, hp), offs
-        if hold > 0 {
-            mov gas_on, y
-            if y = 1 {
+        # Linux leaves the count of start's arguments at the stack pointer,
+        # and the list straight after it.
+        mov 0, n
+        if y = 1 && p0.with_c = 0 {
+            mov find_decl(p0, nm), d
+            mov d.nparams, n
+        }
+        if hold > 0 || n > 0 {
+            if gas_on = 1 {
                 mov f0.line, c
                 call gout("\t.loc\t1 ")
                 mov c as u64, val
                 call gout_u64(val)
                 call gout(" 0\n")
             }
+        }
+        if n > 0 {
+            mov find_decl(p0, nm), d
+            mov d.params, pa
+            preserve rax {
+                call ginst("movq")
+                call gout("0(%rsp), ")
+            }
+            call gas_reg(pa.reg, 64)
+            call gout("\n")
+        }
+        if n > 1 {
+            mov find_decl(p0, nm), d
+            mov d.params, pa
+            preserve rax {
+                call ginst("leaq")
+                call gout("8(%rsp), ")
+            }
+            call gas_reg(pa[1].reg, 64)
+            call gout("\n")
+        }
+        if hold > 0 {
             call ginst("subq")
             call gout("$")
             mov hold as u64, val
@@ -29517,6 +29548,7 @@ function emit_open {
             call gout_u64(val)
             call gout("\n")
         }
+        add n, hold
         mov hold, frame
     }
 }

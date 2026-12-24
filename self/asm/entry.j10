@@ -1,0 +1,18 @@
+# The arguments of start, for self/atest.sh: the count and the list are on
+# the stack, and go into the registers start names.
+program entry
+
+functions
+    start(rbx count: i64, r12 list: **u8)
+
+code
+function start {
+    regs  rax p : *u8
+    stack room : i64
+
+    mov count, room
+    mov list[0], p
+    if room > 1 { mov list[1], p }
+    call write(1, p, 1)
+    call exit(0)
+}
