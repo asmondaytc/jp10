@@ -5,6 +5,7 @@
  *                 line "at once TYPE BYTES" or "INCR TYPE BYTES PIECES", or
  *                 "refused".  With WAIT it stops after the first piece until
  *                 there is a file of that name.
+ *   clipside owner SELECTION    the number of the window that has it, 0 for none
  *   clipside own FILE HOW    has PRIMARY and CLIPBOARD, and says "ready", what
  *                 it is asked for, and "lost" when another takes one.  HOW is
  *                 whole     all of it at once
@@ -381,6 +382,7 @@ int main(int argc, char **argv)
         }
         return fclose(f) != 0;
     }
+    if (!strcmp(argv[1], "owner")) return printf("%lu\n", XGetSelectionOwner(d, a(argv[2]))) < 0;
     if (!strcmp(argv[1], "own") && argc > 3) return own(argv[2], argv[3]);
     if (!strcmp(argv[1], "rules") && argc > 3) return rules(strtoul(argv[2], NULL, 0), argv[3]);
     if (!strcmp(argv[1], "nine")) return nine(argv[2]);

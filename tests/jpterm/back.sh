@@ -195,9 +195,7 @@ selects() {     # WHO: does all the steps; what is selected after each, in $W/WH
             wheel*|xdotool*) $what; continue ;;
         esac
         sleep 0.35                     # not one more click of the last ones, wheel or not
-        "$D/clipside" own "$W/words" whole > "$W/other.$1" &   # so that what follows is new
-        other=$!
-        await grep -q ready "$W/other.$1"
+        own "$W/words" whole "other.$1"   # so that what follows is new
         $what
         await grep -q lost "$W/other.$1"
         "$D/clipside" ask PRIMARY UTF8_STRING "$W/$1.$k" > /dev/null

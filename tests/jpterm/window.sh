@@ -20,6 +20,27 @@ ended() {       # STATUS: does it end, so, by itself?
     show=
     [ "$status" = "$1" ]
 }
+# clipside has the text of FILE, and gives it as HOW says; its process in $other,
+# and what it says in $W/other, or $W/OUT.  (The file before goes first: with two
+# busy cores the "ready" that is found could be the last one's.)
+own() {         # FILE HOW [OUT]
+    own_said="$W/${3:-other}"
+    rm -f "$own_said"
+    "$D/clipside" own "$1" "$2" > "$own_said" &
+    other=$!
+    await grep -q ready "$own_said"
+}
+# Another program takes a selection by COMMAND.  It may have it only when the
+# command has ended, as with xsel and with a drag in xterm: until then the one
+# before has it, and what is asked for may be that one's, or half of it.
+new_owner() { owner=$("$D/clipside" owner $1) && [ "$owner" != 0 ] && [ "$owner" != "$owner_was" ]; }
+takes() {       # SELECTION COMMAND...
+    selection=$1
+    shift
+    owner_was=$("$D/clipside" owner $selection)
+    "$@"
+    await new_owner $selection
+}
 over() {        # what a check that failed did not end
     [ -z "$show" ] || { kill -9 $show; wait $show; } 2> /dev/null
     show=
