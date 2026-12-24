@@ -79,8 +79,6 @@ const   REG_NONE = -1
         A_RESULT = 6
         UMAX = 0xFFFFFFFFFFFFFFFF
         IMIN = 0x8000000000000000
-        F32_EXP = 1150
-        F32_FRAC = 0xFFFFFF0000000
         S_CALL = 0
         S_OP = 1
         S_JUMP = 2
@@ -5162,191 +5160,216 @@ function mark_const_files {
     }
 }
 
+# The bits of a decimal constant, rounded once to the nearest, as strtod and
+# strtof do.  Its digits are doubled or halved until the part before the point
+# is a whole number with as many bits as the type keeps, or until the smallest
+# exponent.  C reads 399 letters; halving adds one digit at the end, up to
+# about 980 times, and doubling adds about 330 in front.
 function decimal_bits {
-    regs rbx path0 : *u8
-          r12 ln0 : i64
-          r13 neg0 : i64
-          r14 raw : *u8
-          r15 wide0 : i64
-          rbp acc : u64
-          r9 work : u64
-          r10 exp : u64
-    stack spell0 : reads *u8
-          slot : f64
-          sp : *f64
-          b : StrBuf
-          bp : *StrBuf
-          st : i64
-          fst : i32
-          frac : u64
-          sign : u64
-          mant : u64
-          low : u64
-          half : u64
-          sig : u64
-          rem : u64
-          outb : u64
-          fexp : i64
-          shift : i64
-          up : i64
-          odd : u64
-          mask : u64
+    regs rbx lo   : i64                  # the first digit in digs
+          r12 hi   : i64                 # after the last
+          r13 dp   : i64                 # how many are before the point
+          r14 e2   : i64                 # the value is the digits x 2^e2
+          r15 keep : i64                 # the bits the type keeps
+          rbp raw  : *u8
+          rcx i    : i64
+          rdx c    : u64
+          rsi over : u64
+          r8  top  : u64
+          r9  exp  : i64
+          r10 at   : i64
+          rdi ch   : u8
+          rdi bp   : *StrBuf
+    stack digs  : u64[1900]
+          b     : StrBuf
+          path0 : *u8
+          line  : i64
+          minus0 : i64
+          spell0 : reads *u8
+          least : i64
+          esign : i64
 
-    # f32 keeps 23 fraction bits.  A finite f64 whose biased exponent is
-    # 1150 and whose fraction reaches F32_FRAC rounds up to infinity.
     preserve rbx, rbp, r12-r15 {
         mov path, path0
-        mov ln, ln0
-        mov minus, neg0
+        mov ln, line
+        mov minus, minus0
         mov spell, spell0
-        mov wide, wide0
+        mov 53, keep
+        mov -1074, least
+        if wide != 64 {
+            mov 24, keep
+            mov -149, least
+        }
         lea b, bp
-        mov strbuf_init(bp), st
-        if st != 0 { call stop() }
-        if neg0 != 0 { call buf_add(bp, t_dash) }
+        call strbuf_init(bp)
+        lea b, bp
+        if minus0 != 0 { call buf_add(bp, t_dash) }
+        lea b, bp
         call buf_add(bp, spell0)
         mov b.p, raw
-        mov 0.0, slot
-        lea slot, sp
-        mov str_to_f64(raw, sp), fst
-        if fst = -2 {
-            if wide0 = 64 {
-                call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f64\n    The largest f64 is about 1.7976931348623157e308.\n")
+        if b.length > 399 { mov 0, raw[399] }
+        mov 400, lo
+        mov lo, hi
+        mov 0, dp
+        mov 0, e2
+        mov 0, exp
+        mov 0, esign
+        mov 0, i
+        if raw[0] = '-' { inc i }
+        mov 0, over                      # 1 after the point
+        loop {
+            mov raw[i], ch
+            if ch = 0 || ch = 'e' || ch = 'E' { break }
+            inc i
+            if ch = '.' { mov 1, over }
+            if ch < '0' || ch > '9' { continue }
+            if ch = '0' && hi = lo {
+                if over = 1 { dec dp }
+                continue
             }
-            if wide0 != 64 {
-                call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
-            }
-            call exit(1)
+            if over = 0 { inc dp }
+            sub '0', ch
+            mov ch, c
+            mov c, digs[hi]
+            inc hi
         }
-        if fst != 0 {
-            mov 0, bits
-            return
-        }
-        mov slot as u64, work
-        mov work, acc
-        shr 63, acc
-        mov acc, sign
-        mov work, exp
-        shr 52, exp
-        and 0x7FF, exp
-        if wide0 = 64 {
-            if exp = 0x7FF {
-                call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f64\n    The largest f64 is about 1.7976931348623157e308.\n")
-                call exit(1)
-            }
-            mov work, bits
-            return
-        }
-        if exp = 0x7FF {
-            call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
-            call exit(1)
-        }
-        if exp = 0 {
-            mov 0, bits
-            if sign != 0 { mov 0x80000000, bits }
-            return
-        }
-        if exp > F32_EXP {
-            call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
-            call exit(1)
-        }
-        mov work, frac
-        shl 12, frac
-        shr 12, frac
-        if exp = F32_EXP {
-            mov F32_FRAC, mask
-            if frac >= mask {
-                call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
-                call exit(1)
-            }
-        }
-        mov exp as i64, fexp
-        sub 896, fexp
-        if fexp <= 0 {
-            mov frac, sig
-            mov 1, work
-            shl 52, work
-            or work, sig
-            mov 926, shift
-            sub fexp, shift
-            sub 896, shift
-            if shift >= 54 {
-                mov 0, bits
-                if sign != 0 { mov 0x80000000, bits }
-                return
-            }
-            mov 0, mant
-            mov 0, up
-            if shift = 53 {
-                if frac != 0 { mov 1, up }
-                if up = 1 { mov 1, mant }
-            }
-            if shift < 53 {
-                mov sig, work
-                mov shift as u64, exp
-                shr exp, work
-                mov work, mant
-                mov 1, work
-                mov shift as u64, exp
-                shl exp, work
-                mov work, mask
-                dec mask
-                mov sig, rem
-                and mask, rem
-                mov 1, half
-                mov shift as u64, exp
-                dec exp
-                shl exp, half
-                if rem > half { mov 1, up }
-                if rem = half {
-                    mov mant, odd
-                    and 1, odd
-                    if odd = 1 { mov 1, up }
+        if ch != 0 {
+            inc i
+            if raw[i] = '-' { mov 1, esign }
+            if raw[i] = '-' || raw[i] = '+' { inc i }
+            loop {
+                mov raw[i], ch
+                if ch = 0 { break }
+                inc i
+                sub '0', ch
+                mov ch, c
+                if exp < 100000 {
+                    imul 10, exp
+                    add c as i64, exp
                 }
-                if up = 1 { inc mant }
             }
-            if mant >= 0x800000 {
-                mov sign, outb
-                shl 31, outb
-                or 0x800000, outb
-                mov outb, bits
-                return
+            if esign != 0 { neg exp }
+            add exp, dp
+        }
+        mov 0, top
+        if hi = lo || dp < -330 { mov lo, hi }
+        if hi > lo && dp > 310 { mov 5000, e2 }
+        if hi > lo && dp <= 310 {
+            loop {
+                # The whole number before the point.  One of more than 17
+                # digits is larger than any type keeps.
+                mov 0, top
+                mov lo, at
+                mov dp, i
+                loop {
+                    cmp 0, i
+                    jle break
+                    cmp 17, dp
+                    jg break
+                    imul 10, top
+                    if at < hi { add digs[at], top }
+                    inc at
+                    dec i
+                }
+                mov top, over
+                mov keep, i
+                shr i, over
+                if dp > 17 || over != 0 {
+                    # Halve it.
+                    mov 0, over
+                    mov lo, at
+                    loop {
+                        mov digs[at], c
+                        imul 10, over
+                        add over, c
+                        mov c, over
+                        and 1, over
+                        shr 1, c
+                        mov c, digs[at]
+                        inc at
+                        cmp hi, at
+                    } jl
+                    if over != 0 {
+                        mov 5, digs[hi]
+                        inc hi
+                    }
+                    if digs[lo] = 0 {
+                        inc lo
+                        dec dp
+                    }
+                    inc e2
+                    continue
+                }
+                mov top, over
+                dec i
+                shr i, over
+                if over != 0 || e2 <= least { break }
+                # Double it.
+                mov hi, at
+                loop {
+                    dec at
+                    mov digs[at], c
+                    add c, c
+                    add over, c
+                    mov 0, over
+                    if c > 9 {
+                        mov 1, over
+                        sub 10, c
+                    }
+                    mov c, digs[at]
+                    cmp lo, at
+                } jg
+                if over != 0 {
+                    dec lo
+                    mov 1, digs[lo]
+                    inc dp
+                }
+                dec e2
             }
-            mov sign, outb
-            shl 31, outb
-            or mant, outb
-            mov outb, bits
-            return
-        }
-        mov frac, work
-        shr 29, work
-        mov work, mant
-        mov frac, low
-        and 0x1FFFFFFF, low
-        mov 0x10000000, half
-        mov 0, up
-        if low > half { mov 1, up }
-        if low = half {
-            mov mant, odd
-            and 1, odd
-            if odd = 1 { mov 1, up }
-        }
-        if up = 1 { inc mant }
-        if mant >= 0x800000 {
-            mov 0, mant
-            inc fexp
-            if fexp >= 255 {
-                call eprint(path0, ":", ln0, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
-                call exit(1)
+            # What is after the point: more than a half goes up, and a half
+            # does when the number is odd.
+            mov lo, at
+            add dp, at
+            if dp >= 0 && at < hi {
+                mov digs[at], c
+                if c = 5 {
+                    mov top, over
+                    and 1, over
+                    add over, c
+                    loop {
+                        inc at
+                        cmp hi, at
+                        jge break
+                        if digs[at] != 0 { mov 6, c }
+                    }
+                }
+                if c > 5 { inc top }
             }
         }
-        mov sign, outb
-        shl 31, outb
-        mov fexp as u64, work
-        shl 23, work
-        or work, outb
-        or mant, outb
-        mov outb, bits
+        mov top, bits
+        if e2 != 5000 && top != 0 {
+            sub least, e2
+            mov e2 as u64, over
+            mov keep, i
+            dec i
+            shl i, over
+            add over, bits
+        }
+        mov 0x7FF0000000000000, over
+        if keep != 53 { mov 0x7F800000, over }
+        if e2 = 5000 || bits >= over {
+            if keep = 53 {
+                call eprint(path0, ":", line, ": error: ", raw, " is too large for an f64\n    The largest f64 is about 1.7976931348623157e308.\n")
+            } else {
+                call eprint(path0, ":", line, ": error: ", raw, " is too large for an f32\n    The largest f32 is about 3.4028235e38.  Use an f64.\n")
+            }
+            call exit(1)
+        }
+        if minus0 != 0 {
+            mov 0x8000000000000000, over
+            if keep != 53 { mov 0x80000000, over }
+            or over, bits
+        }
     }
 }
 

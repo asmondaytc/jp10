@@ -92,6 +92,13 @@ rows() {
     row ccalls call_sym 'if cal0.is_c != 0 || cal0.is_syscall != 0 { return cal0.name }' ''
     row dots out_slots_n 'if k != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }' ''
     row cmany emit_args 'inc nall' ''
+    # The bits of a decimal constant
+    row round decimal_bits 'if c > 5 { inc top }' ''
+    row round decimal_bits 'if digs[at] != 0 { mov 6, c }' ''
+    row round decimal_bits 'add over, bits' ''
+    row round decimal_bits 'if over != 0 || e2 <= least { break }' 'if over != 0 { break }'
+    row round decimal_bits 'if over = 1 { dec dp }' ''
+    row round decimal_bits 'mov -149, least' ''
     # imul, fit, div and idiv
     row math emit_imul 'if b0.kind = P_MEM { mov two, id }' ''
     row math emit_imul 'if id != acc.reg { call emit_widen(a0, 8, 32, sig, id) }' 'call emit_widen(a0, 8, 32, sig, id)'

@@ -178,3 +178,7 @@ The tests are `self/asm/ccalls.j10` with `clib.j10` and `clib2.j10`, `cbig.j10` 
 `sh self/fuzz.sh c|math [COUNT] [SEED]` writes random programs and gives each to both translators: the status, the listing and the messages have to be the same. `c` is calls of C, with arguments of every size and from every place, up to 23 of them, with `...`, callbacks and texts. `math` is `imul`, `fit`, the divisions and the plain instructions. A seed always makes the same programs. The `.s` is not compared, and nothing is run. Programs that differ are kept in `self/scratch/fuzz`.
 
 It found two faults in calls of C that no file of ours had: the arguments after a `...` were not counted in the frame, and a call with more than 15 arguments wrote past its table. `dots.j10` and `cmany.j10` have them now. After that, seed 3: `c` 20,000 programs, 12,758 accepted by `./jp10` and 7,242 refused; `math` 10,000, 2,740 accepted and 7,260 refused. None differs. Decimals are to be a third kind, with piece 4.
+
+## Piece 2, the bits of a decimal constant
+
+The checker made an `f32` of a constant through an `f64`, so it was rounded twice. It refused `340282356779733661637539395458142568447.0` as an `f32`, which C takes. `decimal_bits` rounds the digits once now, straight to the size asked for, and does not use `str_to_f64`. It is one word longer. 38,800 random constants, with ties and the smallest numbers, came out as C's. `self/asm/round.j10` has the hard ones, with 6 rows in `self/broken.sh`.

@@ -1,0 +1,28 @@
+# Decimal constants that are hard to round: each once, to its own size.  The
+# first is just below what an f32 cannot hold.
+program round
+
+data    most   : f32 = 340282356779733661637539395458142568447.0
+        # A half, which goes to the even one, and a little more than a half
+        even   : f32 = 16777217.0
+        odd    : f32 = -16777219.0
+        over   : f32 = 16777217.0000000000000000000000000001
+        even64 : f64 = 9007199254740993.0
+        over64 : f64 = 9007199254740993.00000000000000000000000000000001
+        # The smallest numbers, and half of one
+        tiny   : f32 = 1.0e-45
+        half   : f32 = 0.7006492321624085e-45
+        tiny64 : f64 = 4.9e-324
+        none   : f64 = -2.4e-324
+        first  : f64 = 2.2250738585072014e-308
+        below  : f64 = 2.2250738585072011e-308
+        largest : f64 = 1.7976931348623157e308
+        small  : f64 = 0.000123
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}
