@@ -26,6 +26,24 @@
 # comments and those that ALLOWED has, as FILE|TEXT (the TEXT is in the line).
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 export LC_ALL=C
+# find, once more when it crashes: GNU find 4.11.0 now and then aborts in /proc
+# while programs start and end.  After three crashes it says so, and that is a
+# mistake for "new"; "watch" keeps it in LIST.err, and "new" says it.
+sure_find() {
+    crashes=0
+    while :; do
+        # (the braces: the shell itself says "Aborted")
+        { find_said=$(find "$@"); } 2> /dev/null
+        find_status=$?
+        [ $find_status -ge 128 ] || break
+        crashes=$((crashes + 1))
+        if [ $crashes = 3 ]; then
+            echo "left-in-tmp.sh: find crashed three times (status $find_status), so who uses what is not known" >&2
+            return 1
+        fi
+    done
+    [ -z "$find_said" ] || printf '%s\n' "$find_said"
+}
 list() {
     for d in "$1" "$1/.X11-unix" "$1/tmux-$(id -u)"; do
         ls -A "$d" 2> /dev/null | sed "s|^|$d/|"
@@ -41,8 +59,8 @@ users() {        # (cat: a lock may go at any time, and the shell's < would say 
     esac
     [ -z "$lock" ] || cat "$lock" 2> /dev/null | tr -d ' \n' | sed 's/$/\n/'
     socket=$(awk -v p="$1" '$8 == p { print $7; exit }' /proc/net/unix)
-    find /proc/[0-9]*/fd /proc/[0-9]*/cwd -maxdepth 1 \
-        \( -lname "$1" -o -lname "$1/*" -o -lname "socket:\\[${socket:-none}\\]" \) 2> /dev/null | cut -d/ -f3
+    sure_find /proc/[0-9]*/fd /proc/[0-9]*/cwd -maxdepth 1 \
+        \( -lname "$1" -o -lname "$1/*" -o -lname "socket:\\[${socket:-none}\\]" \) | cut -d/ -f3
     # (the name comes by a pipe, so that this grep is not one of them)
     printf '%s\n' "$1" | grep -lsFf - /proc/[0-9]*/environ /proc/[0-9]*/cmdline | cut -d/ -f3
 }
@@ -67,13 +85,14 @@ case $1 in
     watch)
         OURS=$3
         F=${5:-/tmp}
+        rm -f "$2.err"
         seen=                          # each is looked at five times at most
         while [ -f "$2" ] && cat "/proc/$4/status" 2> /dev/null | grep -q '^State:[^A-Z]*[^ZX[:space:]] '; do
             for p in $(list "$F" | grep -vxFf "$2"); do
                 [ "$(printf '%s' "$seen" | grep -cxF -- "$p")" -lt 5 ] || continue
                 seen="$seen$p
 "
-                whose "$p"
+                whose "$p" 2>> "$2.err"
                 case $? in
                     0) echo "$p" >> "$2" ;;
                     2) echo "$p" >> "$2.ours" ;;
@@ -89,7 +108,7 @@ case $1 in
         k=0
         while :; do
             left=$(list "$F" | grep -vxFf "$2" | while IFS= read -r p; do
-                [ -n "$(find "$p" -maxdepth 0 -user "$(id -u)" 2> /dev/null)" ] || continue
+                [ -n "$(sure_find "$p" -maxdepth 0 -user "$(id -u)")" ] || continue
                 whose "$p"
                 case $? in
                     0) continue ;;
@@ -102,6 +121,7 @@ case $1 in
             sleep 1
         done
         [ -z "$left" ] || printf '%s\n' "$left"
+        cat "$2.err" 2> /dev/null
         ;;
     names)
         allowed=$2

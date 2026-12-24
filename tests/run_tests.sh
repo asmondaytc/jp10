@@ -1875,6 +1875,46 @@ if LC_ALL=C sort "$OUT/left.out" | cmp -s - "$OUT/left.want"; then
 else
     bad "what a run leaves in /tmp is found" "$(diff "$OUT/left.want" "$OUT/left.out")"
 fi
+# The same with a find that crashes, as the real one now and then does in /proc:
+# twice is no matter, and three times is said, also when it was while watching
+FC="$ROOT/$OUT/find-crash"
+rm -rf "$FC"
+mkdir -p "$FC/bin" "$FC/in"
+cat > "$FC/bin/find" << END
+#!/bin/sh
+ulimit -c 0
+case \$1 in
+    /proc/*)
+        echo >> "$FC/calls"
+        [ \$(wc -l < "$FC/calls") -gt \$CRASHES ] || kill -ABRT \$\$ ;;
+esac
+exec $(command -v find) "\$@"
+END
+chmod +x "$FC/bin/find"
+crash_new() {       # CRASHES: what "new" says, with that many
+    : > "$FC/calls"
+    CRASHES=$1 PATH="$FC/bin:$PATH" LEFT_SECONDS=1 \
+        sh tests/left-in-tmp.sh new "$FC/list" "$TMPDIR" "$FC/in" 2>&1
+}
+sh tests/left-in-tmp.sh list "$FC/in" > "$FC/list"
+mkdir "$FC/in/jp10-build-Ab12Cd"
+said=$(crash_new 2)
+if [ "$said" = "$FC/in/jp10-build-Ab12Cd" ] && [ "$(wc -l < "$FC/calls")" = 3 ]; then
+    ok "a find that crashes twice is run again, and what was left is found"
+else
+    bad "a find that crashes twice is run again" "$(wc -l < "$FC/calls") calls: $said"
+fi
+said=$(crash_new 99)
+: > "$FC/calls"
+sleep 1 &
+CRASHES=99 PATH="$FC/bin:$PATH" sh tests/left-in-tmp.sh watch "$FC/list" "$TMPDIR" $! "$FC/in"
+rmdir "$FC/in/jp10-build-Ab12Cd"
+watched=$(crash_new 0)
+case "$said|$watched" in
+    *"find crashed three times"*"|"*"find crashed three times"*)
+        ok "a find that crashes three times is a mistake, also while watching" ;;
+    *) bad "a find that crashes three times is a mistake, also while watching" "$said | $watched" ;;
+esac
 # Nothing in tests/ names /tmp, but for what tests/tmp.allowed has
 in_tests=$(find Makefile tests editor/tests -path tests/out -prune -o -type f \
     ! -name '*.md' ! -name '*.expected' ! -name 'tmp.*' -print 2> /dev/null | xargs grep -lI '/tmp')
