@@ -33247,7 +33247,12 @@ function line_texts {
             call put_string(one.n, one.bytes, one.size)
         }
         mov 0, lo0.nsaid
-        if any != 0 { call gop0(".text") }
+        if any != 0 {
+            call gop0(".text")
+            call map_text()
+            mov map_away(), i
+            mov i, lo0.map_off
+        }
     }
 }
 
@@ -33285,6 +33290,8 @@ function map_open {
     preserve rbx, r12 {
         mov lo, lo0
         mov fd, f0
+        call map_home()
+        mov 0, lo0.map_off
         mov eq(f0.name, "start"), y
         mov lo0.name, as_said
         if y != 0 { mov f0.name, as_said }
@@ -33801,6 +33808,8 @@ function lower_loop {
     stack topa : Lab
           enda : Lab
           at : LoopAt
+          in_map : i64
+          lost : i64
 
     preserve rbx, r12-r14 {
         mov lo, lo0
@@ -33815,10 +33824,13 @@ function lower_loop {
         call set_lab(top, "loop", n, "")
         call set_lab(end, "loop", n, "_end")
         call map_around(lo0, s0, n)
+        mov map_loops(), n
+        mov n, in_map
         mov s0.loop_name, nm
         mov nm, at.name
         if s0.jump != 0 { call put_jump(lo0, s0.line, s0.jump, end) }
         call put_label(lo0, s0.line, top)
+        mov lo0.map_off, lost via rax
         lea s0.body, bp
         lea at, here
         call lower_block(lo0, bp, here)
@@ -33831,6 +33843,10 @@ function lower_loop {
             if n = 0 { call put_jump(lo0, s0.body.close_line, "jmp", top) }
         }
         call put_label(lo0, s0.body.close_line, end)
+        if in_map > 0 && (lost != 0 || lo0.map_off != 0) {
+            mov in_map, n
+            call map_loop_lost(n)
+        }
     }
 }
 
@@ -34074,7 +34090,9 @@ function lower_asm {
           rax y : i64
           rdi p : *Prog
           rdi at : *u8
+          rdi b : *StrBuf
     stack whole : i64
+          hold : StrBuf
 
     preserve rbx, r12, r13 {
         mov lo, lo0
@@ -34084,18 +34102,33 @@ function lower_asm {
         mov begins(p.path, lib_dir), y
         if y = 0 { mov 1, lo0.raws }
         mov s0.line, lo0.raw_at via rax
-        # A label in a block that leaves the section could not be subtracted.
+        # A block that may leave the section, or skip or repeat lines, has one
+        # label, at its first line; and after one that left something open no line
+        # has any, to the end of the block that closes it.
         mov 0, whole
-        if map_on != 0 {
+        if map_on != 0 && gas_on = 1 {
+            call line_texts(lo0)       # they come before the block
+            mov map_away(), y
+            mov y, lo0.map_off
+            mov y, whole
+            lea hold, b
+            mov strbuf_init(b), y
+            if y != 0 { call stop() }
             loop {
                 cmp s0.nraw, i
                 jge break
                 mov s0.raw, rows
-                mov map_plain(rows[i]), y
-                if y = 0 { mov 1, whole }
+                lea hold, b
+                call buf_add(b, rows[i])
+                lea hold, b
+                call buf_add(b, "\n")
                 inc i
             }
             mov 0, i
+            mov map_block(hold.p), y
+            if y = 0 { mov 1, whole }
+            lea hold, b
+            call strbuf_free(b)
         }
         loop {
             cmp s0.nraw, i
@@ -34113,7 +34146,8 @@ function lower_asm {
             inc i
         }
         mov 0, lo0.raw_at
-        mov 0, lo0.map_off
+        mov map_away(), y
+        mov y, lo0.map_off
         call junk_changes(s0.asm_decl, s0.body.close_line)
     }
 }
@@ -35355,12 +35389,12 @@ function lower_func {
         mov f0.end_line, y
         mov y, lo0.line
         call step_line(lo0, y)
-        call gop0(".cfi_endproc")
         if gas_on = 1 && map_on != 0 {
             call map_label(0, 0)
             mov map_count(), y
             call map_func_end(y)
         }
+        call gop0(".cfi_endproc")
         call ginst(".size")
         call gout(lo0.name)
         call gout(", .-")
@@ -36494,11 +36528,11 @@ function gas_build {
             mov map_count(), y
             call map_func_end(y)
         }
-        call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
         if map_on != 0 {
             lea gasb, b
             call map_table(b)
         }
+        call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
         mov 0, gas_on
         mov gasb.p, src
         mov gasb.length, size
@@ -36543,7 +36577,7 @@ function gas_build {
         call half_written(base0)       # while the linker writes it
         if map_on != 0 {
             mov map_name(base0), sp
-            call map_clear(sp, base0)
+            call map_clear(sp)
         }
         if p0.is_c = 0 {
             call buf_add(b, "ld -e start -o '")
@@ -36600,7 +36634,6 @@ function map_build {
           rcx entry : reads *u8
     stack hold : StrBuf
           base0 : *u8
-          dir : *u8
 
     preserve rbx, r12-r14 {
         mov lo, lo0
@@ -36609,14 +36642,13 @@ function map_build {
         lea hold, b
         mov strbuf_init(b), y
         if y != 0 { call stop() }
-        mov dir_prefix(p.path), dir
         call map_begin(b, base0, lo0.check, lo0.tests)
         mov 0, i
         loop {
             mov lo0.files, arr
             mov arr[i] as *Prog, p
             inc i
-            call map_file(b, i, p.size, p.sum, p.path, dir)
+            call map_file(b, i, p.size, p.sum, p.path)
             cmp lo0.nfiles, i
         } jl
         mov lo0.files, arr

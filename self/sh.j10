@@ -20,3 +20,5 @@ functions
     public c rmdir(path: reads *u8) returns i32
     public c setpgid(pid: i32, group: i32) returns i32
     public c signal(sig: i32, what: callback) returns u64
+    public c mkstemp(template: *u8) returns i32
+    public c umask(mask: u32) returns u32

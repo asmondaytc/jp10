@@ -66,10 +66,19 @@ for what in 'by hand' 'jplmap' ''; do
     is "it is as it was, '$what'" "$what" "$(cat "$t/hand/sum.jplmap")"
 done
 new link
-echo 'jplmap 1' > "$t/link/other"
-ln -s other "$t/link/sum.jplmap"
+ln -s nowhere "$t/link/sum.jplmap"
 try link
-is "a link" "1 sum.j10 sum.jplmap $other" "$status $(there link)$said"
+is "a link to nothing" "1 sum.j10 sum.jplmap $other" "$status $(there link)$said"
+# One to a map is replaced, and the map it was to stays.
+echo 'jplmap 1' > "$t/link/other"
+ln -sf other "$t/link/sum.jplmap"
+try link
+is "a link to a map" "0 sum sum.j10 sum.jplmap no jplmap 1" \
+    "$status $(there link)$([ -L "$t/link/sum.jplmap" ] && echo yes || echo no) $(cat "$t/link/other")"
+new pipe
+mkfifo "$t/pipe/sum.jplmap"
+try pipe
+is "a pipe" "1 sum.j10 sum.jplmap $other" "$status $(there pipe)$said"
 new folder
 mkdir "$t/folder/sum.jplmap"
 try folder
@@ -103,7 +112,7 @@ tool late ld <<'END'
 END
 try late
 is "a map that cannot be written" "1 sum.j10 sum.jplmap jp10: error: cannot write sum.jplmap
-    Check that the disk is not full, and that you can write to that folder." "$status $(there late)$said"
+    Check that you can write to that folder, and that the disk is not full." "$status $(there late)$said"
 
 # A linker that leaves the ID out.
 new noid
@@ -116,33 +125,34 @@ done
 exec /usr/bin/ld "$@"
 END
 try noid
-is "no build ID" "1 sum.j10 jp10: error: cannot write sum.jplmap
-    The program has no build ID: the linker did not write one." "$status $(there noid)$said"
+is "no build ID" "1 sum.j10 jp10: error: cannot make the line map: sum has no build ID
+    The program needs as and ld from binutils; if they are, this is a bug in jp10." "$status $(there noid)$said"
 
 # An assembler that drops a line of the table, and one that drops it all.
-for drop in '$d' '/^\t\.section\t\.jplmap/,$d'; do
+for drop in '/Ljp10_map1-/d' '/^\t\.section\t\.jplmap/,/^\t\.section/d'; do
     new table
     printf '#!/bin/sh\nfor a in "$@"; do case $a in *.s) sed -i '"'%s'"' "$a" ;; esac; done\nexec /usr/bin/as "$@"\n' "$drop" | tool table as
     try table
-    case $said in *"The table of addresses is not whole."*) got=part ;; *"as left out the table"*) got=all ;; *) got=$said ;; esac
-    is "a table without $drop" "1 sum.j10 $([ "$drop" = '$d' ] && echo part || echo all)" "$status $(there table)$got"
+    said=$(printf '%s\n' "$said" | sed -n '1s/map: .* has/map: has/p')
+    is "a table without $drop" "1 sum.j10 jp10: error: cannot make the line map: has not the table of its lines" "$status $(there table)$said"
 done
 
-# A signal while ld writes: nothing is left, not the name it is written under.
+# A program that is cut short, in its table of sections and in a section.
+for cut in 'truncate -s -8 sum' 'printf "\377\377\377\177" | dd of=sum bs=1 seek=$(($(od -An -tu8 -j40 -N8 sum) + 64 + 32)) conv=notrunc 2> /dev/null'; do
+    new cut
+    printf '#!/bin/sh\n/usr/bin/ld "$@"\n%s\n' "$cut" | tool cut ld
+    try cut
+    is "cut short by $cut" "1 sum.j10 jp10: error: cannot make the line map: sum is cut short
+    The program needs as and ld from binutils; if they are, this is a bug in jp10." "$status $(there cut)$said"
+done
+
+# A signal while ld writes: nothing is left.
 new stop
 try stop
 tool stop ld <<'END'
 #!/bin/sh
 touch sum
 echo half > sum.jplmap
-# The translator is one of these.
-p=$PPID
-for i in 1 2; do
-    echo half > "sum.jplmap.$p"
-    p=$(ps -o ppid= -p "$p" | tr -d ' ')
-done
-# The one that is left over is not the translator's.
-echo "$PPID $p" > pids
 echo ready > ready
 exec sleep 30
 END
@@ -152,9 +162,14 @@ i=0
 while [ ! -f "$t/stop/ready" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
 kill -TERM "$pid"
 wait "$pid"
-status=$?
-for f in "$t/stop"/sum.jplmap.*; do [ "$f" = "$t/stop/sum.jplmap.$pid" ] || rm -f "$f"; done
-is "a signal" "143 sum.j10 " "$status $(there stop)"
+is "a signal" "143 sum.j10 " "$? $(there stop)"
+# The map can be read by who can read the program's source.
+new mode
+mask=$(umask)
+umask 027
+try mode
+umask "$mask"
+is "its mode" "640 750 " "$(cd "$t/mode" && stat -c %a sum.jplmap sum | tr '\n' ' ')"
 
 # The right map: names with a space and a \, a library beside it, C, asm.
 odd=$t/a\ b
@@ -162,7 +177,7 @@ mkdir "$odd"
 cp tests/sum.j10 "$odd/s u\\m.j10"
 printf 'library near\n\nfunctions\n    public twice(rdi n: i64)\n        returns rax r: i64\n\ncode\nfunction twice {\n    mov n, r\n    add n, r\n}\n' > "$odd/near.j10"
 printf 'program far\nuse near\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs rbx n : i64\n\n    mov 0, n\n    loop rounds {\n        mov twice(n), n\n        inc n\n        cmp 40, n\n    } jl\n    call print(n, "\\n")\n    call exit(0)\n}\n' > "$odd/far.j10"
-cp tests/csort.j10 self/asm/rawmove.j10 "$odd/"
+cp tests/csort.j10 self/asm/rawmove.j10 self/asm/rawaway.j10 "$odd/"
 # Two lines that come to nothing: their labels go out of the .s again.
 cat > "$odd/gone.j10" <<'END'
 program gone
@@ -197,12 +212,138 @@ function start {
     call exit(0)
 }
 END
-for f in 's u\m' far csort rawmove gone; do
+for f in 's u\m' far csort rawmove rawaway gone; do
     for flag in '' --check; do
         got=$(sh self/mapcheck.sh "$tr" $flag "$odd/$f.j10" 2>&1)
         is "the map of $f, $flag" "" "$got"
     done
 done
+# A text between a block that leaves .text and the one that comes back: JP10
+# writes .text after it.  Then .previous is .rodata, up to the next text.  It
+# builds without a map, with warnings of as.
+new text
+cat > "$t/text/sum.j10" <<'END'
+program sum
+use print
+
+functions
+    start()
+
+code
+function start {
+    asm {
+        .section .text.cold, "ax"
+        nop
+    }
+    call print("one\n")
+    asm {
+        .previous
+        nop
+    }
+    call print("two\n")
+    call exit(0)
+}
+END
+JP10_LINEMAP=0 try text
+is "a text between two blocks, no map" "0" "$status"
+try text
+is "a text between two blocks" "0" "$status"
+grep ' 1 [0-9]*$' "$t/text/sum.jplmap" > "$t/text/lines" 2> /dev/null
+is "its lines" "19 " "$(awk '{ printf "%s ", $5 }' "$t/text/lines")"
+# What a block leaves open for a later one: the lines src/map.c has too.
+cp self/asm/rawopen.j10 "$odd/"
+"$tr" build "$odd/rawopen.j10"
+is "the lines where a block leaves something open" "25 27 41 42 45 47 54 55 59 70 72 74 78 80 84 92 93 96 98 99 100 101 102 103 104 105 106 108 109 114 115 116 117 118 119 120 121 122 123 124 " \
+    "$(awk '$1 == "line" && $4 == 1 { printf "%s ", $5 }' "$odd/rawopen.jplmap")"
+# lines NAME WANT: the lines of its own that $t/NAME/sum.j10 has in the map.
+lines() {
+    try "$1"
+    is "its status, $1" 0 "$status"
+    is "its lines, $1" "$2" "$(awk '$1 == "line" && $4 == 1 { printf "%s ", $5 }' "$t/$1/sum.jplmap" 2> /dev/null)"
+}
+# A string that goes on in the next line.
+new string
+cat > "$t/string/sum.j10" <<'END'
+program sum
+use print
+
+functions
+    start()
+
+code
+function start {
+    asm {
+        jmp on
+        .ascii "one
+        two"
+        on: nop
+        nop
+    }
+    call exit(0)
+}
+END
+lines string "10 16 "
+# .if 0 in another section, and a text that as skips there: no .text comes of it.
+new skipped
+cat > "$t/skipped/sum.j10" <<'END'
+program sum
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs rbx n : i64
+
+    asm {
+        jmp on
+        .section .text.cold, "ax"
+        on: nop
+        .if 0
+    }
+    call print("never\n")
+    asm {
+        .endif
+        nop
+    }
+    mov 1, n
+    asm {
+        jmp back
+        .text
+        back: nop
+    }
+    call exit(0)
+}
+END
+lines skipped "12 28 "
+# At the first function .previous is what the data is in.
+new first
+cat > "$t/first/sum.j10" <<'END'
+program sum
+
+data    one : i64 = 1
+
+functions
+    start()
+
+code
+function start {
+    regs rbx n : i64
+
+    asm {
+        .previous
+        .quad 2
+    }
+    mov 1, n
+    asm {
+        .text
+        nop
+    }
+    call exit(0)
+}
+END
+lines first "13 21 "
 is "a \\ in a path" 's u\\m.j10' "$(sed -n 's/^file 1 [0-9]* [0-9a-f]* //p' "$odd/s u\\m.jplmap")"
 is "a library beside the program" near.j10 "$(sed -n 's/^file [0-9]* [0-9]* [0-9a-f]* \(near.*\)/\1/p' "$odd/far.jplmap")"
 is "the loop's own name" "start_loop1 rounds" "$(sed -n 's/^loop .* \(start_loop1.*\)/\1/p' "$odd/far.jplmap")"

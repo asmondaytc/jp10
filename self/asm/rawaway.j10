@@ -1,0 +1,171 @@
+######################################################################
+##  rawaway.j10: asm blocks that leave .text, and one later comes back
+######################################################################
+# Between the two no line has a label, as one there could not be subtracted
+# from one in .text.  The program builds without a map, so it has to with one.
+# Nothing between has a text of its own, not with --check either: the translator
+# writes .text after one, and self/ltest.sh has that.
+program rawaway
+use print
+
+functions
+    gone()
+        returns rax r: i64
+    around()
+        returns rax r: i64
+        changes rcx
+    deep()
+        returns rax r: i64
+    before()
+        returns rax r: i64
+    third()
+        returns rax r: i64
+    popped()
+        returns rax r: i64
+    named()
+        returns rax r: i64
+    start()
+
+code
+# What is between is in the other section too, and it jumps there and back.
+function gone {
+    asm returns rax {
+        jmp gone_there
+        .pushsection .text.cold, "ax"
+        gone_there: nop
+    }
+    mov 1, r
+    or 2, r
+    asm {
+        jmp gone_back
+        .popsection
+        gone_back: nop
+    }
+    xor 4, r
+}
+
+# A loop that is there, one that starts there, and one that goes there.
+function around {
+    regs rcx k : u64
+
+    mov 8, k
+    mov 0, r
+    asm {
+        jmp around_there
+        .section .text.cold, "ax"
+        around_there: nop
+    }
+    loop {
+        shr 1, k
+        cmp 0, k
+    } jne
+    asm {
+        jmp around_back
+        .text
+        around_back: nop
+    }
+    loop {
+        inc r
+        cmp 6, r
+    } jl
+}
+
+# Two pushes: one pop is not the way back.
+function deep {
+    asm returns rax {
+        jmp deep_a
+        .pushsection .text.cold, "ax"
+        .pushsection .text.colder, "ax"
+        deep_a: movl $7, %eax
+        jmp deep_b
+    }
+    asm returns rax {
+        .popsection
+        deep_b: incl %eax
+    }
+    or 16, r
+    asm returns rax {
+        jmp deep_c
+        .popsection
+        deep_c: incl %eax
+    }
+    inc r
+}
+
+# .previous twice is where it was, and the last .text is the way back.
+function before {
+    asm returns rax {
+        jmp before_a
+        .section .text.cold, "ax"
+        .previous
+        .previous
+        before_a: movl $1, %eax
+        jmp before_b
+        .text
+        before_b: nop
+    }
+    inc r
+}
+
+# .previous can be a third section, and a block that stays there has no label.
+function third {
+    asm returns rax {
+        jmp third_a
+        .section .text.cold, "ax"
+        .section .text.colder, "ax"
+        .previous
+        .pushsection .data ; .pushsection .data ; .popsection ; .popsection
+        third_a: movl $1, %eax
+    }
+    or 2, r
+    asm {
+        nop
+        nop
+    }
+    asm {
+        jmp third_b
+        .text 0
+        third_b: nop
+    }
+    or 8, r
+}
+
+# After .popsection, .previous is what it was before .pushsection.
+function popped {
+    asm returns rax {
+        .pushsection .data ; .section .rodata ; .popsection
+        .previous
+        movl $4, %eax
+    }
+    or 1, r
+}
+
+# The section has .text in its name, in quotes, and is it.
+function named {
+    asm returns rax {
+        .section ".text"
+        movl $8, %eax
+        nop
+    }
+    inc r
+}
+
+function start {
+    regs rbx n : i64
+
+    mov gone(), n
+    call print(n, "\n")
+    mov around(), n
+    call print(n, "\n")
+    mov deep(), n
+    call print(n, "\n")
+    mov before(), n
+    call print(n, "\n")
+    mov third(), n
+    call print(n, "\n")
+    mov popped(), n
+    call print(n, "\n")
+    mov named(), n
+    call print(n, "\n")
+    call exit(0)
+}

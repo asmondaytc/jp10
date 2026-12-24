@@ -73,8 +73,8 @@ data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE T
         stop_set : u64 = STOP_MASK
         running : i32 = 0              # the tool's process, or 0
         half    : reads *u8 = 0        # what the linker is writing, or 0
-        map     : reads *u8 = 0        # the line map beside it, and the name it is
-        map_new : reads *u8 = 0        # written under; or 0
+        map     : reads *u8 = 0        # the line map beside it, or 0
+        map_new : *u8 = 0              # and the name it is written under, or 0
         pool    : **u8 = 0             # the pieces of pool_take
         pool_room : i64 = 0
         pool_made : i64 = 0            # how many there are
@@ -180,13 +180,13 @@ functions
     public half_written(rdi path: reads *u8)
         changes half
     # The map that goes with it: from here on, what stops the build removes both.
-    public half_map(rdi path: reads *u8, rsi fresh: reads *u8)
+    public half_map(rdi path: reads *u8)
         changes map, map_new
     # The map, whole, into its place.  0, or -errno.
     public put_map(rdi p: reads *u8, rsi n: i64)
         returns rax status: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
-        uses    map, map_new
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, map_new
+        uses    map, stop_set
     made_by_jp10(rdi path: reads *u8)
         returns rax made: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -612,7 +612,7 @@ function stopped {
             call unlink(half)
             if map != 0 {
                 call unlink(map)
-                call unlink(map_new)
+                if map_new != 0 { call unlink(map_new) }
             }
         }
         if work != 0 { call remove_work() }
@@ -756,16 +756,46 @@ function half_written {
 
 function half_map {
     mov path, map
-    mov fresh, map_new
+    mov 0, map_new
 }
 
+# Written beside it, so that it only has to be renamed, and under a name that is
+# no other file's.
 function put_map {
     regs rbx st : i64
+          r12 one : *u8
+          r13 p0 : reads *u8
+          r14 n0 : i64
+          r15 fd : i32
+          rax mask : u32
+          rsi mode : u32
+          rax r : i32
 
-    preserve rbx {
-        mov file_write_all(map_new, p, n), st
-        if st = 0 { mov rename(map_new, map), st }
-        if st != 0 { call unlink(map_new) }
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov n, n0
+        mov joined(map, ".XXXXXX", "", "", ""), one
+        call hold_stops(1)
+        mov mkstemp(one), fd
+        if fd >= 0 { mov one, map_new }
+        call hold_stops(0)
+        mov -1, st
+        if fd >= 0 {
+            # As any other new file: mkstemp's own is for its owner alone.
+            mov umask(0), mask
+            mov mask, mode
+            preserve rsi { call umask(mask) }
+            not mode
+            and 0x1B6, mode
+            call fchmod(fd, mode as i32)
+            call close(fd)
+            mov file_write_all(one, p0, n0), st
+            if st = 0 {
+                mov rename(one, map), r
+                mov r, st
+            }
+            if st != 0 { call unlink(one) }
+        }
         mov st, status
     }
 }

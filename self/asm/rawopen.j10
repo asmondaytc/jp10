@@ -1,0 +1,125 @@
+######################################################################
+##  rawopen.j10: asm blocks that leave something open for a later one
+######################################################################
+# .if, .rept, .macro and a comment: a label between would not be there, or be
+# there twice.  And characters and strings with a ; or a quote in them, which open
+# nothing.
+program rawopen
+use print
+
+functions
+    skip()
+        returns rax r: i64
+    again()
+        returns rax r: i64
+    later()
+        returns rax r: i64
+    words()
+        returns rax r: i64
+    chars()
+        returns rax r: i64
+    start()
+
+code
+function skip {
+    mov 1, r
+    asm {
+        .if 0
+    }
+    or 2, r
+    asm {
+        .ifdef nothing_here
+        nop
+        .endif
+        nop
+    }
+    or 4, r
+    asm {
+        .endif
+        nop
+    }
+    or 8, r
+}
+
+function again {
+    mov 0, r
+    asm {
+        .rept 3
+    }
+    xor 3, r
+    asm {
+        .endr
+        nop
+    }
+    inc r
+}
+
+# A macro with a section of its own changes nothing where it stands.
+function later {
+    mov 5, r
+    asm {
+        .macro keep_away
+        .pushsection .data
+        .quad 1
+        .popsection
+        .endm
+        .macro only_away
+        .data
+        .endm
+    }
+    xor 1, r
+    asm {
+        nop
+    }
+}
+
+# A comment that goes on.
+function words {
+    mov 3, r
+    asm {
+        nop /* ; .data
+        .data */ ; nop
+        nop
+    }
+    or 8, r
+    asm {
+        /* from here
+    }
+    mov 0, r
+    asm {
+        to here */
+    }
+    or 16, r
+}
+
+function chars {
+    mov 1, r
+    asm {
+        cmpb $';', %al
+        cmpb $'", %al
+        cmpb $'\\, %al
+        jmp chars_on
+        .ascii "\\"
+        .ascii "a\"; .data"
+        chars_on: chars_too: nop
+        nop; .byte 0x90
+        nop
+    }
+    or 2, r
+}
+
+function start {
+    regs rbx n : i64
+
+    mov skip(), n
+    call print(n, "\n")
+    mov again(), n
+    call print(n, "\n")
+    mov later(), n
+    call print(n, "\n")
+    mov words(), n
+    call print(n, "\n")
+    mov chars(), n
+    call print(n, "\n")
+    call exit(0)
+}

@@ -22,7 +22,7 @@ The frame is the slots of C's arguments, those of `preserve`, and then the named
 
 `jp10 learn` is not in `self/check`. It says so, with status 2. It waits until after 2.0. The last section of `self/SLICE4.md` has what else is open.
 
-`self/linemap.j10` is the line map and the build ID of `self/LINEMAP.md`. They are off: `JP10_LINEMAP=1` turns them on, and is not in the usage text, because `./jp10` has no map yet. After main has the C side, merge it, take the switch out (`map_on` starts as 1), and let `self/atest.sh` compare the program and the map of both, byte for byte. Where they differ the paper decides. Until then `self/mapcheck.sh` checks a map against `objdump`, `nm`, `as`, `readelf` and `hashagree`: `self/atest.sh` runs it on every program in all four modes, and `self/ltest.sh` has what is left when a build stops.
+`self/linemap.j10` is the line map and the build ID of `self/LINEMAP.md`. They are off: `JP10_LINEMAP=1` turns them on, and is not in the usage text, because this branch's `./jp10` has no map yet. Main has the C side in `f3ac36d`. When Ted says so, merge it, take the switch out (`map_on` starts as 1), and let `self/atest.sh` compare the program and the map of both, byte for byte. Where they differ the paper decides. Until then `self/mapcheck.sh` checks a map against `objdump`, `nm`, `as`, `readelf` and `hashagree`: `self/atest.sh` runs it on every program in all four modes, and `self/ltest.sh` has what is left when a build stops.
 
 `self/check` has the command line of `./jp10`, and `self/drive.j10` runs the tools, keeps the work folder and handles the signals.
 

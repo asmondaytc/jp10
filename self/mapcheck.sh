@@ -68,12 +68,13 @@ nm "$base" | grep -v ' _end$\| _edata$\| __bss_start$' > "$t/map.nm"
 cmp -s "$t/plain.text" "$t/map.text" || fail "the code is not the same as without a map"
 diff "$t/plain.nm" "$t/map.nm" > "$t/d" || fail "an address moved"
 : > "$t/d"
-grep -v '^\.Ljp10_map[0-9]*:$' "$t/map.s" | sed '/^\t\.section\t\.jplmap,/,$d' | diff "$t/plain.s" - > "$t/d" \
+grep -v '^\.Ljp10_map[0-9]*:$' "$t/map.s" | sed '/^\t\.section\t\.jplmap,/,/^\t\.section/{ /\.jplmap/d; /^\t\.long/d; }' | diff "$t/plain.s" - > "$t/d" \
     || fail "the .s has more in it than labels and the table"
 : > "$t/d"
 
 /usr/bin/as --64 --keep-locals -o "$t/k.o" "$t/map.s" 2> /dev/null || fail "as"
-nm "$t/k.o" > "$t/k.nm"
+# Only what is in .text: a loop that an asm block took elsewhere is in no map.
+objdump -t "$t/k.o" | sed -n 's/^\([0-9a-f]*\) .* \.text\t[0-9a-f]* \(.*\)$/\1 t \2/p' > "$t/k.nm"
 nm -S "$t/k.o" | awk 'NF == 4 && ($3 == "t" || $3 == "T")' > "$t/k.func"
 readelf -n "$base" 2> /dev/null | sed -n 's/.*Build ID: //p' | head -n 1 > "$t/id"
 objdump -W --dwarf=decodedline "$base" 2> /dev/null > "$t/rows"
@@ -114,24 +115,50 @@ awk -v id="$(cat "$t/id")" -v kind="$(
         n = split(f[2], g, "/")
         name_of[f[1]] = g[n]
         num_of[name_of[f[1]]] = f[1]
-        top = 0
+        top = gone = 0
         while ((getline line < f[2]) > 0) {
             k = ++len[f[1]]
             src[f[1], k] = line
             # An asm block with one of these in it counts as its first line.
-            if (line ~ /^[ \t]*asm([ \t].*)?{[ \t]*(#.*)?$/) { top = k; moves = 0; continue }
+            if (line ~ /^[ \t]*asm([ \t].*)?{[ \t]*(#.*)?$/) { top = k; moves = 0; if (!gone) begins = 0; continue }
+            if (line ~ /^function /) gone = was = depth = 0
+            if (gone) whole[f[1], k] = begins
             if (!top) continue
             if (line ~ /^[ \t]*}/) {
                 if (moves) for (i = top + 1; i < k; i++) whole[f[1], i] = begins
+                # Where the block left it: the lines after it are not labelled.
+                gone = sec
                 top = 0
                 continue
             }
             if (line ~ /^[ \t]*(#.*)?$/) continue
-            if (moves == 0 && k > top && !((f[1], top) in first_of)) { begins = k; first_of[f[1], top] = k }
+            if (!begins) begins = k
+            if (!(top in opened)) { opened[top]; sec = gone }
+            if (gone) moves = 1
+            quoted = line
+            sub(/#.*/, "", quoted)
             sub(/#.*/, "", line)
             gsub(/"[^"]*"/, "", line)
-            if (line ~ /(^|[ \t;:])\.(section|text|data|bss|pushsection|popsection|previous|macro|endm|rept|endr|if|endif)([ \t;]|$)/) moves = 1
+            if (line ~ /(^|[ \t;:])\.(section|text|data|bss|pushsection|popsection|previous|macro|endm|rept|endr|if|endif)([ \t;]|$)/) {
+                moves = 1
+                # These tests have one such directive to a line, or end in .text.
+                n = split(quoted, bits, ";")
+                for (i = 1; i <= n; i++) {
+                    s = bits[i]
+                    sub(/^[ \t]*([A-Za-z_0-9]+:)?[ \t]*/, "", s)
+                    gsub(/"/, "", s)
+                    split(s, wd, /[ \t,]+/)
+                    if (wd[1] == ".popsection") { sec = kept[depth]; was = kept_was[depth--] }
+                    else if (wd[1] == ".previous") { x = sec; sec = was; was = x }
+                    else if (wd[1] ~ /^\.(section|pushsection|text|data|bss)$/) {
+                        if (wd[1] == ".pushsection") { kept[++depth] = sec; kept_was[depth] = was }
+                        was = sec
+                        sec = wd[1] == ".text" ? (wd[2] + 0 != 0) : wd[2] != ".text"
+                    }
+                }
+            }
         }
+        delete opened
         next
     }
     # 2: the symbols of the .o with every label kept, 3: its functions
@@ -225,7 +252,7 @@ awk -v id="$(cat "$t/id")" -v kind="$(
     END {
         if (!ended) wrong("there is no end")
         if (seen_f != funcs_o) wrong("nm has " funcs_o " functions, and the map " seen_f)
-        for (l in off) if (l ~ /^\.L.*_loop[0-9]+$/ && off[l] != off[l "_end"]) full++
+        for (l in off) if (l ~ /^\.L.*_loop[0-9]+$/ && ((l "_end") in off) && off[l] != off[l "_end"]) full++
         if (nl != full + 0) wrong("as has " full " loops, and the map " nl)
         if (routine && off[".Ljp10_check_fail"] + base != routine) wrong("jp10.check_fail is elsewhere")
         if (!routine && (".Ljp10_check_fail" in off)) wrong("jp10.check_fail is not in the map")

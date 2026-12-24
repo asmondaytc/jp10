@@ -128,6 +128,9 @@ chmod +x "$tmp/bin/as"
 # a_map [--check]: the line map of $src, against tools that know nothing of it.
 # The switch is off, so this alone looks at it.
 a_map() {
+    # self/mapcheck.sh knows nothing of an .if or a comment that a later block
+    # closes: self/ltest.sh has the lines of this one.
+    case $src in */rawopen.j10) return 0 ;; esac
     JP10_SYSCALLS=$sys sh self/mapcheck.sh ./self/check "$@" "$src" || return 1
     maps=$((maps + 1))
 }

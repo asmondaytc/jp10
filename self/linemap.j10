@@ -8,6 +8,7 @@
 # program.
 library linemap
 use drive
+use where
 use sh
 use heap
 use files
@@ -19,6 +20,8 @@ const   SHF_EXCLUDE = 0x80000000
         ID_AT       = 16               # in the note: three numbers and GNU
         ID_SIZE     = 20
         FIRST_ROOM  = 256
+        NHARMLESS   = 31
+        NOBITS      = 8                # SHT_NOBITS: it has no bytes in the file
         ENOENT      = 2
 
 struct  Point {                        # .Ljp10_mapN
@@ -40,6 +43,7 @@ struct  Point {                        # .Ljp10_mapN
             first: i64
             last:  i64
             own:   reads *u8           # or 0
+            lost:  i64                 # an end of it stands where no label can
         }
 
 data    public map_on : i64 = 0        # JP10_LINEMAP is set
@@ -53,19 +57,27 @@ data    public map_on : i64 = 0        # JP10_LINEMAP is set
         nloops  : i64 = 0
         lroom   : i64 = 0
         entries : i64 = 0
-        # A directive that leaves the section as it is, and every line after it
-        # is read once.
-        harmless : reads *u8[39] = {
-            ".byte", ".word", ".short", ".long", ".int", ".quad", ".octa",
-            ".2byte", ".4byte", ".8byte", ".value", ".hword",
-            ".ascii", ".asciz", ".string", ".zero", ".skip", ".space", ".fill",
-            ".float", ".single", ".double",
-            ".align", ".balign", ".p2align", ".nops",
-            ".globl", ".global", ".local", ".weak", ".hidden",
-            ".type", ".size", ".set", ".equ", ".equiv", ".loc", ".file", "" }
+        # What the asm blocks of a function have opened and not closed.  Code
+        # after such a block may be in another section, or read by as another
+        # time or not at all.
+        away    : i64 = 0              # 1: in another section than .text
+        was_away : i64 = 0             # the same of the one before, for .previous
+        pushed  : u64 = 0              # by .pushsection: away for each, the last lowest
+        was_pushed : u64 = 0
+        skips   : i64 = 0              # .if without its .endif
+        repeats : i64 = 0              # .rept, .irp or .macro without its end
+        comment : i64 = 0              # one that goes on
+        # Directives that put bytes where they stand, or none, and change nothing
+        # for what comes after them.  So do those that begin with .cfi_.
+        harmless : reads *u8[NHARMLESS] = {
+            ".byte", ".2byte", ".4byte", ".8byte", ".short", ".word", ".hword", ".value", ".int",
+            ".long", ".quad", ".octa", ".float", ".single", ".double", ".ascii", ".asciz", ".string",
+            ".zero", ".skip", ".space", ".align", ".balign", ".p2align", ".globl", ".global", ".local",
+            ".weak", ".hidden", ".type", ".size" }
 
 buffers digits : u8[16]
         word   : u8[16]
+        arg    : u8[16]
         info   : FileInfo
 
 text    hex_digits = "0123456789abcdef"
@@ -93,14 +105,47 @@ functions
         uses    funcs, nfuncs
     public map_loop(rdi sym: reads *u8, rsi n: i64, rdx file: i64, rcx first: i64, r8 last: i64, r9 own: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, loops, nloops, lroom
-    # May a line of an asm block have a label before each line after it?
-    public map_plain(rdi row: reads *u8)
+    # Loop n, from 1, has an end where no label can stand.
+    public map_loop_lost(rdi n: i64)
+        changes rax, rcx, r11
+        uses    loops
+    public map_loops()
+        returns rax n: i64
+        uses    nloops
+    # Is something open here?  Then no line has a label.
+    public map_away()
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11, word
+        uses    away, skips, repeats, comment
+    # A function starts with nothing open.
+    public map_home()
+        changes away, was_away, pushed, was_pushed, skips, repeats, comment
+        uses    nfuncs
+    # The translator put a text in .rodata, and then wrote .text.
+    public map_text()
+        changes away, was_away
+        uses    skips, repeats, comment
+    # May a label stand before each line of this asm block?  Not when a directive
+    # may change the section, or skip or repeat lines, nor when a comment or a
+    # string goes on in the next line.  Also follows what the block leaves open.
+    public map_block(rdi block: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, word, arg
+        changes away, was_away, pushed, was_pushed, skips, repeats, comment
         uses    harmless
+    # The directive in word, and what is after it.
+    follow(rdi rest: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, arg
+        changes away, was_away, pushed, was_pushed, skips, repeats
+        uses    word
+    is_word(rdi s: reads *u8)          # is s the one in word?
+        returns rax yes: i64
+        changes rcx, rdx, rsi
+        uses    word
+    gas_byte(rcx c: u8)                # may a name have it?
+        returns rax yes: i64
     public map_table(rdi b: *StrBuf)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    npoints, funcs, nfuncs, loops, nloops
+        uses    points, npoints, funcs, nfuncs, loops, nloops
     public map_name(rdi base: reads *u8)
         returns rax path: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -108,12 +153,12 @@ functions
     public map_check(rdi path: reads *u8, rsi beside: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info, word
     # The old map goes, before the linker starts.
-    public map_clear(rdi path: reads *u8, rsi base: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info
+    public map_clear(rdi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     # The top of the map, up to the files.
     public map_begin(rdi b: *StrBuf, rsi base: reads *u8, rdx check: i64, rcx junk: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
-    public map_file(rdi b: *StrBuf, rsi n: i64, rdx size: i64, rcx sum: u64, r8 path: reads *u8, r9 dir: reads *u8)
+    public map_file(rdi b: *StrBuf, rsi n: i64, rdx size: i64, rcx sum: u64, r8 path: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, entries, digits
     # The rest of it, and into its place.
     public map_write(rdi b: *StrBuf, rsi base: reads *u8, rdx object: reads *u8, rcx entry: reads *u8)
@@ -139,6 +184,9 @@ functions
     take(rdi path: reads *u8, rsi base: reads *u8)
         returns rax whole: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    is_whole(rdi text0: *u8, rsi size: u64)
+        returns rax yes: i64
+        changes rcx, rdx, r8, r9
     # The contents of a section of an ELF file, or 0.
     section_at(rdi whole: *u8, rsi name: reads *u8, rdx head: **Shdr)
         returns rax at: *u8
@@ -146,8 +194,9 @@ functions
     symbol_value(rdi whole: *u8, rsi name: reads *u8)
         returns rax value: u64         # or 0
         changes rcx, rdx, rsi, rdi, r8-r11
-    # Neither the program nor a map is left.
-    broken(rdi base: reads *u8, rsi why: reads *u8)
+    # Neither the program nor a map is left.  What went wrong is not in the
+    # program's text: as or ld is another than jp10 knows, or jp10 is wrong.
+    broken(rdi base: reads *u8, rsi path: reads *u8, rdx why: reads *u8)
         returns never
 code
 function map_switch {
@@ -288,118 +337,297 @@ function map_loop {
         mov first0, at.first
         mov last0, at.last
         mov own0, at.own
+        mov 0, at.lost
         inc nloops
     }
 }
 
-# A directive stands first on the line, after a label, or after a ; and any that
-# is not known counts.  So does a comment that could go on over lines.
-function map_plain {
-    regs rbx at : reads *u8
-          r12 fresh : i64              # an instruction could start here
-          r13 k : i64
-          r14 quote : i64
-          rax c : u8
-          rax y : i64
-          rcx name : reads *u8
-          rsi w : reads *u8
+function map_loop_lost {
+    regs rax at : *MapLoop
 
-    preserve rbx, r12-r14 {
-        mov row, at
-        mov 1, fresh
-        mov 0, quote
+    mov loops, at
+    lea at[n - 1], at
+    mov 1, at.lost
+}
+
+function map_loops {
+    mov nloops, n
+}
+
+function map_away {
+    mov 0, yes
+    if away != 0 || skips > 0 || repeats > 0 || comment != 0 { mov 1, yes }
+}
+
+function map_home {
+    mov 0, away
+    # Before the first function there are the data and the texts.
+    mov 0, was_away
+    if nfuncs = 0 { mov 1, was_away }
+    mov 0, pushed
+    mov 0, was_pushed
+    mov 0, skips
+    mov 0, repeats
+    mov 0, comment
+}
+
+function map_text {
+    # as does not see it where it skips, or keeps lines for later.
+    if skips > 0 || repeats > 0 || comment != 0 { return }
+    mov 0, away
+    mov 1, was_away
+}
+
+function gas_byte {
+    mov 1, yes
+    if c >= 'a' && c <= 'z' { return }
+    if c >= 'A' && c <= 'Z' { return }
+    if c >= '0' && c <= '9' { return }
+    if c = '_' || c = '.' || c = '$' || c = '@' { return }
+    mov 0, yes
+}
+
+function is_word {
+    regs rsi w : reads *u8
+
+    lea word, w
+    mov eq(s, w), yes
+}
+
+function follow {
+    regs rbx at : reads *u8
+          r12 to : i64                 # 1: another section, 0: .text
+          r13 k : i64
+          rax y : i64
+          rax v : u64
+          rcx c : u8
+          rdi a : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov rest, at
+        # What is after it, or as much as can matter.
+        if at[0] = '"' { add 1, at }
+        mov 0, k
         loop {
-            mov at[0], c
-            cmp 0, c
+            mov at[k], c
+            mov gas_byte(c), y
+            cmp 0, y
             je break
-            if quote != 0 {
-                if c = '\\' && at[1] != 0 { add 1, at }
-                if c = '"' { mov 0, quote }
-                add 1, at
-                continue
-            }
-            cmp '#', c
-            je break
-            if c = '/' && at[1] = '*' {
-                mov 0, yes
-                return
-            }
-            if c = '"' { mov 1, quote }
-            if fresh != 0 && c = '.' {
-                # The word, as far as the longest one known goes.
-                mov 0, k
-                loop {
-                    mov at[0], c
-                    if c != '.' && c != '_' && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') { break }
-                    if k < 15 {
-                        mov c, word[k]
-                        inc k
-                    }
-                    add 1, at
-                }
-                mov 0, word[k]
-                if at[0] != ':' {
-                    mov 0, k
-                    loop {
-                        lea word, w
-                        mov begins(w, ".cfi_"), y
-                        cmp 0, y
-                        jne break
-                        mov harmless[k], name
-                        if name[0] = 0 {
-                            mov 0, yes
-                            return
-                        }
-                        lea word, w
-                        mov eq(name, w), y
-                        cmp 0, y
-                        jne break
-                        inc k
-                    }
-                }
-                mov 0, fresh
-                continue
-            }
-            if c = ':' || c = ';' {
-                mov 1, fresh
-            } else {
-                if c != ' ' && c != '\t' { mov 0, fresh }
-            }
-            add 1, at
+            mov at[k], c
+            mov c, arg[k]
+            inc k
+            cmp 15, k
+        } jl
+        mov 0, arg[k]
+        mov is_word(".macro"), y
+        if y = 0 { mov is_word(".rept"), y }
+        if y = 0 { mov is_word(".irp"), y }
+        if y = 0 { mov is_word(".irpc"), y }
+        if y != 0 {
+            inc repeats
+            return
         }
-        mov 1, yes
+        mov is_word(".endm"), y
+        if y = 0 { mov is_word(".endr"), y }
+        if y != 0 {
+            if repeats > 0 { dec repeats }
+            return
+        }
+        if word[1] = 'i' && word[2] = 'f' {
+            inc skips
+            return
+        }
+        mov is_word(".endif"), y
+        if y != 0 {
+            if skips > 0 { dec skips }
+            return
+        }
+        # It comes and goes with what repeats it.
+        if repeats > 0 { return }
+        mov is_word(".popsection"), y
+        if y != 0 {
+            mov pushed, v
+            and 1, v
+            mov v as i64, away
+            mov was_pushed, v
+            and 1, v
+            mov v as i64, was_away
+            shr 1, pushed
+            shr 1, was_pushed
+            return
+        }
+        mov is_word(".previous"), y
+        if y != 0 {
+            mov away, k
+            mov was_away, away via rax
+            mov k, was_away
+            return
+        }
+        mov -1, to
+        lea arg, a
+        mov eq(a, ".text"), y
+        xor 1, y
+        mov y, k                       # what follows names another
+        mov is_word(".section"), y
+        if y != 0 { mov k, to }
+        mov is_word(".pushsection"), y
+        if y != 0 {
+            mov k, to
+            shl 1, pushed
+            mov away, y
+            add y as u64, pushed
+            shl 1, was_pushed
+            mov was_away, y
+            add y as u64, was_pushed
+        }
+        mov is_word(".text"), y
+        if y = 0 { mov is_word(".subsection"), y }
+        if y != 0 {
+            # .text 1 is not where .text is.
+            mov 0, to
+            if arg[0] != 0 && (arg[0] != '0' || arg[1] != 0) { mov 1, to }
+        }
+        mov is_word(".data"), y
+        if y = 0 { mov is_word(".bss"), y }
+        if y != 0 { mov 1, to }
+        if to < 0 { return }
+        mov away, was_away via rax
+        mov to, away
     }
 }
 
+function map_block {
+    regs rbx p : reads *u8
+          r12 yes0 : i64
+          r13 n : i64
+          r14 k : i64
+          rax y : i64
+          rcx c : u8
+          rdi s : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov block, p
+        mov 1, yes0
+        loop {
+            cmp 0, p[0]
+            je break
+            if comment != 0 {
+                mov 0, yes0
+                loop {
+                    if p[0] = 0 { break }
+                    if p[0] = '*' && p[1] = '/' { break }
+                    add 1, p
+                }
+                cmp 0, p[0]
+                je break
+                mov 0, comment
+                add 2, p
+            }
+            # The start of a statement, after its labels.
+            loop {
+                loop {
+                    mov p[0], c
+                    if c != ' ' && c != '\t' && c != ';' && c != '\n' { break }
+                    add 1, p
+                }
+                mov 0, n
+                loop {
+                    mov p[0], c
+                    mov gas_byte(c), y
+                    cmp 0, y
+                    je break
+                    mov p[0], c
+                    if n < 15 { mov c, word[n] }
+                    inc n
+                    add 1, p
+                }
+                loop {
+                    if p[0] != ' ' && p[0] != '\t' { break }
+                    add 1, p
+                }
+                if n = 0 || p[0] != ':' { break }
+                add 1, p
+            }
+            if n = 0 && p[0] = '"' { mov 0, yes0 }
+            if n > 0 && word[0] = '.' {
+                mov 15, k
+                if n < k { mov n, k }
+                mov 0, word[k]
+                lea word, s
+                mov begins(s, ".cfi_"), y
+                mov 0, k
+                loop {
+                    cmp 0, y
+                    jne break
+                    cmp NHARMLESS, k
+                    jge break
+                    mov harmless[k], s
+                    mov is_word(s), y
+                    inc k
+                }
+                if y = 0 {
+                    mov 0, yes0
+                    call follow(p)
+                }
+            }
+            # The rest of it.
+            loop {
+                mov p[0], c
+                if c = 0 || c = ';' || c = '\n' || comment != 0 { break }
+                if c = '/' && p[1] = '*' {
+                    mov 1, comment
+                    add 1, p
+                }
+                if c = '\'' && p[1] != 0 && p[1] != '\n' {
+                    add 1, p           # a character: '; or '\;
+                    if p[0] = '\\' && p[1] != 0 && p[1] != '\n' { add 1, p }
+                }
+                if c = '"' {
+                    add 1, p
+                    loop {
+                        mov p[0], c
+                        if c = '"' || c = 0 { break }
+                        if c = '\\' && p[1] != 0 { add 1, p }
+                        if p[0] = '\n' { mov 0, yes0 }
+                        add 1, p
+                    }
+                    if c = 0 {
+                        mov 0, yes
+                        return
+                    }
+                }
+                add 1, p
+            }
+        }
+        mov yes0, yes
+    }
+}
+
+# Start and end of each function, and of --check's routine, then of each loop,
+# and then each label that a line starts at.
 function map_table {
     regs rbx b0 : *StrBuf
           r12 i : i64
           r13 first : reads *u8
           r14 f : *MapFunc
-          r15 l : *MapLoop
+          r14 l : *MapLoop
+          r14 p : *Point
 
-    preserve rbx, r12-r15 {
+    preserve rbx, r12-r14 {
         mov b, b0
         mov funcs, f
         mov f.sym, first
-        call buf_add(b0, "\t.section\t.jplmap,\"e\",@progbits\n")
-        mov 0, i
-        loop {
-            cmp npoints, i
-            jge break
-            inc i
-            call buf_add(b0, "\t.long\t.Ljp10_map")
-            call put_num(b0, i)
-            call buf_add(b0, "-")
-            call buf_add(b0, first)
-            call buf_add(b0, "\n")
-        }
+        call buf_add(b0, "\t.section\t.jplmap,\"e\"\n")
         mov 0, i
         loop {
             cmp nfuncs, i
             jge break
             call buf_add(b0, "\t.long\t")
             call buf_add(b0, f.sym)
+            call buf_add(b0, "-")
+            call buf_add(b0, first)
+            call buf_add(b0, "\n\t.long\t.Ljp10_map")
+            call put_num(b0, f.stop)
             call buf_add(b0, "-")
             call buf_add(b0, first)
             call buf_add(b0, "\n")
@@ -411,21 +639,38 @@ function map_table {
         loop {
             cmp nloops, i
             jge break
-            call buf_add(b0, "\t.long\t.L")
-            call buf_add(b0, l.sym)
-            call buf_add(b0, "_loop")
-            call put_num(b0, l.n)
-            call buf_add(b0, "-")
-            call buf_add(b0, first)
-            call buf_add(b0, "\n\t.long\t.L")
-            call buf_add(b0, l.sym)
-            call buf_add(b0, "_loop")
-            call put_num(b0, l.n)
-            call buf_add(b0, "_end-")
-            call buf_add(b0, first)
-            call buf_add(b0, "\n")
+            if l.lost = 0 {
+                call buf_add(b0, "\t.long\t.L")
+                call buf_add(b0, l.sym)
+                call buf_add(b0, "_loop")
+                call put_num(b0, l.n)
+                call buf_add(b0, "-")
+                call buf_add(b0, first)
+                call buf_add(b0, "\n\t.long\t.L")
+                call buf_add(b0, l.sym)
+                call buf_add(b0, "_loop")
+                call put_num(b0, l.n)
+                call buf_add(b0, "_end-")
+                call buf_add(b0, first)
+                call buf_add(b0, "\n")
+            }
             add sizeof(MapLoop), l
             inc i
+        }
+        mov points, p
+        mov 0, i
+        loop {
+            cmp npoints, i
+            jge break
+            inc i
+            if p.line > 0 {
+                call buf_add(b0, "\t.long\t.Ljp10_map")
+                call put_num(b0, i)
+                call buf_add(b0, "-")
+                call buf_add(b0, first)
+                call buf_add(b0, "\n")
+            }
+            add sizeof(Point), p
         }
     }
 }
@@ -450,6 +695,8 @@ function map_check {
         lea info, ip
         mov file_info(path0, ip), st
         if st = -ENOENT { return }
+        lea info, ip
+        mov file_info_follow(path0, ip), st
         mov 0, ours
         if st = 0 && info.kind = KIND_FILE {
             mov open(path0, 0), fd
@@ -479,41 +726,16 @@ function map_check {
 
 function map_clear {
     regs rbx path0 : reads *u8
-          r12 base0 : reads *u8
-          r13 n : i64
-          r14 fresh : *u8
-          rax y : i64
           rax r : i32
-          rsi ip : *FileInfo
-    stack hold : StrBuf
-          hp : *StrBuf
+          rax s : reads *u8
 
-    preserve rbx, r12-r14 {
+    preserve rbx {
         mov path, path0
-        mov base, base0
-        # A name of its own to write it under.
-        mov getpid(), r
-        mov r, n
-        lea hold, hp via rax
-        loop {
-            mov strbuf_init(hp), y
-            if y != 0 { call out_of_memory() }
-            call buf_add(hp, path0)
-            call buf_add(hp, ".")
-            call put_num(hp, n)
-            mov hold.p, fresh
-            lea info, ip
-            mov file_info(fresh, ip), y
-            cmp 0, y
-            jne break
-            call strbuf_free(hp)
-            inc n
-        }
-        call half_map(path0, fresh)
+        call half_map(path0)
         mov unlink(path0), r
         if r != 0 && r != -ENOENT {
-            mov show_path(path0), path0
-            call eprint("jp10: error: cannot replace ", path0, "\n    Check that you can write to that folder.\n")
+            mov show_path(path0), s
+            call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder.\n")
             call exit(1)
         }
     }
@@ -600,33 +822,77 @@ function put_lines {
 }
 
 function broken {
-    regs rbx base0 : reads *u8
+    regs rbx path0 : reads *u8
           r12 why0 : reads *u8
-          r13 map : reads *u8
 
-    mov base, base0
+    mov path, path0
     mov why, why0
-    call unlink(base0)
-    mov map_name(base0), map
-    mov show_path(map), map
-    call eprint("jp10: error: cannot write ", map, "\n    ", why0, "\n")
+    call unlink(base)
+    mov show_path(path0), path0
+    call eprint("jp10: error: cannot make the line map: ", path0, " ", why0, "\n    The program needs as and ld from binutils; if they are, this is a bug in jp10.\n")
     call exit(1)
+}
+
+# Is each section inside the file, and the one with their names one of them?
+function is_whole {
+    regs r8 e : *Ehdr
+          r9 left : u64
+          rcx sh : *Shdr
+          rdx n : u64
+          rcx q : *u8
+
+    mov 0, yes
+    mov text0 as *Ehdr, e
+    mov e.shnum, left
+    mov e.names, n
+    if n >= left { return }
+    mov e.shoff, n
+    if n > size { return }
+    lea text0[n], q
+    mov size, n
+    sub e.shoff, n
+    shr 6, n                           # the headers there is room for
+    if n < left { return }
+    mov q as *Shdr, sh
+    loop {
+        if sh.kind != NOBITS {
+            if sh.offset > size { return }
+            mov size, n
+            sub sh.offset, n
+            if sh.size > n { return }
+        }
+        add sizeof(Shdr), sh
+        dec left
+    } jne
+    mov 1, yes
 }
 
 function take {
     regs rbx base0 : reads *u8
+          r12 path0 : reads *u8
           rsi op : **u8
           rdx np : *i64
           rax st : i64
+          rax e : *Ehdr
+          rax q : *u8
+          rsi room : u64
     stack got : *u8
           size : i64
 
-    preserve rbx {
+    preserve rbx, r12 {
         mov base, base0
+        mov path, path0
         lea got, op
         lea size, np
-        mov file_read_all(path, op, np), st
-        if st != 0 || size < sizeof(Ehdr) { call broken(base0, "What as and ld wrote cannot be read.") }
+        mov file_read_all(path0, op, np), st
+        if st != 0 { call broken(base0, path0, "is not there") }
+        if size < sizeof(Ehdr) { call broken(base0, path0, "is not a 64-bit ELF file") }
+        mov got, q
+        mov q as *Ehdr, e
+        if e.magic != 0x464C457F || e.class != 2 { call broken(base0, path0, "is not a 64-bit ELF file") }
+        mov size as u64, room
+        mov is_whole(got, room), st
+        if st = 0 { call broken(base0, path0, "is cut short") }
         mov got, whole
     }
 }
@@ -743,8 +1009,8 @@ function map_begin {
         mov take(base0, base0), got
         lea head, hp
         mov section_at(got, ".note.gnu.build-id", hp), at
-        if at = 0 { call broken(base0, "The program has no build ID: the linker did not write one.") }
-        if head.size != ID_AT + ID_SIZE { call broken(base0, "The program's build ID is not one of 40 digits.") }
+        if at = 0 { call broken(base0, base0, "has no build ID") }
+        if head.size != ID_AT + ID_SIZE { call broken(base0, base0, "has no build ID") }
         call buf_add(b0, "jplmap 1\nid ")
         mov 0, i
         loop {
@@ -762,26 +1028,22 @@ function map_begin {
     }
 }
 
-# A file of the program's folder goes in without the folder.
 function map_file {
     regs rbx b0 : *StrBuf
           r12 size0 : i64
           r13 sum0 : u64
           r14 at : reads *u8
-          r15 dir0 : reads *u8
           rbp n0 : i64
           rax y : i64
-          rcx k : i64
           rax c : u8
           rsi rest : reads *u8
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, rbp, r12-r14 {
         mov b, b0
         mov n, n0
         mov size, size0
         mov sum, sum0
         mov path, at
-        mov dir, dir0
         call buf_add(b0, "file ")
         call put_num(b0, n0)
         call buf_add(b0, " ")
@@ -790,14 +1052,20 @@ function map_file {
         call put_hex(b0, sum0, 16)
         call buf_add(b0, " ")
         inc entries
-        mov begins(at, dir0), y
-        if y != 0 {
-            mov str_length(dir0), k
-            lea at[k], rest
-            mov str_find(rest, '/'), y
-            if y < 0 {
-                mov str_length(dir0), k
-                lea at[k], at
+        # JP10's own whole; the program, and those beside it, from there.
+        mov 0, y
+        if n0 > 1 {
+            lea lib_dir, rest
+            mov begins(at, rest), y
+        }
+        if y = 0 {
+            mov at, rest
+            loop {
+                mov rest[0], c
+                cmp 0, c
+                je break
+                add 1, rest
+                if c = '/' { mov rest, at }
             }
         }
         loop {
@@ -828,7 +1096,7 @@ function map_write {
           r14 l : *MapLoop
           r14 p : *Point
           r15 top : u64                # the address of the first function
-          rbp k : i64
+          rbp k : i64                  # the place in the table
           rdx from : u64
           rcx to : u64
           rax d : i64
@@ -836,30 +1104,51 @@ function map_write {
           rdx hp : **Shdr
           rsi q : reads *u8
           rdx size : i64
+          rdi base1 : reads *u8
           rax y : i64
+          rax s : reads *u8
     stack base0 : reads *u8
           entry0 : reads *u8
+          object0 : reads *u8
           head : *Shdr
+          stop : i64
 
     preserve rbx, rbp, r12-r15 {
         mov b, b0
         mov base, base0
         mov entry, entry0
+        mov object, object0
         mov take(object, base0), got
         lea head, hp
         mov section_at(got, ".jplmap", hp), got
-        if got = 0 { call broken(base0, "as left out the table of addresses.") }
+        if got = 0 { call broken(base0, object0, "has not the table of its lines") }
         mov got as *i32, offs
-        # Four bytes for each label and function, and eight for a loop.
-        mov nloops, d
-        shl 1, d
-        add npoints, d
-        add nfuncs, d
-        shl 2, d
-        if head.size as i64 != d { call broken(base0, "The table of addresses is not whole.") }
+        # Two numbers for each function and loop, and one for a line's label.
+        mov nfuncs, k
+        shl 1, k
+        mov loops, l
+        mov 0, i
+        loop {
+            cmp nloops, i
+            jge break
+            if l.lost = 0 { add 2, k }
+            add sizeof(MapLoop), l
+            inc i
+        }
+        mov points, p
+        mov 0, i
+        loop {
+            cmp npoints, i
+            jge break
+            if p.line > 0 { inc k }
+            add sizeof(Point), p
+            inc i
+        }
+        shl 2, k
+        if head.size as i64 != k { call broken(base0, object0, "has not the table of its lines") }
         mov take(base0, base0), got
         mov symbol_value(got, entry0), top
-        if top = 0 { call broken(base0, "The program does not say where it starts.") }
+        if top = 0 { call broken(base0, base0, "has no symbol for start") }
         mov funcs, f
         mov 0, i
         loop {
@@ -870,12 +1159,11 @@ function map_write {
             inc i
             cmp nfuncs, i
         } jl
-        mov npoints, k
-        add i, k
-        mov offs[k], d
+        shl 1, i
+        mov offs[i], d
         sub d as u64, top
 
-        mov npoints, k
+        mov 0, k
         mov funcs, f
         mov 0, i
         loop {
@@ -884,8 +1172,7 @@ function map_write {
             mov offs[k], d
             mov d as u64, from
             add top, from
-            mov f.stop, d
-            mov offs[d - 1], d
+            mov offs[k + 1], d
             mov d as u64, to
             add top, to
             mov put_range(b0, "func ", from, to), y
@@ -895,7 +1182,7 @@ function map_write {
                 call buf_add(b0, "\n")
             }
             add sizeof(MapFunc), f
-            inc k
+            add 2, k
             inc i
         }
         mov loops, l
@@ -903,38 +1190,45 @@ function map_write {
         loop {
             cmp nloops, i
             jge break
-            mov offs[k], d
-            mov d as u64, from
-            add top, from
-            mov offs[k + 1], d
-            mov d as u64, to
-            add top, to
-            mov put_range(b0, "loop ", from, to), y
-            if y != 0 {
-                call put_lines(b0, l.file, l.first, l.last)
-                call buf_add(b0, l.sym)
-                call buf_add(b0, "_loop")
-                call put_num(b0, l.n)
-                if l.own != 0 {
-                    call buf_add(b0, " ")
-                    call buf_add(b0, l.own)
+            if l.lost = 0 {
+                mov offs[k], d
+                mov d as u64, from
+                add top, from
+                mov offs[k + 1], d
+                mov d as u64, to
+                add top, to
+                add 2, k
+                mov put_range(b0, "loop ", from, to), y
+                if y != 0 {
+                    call put_lines(b0, l.file, l.first, l.last)
+                    call buf_add(b0, l.sym)
+                    call buf_add(b0, "_loop")
+                    call put_num(b0, l.n)
+                    if l.own != 0 {
+                        call buf_add(b0, " ")
+                        call buf_add(b0, l.own)
+                    }
+                    call buf_add(b0, "\n")
                 }
-                call buf_add(b0, "\n")
             }
             add sizeof(MapLoop), l
-            add 2, k
             inc i
         }
+        # A line goes on to the next label, and the last of a function to its end.
+        mov 1, stop
         mov points, p
         mov 0, i
         loop {
             cmp npoints, i
             jge break
             if p.line > 0 {
-                mov offs[i], d
+                mov offs[k], d
                 mov d as u64, from
                 add top, from
-                mov offs[i + 1], d     # each function's last label is an end
+                inc k
+                mov k, d
+                if p[1].line = 0 { mov stop, d }
+                mov offs[d], d
                 mov d as u64, to
                 add top, to
                 mov put_range(b0, "line ", from, to), y
@@ -944,6 +1238,8 @@ function map_write {
                     call put_num(b0, p.line)
                     call buf_add(b0, "\n")
                 }
+            } else {
+                add 2, stop
             }
             add sizeof(Point), p
             inc i
@@ -954,6 +1250,13 @@ function map_write {
         mov b0.p, q
         mov b0.length, size
         mov put_map(q, size), y
-        if y != 0 { call broken(base0, "Check that the disk is not full, and that you can write to that folder.") }
+        if y != 0 {
+            mov base0, base1
+            call unlink(base1)
+            mov map_name(base0), s
+            mov show_path(s), s
+            call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder, and that the disk is not full.\n")
+            call exit(1)
+        }
     }
 }
