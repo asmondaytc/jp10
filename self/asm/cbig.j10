@@ -1,0 +1,25 @@
+# The slots of C's arguments are part of a frame, so this one is too large by
+# a few bytes: without them it would fit.
+program cbig
+use cstd
+
+buffers room : u8[64]
+
+functions
+    wide()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, room
+    start()
+
+code
+function wide {
+    regs  rax got : i32
+    stack line : u8[1073741824]
+          more : u8[1073741800]
+
+    mov snprintf(room, 64, "%d %d %d %d %d %d\n", 1, 2, 3, 4, 5, 6), got
+}
+
+function start {
+    call wide()
+    call exit(0)
+}

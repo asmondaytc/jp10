@@ -1,0 +1,22 @@
+# A call of C with more arguments than a function of ours can have.
+program cmany
+use cstd
+
+data    here : i16 = 7
+
+buffers room : u8[100]
+
+functions
+    start()
+
+code
+function start {
+    regs  rax got : i32
+          rcx a   : i32
+          r8  b   : i64
+
+    mov 8, a
+    mov 9, b
+    mov snprintf(room, 100, "%d %d %d %ld %s %d %d %d %d %d %d %d %d %d %d\n", a, here, 3, b, "five", 6, 7, 8, 9, 10, 11, 12, 13, a, 15), got
+    call exit(0)
+}

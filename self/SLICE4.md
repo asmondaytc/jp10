@@ -158,3 +158,17 @@ Growth is 698 words. Piece 3 is at 4,962 of 6,700. `self/asm/raw.j10`, `rawlib.j
 ## Piece 2, the arguments after `...`, for `jp10 regs`
 
 `jp10 regs` gives the place of each stack name, and that depends on the slots a call of C takes. `out_slots_n` counted only the arguments the description names, not those after a `...`, so the places were 8 bytes off when the count came out odd or even the other way. It counts them all now. `self/asm/dots.j10` has the case: without the fix, both of its places are wrong. The random programs of `self/fuzz.sh` found it.
+
+## Piece 2, calls of C
+
+In, for whole numbers, pointers, texts and callbacks. The C code is `lower.c` 1504-2120 and 2634-3102, which is piece 2.
+
+A program that uses C has `main` for `start`, with the count in `edi` and the list in `rsi`. Every frame in it is 8 past a multiple of 16. The arguments C takes on the stack have slots at the bottom of the frame, below those of `preserve`, and are stored first, through `r11`. A whole number below 32 bits is widened to 32. `al` has the number of `xmm` arguments when the description has `...`. `exit` is C's. A name of ours that C has too goes out as `program.NAME`, or `library.NAME`. `use print` reads `print_c.j10`, in every library that uses it. Every file knows that the program uses C through `is_c`, and C's names through `c_fns`.
+
+gcc links the program, with the libraries its `link` lines name. A library that is not installed stops the build at its line, with C's message. These four functions, 516 words, belong to the build driver, so they count to piece 6, whose stop is 8,188. Not in: the warning that a description was made for another version of the library, which belongs with `jp10 header`.
+
+Growth is 2,618 words, with `self/ptree.j10`: 2,102 to piece 2, which is at 14,568 of 37,960, with the 54 of the fix above, and 516 to piece 6.
+
+The tests are `self/asm/ccalls.j10` with `clib.j10` and `clib2.j10`, `cbig.j10` (a frame that is too large by C's slots) and `cmany.j10` (more arguments than a function of ours can have). `self/broken.sh` has 15 rows for them and for `dots.j10`. `self/atest.sh` compares files that use C now.
+
+`sh self/test.sh`: listing 1009 files, 988 matched, 744 refused, 21 later. `.s`: 154 matched, 12 built-later. `sh self/broken.sh`: 96 of 96 caught.

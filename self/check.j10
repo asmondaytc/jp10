@@ -222,6 +222,12 @@ struct  Prog {
             done: i64
             bodies: i64
             file_no: i64                 # in the .s, or 0
+            links: **u8                  # its link lines
+            link_at: *i64                # the source line of each
+            n_link: i64
+            is_c: i64                    # in a program that uses C, or that one
+            c_fns: **u8                  # the functions of C it has
+            n_c_fn: i64
             # The file's lines, filled once, the way source_load keeps them.
             src_rows: **u8
             src_n: i64
@@ -581,6 +587,9 @@ data    syscall_file : *u8 = 0
 buffers gasb : StrBuf
 
 text    t_dotj = ".j10"
+        t_program = "program"
+        t_main = "main"
+        t_print_c = "print_c"
         t_liblist = "print, strings, arena, heap, term, files, sort, strbuf, hash, process, cstd, cmath, sdl2, gtk3"
         t_uses = " uses "
         t_ncurses = "ncurses"
@@ -755,7 +764,7 @@ functions
     snapshot()
         returns rax p: *Prog
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        uses    file, is_library, prog_name, prog_line, functions_line, code_line, uses_c, link_names, link_lines, nlinks
         uses    uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
         uses    datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
         uses    sys, nsys, funcs, nfuncs
@@ -806,13 +815,14 @@ functions
     take_lib(rdi from: *u8, rsi nm: *u8, rdx line: i64, rcx topu: i64, r8 by: reads *u8)
         returns rax p: *Prog
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c, link_names, link_lines, nlinks
         changes uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
         changes datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
         changes sys, nsys, funcs, nfuncs, toks, ntoks
         changes nload, load_room, load_names
         changes ngot, got_room, got_list, top_dir
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
+        changes hit_lib
         uses    syscall_file, word_names, word_kinds, allow_lib
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
@@ -837,13 +847,14 @@ functions
     read_one(rdi path: *u8)
         returns rax p: *Prog
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c
+        changes file, is_library, prog_name, prog_line, functions_line, code_line, uses_c, link_names, link_lines, nlinks
         changes uses_names, use_lines, nuses, consts, nconsts, structs, nstructs
         changes datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls
         changes sys, nsys, funcs, nfuncs, toks, ntoks
         changes nload, load_room, load_names
         changes ngot, got_room, got_list, top_dir
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
+        changes hit_lib
         uses    word_names, word_kinds, syscall_file
         uses    allow_lib
     add_char(rdi b: *StrBuf, rsi ch: i64)
@@ -2017,11 +2028,11 @@ functions
     stack_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    reach_list, nreach
+        uses    reach_list, nreach, word_names, word_kinds
     libs_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    reach_list, nreach
+        uses    reach_list, nreach, word_names, word_kinds
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2080,6 +2091,102 @@ functions
         changes gasb
         uses    gas_on, word_names, word_kinds
     # A private name of a library is library.name in the assembly.
+    dotted(rdi unit: reads *u8, rsi nm: reads *u8)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    c_has(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    has_own(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    c_owner(rdi p: *Prog, rsi nm: reads *u8)
+        returns rax reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    call_sym(rdi p: *Prog, rsi cal: *Decl, rdx lib: *u8)
+        returns rax reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    xmm_args(rdi cal: *Decl)
+        returns rax n: i64
+        changes rcx, rdx
+    c_frame(rdi p: *Prog, rsi size: i64)
+        returns rax whole: i64
+        changes rsi
+    c_out(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    emit_main(rdi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    stack_args(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 label: i64)
+        returns rax next: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    check_links(rdi lo: *Low, rsi folder: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    no_link(rdi p: *Prog, rsi at: i64, rdx folder: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    drop_folder(rdi folder: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    add_links(rdi b: *StrBuf, rsi lo: *Low)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    swap_print(rdi prog: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        changes ask_name
+        changes file
+        changes is_library
+        changes prog_name
+        changes prog_line
+        changes functions_line
+        changes code_line
+        changes uses_c
+        changes link_names
+        changes nlinks
+        changes uses_names
+        changes use_lines
+        changes nuses
+        changes consts
+        changes nconsts
+        changes structs
+        changes nstructs
+        changes datas
+        changes ndatas
+        changes bufs
+        changes nbufs
+        changes texts
+        changes ntexts
+        changes decls
+        changes ndecls
+        changes sys
+        changes nsys
+        changes funcs
+        changes nfuncs
+        changes toks
+        changes ntoks
+        changes nload
+        changes load_room
+        changes load_names
+        changes ngot
+        changes got_room
+        changes got_list
+        changes top_dir
+        changes ask_on
+        changes ask_mine
+        changes ask_from
+        changes ask_line
+        changes link_lines
+        uses    word_names, word_kinds, syscall_file, allow_lib
+    swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+    mark_c(rdi prog: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    got_list, ngot
     sym_name(rdi p: *Prog, rsi nm: reads *u8, rdx pub: i64)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2120,6 +2227,7 @@ functions
     # register it goes into.
     take_move(rdi p: *Prog, rsi v: *Val, rdx a: *Arg, rcx m: *Move)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
     widen_move(rdi m: *Move, rsi from: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2657,6 +2765,9 @@ function snapshot {
         mov decls, built.declaration
         mov ndecls, built.n_declaration
         mov sys, built.sysdecl
+        mov link_names, built.links
+        mov link_lines, built.link_at
+        mov nlinks, built.n_link
         mov nsys, built.n_syscall
         mov funcs, built.body
         mov nfuncs, built.n_body
@@ -3635,7 +3746,261 @@ function read_one {
         mov prog.is_lib, y
         if y = 0 { mov any, prog.with_c }
         if y = 0 { call need_uses(prog) }
+        if nest = 0 {
+            if y = 0 && any != 0 { call swap_print(prog) }
+            if prog.with_c != 0 { call mark_c(prog) }
+        }
         mov prog, p
+    }
+}
+
+# A program that uses C reads print_c.j10 for use print: it empties C's
+# buffer first.  Every library that uses print uses that one then.
+function swap_print {
+    regs r15 top : *Prog
+          rbx old : *Prog
+          r12 neu : *Prog
+          r13 i : i64
+          r14 g : *LibGot
+          rax path0 : *u8
+          rax y : i64
+          rax all : **u8
+    stack again : *u8
+
+    preserve rbx, r12-r15 {
+        mov prog, top
+            mov got_find("print"), g
+            if g = 0 { return }
+            mov g.prog, old
+            mov join_lib(lib_dir, "print"), path0
+            mov eq(old.path, path0), y
+            if y = 0 { return }
+            mov join_lib(lib_dir, t_print_c), path0
+            mov path0, again
+            mov exists_file(path0), y
+            if y = 0 { return }
+            mov g.name, ask_name
+            mov read_one(again), neu
+            mov neu, g.prog
+        call swap_child(top, old, neu)
+        mov 0, i
+        loop {
+            cmp ngot, i
+            jge break
+            mov got_list, all
+            mov all[i] as *LibGot, g
+            call swap_child(g.prog, old, neu)
+            inc i
+        }
+    }
+}
+
+# This library in place of that one, among those p uses, and its functions.
+function swap_child {
+    regs rbx p0 : *Prog
+          r12 old0 : *Prog
+          r13 neu0 : *Prog
+          r14 i : i64
+          rax kids : **Prog
+          rax fns : **u8
+          rax d : *Decl
+          rcx at : *u8
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov old, old0
+        mov neu, neu0
+        mov 0, i
+        loop {
+            cmp p0.n_child, i
+            jge break
+            mov p0.child, kids
+            if kids[i] = old0 { mov neu0, kids[i] }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_imp_f, i
+            jge break
+            mov p0.imp_lib, fns
+            mov eq(fns[i], "print"), at as i64
+            if at != 0 {
+                mov p0.imp_f, fns
+                mov fns[i], at
+                mov at as *Decl, d
+                mov find_decl(neu0, d.name), d
+                mov d as *u8, at
+                mov p0.imp_f, fns
+                mov at, fns[i]
+            }
+            inc i
+        }
+    }
+}
+
+# The names C has in this program, for every file of it.
+function mark_c {
+    regs rbx top : *Prog
+          r12 i : i64
+          r13 p : *Prog
+          r14 j : i64
+          r15 d : *Decl
+          rdi arr : **u8
+          rsi np : *i64
+          rdx rp : *i64
+          rax all : **u8
+          rax g : *LibGot
+    stack list : **u8
+          n : i64
+          room : i64
+          pass : i64
+
+    preserve rbx, r12-r15 {
+        mov prog, top
+        mov 0, list
+        mov 0, n
+        mov 0, room
+        mov 0, pass
+        loop {
+            mov -1, i
+            loop {
+                mov top, p
+                if i >= 0 {
+                    mov got_list, all
+                    mov all[i] as *LibGot, g
+                    mov g.prog, p
+                }
+                if pass = 0 {
+                    mov 0, j
+                    loop {
+                        cmp p.n_declaration, j
+                        jge break
+                        mov p.declaration, d
+                        lea d[j], d
+                        if d.is_c != 0 {
+                            mov list, arr
+                            lea n, np
+                            lea room, rp
+                            mov push_ptr(arr, np, rp, d as *u8), list
+                        }
+                        inc j
+                    }
+                } else {
+                    mov 1, p.is_c
+                    mov list, p.c_fns via rax
+                    mov n, p.n_c_fn via rax
+                }
+                inc i
+                cmp ngot, i
+            } jl
+            inc pass
+            cmp 2, pass
+        } jl
+    }
+}
+
+function c_has {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 i : i64
+          rax all : **u8
+          rax d : *Decl
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov nm, nm0
+        mov eq(nm0, "main"), yes
+        if yes != 0 { return }
+        mov eq(nm0, "exit"), yes
+        if yes != 0 { return }
+        mov 0, i
+        loop {
+            cmp p0.n_c_fn, i
+            jge break
+            mov p0.c_fns, all
+            mov all[i] as *Decl, d
+            mov eq(d.name, nm0), yes
+            if yes != 0 { return }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+# Does this file itself declare a variable, a buffer or a text of this name?
+function has_own {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 i : i64
+          rax v : *DataEntry
+          rax b : *BufEntry
+          rax t : *TextEntry
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov nm, nm0
+        mov 0, i
+        loop {
+            cmp p0.n_variable, i
+            jge break
+            mov p0.variable, v
+            lea v[i], v
+            mov eq(v.name, nm0), yes
+            if yes != 0 { return }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_memo, i
+            jge break
+            mov p0.memo, b
+            lea b[i], b
+            mov eq(b.name, nm0), yes
+            if yes != 0 { return }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_literal, i
+            jge break
+            mov p0.literal, t
+            lea t[i], t
+            mov eq(t.name, nm0), yes
+            if yes != 0 { return }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+# A name of ours that C has too is owner.name, with the library it is in.
+function c_owner {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 i : i64
+          r14 kid : *Prog
+          rax kids : **Prog
+          rax y : i64
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov nm, nm0
+        mov has_own(p0, nm0), y
+        if y = 0 {
+            mov 0, i
+            loop {
+                cmp p0.n_child, i
+                jge break
+                mov p0.child, kids
+                mov kids[i], kid
+                mov has_own(kid, nm0), y
+                if y != 0 { return kid.unit }
+                inc i
+            }
+        }
+        if p0.is_lib != 0 { return p0.unit }
+        lea t_program, nm
+        return nm
     }
 }
 
@@ -28195,6 +28560,13 @@ function number_saves {
 }
 
 # Arguments a c function takes on the stack: parameters left at REG_NONE.
+# The slots a function keeps at the bottom of its frame for C's arguments.
+function c_out {
+    mov 0, n
+    if p.is_c = 0 { return }
+    mov out_slots_n(p, b, d, f), n
+}
+
 function c_stack_n {
     regs rbx d0 : *Decl
           r12 i : i64
@@ -28410,7 +28782,10 @@ function stack_limit {
                 # The registers preserve saves are in the frame too.
                 mov find_decl(p0, f0.name), d
                 lea f0.body, bp
-                mov number_saves(bp, d, f0, 0), saves
+                mov c_out(p0, bp, d, f0), saves
+                mov find_decl(p0, f0.name), d
+                lea f0.body, bp
+                mov number_saves(bp, d, f0, saves), saves
                 shl 3, saves
                 add hold, saves
                 if saves > 2147483647 {
@@ -29355,30 +29730,43 @@ function stack_as_reg {
     }
 }
 
-function sym_name {
+function dotted {
     regs rbx nm0 : reads *u8
           r12 b : *StrBuf
+    stack hold : StrBuf
+
+    preserve rbx, r12 {
+        mov nm, nm0
+        lea hold, b
+        preserve rdi { mov strbuf_init(b), s as i64 }
+        call buf_add(b, unit)
+        call buf_add(b, ".")
+        call buf_add(b, nm0)
+        mov b.p, s
+    }
+}
+
+function sym_name {
+    regs rbx nm0 : reads *u8
           r13 unit : reads *u8
           rax y : i64
-    stack hold : StrBuf
 
     preserve rbx, r12, r13 {
         mov nm, nm0
+        if p.is_c != 0 {
+            preserve rdi, rdx { mov c_has(p, nm0), y }
+            if y != 0 {
+                mov c_owner(p, nm0), unit
+                mov dotted(unit, nm0), s
+                return
+            }
+        }
         if p.is_lib = 0 || pub != 0 {
             mov nm0, s
             return
         }
         mov p.unit, unit
-        lea hold, b
-        mov strbuf_init(b), y
-        if y != 0 { call stop() }
-        mov strbuf_add(b, unit), y
-        if y != 0 { call stop() }
-        mov strbuf_add(b, "."), y
-        if y != 0 { call stop() }
-        mov strbuf_add(b, nm0), y
-        if y != 0 { call stop() }
-        mov b.p, s
+        mov dotted(unit, nm0), s
     }
 }
 
@@ -29478,12 +29866,58 @@ function keep_result {
     }
 }
 
+# With C, rsp is a multiple of 16 at each call: a function starts 8 past one.
+function c_frame {
+    mov size, whole
+    if p.is_c = 0 { return }
+    and 15, size
+    if size != 8 { add 8, whole }
+}
+
+# start as C's main: the count, an int, is in edi, and the list in rsi.
+function emit_main {
+    regs rbx d0 : *Decl
+          r12 rc : i64
+          r13 rv : i64
+          rax pa : *Param
+
+    preserve rbx, r12, r13 {
+        mov d, d0
+        mov REG_NONE, rv
+        mov d0.params, pa
+        if d0.nparams > 1 { mov pa[1].reg, rv }
+        if d0.nparams > 0 { mov pa.reg, rc } else { return }
+        if rc = RSI && rv = RDI {
+            call ginst("xchgq")
+            call gout("%rsi, %rdi\n")
+            call ginst("movslq")
+            call gout("%esi, %rsi\n")
+            return
+        }
+        if rc != RSI {
+            call ginst("movslq")
+            call gout("%edi, ")
+            call gas_reg(rc, 64)
+            call gout("\n")
+        }
+        if rv != REG_NONE && rv != RSI {
+            call ginst("movq")
+            call gout("%rsi, ")
+            call gas_reg(rv, 64)
+            call gout("\n")
+        }
+        if rc = RSI {
+            call ginst("movslq")
+            call gout("%edi, %rsi\n")
+        }
+    }
+}
+
 function emit_open {
     regs rbx p0 : *Prog
           r12 f0 : *FuncDef
           r13 y : i64
           r14 nm : reads *u8
-          r15 c : i64
           rbp n : i64
           rax d : *Decl
           rax pa : *Param
@@ -29492,12 +29926,13 @@ function emit_open {
           offs : *i64
           val : u64
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, rbp, r12-r14 {
         mov p, p0
         mov fd, f0
         mov name, nm
         call gop0(".text")
         mov eq(nm, "start"), y
+        if p0.is_c != 0 && p0.is_lib = 0 { mov eq(f0.name, "start"), y }
         if y = 1 {
             call ginst(".globl")
             call gout(nm)
@@ -29509,23 +29944,27 @@ function emit_open {
         call glab(nm)
         call gop0(".cfi_startproc")
         if y = 1 {
-            mov p0.with_c, c
-            if c = 0 {
+            if p0.is_c = 0 {
                 call ginst(".cfi_undefined")
                 call gout("%rip\n")
             }
         }
         lea hold, hp
         mov lay_slots(p0, f0, hp), offs
+        mov c_frame(p0, hold), hold
         # Linux leaves the count of start's arguments at the stack pointer,
         # and the list straight after it.
         mov 0, n
-        if y = 1 && p0.with_c = 0 {
+        if y = 1 && p0.is_c = 0 {
             mov find_decl(p0, nm), d
             mov d.nparams, n
         }
         if hold > 0 || n > 0 {
             call put_loc(p0, f0.line)
+        }
+        if y = 1 && p0.is_c != 0 {
+            mov find_decl(p0, "start"), d
+            call emit_main(d)
         }
         if n > 0 {
             mov find_decl(p0, nm), d
@@ -29582,7 +30021,7 @@ function emit_close {
         mov name, nm
         lea size, hp
         mov lay_slots(p, f0, hp), offs
-        mov size, hold
+        mov c_frame(p0, size), hold
         if gas_on != 1 { call gout("            ") }
         call gout(".L")
         call gout(nm)
@@ -29704,6 +30143,7 @@ function take_move {
           rax k : i64
           rax te : *TextEntry
           rax nm : reads *u8
+          rax d : *Decl
 
     preserve rbx, r12-r14 {
         mov p, p0
@@ -29727,7 +30167,13 @@ function take_move {
             mov 1, te.used
             mov sym_name(p0, te.name, te.is_public), nm
             mov nm, m0.name
+            return
         }
+        # A callback: the function's address
+        mov find_decl(p0, a0.name), d
+        if d = 0 { return }
+        mov call_sym(p0, d, hit_lib), nm
+        mov nm, m0.name
     }
 }
 
@@ -29980,6 +30426,113 @@ function turn_circle {
 
 # Load the parameters' registers.  Every argument is read before a register it
 # is in is written; then come those extended where they are.
+# The arguments C takes on the stack, stored first.  Each has 8 bytes, and
+# goes through r11 unless it is in a register or a small number.
+function stack_args {
+    regs rbx cal0 : *Decl
+          r12 i : i64
+          r13 m : *Move
+          r14 bits : i64
+          r15 id : i64
+          rbp a : *Arg
+          rax pa : *Param
+          rax ty : *Type
+          rax v : *Val
+          rax y : i64
+          rdi pl : *Place
+    stack p0 : *Prog
+          d1 : *Decl
+          f1 : *FuncDef
+          s1 : *Stmt
+          one : Move
+          slot : i64
+          next0 : i64
+          by_r11 : i64                    # 0 when nothing goes through r11
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov d, d1
+        mov f, f1
+        mov s, s1
+        mov cal, cal0
+        mov label, next0
+        mov 0, slot
+        lea one, m
+        mov 0, i
+        loop {
+            cmp cal0.nparams, i
+            jge break
+            mov cal0.params, pa
+            lea pa[i], pa
+            if pa.reg = REG_NONE {
+                mov pa.type, ty
+                mov ty.bits, bits
+                if bits < 32 { mov 32, bits }
+                if ty.letter = '*' || ty.letter = 'c' { mov 64, bits }
+                mov s1.args, a
+                lea a[i], a
+                lea m.v, v
+                call fill_val(p0, d1, f1, cal0, a, i, v)
+                lea m.v, v
+                call take_move(p0, v, a, m)
+                lea m.v.pl, pl
+                call stack_as_reg(p0, f1, pl)
+                mov R11, m.dst
+                mov R11, id
+                mov bits, m.bits
+                mov 0, m.from
+                mov m.v.pl.ty, ty
+                if ty != 0 { mov ty.bits, m.from via rcx }
+                mov 1, by_r11
+                if m.kind = M_PLACE {
+                    if m.v.pl.kind = P_REG && m.from >= bits {
+                        mov m.v.pl.reg, id
+                        mov 0, by_r11
+                    } else {
+                        if m.from > bits { mov bits, m.from }
+                    }
+                } else {
+                    mov 64, bits
+                    mov 64, m.bits
+                }
+                if m.kind = M_NUMBER {
+                    mov fits_imm32(m.v.minus, m.v.num), by_r11
+                    if by_r11 != 0 {
+                        call ginst("movq")
+                        call gout("$")
+                        if m.v.minus != 0 { call gout("-") }
+                        call gout_u64(m.v.num)
+                        call gout(", ")
+                        mov REG_NONE, id
+                    }
+                    xor 1, by_r11
+                }
+                if by_r11 != 0 {
+                    mov m.str, a
+                    if m.kind = M_TEXT && a != 0 {
+                        mov next0, y
+                        mov y, a.label
+                        inc next0
+                    }
+                    call put_move(m)
+                }
+                if id != REG_NONE {
+                    call emit_sized("mov", bits)
+                    call gas_reg(id, bits)
+                    call gout(", ")
+                }
+                mov slot, y
+                shl 3, y
+                call gout_u64(y as u64)
+                call gout("(%rsp)\n")
+                inc slot
+            }
+            inc i
+        }
+        mov next0, next
+    }
+}
+
 function emit_args {
     regs rbx s0 : *Stmt
           r12 cal0 : *Decl
@@ -29999,6 +30552,7 @@ function emit_args {
           d0 : *Decl
           of : i64
           moves : Moves
+          nall : i64
           label : i64
 
     preserve rbx, rbp, r12-r15 {
@@ -30015,8 +30569,10 @@ function emit_args {
             mov a.label, n
             mov n, label
         }
+        if cal0.is_c != 0 { mov stack_args(p0, d0, f0, s0, cal0, label), label }
         mov 0, moves.n
         mov 0, moves.nlast
+        mov 0, nall
         # A length left out is the size of the argument it belongs to.
         mov 1, mode
         mov s0.nargs, n
@@ -30025,13 +30581,24 @@ function emit_args {
         loop {
             cmp cal0.nparams, i
             jge break
-            lea moves.all[i], m
+            mov cal0.params, pa
+            lea pa[i], pa
+            # stack_args has stored this one.
+            if pa.reg = REG_NONE {
+                inc i
+                continue
+            }
+            mov nall, n
+            lea moves.all[n], m
+            inc nall
             mov cal0.params, pa
             lea pa[i], pa
             mov pa.length_of, of via rcx
             mov pa.reg, m.dst via rcx
             mov pa.type, ty
             mov ty.bits, m.bits via rcx
+            # C wants a whole number below 32 bits made 32.
+            if cal0.is_c != 0 && m.bits < 32 { mov 32, m.bits }
             if mode = 2 && of >= 0 {
                 mov arg_of(s0, cal0, mode, of), a
                 mov text_len(p0, a), n
@@ -30094,12 +30661,51 @@ function emit_args {
     }
 }
 
+# What a call jumps to: a library's public function has its own name, and
+# so has one of C's.
+function call_sym {
+    regs rbx cal0 : *Decl
+          rax y : i64
+
+    preserve rbx {
+        mov cal, cal0
+        if cal0.is_c != 0 || cal0.is_syscall != 0 { return cal0.name }
+        if lib != 0 {
+            mov 0, y
+            if p.is_c != 0 {
+                preserve rdx { mov c_has(p, cal0.name), y }
+            }
+            if y != 0 { return dotted(lib, cal0.name) }
+            return cal0.name
+        }
+        return sym_name(p, cal0.name, cal0.is_public)
+    }
+}
+
+function xmm_args {
+    regs rcx i : i64
+          rdx pa : *Param
+
+    mov 0, n
+    mov cal.params, pa
+    mov cal.nparams, i
+    loop {
+        cmp 0, i
+        jle break
+        if pa.reg >= XMM0 { inc n }
+        add sizeof(Param), pa
+        dec i
+    }
+}
+
 function emit_call {
     regs rbx cal : *Decl
           r12 p0 : *Prog
           r13 f0 : *FuncDef
           r14 s0 : *Stmt
           rax nm : reads *u8
+          rsi d : *Decl
+          rax y : i64
           r15 lib : *u8
 
     preserve rbx, r12-r15 {
@@ -30108,19 +30714,29 @@ function emit_call {
         mov st, s0
         mov callee_of(p0, s0.callee), cal
         mov hit_lib, lib
+        if cal.varargs != 0 {
+            mov find_decl(p0, f0.name), d
+            mov varargs_decl(p0, d, f0, s0, cal), cal
+        }
         call emit_args(p0, f0, s0, cal)
-        if cal.is_syscall != 0 {
+        # In a program that uses C, exit is C's, which empties its buffers.
+        mov 0, y
+        if cal.is_syscall != 0 && p0.is_c != 0 { mov eq(cal.name, "exit"), y }
+        if cal.is_syscall != 0 && y = 0 {
             call emit_imm(0, cal.number, RAX, 32)
             call gop0("syscall")
         } else {
+            if cal.is_c != 0 && cal.varargs != 0 {
+                # How many xmm registers hold arguments
+                mov xmm_args(cal), y
+                call emit_imm(0, y as u64, RAX, 32)
+            }
             call ginst("call")
-            # A library's own name is its public one.
-            mov cal.name, nm
-            if lib = 0 { mov sym_name(p0, nm, cal.is_public), nm }
+            mov call_sym(p0, cal, lib), nm
             call gout(nm)
             call gout("\n")
         }
-        if s0.has_dest != 0 { call keep_result(p0, f0, s0, cal) }
+        if s0.has_dest != 0 && cal.never_returns = 0 { call keep_result(p0, f0, s0, cal) }
     }
 }
 
@@ -32479,7 +33095,11 @@ function lower_func {
         mov f0, lo0.fd
         mov find_decl(p0, f0.name), d
         lea f0.body, bp
-        mov number_saves(bp, d, f0, 0), y
+        mov c_out(p0, bp, d, f0), y
+        mov y, f0.kept
+        mov find_decl(p0, f0.name), d
+        lea f0.body, bp
+        mov number_saves(bp, d, f0, f0.kept), y
         shl 3, y
         mov y, f0.kept
         mov find_decl(p0, f0.name), d
@@ -32491,6 +33111,7 @@ function lower_func {
         if y != 0 {
             mov 1, ends
             mov f0.name, nm
+            if p0.is_c != 0 && p0.is_lib = 0 { lea t_main, nm }
             mov nm, lo0.name
         }
         mov 0, lo0.jumps
@@ -33018,7 +33639,6 @@ function plain_call {
           rdx ty : *Type
 
     mov 0, yes
-    if cal.is_c != 0 { return }
     mov cal.result_type, ty
     if ty != 0 {
         if ty.letter = 'f' { return }
@@ -33054,7 +33674,6 @@ function lowers {
         mov b, b0
         mov 0, i
         mov 0, yes
-        if p0.with_c != 0 || p0.any_c != 0 { return }
         loop {
             cmp b0.n, i
             jge break
@@ -33092,6 +33711,158 @@ function lowers {
             inc i
         }
         mov 1, yes
+    }
+}
+
+# The C libraries the link lines name, for gcc.
+function add_links {
+    regs rbx b0 : *StrBuf
+          r12 lo0 : *Low
+          r13 i : i64
+          r14 j : i64
+          r15 p : *Prog
+          rbp link : *u8
+          rax arr : **u8
+          rax y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, b0
+        mov lo, lo0
+        mov 1, i
+        loop {
+            cmp lo0.nfiles, i
+            jge break
+            mov lo0.files, arr
+            mov arr[i] as *Prog, p
+            mov 0, j
+            loop {
+                cmp p.n_link, j
+                jge break
+                mov p.links, arr
+                mov arr[j], link
+                mov begins(link, "pkg-config "), y
+                if y != 0 {
+                    call buf_add(b0, " $(pkg-config --libs '")
+                    add 11, link
+                    call buf_add(b0, link)
+                    call buf_add(b0, "')")
+                } else {
+                    call buf_add(b0, " '")
+                    call buf_add(b0, link)
+                    call buf_add(b0, "'")
+                }
+                inc j
+            }
+            inc i
+        }
+    }
+}
+
+# Is each C library a link line names installed?  If not, one message at the
+# line says so, and the folder of this build goes.
+function check_links {
+    regs rbx lo0 : *Low
+          r12 i : i64
+          r13 j : i64
+          r14 p : *Prog
+          r15 link : *u8
+          rbp b : *StrBuf
+          rax arr : **u8
+          rax y : i64
+          rax st : i32
+          rax cmd : *u8
+    stack hold : StrBuf
+          folder0 : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov folder, folder0
+        lea hold, b
+        mov 1, i
+        loop {
+            cmp lo0.nfiles, i
+            jge break
+            mov lo0.files, arr
+            mov arr[i] as *Prog, p
+            mov 0, j
+            loop {
+                cmp p.n_link, j
+                jge break
+                mov p.links, arr
+                mov arr[j], link
+                call strbuf_init(b)
+                mov begins(link, "pkg-config "), y
+                if y != 0 {
+                    add 11, link
+                    mov system("pkg-config --version > /dev/null 2>&1"), st
+                    if st != 0 {
+                        call no_link(p, j, folder0)
+                        call eprint("pkg-config is not installed, and this line needs it to find the C library ", link, "\n    Install pkg-config, and the development package of ", link, ".\n")
+                        call exit(1)
+                    }
+                    call buf_add(b, "pkg-config --exists '")
+                    call buf_add(b, link)
+                    call buf_add(b, "'")
+                } else {
+                    # link lib NAME: can gcc link a program with it?
+                    call buf_add(b, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '")
+                    call buf_add(b, folder0)
+                    call buf_add(b, "/try' ")
+                    call buf_add(b, link)
+                    call buf_add(b, " > /dev/null 2>&1")
+                    mov begins(link, "-l"), y
+                    if y != 0 { add 2, link }
+                }
+                mov b.p, cmd
+                mov system(cmd), st
+                if st != 0 {
+                    call no_link(p, j, folder0)
+                    call eprint("the C library ", link, " is not installed\n    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora).\n")
+                    call exit(1)
+                }
+                call strbuf_free(b)
+                inc j
+            }
+            inc i
+        }
+    }
+}
+
+function no_link {
+    regs rbx p0 : *Prog
+          r12 j : i64
+          rcx lines : *i64
+          rdx line : i64
+          rax sp : reads *u8
+
+    preserve rbx, r12 {
+        mov p, p0
+        mov at, j
+        call drop_folder(folder)
+        mov show_path(p0.path), sp
+        mov p0.link_at, lines
+        mov lines[j], line
+        call eprint(sp, ":", line, ": error: ")
+    }
+}
+
+function drop_folder {
+    regs rbx b : *StrBuf
+          r12 folder0 : *u8
+          rax cmd : *u8
+          rax st : i32
+    stack hold : StrBuf
+
+    preserve rbx, r12 {
+        mov folder, folder0
+        lea hold, b
+        call strbuf_init(b)
+        call buf_add(b, "rm -rf '")
+        call buf_add(b, folder0)
+        call buf_add(b, "'")
+        mov b.p, cmd
+        mov system(cmd), st
+        call strbuf_free(b)
     }
 }
 
@@ -33158,6 +33929,10 @@ function gas_build {
         mov 1, gas_on
         lea lo, lop
         call lower_all(lop, p0)
+        if p0.is_c != 0 {
+            lea lo, lop
+            call check_links(lop, folder)
+        }
         call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
         mov 0, gas_on
         mov path_base(path0), base
@@ -33219,21 +33994,24 @@ function gas_build {
         if st != 0 { call exit(1) }
         call strbuf_free(b)
         call strbuf_init(b)
-        mov strbuf_add(b, "ld -e start -o '"), y
+        if p0.is_c = 0 {
+            call buf_add(b, "ld -e start -o '")
+        } else {
+            call buf_add(b, "gcc -no-pie -o '")
+        }
         mov strbuf_add(b, outp), y
         mov strbuf_add(b, "' '"), y
         mov strbuf_add(b, opath), y
         mov strbuf_add(b, "'"), y
+        if p0.is_c != 0 {
+            lea lo, lop
+            call add_links(b, lop)
+        }
         mov b.p, src
         mov system(src), st
         if st != 0 { call exit(1) }
         call strbuf_free(b)
-        call strbuf_init(b)
-        mov strbuf_add(b, "rm -rf '"), y
-        mov strbuf_add(b, folder), y
-        mov strbuf_add(b, "'"), y
-        mov b.p, src
-        mov system(src), st
+        call drop_folder(folder)
     }
 }
 

@@ -152,9 +152,11 @@ is_lowered() {
             if (line ~ /^(const|struct|data|buffers|text|functions)([ \t]|$)/) section = $1
             if (line ~ /^code$/) { incode = 1; next }
             if (!incode && section == "functions") {
-                if (line ~ /^(public[ \t]+)?[A-Za-z_][A-Za-z0-9_]*\(/) {
+                sub(/^functions[ \t]+/, "", line)
+                sub(/^public[ \t]+/, "", line)
+                sub(/^(c|callback)[ \t]+/, "", line)
+                if (line ~ /^[A-Za-z_][A-Za-z0-9_]*\(/) {
                     fn = line
-                    sub(/^public[ \t]+/, "", fn)
                     sub(/\(.*/, "", fn)
                 }
                 if (line !~ /^(changes|uses)/ && line ~ /xmm|f32|f64/) dec[fn] = 1
@@ -201,25 +203,13 @@ is_lowered() {
     ' "$1"
 }
 
-# Does this file, or a library it uses, have a function of C?  stage_of has
-# listed them.
-uses_c() {
-    {
-        printf '%s\n' "$1"
-        cut -f 2 "$tmp/closure"
-        sed 's|.*|lib/&.j10|' "$tmp/seen"
-    } | while IFS= read -r one; do
-        [ -f "$one" ] && grep -E -q '^(functions)?[[:space:]]*(public )?c [a-z_A-Z0-9]+\(' "$one" && echo c
-    done | grep -q c
-}
-
 # Is every function in the .s that a library brought, in the pieces done?
 # The .s of ./jp10 names the files, and the functions the program reaches.
 libs_lowered() {
     reached=$(sed -n 's/^\t\.type\t\(.*\), @function$/\1/p' "$1" | tr '\n' ' ')
     sed -n 's/^\t\.file\t[0-9]* "\(.*\)"$/\1/p' "$1" | sed 1d > "$tmp/libfiles"
     while IFS= read -r one; do
-        unit=$(basename "$one" .j10)
+        unit=$(sed -n "s/^library  *\([A-Za-z0-9_]*\).*/\1/p" "$one")
         is_lowered "$one" "$(printf '%s' " $reached" | sed "s/ $unit\\./ /g")" || return 1
     done < "$tmp/libfiles"
 }
@@ -258,7 +248,7 @@ while IFS= read -r path; do
     body=0
     if has_body "$path"; then
         body=1
-        if [ "$cs" -eq 0 ] && { uses_c "$path" || ! is_lowered "$path"; }; then
+        if [ "$cs" -eq 0 ] && ! is_lowered "$path"; then
             later=$((later + 1))
             continue
         fi

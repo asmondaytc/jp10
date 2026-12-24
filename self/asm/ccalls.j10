@@ -1,0 +1,116 @@
+# Calls of C: whole numbers of each size, in registers and on the stack.
+# narrow is not in C: the asm block has it, and it adds what is on the stack.
+program ccalls
+use clib
+use clib2
+
+struct  Pair { wide: u16, high: u8, pad: u8[5], next: *Pair }
+
+data    small : i8 = -3
+        count : i64 = 7
+        total : i8 = 0
+        words : i32[4] = { 4, 3, 2, 1 }
+
+buffers line : u8[100]
+        pair : Pair
+
+text    how = "%d %d %ld %s %c %d %d\n"
+
+functions
+    callback order(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax r: i32
+        changes rcx, r8, r9
+    callback bye()
+    helper()
+    deep(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    small, count, words
+        changes line, total, pair
+    exit_code(rdi n: i64)
+        returns rax i64
+    start(rsi count_given: i64, rdi given: **u8)
+
+code
+function order {
+    regs  r8  x : reads *i32
+          r9  y : reads *i32
+          rcx v : i32
+
+    mov a as reads *i32, x
+    mov b as reads *i32, y
+    mov x[0], v
+    mov 0, r
+    if v = y[0] { return }
+    mov 1, r
+    if v < y[0] { mov -1, r }
+}
+
+function bye {
+}
+
+function helper {
+    asm {
+        jmp     1f
+        .globl  narrow
+    narrow:
+        movl    8(%rsp), %eax
+        addl    16(%rsp), %eax
+        addl    24(%rsp), %eax
+        addl    32(%rsp), %eax
+        addl    40(%rsp), %eax
+        ret
+    1:
+    }
+}
+
+function exit_code {
+    return n
+}
+
+function deep {
+    regs  rbx k   : i64
+          rax got : i32
+          r12 b   : u8
+          rax sum : i8
+    stack here : i16
+          odd  : u8[3]
+
+    preserve rbx, r12 {
+        mov n, k
+        mov 200, b
+        mov -9, here
+        mov 6, odd[1]
+        lea pair, pair.next
+        mov snprintf(line, 100, how, small, here, k, "a string", b, words[1], count), got
+        mov snprintf(line, 100, "%ld %ld\n", -1, 5000000000), got
+        mov narrow(small, b, here, pair.high, words[k], 7, odd[1] as i8, b, here, pair.wide, -5, line, "text", order), sum
+        mov sum, total
+    }
+}
+
+function start {
+    regs  rbx n   : i64
+          rax got : i32
+          rax len : i64
+          rax ptr : *u8
+          rax wp  : *i32
+
+    mov count_given, n
+    call helper()
+    mov atexit(bye), got
+    lea words, wp
+    mov wp as *u8, ptr
+    call qsort(ptr, 4, 4, order)
+    call deep(n)
+    mov longer("hello"), len
+    add len, n
+    add main, n
+    mov puts(line), got
+    mov total, got
+    mov got, len
+    add len, n
+    mov exit_code(n), len
+    fit len, got
+    je { mov 1, got }
+    call exit(got)
+}

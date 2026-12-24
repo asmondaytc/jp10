@@ -1,0 +1,15 @@
+# Functions of C for ccalls.j10: narrow ones, and more than go in registers.
+library clib
+
+link lib m
+
+functions
+    public c abs(n: i32) returns i32
+    public c labs(n: i64) returns i64
+    public c toupper(ch: i32) returns i32
+    public c strlen(s: reads *u8) returns u64
+    public c snprintf(to: *u8, size: u64, how: reads *u8, ...) returns i32
+    public c puts(s: reads *u8) returns i32
+    public c qsort(base: *u8, count: u64, size: u64, compare: callback)
+    public c narrow(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: i8, h: u8, i: i16, j: u16, k: i64, l: *u8, m: reads *u8, n: callback) returns i8
+    public c atexit(what: callback) returns i32

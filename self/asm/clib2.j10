@@ -1,0 +1,32 @@
+# A library of ours in a program that uses C, with names C has.
+library clib2
+
+data    puts : i64 = 4
+        public main : i64 = 9
+
+text    labs = "a text C has a function for"
+
+functions
+    strlen(rdi s: reads *u8)
+        returns rax n: i64
+        uses    puts
+        changes rcx, rdi
+
+    public longer(rdi s: reads *u8)
+        returns rax n: i64
+        uses    puts
+        changes rcx, rdi
+
+code
+function strlen {
+    regs  rcx t : reads *u8
+
+    lea labs, t
+    mov puts, n
+    if t = s { mov 0, n }
+}
+
+function longer {
+    mov strlen(s), n
+    add puts, n
+}

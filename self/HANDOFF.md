@@ -8,17 +8,17 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`. Its stop is 6,700 words, measured from `b431843`, and 4,264 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 12,412 with `imul`, `fit`, `div` and `idiv`: its instructions are all in. The listing: 1000 files, 956 matched, 44 later, none failed; 743 of the matched are files `./jp10` refuses. The `.s`: 105 matched, to the byte, and 45 built-later.
+Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`, and `asm` blocks. Its stop is 6,700 words, measured from `b431843`, and 4,962 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 14,568 with calls of C. Linking a C program with gcc, 516 words, counts to piece 6. The listing: 1009 files, 988 matched, 21 later, none failed; 744 of the matched are files `./jp10` refuses. The `.s`: 154 matched, to the byte, and 12 built-later.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 
 ## Still later
 
-A call of C is later, and so is any file that uses C: `start` is `main` there, and the frame is 8 past a multiple of 16. A call that takes or gives a decimal is later too.
+Only decimals are later: an instruction on one, and a call that takes or gives one.
 
 `return`, and the `ret` at the end of a function that returns, are in, as of `d2b4365`. `start` still has no `ret`. A function marked `never` has no `ret`. A bare `return` at the end of the body is only the label and `ret`. A `return` that is not last is `jmp .Lname_exit`. A value moves into the result register first. A named stack is given back with `addq` before that `ret`.
 
-The frame is the slots of `preserve`, and then the named stack, rounded up to 8 bytes. The C call's outgoing area is not in it yet.
+The frame is the slots of C's arguments, those of `preserve`, and then the named stack, rounded up to 8 bytes. In a program that uses C, `start` is `main`, and every frame is 8 past a multiple of 16.
 
 Decimals (`addsd` and the rest) are piece 4. `--check` and the test build are piece 5. The rest of the build driver is piece 6. `self/check build` still uses `system`, as the C tool does.
 
@@ -32,7 +32,7 @@ Of the 186 files C accepts and that were later before control flow, 134 are prog
 | + calls of JP10 functions (in) | 22 | 65 | 4 |
 | + `preserve` (in) | 27 | 80 | 6 |
 | + `imul`, `fit`, `div` (in) | 64 | 108 | 35 |
-| + C calls and `asm` | 74 | 121 | 43 |
+| + C calls and `asm` (in) | 74 | 121 | 43 |
 | + decimals | 134 | 134 | 52 |
 
 This was read from the source, not run. The first three rows came out exactly.
@@ -59,7 +59,7 @@ A named result is `returns rax n: i64`. The statement is then a bare `return`, a
 
 The last `return` emits no `jmp`: `drop_jump` takes it back, and the `.loc` with it when nothing else is on that line.
 
-`idiv` is the signed division and `div` the unsigned one. Both are later.
+`idiv` is the signed division and `div` the unsigned one.
 
 A function that calls itself only gets a warning for a register in `changes` that nothing but that call destroys: `preserve` it instead.
 
