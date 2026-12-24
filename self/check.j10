@@ -755,13 +755,13 @@ functions
         returns never
     eq(rdi a: reads *u8, rsi b: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx
     reg_name(rdi r: i64)
         returns rax nm: reads *u8
         uses    word_names, word_kinds
     is_reserved(rdi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
         uses    word_names
     is_xmm(rdi r: i64)
         returns rax yes: i64
@@ -794,7 +794,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     loading(rdi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         uses    nload, load_names
     push_load(rdi nm: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -806,7 +806,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     got_find(rdi nm: reads *u8)
         returns rax got: *LibGot
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         uses    ngot, got_list
     got_add(rdi nm: *u8, rsi topu: i64, rdx by: reads *u8)
         returns rax got: *LibGot
@@ -841,9 +841,9 @@ functions
         uses    syscall_file, word_names, word_kinds, allow_lib
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     need_uses(rdi prog: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         uses    ngot, got_list
     import_consts(rdi p: *Prog, rsi kid: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -887,29 +887,29 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     find_const(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *ConstEntry
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     find_shape(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *StructDef
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     find_var(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *DataEntry
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     find_memo(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *BufEntry
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     find_lit(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *TextEntry
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     find_decl(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *Decl
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         changes hit_lib
     find_syscall(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ent: *Decl
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     global_line(rdi p: *Prog, rsi nm: reads *u8)
         returns rax ln: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     sum_too_big(rdi path: *u8, rsi ln: i64)
         returns never
     make_num(rdi minus: i64, rsi val: u64, rdx out: *Num)
@@ -929,10 +929,10 @@ functions
         uses    word_names
     type_align(rdi p: *Prog, rsi ty: *Type)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     type_size(rdi p: *Prog, rsi ty: *Type)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     layout_struct(rdi p: *Prog, rsi s: *StructDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names
@@ -990,41 +990,41 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names
     keep_reserved(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi
         uses    word_names
     check_data_names(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
         uses    word_names
     check_text_names(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
         uses    word_names
     check_shape_names(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_memo_names(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
         uses    word_names
     check_const_funcs(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_data_funcs(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_text_funcs(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_globals(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
         uses    word_names, syscall_file
     check_local_name(rdi p: *Prog, rsi nm: reads *u8, rdx ln: i64, rcx what: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         uses    word_names
     check_listed(rdi p: *Prog, rsi d: *Decl, rdx v: *Listed, rcx list: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     reg_fits(rdi path: *u8, rsi ln: i64, rdx r: i64, rcx ty: *Type, r8 nm: reads *u8)
         changes rax, rdi
         uses    word_names, word_kinds
@@ -1043,7 +1043,7 @@ functions
         changes rax, rdi, r11
         uses    word_names, word_kinds
     check_use_list(rdi p: *Prog, rsi d: *Decl, rdx list: *Listed, rcx count: i64, r8 what: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     warn_overlap(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_decl(rdi p: *Prog, rsi d: *Decl)
@@ -1051,9 +1051,9 @@ functions
         uses    word_names, word_kinds
     find_body(rdi p: *Prog, rsi nm: reads *u8)
         returns rax f: *FuncDef
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     check_bodies(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     check_functions(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1063,7 +1063,7 @@ functions
         changes r11
     local_taken(rdi locs: *Local, rsi n: i64, rdx nm: reads *u8)
         returns rax ln: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     note_params(rdi d: *Decl, rsi locs: *Local)
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8, r11
@@ -1079,7 +1079,7 @@ functions
         uses    word_names, word_kinds
     reg_of(rdi nm: reads *u8)
         returns rax r: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
         uses    word_names, word_kinds
     is_number_kind(rdi ty: *Type)
         returns rax yes: i64
@@ -1095,10 +1095,10 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     find_reg(rdi d: *Decl, rsi f: *FuncDef, rdx nm: reads *u8, rcx hit: *Hit)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
     find_slot(rdi f: *FuncDef, rsi nm: reads *u8, rdx hit: *Hit)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     count_needs(rdi p: *Place)
         changes r11
     place_text(rdi a: *Arg, rsi upto: i64)
@@ -1124,10 +1124,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     is_variable(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
     sum_variable(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx ex: *Expr)
         returns rax found: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r8, r9, r11
     resolve_index(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         returns rax gap: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1158,7 +1158,7 @@ functions
         uses    word_names, word_kinds
     string_arg(rdi p: *Prog, rsi a: *Arg)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     count_lens(rdi d: *Decl)
         returns rax n: i64
         changes r11
@@ -1178,10 +1178,10 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     sse_size(rdi nm: reads *u8)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     is_cvt_op(rdi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     place_is_decimal(rdi pl: *Place)
         returns rax yes: i64
         changes rdi
@@ -1200,10 +1200,10 @@ functions
         returns rax yes: i64
     same_type(rdi a: *Type, rsi b: *Type)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     holds(rdi a: *Type, rsi b: *Type)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     fits_imm32(rdi minus: i64, rsi val: u64)
         returns rax yes: i64
         changes r11
@@ -1211,16 +1211,16 @@ functions
         returns never
     is_op(rdi s: *Stmt, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     is_shift(rdi s: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     place_uses_reg(rdi pl: *Place, rsi r: i64)
         returns rax yes: i64
         changes r11
     scratch_needed(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     scratch_clash(rdi path: *u8, rsi ln: i64, rdx scratch: i64, rcx pl: *Place, r8 what: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -1232,7 +1232,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     check_decimal_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1278,7 +1278,7 @@ functions
         changes hit_lib
         uses    word_names, word_kinds
     left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1316,7 +1316,7 @@ functions
         changes noted, nnoted
         uses    word_names, word_kinds, keep_order, regs_line, regs_top
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
     begins(rdi s: reads *u8, rsi pre: reads *u8)
         returns rax yes: i64
@@ -1329,7 +1329,7 @@ functions
         changes rsi, rdi, r11
     slot_named(rdi f: *FuncDef, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     copy_named(rdi f: *FuncDef, rsi n: i64)
         returns rax nm: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1364,7 +1364,7 @@ functions
         uses    word_names, word_kinds
     string_len(rdi p: *Prog, rsi a: *Arg)
         returns rax nbytes: u64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     fill_val(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx cal: *Decl, r8 a: *Arg, r9 idx: i64, r10 out: *Val)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1382,7 +1382,7 @@ functions
     check_carry(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl, rcx vals: *Val)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_return_form(rdi p: *Prog, rsi d: *Decl, rdx s: *Stmt, rcx has: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1398,12 +1398,12 @@ functions
     pop_loop()
         changes nloops
     find_target(rdi p: *Prog, rsi s: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         uses    loop_stk, nloops
     check_loop_name(rdi p: *Prog, rsi self: *Stmt, rdx stmts: **Stmt, rcx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_fit(rdi p: *Prog, rsi stmts: **Stmt, rdx n: i64, rcx i: i64, r8 s: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     check_piece(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1470,11 +1470,11 @@ functions
         changes hit_lib
     private_shape(rdi p: *Prog, rsi ty: *Type)
         returns rax found: *StructDef
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     report_private(rdi path: *u8, rsi line: i64, rdx what: reads *u8, rcx nm: reads *u8, r8 sn: reads *u8)
         returns never
     check_public_types(rdi p: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     note_warn(rdi path: *u8, rsi line: i64, rdx body: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    hold_on
@@ -1483,11 +1483,11 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     in_listed(rdi list: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     var_read(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_write(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_address(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     var_read_place(rdi w: *UsesWalk, rsi pl: *Place, rdx line: i64)
@@ -1502,19 +1502,19 @@ functions
         uses    word_names, word_kinds
     home_named(rdi p: *Prog, rsi nm: reads *u8)
         returns rax found: *Prog
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     public_var(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     callback_of(rdi p: *Prog, rsi a: *Arg)
         returns rax fn: *Decl
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         changes hit_lib
     is_print_call(rdi s: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     var_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     var_op(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1555,23 +1555,23 @@ functions
         uses    edge_list, nedge, held_list, nheld
     has_row(rdi base: *u8, rsi n: i64, rdx nm: reads *u8, rcx wide: i64)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     has_public_decl(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     has_lib_name(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     has_param_name(rdi p: *Prog, rsi f: *FuncDef, rdx nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     is_local_name(rdi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         uses    name_prog, name_fn
     is_global_name(rdi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         uses    name_prog
     name_used(rdi nm: reads *u8, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1659,7 +1659,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     own_public_var(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     public_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -1696,18 +1696,18 @@ functions
         uses    word_names, word_kinds, keep_order
     same_reg(rdi a: *RegInfo, rsi b: *RegInfo)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     merge_reg(rdi a: *RegInfo, rsi b: *RegInfo, rdx out: *RegInfo)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     merge_flags(rdi a: *RegFlags, rsi b: *RegFlags, rdx out: *RegFlags)
         changes rax, rdx, rsi, rdi, r11
     merge_state(rdi a: *State, rsi b: *State, rdx out: *State, rcx mark: *Stmt)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     same_state(rdi a: *State, rsi b: *State, rdx mark: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     read_name(rdi w: *RegWalk, rsi st: *State, rdx r: i64, rcx name: reads *u8, r8 line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         uses    word_names, word_kinds, keep_order
     note_state(rdi w: *RegWalk, rsi line: i64, rdx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1722,21 +1722,21 @@ functions
         uses    word_names, word_kinds, regs_line, regs_top
     is_ucomi(rdi s: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     writes_only(rdi s: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     keeps_flags(rdi s: *Stmt)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     arg_at(rdi base: *Arg, rsi i: i64)
         returns rax out: *Arg
     jump_bit(rdi jump: reads *u8)
         returns rax bit: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     other_kind(rdi jump: reads *u8)
         returns rax twin: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     no_flags(rdi out: *RegFlags, rsi line: i64, rdx by: reads *u8)
     set_by(rdi out: *RegFlags, rsi s: *Stmt, rdx allowed: i64, rcx sig: i64)
     resolve_op(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
@@ -1748,7 +1748,7 @@ functions
         changes hit_lib
         uses    word_names, word_kinds
     check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     stack_slot(rdi w: *RegWalk, rsi pl: *Place)
         returns rax slot: i64
     read_address(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
@@ -1758,7 +1758,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds, keep_order
     read_direct(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
         uses    word_names, word_kinds, keep_order
     write_place(rdi w: *RegWalk, rsi st: *State, rdx pl: *Place, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
@@ -1786,7 +1786,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
     check_exit(rdi w: *RegWalk, rsi st: *State, rdx line: i64, rcx what: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
         uses    word_names, word_kinds, keep_order
     resolve_at(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx from: i64, r8 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1806,7 +1806,7 @@ functions
         returns rax ch: i64
     decimal_own(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx gsp: *i64, r8 xsp: *i64)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r9, r11
     fill_scratch(rdi w: *RegWalk, rsi s: *Stmt, rdx sc: *Scratch)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1853,10 +1853,10 @@ functions
         returns rax found: *LoopState
         changes rdi, rsi
     jump_sides(rdi w: *RegWalk, rsi jump: reads *u8, rdx in: *State, rcx taken: *State, r8 fall: *State)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
     find_loop(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax found: *LoopState
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     if_scratch(rdi w: *RegWalk, rsi c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1978,7 +1978,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     jump_is(rdi jump: reads *u8, rsi a: reads *u8, rdx b: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     take_span(rdi base: *u8, rsi from: i64, rdx to: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2050,7 +2050,7 @@ functions
         uses    reach_list, nreach, word_names, word_kinds
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     emit_data(rdi p: *Prog, rsi f: *FuncDef, rdx d: *Decl, rcx v: *DataEntry, r8 imported: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     regs_places(rdi p: *Prog)
@@ -2063,7 +2063,7 @@ functions
         uses    syscall_file
     seen_has(rdi set: *NameSet, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     emit_uses(rdi top: *Prog, rsi p: *Prog, rdx set: *NameSet)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    syscall_file
@@ -2111,13 +2111,13 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     c_has(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
     has_own(rdi p: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     c_owner(rdi p: *Prog, rsi nm: reads *u8)
         returns rax reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     call_sym(rdi p: *Prog, rsi cal: *Decl, rdx lib: *u8)
         returns rax reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2197,7 +2197,7 @@ functions
         changes link_lines
         uses    word_names, word_kinds, syscall_file, allow_lib
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
     mark_c(rdi prog: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2211,7 +2211,7 @@ functions
         uses    gas_on
     callee_of(rdi p: *Prog, rsi nm: reads *u8)
         returns rax cal: *Decl
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         changes hit_lib
     keep_result(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2237,7 +2237,7 @@ functions
         changes rdx, r11
     text_len(rdi p: *Prog, rsi ap: *Arg)
         returns rax n: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     # The arguments of a call: each waits until no other one still reads the
     # register it goes into.
     take_move(rdi p: *Prog, rsi v: *Val, rdx a: *Arg, rcx m: *Move)
@@ -2307,7 +2307,7 @@ functions
         uses    gas_on, word_names, word_kinds
     dec_kind(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
         returns rax i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     dec_scratch(rdi kind: i64, rsi a: *Place, rdx b: *Place)
         returns rax i64
         changes r11
@@ -2400,7 +2400,7 @@ functions
         uses    gas_on, word_names, word_kinds, low_now
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     emit_compare(rdi op: reads *u8, rsi a: *Place, rdx b: *Place, rcx reg: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2470,7 +2470,7 @@ functions
         uses    rel_jumps
     leaves(rdi p: *Prog, rsi b: *Block)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         changes hit_lib
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2498,7 +2498,7 @@ functions
         uses    gas_on, word_names, word_kinds
     opposite(rdi jcc: reads *u8)
         returns rax reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi
         uses    jump_pairs
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2554,7 +2554,7 @@ functions
         uses    gas_on
     number_data(rdi p: *Prog, rsi n: i64)
         returns rax next: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
     put_head(rdi name: reads *u8, rsi size: i64, rdx align: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2581,7 +2581,7 @@ functions
         uses    gas_on
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
+        changes rcx, rdx, rsi, rdi, r11
         changes hit_lib
         uses    reach_list, nreach
     add_file(rdi lo: *Low, rsi p: *Prog)
@@ -2632,23 +2632,19 @@ function stop {
 }
 
 function eq {
-    regs rbx ord : i32
-          r12 ans : i64
+    regs rdx i : i64
+          rcx c : u8
 
-    preserve rbx, r12 {
-        mov 0, ans
-        if a = 0 {
-            mov ans, yes
-            return
-        }
-        if b = 0 {
-            mov ans, yes
-            return
-        }
-        mov str_compare(a, b), ord
-        if ord = 0 { mov 1, ans }
-        mov ans, yes
-    }
+    mov 0, yes
+    if a = 0 || b = 0 { return }
+    mov 0, i
+    loop {
+        mov a[i], c
+        if c != b[i] { return }
+        inc i
+        cmp 0, c
+    } jne
+    mov 1, yes
 }
 
 function reg_name {
@@ -33763,10 +33759,13 @@ function asm_names {
                 jge break
                 mov p.literal, te
                 lea te[j], te
+                inc j
+                # The name itself first: its symbol takes a search to find.
+                mov line_has(line0, te.name, 1), y
+                if y = 0 { continue }
                 mov sym_name(p, te.name, te.is_public), nm
                 mov line_has(line0, nm, 1), y
                 if y != 0 { mov 1, te.used }
-                inc j
             }
             inc i
             cmp lo0.nfiles, i
