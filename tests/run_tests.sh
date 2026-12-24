@@ -2006,10 +2006,10 @@ command_error "an unknown command" 2 \
        build, run and asm take --check before FILE: tests while it runs" \
     -- $JP10 compile tests/hello.j10
 
-if [ "$($JP10 --version)" = "JP10 1.3" ]; then
-    ok "jp10 --version prints JP10 1.3"
+if [ "$($JP10 --version)" = "JP10 1.4" ]; then
+    ok "jp10 --version prints JP10 1.4"
 else
-    bad "jp10 --version prints JP10 1.3" "$($JP10 --version 2>&1)"
+    bad "jp10 --version prints JP10 1.4" "$($JP10 --version 2>&1)"
 fi
 
 command_error "a library given to build" 1 \
