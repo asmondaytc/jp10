@@ -48,6 +48,9 @@ key Return \r
 look
 type :syntax on
 key Return \r
+# (it reads files for that, and a slow disk is silent for longer than a look waits)
+comes :syntax on
+comes \e[31m
 look
 type :set hlsearch
 key Return \r

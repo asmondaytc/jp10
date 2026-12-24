@@ -18,6 +18,9 @@
 #   type TEXT         characters, one key each
 #   key NAME BYTES    a key as xdotool names it, and what a terminal sends
 #   wait MS
+#   comes BYTES       without a window, wait until the program has sent these, after
+#                     the last ones waited for: for what may take it a while.  After
+#                     20 seconds without them the test fails
 #   look TEXT         compare, when nothing more comes; TEXT is on the screen
 #   size COLS ROWS    compare, and then another size of the window, in characters
 #
@@ -76,6 +79,7 @@ session() {     # NAME
     awk '$1 == "type" { print "send " substr($0, 6) }
          $1 == "key"  { print "send " $3 }
          $1 == "wait" { print }
+         $1 == "comes" { print "expect " substr($0, 7) }
          $1 == "look" { print "quiet 200" }
          $1 == "size" { print "quiet 200"; print "resize " $3 " " $2 }' "$keys" > "$W/steps"
     new_home
