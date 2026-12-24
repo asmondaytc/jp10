@@ -128,3 +128,7 @@ The largest frame counts these slots too: `keepbig.j10` is refused only because 
 Growth is 744 words, with `self/ptree.j10`; the stop was 1,564. `number_saves` and `list_saved` took the place of three older functions that only counted. Piece 3 is at 4137 of 6,700, and is done.
 
 `sh self/test.sh`: reader 1039 files, parser 988, checker 994 files, all matched. Listing: 994 files, 894 matched, 743 refused, 100 later. `.s`: 65 matched, 54 built-later. None failed.
+
+## Piece 3, the numbers of a call's texts
+
+`./jp10` numbers the strings of a call as it loads them: `f(n, "a", "b")` loads `n`, then `"b"`, then `"a"`, so `"b"` has the lower number. `self/check` numbered them as written. No test compared yet had such a call; `self/ptree.j10` does, and was the first, once `imul` was in. `emit_args` gives the numbers now, and `next_text` finds them in order. `self/asm/texts.j10` is the test, with three rows in `self/broken.sh`. That is 127 words more, so piece 3 is at 4,264 of 6,700.

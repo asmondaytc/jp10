@@ -358,7 +358,7 @@ struct  Prog {
             dst: i64
             bits: i64
             from: i64
-            label: i64                   # the string's, .LstrN
+            str: *Arg                    # the string, .LstrN
             name: reads *u8              # or the name of a text
             v: Val
         }
@@ -2236,6 +2236,9 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         uses    gas_on
+    next_text(rdi st: *Stmt, rsi last: i64)
+        returns rax ap: *Arg
+        changes rcx, rdx, r8
     texts_in(rdi lo: *Low, rsi b: *Block, rdx any: i64)
         returns rax some: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -29879,7 +29882,6 @@ function take_move {
           r14 p0 : *Prog
           rax k : i64
           rax te : *TextEntry
-          rax num : i64
           rax nm : reads *u8
 
     preserve rbx, r12-r14 {
@@ -29887,7 +29889,7 @@ function take_move {
         mov v, v0
         mov a, a0
         mov m, m0
-        mov 0, m0.label
+        mov 0, m0.str
         mov 0, m0.name
         mov v0.kind, k
         mov M_PLACE, m0.kind
@@ -29896,8 +29898,7 @@ function take_move {
         if k != V_SKIP { return }
         mov M_TEXT, m0.kind
         if a0.kind = A_STRING {
-            mov a0.label, num
-            mov num, m0.label
+            mov a0, m0.str
             return
         }
         mov find_lit(p0, a0.name), te
@@ -29931,6 +29932,7 @@ function put_move {
     regs rbx m0 : *Move
           rax w : i64
           rax num : i64
+          rax str : *Arg
           rdi pl : *Place
 
     preserve rbx {
@@ -29960,7 +29962,8 @@ function put_move {
                 call gout(m0.name)
             } else {
                 call gout(".Lstr")
-                mov m0.label, num
+                mov m0.str, str
+                mov str.label, num
                 call gout_u64(num as u64)
             }
             call gout("(%rip)")
@@ -30175,6 +30178,7 @@ function emit_args {
           d0 : *Decl
           of : i64
           moves : Moves
+          label : i64
 
     preserve rbx, rbp, r12-r15 {
         mov p, p0
@@ -30183,6 +30187,13 @@ function emit_args {
         mov cal, cal0
         mov f0, fn
         mov find_decl(p0, fn.name), d0
+        # C numbers the strings of a call as it loads them.
+        mov 0, label
+        mov next_text(s0, 0), a
+        if a != 0 {
+            mov a.label, n
+            mov n, label
+        }
         mov 0, moves.n
         mov 0, moves.nlast
         # A length left out is the size of the argument it belongs to.
@@ -30234,7 +30245,14 @@ function emit_args {
             lea moves, wp
             mov next_move(wp, 0), i
             if i >= 0 {
-                call put_move(moves.wait[i])
+                mov moves.wait[i], m
+                mov m.str, a
+                if m.kind = M_TEXT && a != 0 {
+                    mov label, n
+                    mov n, a.label
+                    inc label
+                }
+                call put_move(m)
                 lea moves, wp
                 call drop_move(wp, i)
             } else {
@@ -31184,12 +31202,36 @@ function number_texts {
 
 # The strings the statements on the last step's line use, after that line's
 # steps.  any is 1 once the section has been named.
+# The string of a call with the lowest number above last, or 0.
+function next_text {
+    regs rcx n : i64
+          rdx a : *Arg
+          r8  low : i64
+
+    mov 0, ap
+    mov 0, low
+    mov st.nargs, n
+    mov st.args, a
+    loop {
+        cmp 0, n
+        jle break
+        if a.kind = A_STRING && a.label > last {
+            if low = 0 || a.label < low {
+                mov a.label, low
+                mov a, ap
+            }
+        }
+        add sizeof(Arg), a
+        dec n
+    }
+}
+
 function texts_in {
     regs rbx lo0 : *Low
           r12 b0 : *Block
           r13 i : i64
           r14 st : *Stmt
-          r15 a : i64
+          r15 a : i64                    # the last text written
           rbp ap : *Arg
           rdx stmts : **Stmt
           rdx bp : *Block
@@ -31208,19 +31250,18 @@ function texts_in {
             mov stmts[i], st
             mov 0, a
             mov st.line, line
-            if line != lo0.line { mov st.nargs, a }
-            if st.kind = S_CALL && st.body.n > 0 { mov st.nargs, a }
-            loop {
-                cmp st.nargs, a
-                jge break
-                mov st.args, ap
-                lea ap[a], ap
-                if ap.kind = A_STRING {
+            if line != lo0.line { mov 1, a }
+            if st.kind = S_CALL && st.body.n > 0 { mov 1, a }
+            if a = 0 {
+                loop {
+                    mov next_text(st, a), ap
+                    cmp 0, ap
+                    je break
                     if any0 = 0 { call put_rodata() }
                     mov 1, any0
                     call put_string(ap)
+                    mov ap.label, a
                 }
-                inc a
             }
             lea st.body, bp
             mov texts_in(lo0, bp, any0), any0

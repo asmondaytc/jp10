@@ -48,6 +48,10 @@ rows() {
     row big libs_limit 'call stack_limit(kids[i])' ''
     row big libs_limit 'preserve rax { call libs_limit(kids[i]) }' ''
     row small stack_limit 'if y != 0 {' 'if i >= 0 {'
+    # The numbers of a call's texts
+    row texts emit_args 'mov n, a.label' ''
+    row texts emit_args 'inc label' ''
+    row texts next_text 'if low = 0 || a.label < low {' 'if low = 0 {'
     # preserve and restore
     row keep list_reg 'if out.at[i] = reg { return }' ''
     row keep list_saved 'if d0.has_result != 0 && d0.result_name != 0 {' 'if i < 0 {'
