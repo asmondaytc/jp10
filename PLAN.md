@@ -1741,7 +1741,7 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
 
-**Notes for version 1.4 (`jp10 --version` prints `JP10 1.4`; to be tagged `v1.4` when Ted says, after the check on Ubuntu).** It is 1.4, not 1.3.1, because it has jpterm, new system calls and a new public function. The language is the same.
+**Notes for version 1.4 (released Dec 24, 2026, tagged `v1.4`; `jp10 --version` prints `JP10 1.4`).** It is 1.4, not 1.3.1, because it has jpterm, new system calls and a new public function. The language is the same.
 
 *Every program 1.3 built that 1.4 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.3`, and by giving both versions the 963 `.j10` files outside `lib/` at `v1.3`: 1.3 passes 234 of them, and 1.4 all but four, which are mdedit's, for its function named `connect` (`attach` now).
 
