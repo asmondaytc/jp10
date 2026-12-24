@@ -98,3 +98,15 @@ The translator from before each fix was built again and run on that fix's test: 
 A fix has more than one part, so `sh self/broken.sh` breaks them one line at a time: 25 lines, in copies of `self/check.j10`, each compared with `./jp10` on the listing and the `.s` of its test. The first run missed three. `args.j10` had no circle through memory, no 32-bit register that moves whole, and no register that goes before a number; it has now. `entry1.j10` is new: a `start` with no stack names. So is `argslib.j10`: a library shown on its own, with private names. All 25 are caught. The script first checks that the copy with nothing broken agrees. It takes about 15 seconds, and is not part of the gate.
 
 `sh self/test.sh`: listing 986 files, 869 matched, 739 refused, 117 later; `.s` 57 matched, 44 built-later. None failed.
+
+## To settle before 2.0: the path of lib/ in a .s
+
+The frozen C check needs the files of both translators to be identical, and one line of a `.s` is not. For each library that comes with JP10, `./jp10` writes `.file 2 "/home/.../lib/print.j10"` and `self/check` writes `.file 2 "lib/print.j10"`. The assembler puts the folder in the program too, for gdb, so the programs differ as well. `self/atest.sh` takes the folder off C's line before it compares, which hides the difference and does not settle it.
+
+The cause: the Makefile builds the whole path into `./jp10` (`-DJP10_SYSCALLS`), and `make install` builds in the installed one. `self/check` has `lib/` written in it, in `t_lib` and `t_sys`. So it also finds its libraries only when it is run from the top of the tree. Both go away together.
+
+Suggestion: build the same path into the JP10 translator, and leave `./jp10` as it is. The build writes a small library, such as `self/where.j10`, with one public text, the whole path of the `lib/` folder; git ignores it. `check.j10` uses that text in place of `t_lib` and `t_sys`. `make` writes it with `$(CURDIR)/lib/`, and `make install` with the installed folder, as each does for the C. Then both write the same bytes, the `sed` in `self/atest.sh` goes, and the comparison is exact.
+
+Two other ways are worse. Finding the folder from `/proc/self/exe` gives another path than the Makefile's when a folder on the way is a link. Writing `lib/` in both means changing `./jp10`, and gdb would find the source only from one folder.
+
+Not done yet: it needs a rule in the Makefile, which is outside `self/`. Until then "identical" means after that `sed`.
