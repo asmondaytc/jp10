@@ -1,0 +1,7 @@
+# Lines that come back are not joined with the row after them any more.
+file jpscreen.j10
+old
+                    or marks, last.style
+new
+                    or 0, last.style
+end

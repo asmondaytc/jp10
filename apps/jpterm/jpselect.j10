@@ -3,7 +3,8 @@
 ######################################################################
 # What a mouse selects, as xterm has it.  It knows the screen (jpscreen) and
 # no window.  select_range makes of the two places where the button went down
-# and is now the part that is selected; select_text gives its text.
+# and is now the part that is selected; select_text gives its text.  Rows are
+# lines by their number (screen_line), so also those that went off the top.
 #
 # A line that was too long for its row is one line.  Spaces at the end of a
 # line are left out, as the screen cannot tell them from what was never
@@ -24,12 +25,15 @@ use strings
 use xsyms
 use jpcaps
 use xkeys                              # utf8_put
+use linering
+use jpline
 use jpwide
 use jpscreen
 
 const   public BY_CHARACTER = 1        # what select_range takes
         public BY_WORD      = 2
         public BY_LINE      = 3
+        ACROSS = 1024                  # cells are counted with so many in a line
         WORD = '0'                     # the kind of all that words are made of
 
 struct  public Range {                 # from x0 in row y0 up to x1 in row y1, without x1
@@ -41,8 +45,8 @@ struct  public Range {                 # from x0 in row y0 up to x1 in row y1, w
         Finder {                         # over the cells of a line, to find a word
             x      : i64               # where it is
             y      : i64
-            start  : i64               # the word's first cell and its last, counted
-            last   : i64               # from the screen's first; -1: none yet
+            start  : i64               # the word's first cell and its last, ACROSS times
+            last   : i64               # the line, and the column; -1: none yet
             before : i64               # the last cell of the word before
             round  : i64               # how many ( are open in it, and how many [
             square : i64
@@ -68,29 +72,35 @@ functions
         returns rax u32
     ends_off(rdi c: u32)               # 1: it is left off a word's end
         returns rax i32
-    style_at(rbx s: *Screen, rdi x: i64, rsi y: i64)
-        returns rax u32
-        changes rcx, rdi, r11
+    lines_first(rbx s: *Screen)        # the oldest line there is, and after the newest
+        returns rax i64
+        changes rcx, rdi
+    lines_after(rbx s: *Screen)
+        returns rax i64
+        changes rcx, rdi
+    ends_at(rbx s: *Screen, rsi y: i64)            # after the last cell of the line in this row,
+        returns rax i64                            # and s.line_marks: does it go on below?
+        changes rcx, rdx, rsi, rdi, r8-r11
     char_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # a space where nothing is
         returns rax u32
-        changes rcx, rdi, r11
-    joined(rbx s: *Screen, rsi y: i64) # does row y's line go on below?  Its CELL_ marks, or 0
-        returns rax u32
-        changes rcx, rdi, r11
-    row_end(rbx s: *Screen, rsi y: i64)        # after the last cell of its text
-        returns rax n: i64
-        changes rcx, rdx, rdi, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
+    row_end(rbx s: *Screen, rsi y: i64)            # after the last cell of its text, and the
+        returns rax n: i64                         # line is the one screen_line has
+        changes rcx, rdx, rsi, rdi, r8-r11
+    whole(rbx s: *Screen, rdi x: i64, rsi y: i64)      # x, or the left half of its character
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
     next(rbx s: *Screen, rbp w: *Finder) # to the line's next cell
         returns rax i32                # 1; 0: there is none
-        changes rcx, rdx, rsi, rdi, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
     prev(rbx s: *Screen, rbp w: *Finder) # and to the one before
         returns rax i32
-        changes rcx, rdx, rsi, rdi, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
     here(rbx s: *Screen, rbp w: *Finder) # the cell's number
         returns rax n: i64
     letter(rbx s: *Screen, rbp w: *Finder)       # what is in it
         returns rax u32
-        changes rcx, rdx, rsi, rdi, r11
+        changes rcx, rdx, rsi, rdi, r8-r11
     in_run(rdi c: u32)                 # 1: a word may have it
         returns rax i32
     take(rbx s: *Screen, rbp w: *Finder, rdi c: u32)     # c is the word's next, or its first
@@ -98,7 +108,7 @@ functions
     address(rbp w: *Finder, rdi c: u32)        # is it one, with c in it?
     word_ends(rbx s: *Screen, rbp w: *Finder, r12 at: i64)     # 1: the cell is in the word
         returns rax i32                # that ends here; 2: a bracket in it stays open, and
-        changes rcx, rdx, rsi, rdi, r11        # it goes on from what is after the word
+        changes rcx, rdx, rsi, rdi, r8-r11     # it goes on from what is after the word
     word_at(rbx s: *Screen, rdi x: i64, rsi y: i64, rdx end: i32)
         returns rax i64                # the number of its first cell, or with end of its last
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -118,56 +128,79 @@ function ends_off {
     return 0
 }
 
-function style_at {
-    regs  rax lines : **Cell
-          rcx at    : *Cell
+function lines_first {
+    regs  rdi t : reads *Screen
+          rcx r : reads *Ring
+          rax v : i64
 
-    mov s.lines, lines
-    mov lines[y], at
-    return at[x].style
-}
-
-function char_at {
-    regs  rax lines : **Cell
-          rcx at    : *Cell
-          rax c     : u32
-
-    mov s.lines, lines
-    mov lines[y], at
-    test CELL_TAIL, at[x].style
-    jz { dec x }
-    mov at[x].ch, c
-    if c = 0 { return ' ' }
-    return c
-}
-
-function joined {
-    regs  rdi x : i64
-          rax v : u32
-
-    mov s.cols, x
-    dec x
-    mov style_at(s, x, y), v
-    test CELL_JOINED, v
-    jnz { return 0 }
-    and CELL_JOINED + CELL_SKIP, v
+    mov 0, v
+    if s.kept != 0 {
+        mov s.kept, r
+        mov r.first, v
+        if s.other != 0 { mov r.next, v }          # the other screen has none above it
+    }
     return v
 }
 
-function row_end {
-    regs  rcx lines : **Cell
-          rdi at    : *Cell
-          rdx v     : u32
+function lines_after {
+    regs  rdi t : reads *Screen
+          rax v : i64
 
-    mov joined(s, y), v
-    mov s.cols, n
-    if v != 0 {
-        and CELL_SKIP, v
-        if v != 0 { dec n }
+    mov s, t
+    mov screen_base(t), v
+    add s.rows, v
+    return v
+}
+
+function ends_at {
+    regs  rdi t : *Screen
+          rax c : reads *Cell
+          rax v : i64
+
+    mov s, t
+    mov screen_line(t, y), c
+    mov s.line_wide, v
+    test CELL_SKIP, s.line_marks
+    jz { dec v }
+    return v
+}
+
+function char_at {
+    regs  r12 xx : i64
+          rdi t  : *Screen
+          rax at : reads *Cell
+          rcx k  : i64
+          rax c  : u32
+
+    preserve r12 {
+        mov x, xx
+        mov s, t
+        mov screen_line(t, y), at
+        mov xx, k
+        if k >= s.line_wide { return ' ' }
+        test CELL_TAIL, at[k].style
+        jz { dec k }
+        mov at[k].ch, c
+        if c = 0 { return ' ' }
+        return c
+    }
+}
+
+function row_end {
+    regs  rdi t  : *Screen
+          rdi at : reads *Cell
+          rax c  : reads *Cell
+          rdx v  : u32
+
+    mov s, t
+    mov screen_line(t, y), c
+    mov c, at
+    mov s.line_wide, n
+    if s.line_marks != 0 {
+        test CELL_SKIP, s.line_marks
+        jz { dec n }
         return
     }
-    mov s.lines, lines
-    mov lines[y], at
     loop {
         cmp 0, n
         je break
@@ -182,58 +215,47 @@ function row_end {
 }
 
 function next {
-    regs  rdx x    : i64
-          rsi y    : i64
-          rax k    : u32
-          rcx ends : i64               # after the row's last cell
+    regs  rax v : i64
 
-    mov w.x, x
-    mov w.y, y
-    inc x
-    mov joined(s, y), k
-    mov s.cols, ends
-    if k != 0 {
-        test CELL_SKIP, k
-        jz { dec ends }
+    inc w.x
+    mov ends_at(s, w.y), v
+    if w.x < v { return 1 }
+    if s.line_marks != 0 {
+        mov lines_after(s), v
+        dec v
+        if w.y < v {
+            inc w.y
+            mov 0, w.x
+            return 1
+        }
     }
-    if x >= ends {
-        if k = 0 { return 0 }
-        inc y
-        if y >= s.rows { return 0 }
-        mov 0, x
-    }
-    mov x, w.x
-    mov y, w.y
-    return 1
+    dec w.x
+    return 0
 }
 
 function prev {
-    regs  rdx x : i64
-          rsi y : i64
-          rax k : u32
+    regs  rax v  : i64
+          rsi up : i64
 
-    mov w.x, x
-    mov w.y, y
-    if x > 0 {
-        dec x
-    } else {
-        if y = 0 { return 0 }
-        dec y
-        mov joined(s, y), k
-        if k = 0 { return 0 }
-        mov s.cols, x
-        dec x
-        and CELL_SKIP, k
-        if k != 0 { dec x }
+    if w.x > 0 {
+        dec w.x
+        return 1
     }
-    mov x, w.x
-    mov y, w.y
+    mov lines_first(s), v
+    if w.y <= v { return 0 }
+    mov w.y, up
+    dec up
+    mov ends_at(s, up), v
+    if s.line_marks = 0 { return 0 }
+    dec v
+    mov v, w.x
+    dec w.y
     return 1
 }
 
 function here {
     mov w.y, n
-    imul s.cols, n
+    imul ACROSS, n
     add w.x, n
     return
 }
@@ -341,6 +363,8 @@ function word_ends {
 
 function word_at {
     stack walk : Finder
+          xx   : i64
+          yy   : i64
     regs  rbp w    : *Finder
           r12 at   : i64               # the cell it is about
           r13 what : u32               # its character
@@ -350,8 +374,6 @@ function word_at {
           rax got  : u32
           rax yes  : i32
           rax n    : i64
-          r8  xx   : i64
-          r9  yy   : i64
 
     preserve rbp, r12, r13, r14, r15 {
         lea walk, w
@@ -401,8 +423,10 @@ function word_at {
                 if run = 0 { break }
             }
         }
-        mov xx, w.x                    # in no word: with its equals
-        mov yy, w.y
+        mov xx, n                      # in no word: with its equals
+        mov n, w.x
+        mov yy, n
+        mov n, w.y
         mov at, w.start
         mov at, w.last
         if want = 0 {
@@ -462,20 +486,21 @@ function select_range {
             mov x, r.x1
             mov 0, r.x0
             loop {
+                mov lines_first(s), x
+                if r.y0 <= x { break }
                 mov r.y0, yy
-                if yy = 0 { break }
                 dec yy
-                mov joined(s, yy), k
-                if k = 0 { break }
-                mov yy, r.y0
+                mov ends_at(s, yy), x
+                if s.line_marks = 0 { break }
+                dec r.y0
             }
             loop {
-                mov r.y1, yy
-                mov joined(s, yy), k
-                if k = 0 { break }
-                inc yy
-                if yy >= s.rows { break }
-                mov yy, r.y1
+                mov ends_at(s, r.y1), x
+                if s.line_marks = 0 { break }
+                mov lines_after(s), x
+                dec x
+                if r.y1 >= x { break }
+                inc r.y1
             }
             return
         }
@@ -485,27 +510,42 @@ function select_range {
             if r.x0 > x { mov x, r.x0 }
             if r.x1 > x { mov x, r.x1 }
             mov word_at(s, r.x0, r.y0, 0), x
-            idiv s.cols, x -> x, a
+            idiv ACROSS, x -> x, a
             mov x, r.y0
             mov a, r.x0
             mov word_at(s, r.x1, r.y1, 1), x
-            idiv s.cols, x -> x, a
+            idiv ACROSS, x -> x, a
             mov x, r.y1
             inc a
             mov a, r.x1
             return
         }
         if r.x0 = r.x1 && r.y0 = r.y1 { return }
-        if r.x0 < s.cols {
-            mov style_at(s, r.x0, r.y0), k
-            test CELL_TAIL, k
-            jz { dec r.x0 }
+        mov whole(s, r.x0, r.y0), x
+        mov x, r.x0
+        mov whole(s, r.x1, r.y1), x
+        mov x, r.x1
+    }
+}
+
+function whole {
+    regs  r12 xx : i64
+          rdi t  : *Screen
+          rax at : reads *Cell
+          rcx k  : i64
+
+    preserve r12 {
+        mov x, xx
+        if xx < s.cols {
+            mov s, t
+            mov screen_line(t, y), at
+            mov xx, k
+            if k < s.line_wide {
+                test CELL_TAIL, at[k].style
+                jz { dec xx }
+            }
         }
-        if r.x1 < s.cols {
-            mov style_at(s, r.x1, r.y1), k
-            test CELL_TAIL, k
-            jz { dec r.x1 }
-        }
+        return xx
     }
 }
 
@@ -517,37 +557,35 @@ function select_has {
 }
 
 function select_text {
-    stack np : *i64
-          ends : i64                   # of the row's text
-          base : *u8
+    stack np    : *i64
+          ends  : i64                  # of the row's text
+          base  : *u8
+          room  : i64
+          begins : i64                 # and where it begins
+          upto  : i64                  # where the part ends in this row
     regs  rbx s   : *Screen
           rbp r   : reads *Range
           r12 y   : i64
           r13 made : i64               # bytes so far
-          r14 at  : *Cell
+          r14 at  : reads *Cell
           r15 x   : i64
           rax z   : i64
           rcx last : i64
-          rdi size : i64
+          rsi size : i64
           rdi c   : u32
+          rdi t   : *Screen
+          rdi old : *u8
           rsi to  : *u8
-          rax lines : **Cell
           rax text_ : *u8
-          rax k   : u32
+          rax row : reads *Cell
           rdx nn  : *i64
 
     mov n, np
     preserve rbx, rbp, r12, r13, r14, r15 {
         mov s_, s
         mov r_, r
-        mov s.cols, size               # as much as it could be
-        shl 2, size
-        inc size
-        mov r.y1, last
-        sub r.y0, last
-        inc last
-        imul last, size
-        mov heap_alloc(size), text_
+        mov 4096, room
+        mov heap_alloc(4096), text_
         if text_ = 0 {
             mov 0, p
             return
@@ -558,14 +596,51 @@ function select_text {
         loop {
             mov row_end(s, y), z
             mov z, ends
-            mov s.lines, lines
-            mov lines[y], at
+            mov made, size             # there is room for the longest it could be
+            mov s.line_wide, last
+            shl 2, last
+            add last, size
+            add 8, size
+            if size > room {
+                shl 1, size
+                mov size, room
+                mov base, old
+                mov heap_resize(old, size), text_
+                if text_ = 0 {
+                    mov base, old
+                    call heap_free(old)
+                    mov 0, p
+                    return
+                }
+                mov text_, base
+            }
+            mov s, t
+            mov screen_line(t, y), row
+            mov row, at
+            mov MOST_COLS + 1, z       # right of the last column is after the line, also
+            mov z, upto                # when it is longer than the screen is wide
+            if y = r.y1 {
+                mov r.x1, z
+                mov z, upto
+                if z >= s.cols {
+                    sub s.cols, z
+                    add s.line_wide, z
+                    mov z, upto
+                }
+            }
             mov 0, x
-            if y = r.y0 { mov r.x0, x }
+            if y = r.y0 {
+                mov r.x0, x
+                if x >= s.cols {
+                    sub s.cols, x
+                    add s.line_wide, x
+                }
+            }
+            mov x, begins
             loop {
                 cmp ends, x
                 jge break
-                if y = r.y1 && x >= r.x1 { break }
+                if x >= upto { break }
                 test CELL_TAIL, at[x].style
                 jnz {
                     mov at[x].ch, c
@@ -577,14 +652,10 @@ function select_text {
                 }
                 inc x
             }
-            mov joined(s, y), k
-            if k = 0 {                 # the end of a line, when it is in the part
-                mov s.cols, last
-                inc last
-                if y = r.y1 { mov r.x1, last }
-                mov 0, z
-                if y = r.y0 { mov r.x0, z }        # a drag from right of a line's end
-                if last > ends && z <= ends {      # is after that end
+            if s.line_marks = 0 {      # the end of a line, when it is in the part: not when a
+                mov upto, last         # drag began right of it
+                mov begins, z
+                if last > ends && z <= ends {
                     mov base, to
                     mov '\n', to[made]
                     inc made

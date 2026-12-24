@@ -23,7 +23,7 @@ static const struct { const char *bytes; int wide; int kind; } letters[] = {
 enum { LETTERS = sizeof letters / sizeof *letters };
 struct put { int letter, line, x, y; };                 /* one character; a line's end has letter -1 */
 static struct put puts_[MOST];
-static int n, cols, rows, lines;
+static int n, cols, rows, lines, top;                   /* the first row there is: below 0 when lines are kept */
 
 static unsigned long long state;
 static int any(int k)
@@ -100,7 +100,7 @@ static void word(int c, int *a, int *b)
 {
     int line = puts_[c].line, first = c, upto = c, from, stop, end, far, low = -1;
     if (in_word(c)) {
-        while (first > 0 && puts_[first - 1].line == line && puts_[first - 1].y >= 0 && in_word(first - 1)) first--;
+        while (first > 0 && puts_[first - 1].line == line && puts_[first - 1].y >= top && in_word(first - 1)) first--;
         while (upto + 1 < n && puts_[upto + 1].line == line && in_word(upto + 1)) upto++;
         for (from = first; from <= c; from = (end >= from ? end : stop) + 1) {
             for (stop = from; stop <= upto && !bracket(stop); stop++) ;
@@ -114,7 +114,7 @@ static void word(int c, int *a, int *b)
     }
     *a = *b = c;
 #define SAME(k) (puts_[k].letter >= 0 && !strcmp(letters[puts_[k].letter].bytes, letters[puts_[c].letter].bytes))
-    while (*a - 1 > low && *a > 0 && puts_[*a - 1].line == line && puts_[*a - 1].y >= 0 && SAME(*a - 1)) --*a;
+    while (*a - 1 > low && *a > 0 && puts_[*a - 1].line == line && puts_[*a - 1].y >= top && SAME(*a - 1)) --*a;
     while (*b + 1 < n && puts_[*b + 1].line == line && SAME(*b + 1)) ++*b;
 }
 /* Spaces at the very end, in the row where the line ends, do not count: is
@@ -132,7 +132,7 @@ static int expected(int x0, int y0, int x1, int y1, char *to)
     int k, at = 0;
     for (k = 0; k < n; k++) {
         long p = (long) puts_[k].y * cols + puts_[k].x;
-        if (puts_[k].y < 0) continue;
+        if (puts_[k].y < top) continue;
         if (puts_[k].letter < 0) {
             int e = k, last_x;                          /* where the text of its row ends */
             while (e > 0 && puts_[e - 1].line == puts_[k].line && puts_[e - 1].y == puts_[k].y && blank(e - 1)) e--;
@@ -151,7 +151,7 @@ static int run(const char *program, const char *file, int x0, int y0, int x1, in
     char command[1000];
     int k = 0, r;
     FILE *p;
-    snprintf(command, sizeof command, "'%s' %d %d %d %d %d %d %d < '%s'", program, cols, rows, x0, y0, x1, y1, by, file);
+    snprintf(command, sizeof command, "'%s' %d %d %d %d %d %d %d %s < '%s'", program, cols, rows, x0, y0, x1, y1, by, top < 0 ? "1000000" : "", file);
     p = popen(command, "r");
     if (!p) return -1;
     while ((r = (int) fread(to + k, 1, (size_t) (MOST * 4 - k), p)) > 0) k += r;
@@ -179,20 +179,22 @@ int main(int argc, char **argv)
         rows = 2 + any(9);
         screen(f);
         fclose(f);
+        top = any(3) ? puts_[0].y : 0;                  /* two of three with the lines above */
+        if (top > 0) top = 0;
         for (j = 0; j < 6; j++) {
-            int x0 = any(cols + 1), y0 = any(rows), x1 = any(cols + 1), y1 = any(rows), by = 1 + j / 2, w, g;
+            int x0 = any(cols + 1), y0 = top + any(rows - top), x1 = any(cols + 1), y1 = top + any(rows - top), by = 1 + j / 2, w, g;
             if (by == 1) {
                 if (y1 < y0 || (y1 == y0 && x1 < x0)) w = expected(x1, y1, x0, y0, want);
                 else if (x0 == x1 && y0 == y1) continue;
                 else w = expected(x0, y0, x1, y1, want);
             } else {                                    /* a click on a character */
                 int c = any(n), a, b;
-                if (puts_[c].letter < 0 || puts_[c].y < 0 || blank(c)) continue;
+                if (puts_[c].letter < 0 || puts_[c].y < top || blank(c)) continue;
                 x0 = x1 = puts_[c].x + any(letters[puts_[c].letter].wide);
                 y0 = y1 = puts_[c].y;
                 a = b = c;
                 if (by == 2) word(c, &a, &b);
-                while (by == 3 && a > 0 && puts_[a - 1].line == puts_[c].line && puts_[a - 1].y >= 0) a--;
+                while (by == 3 && a > 0 && puts_[a - 1].line == puts_[c].line && puts_[a - 1].y >= top) a--;
                 while (by == 3 && b + 1 < n && puts_[b + 1].line == puts_[c].line && puts_[b + 1].letter >= 0) b++;
                 w = expected(puts_[a].x, puts_[a].y, by == 3 ? cols + 1 : puts_[b].x + letters[puts_[b].letter].wide, puts_[b].y, want);
             }

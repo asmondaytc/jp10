@@ -1,0 +1,7 @@
+# Lines that come back to the screen also stay in the ring.
+file jpscreen.j10
+old
+        call ring_cut(r, n)
+new
+        call ring_cut(r, 0)
+end

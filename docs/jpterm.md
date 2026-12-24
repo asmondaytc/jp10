@@ -18,6 +18,7 @@
 jp10 build apps/jpterm/jpterm.j10
 apps/jpterm/jpterm                    your shell: $SHELL, or /bin/sh
 apps/jpterm/jpterm less notes.md      another program, with its arguments
+apps/jpterm/jpterm --back 100 ...     100 MB for the lines above the screen, not 32
 ```
 
 It starts with 80 columns and 24 rows, and the program is told of each new size. The cursor is a full block while the window has the keys, and an outline when it has not.
@@ -25,6 +26,23 @@ It starts with 80 columns and 24 rows, and the program is told of each new size.
 **How it ends.** When the program ends, the window closes, and `jpterm` exits with the program's status, or 128 and the number of the signal that ended it. The close button closes the terminal, so what runs in it gets SIGHUP, and `jpterm` exits with 0. If there is no display, or the program cannot be run, it says so in one line and exits with 1.
 
 **What it knows.** `TERM` is `xterm-256color`: colours, 256 and exact ones; bold, dim, underlined, reversed, hidden and struck out (an italic is underlined); the other screen that full-screen programs use; the title. bash, less, vi and the programs with `use term` are tested in it, key by key.
+
+**Lines above the screen.** What goes off the top is kept, with its colours, and with the text on the screen it is one: a selection may begin up there and end below, or be longer than the window.
+
+| | |
+| --- | --- |
+| Shift+Page Up, Shift+Page Down | Half a screen up or down |
+| The wheel | Five lines |
+| Drag above or below the window | A line further every 50 ms, while the button is held |
+| Any key that goes to the program, or a paste | Back to the bottom |
+
+While you are up there, a small number in the top right corner says how many lines are below the window. New output does not move what you look at; only the number grows.
+
+They are kept by memory, not by count: 32 MB, or what `--back MB` says, from 0 (none) to 4,096. A line takes its characters, 12 bytes for each change of colour or style, and 8 more. So 32 MB hold about 660,000 lines of source code, 420,000 of `ls -l --color`, or 32,000 with a colour of its own for every character. The memory is taken as it is needed, and when it is full the oldest lines go.
+
+A program on the other screen, such as vi or less, has none above it, as in xterm: there the wheel does nothing, and the program gets Shift+Page Up itself. `clear` empties them (`ESC [3J`), and so does a reset (`ESC c`). A window with more rows takes lines back from above.
+
+Three things xterm does otherwise, unless it is told: new output takes it to the bottom, a key does not, and it keeps 1,024 lines.
 
 **Copy and paste.**
 
@@ -46,7 +64,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 
 **What it does not do:**
 
-- Scroll back, or tell a program about the mouse.
+- Tell a program about the mouse. Claude Code and Grok's CLI draw on the other screen and ask for the wheel, so in them it does nothing here; both can be told to stay on the main screen.
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
@@ -56,7 +74,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
   - Romanian, Shift and AltGr on a key that has nothing for the two: the character it has with AltGr alone, where Xlib gives nothing.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
-**Speed.** 10 MB of text take 79 ms here, and xterm 308; it uses about 340 KB of memory, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
+**Speed.** 10 MB of text take 99 ms here, and xterm 311; it uses about 320 KB of memory before anything has scrolled, 32 MB more at most when the lines above the screen are full, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
 
 ## 3. A window: typed
 
@@ -251,7 +269,9 @@ A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies ou
 | `jpfont.j10`, `jpglyphs.j10` | X's font `9x18`, as numbers |
 | `xwin.j10` | The window |
 | `xclip.j10` | Copy and paste with other programs, large texts in pieces |
-| `jpselect.j10` | From two places on the screen to the text between them |
+| `linering.j10` | A ring of lines with a limit in memory: it knows nothing of terminals, and any program can use it |
+| `jpline.j10` | A row of the screen as a few bytes, and back |
+| `jpselect.j10` | From two places, on the screen or above it, to the text between them |
 | `jpscreen.j10`, `jpwide.j10` | What is on a terminal's screen: it reads the bytes a program sends, and knows no window |
 | `jppty.j10` | A program in a terminal of its own |
 | `jpterm.j10` | One loop between them |
@@ -260,6 +280,8 @@ A colour is `0xRRGGBB`, a place is in pixels from the top left, and what lies ou
 **One loop, no handler, no thread.** `jpterm` waits in one `poll` for three files: the X server's socket, the pseudo-terminal, and a `signalfd`, through which SIGCHLD, SIGTERM and SIGHUP come as something to read. A signal then cannot arrive in the middle of anything.
 
 **A picture is what is there now,** not what was sent. The bytes change the screen model, which marks the rows that changed; at most 60 times a second those rows are drawn, and not before the last picture has gone out. That is why a program that prints for ever costs little.
+
+**A line has a number,** from the first one on, and keeps it when it goes off the top. The window, the selection and the mouse speak of lines by number, so none of them moves when the program writes. A line that is dropped takes its number with it.
 
 **Neither side waits for the other.** No socket or terminal blocks. While something waits to be sent, what comes in is read too, and Ctrl+C gets through while a program prints.
 
@@ -273,4 +295,5 @@ The tests start an X display of their own (`Xvfb`) and press keys with `xdotool`
 - **The screen model is compared with tmux and xterm,** on sequences made by hand, recordings and thousands of random ones. Where the two differ, it does as xterm; `tests/jpterm/screens.differ` has each case with its reason.
 - **Real programs are typed at twice,** without a window and in one, and have to show the same (`tests/jpterm/real.sh`).
 - **Copy and paste go through xclip, xsel and xterm,** and `tests/tools/clipside.c` is a program that has a text and ends, says nothing, or breaks the rules (`tests/jpterm/clip.sh`).
+- **The lines above the screen are compared with tmux and xterm,** and the ring with a model in C, `tests/tools/ringagree.c` (`tests/jpterm/back.sh`).
 - `tests/tools/xfake.c` is a server that goes wrong: it refuses, says nothing, stops taking anything, or goes away after so many bytes.

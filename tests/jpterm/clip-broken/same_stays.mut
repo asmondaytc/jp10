@@ -1,8 +1,6 @@
 # The highlight stays when the program writes under it.
 file jpterm.j10
 old
-                        call unselect()
-                        break
+                if r != 0 { call unselect(s) }
 new
-                        break
 end

@@ -1,0 +1,9 @@
+# What is in view moves when the program writes.
+file jpterm.j10
+old
+            call settle(s)
+            if shown != 0 {            # its text is another now, or gone
+new
+            call to_bottom()
+            if shown != 0 {            # its text is another now, or gone
+end

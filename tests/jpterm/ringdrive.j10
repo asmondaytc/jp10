@@ -1,0 +1,195 @@
+######################################################################
+##  ringdrive.j10: does what tests/tools/ringagree asks, for its model
+######################################################################
+# Requests come on standard input, three numbers each, and the answers go to
+# standard output:
+#
+#   0 LIMIT _     ring_start; its status
+#   1 N SEED      a line of N bytes, byte k being SEED + 7 * k
+#   2 NUMBER _    ring_get: how long, or -1, and the line
+#   3 N _         ring_cut
+#   4 _ _         ring_clear
+#   5 _ _         first, next, and the memory it has
+#   6 _ _         ring_end twice, and how many pieces the heap still has
+#   7 COLS WIDE   then COLS cells come: they are packed, and unpacked again to
+#                 WIDE cells.  The bytes it took, the line's cells, its marks,
+#                 and the cells
+program ringdrive
+use print
+use heap
+use files
+use linering
+use jpline
+
+const   MOST = 1000                    # columns
+
+struct  Request {
+            op : i64
+            a  : i64
+            b  : i64
+        }
+
+buffers ring  : Ring
+        asked : Request
+        told  : i64[3]
+        line  : u8[RING_BLOCK]
+        cells : Cell[MOST]
+        back  : Cell[MOST + 1]
+
+functions
+    give(rdi p: reads *u8, rsi n: i64)             # to standard output, all of it
+        changes rax, rcx, rdx, rsi, rdi, r11
+    take(rdi p: *u8, rsi n: i64)       # from standard input; it ends when that does
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function give {
+    regs  rbx from : reads *u8
+          r12 left : i64
+          rax r    : i64
+
+    preserve rbx, r12 {
+        mov p, from
+        mov n, left
+        loop {
+            cmp 0, left
+            jle break
+            mov write(1, from, left), r
+            if r <= 0 { call exit(1) }
+            add r, from
+            sub r, left
+        }
+    }
+}
+
+function take {
+    regs  r12 all : i64
+          rax r   : i64
+          rdx nn  : i64
+          rsi to  : *u8
+
+    preserve r12 {
+        mov n, all
+        mov p, to
+        mov all, nn
+        mov file_read_full(0, to, nn), r
+        if r != all { call exit(0) }
+    }
+}
+
+function start {
+    stack size : i64
+    regs  rbx t    : *Ring
+          rbp q    : *Request
+          r12 k    : i64
+          r13 p    : reads *u8
+          rax r    : i64
+          rax got  : reads *u8
+          rdi out  : reads *u8
+          rdi in   : *u8
+          rax tp   : reads *i64
+          rax cp   : *Cell
+          rdi tr   : *Ring
+          rdi from : reads *Cell
+          rsi to   : *Cell
+          rsi lp   : reads *u8
+          rsi v    : i64
+          rdx sp   : *i64
+          rdx to_b : *u8
+          rdx cols : i64
+          rax v32  : u32
+          rcx b    : u8
+          rdx n    : i64
+
+    lea ring, t
+    loop {
+        lea asked, q
+        mov q as *u8, in
+        call take(in, sizeof(Request))
+        if q.op = 0 {
+            mov ring_start(t, q.a), r
+            mov r, told[0]
+            lea told, tp
+            mov tp as reads *u8, out
+            call give(out, 8)
+            continue
+        }
+        if q.op = 1 {
+            fit q.b, b
+            je { call exit(2) }
+            mov 0, k
+            loop {
+                cmp q.a, k
+                jge break
+                mov b, line[k]
+                add 7, b
+                inc k
+            }
+            lea line, lp
+            call ring_add(t, lp, q.a)
+            continue
+        }
+        if q.op = 2 {
+            lea size, sp
+            mov ring_get(t, q.a, sp), got
+            mov got, p
+            if p = 0 { mov -1, size }
+            mov size, r
+            mov r, told[0]
+            lea told, tp
+            mov tp as reads *u8, out
+            call give(out, 8)
+            if p != 0 { call give(p, size) }
+            continue
+        }
+        if q.op = 3 { call ring_cut(t, q.a) }
+        if q.op = 4 { call ring_clear(t) }
+        if q.op = 5 {
+            mov t.first, r
+            mov r, told[0]
+            mov t.next, r
+            mov r, told[1]
+            mov ring_memory(t), r
+            mov r, told[2]
+            lea told, tp
+            mov tp as reads *u8, out
+            call give(out, 24)
+        }
+        if q.op = 6 {
+            call ring_end(t)
+            call ring_end(t)
+            mov heap_in_use(), r
+            mov r, told[0]
+            lea told, tp
+            mov tp as reads *u8, out
+            call give(out, 8)
+        }
+        if q.op = 7 {
+            mov q.a, v
+            imul sizeof(Cell), v
+            lea cells, cp
+            mov cp as *u8, in
+            call take(in, v)
+            lea cells, from
+            lea line, to_b
+            mov line_pack(from, q.a, to_b), r
+            mov r, told[0]
+            lea line, out
+            mov line_marks(out), v32
+            mov v32, told[2]
+            lea line, out
+            lea back, to
+            mov line_unpack(out, to, q.b), r
+            mov r, told[1]
+            lea told, tp
+            mov tp as reads *u8, out
+            call give(out, 24)
+            mov q.b, v
+            imul sizeof(Cell), v
+            lea back, cp
+            mov cp as reads *u8, out
+            call give(out, v)
+        }
+    }
+}

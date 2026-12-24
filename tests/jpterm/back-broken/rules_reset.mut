@@ -1,0 +1,6 @@
+# ESC c leaves the lines.
+file jpscreen.j10
+old
+    preserve r10, r11 { call forget(s) }
+new
+end

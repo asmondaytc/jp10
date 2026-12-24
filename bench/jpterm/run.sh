@@ -6,7 +6,8 @@
 # FOLDER is a new one, for the files it makes; they stay there.  Both run in
 # one Xvfb of their own, 80 by 24, in the font 9x18, with sh and no settings
 # of yours.  Each number is the middle one of ROUNDS (5), the two taking
-# turns.  About two minutes, of which one is spent watching them do nothing.
+# turns; the lines above the screen are as they come, 32 MB for jpterm and
+# 1,024 lines for xterm.  About two minutes, of which one is spent watching them do nothing.
 # Run it with nothing else going on.
 export SHELL=/bin/sh LC_ALL=C.UTF-8
 unset WAYLAND_DISPLAY XAUTHORITY DISPLAY XENVIRONMENT
@@ -54,17 +55,27 @@ start() {       # TERMINAL COMMAND...
 }
 stop() { kill "$pid"; wait "$pid" 2> /dev/null; }
 ticks() { sed 's/.*) //' "/proc/$1/stat" | awk '{ print ($12 + $13) * 10 }'; }     # ms, in steps of 10
+own() { awk '/^Private_/ { n += $2 } END { print n }' "/proc/$1/smaps_rollup"; }
 wakes() { awk '/^voluntary/ { print $2 }' "/proc/$1/status"; }
 note() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$W/numbers"; }     # WHAT TERMINAL NUMBER
+cat "$W/text" "$W/text" "$W/text" "$W/text" "$W/text" > "$W/much"
 n=0
 while [ $n -lt "$ROUNDS" ]; do
     n=$((n + 1))
     for t in jpterm xterm; do
+        done=$W/much.$n.$t
+        start $t sh -c 'cat "$1"; echo > "$2"; read x' sh "$W/much" "$done"
+        await test -s "$done"
+        sleep 0.3
+        note "Memory of its own, after 50 MB of text (KB)" $t "$(own $pid)"
+        stop
         done=$W/start.$n.$t
         from=$(date +%s%N)
         start $t sh -c 'date +%s%N > "$1.at"; echo > "$1"; read x' sh "$done"
         await test -s "$done"
         note "Until the program runs (ms)" $t $((($(cat "$done.at") - from) / 1000000))
+        sleep 0.2
+        note "Memory of its own, before anything has scrolled (KB)" $t "$(own $pid)"
         stop
         for kind in text colour jumps; do
             done=$W/$kind.$n.$t
@@ -74,7 +85,7 @@ while [ $n -lt "$ROUNDS" ]; do
             note "10 MB of $kind (ms)" $t $((($(cat "$done.to") - $(cat "$done.from")) / 1000000))
             note "Its processor time for that (ms), $kind" $t "$(ticks $pid)"
             if [ $kind = text ]; then
-                note "Memory of its own (KB)" $t "$(awk '/^Private_/ { n += $2 } END { print n }' "/proc/$pid/smaps_rollup")"
+                note "Memory of its own, after 10 MB of text (KB)" $t "$(own $pid)"
                 note "Memory with what is shared (KB)" $t "$(awk '/^VmRSS/ { print $2 }' "/proc/$pid/status")"
             fi
             stop

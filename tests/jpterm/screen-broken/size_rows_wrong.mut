@@ -4,8 +4,8 @@ old
             sub high, up
             inc up
             if up < 0 { mov 0, up }
-            lea t.mains, lines
+            mov 0, down
 new
             mov 0, up
-            lea t.mains, lines
+            mov 0, down
 end

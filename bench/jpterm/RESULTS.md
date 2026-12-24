@@ -7,17 +7,39 @@ with the least and the most.
 
 | What | jpterm | xterm |
 | --- | --- | --- |
-| Until the program runs (ms) | 2 (2 to 2) | 29 (28 to 30) |
-| 10 MB of text (ms) | 79 (71 to 80) | 308 (287 to 314) |
-| Its processor time for that (ms), text | 60 (50 to 60) | 310 (290 to 320) |
-| 10 MB of colour (ms) | 94 (90 to 101) | 5134 (5114 to 5168) |
-| Its processor time for that (ms), colour | 90 (80 to 90) | 2140 (2120 to 2170) |
-| 10 MB of jumps (ms) | 95 (92 to 104) | 690 (668 to 696) |
-| Its processor time for that (ms), jumps | 90 (80 to 90) | 440 (430 to 460) |
-| Memory of its own (KB) | 336 (336 to 340) | 6972 (6960 to 7048) |
-| Memory with what is shared (KB) | 336 (336 to 340) | 13792 (13644 to 13824) |
+| Until the program runs (ms) | 2 (2 to 2) | 28 (27 to 30) |
+| 10 MB of text (ms) | 99 (87 to 122) | 311 (300 to 322) |
+| Its processor time for that (ms), text | 80 (80 to 110) | 320 (310 to 330) |
+| 10 MB of colour (ms) | 127 (114 to 162) | 5496 (5487 to 5650) |
+| Its processor time for that (ms), colour | 110 (100 to 150) | 2260 (2210 to 2270) |
+| 10 MB of jumps (ms) | 93 (91 to 99) | 749 (699 to 781) |
+| Its processor time for that (ms), jumps | 80 (80 to 90) | 500 (430 to 520) |
+| Memory of its own, before anything has scrolled (KB) | 316 (316 to 320) | 5188 (5180 to 5240) |
+| Memory of its own, after 10 MB of text (KB) | 11516 (11516 to 11516) | 6992 (6960 to 7060) |
+| Memory with what is shared, then (KB) | 11516 (11516 to 11516) | 13804 (13712 to 13884) |
+| Memory of its own, after 50 MB of text (KB) | 33176 (33176 to 33180) | 6984 (6960 to 7056) |
 | A minute of nothing: processor time (ms) | 0 | 0 |
 | A minute of nothing: times awake | 0 | 0 |
+
+jpterm keeps 32 MB of lines above the screen, here all 158,259 of the 10 MB,
+and xterm 1,024. Told to keep 160,000 (`-sl 160000`), xterm takes 428 ms for
+the text and 363 MB.
+
+## What the lines above the screen cost
+
+The program just before them (d68d08c), with them, and with `--back 0`, taking
+turns, the middle one of 7.
+
+| What | Before | With them | `--back 0` |
+| --- | --- | --- | --- |
+| 10 MB of text (ms) | 82 (71 to 88) | 99 (86 to 127) | 80 (74 to 84) |
+| 10 MB of colour (ms) | 108 (104 to 126) | 133 (116 to 153) | 107 (91 to 146) |
+| 10 MB of jumps (ms) | 104 (101 to 112) | 96 (92 to 109) | 102 (94 to 122) |
+| 50 MB of text, which fills them (ms) | 388 (372 to 428) | 484 (434 to 553) | 411 (386 to 470) |
+| Memory before anything has scrolled (KB) | 288 | 316 | 304 |
+| Memory after 10 MB of text (KB) | 336 | 11516 | 352 |
+| Memory when they are full (KB) | 336 | 33176 | 352 |
+| The program (bytes) | 176280 | 188456 | |
 
 ## What the clipboard cost
 
@@ -40,7 +62,7 @@ What it does not say:
 - jpterm draws at most 60 pictures a second and leaves out what was gone
   before the next one. xterm draws far more of it, which is most of the
   difference with colours: it waits for the server there.
-- xterm does much that jpterm does not: scrolling back, telling programs about
-  the mouse, input methods, fonts of every kind. Its memory has that in it.
+- xterm does much that jpterm does not: telling programs about the mouse,
+  input methods, fonts of every kind. Its memory has that in it.
 - "Until the program runs" is not until the window can be seen.
 - Xvfb draws in memory. On a real screen the server's part is another.

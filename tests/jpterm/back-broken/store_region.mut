@@ -1,0 +1,7 @@
+# Rows that scroll below the first one are kept too.
+file jpscreen.j10
+old
+    if top = 0 && s.other = 0 && s.kept != 0 { mov 1, keep }
+new
+    if s.other = 0 && s.kept != 0 { mov 1, keep }
+end

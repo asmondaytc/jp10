@@ -1,0 +1,6 @@
+# With --back 0 the program does not get the keys.
+file jpterm.j10
+old
+    if r.most = 0 { return 0 }
+new
+end

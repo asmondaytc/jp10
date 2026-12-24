@@ -109,7 +109,7 @@ session() {     # NAME
                 read -r at <&4
                 looks=$((looks + 1))
                 head -c "$at" "$W/sent" > "$W/now"
-                if ! shows "$W/now" block $wide $high 80 24 0 $sizes; then
+                if ! shows "$W/now" block $wide $high 80 24 kept $sizes; then
                     fail "$1 in the window shows what it sends" "place $looks, '$line': $(head -3 "$W/seen")" "$(cat "$W/err")" "$(said_so)"
                     over
                     return
@@ -143,7 +143,10 @@ awk 'BEGIN { for (k = 0; n < 10000000; k++) {
     s = sprintf("%d: the quick brown fox jumps over the lazy dog, %d times\n", k, k * 7919 % 10007)
     n += length(s); printf "%s", s } }' > "$W/ten"
 awk '{ printf "%s\r\n", $0 }' "$W/ten" > "$W/ten.sent"         # (as the terminal passes it on)
-term sh -c 'date +%s%N > "$2.from"; cat "$1"; date +%s%N > "$2.to"; echo > "$2"; read x' sh "$W/ten" "$W/ten.done"
+for back in 0 32; do                   # without the lines above the screen, and with all of them
+[ $back = 0 ] && most=10240 || most=14336
+rm -f "$W/ten.done"
+term --back $back sh -c 'date +%s%N > "$2.from"; cat "$1"; date +%s%N > "$2.to"; echo > "$2"; read x' sh "$W/ten" "$W/ten.done"
 TRIES=1200 await test -s "$W/ten.done"
 ms=$((($(cat "$W/ten.done.to") - $(cat "$W/ten.done.from")) / 1000000))
 shows "$W/ten.sent" outline 720 432 80 24 && seen=yes || seen=no
@@ -151,12 +154,13 @@ kb=$(sed -n 's/^VmHWM:[^0-9]*\([0-9]*\).*/\1/p' "/proc/$show/status")
 xdotool windowfocus --sync "$id" 2> /dev/null
 xdotool key Return
 ended 0
-if [ $seen = yes ] && [ "$status" = 0 ] && [ $ms -lt 10000 ] && [ "$kb" -lt 10240 ]; then
-    pass "10 MB at once: in less than 10 seconds and 10 MB of memory, and the end of it is there"
+if [ $seen = yes ] && [ "$status" = 0 ] && [ $ms -lt 10000 ] && [ "$kb" -lt $most ]; then
+    pass "10 MB at once with --back $back: in less than 10 seconds and $((most / 1024)) MB of memory, and the end of it is there"
 else
-    fail "10 MB at once" "$ms ms, $kb KB, seen $seen, status $status" "$(cat "$W/seen" "$W/err")"
+    fail "10 MB at once with --back $back" "$ms ms, $kb KB, seen $seen, status $status" "$(cat "$W/seen" "$W/err")"
     over
 fi
+done
 
 # ----------------------------------------------------------------------
 elif [ "$PART" = shut ]; then

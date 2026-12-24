@@ -1,0 +1,7 @@
+# The wheel goes three lines.
+file jpterm.j10
+old
+        WHEEL      = 5                 # lines for each notch: xterm's
+new
+        WHEEL      = 3
+end

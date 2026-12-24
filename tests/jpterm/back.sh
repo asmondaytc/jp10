@@ -1,0 +1,493 @@
+#!/bin/sh
+# back.sh - the lines above the screen in jpterm (stage 12, part 8).
+#
+#   sh tests/jpterm/back.sh DIR KIND PART
+#
+# DIR holds jpterm, jpterm-heap, jptext, jpshow and ringdrive, built already, and
+# xside, clipside, selagree, ringagree, screenagree, termscene and fontpaint
+# (tests/tools).  PART is one of
+#   store   the ring of lines and how a line is packed, without a window: against
+#           the models in ringagree and selagree, and all that was kept against tmux
+#   same    the same keys, wheel and drags in xterm and in jpterm (xterm goes to the
+#           bottom at a key only with -sk)
+#   shows   every pixel of the window: lines above the screen, how many, while a
+#           program writes, when the oldest go, after another size
+#   rules   what goes to the program, what empties them, --back, memory
+# As with term.sh, nothing runs on the screen in use, and no shell of yours.
+WHO="jpterm's saved lines"
+T=$(cd "$(dirname "$0")" && pwd)
+. "$T/display.sh"
+. "$T/window.sh"
+export LC_ALL=C.UTF-8
+others=
+trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home"' EXIT
+wrong=
+tell() { wrong="$wrong|$*"; }
+result() {      # WHAT: did all go well since the last one?
+    if [ -z "$wrong" ]; then pass "$1"; else fail "$1" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"; fi
+    wrong=
+}
+# lines FIRST LAST: these of a long text, each with a colour, characters of
+# two and three bytes and wide ones, and all its marks ended
+lines() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        for (n = a; n <= b; n++)
+            printf "\033[%dmline %d\033[m \033[1;4mbold\033[m caf\303\251 \342\202\254 \344\270\255\346\226\207 \033[48;5;%dm%*s\033[m end\r\n", 31 + n % 7, n, 16 + n % 200, 1 + n % 30, ""
+    }'
+}
+# A program that writes FILE, and then what comes in the pipe (descriptor 9);
+# what it is sent goes to $W/keys
+runs() {        # FILE [JPTERM'S ARGUMENTS]
+    in=$1
+    shift
+    rm -f "$W/keys" "$W/pipe"
+    mkfifo "$W/pipe"
+    term "$@" sh -c 'stty raw -echo; cat "$1"; cat "$2" & exec cat > "$3"' sh "$in" "$W/pipe" "$W/keys"
+    exec 9<> "$W/pipe"
+    await test -e "$W/keys"
+    sleep 0.2
+    xdotool windowfocus "$id"
+}
+mouse() { xdotool mousemove $(($1 * CW + 2)) $(($2 * CH + 5)); }
+wheel() { xdotool click --repeat "$2" --delay 20 "$([ "$1" = up ] && echo 4 || echo 5)"; }
+CW=9 CH=18
+has() { [ "$("$D/clipside" ask PRIMARY UTF8_STRING "$W/has")" != refused ] && cmp -s "$W/has" "$W/want"; }
+# Does the window show lines FIRST to LAST of the text, with how many are below?
+views() {       # FIRST LAST COUNT [CURSOR]
+    lines "$1" "$2" | head -c -2 > "$W/slice"
+    [ "$3" = 0 ] || printf '\033[1;%dH\033[7m %s \033[m' $((79 - ${#3})) "$3" >> "$W/slice"
+    shows "$W/slice" "${4:-bare}" 720 432 80 24
+}
+
+# ----------------------------------------------------------------------
+if [ "$PART" = store ]; then
+seeds="1 2 3"
+[ "$JP10_BROKEN" = 1 ] && seeds=1
+for seed in $seeds; do
+    "$D/ringagree" ring "$D/ringdrive" $seed 8000 > "$W/said" 2>&1 || tell "ring, seed $seed: $(head -1 "$W/said")"
+done
+result "the ring gives every line as a model has it, drops the oldest at its limit, and gives the memory back"
+for seed in $seeds; do
+    "$D/ringagree" lines "$D/ringdrive" $seed 3000 > "$W/said" 2>&1 || tell "lines, seed $seed: $(head -1 "$W/said")"
+done
+result "a packed line comes back with every character and colour, cut or padded to any width"
+printf '#!/bin/sh\nulimit -v 4000\nexec "%s"\n' "$D/ringdrive" > "$W/tight"
+chmod +x "$W/tight"
+"$D/ringagree" ring "$W/tight" 5 8000 short > "$W/said" 2>&1 || tell "$(head -1 "$W/said")"
+result "with no more memory from the system the ring goes on with what it has"
+for f in "$T"/recorded/*.rec; do "$D/jpshow" 80 24 wrote < "$f" >> "$W/wrote" 2>&1 || tell "${f##*/}: $(tail -1 "$W/wrote")"; done
+for seed in $seeds; do
+    "$D/screenagree" bytes $seed 4000 | "$D/jpshow" 80 24 wrote > "$W/wrote" 2>&1 || tell "seed $seed: $(tail -1 "$W/wrote")"
+done
+result "a line that changes is known by its number, also when it has gone off the top since"
+# a text goes off the top, and comes back: at any size it is the same text
+lines 1 300 > "$W/text"
+"$D/jptext" 40 24 0 0 0 0 0 1000000 < "$W/text" > "$W/whole"
+[ "$(grep -c '^line .* end$' "$W/whole")" = 300 ] || tell "$(grep -c '^line .* end$' "$W/whole") of 300 lines"
+for rows in 1 2 23 25 60 200 300; do
+    "$D/jptext" 40 24 0 0 0 0 0 1000000 40 $rows < "$W/text" | cmp -s - "$W/whole" || tell "after 24 rows and then $rows it is another text"
+done
+result "with more rows lines come back from the ring, with fewer they go there: not one is lost or there twice"
+# as xterm has it: only what leaves the first row, and tmux keeps the others too
+printf '1\r\n2\r\n3\r\n4\033[2;4r\033[4;1H\n\n5\033[S\033[2;1H\033[M\033[1;3r\033[H\033[S\033[1;1H\033[M\033[r\033[4;1H\nend' \
+    | "$D/jptext" 10 4 0 0 0 0 0 1000000 > "$W/ours"
+printf '1\n5\n\n\n\n\nend\n' > "$W/want.lines"
+cmp -s "$W/ours" "$W/want.lines" || tell "$(od -An -c "$W/ours" | tr '\n' ' ')"
+result "of rows that scroll only what leaves the first row is kept"
+if command -v tmux > /dev/null; then
+    # (a socket's whole path may be too long for one, so it is named from its folder)
+    cd "$W" || exit 1
+    tm="tmux -S tmux.socket -f tmux.conf"
+    printf '%b\n' 'set -g history-limit 50000\nset -g scroll-on-clear off' > "$W/tmux.conf"
+    lines 1 2000 > "$W/bytes.1"
+    awk 'BEGIN { for (n = 1; n <= 700; n++) { s = ""; for (k = 0; k < n % 50; k++) s = s " word" n + k; printf "%s\r\n", s } }' > "$W/bytes.2"
+    awk 'BEGIN { srand(7); for (n = 1; n <= 900; n++) { if (n % 40 == 0) printf "\033[%d;%dr", 1, 5 + n % 19; if (n % 90 == 0) printf "\033[r\033[24;1H"; printf "%d of them\r\n", n; if (n % 33 == 0) printf "\033[H\033[2J" } }' > "$W/bytes.3"
+    n=3
+    for f in "$T"/recorded/*.rec; do n=$((n + 1)); cp "$f" "$W/bytes.$n"; done
+    [ $n = 6 ] || tell "$((n - 3)) recordings, and not 3"
+    for n in 1 2 3 4 5 6; do
+        $tm new-session -d -x 80 -y 24 -s s$n "stty raw -echo; cat '$W/bytes.$n'; : > '$W/there.$n'; exec sleep 60"
+    done
+    for n in 1 2 3 4 5 6; do
+        await test -e "$W/there.$n"
+        "$D/jptext" 80 24 0 0 0 0 0 30000000 < "$W/bytes.$n" | sed 's/ *$//' > "$W/ours"
+        k=0
+        while :; do
+            # (tmux 3.5 and later keep a tab as one)
+            $tm capture-pane -p -J -S - -t s$n 2> /dev/null | expand | sed 's/ *$//' > "$W/tmux"
+            [ -s "$W/ours" ] && cmp -s "$W/ours" "$W/tmux" && break
+            k=$((k + 1))
+            [ $k -lt 20 ] || { tell "text $n: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
+            sleep 0.05
+        done
+    done
+    $tm kill-server
+    result "all that was written, from the first line on, is as in tmux"
+fi
+exit 0
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = same ]; then
+awk 'BEGIN { for (n = 1; n <= 300; n++) printf "%s\r\n", (n == 200 ? "a word at 200, and so long a line that it goes on in the row after this one, which is 201 then" : "this is line " n) }' > "$W/words"
+# what is done, one after the other; "at" has the first row's text kept
+cat > "$W/steps" << 'END'
+at
+wheel up 1
+at
+wheel up 3
+at
+xdotool key shift+Prior
+at
+xdotool key shift+Prior shift+Prior
+at
+xdotool key shift+Next
+at
+wheel down 2
+at
+drag 5 2 9 8
+drag 9 8 5 2
+clicks 2 6 3
+clicks 3 6 3
+xdotool key shift+Prior shift+Prior
+at
+drag 0 0 30 20
+clicks 3 4 10
+xdotool key a
+at
+wheel up 200
+at
+wheel up 1
+at
+xdotool key shift+Next
+at
+xdotool key shift
+at
+wheel down 200
+at
+wheel down 1
+at
+xdotool key shift+Next
+at
+wheel up 16
+clicks 3 3 1
+clicks 3 3 2
+wheel up 2
+at
+END
+drag() {        # X Y X Y, in cells
+    mouse $1 $2
+    xdotool mousedown 1
+    mouse $3 $4
+    xdotool mouseup 1
+}
+clicks() {      # HOW MANY X Y
+    mouse $2 $3
+    xdotool click --repeat $1 --delay 40 1
+}
+selects() {     # WHO: does all the steps; what is selected after each, in $W/WHO.N
+    k=0
+    while read -r what; do
+        k=$((k + 1))
+        case $what in
+            at) what="drag 0 0 70 0" ;;
+            wheel*|xdotool*) $what; continue ;;
+        esac
+        sleep 0.35                     # not one more click of the last ones, wheel or not
+        "$D/clipside" own "$W/words" whole > "$W/other.$1" &   # so that what follows is new
+        other=$!
+        await grep -q ready "$W/other.$1"
+        $what
+        await grep -q lost "$W/other.$1"
+        "$D/clipside" ask PRIMARY UTF8_STRING "$W/$1.$k" > /dev/null
+        kill $other
+        wait $other 2> /dev/null
+    done < "$W/steps"
+}
+server main -screen 0 1400x900x24
+display=$number
+server second -screen 0 1400x900x24
+(
+    trap - EXIT
+    export DISPLAY=":$number"
+    xterm -b 0 -bw 0 +sb -sk -sl 5000 -geometry 80x24+0+0 -fn 6x13 -e sh -c 'stty raw -echo; until [ "$(stty size)" = "24 80" ]; do sleep 0.05; done; sleep 0.3; cat "$1"; : > "$2"; exec sleep 100' sh "$W/words" "$W/there" 2> "$W/xterm.err" &
+    xterm=$!
+    await test -e "$W/there"
+    xid=$(xdotool search --onlyvisible --class xterm | tail -1)
+    eval "$(xdotool getwindowgeometry --shell "$xid" | grep -E '^(WIDTH|HEIGHT)=')"
+    CW=$((WIDTH / 80)) CH=$((HEIGHT / 24))
+    sleep 0.2
+    xdotool windowfocus "$xid"
+    selects xterm
+    kill $xterm
+    wait $xterm 2> /dev/null
+) &
+beside=$!
+export DISPLAY=":$display"
+runs "$W/words"
+selects jpterm
+wait $beside
+k=0 n=0
+while read -r what; do
+    k=$((k + 1))
+    case $what in wheel*|xdotool*) continue ;; esac
+    n=$((n + 1))
+    [ -s "$W/jpterm.$k" ] && cmp -s "$W/xterm.$k" "$W/jpterm.$k" \
+        || tell "step $k, $what: \"$(head -c 200 "$W/jpterm.$k" 2> /dev/null)\", and xterm has \"$(head -c 200 "$W/xterm.$k" 2> /dev/null)\""
+done < "$W/steps"
+[ $n = 25 ] || tell "$n looks, and not 25"
+printf a | cmp -s - "$W/keys" || tell "the program got \"$(od -An -c "$W/keys")\", and not an a"
+quit || tell "it ends with $status"
+result "Shift with Page Up and Page Down, the wheel, a key, drags and clicks: the same lines and texts as in xterm, $n times"
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = shows ]; then
+server main -screen 0 1400x1400x24
+export DISPLAY=":$number"
+lines 1 200 | head -c -2 > "$W/text"
+runs "$W/text"
+mouse 40 12
+views 177 200 0 block || tell "at the bottom: $(head -3 "$W/seen")"
+wheel up 1
+views 172 195 5 || tell "five lines up: $(head -3 "$W/seen")"
+xdotool key shift+Prior shift+Prior
+views 148 171 29 || tell "and twice half a screen: $(head -3 "$W/seen")"
+wheel up 200
+views 1 24 176 || tell "at the first line: $(head -3 "$W/seen")"
+wheel down 35
+views 176 199 1 || tell "all but one line down: $(head -3 "$W/seen")"
+wheel down 1
+views 177 200 0 block || tell "at the bottom again: $(head -3 "$W/seen")"
+xdotool key KP_Page_Up shift+KP_Page_Up
+views 165 188 12 || tell "with the keypad's: $(head -3 "$W/seen")"
+xdotool key x
+views 177 200 0 block || tell "after a key: $(head -3 "$W/seen")"
+result "lines above the screen are shown with their colours, and how many are below; back at the bottom that goes, every pixel"
+
+# While the program writes the same lines stay
+wheel up 4
+views 157 180 20 || tell "20 lines up: $(head -3 "$W/seen")"
+mouse 5 3
+xdotool mousedown 1
+mouse 9 5
+xdotool mouseup 1
+"$D/clipside" ask PRIMARY UTF8_STRING "$W/part" > /dev/null
+[ "$(wc -l < "$W/part")" = 2 ] || tell "the part is \"$(cat "$W/part")\""
+sleep 0.2
+"$D/xside" picture "$id" "$W/marked.ppm"
+{ printf '\r\n'; lines 201 260 | head -c -2; } >&9
+sleep 0.3
+"$D/xside" picture "$id" "$W/then.ppm"
+cmp -s "$W/marked.ppm" "$W/then.ppm" && tell "the count stays at 20"
+views 157 180 80 && tell "nothing is marked any more"
+mouse 40 20
+xdotool click 1
+views 157 180 80 || tell "after 60 lines more: $(head -3 "$W/seen")"
+wheel down 13
+{ printf '\r\n'; lines 261 265 | head -c -2; } >&9
+views 222 245 20 || tell "with rows of the screen in view, after 5 lines more: $(head -3 "$W/seen")"
+xdotool key a
+views 242 265 0 block || tell "after a key: $(head -3 "$W/seen")"
+result "while the program writes the lines in view stay, and the marked part with them; only the count goes on"
+
+# Another size, up in the lines and at the bottom
+xdotool windowsize "$id" 720 540
+lines 236 265 | head -c -2 > "$W/slice"
+shows "$W/slice" block 720 540 80 30 || tell "30 rows: $(head -3 "$W/seen")"
+wheel up 2
+lines 226 255 | head -c -2 > "$W/slice"
+printf '\033[1;77H\033[7m 10 \033[m' >> "$W/slice"
+shows "$W/slice" bare 720 540 80 30 || tell "10 up, with 30 rows: $(head -3 "$W/seen")"
+xdotool windowsize "$id" 720 180
+sleep 0.2
+xdotool key a
+lines 256 265 | head -c -2 > "$W/slice"
+shows "$W/slice" block 720 180 80 10 || tell "10 rows: $(head -3 "$W/seen")"
+xdotool windowsize "$id" 720 432
+views 242 265 0 block || tell "24 rows again: $(head -3 "$W/seen")"
+printf '\033[?1049h' >&9
+sleep 0.1
+xdotool windowsize "$id" 720 540
+sleep 0.3
+printf '\033[?1049l' >&9
+lines 236 265 | head -c -2 > "$W/slice"
+shows "$W/slice" block 720 540 80 30 || tell "30 rows, on the other screen: $(head -3 "$W/seen")"
+xdotool windowsize "$id" 720 432
+views 242 265 0 block || tell "and 24 on the main one: $(head -3 "$W/seen")"
+xdotool windowsize "$id" 360 432
+sleep 0.3
+xdotool windowsize "$id" 720 432
+sleep 0.3
+wheel up 10
+views 192 215 50 || tell "narrower and wide again, lines from before: $(head -3 "$W/seen")"
+quit || tell "it ends with $status"
+exec 9>&-
+result "with more rows lines come down from above, with fewer they go there; lines kept have their whole width again"
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = rules ]; then
+server main -screen 0 1400x900x24
+export DISPLAY=":$number"
+PROGRAM=jpterm-heap
+awk 'BEGIN { for (n = 1; n <= 300; n++) printf "%sthis is line %d", (n > 1 ? "\r\n" : ""), n }' > "$W/words"
+top() {         # is this the first row's text?
+    echo "$1" > "$W/want"              # with its end, as the drag goes past it
+    sleep 0.3
+    mouse 0 0
+    xdotool mousedown 1
+    mouse 70 0
+    xdotool mouseup 1
+    await has || tell "$2: the first row is \"$(cat "$W/has")\", and not \"$1\""
+}
+clean_end() {   # does it end, and has it given all its memory back?
+    quit || tell "$1: it ends with $status"
+    exec 9>&-
+    [ "$(cat "$W/err")" = "0 pieces of the heap in use" ] || tell "$1: $(head -3 "$W/err")"
+}
+runs "$W/words"
+mouse 10 10
+xdotool key shift+Prior
+top "this is line 265" "Shift+Page Up"
+printf '\033[?1049h\033[Hother' >&9     # from up there
+sleep 0.2
+top other "the other screen is shown at once"
+wheel up 3
+top other "the wheel on the other screen"
+xdotool key shift+Prior shift+Next
+printf '\033[?1049l' >&9
+top "this is line 277" "back on the main screen"
+printf '\033[5~\033[6~' > "$W/want"
+sleep 0.1
+# (with Shift a program gets ESC [ 5 ; 2 ~)
+printf '\033[5;2~\033[6;2~' | cmp -s - "$W/keys" || tell "the program got $(od -An -c "$W/keys")"
+result "the other screen has no lines above it: the wheel does nothing, and its program gets Shift with Page Up and Page Down"
+
+wheel up 1
+top "this is line 272" "the lines are still there"
+printf '\033[2J' >&9
+sleep 0.2
+wheel up 200
+top "this is line 1" "CSI 2 J leaves them"
+printf '\033[3J' >&9
+sleep 0.2
+printf '\033[Hempty' >&9
+top empty "CSI 3 J"
+wheel up 3
+top empty "after CSI 3 J there are none"
+{ printf '\033[2J\033[H'; awk 'BEGIN { for (n = 1; n <= 40; n++) printf "%snew %d", (n > 1 ? "\r\n" : ""), n }'; } >&9
+sleep 0.2
+wheel up 10
+top "new 1" "and then the new ones"
+printf '\033cagain' >&9
+sleep 0.2
+wheel up 3
+top again "ESC c"
+clean_end "after ESC c"
+result "CSI 3 J and ESC c empty them, and CSI 2 J does not"
+
+runs "$W/words"
+wheel up 1
+mouse 5 20
+xdotool mousedown 1
+sleep 0.1
+wheel up 3
+mouse 7 3
+xdotool mouseup 1
+awk 'BEGIN { printf " line 260\n"; for (n = 261; n < 292; n++) printf "this is line %d\n", n; printf "this " }' > "$W/want"
+await has || tell "from line 292 to 260, with the wheel on the way: \"$(cat "$W/has")\""
+xdotool key a
+sleep 0.3
+mouse 5 2
+xdotool mousedown 1
+xdotool mousemove 300 700              # below the window, at the bottom: nothing
+sleep 0.2
+xdotool mouseup 1
+sleep 0.3
+xdotool windowmove "$id" 0 300
+sleep 0.2
+xdotool mousemove 100 500 mousedown 1 mousemove 100 100
+sleep 1
+"$D/xside" picture "$id" "$W/1.ppm"
+sleep 1
+"$D/xside" picture "$id" "$W/2.ppm"
+cmp -s "$W/1.ppm" "$W/2.ppm" && tell "held above the window nothing moves"
+xdotool mouseup 1
+"$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null
+n=$(wc -l < "$W/has")
+[ $n -ge 35 ] && [ $n -le 65 ] || tell "two seconds above the window took $n lines, and not about 50"
+awk -v n=$n 'BEGIN { for (k = 288 - n; k < 288; k++) printf "this is line %d\n", k; printf "this is lin" }' | cmp -s - "$W/has" || tell "the part from there: $(head -2 "$W/has"; tail -1 "$W/has")"
+"$D/xside" picture "$id" "$W/1.ppm"
+sleep 0.3
+"$D/xside" picture "$id" "$W/2.ppm"
+cmp -s "$W/1.ppm" "$W/2.ppm" || tell "it goes on after the button"
+result "a part can be longer than the window: with the wheel while the button is held, or the mouse above the window, about 20 lines each second"
+
+switches() { sed -n 's/^voluntary_ctxt_switches:[^0-9]*//p' "/proc/$show/status"; }
+sleep 0.3
+before=$(switches)
+sleep 1.5
+[ -n "$before" ] && [ "$(switches)" = "$before" ] || tell "awake $(($(switches) - before)) times"
+clean_end "scrolled back"
+result "scrolled back, with a part marked, it is not awake once, and no memory is left at the end"
+
+# one line of 1 MB, by three clicks in a window of 24 rows
+awk 'BEGIN { for (n = 1; n <= 105000; n++) printf "%09d ", n }' > "$W/long"
+runs "$W/long"
+sleep 0.3
+mouse 10 10
+xdotool click --repeat 3 --delay 40 1
+{ sed 's/ *$//' "$W/long" | tr -d '\n'; echo; } > "$W/want"
+await has || tell "a line of $(wc -c < "$W/want") bytes: $("$D/clipside" ask PRIMARY UTF8_STRING "$W/has"; wc -c < "$W/has") came"
+clean_end "after a line of 1 MB"
+result "three clicks take a line of 1 MB, nearly all of it above the window"
+
+# How much memory: 1 MB, and none.  Every character has a colour of its own, so
+# that a line takes about 1 KB.
+colored() {     # FIRST LAST
+    awk -v a=$1 -v b=$2 'BEGIN { for (n = a; n <= b; n++) { s = sprintf("this is line %d %060d", n, n); for (k = 1; k <= length(s); k++) printf "\033[%dm%s", 31 + k % 6, substr(s, k, 1); if (n < b) printf "\033[m\r\n" } }'
+}
+size() { awk '$1 == "Pss_Anon:" { print $2 }' "/proc/$show/smaps_rollup"; }
+colored 1 3000 > "$W/many"
+runs "$W/many" --back 1
+small=$(size)
+wheel up 250
+sleep 0.3
+mouse 13 0
+xdotool click --repeat 2 --delay 40 1
+"$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null
+first=$(cat "$W/has")
+kept=$((2977 - first))
+[ $kept -gt 800 ] && [ $kept -lt 1300 ] || tell "1 MB holds $kept such lines"
+# the oldest go while they are in view, and marked
+{ printf '\r\n'; colored 3001 3500; } >&9
+sleep 0.5
+xdotool click --repeat 2 --delay 40 1
+"$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null
+then=$(cat "$W/has")
+[ $((then - first)) -gt 350 ] && [ $((then - first)) -lt 650 ] || tell "line $first was the oldest, and after 500 more $then is"
+now=$(size)
+[ $((now - small)) -lt 200 ] || tell "it had $small KB, and with 500 lines more $now"
+clean_end "with 1 MB"
+runs "$W/words" --back 0
+none=$(size)
+xdotool key shift+Prior
+wheel up 3
+top "this is line 277" "with --back 0"
+printf '\033[5;2~' | cmp -s - "$W/keys" || tell "with --back 0 the program gets $(od -An -c "$W/keys")"
+clean_end "with --back 0"
+[ $((small - none)) -gt 900 ] && [ $((small - none)) -lt 1300 ] || tell "1 MB for lines takes $((small - none)) KB"
+result "--back 1 takes 1 MB and drops the oldest, also those in view; --back 0 keeps none, and the program gets the keys"
+DISPLAY= ; export DISPLAY
+for what in "" "-1" "x" "4097" "1.5" "3 3x"; do
+    "$D/jpterm" --back "$what" true > "$W/said" 2>&1
+    [ $? = 2 ] && grep -q '^jpterm: --back is for' "$W/said" || tell "--back \"$what\": $(cat "$W/said")"
+done
+"$D/jpterm" --back > "$W/said" 2>&1
+[ $? = 2 ] || tell "--back alone: $(cat "$W/said")"
+"$D/jpterm" --other > "$W/said" 2>&1
+[ $? = 2 ] && grep -q '^usage: jpterm' "$W/said" || tell "--other: $(cat "$W/said")"
+result "a size that is none, and an option that is none, are a message and status 2"
+fi
+exit 0

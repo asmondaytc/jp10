@@ -1,0 +1,6 @@
+# A key does not go to the bottom.
+file jpterm.j10
+old
+                if ev.n > 0 { call to_bottom() }
+new
+end

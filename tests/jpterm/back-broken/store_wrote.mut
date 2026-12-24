@@ -1,0 +1,9 @@
+# What was written in the row that leaves is forgotten.
+file jpscreen.j10
+old
+        if s.written[0] != 0 {
+            mov r.next, no
+new
+        if s.written[0] = 2 {
+            mov r.next, no
+end

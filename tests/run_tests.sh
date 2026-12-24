@@ -6045,7 +6045,7 @@ JT=tests/jpterm
 js_random=$(q 400 4000)
 js_build() {        # DIR KIND [MUT]
     mkdir -p "$1/work"
-    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
+    cp apps/jpterm/jpscreen.j10 apps/jpterm/jpline.j10 apps/jpterm/linering.j10 apps/jpterm/jpwide.j10 $JT/jpshow.j10 "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
     jbuild $2 "$1/jpshow.j10" > "$1/build.out" 2>&1
 }
@@ -6343,6 +6343,91 @@ else
     done
 fi
 fi      # section 33
+
+# ----------------------------------------------------------------------
+# 34. Stage 12: the lines above the screen in jpterm
+# ----------------------------------------------------------------------
+if section 34; then
+
+# tests/jpterm/back.sh, whose parts without a window are tests/tools/ringagree
+# against the two libraries, and with one xterm, and pictures of the window.
+JB="$OUT/jpback"
+rm -rf "$JB"
+mkdir -p "$JB"
+JT=tests/jpterm
+jb_missing=""
+for tool in Xvfb xdotool xterm; do
+    have $tool || jb_missing="$jb_missing $tool"
+done
+[ -f /usr/include/X11/Xlib.h ] || jb_missing="$jb_missing Xlib's headers"
+jb_build() {        # DIR KIND [MUT]: the program, jpterm-heap, which counts its memory, and the drivers
+    mkdir -p "$1/heap"
+    cp apps/jpterm/*.j10 $JT/jptext.j10 $JT/jpshow.j10 $JT/ringdrive.j10 "$JB/xside" "$JB/clipside" \
+        tests/tools/ringagree tests/tools/screenagree tests/tools/termscene tests/tools/fontpaint "$1/"
+    [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
+    cp "$1"/*.j10 "$1/heap/"
+    tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
+    for p in jpterm jptext jpshow ringdrive heap/jpterm; do
+        jbuild $2 "$1/$p.j10" > "$1/build.out" 2>&1 || return
+    done
+    mv "$1/heap/jpterm" "$1/jpterm-heap"
+}
+if [ -n "$jb_missing" ]; then
+    skip "the lines above the screen in jpterm, on X displays of its own (section 34)" \
+        "${jb_missing# } (Debian and Ubuntu: apt install xvfb xdotool xterm libx11-dev)" $(count_of jpback)
+elif ! { gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/xside" tests/tools/xside.c -lX11 \
+         && gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/clipside" tests/tools/clipside.c -lX11; } > "$JB/gcc.err" 2>&1; then
+    bad "tests/tools/xside.c and clipside.c build" "$(head -5 "$JB/gcc.err")"
+else
+    jb_parts="store same shows rules"
+    have tmux || skip "all that was kept against tmux (section 34)" "tmux (Debian and Ubuntu: apt install tmux)" 3
+    for kind in normal junk check; do
+        jb_build "$JB/$kind" $kind || bad "jpterm and its drivers build ($kind build)" "$(head -4 "$JB/$kind/build.out")"
+    done
+    jb_broken() {       # MUT: the part its name begins with
+        JP10_BROKEN=1
+        export JP10_BROKEN
+        short=$(basename "$1" .mut)
+        jb_build "$JB/$short" normal "$1" || return
+        sh $JT/back.sh "$JB/$short" normal ${short%%_*} > "$JB/$short/back.out" 2>&1
+    }
+    n=0                 # (they wait most of the time)
+    for one in $(for part in $jb_parts; do echo normal/$part junk/$part check/$part; done) $JT/back-broken/*.mut; do
+        case $one in
+            *.mut) jb_broken "$one" & ;;
+            *) [ ! -x "$JB/${one%/*}/jpterm-heap" ] \
+                   || sh $JT/back.sh "$JB/${one%/*}" ${one%/*} ${one#*/} > "$JB/$one.out" 2>&1 & ;;
+        esac
+        n=$((n + 1))
+        [ "$JOBS" -gt 1 ] && [ $((n % 5)) != 0 ] || wait
+    done
+    wait
+    for kind in normal junk check; do
+        for part in $jb_parts; do
+            nlines=0
+            while IFS= read -r line; do
+                case $line in
+                    "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
+                    "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    *) echo "$line" ;;
+                esac
+            done < "$JB/$kind/$part.out"
+            [ $nlines -gt 0 ] || bad "jpterm's saved lines ran their tests ($part, $kind build)" "$(tail -3 "$JB/$kind/$part.out")"
+        done
+    done
+    for mut in $JT/back-broken/*.mut; do
+        short=$(basename "$mut" .mut)
+        read -r what < "$mut"
+        if [ ! -s "$JB/$short/back.out" ]; then
+            bad "the saved lines' broken copy $short builds and runs" "$(head -4 "$JB/$short/build.out")"
+        elif grep -q '^FAIL ' "$JB/$short/back.out"; then
+            ok "broken copy of the saved lines caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JB/$short/back.out" | cut -c6-))"
+        else
+            bad "broken copy of the saved lines not caught: ${what#\# }"
+        fi
+    done
+fi
+fi      # section 34
 
 section_end
 

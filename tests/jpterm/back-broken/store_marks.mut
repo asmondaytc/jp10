@@ -1,0 +1,7 @@
+# The marks of what was written do not move up with their rows.
+file jpscreen.j10
+old
+                mov s.written[k + 1], b
+new
+                mov s.written[k], b
+end
