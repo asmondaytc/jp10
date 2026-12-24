@@ -14,14 +14,25 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR=self/scratch
 
-echo "building the JP10 checker"
-./jp10 build self/check.j10 || exit 2
+# self/test.sh has built it, and sets JP10_BUILT.
+if [ -z "${JP10_BUILT:-}" ]; then
+    echo "building the JP10 checker"
+    ./jp10 build self/check.j10 || exit 2
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 find lib self tests apps games -path tests/out -prune -o -path self/scratch -prune -o -name '*.j10' -print \
     | sort > "$tmp/files"
+
+# JP10_PART="K N" takes every Nth file from the Kth, counted from 0, by size.
+if [ -n "${JP10_PART:-}" ]; then
+    xargs -d '\n' stat -c '%s %n' < "$tmp/files" | sort -k1,1nr -k2 \
+        | awk -v part="$JP10_PART" 'BEGIN { split(part, p, " ") }
+            (NR - 1) % p[2] == p[1] { sub(/^[0-9]+ /, ""); print }' | sort > "$tmp/part"
+    mv "$tmp/part" "$tmp/files"
+fi
 
 : > "$tmp/libindex"
 : > "$tmp/libnames"

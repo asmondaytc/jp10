@@ -1,16 +1,15 @@
 #!/bin/sh
-# self/test.sh - the JP10 reader, parser and checker against the C translator.
+# self/test.sh - the JP10 reader, parser, checker and assembly against the C
+# translator.  The gate for a commit under self/.
 #
 #   sh self/test.sh
+#   JP10_JOBS=2 sh self/test.sh
 #
-# For every .j10 file in the project, both readers must print the same words,
-# with the same line numbers, and the same error for a file that does not read.
-# tests/out is left out: the tests lock that folder.  A missing file, and
-# a run with no file, are compared too.  At the end, the time each reader
-# takes to read every file.  The checker comparison, self/ctest.sh, runs
-# ./jp10 check and also where, public and regs, on stdout, stderr and
-# exit status.  where uses a sample of names from each file.  regs is
-# compared on every file the checker comparison uses.
+# It runs self/rtest.sh, self/ptest.sh, self/ctest.sh and self/atest.sh.  The
+# last two take their files in parts, and JP10_JOBS parts run at once (4 if not
+# set).  The parts are the same for any number of jobs, and their counts are
+# added up, so the totals are those of one run after another.  The times of
+# the readers and the parsers are only a rough guide: other parts run too.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -18,84 +17,106 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
 
-echo "building the C reader"
-gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cread -o self/cread/read \
-    self/cread/dump.c self/cread/read.c self/cread/common.c || exit 2
+JOBS=${JP10_JOBS:-4}
+case $JOBS in
+    ''|0|*[!0-9]*) echo "self/test.sh: JP10_JOBS is a number from 1" >&2; exit 2 ;;
+esac
+CPARTS=24
+APARTS=4
 
-echo "building the JP10 reader"
-./jp10 build self/read.j10 || exit 2
+# Once, here: the parts read self/check while others run.
+echo "building the JP10 checker"
+if [ -n "${JP10_BUILD_CHECK:-}" ]; then
+    echo "jp10 build --check"
+    ./jp10 build --check self/check.j10 || exit 2
+else
+    ./jp10 build self/check.j10 || exit 2
+fi
+export JP10_BUILT=1
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+parts=$(mktemp -d)
+trap 'rm -rf "$parts"' EXIT
+export parts
 
-find . \( -path ./tests/out -o -path ./.git -o -path ./self/scratch \) -prune -o -name '*.j10' -print \
-    | sort > "$tmp/files"
+# The largest files are in the first parts, which start first.
+{
+    k=0
+    while [ "$k" -lt "$CPARTS" ]; do
+        echo "ctest $k $CPARTS"
+        k=$((k + 1))
+    done
+    echo "rtest 0 1"
+    echo "ptest 0 1"
+    k=0
+    while [ "$k" -lt "$APARTS" ]; do
+        echo "atest $k $APARTS"
+        k=$((k + 1))
+    done
+} > "$parts/work"
 
-fail=0
-n=0
+xargs -L 1 -P "$JOBS" sh -c '
+    JP10_PART="$1 $2" sh "self/$0.sh" > "$parts/$0.$1.log" 2>&1
+    echo $? > "$parts/$0.$1.status"
+' < "$parts/work"
 
-one() {
-    path=$1
-    ./self/cread/read "$path" > "$tmp/c.out" 2> "$tmp/c.err"
-    cs=$?
-    ./self/read "$path" > "$tmp/j.out" 2> "$tmp/j.err"
-    js=$?
-    if [ "$cs" != "$js" ] || ! cmp -s "$tmp/c.out" "$tmp/j.out" || ! cmp -s "$tmp/c.err" "$tmp/j.err"; then
-        echo "differ: $path"
-        echo "    C status $cs, JP10 status $js"
-        fail=1
+# The parts of one script as one report.  A count is added up, and so is a line
+# of a table.  Anything else, such as a file that fails, is printed as it is.
+report() {
+    script=$1
+    n=$2
+    bad=0
+    k=0
+    : > "$parts/all"
+    while [ "$k" -lt "$n" ]; do
+        status=$(cat "$parts/$script.$k.status" 2> /dev/null)
+        cat "$parts/$script.$k.log" >> "$parts/all" 2> /dev/null
+        if [ "$status" != 0 ]; then
+            bad=1
+            echo "self/$script.sh, part $k of $n: status ${status:-none}"
+        fi
+        k=$((k + 1))
+    done
+    awk '
+        function item(s) { if (!(s in seen)) { seen[s] = 1; order[++n] = s } }
+        /^(ok|failed|building the JP10 checker)$/ { table = ""; next }
+        /^later, .*:$/ { table = $0; item($0); next }
+        table != "" && /^ +[0-9]+ / {
+            text = $0
+            sub(/^ +[0-9]+ /, "", text)
+            if (!((table, text) in sum)) row[table, ++rows[table]] = text
+            sum[table, text] += $1
+            next
+        }
+        { table = "" }
+        /^(where and public|regs)$/ { item($0); next }
+        /^[a-z-]+ [0-9]+$/ { item($1); count[$1] += $2; next }
+        { print }
+        END {
+            for (i = 1; i <= n; i++) {
+                s = order[i]
+                if (s in count) { print s, count[s]; continue }
+                print s
+                for (k = 1; k <= rows[s]; k++) printf "%7d %s\n", sum[s, row[s, k]], row[s, k]
+            }
+        }
+    ' "$parts/all"
+    if [ "$bad" -ne 0 ]; then
+        echo "failed"
+        rstatus=1
+    else
+        echo "ok"
     fi
 }
 
-while IFS= read -r path; do
-    one "$path"
-    n=$((n + 1))
-done < "$tmp/files"
-
-one "/no/such/jp10-read-file.j10"
-one "lib"
-one "lib/"
-
-./self/cread/read > "$tmp/c.out" 2> "$tmp/c.err"
-cs=$?
-./self/read > "$tmp/j.out" 2> "$tmp/j.err"
-js=$?
-if [ "$cs" != "$js" ] || ! cmp -s "$tmp/c.out" "$tmp/j.out" || ! cmp -s "$tmp/c.err" "$tmp/j.err"; then
-    echo "differ: no file was given"
-    fail=1
-fi
-
-# The time to read every file, with the printing thrown away.
-seconds() {
-    start=$(date +%s%N)
-    while IFS= read -r path; do
-        "$1" "$path" > /dev/null 2>&1 || true
-    done < "$tmp/files"
-    end=$(date +%s%N)
-    awk -v s="$start" -v e="$end" 'BEGIN { printf "%.3f\n", (e - s) / 1000000000 }'
-}
-
-csec=$(seconds ./self/cread/read)
-jsec=$(seconds ./self/read)
-
-echo "files $n"
-echo "C reader    $csec seconds"
-echo "JP10 reader $jsec seconds"
-
 rstatus=0
-if [ "$fail" -ne 0 ]; then
-    echo "failed"
-    rstatus=1
-else
-    echo "ok"
-fi
-
-# The parser, against the C parser.  One command checks both slices.
-sh self/ptest.sh || rstatus=1
-
-# The checker, against ./jp10 check.  Piece 1 owns its own messages.
-sh self/ctest.sh || rstatus=1
-
-# The listing, against ./jp10 asm.  A function body is later.
-sh self/atest.sh || rstatus=1
+echo "the reader"
+report rtest 1
+echo "the parser"
+report ptest 1
+# Against ./jp10 check, where, public and regs.
+echo "the checker"
+report ctest "$CPARTS"
+# Against ./jp10 asm, and the .s of a build.
+echo "the assembly"
+report atest "$APARTS"
 exit "$rstatus"

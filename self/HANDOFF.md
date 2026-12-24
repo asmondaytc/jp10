@@ -71,7 +71,7 @@ A function that calls itself only gets a warning for a register in `changes` tha
 
 Set `TMPDIR` to the relative path `self/scratch`. An absolute path under the repo makes `where` look later: C strips a prefix of the current directory, and this checker does not. Do not put scratch in `/tmp`. Do not write `tests/out/` or `/tmp` while `make check` or `make test` runs. `self/scratch/` is gitignored.
 
-`sh self/test.sh` is the gate before every commit that stays under `self/`. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
+`sh self/test.sh` is the gate before every commit that stays under `self/`. It runs `rtest.sh`, `ptest.sh`, `ctest.sh` and `atest.sh`, the last two in parts, 4 at once; `JP10_JOBS=2` while the other CLI runs its tests. The totals are the same for any number of jobs. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
 
 Commits are one sentence, plus a why paragraph when it helps. No `Co-Authored-By` line. The author on this branch is Ted, `asmonday.tc@gmail.com`.
 
