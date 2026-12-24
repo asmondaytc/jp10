@@ -53,6 +53,18 @@ local function wait(fn, secs)
   end
   return false
 end
+-- Wait until VIEW stands still where it is going: it has looked at the text and
+-- the cursor as they are now, and has scrolled there.  Lite XL scrolls a step
+-- with each picture, so on a busy computer it takes any time.
+local function still(view)
+  local looked, update = false, view.update
+  view.update = function(...) update(...); looked = true end
+  local there = wait(function()
+    return looked and view.scroll.x == view.scroll.to.x and view.scroll.y == view.scroll.to.y
+  end, 20)
+  view.update = nil             -- its kind's own again
+  return there
+end
 local function pause(secs) local t = system.get_time(); while system.get_time() - t < secs do coroutine.yield(0.02) end end
 
 -- Press a key the way Lite XL gets it: "ctrl+shift+f5", "f2", "return".
@@ -315,6 +327,14 @@ do
                            and panel_text():find("exited with 0", 1, true) end, 20), panel_text())
 end
 
+-- How long this program has stood in line for a core so far, in seconds: what
+-- others on a busy computer take from it.  0 where Linux does not count it.
+local function in_line()
+  local f = io.open("/proc/self/schedstat"); if not f then return 0 end
+  local s = f:read("a"); f:close()
+  return (tonumber(s:match("^%d+ (%d+)")) or 0) / 1e9
+end
+
 -- ---- a program that never ends -----------------------------------------------------
 do
   local path = copy("tests/editor/yes.j10")
@@ -322,17 +342,18 @@ do
   key("f5")
   check("a program that prints without end runs",
         wait(function() return J.job() and J.job().proc:running() end, 20), panel_text())
-  -- the editor keeps its turns while it prints
-  local worst, last, t0 = 0, system.get_time(), system.get_time()
+  -- the editor keeps its turns while it prints: how long one takes, by the
+  -- clock, but for the time it waited for a core
+  local worst, last, t0, line = 0, system.get_time(), system.get_time(), in_line()
   while system.get_time() - t0 < 3 do
     coroutine.yield(0)
-    local now = system.get_time()
-    worst = math.max(worst, now - last)
-    last = now
+    local now, line_now = system.get_time(), in_line()
+    worst = math.max(worst, now - last - (line_now - line))
+    last, line = now, line_now
   end
   local pv = J.panel_view(J.OUTPUT)
   check("the editor does not freeze while a program prints without end",
-        worst < 0.25, string.format("the longest wait was %.3f s", worst))
+        worst < 0.25, string.format("the longest turn was %.3f s, without the wait for a core", worst))
   check("the output panel keeps only the last 10,000 lines",
         #pv.doc.lines <= config.plugins.jp10.output_lines + 2, #pv.doc.lines .. " lines")
   check("the output panel says it dropped lines",
@@ -473,7 +494,7 @@ local function declare_case(what, on_text, word, entry, want_line, want_text)
   if word then cl, cc = put_cursor_on(doc, on_text, word)
   else cl = line_of(doc, on_text); cc = 1; doc:set_selection(cl, cc) end
   local cursor_text = doc.lines[cl]
-  pause(0.4)                    -- the view scrolls to the cursor
+  local still_before = still(view)      -- it scrolls to the cursor
   local _, y_before = view:get_line_screen_position(cl)
   key("f2")
   if not wait(function() return core.active_view == core.command_view end, 10) then
@@ -482,15 +503,16 @@ local function declare_case(what, on_text, word, entry, want_line, want_text)
   type_text(entry)
   key("return")
   wait(function() return core.active_view ~= core.command_view end, 3)
-  pause(0.4)
+  local still_after = still(view)
   local got = doc.lines[want_line] and doc.lines[want_line]:gsub("\n$", "")
   local nl, nc = doc:get_selection()
   local _, y_after = view:get_line_screen_position(nl)
-  local same_place = doc.lines[nl] == cursor_text and nc == cc and math.abs(y_after - y_before) < 1
+  local same_place = still_before and still_after and doc.lines[nl] == cursor_text and nc == cc and math.abs(y_after - y_before) < 1
   check("the declare key: " .. what, got == want_text,
         "line " .. want_line .. " is " .. tostring(got) .. ", wanted " .. want_text)
   check("the declare key: " .. what .. ": the cursor and the view stay where they were", same_place,
-        string.format("cursor %d:%d (%s), screen y %.0f -> %.0f", nl, nc, doc.lines[nl], y_before, y_after))
+        string.format("cursor %d:%d (%s), screen y %.0f -> %.0f%s", nl, nc, doc.lines[nl], y_before, y_after,
+                      still_before and still_after and "" or ", and it never stood still"))
   doc:undo()
   check("the declare key: " .. what .. ": one undo takes it away", J.doc_text(doc) == decl_src)
   doc:save()

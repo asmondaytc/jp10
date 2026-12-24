@@ -53,6 +53,14 @@ export DISPLAY=":$number" GDK_BACKEND=x11 HOME="$W/home" XDG_CONFIG_HOME="$W/hom
     XDG_DATA_HOME="$W/home/.local/share" XDG_CACHE_HOME="$W/home/.cache" XDG_RUNTIME_DIR="$W/run" \
     DBUS_SESSION_BUS_ADDRESS=disabled: NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory GTK_IM_MODULE=gtk-im-context-simple
 
+# xdotool lends a key to a letter the layout has not, and takes it back at once:
+# a program that looks the key up a little later, on a busy computer, finds
+# nothing on it.  So é has a key of its own, before the program starts.
+if ! xmodmap -e 'keycode 97 = eacute' 2> "$W/xmodmap"; then
+    fail "a key for é" "$(head -3 "$W/xmodmap")"
+    exit 0
+fi
+
 GTKSEE="$W/see" LD_PRELOAD="$DIR/gtksee.so" "$DIR/gtkshow" > "$W/out" 2> "$W/err" &
 show=$!
 if ! await grep -q '^window open' "$W/out"; then
