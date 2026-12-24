@@ -2237,6 +2237,14 @@ function screen_start {
 
     preserve rbx {
         mov s, t
+        mov 0, t.kept
+        mov -1, t.old_is
+        mov 0, t.old_wide
+        mov 0, t.old_marks
+        mov 0, t.line_wide
+        mov 0, t.line_marks
+        mov 0, t.wrote_from
+        mov -1, t.wrote_to
         mov 0, t.cells
         mov 0, t.cols
         mov 0, t.rows

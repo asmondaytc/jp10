@@ -35,9 +35,38 @@ buffers screen : Screen
         given  : i64[11]
 
 functions
+    spoil()                            # junk in screen and ring, so that what is read before
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, screen, ring  # it is set does not happen to be 0
     start(r14 argc: i64, r15 argv: **u8)
 
 code
+function spoil {
+    regs  rcx k : i64
+          rdx s : *Screen
+          rdx r : *Ring
+          rdi r_ : *Ring
+          rax p : *u8
+
+    lea screen, s
+    mov s as *u8, p
+    mov sizeof(Screen), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r
+    mov r as *u8, p
+    mov sizeof(Ring), k
+    loop {
+        dec k
+        mov 0xA5, p[k]
+        cmp 0, k
+    } jne
+    lea ring, r_
+    call ring_start(r_, 0)             # none are kept, until it says so
+}
+
 function start {
     stack n  : i64
     regs  rbx k   : i64
@@ -71,6 +100,7 @@ function start {
         cmp argc, k
     } jl
     lea screen, s
+    call spoil()
     mov s, t
     mov screen_start(t, given[1], given[2]), r
     if r < 0 { call exit(2) }
