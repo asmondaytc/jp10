@@ -908,6 +908,9 @@ functions
         returns rax got: *LibGot
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ngot, got_room, got_list
+    env_text(rdi name: reads *u8)      # getenv, and the xmm registers are kept
+        returns rax value: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
     show_path(rdi path: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -3755,6 +3758,12 @@ function got_add {
 
 # The path as a message shows it. A built-in library is lib/NAME.j10
 # wherever that folder is.
+function env_text {
+    preserve xmm0-xmm15 {
+        mov getenv(name), value
+    }
+}
+
 function show_path {
     regs rbx s0 : reads *u8
           r12 dir : reads *u8
@@ -3771,6 +3780,14 @@ function show_path {
         lea lib_dir, dir
         mov begins(s0, dir), y
         if y = 0 {
+            # Inside the folder self/check runs in: without that folder.
+            mov env_text("PWD"), raw
+            mov 0, n0
+            if raw != 0 { mov str_length(raw), n0 }
+            if n0 != 0 {
+                mov begins(s0, raw), y
+                if y != 0 && s0[n0] = '/' { lea s0[n0 + 1], s0 }
+            }
             mov s0, s
             return
         }
@@ -4184,7 +4201,7 @@ function read_one {
             if y = 0 {
                 if ask_mine != 0 {
                     mov join_lib(top_dir, ask_name), childpath
-                    mov show_path(childpath), seenpath
+                    mov childpath, seenpath
                     call eprint(ask_from, ":", ask_line, ": error: ", seenpath, " is a program, not a library\n    use ", ask_name, " found it in the program's folder.  A library starts with: library ", ask_name, ".  Rename the program, or use another name.\n")
                     call exit(1)
                 }
@@ -36351,7 +36368,8 @@ function start {
             mov read_one(path0), prog
             mov prog.is_lib, y
             if y = 0 {
-                call eprint("jp10: error: ", path0, " is a program, not a library\n    jp10 public lists what a library makes public.\n")
+                mov show_path(path0), spell
+                call eprint("jp10: error: ", spell, " is a program, not a library\n    jp10 public lists what a library makes public.\n")
                 call exit(1)
             }
             call check_tree(prog)
