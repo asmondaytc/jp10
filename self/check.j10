@@ -868,7 +868,7 @@ functions
     is_decimal(rdi ty: *Type)
         returns rax yes: i64
     zero_bytes(rdi p: *u8, rsi n: i64)
-        changes rax, r11
+        changes rax
     push_ptr(rdi arr: **u8, rsi np: *i64, rdx rp: *i64, rcx item: *u8)
         returns rax neu: **u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1185,7 +1185,7 @@ functions
     is_number_kind(rdi ty: *Type)
         returns rax yes: i64
     clear_place(rdi p: *Place)
-        changes rax, rdi, rsi, r11
+        changes rax, rdi, rsi
     copy_bytes(rdi dst: *u8, rsi src: *u8, rdx n: i64)
         changes rax, r11
     copy_place(rdi p: *Place)
@@ -1442,9 +1442,9 @@ functions
     print_name(rdi e: i64, rsi k: i64)
         returns rax nm: reads *u8
     zero_stmt(rdi s: *Stmt)
-        changes rax, rsi, rdi, r11
+        changes rax, rsi, rdi
     name_arg(rdi nm: reads *u8, rsi line: i64, rdx out: *Arg)
-        changes rax, rsi, rdi, r11
+        changes rax, rsi, rdi
     number_arg(rdi minus: i64, rsi val: u64, rdx line: i64, rcx out: *Arg)
         changes rax, rsi, rdi, r11
     check_print(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
@@ -2432,7 +2432,7 @@ functions
         changes hit_lib
         uses    word_names, word_kinds
     xmm_place(rdi s: *Stmt, rsi pl: *Place, rdx out: *Place)
-        changes rax, rsi, rdi, r11
+        changes rax, rsi, rdi
     emit_fit_decimal(rdi lo: *Low, rsi s: *Stmt, rdx a: *Place, rcx b: *Place, r8 r: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2649,7 +2649,6 @@ functions
         changes rax
         changes rsi
         changes rdi
-        changes r11
         uses    low_now
     test_step(rdi op: reads *u8, rsi reg: i64, rdx slot: i64, rcx back: i64)
         changes gasb
@@ -2781,7 +2780,7 @@ functions
         changes gasb
         uses    gas_on, word_names, word_kinds
     reg_place(rdi pl: *Place, rsi reg: i64)
-        changes rax, rsi, rdi, r11
+        changes rax, rsi, rdi
     emit_imul3(rdi bits: i64, rsi a: *Place, rdx b: *Place, rcx c: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3181,14 +3180,25 @@ function is_decimal {
 
 function zero_bytes {
     regs rax i : i64
-    stack z : u8
+         rdi q : *i64
 
-    mov 0, i
-    mov 0, z
+    # Eight at a time, and then what is left.
+    mov n, i
+    sar 3, i
+    preserve rdi {
+        mov p as *i64, q
+        loop {
+            dec i
+            jl break
+            mov 0, q[i]
+        }
+    }
+    mov n, i
+    and -8, i
     loop {
         cmp n, i
         jge break
-        mov z, p[i]
+        mov 0, p[i]
         inc i
     }
 }
@@ -8524,15 +8534,27 @@ function clear_place {
 
 function copy_bytes {
     regs rax i : i64
-    stack b : u8
+         rdi q : *i64
+         rsi f : *i64
 
-    mov 0, i
-    mov 0, b
+    # Eight at a time, and then what is left.
+    mov n, i
+    sar 3, i
+    preserve rdi, rsi {
+        mov dst as *i64, q
+        mov src as *i64, f
+        loop {
+            dec i
+            jl break
+            mov f[i], q[i]
+        }
+    }
+    mov n, i
+    and -8, i
     loop {
         cmp n, i
         jge break
-        mov src[i], b
-        mov b, dst[i]
+        mov src[i], dst[i]
         inc i
     }
 }
