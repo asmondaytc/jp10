@@ -154,3 +154,7 @@ A block may name a text, and only the texts a program uses go into it. `asm_all`
 Growth is 698 words. Piece 3 is at 4,962 of 6,700. `self/asm/raw.j10`, `rawlib.j10` and `rawall.j10` are the tests, with 8 rows in `self/broken.sh`; the first run missed two, both about a name that is part of another.
 
 `sh self/test.sh`: listing 1003 files, 968 matched, 743 refused, 35 later. `.s`: 149 matched, 7 built-later. The `.s` went up by 44, since the libraries most programs reach have a block. `sh self/broken.sh`: 81 of 81 caught.
+
+## Piece 2, the arguments after `...`, for `jp10 regs`
+
+`jp10 regs` gives the place of each stack name, and that depends on the slots a call of C takes. `out_slots_n` counted only the arguments the description names, not those after a `...`, so the places were 8 bytes off when the count came out odd or even the other way. It counts them all now. `self/asm/dots.j10` has the case: without the fix, both of its places are wrong. The random programs of `self/fuzz.sh` found it.

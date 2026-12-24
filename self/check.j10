@@ -2004,10 +2004,11 @@ functions
     c_stack_n(rdi d: *Decl)
         returns rax n: i64
         changes r11
-    out_slots_n(rdi p: *Prog, rsi b: *Block)
+    out_slots_n(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
+        uses    word_names, word_kinds
     one_value(rdi ty: *Type)
         returns rax yes: i64
     lay_slots(rdi p: *Prog, rsi f: *FuncDef, rdx outb: *i64)
@@ -2029,6 +2030,7 @@ functions
     regs_places(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
         changes hit_lib
+        uses    word_names, word_kinds
     lib_path(rdi top: *Prog, rsi child: *Prog)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -28238,10 +28240,14 @@ function out_slots_n {
           part : i64
           nm : reads *u8
           cal : *Decl
+          d0 : *Decl
+          f0 : *FuncDef
 
     preserve rbx, r12-r15 {
         mov p, p0
         mov b, b0
+        mov d, d0
+        mov f, f0
         mov 0, most
         if b0 = 0 {
             mov 0, n
@@ -28260,15 +28266,20 @@ function out_slots_n {
                     mov s0.callee, nm
                     if nm != 0 {
                         mov find_decl(p0, nm), cal
+                        # The arguments after a ... take slots too.
+                        if cal != 0 {
+                            mov cal.varargs, k via rax
+                            if k != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }
+                        }
                         mov c_stack_n(cal), part
                         if part > most { mov part, most }
                     }
                 }
                 lea s0.body, bp
-                mov out_slots_n(p0, bp), part
+                mov out_slots_n(p0, bp, d0, f0), part
                 if part > most { mov part, most }
                 lea s0.other, bp
-                mov out_slots_n(p0, bp), part
+                mov out_slots_n(p0, bp, d0, f0), part
                 if part > most { mov part, most }
             }
             inc i
@@ -28609,7 +28620,7 @@ function regs_places {
                 mov p0.with_c, y
                 if y != 0 {
                     lea f0.body, bp
-                    mov out_slots_n(p0, bp), outn
+                    mov out_slots_n(p0, bp, d0, f0), outn
                     mov sb, units
                     idiv 8, units -> units, k
                     mov outn, k

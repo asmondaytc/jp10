@@ -1,0 +1,29 @@
+# A call of C with more arguments than its description names: those after the
+# ... take slots on the stack too, which move the names of the function.
+program dots
+use cstd
+
+buffers room : u8[64]
+
+functions
+    odd_slots(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, room
+    start()
+
+code
+function odd_slots {
+    regs  rax got : i32
+    stack here : i64
+          odd  : u8
+
+    mov n, here
+    mov 6, odd
+    if here > 4 {
+        mov snprintf(room, 64, "%d %d %ld %d %d %d\n", 1, 2, here, odd, 4, 5), got
+    }
+}
+
+function start {
+    call odd_slots(5)
+    call exit(0)
+}
