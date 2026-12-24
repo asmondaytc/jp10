@@ -8,13 +8,11 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`. Its stop is 6,700 words, measured from `b431843`, and 4,264 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,726. The listing: 994 files, 894 matched, 100 later, none failed; 743 of the matched are files `./jp10` refuses. The `.s`: 65 matched, 54 built-later.
+Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`. Its stop is 6,700 words, measured from `b431843`, and 4,264 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 12,412 with `imul`, `fit`, `div` and `idiv`: its instructions are all in. The listing: 996 files, 952 matched, 44 later, none failed; 743 of the matched are files `./jp10` refuses. The `.s`: 105 matched, 44 built-later.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 
 ## Still later
-
-`imul`, `div`, and `fit` are later. An odd index already emits `imulq $scale, %reg, %reg`. That is not the `imul` instruction.
 
 A call of C is later, and so is any file that uses C: `start` is `main` there, and the frame is 8 past a multiple of 16. A call that takes or gives a decimal is later too.
 
@@ -33,7 +31,7 @@ Of the 186 files C accepts and that were later before control flow, 134 are prog
 | control flow (in) | 10 | 10 | 2 |
 | + calls of JP10 functions (in) | 22 | 65 | 4 |
 | + `preserve` (in) | 27 | 80 | 6 |
-| + `imul`, `fit`, `div` | 64 | 108 | 35 |
+| + `imul`, `fit`, `div` (in) | 64 | 108 | 35 |
 | + C calls and `asm` | 74 | 121 | 43 |
 | + decimals | 134 | 134 | 52 |
 
@@ -69,7 +67,7 @@ A function that calls itself only gets a warning for a register in `changes` tha
 
 Set `TMPDIR` to the relative path `self/scratch`. An absolute path under the repo makes `where` look later: C strips a prefix of the current directory, and this checker does not. Do not put scratch in `/tmp`. Do not write `tests/out/` or `/tmp` while `make check` or `make test` runs. `self/scratch/` is gitignored.
 
-`sh self/test.sh` is the gate before every commit that stays under `self/`. It runs `rtest.sh`, `ptest.sh`, `ctest.sh` and `atest.sh`, the last two in parts, 4 at once; `JP10_JOBS=2` while the other CLI runs its tests. The totals are the same for any number of jobs. `sh self/broken.sh` breaks one line at a time, and each has to fail its test; run it after changing a function it names. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
+`sh self/test.sh` is the gate before every commit that stays under `self/`. It runs `rtest.sh`, `ptest.sh`, `ctest.sh` and `atest.sh`, the last two in parts, 4 at once; `JP10_JOBS=2` while the other CLI runs its tests. The totals are the same for any number of jobs. `sh self/broken.sh` breaks one line at a time, and each has to fail its test; run it before the last commit of each piece, and after changing a function it names, and report its count. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
 
 Commits are one sentence, plus a why paragraph when it helps. No `Co-Authored-By` line. The author on this branch is Ted, `asmonday.tc@gmail.com`.
 

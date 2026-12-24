@@ -279,6 +279,10 @@ struct  public Expr {
             slot: i64                    # a preserve: its first stack slot
             from: **Stmt                 # a restore: the preserve of each
                                          # register, filled by the checker
+            own: i64                     # a division, filled by the checker:
+            div_bits: i64                # 1 when the divisor is moved first,
+            scratch: i64[3]              # the size it is done in, its scratch
+            answer_type: *Type[2]        # registers, and what each answer is
         }
         public RegEntry {
             reg: i64

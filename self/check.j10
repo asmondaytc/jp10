@@ -91,7 +91,7 @@ const   REG_NONE = -1
         C_TEST = 0
         C_AND = 1
         C_OR = 2
-        STRAIGHT_N = 18
+        STRAIGHT_N = 22
         LEN_MAX = 0x7FFFFFFFFFFF
         MAX_NOTES = 64
         MAX_OBJECT = 1073741824
@@ -299,6 +299,7 @@ struct  Prog {
             jumps: i64
             loops: i64
             ifs: i64
+            fits: i64
             line: i64                    # the last step's
             loc: i64                     # the last .loc's
             drop_at: i64                 # the return's jump that nothing follows
@@ -537,7 +538,8 @@ data    syscall_file : *u8 = 0
         # The instructions this piece lowers.
         straight : reads *u8[STRAIGHT_N] = {
             "mov", "add", "sub", "and", "or", "xor", "cmp", "test", "inc", "dec", "neg", "not",
-            "lea", "shl", "shr", "sar", "rol", "ror" }
+            "lea", "shl", "shr", "sar", "rol", "ror",
+            "imul", "fit", "div", "idiv" }
         # The signed ones after je and jne, then the unsigned.
         # Each beside its opposite.
         jump_pairs : reads *u8[16] = {
@@ -2191,7 +2193,38 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
-    emit_op(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+    emit_two(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    reg_place(rdi pl: *Place, rsi reg: i64)
+        changes rax, rsi, rdi, r11
+    emit_imul3(rdi bits: i64, rsi a: *Place, rdx b: *Place, rcx c: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_imul(rdi st: *Stmt, rsi a: *Place, rdx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_fit(rdi lo: *Low, rsi st: *Stmt, rdx a: *Place, rcx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    div_address(rdi s: *Stmt, rsi pl: *Place, rdx at: i64)
+        returns rax next: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    put_answer(rdi s: *Stmt, rsi d: *Place, rdx which: i64, rcx reg: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_div(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
@@ -14133,6 +14166,13 @@ function check_div {
             }
             if need = 1 { mov R11, sk0 }
         }
+        # For the emitter
+        mov nown, s0.own
+        mov divbits, s0.div_bits
+        mov sk0, s0.scratch[0]
+        mov sk1, s0.scratch[1]
+        mov tq, s0.answer_type[0]
+        mov tr, s0.answer_type[1]
         mov 0, bad
         if sk0 = R11 { mov 1, bad }
         if sk1 = R11 { mov 1, bad }
@@ -30501,6 +30541,420 @@ function emit_widen {
     }
 }
 
+# op a, b at one size.
+function emit_two {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 w : i64
+
+    preserve rbx, r12, r13 {
+        mov bits, w
+        mov a, a0
+        mov b, b0
+        call emit_sized(op, w)
+        call emit_place(a0, w)
+        call gout(", ")
+        call emit_place(b0, w)
+        call gout("\n")
+    }
+}
+
+function reg_place {
+    regs rbx pl0 : *Place
+          r12 id : i64
+
+    preserve rbx, r12 {
+        mov pl, pl0
+        mov reg, id
+        call clear_place(pl0)
+        mov P_REG, pl0.kind
+        mov id, pl0.reg
+    }
+}
+
+# imul with a constant: the answer of b by it goes into c.
+function emit_imul3 {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 c0 : *Place
+          r14 w : i64
+
+    preserve rbx, r12-r14 {
+        mov bits, w
+        mov a, a0
+        mov b, b0
+        mov c, c0
+        call emit_sized("imul", w)
+        call emit_place(a0, w)
+        call gout(", ")
+        call emit_place(b0, w)
+        call gout(", ")
+        call emit_place(c0, w)
+        call gout("\n")
+    }
+}
+
+# The answer is made in b, or in the scratch register when b is in memory.
+# There is no imul of two 8-bit registers: that is done in 32 bits.
+function emit_imul {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 acc : *Place
+          r14 w : i64
+          r15 id : i64
+          rbp sig : i64
+          rax ty : *Type
+          rax y : i64
+          rdi pl : *Place
+          rsi val : u64
+    stack one : Place
+          two : i64
+          s0 : *Stmt
+          from : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov st, s0
+        mov scratch_pick(st, a0, b0, 0), id
+        mov scratch_pick(s0, a0, b0, 1), y
+        mov y, two
+        lea one, pl
+        call reg_place(pl, id)
+        mov b0, acc
+        if b0.kind = P_MEM { lea one, acc }
+        mov b0.ty, ty
+        mov ty.bits, w
+        if w = 8 {
+            mov is_signed(ty), sig
+            call emit_widen(b0, 8, 32, sig, acc.reg)
+            if a0.kind = P_CONST {
+                call emit_imul3(32, a0, acc, acc)
+            } else {
+                if b0.kind = P_MEM { mov two, id }
+                if a0.kind = P_REG { mov a0.reg, id }
+                if id != acc.reg { call emit_widen(a0, 8, 32, sig, id) }
+                mov P_REG, a0.kind
+                mov id, a0.reg
+                call emit_two("imul", 32, a0, acc)
+            }
+            if b0.kind = P_MEM { call emit_two("mov", 8, acc, b0) }
+            return
+        }
+        if a0.kind = P_CONST {
+            mov a0.value, val
+            mov fits_imm32(a0.negative, val), y
+            if w < 64 || y != 0 {
+                call emit_imul3(w, a0, b0, acc)
+                if b0.kind = P_MEM { call emit_two("mov", w, acc, b0) }
+                return
+            }
+            mov a0.value, val
+            call emit_imm(a0.negative, val, id, 64)
+            mov P_REG, a0.kind
+            mov id, a0.reg
+        } else {
+            mov a0.ty, ty
+            mov ty.bits, from
+            mov is_signed(ty), sig
+            if from != w || b0.kind = P_MEM {
+                call emit_widen(a0, from, w, sig, id)
+                mov P_REG, a0.kind
+                mov id, a0.reg
+            }
+        }
+        if b0.kind = P_MEM {
+            call emit_two("imul", w, b0, acc)
+            call emit_two("mov", w, acc, b0)
+            return
+        }
+        call emit_two("imul", w, a0, b0)
+    }
+}
+
+# fit: a jump round the store, taken with the flags at not equal.
+function emit_fit {
+    regs rbx lo0 : *Low
+          r12 a0 : *Place
+          r13 b0 : *Place
+          r14 abits : i64
+          r15 bbits : i64
+          rbp id : i64
+          rax ty : *Type
+          rax sa : i64
+          rcx sb : i64
+          r10 w : i64
+          rdi pl : *Place
+          rdx lab : *Lab
+    stack one : Place
+          count : Place
+          skip : Lab
+          line0 : i64
+          wide : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov a, a0
+        mov b, b0
+        mov st.line, id
+        mov id, line0
+        mov scratch_pick(st, a0, b0, 0), id
+        lea one, pl
+        call reg_place(pl, id)
+        inc lo0.fits
+        lea skip, pl as *Lab
+        call set_lab(pl as *Lab, "fit", lo0.fits, "")
+        mov a0.ty, ty
+        mov ty.bits, abits
+        mov b0.ty, ty
+        mov ty.bits, bbits
+        mov is_signed(ty), sa
+        mov sa, sb
+        mov a0.ty, ty
+        mov is_signed(ty), sa
+        if sa = sb {
+            # The low part, extended back: still the same number?
+            call emit_widen(a0, bbits, abits, sa, id)
+            lea one, pl
+            call emit_two("cmp", abits, pl, a0)
+            lea skip, lab
+            call put_jump(lo0, line0, "jne", lab)
+            lea one, pl
+            call emit_two("mov", bbits, pl, b0)
+        } else {
+            # A copy shifted right by the bits b has for it: is any left?
+            mov abits, w
+            if w < 32 { mov 32, w }
+            mov w, wide
+            lea count, pl
+            call clear_place(pl)
+            mov P_CONST, count.kind
+            mov bbits, w
+            if sb != 0 { dec w }
+            if sb = 0 && w >= abits {
+                mov abits, w
+                dec w
+            }
+            mov w as u64, count.value
+            call emit_widen(a0, abits, wide, 0, id)
+            lea count, pl
+            lea one, lab as *Place
+            call emit_two("shr", wide, pl, lab as *Place)
+            lea skip, lab
+            call put_jump(lo0, line0, "jne", lab)
+            if bbits > abits {
+                if b0.kind = P_REG {
+                    call emit_widen(a0, abits, bbits, 0, b0.reg)
+                } else {
+                    call emit_widen(a0, abits, bbits, 0, id)
+                    lea one, pl
+                    call emit_two("mov", bbits, pl, b0)
+                }
+            } else {
+                if a0.kind = P_MEM && b0.kind = P_MEM {
+                    lea one, pl
+                    call emit_two("mov", bbits, a0, pl)
+                    lea one, a0
+                }
+                call emit_two("mov", bbits, a0, b0)
+            }
+        }
+        lea skip, lab
+        call put_label(lo0, line0, lab)
+    }
+}
+
+# The address of a place, in a division's scratch registers from at on.
+function div_address {
+    regs rbx upto : i64
+          rax id : i64
+          rcx id2 : i64
+
+    mov at, next
+    if pl.kind != P_MEM || pl.needs = 0 { return }
+    mov s.scratch[at], id
+    mov s.scratch[at + 1], id2
+    preserve rbx {
+        mov at, upto
+        add pl.needs, upto
+        call prepare_mem(pl, id, id2)
+        mov upto, next
+    }
+}
+
+# One answer of a division, from rax or rdx, into its place.
+function put_answer {
+    regs rbx s0 : *Stmt
+          r12 d0 : *Place
+          r13 id : i64
+          r14 from : i64
+          r15 into : i64
+          rbp sig : i64
+          rax ty : *Type
+          rax n : i64
+          rdi pl : *Place
+    stack v : Place
+          sty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, s0
+        mov d, d0
+        mov reg, id
+        mov s0.answer_type[which], ty
+        mov ty, sty
+        mov ty.bits, from
+        mov d0.ty, ty
+        mov ty.bits, into
+        lea v, pl
+        call reg_place(pl, id)
+        if d0.kind = P_REG {
+            if from = into && d0.reg = id { return }
+            mov is_signed(sty), sig
+            lea v, pl
+            call emit_widen(pl, from, into, sig, d0.reg)
+            return
+        }
+        mov 0, n
+        if from != into { mov 1, n }
+        mov div_address(s0, d0, n), n
+        if from != into {
+            mov is_signed(sty), sig
+            lea v, pl
+            call emit_widen(pl, from, into, sig, s0.scratch[0])
+            mov s0.scratch[0], n
+            mov n, v.reg
+        }
+        lea v, pl
+        call emit_two("mov", into, pl, d0)
+    }
+}
+
+# div and idiv: the divisor into the scratch register if it needs one, the
+# number divided into rax, rdx made ready, and the answers stored so that
+# neither is lost: those in memory first.
+function emit_div {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 w : i64
+          r15 pl : *Place
+          rbp i : i64
+          rax d : *Decl
+          rax ty : *Type
+          rax y : i64
+          rcx k : i64
+          r8 arg : *Arg
+          rsi val : u64
+          r10 to : *Place
+    stack four : Place[4]                # the divisor, the number, the answers
+          d0 : *Decl
+          sig : i64
+          from : i64[2]
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov find_decl(p0, f0.name), d
+        mov d, d0
+        mov 0, i
+        loop {
+            lea four[i], pl
+            call clear_place(pl)
+            mov 1, y
+            if i < 2 {
+                mov s0.ops, arg
+                lea arg[i], arg
+            } else {
+                mov s0.answer, arg
+                lea arg[i - 2], arg
+                mov s0.has_answer[i - 2], y
+            }
+            if y != 0 {
+                mov pl, to
+                call resolve(p0, d0, f0, arg, s0.line, 0, to)
+                call stack_as_reg(p0, f0, pl)
+            }
+            inc i
+            cmp 4, i
+        } jl
+        mov s0.div_bits, w
+        mov eq(s0.op, "idiv"), y
+        mov y, sig
+        lea four[0], pl
+        mov div_address(s0, pl, s0.own), y
+        lea four[1], pl
+        mov div_address(s0, pl, y), y
+        # The divisor, and then the number divided
+        mov 0, i
+        loop {
+            lea four[i], pl
+            mov RAX, y
+            if i = 0 { mov s0.scratch[0], y }
+            mov y, from[0]
+            mov 64, k
+            mov pl.ty, ty
+            if ty != 0 { mov ty.bits, k }
+            if i = 1 || s0.own != 0 {
+                if pl.kind = P_CONST {
+                    mov pl.value, val
+                    call emit_imm(pl.negative, val, from[0], w)
+                } else {
+                    if pl.kind != P_REG || pl.reg != from[0] || k != w {
+                        call emit_widen(pl, k, w, sig, from[0])
+                    }
+                }
+                mov P_REG, pl.kind
+                mov from[0], y
+                mov y, pl.reg
+            }
+            inc i
+            cmp 2, i
+        } jl
+        lea four[0], pl
+        if sig != 0 {
+            if w = 64 { call gop0("cqto") } else { call gop0("cltd") }
+        } else {
+            call ginst("xorl")
+            call gout("%edx, %edx\n")
+        }
+        call emit_sized(s0.op, w)
+        call emit_place(pl, w)
+        call gout("\n")
+        mov RAX, from[0]
+        mov RDX, from[1]
+        mov 0, i
+        loop {
+            lea four[i + 2], pl
+            if pl.kind = P_MEM && s0.has_answer[i] != 0 {
+                call put_answer(s0, pl, i, from[i])
+            }
+            inc i
+            cmp 2, i
+        } jl
+        # The quotient into rdx would destroy the remainder: that goes first,
+        # or the two change places.
+        mov 0, i
+        if four[2].kind = P_REG && four[2].reg = RDX {
+            mov 1, i
+            if four[3].kind = P_REG && four[3].reg = RAX {
+                call ginst("xchgq")
+                call gout("%rax, %rdx\n")
+                mov RDX, from[0]
+                mov RAX, from[1]
+                mov 0, i
+            }
+        }
+        mov i, w
+        loop {
+            lea four[i + 2], pl
+            if pl.kind = P_REG { call put_answer(s0, pl, i, from[i]) }
+            xor 1, i
+            cmp w, i
+        } jne
+    }
+}
+
 function emit_op {
     regs rbx p0 : *Prog
           r12 f0 : *FuncDef
@@ -30525,11 +30979,17 @@ function emit_op {
           neg0 : i64
           val : u64
           y : i64
+          lo0 : *Low
 
     preserve rbx, r12-r15 {
-        mov p, p0
-        mov fd, f0
+        mov lo.p, p0
+        mov lo.fd, f0
+        mov lo, lo0
         mov st, s0
+        if s0.is_div != 0 {
+            call emit_div(p0, f0, s0)
+            return
+        }
         mov s0.op, nm via rdx
         mov eq(nm, "mov"), y
         if y != 0 {
@@ -30579,6 +31039,16 @@ function emit_op {
         if ty != 0 { mov ty.bits, bits0 via rdx }
         mov scratch_needed(s0, pa, pb), own
         call prepare_ops(s0, pa, pb, own)
+        mov eq(nm, "imul"), y
+        if y != 0 {
+            call emit_imul(s0, pa, pb)
+            return
+        }
+        mov eq(nm, "fit"), y
+        if y != 0 {
+            call emit_fit(lo0, s0, pa, pb)
+            return
+        }
         mov eq(nm, "cmp"), y
         if y = 0 { mov eq(nm, "test"), y }
         if y != 0 {
@@ -31955,7 +32425,7 @@ function lower_block {
             mov s.kind, k
             if k = S_OP {
                 call op_line(lo0, s.line)
-                call emit_op(lo0.p, lo0.fd, s)
+                call emit_op(lo0, s)
             }
             if k = S_CALL {
                 # print is the calls it became.
@@ -32058,6 +32528,7 @@ function lower_func {
         mov 0, lo0.jumps
         mov 0, lo0.loops
         mov 0, lo0.ifs
+        mov 0, lo0.fits
         mov 0, lo0.loc
         mov -1, lo0.line
         mov -1, lo0.drop_at

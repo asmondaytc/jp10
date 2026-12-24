@@ -1,0 +1,188 @@
+# imul, fit, div and idiv in a .s that needs nothing later, for
+# self/atest.sh: each size, each place, and each way to store the answers.
+program math
+
+struct  Odd { a: i32, b: i32, c: i32 }
+
+data    b1    : i8 = 3
+        b2    : i8 = 4
+        w2    : i16 = 5
+        d4    : i32 = 6
+        q1    : i64 = 7
+        q2    : i64 = 8
+        u1    : u64 = 9
+        u4    : u32 = 9
+        at    : *i64 = 0
+
+buffers odds  : Odd[3]
+
+functions
+    bytes(rdi a: i8, rsi b: i8)
+        changes r11, rax, rsi, rdi, b1, b2
+    times(rdi a: i64, rsi b: i32, rdx c: u32, rcx i: i64)
+        changes r11, rax, rdx, rdi, q1, w2, odds
+        uses    d4, q2, at
+    fits(rdi a: i64, rsi b: u64, rdx c: i32, rcx d: i8)
+        changes r11, rax, rsi, rdi, r8-r10, q1, d4, w2, u4, u1, b1
+    signed(rdi a: i64, rsi b: i32, rbx c: i8, r8 i: i64)
+        changes r11, rax, rcx, rdx, rbx, rsi, rdi, r9, q1, q2, d4, odds
+        uses    at
+    unsigned(rdi a: u64, rsi b: u32, r8 c: u8)
+        changes r11, rax, rcx, rdx, r8, u1, u4
+    start()
+
+code
+function bytes {
+    imul 5, a
+    imul a, b
+    imul b, b
+    imul b1, a
+    imul 5, b1
+    imul a, b1
+    imul b1, b2 via rax
+}
+
+function times {
+    regs  rax n : i16
+
+    imul 5, a
+    imul a, a
+    imul 5000000000, a
+    imul b, a
+    imul c, c
+    imul 4000000000, c
+    imul d4, a
+    imul q1, a
+    mov 3, n
+    imul -7, n
+    imul w2, n
+    imul 5, q1
+    imul 5000000000, q1
+    imul a, q1
+    imul b, q1
+    imul q2, q1
+    imul 9, w2
+    imul b, odds[i].c via rax
+    imul 3, at[1] via rax
+}
+
+function fits {
+    regs  rax n : i32
+          r8  s : u8
+          r9  t : i8
+          r10 u : u32
+
+    # The same sign
+    fit a, n
+    je { mov 1, n }
+    fit a, w2
+    je { mov n, d4 }
+    fit q1, n
+    je { mov 1, n }
+    fit b, u
+    je { mov 1, u }
+    if a = 3 {
+        mov n, d4
+        mov u, u4
+    }
+    # The sign changes: to signed by one bit less, to unsigned by all
+    fit b, a
+    je { mov 1, a }
+    fit b, n
+    je { mov n, d4 }
+    fit c, s
+    je { mov 1, s }
+    fit s, t
+    je { mov 1, t }
+    fit c, b
+    je { mov 1, b }
+    fit d, u1
+    je { mov a, q1 }
+    fit d, s
+    je { mov b, u1 }
+    fit u4, d4
+    je { mov t, b1 }
+    fit b1, u4
+    je { mov s, u }
+    mov u, u4
+}
+
+function signed {
+    regs  rax q : i64
+          rdx r : i64
+          rcx x : i64
+          r9  y : i64
+
+    idiv 10, a -> q, r
+    mov q, q1
+    mov r, q2
+    # The answers change places, or go in the order that keeps both
+    idiv a, q -> r, q
+    mov r, q1
+    mov q, q2
+    idiv a, i -> r, x
+    mov r, q1
+    idiv a, x -> x, y
+    idiv i, y -> y, _
+    idiv i, y -> _, q
+    mov q, q2
+    idiv i, x -> _, r
+    mov r, q2
+    # Small ones are done in 32 bits, and the answers made wider
+    idiv c, b -> q, r
+    mov q, q1
+    mov r, q2
+    idiv c, c -> c, x
+    idiv b, 100 -> b, _
+    idiv b, b -> q1, d4
+    idiv -5000000000, a -> q1, q2
+    # Memory
+    idiv q1, q2 -> q2, q1
+    idiv q1, q2 -> x, y
+    idiv d4, a -> q1, r
+    mov r, q2
+    idiv i, at[1] -> at[2], at[0]
+    idiv odds[i].a, odds[1].b -> odds[i].b, _ via rcx
+    idiv b, a -> _, at[i] via rcx
+    idiv at[1], odds[i].a -> _, q2 via rcx
+    mov 7, r
+    idiv r, a -> a, _
+    mov 7, q
+    idiv q, a -> a, _
+}
+
+function unsigned {
+    regs  rax q : u64
+          rdx r : u64
+          rcx k : u32
+
+    div 10, a -> q, r
+    mov q, u1
+    mov r, u1
+    div a, b -> k, _
+    div c, b -> k, u4
+    div c, c -> c, _
+    div 7, u1 -> u1, r
+    mov r, u1
+    div 18446744073709551615, a -> _, u1
+    div u4, 4000000000 -> k, _
+    mov k, u4
+}
+
+function start {
+    regs  rbx c : i8
+          r12 k : i64
+
+    lea q1, at
+    call bytes(3, 4)
+    call times(1, 2, 3, 0)
+    call fits(1, 2, 3, 4)
+    mov 3, c
+    call unsigned(1000, 30, 7)
+    mov 7, k
+    imul 6, k
+    idiv 5, k -> k, _
+    mov 0, k
+    call signed(1, 2, c, k)
+    call exit(0)
+}

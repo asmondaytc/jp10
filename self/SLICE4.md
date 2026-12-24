@@ -132,3 +132,19 @@ Growth is 744 words, with `self/ptree.j10`; the stop was 1,564. `number_saves` a
 ## Piece 3, the numbers of a call's texts
 
 `./jp10` numbers the strings of a call as it loads them: `f(n, "a", "b")` loads `n`, then `"b"`, then `"a"`, so `"b"` has the lower number. `self/check` numbered them as written. No test compared yet had such a call; `self/ptree.j10` does, and was the first, once `imul` was in. `emit_args` gives the numbers now, and `next_text` finds them in order. `self/asm/texts.j10` is the test, with three rows in `self/broken.sh`. That is 127 words more, so piece 3 is at 4,264 of 6,700.
+
+## Piece 2, imul, fit, div and idiv
+
+In, for whole numbers, so piece 2 has all its instructions. An `imul` of two 8-bit numbers is done in 32 bits. `fit` compares the low part, extended back, or shifts a copy right when the sign changes; its label is `.Lname_fitN`. A division moves the divisor into its scratch register when it has to, stores the answers that go to memory first, and changes `rax` and `rdx` over when each answer goes where the other is.
+
+`check_div` already worked out the scratch registers, the size and the types of the answers. It writes them on the statement now (`Stmt.own`, `scratch`, `div_bits`, `answer_type`), and `emit_div` reads them.
+
+`self/asm/math.j10` has every way through, and `self/broken.sh` has 28 rows for it. The first run missed two: an address of the divisor and one of the number in the same line, and a `u32` constant above 31 bits. The test has both now. 23,000 programs of one random line each, in all sizes and places, with and without `via`, also came out the same as C, the listing or the error; 6,483 of those were accepted. That generator is not kept.
+
+Growth is 1,686 words, with `self/ptree.j10`. Piece 2 is at 12,412 of 37,960.
+
+`sh self/test.sh`: reader 1041 files, parser 990, checker 996 files, all matched. Listing: 996 files, 952 matched, 743 refused, 44 later. `.s`: 105 matched, 44 built-later. None failed. `sh self/broken.sh`: 73 of 73 caught.
+
+## Not gated yet: decimal registers in preserve
+
+A `preserve` saves a decimal register with `movsd`. No test in the gate has one, because `self/atest.sh` leaves out a file with decimals. One listing was compared by hand, and was the same. This stays here until decimals are in, and then needs a test and rows in `self/broken.sh`.
