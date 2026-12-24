@@ -5,6 +5,11 @@
 #
 # The same files as self/ctest.sh: the listing, or the messages of a file that
 # ./jp10 refuses.  For a program the .s a build writes is compared too.
+#
+# A file ./jp10 accepts is then compared again with --check, in the test build
+# (JP10_TEST_BUILD=1), and with both.  "checked" counts those comparisons.
+# One is left out: the listing of self/check.j10 in the test build and with
+# both, which takes ./jp10 100 seconds each.  Its .s is compared.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -120,6 +125,56 @@ exec /usr/bin/as "$@"
 EOF
 chmod +x "$tmp/bin/as"
 
+# modes PATH: the file in the three other ways.  $run and $tmp/closure are its
+# own, and so is $sys, its declarations file or nothing.
+modes() {
+    bad=0
+    mdir=$tmp/modes
+    rm -rf "$mdir"
+    mkdir -p "$mdir"
+    cp "$run" "$mdir/"
+    while IFS= read -r row; do
+        cp "${row#*	}" "$mdir/${row%%	*}.j10"
+    done < "$tmp/closure"
+    src=$mdir/$(basename "$run")
+    for mode in check test both; do
+        flag=
+        junk=0
+        [ "$mode" = test ] || flag=--check
+        [ "$mode" = check ] || junk=1
+        for cmd in asm build; do
+            if [ "$cmd" = build ]; then
+                [ "$body" -eq 1 ] && grep -q '^program ' "$path" || continue
+            elif [ "$path" = self/check.j10 ] && [ "$mode" != check ]; then
+                continue
+            fi
+            rm -f "$tmp/c.s" "$tmp/j.s"
+            JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
+                ./jp10 $cmd $flag "$src" > "$tmp/c.out" 2> "$tmp/c.err"
+            cs=$?
+            JP10_TEST_BUILD=$junk AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check $cmd $flag "$src" $sys > "$tmp/j.out" 2> "$tmp/j.err"
+            js=$?
+            # Neither has a .s when the listing is asked for, or the build
+            # stops before it.
+            [ -f "$tmp/c.s" ] || [ -f "$tmp/j.s" ] || : | tee "$tmp/c.s" > "$tmp/j.s"
+            if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" \
+                && cmp -s "$tmp/c.err" "$tmp/j.err" && cmp -s "$tmp/c.s" "$tmp/j.s"; then
+                checked=$((checked + 1))
+            else
+                bad=1
+                echo "FAIL $cmd, $mode: $path"
+                echo "    C status $cs, JP10 status $js"
+                diff -u "$tmp/c.err" "$tmp/j.err" | head -n 20
+                diff -u "$tmp/c.out" "$tmp/j.out" | head -n 30
+                diff -u "$tmp/c.s" "$tmp/j.s" | head -n 30
+            fi
+        done
+    done
+    return "$bad"
+}
+
+checked=0
 match=0
 fail=0
 n=0
@@ -157,8 +212,10 @@ while IFS= read -r path; do
         diff -u "$tmp/c.err" "$tmp/j.err" | head -n 30
         diff -u "$tmp/c.out" "$tmp/j.out" | head -n 40
     fi
+    accepted=1
     if [ "$cs" -ne 0 ]; then
         refused=$((refused + 1))
+        accepted=0
     fi
     if [ "$ok" -eq 1 ] && [ "$body" -eq 1 ] && [ "$cs" -eq 0 ] && grep -q '^program ' "$path"; then
         bdir=$tmp/bld
@@ -207,6 +264,11 @@ while IFS= read -r path; do
             diff -u "$tmp/c.s" "$tmp/j.s" | head -n 40
         fi
     fi
+    if [ "$accepted" -eq 1 ]; then
+        sys=
+        [ ! -f "$base.syscalls" ] || sys=$base.syscalls
+        modes "$path" || ok=0
+    fi
     if [ "$ok" -eq 1 ]; then
         match=$((match + 1))
     else
@@ -218,5 +280,6 @@ echo "files $n"
 echo "match $match"
 echo "refused $refused"
 echo "built $built"
+echo "checked $checked"
 echo "fail $fail"
 [ "$fail" -eq 0 ]

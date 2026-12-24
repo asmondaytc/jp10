@@ -1,0 +1,188 @@
+# --check, and the test build: each test they add, on the stack too, and all of
+# them pass.  self/atest.sh builds this in every mode.
+program checks
+use print
+use heap
+
+const   MANY = 4
+
+struct  Odd { a: i64, b: i32, c: u8, pad: u8[3], d: i64 }
+
+data    list  : i64[MANY] = { 1, 2, 3, 4 }
+        bytes : i8[MANY] = { 1, -2, 3, -4 }
+        at    : i32 = 2
+        less  : i32 = 1
+        wide  : u64 = 1
+        real  : f64[2] = { 0.5, 1.5 }
+
+buffers odds : Odd[3]
+
+functions
+    indexes(rdi n: i64, rsi u: u64, rdx small: i16, rcx p: *i64)
+        returns rax sum: i64
+        changes r8, r9, r11, odds
+        uses    list, at
+    counts(rdi v: u32, rcx n: u8, rsi w: i64)
+        returns rax i64
+        changes rdx, r8, rcx
+        changes rdi
+        uses    wide
+    sums(rdi a: i64, rsi b: i8, rdx p: *i16)
+        returns rax r: i64
+        changes rcx, r8, r10, r11, rsi, list, bytes
+        uses    at
+    parts(rdi a: i64, rsi b: i32, rcx c: i16)
+        returns rax q: i64
+        changes rdx, r8, r9, r10, r11, list
+    reals(xmm0 x: f64)
+        returns rax n: i64
+        changes xmm0, xmm15, r11, rcx, rdx
+        uses    real, less
+    seven()
+        returns rax i16
+    start()
+
+code
+function indexes {
+    regs  r8 v : i64
+          r9 o : *Odd
+    stack mine : i64[3]
+          i    : u8
+
+    mov 0, sum
+    mov 1, i
+    mov 7, mine[n]
+    add mine[i], sum
+    mov 9, mine[u - 1]
+    mov 8, mine[n + 1]
+    add mine[n + 1], sum
+    add list[small], sum
+    add list[n - 1], sum
+    add list[at + 1], sum
+    add list[u + 2], sum
+    if n = 99 { add list[u + 4], sum }       # every one is outside
+    add p[n], sum
+    lea odds[n], o
+    mov sum, o.a
+    mov 5, odds[small].b
+    mov 6, odds[at].c
+    mov list[u], v
+    if list[small] > 1 && list[n - 1] = 1 { add v, sum }
+}
+
+function counts {
+    regs  rdx x : i64
+          r8  y : i64
+    stack how : i32
+          far : i64
+
+    mov 3, how
+    mov 2, far
+    mov w, x
+    shl n, v
+    rol n, v
+    sar n, x
+    mov how, y
+    shl how, x
+    ror far, x
+    shl wide, x
+    mov v, y
+    add y, x
+    return x
+}
+
+function sums {
+    regs  rcx c : i32
+          r8  e : i8
+          r10 f : u8
+
+    mov a, r
+    add 5, r
+    sub a, r
+    neg r
+    mov 7, c
+    inc c
+    dec c
+    imul 3, c
+    imul c, r
+    imul a, list[a]
+    mov 3, e
+    imul b, e
+    imul -2, bytes[at] via r10
+    imul e, b
+    mov 200, f
+    imul f, f
+    add r, list[1]
+    add 1, p[1]
+    add 1, r
+    jo { mov 0, r }
+    add e, r
+}
+
+function parts {
+    regs  rdx m : i64
+          r8  d : i64
+          r9  e : i32
+          r10 u : u64
+          r11 x : i16
+
+    mov 9, d
+    idiv d, a -> q, m
+    idiv 7, q -> q, _
+    idiv -1, q -> _, m
+    idiv -1, b -> e, _
+    idiv b, e -> _, e
+    idiv c, c -> x, _
+    mov 100, u
+    div 7, u -> u, _
+    mov a, q
+    idiv d, q -> list[0], list[1]
+    mov a, q
+    idiv list[a], q -> q, _
+    mov e, d
+    add d, q
+}
+
+function reals {
+    regs  rdx i : i64
+          rcx c : i32
+
+    mov 1, i
+    mov 0, n
+    mov 1, c
+    addsd real[i], x
+    if x > real[i] { inc n }
+    if x > real[less] { inc n }
+    if real[i] < 9.5 { inc n } else { dec n }
+    addsd real[c], x
+    fit x, c
+    je { add 2, n }
+}
+
+function seven {
+    return -7
+}
+
+function start {
+    regs  rbx p : *u8
+          rax n : i64
+          r12 q : *i64
+
+    mov heap_alloc(64), p
+    if p = 0 { call exit(1) }
+    mov p as *i64, q
+    mov 11, q[1]
+    mov indexes(1, 1, 2, q), n
+    call print(n, "\n")
+    mov counts(5, 2, 1000), n
+    call print(n, "\n")
+    mov sums(1, 2, q as *i16), n
+    call print(n, " ", list[1], " ", bytes[2], "\n")
+    mov seven(), list[3]
+    mov parts(1, 6, 3), n
+    call print(n, "\n")
+    mov reals(2.5), n
+    call print(n, "\n")
+    call heap_free(p)
+    call exit(0)
+}

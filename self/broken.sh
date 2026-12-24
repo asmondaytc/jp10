@@ -15,6 +15,8 @@ mkdir -p self/scratch
 export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
+# A TEST check:NAME is NAME with --check, test:NAME in the test build, and
+# both:NAME with the two together.
 rows() {
     # A system call's arguments, in an order that loses none
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
@@ -49,9 +51,9 @@ rows() {
     row big libs_limit 'preserve rax { call libs_limit(kids[i]) }' ''
     row small stack_limit 'if y != 0 {' 'if i >= 0 {'
     # The numbers of a call's texts
-    row texts emit_args 'mov n, a.label' ''
-    row texts emit_args 'inc label' ''
-    row texts next_text 'if low = 0 || a.label < low {' 'if low = 0 {'
+    row texts add_said 'inc lo0.strings' ''
+    row texts lower_all 'mov 0, lo0.strings' ''
+    row texts line_texts 'mov 0, lo0.nsaid' ''
     # preserve and restore
     row keep list_reg 'if out.at[i] = reg { return }' ''
     row keep list_saved 'if d0.has_result != 0 && d0.result_name != 0 {' 'if i < 0 {'
@@ -78,7 +80,7 @@ rows() {
     row rawall asm_names 'if y != 0 { mov 1, lo0.all }' ''
     # calls of C
     row ccalls stack_args 'if bits < 32 { mov 32, bits }' 'if bits < 8 { mov 32, bits }'
-    row ccalls stack_args 'inc next0' 'inc slot'
+    row ccalls stack_args 'mov add_said(a.bytes, a[0].len), a.label' ''
     row ccalls stack_args 'shl 3, y' 'shl 2, y'
     row ccalls stack_args 'mov R11, m.dst' 'mov RAX, m.dst'
     row ccalls emit_args 'if cal0.is_c != 0 && m.bits < 32 { mov 32, m.bits }' ''
@@ -99,6 +101,55 @@ rows() {
     row round decimal_bits 'if over != 0 || e2 <= least { break }' 'if over != 0 { break }'
     row round decimal_bits 'if over = 1 { dec dp }' ''
     row round decimal_bits 'mov -149, least' ''
+    # --check and the test build
+    row check:checks check_index 'mov is_signed(ip.ty), sig' 'mov 1, sig'
+    row check:checks check_index 'mov is_signed(ip.ty), sig' 'mov 0, sig'
+    row check:checks check_index 'if k > 0 || (k < 0 && sig != 0) {' 'if k > 0 {'
+    row check:checks check_index 'if k <= 0 { lea t_jmp, op }' ''
+    row check:checks check_index 'add pl0.index_length, k' 'mov pl0.index_length, k'
+    row check:checks prepare_mem 'call check_index(p0, ip.reg)' ''
+    row check:checks prepare_mem 'call check_index(p0, at)' 'call check_index(p0, id)'
+    row check:checks prepare_ops 'if pl.kind = P_MEM {' 'if pl.kind = P_MEM && pl.needs > 0 {'
+    row check:checks div_address 'if pl.kind != P_MEM { return }' 'if pl.kind != P_MEM || pl.needs = 0 { return }'
+    row check:checks check_count 'add 8, c.disp' 'add 0, c.disp'
+    row check:checks check_count 'mov is_signed(c.ty), y' 'mov 1, y'
+    row check:checks check_count 'if y != 0 { lea t_rotate_count, what }' ''
+    row check:checks check_overflow 's.overflow_used != 0 || ' ''
+    row check:checks check_overflow 'if w = 8 && i = 0 { return }' ''
+    row check:checks check_overflow 'if y = 0 { return }' ''
+    row check:checks check_jump 'and J_OVERFLOW, bitn' ''
+    row check:checks check_division 'if sig0 != 0 && konst0 != 1 {' 'if sig0 != 0 {'
+    row check:checks check_division 'if bits0 = w {' 'if bits0 >= 8 {'
+    row check:checks check_division 'inc lo0.divs' ''
+    row check:checks emit_div 'mov 2, konst' ''
+    row check:checks emit_imul 'if lo0.check != 0 && sig != 0 {' 'if lo0.check != 0 {'
+    row check:checks put_fails 'mov 0, i' 'mov 1, i'
+    row check:checks choose_path 'if y != 0 { mov mine, built }' ''
+    row check:checks put_check_code 'if lo.checked = 0 { return }' 'return'
+    row check:reach lower_all 'if gas_on = 1 || check_on != 0 { call add_libs(lo0, p0) }' 'if gas_on = 1 { call add_libs(lo0, p0) }'
+    row test:checks junk 'inc lo0.junks' ''
+    row test:checks junk_line 'call junk(s0.line, s0.x_scratch)' ''
+    row test:checks junk_line 'call junk(s0.line, RCX)' ''
+    row test:checks junk_div 'if i = 1 { mov RDX, id }' ''
+    row test:checks junk_div 'mov s0.n_scratch, id' 'mov 0, id'
+    row test:entry1 test_place 'mov 2, pl0.is_stack' ''
+    row test:checks test_call 'if after0 != 0 { call test_same(RSP) }' ''
+    row test:checks call_keeps 'if d.has_result != 0 && d.result_reg = r { return }' ''
+    row test:checks junk_begin 'if taken = i { mov 0, y }' ''
+    row test:checks lower_branch 'call junk(s0.line, s0.x_scratch)' ''
+    row test:checks lower_branch 'if s0.kind = S_IF { call junk(s0.else_line, s0.x_scratch) }' ''
+    row test:checks walk_if 'mov XMM15, s0.x_scratch' ''
+    row test:checks lower_test 'if ran != 0 || w > 0 { call junk(line, R11) }' 'if ran != 0 { call junk(line, R11) }'
+    row test:checks lower_test 'if ran != 0 || w > 0 { call junk(line, R11) }' 'if w > 0 { call junk(line, R11) }'
+    row test:checks dec_test 'if addrs != 0 { call junk(c0.line, R11) }' ''
+    row test:checks lower_func 'if lo0.tests != 0 { add TEST_SLOTS, y }' ''
+    row test:deccall junk_top 'if ty.bits >= 64 || ty.letter = '\''*'\'' { return }' 'if ty.bits >= 32 || ty.letter = '\''*'\'' { return }'
+    row test:ccalls junk_top 'not mask' ''
+    row test:raw lower_asm 'call junk_changes(s0.asm_decl, s0.body.close_line)' ''
+    row test:checks emit_call 'if y != 0 { call junk(s0.line, R11) }' ''
+    row both:checks lower_func 'mov 0, lo0.junks' ''
+    row both:checks lower_func 'mov 0, lo0.nfails' ''
+    row check:ccalls keep_result 'call prepare_mem(pl, R11, R11)' ''
     # Decimals
     row dec scratch_pick 'if via0 = REG_NONE || via0 >= XMM0 {' 'if via0 = REG_NONE {'
     row dec xmm_place 'if s0.via_reg != REG_NONE && s0.via_reg >= XMM0 { mov s0.via_reg, reg }' ''
@@ -161,23 +212,29 @@ rows() {
 assembly() {
     mkdir -p "$3"
     cp self/asm/*.j10 "$3/"
-    AS_SAVE=$4 PATH="$PWD/$top/bin:$PATH" timeout 20 "$1" build "$3/$2.j10" > /dev/null 2>&1
+    AS_SAVE=$4 PATH="$PWD/$top/bin:$PATH" timeout 20 "$1" build $flag "$3/$2.j10" > /dev/null 2>&1
     rm -rf "$3"
 }
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    ./jp10 asm "self/asm/$2.j10" > "$3/c.out" 2>&1
+    name=${2#*:}
+    flag=
+    case $2 in check:* | both:*) flag=--check ;; esac
+    JP10_TEST_BUILD=0
+    case $2 in test:* | both:*) JP10_TEST_BUILD=1 ;; esac
+    export JP10_TEST_BUILD
+    ./jp10 asm $flag "self/asm/$name.j10" > "$3/c.out" 2>&1
     cs=$?
-    timeout 20 "$1" asm "self/asm/$2.j10" > "$3/j.out" 2>&1
+    timeout 20 "$1" asm $flag "self/asm/$name.j10" > "$3/j.out" 2>&1
     [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" || return 1
     # Some tests are for what ./jp10 refuses.
     [ "$cs" -eq 0 ] || return 0
-    grep -q '^program ' "self/asm/$2.j10" || return 0
+    grep -q '^program ' "self/asm/$name.j10" || return 0
     # The same folder for both: its name is in the .s.
     rm -f "$3/c.s" "$3/j.s"
-    assembly ./jp10 "$2" "$3/b" "$3/c.s"
-    assembly "$1" "$2" "$3/b" "$3/j.s"
+    assembly ./jp10 "$name" "$3/b" "$3/c.s"
+    assembly "$1" "$name" "$3/b" "$3/j.s"
     [ -f "$3/c.s" ] || { echo "no .s of $2"; exit 2; }
     cmp -s "$3/c.s" "$3/j.s"
 }

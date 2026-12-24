@@ -200,3 +200,21 @@ Growth is 3,040 words. The stop is 5,012.
 It found a fault in `./jp10`, not fixed here: an `if` on two decimals that need two registers for their addresses, as in `if a[i] < b[j]` with `i32` indexes, stops with "internal error ... This is a bug in jp10". A test on whole numbers says "this test needs two scratch registers, and if has no via". `self/check` stops with the words of `./jp10`, until `./jp10` has a better message.
 
 `sh self/test.sh`: listing 1014 files, all matched, 744 of them refused. `.s`: 181 built, all matched. `sh self/broken.sh`: 128 of 128 caught. `self/check` builds `self/check.j10`, and the program is the same, byte for byte, as the one `./jp10` builds.
+
+## Piece 5, --check and the test build
+
+In. `self/check asm --check FILE` and `self/check build --check FILE` test what `./jp10` tests: an index into an array of known length, the count of a shift, a division, and an overflow the program does not test itself. `JP10_TEST_BUILD=1` makes the test build: junk in every register that an instruction or a call may destroy, and a test after each call that the callee kept the registers it has to keep. The two work together.
+
+A test is a compare and a jump to a place after the function, which loads its message and goes on to `.Lcheck`. That routine is in the program once, from the table `check_code`. The strings of a function get their numbers as they are lowered now, since a message of `--check` takes a number too. So `number_texts`, `next_text` and `texts_in` are gone.
+
+Growth is 4,105 words, with `self/ptree.j10`. By the C line ranges above, 2,026 of them are piece 5, whose stop is 2,908. The junk, the counts, the division and the calls are arms in functions of the other pieces: 1,976 words to piece 2, 40 to piece 3, 18 to piece 4 and 45 to piece 1.
+
+`self/atest.sh` compares each file `./jp10` accepts three more times: with `--check`, in the test build, and with both. One comparison is left out, the listing of `self/check.j10` in the test build, alone and with `--check`: `./jp10` takes 100 seconds for each. Its `.s` is compared in every mode.
+
+`self/asm/checks.j10` is the test, with 48 rows in `self/broken.sh`, which can name a mode: `check:NAME`, `test:NAME` or `both:NAME`. The programs of `tests/checks` were also built both ways in every mode and run: the same output and the same status.
+
+Random programs found one fault: the result of a call of C that goes to an array was widened before its index was tested, and `./jp10` does it after. `self/asm/ccalls.j10` has the case.
+
+Found in `./jp10`, not changed: `--check` does not test an index in an argument, as in `call print(list[i])`. With `i` past the end it prints what lies after the array. `docs/reference.md` says that variable indexes are tested. `self/check` does the same as `./jp10`.
+
+`sh self/test.sh`: listing 1015 files, all matched, 744 of them refused. `.s`: 182 built, all matched. In the other modes: 1369 comparisons, all matched. With 2 jobs it takes 9 minutes. `sh self/broken.sh`: 176 of 176 caught.

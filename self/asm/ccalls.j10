@@ -13,6 +13,7 @@ data    small : i8 = -3
 
 buffers line : u8[100]
         pair : Pair
+        wides : i64[4]
 
 text    how = "%d %d %ld %s %c %d %d\n"
 
@@ -25,7 +26,7 @@ functions
     deep(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    small, count, words
-        changes line, total, pair
+        changes line, total, pair, wides
     exit_code(rdi n: i64)
         returns rax i64
     start(rsi count_given: i64, rdi given: **u8)
@@ -85,6 +86,9 @@ function deep {
         mov snprintf(line, 100, "%ld %ld\n", -1, 5000000000), got
         mov narrow(small, b, here, pair.high, words[k], 7, odd[1] as i8, b, here, pair.wide, -5, line, "text", order), sum
         mov sum, total
+        # An index to test, and a result to widen
+        mov 1, k
+        mov abs(-3), wides[k]
     }
 }
 

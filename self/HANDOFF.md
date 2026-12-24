@@ -8,7 +8,7 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`, and `asm` blocks. Its stop is 6,700 words, measured from `b431843`, and 4,962 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 14,568 with calls of C. Linking a C program with gcc, 516 words, counts to piece 6. Piece 4, decimals, is done: 3,040 words, and its stop is 5,012. The listing: 1014 files, all matched; 744 of them are files `./jp10` refuses. The `.s`: 181 programs, all matched, to the byte.
+Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`, and `asm` blocks. Its stop is 6,700 words, measured from `b431843`, and 4,962 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which was at 14,568 with calls of C, and 1,976 more came with piece 5. Linking a C program with gcc, 516 words, counts to piece 6. Piece 4, decimals, is done: 3,040 words, and its stop is 5,012. Piece 5, `--check` and the test build, is done: 2,026 words, and its stop is 2,908. The listing: 1015 files, all matched; 744 of them are files `./jp10` refuses. The `.s`: 182 programs, all matched, to the byte. With `--check` and in the test build: 1369 comparisons, all matched.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 
@@ -20,7 +20,7 @@ Nothing of the language is later: every function is lowered.
 
 The frame is the slots of C's arguments, those of `preserve`, and then the named stack, rounded up to 8 bytes. In a program that uses C, `start` is `main`, and every frame is 8 past a multiple of 16.
 
-`--check` and the test build are piece 5. The rest of the build driver is piece 6. `self/check build` still uses `system`, as the C tool does.
+The rest of the build driver is piece 6. `self/check build` still uses `system`, as the C tool does.
 
 ## What blocks the most files
 
@@ -60,6 +60,8 @@ The last `return` emits no `jmp`: `drop_jump` takes it back, and the `.loc` with
 A function that calls itself only gets a warning for a register in `changes` that nothing but that call destroys: `preserve` it instead.
 
 `gas_on` is 0 for a listing printed at once, 1 for a `.s` in `gasb`, 2 for a listing in `gasb`.
+
+With `--check` a string takes its number when it is lowered, among the messages: do not number strings ahead.
 
 Set `TMPDIR` to the relative path `self/scratch`. An absolute path under the repo makes `where` look later: C strips a prefix of the current directory, and this checker does not. Do not put scratch in `/tmp`. Do not write `tests/out/` or `/tmp` while `make check` or `make test` runs. `self/scratch/` is gitignored.
 

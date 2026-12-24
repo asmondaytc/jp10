@@ -22,7 +22,7 @@ case $JOBS in
     ''|0|*[!0-9]*) echo "self/test.sh: JP10_JOBS is a number from 1" >&2; exit 2 ;;
 esac
 CPARTS=24
-APARTS=4
+APARTS=24
 
 # Once, here: the parts read self/check while others run.
 echo "building the JP10 checker"

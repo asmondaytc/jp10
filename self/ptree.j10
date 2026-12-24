@@ -283,6 +283,9 @@ struct  public Expr {
             div_bits: i64                # 1 when the divisor is moved first,
             scratch: i64[3]              # the size it is done in, its scratch
             answer_type: *Type[2]        # registers, and what each answer is
+            n_scratch: i64               # how many scratch registers the line has,
+            x_scratch: i64               # and the xmm one, or REG_NONE
+            overflow_used: i64           # a jo or jno reads this one's flags
         }
         public RegEntry {
             reg: i64
@@ -5340,6 +5343,7 @@ function new_stmt {
         mov kk, slot.kind
         mov ln, slot.line
         mov REG_NONE, slot.via_reg
+        mov REG_NONE, slot.x_scratch
         mov sizeof(Arg), el
         imul MAX_ARGS, el
         mov heap_new(el) as *Arg, ap
