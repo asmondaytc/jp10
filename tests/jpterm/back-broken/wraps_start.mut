@@ -1,0 +1,7 @@
+# What of a line is in the ring already is not wrapped with the rest.
+file jpscreen.j10
+old
+        if joins != 0 && k > 0 {
+new
+        if joins != 0 && k > 1000 {
+end

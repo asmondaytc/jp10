@@ -1,7 +1,8 @@
 # Lines that come back are not joined with the row after them any more.
 file jpscreen.j10
 old
-                    or marks, last.style
+            mov s.line_marks, u
+            if u != 0 { mov 1, p.goes }
 new
-                    or 0, last.style
+            mov s.line_marks, u
 end

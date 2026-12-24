@@ -48,6 +48,13 @@ const   public MOST_COLS  = 1000
         AT_LOST   = 5                  # one that makes no sense, to its end
         AT_OSC    = 6                  # after ESC ]
         AT_STRING = 7                  # after ESC P, X, ^ or _
+        public SPOT_OWN = 2
+        SPOTS     = SPOT_OWN + 4
+        public AFTER = 4096            # as a spot's x: after the line, with its end
+        MOST_BACK = 1000               # rows of one line that come back from the ring to be wrapped
+        MOVED     = 0x10000000000      # more than there are rows, for spots on their way:
+        KEPT      = 0x20000000000      # one that has moved, and one that will not
+        public ALL_ROWS = 0x7FFFFFFFFFFFFFFF
 
 struct  public Saved {                 # what ESC 7 saves
             x       : i64
@@ -60,6 +67,34 @@ struct  public Saved {                 # what ESC 7 saves
             shift   : i32
             sets    : u8[2]
             _pad    : u8[6]
+        }
+        public Spot {                  # a cell of a line, by the line's number
+            x : i64
+            y : i64                    # -1: none
+        }
+        Piece {                        # a row before it is wrapped again, from the ring or the screen
+            cells : *Cell
+            ends  : i64                # where its text ends
+            all   : i64                # and its last cell
+            goes  : i32                # 1: its line goes on in the next one
+            stays : i32                # 1: the cursor's line, which is not wrapped
+        }
+        Wrap {                         # while the main screen is wrapped again
+            to    : *Cell              # the new rows
+            wide  : i64
+            high  : i64
+            pieces : *Piece
+            count : i64
+            head  : i64                # so many of them come from the ring
+            first : i64                # the row that is to be the screen's first
+            real  : i32                # 0: only to know how many rows there are
+            joined : i32               # 1: the line goes on in the next piece
+            row   : i64                # the one it is at; -1 before the first
+            used  : i64                # and its cells so far
+            at    : *Cell              # which are here
+            top_row : i64              # where the screen's old first row is now,
+            cursor_row : i64           # and the cursor's
+            cursor : i64               # which piece that is
         }
         public Screen {
             cols     : i64
@@ -112,11 +147,17 @@ struct  public Saved {                 # what ESC 7 saves
             kept     : *Ring           # the lines that went off the top, or 0
             wrote_from : i64           # which of them were written before they went, from the
             wrote_to : i64             # first to the last; none when from is the larger
+            line_from : i64            # these lines of the ring are one line, or the start of
+            line_upto : i64            # it, as line_first found last; none when from is larger
             old_is   : i64             # the one in old_cells, or -1, and the same two of it
             old_wide : i64
             line_wide : i64            # of the line that screen_line gave: its cells,
             line_marks : u32           # and its CELL_JOINED and CELL_SKIP
             old_marks : u32
+            spots    : Spot[SPOTS]     # what screen_size moves with the text: the cursors, and
+                                       # from SPOT_OWN on any the program likes
+            cut_from : i64             # the lines it had to cut, from the first to the last
+            cut_to   : i64
             old_cells : Cell[MOST_COLS]            # a line that is off the screen
             packed   : u8[16 * MOST_COLS + 8]
             tabs     : u8[MOST_COLS]
@@ -139,8 +180,13 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     public screen_end(rdi s: *Screen)  # safe twice
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    # Another number of columns and rows.  Lines are cut or made longer, and
-    # go up as far as the cursor needs.  When it says -1 nothing has changed.
+    # Another number of columns and rows.  On the main screen lines are wrapped
+    # again, but for the one the cursor is in: shells draw it again from as many
+    # rows up as it had.  That one is cut or made longer, as all are on the other
+    # screen.  Rows go up as far as the cursor needs.  The lines in the ring stay
+    # as they are, but for those that come down.  s.spots go with their cells:
+    # y is -1 when there is no such line any more.  When it says -1 nothing
+    # has changed.
     public screen_size(rdi s: *Screen, rsi cols: i64, rdx rows: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -164,6 +210,29 @@ functions
     public screen_line(rdi s: *Screen, rsi number: i64)
         returns rax reads *Cell
         changes rcx, rdx, rsi, rdi, r8-r11
+    # The same, and where the text of the line ends: before the empty cells at
+    # its end, or, when it goes on, before a cell that is not in it.
+    public screen_ends(rdi s: *Screen, rsi number: i64, rdx cells: *reads *Cell)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The lines in the ring have the widths they were written with, and are cut
+    # into rows of s.cols when they are shown.  A row is known by its first cell.
+    # This goes n rows down from at, but not past to, or past the ring, and says
+    # how many it went.
+    public screen_down(rdi s: *Screen, rsi at: *Spot, rdx n: i64, rcx to: reads *Spot)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public screen_up(rdi s: *Screen, rsi at: *Spot, rdx n: i64)      # and n up, up to the first there is
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public screen_row_of(rdi s: *Screen, rsi at: *Spot)    # from any cell to the first of its row
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public screen_along(rdi s: *Screen, rsi at: *Spot, rdx n: i64)     # n cells further in its row
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    # The row that starts at at, as it is shown, into s.cols cells.  part: 0, or a
+    # spot and the one after the last; the cells between them have CELL_JOINED.
+    public screen_show(rdi s: *Screen, rsi at: reads *Spot, rdx to: *Cell, rcx part: reads *Spot)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     # Was one of these lines written since the last screen_watch?
     public screen_watch(rdi s: *Screen)
         changes rcx
@@ -184,8 +253,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     forget(rbx s: *Screen)             # the ring is empty
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    bring_back(rbx s: *Screen, rdi at: *Cell, rbp cols: i64, r14 n: i64)     # the newest n lines
-        changes rax, rcx, rdx, rsi, rdi, r8-r11    # of the ring, into rows of so many cells
+    public screen_joins(rbx s: *Screen, rsi number: i64)       # does this line of the ring go on in the next?
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+    line_first(rbx s: *Screen, rsi number: i64)    # its first piece that is still there
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
     split(rbx s: *Screen, rcx x: i64, rdx y: i64)   # no wide character lies across the left edge of x
         changes rax, rcx
     erase(rbx s: *Screen, rdx y: i64, r8 from: i64, r9 to: i64)  # row y, from up to to
@@ -260,6 +333,34 @@ functions
         uses    drawing, styles, wide_from, wide_to, wide_is
     lay_out(rdi into: **Cell, rsi at: *Cell, rdx cols: i64, r8 rows: i64)    # where each row is
         changes rax, rcx, rsi
+    # What wraps the main screen again:
+    take(rbx s: *Screen, rdi from: i64, rsi n: i64, rdx into: *Piece)          # so many lines of the ring,
+        returns rax at: *u8            # and where their cells are: heap_free it; 0: no memory
+        changes rcx, rdx, rsi, rdi, r8-r11
+    row_done(rbx s: *Screen, rbp w: *Wrap, rdi marks: u32)     # the last cell gets these
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    row_next(rbx s: *Screen, rbp w: *Wrap)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    copy(rbp w: *Wrap, rsi from: reads *Cell, rcx n: i64)      # to the end of the row
+        changes rax, rcx, rdx, rsi, rdi
+    spots_go(rbx s: *Screen, rbp w: *Wrap, rdi piece: i64, rsi from: i64, rdx to: i64, rcx x: i64)
+        changes rax, rcx, rdx, r8, r9, r11     # the spots on these of its cells are at x and after it now
+    flow(rbx s: *Screen, rbp w: *Wrap)             # all pieces into rows
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    rows_as_pieces(rbx s: *Screen, rdi p: *Piece)
+        changes rax, rcx, rdi, r8, r9, r10, r11
+    pieces_from(rbx s: *Screen, rbp w: *Wrap, rdi mem: *u8, rsi back: i64)     # back of them from the ring
+        changes rax, rdi
+    first_row(rbx s: *Screen, rsi w: reads *Wrap, rdi full: i32)
+        returns rax row: i64           # below 0: there is room for so many more
+        changes rcx, rdx
+    spots_out(rbx s: *Screen, rbp w: *Wrap)        # from rows to lines again
+        changes rax, rcx, rdx, r8, r9, r11
+    spots_cut(rbx s: *Screen, rsi base: i64, r15 up: i64, rbp cols: i64, r12 rows: i64)    # on the other screen
+        changes rax, rcx, rdx, rsi, r8, r11
+    wrap(rbx s: *Screen, rdi to: *Cell, rsi wide: i64, rdx high: i64)
+        returns rax i64                # 0, or -1: no memory, and nothing has changed
+        changes rcx, rdx, rsi, rdi, r8-r11
     trim(rbx s: *Screen, rbp cols: i64)                          # no wide character lies across a new edge
         changes rax, rcx, rdx
     carry(rbx s: *Screen, rdx to: *Cell, r9 from: reads **Cell, rbp cols: i64, r12 rows: i64, r15 up: i64)
@@ -433,69 +534,13 @@ function forget {
     if s.kept = 0 { return }
     mov s.kept, r
     call ring_clear(r)
-}
-
-# The oldest of them goes in the first row.  A line of another width is cut,
-# or is no longer one with the row after it.
-function bring_back {
-    stack size : i64
-    regs  r12 to   : *Cell
-          r13 no   : i64
-          r15 left : i64
-          rdi r    : *Ring
-          rsi m    : i64
-          rdx sp   : *i64
-          rax p    : reads *u8
-          rcx keep : reads *u8
-          rax v    : i64
-          rax marks : u32
-          rcx last : *Cell
-          rdi from : reads *u8
-          rsi into : *Cell
-
-    preserve r12, r13, r15 {
-        mov at, to
-        mov s.kept, r
-        mov r.next, no
-        sub n, no
-        mov n, left
-        loop {
-            cmp 0, left
-            jle break
-            mov s.kept, r
-            lea size, sp
-            mov ring_get(r, no, sp), p
-            if p != 0 {                # it is there: they were counted
-                mov p, from
-                preserve rdi {
-                    mov to, into
-                    mov line_unpack(from, into, cols), v
-                }
-                if v = cols {
-                    mov line_marks(from), marks
-                    mov cols, m
-                    dec m
-                    imul sizeof(Cell), m
-                    mov to, last
-                    add m, last
-                    or marks, last.style
-                }
-            }
-            mov cols, m
-            imul sizeof(Cell), m
-            add m, to
-            inc no
-            dec left
-        }
-        mov s.kept, r
-        call ring_cut(r, n)
-        mov -1, s.old_is
-    }
+    mov -1, s.line_upto
 }
 
 function screen_keep {
     mov ring, s.kept
     mov -1, s.old_is
+    mov -1, s.line_upto
 }
 
 function screen_base {
@@ -587,6 +632,417 @@ function screen_line {
         mov u, t.line_marks
         lea t.old_cells, at
         return at
+    }
+}
+
+function screen_ends {
+    regs  rbx t : *Screen
+          r12 out : *reads *Cell
+          rax c : reads *Cell
+          rdi at : reads *Cell
+          rdx v : u32
+
+    preserve rbx, r12 {
+        mov s, t
+        mov cells, out
+        mov screen_line(s, number), c
+        mov c, out[0]
+        mov c, at
+        mov t.line_wide, n
+        if t.line_marks != 0 {
+            test CELL_SKIP, t.line_marks
+            jz { dec n }
+            return
+        }
+        loop {
+            cmp 0, n
+            je break
+            mov at[n - 1].ch, v
+            if v != 0 && v != ' ' { break }
+            if v = 0 {                 # half of a wide one, or nothing
+                test CELL_TAIL, at[n - 1].style
+                jz { break }
+            }
+            dec n
+        }
+    }
+}
+
+# ---- the lines of the ring as rows -----------------------------------------------
+function screen_joins {
+    stack size : i64
+    regs  rdi r  : *Ring
+          rdx sp : *i64
+          rax p  : reads *u8
+          rdi from : reads *u8
+          rax v  : u32
+
+    mov s.kept, r
+    lea size, sp
+    mov ring_get(r, number, sp), p
+    if p = 0 { return 0 }
+    mov p, from
+    mov line_marks(from), v
+    if v != 0 { return 1 }
+    return 0
+}
+
+function line_first {
+    stack upto : i64
+    regs  r12 no : i64
+          rax v  : i32
+          rax n  : i64
+          rdi r  : reads *Ring
+
+    if number >= s.line_from && number <= s.line_upto {
+        mov s.kept, r
+        mov s.line_from, n
+        if n < r.first { mov r.first, n }
+        return n
+    }
+    preserve r12 {
+        mov number, upto
+        mov number, no
+        loop {
+            mov s.kept, r
+            if no <= r.first { break }
+            mov no, number
+            dec number
+            mov screen_joins(s, number), v
+            if v = 0 { break }
+            dec no
+        }
+        mov no, s.line_from
+        mov upto, n
+        mov n, s.line_upto
+        return no
+    }
+}
+
+function screen_down {
+    stack size : i64
+          most : i64
+          to_x : i64
+          to_y : i64
+          base : i64
+          ends : i64                   # of this piece's text
+          goes : i32                   # 1: the line goes on in the next piece
+          cells : reads *Cell          # 0: all are one cell wide
+    regs  rbx t    : *Screen
+          rbp spot : *Spot
+          r12 x    : i64
+          r13 no   : i64
+          r14 made : i64
+          r15 used : i64               # cells of the row so far
+          rax v    : i64
+          rax u    : u32
+          rdi r    : *Ring
+          rdi from : reads *u8
+          rax p    : reads *u8
+          rdx sp   : *i64
+          rdx cp   : *reads *Cell
+          rsi m    : i64
+          rcx k    : i64
+          rdx c    : reads *Cell
+
+    if s.kept = 0 { return 0 }
+    preserve rbx, rbp, r12, r13, r14, r15 {
+        mov s, t
+        mov at, spot
+        mov n, most
+        mov to.x, v
+        mov v, to_x
+        mov to.y, v
+        mov v, to_y
+        mov t.kept, r
+        mov r.next, v
+        mov v, base
+        mov spot.x, x
+        mov spot.y, no
+        mov 0, made
+        mov 0, used
+        loop {                         # piece by piece
+            if used = 0 {
+                mov no, spot.y
+                mov x, spot.x
+                if made >= most || no >= base || no > to_y || (no = to_y && x >= to_x) { return made }
+            }
+            if no >= base {            # the screen begins with a row of its own
+                mov no, spot.y
+                mov 0, spot.x
+                inc made
+                return made
+            }
+            mov t.kept, r
+            lea size, sp
+            mov ring_get(r, no, sp), p
+            if p = 0 { return made }   # it is there: skip
+            mov p, from
+            preserve rdi { mov line_marks(from), u }
+            mov 0, goes
+            if u != 0 { mov 1, goes }
+            mov size, m
+            mov line_short(from, m), v
+            mov 0, cells
+            if v < 0 {
+                lea cells, cp
+                mov screen_ends(t, no, cp), v
+            }
+            mov v, ends
+            loop {                     # and in it row by row
+                mov ends, v
+                sub x, v
+                mov t.cols, k
+                sub used, k
+                if v < k {             # the rest of it is not a whole row
+                    add v, used
+                    if goes = 0 {
+                        inc made
+                        mov 0, used
+                    }
+                    inc no
+                    mov 0, x
+                    break
+                }
+                mov cells, c
+                if c != 0 {
+                    mov x, v
+                    add k, v
+                    dec v
+                    test CELL_WIDE, c[v].style
+                    jz {               # that goes into the next row
+                        dec k
+                        if k = 0 && used = 0 { mov 2, k }          # one column: it has no place at all
+                    }
+                }
+                add k, x
+                inc made
+                mov 0, used
+                if x >= ends {
+                    inc no
+                    mov 0, x
+                    break
+                }
+                if made >= most || no > to_y || (no = to_y && x >= to_x) { break }
+            }
+        }
+    }
+}
+
+function screen_up {
+    stack here : Spot
+          left : i64
+          went : i64
+          first : i64
+    regs  rbx t    : *Screen
+          rbp spot : *Spot
+          rdi r    : reads *Ring
+          rdi t_   : *Screen
+          rsi q    : i64
+          rsi h    : *Spot
+          rcx upto : reads *Spot
+          rax v    : i64
+          rdx m    : i64
+
+    if s.kept = 0 { return 0 }
+    preserve rbx, rbp {
+        mov s, t
+        mov at, spot
+        mov n, left
+        mov 0, went
+        loop {                         # line by line
+            cmp 0, left
+            jle break
+            mov spot.y, q
+            if spot.x = 0 { dec q }
+            mov t.kept, r
+            if q < r.first { break }
+            mov line_first(t, q), v
+            mov v, first
+            mov v, here.y
+            mov 0, here.x
+            mov t, t_
+            lea here, h
+            mov spot, upto
+            mov screen_down(t_, h, ALL_ROWS, upto), v              # how many rows of it are above
+            if v > left {
+                mov v, m
+                sub left, m
+                mov left, v
+                add v, went
+                mov 0, left
+                mov first, v
+                mov v, here.y
+                mov 0, here.x
+                mov t, t_
+                lea here, h
+                mov spot, upto
+                call screen_down(t_, h, m, upto)
+                mov here.x, v
+                mov v, spot.x
+                mov here.y, v
+                mov v, spot.y
+                break
+            }
+            add v, went
+            sub v, left
+            mov first, v
+            mov v, spot.y
+            mov 0, spot.x
+        }
+        return went
+    }
+}
+
+function screen_row_of {
+    stack here  : Spot
+          upto  : Spot
+          first : i64
+    regs  rbx t    : *Screen
+          rbp spot : *Spot
+          rdi t_   : *Screen
+          rsi q    : i64
+          rsi h    : *Spot
+          rcx u    : reads *Spot
+          rax v    : i64
+          rdx m    : i64
+
+    preserve rbx, rbp {
+        mov s, t
+        mov at, spot
+        mov spot.y, q
+        mov line_first(t, q), v
+        mov v, first
+        mov v, here.y
+        mov 0, here.x
+        mov spot.y, v
+        mov v, upto.y
+        mov spot.x, v
+        inc v
+        mov v, upto.x
+        mov t, t_
+        lea here, h
+        lea upto, u
+        mov screen_down(t_, h, ALL_ROWS, u), v
+        mov v, m
+        dec m
+        mov first, v
+        mov v, spot.y
+        mov 0, spot.x
+        mov t, t_
+        mov spot, h
+        lea upto, u
+        call screen_down(t_, h, m, u)
+    }
+}
+
+function screen_show {
+    stack ends : i64
+          cells : reads *Cell
+          left : i64                   # cells to do
+    regs  rbx t    : *Screen
+          rbp put_ : *Cell
+          r12 x    : i64
+          r13 no   : i64
+          r14 from : reads *Spot
+          rdi t_   : *Screen
+          rdi r    : reads *Ring
+          rdx cp   : *reads *Cell
+          rcx c    : reads *Cell
+          rax v    : i64
+          rax u    : u32
+          rdx past : i32               # 1: after the text of the line, or of the row
+
+    preserve rbx, rbp, r12, r13, r14 {
+        mov s, t
+        mov to, put_
+        mov at.x, x
+        mov at.y, no
+        mov part, from
+        mov t.cols, v
+        mov v, left
+        loop {                         # piece by piece
+            mov t, t_
+            lea cells, cp
+            mov screen_ends(t_, no, cp), v
+            mov v, ends
+            mov 0, past
+            loop {
+                if x >= ends {
+                    if t.line_marks != 0 {
+                        mov t.kept, r
+                        mov no, v
+                        inc v
+                        if v < r.next { break }
+                    }
+                    mov 1, past
+                }
+                mov x, v
+                imul sizeof(Cell), v
+                mov cells, c
+                add v, c
+                if past = 0 {
+                    test CELL_WIDE, c.style
+                    jz { if left = 1 { mov 1, past } }         # it is in the next row
+                }
+                mov ' ', put_.ch
+                mov 0, put_.fore
+                mov 0, put_.back
+                mov 0, put_.style
+                if x < t.line_wide && (past = 0 || (x >= ends && t.line_marks = 0)) {
+                    mov c.ch, u
+                    mov u, put_.ch
+                    mov c.fore, u
+                    mov u, put_.fore
+                    mov c.back, u
+                    mov u, put_.back
+                    mov c.style, u
+                    and CELL_LOOKS, u
+                    mov u, put_.style
+                }
+                if from != 0 {
+                    if (no > from[0].y || (no = from[0].y && x >= from[0].x)) && (no < from[1].y || (no = from[1].y && x < from[1].x)) { or CELL_JOINED, put_.style }
+                }
+                inc x
+                add sizeof(Cell), put_
+                dec left
+                if left = 0 { return }
+            }
+            inc no
+            mov 0, x
+        }
+    }
+}
+
+function screen_along {
+    stack left : i64
+          cells : reads *Cell
+    regs  rbx t    : *Screen
+          rbp spot : *Spot
+          rdx cp   : *reads *Cell
+          rax v    : i64
+          rdi r    : reads *Ring
+          rcx k    : i64
+
+    preserve rbx, rbp {
+        mov s, t
+        mov at, spot
+        mov n, left
+        loop {
+            lea cells, cp
+            mov screen_ends(t, spot.y, cp), v
+            sub spot.x, v
+            if left < v || t.line_marks = 0 { break }
+            mov t.kept, r
+            mov spot.y, k
+            inc k
+            if k >= r.next { break }
+            sub v, left
+            mov k, spot.y
+            mov 0, spot.x
+        }
+        mov left, v
+        add v, spot.x
     }
 }
 
@@ -2060,6 +2516,709 @@ function lay_out {
     } jl
 }
 
+# ---- wrapping again -------------------------------------------------------------
+function take {
+    stack left  : i64
+          cells : reads *Cell
+          base  : *u8
+          many  : i64
+    regs  rbp p    : *Piece
+          r12 no   : i64
+          r13 put_ : *Cell
+          r14 all  : i64
+          rax v    : i64
+          rax u    : u32
+          rax m    : *u8
+          rsi size : i64
+          rdi t    : *Screen
+          rdx cp   : *reads *Cell
+          rsi c    : reads *u64
+          rdi o    : *u64
+          rcx k    : i64
+
+    preserve rbp, r12, r13, r14 {
+        mov into, p
+        mov from, no
+        mov n, many
+        mov n, left
+        mov 0, all
+        loop {                         # how many cells
+            mov s, t
+            call screen_line(t, no)
+            add s.line_wide, all
+            inc no
+            dec left
+        } jne
+        sub many, no
+        mov all, size
+        imul sizeof(Cell), size
+        mov heap_alloc(size), m
+        mov m, base
+        if m = 0 {
+            mov 0, at
+            return
+        }
+        mov m as *Cell, put_
+        mov many, v
+        mov v, left
+        loop {
+            mov s, t
+            lea cells, cp
+            mov screen_ends(t, no, cp), v
+            mov v, p.ends
+            mov put_, p.cells
+            mov s.line_wide, v
+            mov v, p.all
+            mov 0, p.stays
+            mov 0, p.goes
+            mov s.line_marks, u
+            if u != 0 { mov 1, p.goes }
+            mov cells as reads *u64, c
+            mov put_ as *u64, o
+            mov s.line_wide, k
+            imul sizeof(Cell), k
+            add k, put_
+            shr 3, k as u64
+            loop {
+                mov c[k - 1], v as u64
+                mov v as u64, o[k - 1]
+                dec k
+            } jne
+            add sizeof(Piece), p
+            inc no
+            dec left
+        } jne
+        mov base, at
+    }
+}
+
+function row_done {
+    regs  rax at  : *Cell
+          rcx k   : i64
+          rdi out : reads *Cell
+
+    if w.real = 0 || w.row < 0 { return }
+    mov w.at, at
+    mov w.wide, k
+    dec k
+    imul sizeof(Cell), k
+    add k, at
+    or marks, at.style
+    if w.row < w.first && s.kept != 0 {
+        mov w.at, out
+        call keep_row(s, out)
+    }
+}
+
+function row_next {
+    regs  rax k  : i64
+          rdi at : *Cell
+          rcx n  : i64
+
+    inc w.row
+    mov 0, w.used
+    if w.real = 0 { return }
+    mov w.row, k
+    sub w.first, k
+    if k >= 0 && k < w.high {
+        imul w.wide, k
+        imul sizeof(Cell), k
+        mov w.to, at
+        add k, at
+        mov at, w.at
+        return                         # it is empty
+    }
+    lea s.old_cells, at                # it goes to the ring, or is below the screen and lost
+    mov at, w.at
+    mov w.wide, n
+    call fill(at, n, COLOR_DEFAULT)
+}
+
+function copy {
+    regs  rdi to  : *Cell
+          rax v   : u32
+          rdx at  : i64
+
+    mov w.used, at
+    add n, w.used
+    if w.real = 0 { return }
+    imul sizeof(Cell), at
+    mov w.at, to
+    add at, to
+    loop {
+        cmp 0, n
+        jle break
+        mov from.ch, v
+        mov v, to.ch
+        mov from.fore, v
+        mov v, to.fore
+        mov from.back, v
+        mov v, to.back
+        mov from.style, v
+        and CELL_LOOKS, v
+        mov v, to.style
+        add sizeof(Cell), from
+        add sizeof(Cell), to
+        dec n
+    }
+}
+
+# While this goes on, a spot that has moved has its row in y, less MOVED, so
+# that it is not taken for one that has not.
+function spots_go {
+    regs  r8  k : i64
+          rax v : i64
+          r9  y : i64
+
+    if w.real = 0 { return }
+    mov 0, k
+    loop {
+        if s.spots[k].y = piece {
+            mov s.spots[k].x, v
+            if v >= from && v < to {
+                sub from, v
+                add x, v
+                mov v, s.spots[k].x
+                mov w.row, y
+                sub MOVED, y
+                mov y, s.spots[k].y
+            }
+        }
+        inc k
+        cmp SPOTS, k
+    } jl
+}
+
+function flow {
+    stack ends : i64                   # of what is copied
+    regs  r12 i    : i64
+          r13 p    : *Piece
+          r14 x    : i64
+          r15 k    : i64
+          rax v    : i64
+          rax g    : i32
+          rax c    : reads *Cell
+          rsi from : reads *Cell
+          rsi x0   : i64
+          rdi many : u32
+          rcx left : i64
+          rdx upto : i64
+
+    preserve r12, r13, r14, r15 {
+        mov -1, w.row
+        mov 0, w.used
+        mov 0, w.joined
+        mov 0, i
+        mov w.pieces, p
+        loop {
+            if w.joined = 0 || p.stays != 0 {          # a row of its own
+                mov 0, many
+                if w.joined != 0 { mov CELL_JOINED, many }
+                call row_done(s, w, many)
+                call row_next(s, w)
+            }
+            mov p.goes, g
+            mov g, w.joined
+            if i = w.head {
+                mov w.row, v
+                mov v, w.top_row
+            }
+            if p.stays != 0 {
+                if i = w.cursor {
+                    mov w.row, v
+                    mov v, w.cursor_row
+                }
+                mov p.all, k
+                if k > w.wide {
+                    mov w.wide, k
+                    mov k, v
+                    dec v
+                    imul sizeof(Cell), v
+                    mov p.cells, from
+                    add v, from
+                    test CELL_WIDE, from.style
+                    jz { dec k }       # its other half is cut off, so it goes too
+                    if k < p.ends && w.real != 0 {
+                        mov w.row, v
+                        if v < s.cut_from { mov v, s.cut_from }
+                        mov v, s.cut_to
+                    }
+                }
+                mov p.all, v           # right of it is after it, unless it was full
+                mov v, x
+                if v > p.ends {
+                    call spots_go(s, w, i, x, ALL_ROWS, AFTER)
+                }
+                mov 0, left
+                call spots_go(s, w, i, 0, ALL_ROWS, left)
+                mov p.cells, from
+                call copy(w, from, k)
+                inc i
+                add sizeof(Piece), p
+                cmp w.count, i
+                jge break
+                continue
+            }
+            mov 0, x
+            if p.ends = 0 && p.goes = 0 && w.used >= w.wide {      # an empty row stays one
+                call row_done(s, w, CELL_JOINED)
+                call row_next(s, w)
+            }
+            loop {
+                cmp p.ends, x
+                jge break
+                mov w.wide, k
+                sub w.used, k          # the room there is
+                mov p.ends, v
+                sub x, v
+                if k > v { mov v, k }
+                if k > 0 {
+                    mov x, v
+                    add k, v
+                    dec v
+                    imul sizeof(Cell), v
+                    mov p.cells, from
+                    add v, from
+                    test CELL_WIDE, from.style
+                    jz {
+                        dec k
+                        if w.wide = 1 {            # no place for it at all: an empty one
+                            mov x, x0
+                            add 2, x
+                            mov x, upto
+                            call spots_go(s, w, i, x0, upto, 0)
+                            mov 1, w.used
+                            continue
+                        }
+                    }
+                }
+                if k = 0 {
+                    mov CELL_JOINED, many
+                    if w.used < w.wide { mov CELL_JOINED + CELL_SKIP, many }
+                    call row_done(s, w, many)
+                    call row_next(s, w)
+                    continue
+                }
+                mov x, upto
+                add k, upto
+                mov upto, ends
+                mov w.used, left
+                call spots_go(s, w, i, x, upto, left)
+                mov x, v
+                imul sizeof(Cell), v
+                mov p.cells, from
+                add v, from
+                call copy(w, from, k)
+                mov ends, v
+                mov v, x
+            }
+            # What is after the text: a place there stays as far from it, and of
+            # cells without text that can be seen stay those there is room for.
+            # Of a row that goes on nothing is after the text.
+            mov p.all, x0
+            if x0 = p.ends { inc x0 }
+            mov AFTER, left
+            if p.goes != 0 {
+                mov p.ends, x0
+                inc x0
+                mov w.used, left
+            }
+            mov x0, upto
+            inc upto
+            if p.goes = 0 { mov ALL_ROWS, upto }
+            call spots_go(s, w, i, x0, upto, left)
+            mov w.used, left
+            call spots_go(s, w, i, p.ends, ALL_ROWS, left)
+            if p.goes = 0 {
+                mov w.wide, k
+                sub w.used, k
+                mov p.all, v
+                sub p.ends, v
+                if k > v { mov v, k }
+                mov p.ends, v
+                imul sizeof(Cell), v
+                mov p.cells, from
+                add v, from
+                call copy(w, from, k)
+            }
+            inc i
+            add sizeof(Piece), p
+            cmp w.count, i
+        } jl
+        call row_done(s, w, 0)
+    }
+}
+
+function rows_as_pieces {
+    regs  r8  k    : i64
+          r10 text_ : i64
+          rcx last : reads *Cell
+          rax v    : i64
+          r11 c    : *Cell
+
+    mov 0, k
+    loop {
+        mov s.mains[k], c
+        mov c, p.cells
+        mov c, last
+        mov s.cols, text_
+        mov text_, p.all
+        mov 0, p.goes
+        mov 0, p.stays
+        mov text_, v
+        dec v
+        imul sizeof(Cell), v
+        add v, last
+        test CELL_JOINED, last.style
+        jz {
+            mov 1, p.goes
+            test CELL_SKIP, last.style
+            jz { dec text_ }
+        } else {
+            loop {                     # without the empty cells at the end
+                if last.ch != ' ' {
+                    if last.ch != 0 { break }
+                    test CELL_TAIL, last.style
+                    jz { break }
+                }
+                sub sizeof(Cell), last
+                dec text_
+            } jne
+        }
+        mov text_, p.ends
+        add sizeof(Piece), p
+        inc k
+        cmp s.rows, k
+    } jl
+}
+
+function pieces_from {
+    regs  rax v : i64
+
+    mov MOST_BACK, v
+    sub back, v
+    imul sizeof(Piece), v
+    add v, mem
+    mov mem as *Piece, w.pieces
+    mov back, w.head
+    mov back, v
+    add s.rows, v
+    mov v, w.count
+    mov s.spots[0].y, v
+    if w.real = 0 { add back, v }
+    mov v, w.cursor
+}
+
+# Which row is to be the first on the screen.  The cursor has to be on it.
+# When there was something in the last row there still is, and else the first
+# row stays, unless the window is higher.
+function first_row {
+    regs  rcx grow : i64
+          rdx v    : i64
+
+    mov w.top_row, row
+    mov w.high, grow
+    sub s.rows, grow
+    if full != 0 {
+        mov w.row, v
+        inc v
+        sub w.high, v
+        if v < row { mov v, row }
+    } else {
+        if grow > 0 { sub grow, row }
+    }
+    mov w.cursor_row, v
+    sub w.high, v
+    inc v
+    if row < v { mov v, row }
+}
+
+function spots_out {
+    regs  r8 k    : i64
+          rax v   : i64
+          rdx base : i64
+          r9 y    : i64
+          rcx r   : reads *Ring
+
+    mov 0, base
+    if s.kept != 0 {
+        mov s.kept, r
+        mov r.next, base
+    }
+    sub w.first, base                  # a new row's number
+    if s.cut_to >= 0 {
+        add base, s.cut_from
+        add base, s.cut_to
+    }
+    mov 0, k
+    loop {
+        mov s.spots[k].y, v
+        if v >= KEPT {
+            sub KEPT, v                # it is in the ring, where nothing moved
+        } else {
+            if v < -1 {
+                add MOVED, v
+                mov w.first, y
+                add w.high, y
+                if v >= y { mov -MOVED, v }        # below the screen: there is none
+                if k < SPOT_OWN {      # a cursor: its row of the screen
+                    sub w.first, v
+                    if v < 0 { mov 0, v }
+                } else {
+                    add base, v
+                }
+                if v < 0 { mov -1, v }
+            } else {
+                mov -1, v
+            }
+        }
+        mov v, s.spots[k].y
+        inc k
+        cmp SPOTS, k
+    } jl
+}
+
+# The main screen, into rows of another width at to.  It takes along the start
+# of a line that is in the ring, and as many lines as there is room for.
+function wrap {
+    stack job    : Wrap
+          mem1   : *u8                 # the pieces, and the cells of those from the ring:
+          mem2   : *u8                 # of the first line,
+          mem3   : *u8                 # and of those before it
+          old    : i64                 # the number of the screen's first line
+          was    : i64                 # s.cols
+          joins  : i32                 # 1: the cursor's line is in the first row, and began in the ring
+          full   : i32                 # 1: there was text or the cursor in the last row
+          here   : Spot
+          upto   : Spot
+    regs  rbp w     : *Wrap
+          r12 back  : i64              # how many pieces come from the ring
+          r13 k     : i64
+          r14 p     : *Piece
+          r15 room  : i64
+          rax v     : i64
+          rax g     : i32
+          rax m     : *u8
+          rsi no    : i64
+          rsi many  : i64
+          rdi from  : i64
+          rdi f     : *u8
+          rdi t     : *Screen
+          rdi pp    : *Piece
+          rsi wp    : reads *Wrap
+          rdi all_  : i32
+          rsi h     : *Spot
+          rcx u     : reads *Spot
+          rcx ok    : i32
+          rdx into  : *Piece
+          rdx n     : i64
+          rdi r     : reads *Ring
+          rdi r_    : *Ring
+
+    preserve rbp, r12, r13, r14, r15 {
+        lea job, w
+        mov to, w.to
+        mov wide, w.wide
+        mov high, w.high
+        mov s.cols, v
+        mov v, was
+        mov 0, mem2
+        mov 0, mem3
+        mov 0, back
+        mov 0, v
+        if s.kept != 0 {
+            mov s.kept, r
+            mov r.next, v
+        }
+        mov v, old
+        mov heap_alloc((MOST_BACK + MOST_ROWS) * sizeof(Piece)), m
+        mov m, mem1
+        if m = 0 { return -1 }
+        mov m as *Piece, p             # the rows of the screen, after the place for the others
+        add MOST_BACK * sizeof(Piece), p
+        mov p, pp
+        call rows_as_pieces(s, pp)
+        # the last row: is there anything in it?
+        mov s.spots[0].y, v
+        inc v
+        mov 0, full
+        if v = s.rows { mov 1, full }
+        mov s.rows, k
+        dec k
+        imul sizeof(Piece), k
+        add k, p
+        if p.ends > 0 { mov 1, full }
+        # the cursor's line stays as it is: from its row up, and down
+        mov s.spots[0].y, k
+        mov k, room
+        imul sizeof(Piece), room
+        mov mem1 as *Piece, p
+        add MOST_BACK * sizeof(Piece), p
+        add room, p
+        mov p, pp
+        loop {
+            mov 1, pp.stays
+            inc k
+            if pp.goes = 0 || k >= s.rows { break }
+            add sizeof(Piece), pp
+        }
+        mov s.spots[0].y, k
+        loop {
+            if k = 0 { break }
+            sub sizeof(Piece), p
+            if p.goes = 0 { break }
+            mov 1, p.stays
+            dec k
+        }
+        # the first line may have begun in the ring; k: is it the cursor's?
+        mov 0, joins
+        if old > 0 {
+            mov old, no
+            dec no
+            mov screen_joins(s, no), g
+            mov g, joins
+        }
+        if joins != 0 && k > 0 {
+            mov old, no
+            dec no
+            mov line_first(s, no), v
+            mov old, back
+            sub v, back
+            if back > MOST_BACK { mov MOST_BACK, back }
+            mov old, from
+            sub back, from
+            mov back, many
+            mov mem1 as *Piece, into
+            mov MOST_BACK, v
+            sub back, v
+            imul sizeof(Piece), v
+            add v, into
+            mov take(s, from, many, into), m
+            mov m, mem2
+            if m = 0 {
+                mov mem1, f
+                call heap_free(f)
+                return -1
+            }
+            mov 0, joins
+        }
+        mov 0, w.real
+        call pieces_from(s, w, mem1, back)
+        call flow(s, w)
+        mov w, wp
+        mov full, all_
+        mov first_row(s, wp, all_), room
+        # room for lines before that one, unless it is the cursor's that began there
+        if room < 0 && joins = 0 && back < MOST_BACK {
+            mov old, v
+            sub back, v
+            mov v, upto.y
+            mov 0, upto.x
+            mov v, here.y
+            mov 0, here.x
+            mov w.wide, v
+            mov v, s.cols              # as rows of the new width
+            mov -1, s.old_is
+            mov s, t
+            lea here, h
+            mov room, n
+            neg n
+            mov screen_up(t, h, n), v
+            if v > 0 {
+                mov here.y, no
+                mov line_first(s, no), v
+                mov upto.y, k
+                sub v, k               # so many pieces
+                mov MOST_BACK, v
+                sub back, v
+                if k > v { mov v, k }
+                mov upto.y, v
+                sub k, v
+                mov v, here.y
+                mov 0, here.x
+                mov s, t
+                lea here, h
+                lea upto, u
+                mov screen_down(t, h, ALL_ROWS, u), v
+                add v, room
+                mov was, v
+                mov v, s.cols
+                mov -1, s.old_is
+                mov upto.y, from
+                sub k, from
+                mov k, many
+                mov mem1 as *Piece, into
+                mov MOST_BACK, v
+                sub back, v
+                sub k, v
+                imul sizeof(Piece), v
+                add v, into
+                mov take(s, from, many, into), m
+                mov m, mem3
+                if m = 0 {
+                    mov mem2, f
+                    if f != 0 { call heap_free(f) }
+                    mov mem1, f
+                    call heap_free(f)
+                    return -1
+                }
+                add k, back
+            }
+            mov was, v
+            mov v, s.cols
+            mov -1, s.old_is
+        }
+        if room < 0 { mov 0, room }
+        # nothing can fail from here on
+        mov room, w.first
+        mov 1, w.real
+        mov ALL_ROWS, s.cut_from
+        mov -1, s.cut_to
+        mov SPOT_OWN, k
+        loop {                         # the program's spots are lines, and pieces here
+            mov s.spots[k].y, v
+            if v >= 0 {
+                sub old, v
+                add back, v
+                if v < 0 || s.other != 0 {
+                    mov s.spots[k].y, v
+                    add KEPT, v
+                }
+                mov v, s.spots[k].y
+            }
+            inc k
+            cmp SPOTS, k
+        } jl
+        mov 0, k
+        loop {
+            if s.spots[k].y >= 0 { add back, s.spots[k].y }
+            inc k
+            cmp SPOT_OWN, k
+        } jl
+        if back > 0 {
+            mov s.kept, r_
+            call ring_cut(r_, back)
+            mov -1, s.line_upto
+        }
+        mov w.wide, v
+        mov v, s.cols
+        mov 0, s.written[0]
+        call pieces_from(s, w, mem1, back)
+        call flow(s, w)
+        mov was, v
+        mov v, s.cols
+        mov -1, s.old_is
+        call spots_out(s, w)
+        mov mem1, f
+        call heap_free(f)
+        mov mem2, f
+        if f != 0 { call heap_free(f) }
+        mov mem3, f
+        if f != 0 { call heap_free(f) }
+        return 0
+    }
+}
+
 function trim {
     regs  rdx y : i64
 
@@ -2104,23 +3263,55 @@ function carry {
     }
 }
 
+function spots_cut {
+    regs  r8  k   : i64
+          rax v   : i64
+          rdx now : i64                # the number of the first row
+          rcx r   : reads *Ring
+
+    mov ALL_ROWS, s.cut_from
+    mov -1, s.cut_to
+    if cols < s.cols {                 # what was there is not looked at
+        mov 0, s.cut_from
+        mov ALL_ROWS, s.cut_to
+    }
+    mov 0, now
+    if s.kept != 0 {
+        mov s.kept, r
+        mov r.next, now
+    }
+    mov SPOT_OWN, k
+    loop {
+        mov s.spots[k].y, v
+        if v >= 0 {
+            sub base, v
+            sub up, v
+            if v < 0 || v >= rows { mov -1, v } else { add now, v }
+            mov v, s.spots[k].y
+            mov s.spots[k].x, v
+            if v >= s.cols { mov AFTER, s.spots[k].x }
+        }
+        inc k
+        cmp SPOTS, k
+    } jl
+}
+
 function screen_size {
-    stack down : i64                   # how many come back from the ring
-          row  : i64
-    regs  rdi r     : *Ring
-          rdi gone  : reads *Cell
-          rdi to    : *Cell
-          rdx first : *Cell
+    stack base : i64                   # the number of the first row, before
+    regs  rdi to    : *Cell
+          rdi r_    : reads *Screen
           rbx t     : *Screen
           rbp wide  : i64
           r12 high  : i64
           r13 block : *Cell            # the main screen's rows, and the other's
           r14 half  : *Cell
-          r14 some  : i64
           r15 up    : i64              # how many rows go off the top
           rcx n     : i64
           rcx size  : i64
+          rsi w_    : i64
+          rdx h_    : i64
           rax p     : *u8
+          rax v     : i64
           rax lines : **Cell
           rdx y     : i64
 
@@ -2145,59 +3336,40 @@ function screen_size {
         shl 1, n
         call fill(block, n, COLOR_DEFAULT)
         if t.cells != 0 {
+            mov t, r_
+            mov screen_base(r_), v
+            mov v, base
             # the main screen first, with the row its cursor is in, or was
-            lea t.mains, lines
-            mov lines, t.lines
-            mov t.y, up
-            if t.other != 0 { mov t.saved[0].y, up }
-            sub high, up
-            inc up
-            if up < 0 { mov 0, up }
-            mov 0, down
-            if t.kept != 0 {
-                mov t.kept, r
-                if up > 0 {            # as they are, before they are cut
-                    mov 0, y
-                    mov y, row
-                    loop {
-                        mov t.mains[y], gone
-                        call keep_row(t, gone)
-                        inc row
-                        mov row, y
-                        cmp up, y
-                    } jl
-                } else {               # those that went last come back
-                    mov high, y
-                    sub t.rows, y
-                    if y > 0 {
-                        mov r.next, n
-                        sub r.first, n
-                        if y > n { mov n, y }
-                        mov y, down
-                    }
-                }
+            mov t.saved[0].x, v
+            mov v, t.spots[0].x
+            mov v, t.spots[1].x
+            mov t.saved[0].y, v
+            mov v, t.spots[0].y
+            mov v, t.spots[1].y
+            if t.other = 0 {
+                mov t.x, v
+                mov v, t.spots[0].x
+                mov t.y, v
+                mov v, t.spots[0].y
             }
-            call trim(t, wide)
-            if down > 0 {
-                preserve r14 {
-                    mov down, some
-                    mov block, to
-                    call bring_back(t, to, wide, some)
-                }
+            mov block, to
+            mov wide, w_
+            mov high, h_
+            mov wrap(t, to, w_, h_), v
+            if v < 0 {
+                call heap_free(block as *u8)
+                return -1
             }
-            mov down, n
-            imul wide, n
-            imul sizeof(Cell), n
-            mov block, first
-            add n, first
-            lea t.mains, lines
-            preserve r12 {
-                sub down, high
-                call carry(t, first, lines, wide, high, up)
-            }
-            sub down, up
-            sub up, t.saved[0].y
-            if t.other != 0 {
+            mov t.spots[1].x, v
+            mov v, t.saved[0].x
+            mov t.spots[1].y, v
+            mov v, t.saved[0].y
+            if t.other = 0 {
+                mov t.spots[0].x, v
+                mov v, t.x
+                mov t.spots[0].y, v
+                mov v, t.y
+            } else {
                 lea t.others, lines
                 mov lines, t.lines
                 call trim(t, wide)
@@ -2207,9 +3379,10 @@ function screen_size {
                 if up < 0 { mov 0, up }
                 lea t.others, lines
                 call carry(t, half, lines, wide, high, up)
+                call spots_cut(t, base, up, wide, high)
                 sub up, t.saved[1].y
+                sub up, t.y
             }
-            sub up, t.y
             call heap_free(t.cells as *u8)
         }
         # after a full row, the next character still goes below, or beside it
@@ -2245,6 +3418,8 @@ function screen_start {
         mov s, t
         mov 0, t.kept
         mov -1, t.old_is
+        mov 0, t.line_from
+        mov -1, t.line_upto
         mov 0, t.old_wide
         mov 0, t.old_marks
         mov 0, t.line_wide
@@ -2264,6 +3439,10 @@ function screen_start {
         mov 0, t.new_title
         lea t.mains, lines
         mov lines, t.lines
+        mov -1, t.spots[2].y
+        mov -1, t.spots[3].y
+        mov -1, t.spots[4].y
+        mov -1, t.spots[5].y
         mov screen_size(t, cols, rows), status
         if status < 0 { return status }
         call reset(t)

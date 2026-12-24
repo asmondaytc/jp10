@@ -84,9 +84,6 @@ functions
     char_at(rbx s: *Screen, rdi x: i64, rsi y: i64)    # a space where nothing is
         returns rax u32
         changes rcx, rdx, rsi, rdi, r8-r11
-    row_end(rbx s: *Screen, rsi y: i64)            # after the last cell of its text, and the
-        returns rax n: i64                         # line is the one screen_line has
-        changes rcx, rdx, rsi, rdi, r8-r11
     whole(rbx s: *Screen, rdi x: i64, rsi y: i64)      # x, or the left half of its character
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -183,34 +180,6 @@ function char_at {
         mov at[k].ch, c
         if c = 0 { return ' ' }
         return c
-    }
-}
-
-function row_end {
-    regs  rdi t  : *Screen
-          rdi at : reads *Cell
-          rax c  : reads *Cell
-          rdx v  : u32
-
-    mov s, t
-    mov screen_line(t, y), c
-    mov c, at
-    mov s.line_wide, n
-    if s.line_marks != 0 {
-        test CELL_SKIP, s.line_marks
-        jz { dec n }
-        return
-    }
-    loop {
-        cmp 0, n
-        je break
-        mov at[n - 1].ch, v
-        if v != 0 && v != ' ' { break }
-        if v = 0 {                     # half of a wide one, or nothing
-            test CELL_TAIL, at[n - 1].style
-            jz { break }
-        }
-        dec n
     }
 }
 
@@ -481,9 +450,7 @@ function select_range {
             mov x, r.x1
         }
         if how = BY_LINE {
-            mov s.cols, x
-            inc x                      # with its end
-            mov x, r.x1
+            mov AFTER, r.x1            # with its end
             mov 0, r.x0
             loop {
                 mov lines_first(s), x
@@ -505,9 +472,11 @@ function select_range {
             return
         }
         if how = BY_WORD {
-            mov s.cols, x
+            mov ends_at(s, r.y0), x    # right of it, it is the line's last cell
             dec x
             if r.x0 > x { mov x, r.x0 }
+            mov ends_at(s, r.y1), x
+            dec x
             if r.x1 > x { mov x, r.x1 }
             mov word_at(s, r.x0, r.y0, 0), x
             idiv ACROSS, x -> x, a
@@ -536,14 +505,12 @@ function whole {
 
     preserve r12 {
         mov x, xx
-        if xx < s.cols {
-            mov s, t
-            mov screen_line(t, y), at
-            mov xx, k
-            if k < s.line_wide {
-                test CELL_TAIL, at[k].style
-                jz { dec xx }
-            }
+        mov s, t
+        mov screen_line(t, y), at
+        mov xx, k
+        if k < s.line_wide {
+            test CELL_TAIL, at[k].style
+            jz { dec xx }
         }
         return xx
     }
@@ -563,6 +530,7 @@ function select_text {
           room  : i64
           begins : i64                 # and where it begins
           upto  : i64                  # where the part ends in this row
+          cells : reads *Cell
     regs  rbx s   : *Screen
           rbp r   : reads *Range
           r12 y   : i64
@@ -577,7 +545,7 @@ function select_text {
           rdi old : *u8
           rsi to  : *u8
           rax text_ : *u8
-          rax row : reads *Cell
+          rdx cp  : *reads *Cell
           rdx nn  : *i64
 
     mov n, np
@@ -594,7 +562,9 @@ function select_text {
         mov 0, made
         mov r.y0, y
         loop {
-            mov row_end(s, y), z
+            mov s, t
+            lea cells, cp
+            mov screen_ends(t, y, cp), z
             mov z, ends
             mov made, size             # there is room for the longest it could be
             mov s.line_wide, last
@@ -614,28 +584,14 @@ function select_text {
                 }
                 mov text_, base
             }
-            mov s, t
-            mov screen_line(t, y), row
-            mov row, at
-            mov MOST_COLS + 1, z       # right of the last column is after the line, also
-            mov z, upto                # when it is longer than the screen is wide
+            mov cells, at
+            mov AFTER, upto
             if y = r.y1 {
                 mov r.x1, z
                 mov z, upto
-                if z >= s.cols {
-                    sub s.cols, z
-                    add s.line_wide, z
-                    mov z, upto
-                }
             }
             mov 0, x
-            if y = r.y0 {
-                mov r.x0, x
-                if x >= s.cols {
-                    sub s.cols, x
-                    add s.line_wide, x
-                }
-            }
+            if y = r.y0 { mov r.x0, x }
             mov x, begins
             loop {
                 cmp ends, x

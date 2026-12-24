@@ -1,6 +1,9 @@
 # Lines that are gone stay in view.
 file jpterm.j10
 old
-    if top < v { mov v, top }
+        mov v, top
+        mov 0, top_x
+        mov v, counted_y
 new
+        mov v, counted_y
 end

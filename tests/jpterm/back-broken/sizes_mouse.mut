@@ -1,0 +1,9 @@
+# The mouse counts lines, and not rows.
+file jpterm.j10
+old
+    mov row, n
+    call screen_down(t, a, n, u)
+new
+    mov row, v
+    add v, at.y
+end

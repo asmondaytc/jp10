@@ -25,6 +25,36 @@ jpterm keeps 32 MB of lines above the screen, here all 158,259 of the 10 MB,
 and xterm 1,024. Told to keep 160,000 (`-sl 160000`), xterm takes 428 ms for
 the text and 363 MB.
 
+## What wrapping long lines again costs
+
+The program just before it (a4ba6ed) and with it, taking turns, the middle one
+of 9 (of 3 for the memory at the start and when full). Another program was
+testing at the same time, so all are slower than above.
+
+| What | Before | With it |
+| --- | --- | --- |
+| 10 MB of text (ms) | 118 (97 to 141) | 110 (97 to 117) |
+| 10 MB of colour (ms) | 161 (151 to 170) | 155 (137 to 167) |
+| 10 MB of jumps (ms) | 116 (110 to 123) | 112 (104 to 135) |
+| Memory before anything has scrolled (KB) | 320 | 320 |
+| Memory after 10 MB of text (KB) | 11520 | 11524 |
+| Memory when they are full (KB) | 33176 | 33180 |
+| A notch of the wheel up, its picture too (processor time, ms) | 0.15 | 0.15 |
+| The same in one line of 1 MB (ms) | 0.1 | 0.6 |
+| The program (bytes) | 188688 | 195760 |
+
+`sizes.sh` gives the processor time for another width, the mean of 40:
+
+| Saved lines | At the bottom (ms) | Scrolled back to the oldest (ms) | Memory before and after (KB) |
+| --- | --- | --- | --- |
+| 10 MB of text | 0.2 to 0.5 | 2.8 | 11520, 12076 |
+| 32 MB, full, of the docs' long lines | 0.2 | 10.5 | 33184, 33744 |
+
+Scrolled back, all rows below are counted again for the number in the corner:
+580,000 lines at 18 ns. The processor's time is counted in steps of 10 ms, so
+the smallest numbers are no better than 0.25 ms. The memory after is with a
+window that was 1,000 rows high for a while.
+
 ## What the lines above the screen cost
 
 The program just before them (d68d08c), with them, and with `--back 0`, taking

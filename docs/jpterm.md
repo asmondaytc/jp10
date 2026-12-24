@@ -40,6 +40,8 @@ While you are up there, a small number in the top right corner says how many lin
 
 They are kept by memory, not by count: 32 MB, or what `--back MB` says, from 0 (none) to 4,096. A line takes its characters, 12 bytes for each change of colour or style, and 8 more. So 32 MB hold about 660,000 lines of source code, 420,000 of `ls -l --color`, or 32,000 with a colour of its own for every character. The memory is taken as it is needed, and when it is full the oldest lines go.
 
+**When the window gets narrower or wider,** long lines flow to the new width, on the screen and above it. What is marked stays on its text, and while you are scrolled back the first character in view stays in the first row. A bar of colour up to the edge is cut and stays one row high. The line the cursor is in is not wrapped again but cut: bash and fish draw it again themselves, from as many rows up as it had, and would write over the output above it if it had another number. With a program that does not draw it again, what is cut off that one line is gone. The other screen is cut too, as in other terminals.
+
 A program on the other screen, such as vi or less, has none above it, as in xterm. There the program gets Shift+Page Up itself, and for each notch of the wheel five Up or Down arrow keys: less and man move five lines, and in vi and nano the cursor does. Nothing is sent while the left button is held. A program turns that off with `ESC [?1007l` and on with `h`; one that asks for the mouse gets nothing from the wheel. `clear` empties them (`ESC [3J`), and so does a reset (`ESC c`). A window with more rows takes lines back from above.
 
 Four things xterm does otherwise, unless it is told: new output takes it to the bottom, a key does not, it keeps 1,024 lines, and the wheel sends no arrows.
@@ -74,7 +76,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
   - Romanian, Shift and AltGr on a key that has nothing for the two: the character it has with AltGr alone, where Xlib gives nothing.
 - Another computer's screen, as with `ssh -X`: the X server has to be on this one.
 
-**Speed.** 10 MB of text take 99 ms here, and xterm 311; it uses about 320 KB of memory before anything has scrolled, 32 MB more at most when the lines above the screen are full, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
+**Speed.** 10 MB of text take 99 ms here, and xterm 311; another width of the window takes 0.5 ms or less, or 9 to 11 when you are scrolled back to the oldest of 32 MB; it uses about 320 KB of memory before anything has scrolled, 32 MB more at most when the lines above the screen are full, and with nothing to do it does not wake at all. `bench/jpterm/RESULTS.md` has the numbers, and what they do not say.
 
 ## 3. A window: typed
 

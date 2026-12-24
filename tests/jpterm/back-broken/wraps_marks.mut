@@ -1,0 +1,9 @@
+# What is marked stays in its rows, and does not go with its text.
+file jpscreen.j10
+old
+                mov w.row, y
+                sub MOVED, y
+new
+                mov piece, y
+                sub MOVED, y
+end

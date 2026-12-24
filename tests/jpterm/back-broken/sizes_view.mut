@@ -1,0 +1,8 @@
+# After another size the row in view is another.
+file jpterm.j10
+old
+    mov s.spots[SPOT_OWN + 3].x, v
+    mov v, at.x
+new
+    mov 0, at.x
+end

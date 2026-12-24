@@ -1789,6 +1789,8 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - Fixed (tests, Dec 24, 2026, Ted's choice): two tests of speed measured the computer's other work too. "The editor does not freeze while a program prints without end" still allows 0.25 s, but takes off the time the editor stood in line for a core (`/proc/self/schedstat`): with 60 busy programs a turn was 0.46 to 0.84 s by the clock, and is 0.02 to 0.13 s so; a freeze of 0.3 s, whether it works or only waits, is still caught on a quiet and on a busy computer. The megabyte of marks (section 26) still has 10 s, but of the processor, and 2 minutes by the clock for one that hangs: `rows` had been stopped after 10 s in which it had 0.6 s of the processor.
 
+- New (jpterm, Dec 24, 2026): long lines flow to the new width when the window gets another size, on the screen and above it. What is marked stays on its text, and scrolled back the first character in view stays in the first row. The line the cursor is in is cut, for bash and fish to draw again.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).
@@ -2675,6 +2677,116 @@ None of them, nor Claude Code or Grok in the recordings of part 8, sends `CSI ? 
 As it comes it failed in 0 of 50 runs here before the fix, and in 0 of 50 after it. Now the recording waits for the colour itself (`comes` in a file of keys).
 
 *What part 8 reads before it is set:* one thing, and not the cause. `screen_start` read `kept` before anything had set it, which is 0 in `buffers` and so did no harm in jpterm; a `Screen` in other memory would have crashed. It sets all its fields now, the test drivers start with junk in the screen and the ring, and a broken copy holds it. jpterm with junk in all its buffers at the start passed the window tests, and valgrind found nothing on the stack.
+
+*Part 9 (wrapping again at another size): done (Dec 24, 2026). The paper comes first, and Ted's answers and what was done after it.*
+
+*What Ted asked for.* When the window gets narrower or wider, long lines on the screen and in the saved lines flow to the new width, as in tmux and most modern terminals.
+
+*What jpterm does now.* A line is cut at the new edge. What is cut off the screen is gone, also when the window is made wide again; a saved line is kept whole, but shown cut. A selection goes at any new size.
+
+*What the others do* (xterm 414, tmux 3.8, xfce4-terminal with VTE 0.84, kitty 0.48; the same text at 40, 30, 55 and 40 columns, in an Xvfb)
+
+| | xterm | tmux | VTE | kitty |
+| --- | --- | --- | --- | --- |
+| Long lines on the screen | Cut, and there again when wider | Wrapped again | Wrapped again | Wrapped again |
+| A line that just fills its row | Stays one line | The same | The same | The same |
+| A wide character that does not fit | (not wrapped) | Goes to the next row | The same | The same |
+| A bar of colour up to the edge, narrower | Cut | The colour goes, after the text | Goes on in the next row | Cut after the text |
+| The other screen | Cut | not tried | Cut | Cut |
+| The main screen, after a new size on the other | Cut | not tried | Wrapped again | Wrapped again |
+| A selection | not tried | Goes | Stays on its text | Goes |
+| Scrolled back | not tried | not tried | About the same text in view | Moves by some lines |
+
+*The line one is typing on is the hard part.* bash and fish were tried with a command that takes two rows and output above it. After a new size they go up as many rows as the command had **before**, and draw it again from there: bash at once, fish at the next key. When the terminal has wrapped that line again, it has another number of rows, and they start in the wrong place.
+
+| The command after a new size | bash | fish, after a key |
+| --- | --- | --- |
+| xterm, which wraps nothing | Right | Right |
+| VTE | Narrower: a piece of the old prompt stays, one more each time. Wider: **the line of output above is wiped out** | The same, both |
+| tmux | The same, both | not tried |
+| kitty, without its additions to the shell | The same, both | Right |
+
+fish marks its prompt for the terminal (`OSC 133`), and kitty leaves a marked prompt as it is. bash sends no marks by itself.
+
+*What jpterm would do*
+
+- **On the screen** every line is wrapped again at once, but for the one the cursor is in, which is treated as now (question 1).
+- **Saved lines are not touched.** They stay as they were written, and are cut into rows when they are shown (question 2). A line is all the rows that are marked as going on, and that mark is there since part 8.
+- **A line that is partly saved** and partly on the screen comes back from the ring to be wrapped with the rest, up to 1,000 rows of it.
+- **Fewer or more rows than before:** as in part 8. Rows go off the top only when the cursor would be below the window; saved ones come back when there is room.
+- **The other screen** is cut, as in the others. The main one behind it is wrapped at the same time.
+- **A selection** stays on its text. Saved lines keep their numbers, so its ends there do not move at all; ends on the screen are moved with their characters. It goes only when some of it is cut off, in the cursor's line.
+- **Scrolled back,** the first character in view stays in the first row. So `top` becomes a line and a place in it.
+- **The count in the corner** is of rows at the new width. It is counted once for a new size, from the number of cells in front of each line, and then goes up and down with what is written. Lines with wide characters are looked at whole, as such a character may leave a place empty.
+- **The mouse** finds its line through a list of what is in each row of the window, made when it is drawn: 300 rows at most, 5 KB.
+
+*The cost.* Tried in C with part 8's format, 32 MB of saved lines from 80 columns; the best of three runs.
+
+| 32 MB of | Lines | All wrapped at once, to 60 (ms) | Only counted (ms) |
+| --- | --- | --- | --- |
+| JP10 and C source | 690,000 | 38 | 2.0 |
+| The docs | 582,000 | 56 | 1.9 |
+| `git log -p --color` | 753,000 | 24 | 1.8 |
+| Lines of 300 characters | 404,000 | 53 | 1.3 |
+| A colour for every cell | 38,000 | 17 | 0.2 |
+
+The others, for one new size with 10 MB of text in them (the processor's time, the mean of ten): tmux 71 ms, kitty about 130, VTE and xterm none that shows.
+
+| | Part 8 | Expected |
+| --- | --- | --- |
+| 10 MB of text, colour, jumps (ms) | 99, 133, 96 | The same: nothing is done for each character or line |
+| Memory, before anything has scrolled (KB) | 316 | about 5 more |
+| Memory after 10 MB, and when full (KB) | 11,516 and 33,176 | The same, and 5 |
+| A new size, 32 MB full, at the bottom | not measured | under 1 ms, as only the screen is wrapped |
+| The same, scrolled back | not measured | 2 to 5 ms, for the count |
+| A picture while scrolled back | not measured | a little more; to be measured |
+| A minute of nothing: times awake | 0 | 0 |
+
+*The files:* `jpscreen` about 250 lines more (the screen, the cursor, the ends of a selection), `jpterm` 200 (rows of the window, scrolling, the count), `jpselect` 50. `linering` and `jpline` stay as they are, or nearly. Parts 7 and 8 came to twice their paper, so this may too. **System calls:** no new one.
+
+*The tests,* in section 34, in the three builds, with broken copies
+
+| What | How |
+| --- | --- |
+| The rows | Random text, colours and wide characters at random sizes, with the cursor on an empty line: every row against `tmux capture-pane`; and against a model in C, which also has the cursor's line |
+| Nothing is lost | Narrower and wider many times, with room in the ring: every line that is not the cursor's is what it was |
+| bash and fish | A command of several rows, output above it, four sizes, a key after each: the text in the window against xterm's. fish only where it is installed |
+| Selection, view, count | At each size the text selected is the same, the first character in view too, and the count is what the model says |
+| The other screen, and a size while on it | As in the table above |
+| No memory | At the new size: all stays as it is |
+| Cost | The numbers above, in `bench/jpterm/` |
+
+*It will not do:* read `OSC 133`, or wrap by words.
+
+*The questions, each with the answer suggested*
+
+1. **The line the cursor is in.** Suggested: leave it as it is now, not wrapped, so bash and fish draw it right and never wipe out output. The price: with a program that does not draw its line again, that one line is cut when the window gets narrower, and what is cut is lost, as now. In fish it looks cut until the next key. The other way is as VTE and tmux: always wrapped, with the mess above.
+2. **Saved lines: when shown, or all at once.** Suggested: when shown. All at once is simpler, and as tmux does it, but costs up to about 60 ms for every step while the window's edge is dragged, and takes more memory when narrower, so with a full ring each time some of the oldest lines would go for good.
+3. **Scrolled back: what stays in place.** Suggested: the first character in view stays in the first row, so what one reads from is still there.
+4. **A selection.** Suggested: it stays on its text, as in VTE. tmux and kitty drop it.
+5. **A bar of colour up to the edge.** Suggested: empty coloured cells at a line's end are cut and never wrapped. So a bar stays one row high; VTE makes it two.
+
+*Ted's answers (Dec 24, 2026):* all five as suggested.
+
+*What was done*
+
+- `jpscreen` has two halves of it. `screen_down`, `screen_up`, `screen_row_of`, `screen_along` and `screen_show` cut the lines in the ring into rows of any width, from a "spot": a line's number and a cell of it. `wrap` makes the screen's rows anew at another size, and moves spots with their characters: the cursors, both ends of what is marked, where the button went down, and the first in view.
+- `jpterm` draws, scrolls, counts and finds the mouse by spots. `jpselect` has less in it than before, as a place in a line no longer depends on the window's width.
+- Measured (`bench/jpterm/RESULTS.md`): speed and memory as in part 8. Another width costs 0.2 to 0.5 ms at the bottom. Scrolled back to the oldest of 32 MB it is 10.5 ms, where the paper had 2 to 5: the 2 ms tried in C went straight through the memory, and jpterm asks the ring for each line.
+- One line of 1 MB took 15.6 ms for each notch of the wheel, as its start was looked for each time. The start is remembered now: 0.6 ms.
+- `jpscreen` got about 1,200 lines more, `jpterm` 270, `jpline` 40, and `jpselect` 45 fewer, with 500 for all on paper: three times as many.
+
+*Found by the tests*
+
+- A mark that ended on the cell a wide character had left empty took one character too many at another width (2 of 450 random ones). Now 0 of 2,400.
+- tmux 3.8 breaks lines with wide characters at other places when they are wrapped a second time, so wide ones are compared with the model (`tests/tools/wrapagree.c`), and plain ones with tmux.
+- In the picture for `sizes`, no row began in the middle of a line, so a broken copy went by; now it does.
+- As in part 8, when the count in the corner covers the right half of a wide character, half its box is seen beside it.
+
+- With less and less memory a new size either wraps all, or leaves all as it was, and gives back what it took (65 limits).
+
+*Known differences from the others:* the cursor's line is cut (xterm keeps what it cuts, and shows it when wider). A new size on the other screen drops what is marked there when it is narrower.
+
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

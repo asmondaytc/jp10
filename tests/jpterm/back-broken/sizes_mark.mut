@@ -1,0 +1,7 @@
+# A part that is marked goes at another size.
+file jpterm.j10
+old
+            if v < 0 || part.y1 < 0 || (v <= s.cut_to && part.y1 >= s.cut_from) {      # some of it is gone
+new
+            if v >= -1 {
+end

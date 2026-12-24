@@ -1,0 +1,13 @@
+# When there is no memory for the lines that come down, what was taken before is not given back.
+file jpscreen.j10
+old
+            if m = 0 {
+                mov mem1, f
+                call heap_free(f)
+                return -1
+            }
+            mov 0, joins
+new
+            if m = 0 { return -1 }
+            mov 0, joins
+end

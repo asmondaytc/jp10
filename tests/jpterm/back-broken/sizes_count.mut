@@ -1,0 +1,12 @@
+# The count is of the rows there were before.
+file jpterm.j10
+old
+    mov at.y, v
+    mov v, top
+    mov v, counted_y
+    mov 0, counted
+new
+    mov at.y, v
+    mov v, top
+    mov v, counted_y
+end
