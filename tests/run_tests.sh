@@ -5341,10 +5341,19 @@ for kind in normal junk check; do
     else
         bad "markdown: random documents against cmark ($kind build)" "$md_said"
     fi
+    # (10 s of the processor, not of the clock: most of it is writing, and a
+    # busy computer makes that take any time; 2 minutes for one that hangs)
     wrong= seen=0
     for d in "$MD"/big/*; do
-        if ! timeout 10 "$D/mdshow" "$d" > "$D/big.list" 2>&1; then
-            wrong="$wrong $(basename "$d"): slow, or it failed: $(tail -c 200 "$D/big.list" | tail -1);"
+        (ulimit -t 10; exec timeout 120 "$D/mdshow" "$d") > "$D/big.list" 2>&1
+        status=$?
+        if [ $status != 0 ]; then
+            case $status in
+                124) why="not done after 2 minutes" ;;
+                137|152) why="more than 10 s of the processor" ;;
+                *) why="status $status" ;;
+            esac
+            wrong="$wrong $(basename "$d"): $why: $(tail -c 200 "$D/big.list" | tail -1);"
         elif ! tests/tools/mdplaces "$d" < "$D/big.list" > "$D/big.said" 2>&1; then
             wrong="$wrong $(head -1 "$D/big.said");"
         else
@@ -5513,10 +5522,10 @@ rm -rf "$GD"
 mkdir -p "$GD/lib" "$GD/again"
 NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
 gtk_x11_missing=""
-for tool in Xvfb xdotool xwd; do
+for tool in Xvfb xdotool xwd xmodmap; do
     have $tool || gtk_x11_missing="$gtk_x11_missing $tool"
 done
-NEED_GTK_X11="${gtk_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps)"
+NEED_GTK_X11="${gtk_x11_missing# } (Debian and Ubuntu: apt install xvfb xdotool x11-apps x11-xserver-utils)"
 gtk_build() {   # DIR KIND
     jbuild $2 "$1/gtkshow.j10" > "$1/build.out" 2>&1 && cp "$GD/gtksee.so" "$1/"
 }
@@ -5869,7 +5878,7 @@ EW="$OUT/mdwindow"
 rm -rf "$EW"
 mkdir -p "$EW"
 NEED_GTK="$NEED_PKG, and GTK 3's development package (Debian and Ubuntu: apt install libgtk-3-dev; Fedora: dnf install gtk3-devel)"
-NEED_GTK_X11="Xvfb and xdotool (Debian and Ubuntu: apt install xvfb xdotool)"
+NEED_GTK_X11="Xvfb, xdotool and xmodmap (Debian and Ubuntu: apt install xvfb xdotool x11-xserver-utils)"
 ed_build() {        # DIR KIND [MUT]
     cp apps/mdedit/*.j10 tests/mdedit/lookrun.j10 tests/mdedit/toolrun.j10 "$EW/gtksee.so" tests/tools/mdlooks "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
@@ -5899,7 +5908,7 @@ else
             bad "mdedit with no display ($kind build)" "status $status" "$(cat "$D/out" "$D/err")"
         fi
     done
-    if ! have Xvfb || ! have xdotool; then
+    if ! have Xvfb || ! have xdotool || ! have xmodmap; then
         skip "mdedit in a real window, on an X display of its own (section 29)" "$NEED_GTK_X11" $(count_of mdedit-x11)
     else
         ed_window() {       # NAME KIND
