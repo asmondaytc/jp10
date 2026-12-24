@@ -1,6 +1,6 @@
 # The line map and the build ID
 
-Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d`, and in `self/check` behind a switch, `JP10_LINEMAP=1`, until the next merge of main. Where the two differed, the C side's choice is here, but for the three points under "Open".
+Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d` and `eacf0bf`, and in `self/check` behind a switch, `JP10_LINEMAP=1`, until the next merge of main. Nothing in it is open.
 
 `jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line. `jp10 run` builds, so it writes one too.
 
@@ -115,10 +115,12 @@ What follows the section, one directive at a time:
 | Directive | It is |
 |---|---|
 | `.text`, `.subsection` | `.text`, but with a number other than 0 after it another section |
-| `.section NAME`, `.pushsection NAME` | `.text` if NAME is `.text` itself |
+| `.section NAME`, `.pushsection NAME` | `.text` if NAME is `.text` itself, with or without quotes |
 | `.data`, `.bss` | another section |
 | `.popsection` | what it was before `.pushsection` |
-| `.previous` | the section before the last change, see "Open" |
+| `.previous` | the section before the last change |
+
+The translator's own changes count too. After a text of its own, for `print` or `--check`, it writes `.text`. So what follows is in `.text`, also when an `asm` block had left it, and `.previous` then means `.rodata`.
 
 A section directive inside a `.macro` or `.rept` is passed over: it comes and goes with what repeats it.
 
@@ -153,7 +155,7 @@ A test build's own code counts for the line it stands at, as in the debug inform
 ## Writing it
 
 - **It never writes over a file it did not make**, as the program does not. A `sum.jplmap` that does not start with `jplmap ` stops the build before anything is written. So does a folder, a pipe, or a link to nothing. A link to a map is replaced by the new map.
-- A source that `jp10` refuses leaves the old program and its map alone. The old map is removed before `ld` starts (see "Open"). When `ld` fails, or a signal stops it, there is no map.
+- A source that `jp10` refuses leaves the old program and its map alone. The old map is removed just before `ld` starts, so when `as` refuses a line of an `asm` block the old program keeps its map. When `ld` fails, or a signal stops it, there is no map.
 - The new one is written beside it under another name, `sum.jplmap.XXXXXX`, and then renamed. Its permissions are those of any new file.
 - If the map cannot be written, the build fails, and leaves neither.
 - There is no option to leave it out. `self/check`'s is 1 MB, for a program of 0.7 MB and 1 MB of source. `sum`'s is 3 KB.
@@ -199,14 +201,6 @@ The same message has the path of the `.o` or the program, and one of these, for 
 4. **That the tests can fail.** Rows in `self/broken.sh` and `.mut` files in `tests/`: an end one too far, a loop's label for another's, a library's file number, a checksum of one byte less, the ID of the program before.
 
 Point 2 was tried by hand on `sum` and `self/check`: all 34,524 line entries and 1,052 functions agree.
-
-## Open
-
-Three differences that are not only a matter of taste. `self/check` has the first way of each, and the C side the second.
-
-1. **Where the section is.** After a text of its own, for `print` or `--check`, the translator writes `.text`. So what follows is in `.text`, also when an `asm` block had left it, and `.previous` then means `.rodata`. `self/check` follows that, and what `.previous` goes back to. The C side takes `.previous` as "the other one", and passes over its own `.text`. Three small programs that build today stop building with it (`can't resolve .text.cold - start`): a block with two `.section` lines and then `.previous`; a `print` with a text between a block that leaves and one with `.previous`; and `self/asm/rawaway.j10`.
-2. **`.section ".text"`,** with quotes, is `.text` for `as`. `self/check` takes it so. The C side takes it for another section, and the rest of the function has no labels. The program still builds.
-3. **When the old map goes.** `self/check` removes it just before `ld`, so when `as` refuses a line of an `asm` block the old program keeps its map. The C side removes it just before `as`, and the old program is left without one.
 
 ## Decided by Ted
 
