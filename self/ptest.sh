@@ -11,6 +11,10 @@
 
 cd "$(dirname "$0")/.." || exit 2
 
+# What a run writes goes in self/scratch, unless TMPDIR names another folder.
+mkdir -p self/scratch
+export TMPDIR="${TMPDIR:-self/scratch}"
+
 echo "building the C parser"
 gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cparse -o self/cparse/parse \
     self/cparse/dump.c self/cparse/parse.c self/cparse/read.c self/cparse/common.c || exit 2

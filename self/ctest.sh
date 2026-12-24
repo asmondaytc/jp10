@@ -23,6 +23,10 @@
 
 cd "$(dirname "$0")/.." || exit 2
 
+# What a run writes goes in self/scratch, unless TMPDIR names another folder.
+mkdir -p self/scratch
+export TMPDIR="${TMPDIR:-self/scratch}"
+
 echo "building the JP10 checker"
 # JP10_BUILD_CHECK=1 builds with jp10 build --check. The ordinary run does not.
 if [ -n "${JP10_BUILD_CHECK:-}" ]; then

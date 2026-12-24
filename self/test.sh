@@ -14,6 +14,10 @@
 
 cd "$(dirname "$0")/.." || exit 2
 
+# What a run writes goes in self/scratch, unless TMPDIR names another folder.
+mkdir -p self/scratch
+export TMPDIR="${TMPDIR:-self/scratch}"
+
 echo "building the C reader"
 gcc -std=c99 -Wall -Wextra -pedantic -O2 -I self/cread -o self/cread/read \
     self/cread/dump.c self/cread/read.c self/cread/common.c || exit 2
