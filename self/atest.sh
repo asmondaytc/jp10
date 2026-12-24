@@ -294,13 +294,26 @@ while IFS= read -r path; do
             JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
                 ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
-            AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
-                ./self/check build "$src" "$base.syscalls" > "$tmp/j.bout" 2> "$tmp/j.berr"
-            jbs=$?
         else
             AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
                 ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
+        fi
+        if [ -f "$tmp/c.s" ]; then
+            # ./jp10 has the whole path of lib/ in it, and self/check does not.
+            sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/c.s"
+            # Not built when a function is later: ld would fail.
+            if ! libs_lowered "$tmp/c.s"; then
+                slater=$((slater + 1))
+                match=$((match + 1))
+                continue
+            fi
+        fi
+        if [ -f "$base.syscalls" ]; then
+            AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check build "$src" "$base.syscalls" > "$tmp/j.bout" 2> "$tmp/j.berr"
+            jbs=$?
+        else
             AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
@@ -310,13 +323,6 @@ while IFS= read -r path; do
         if [ "$cbs" -ne 0 ] && [ ! -f "$tmp/c.s" ] && [ ! -f "$tmp/j.s" ]; then
             : > "$tmp/c.s"
             : > "$tmp/j.s"
-        fi
-        # ./jp10 has the whole path of lib/ in it, and self/check does not.
-        sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/c.s"
-        if ! libs_lowered "$tmp/c.s"; then
-            slater=$((slater + 1))
-            match=$((match + 1))
-            continue
         fi
         if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
             && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
