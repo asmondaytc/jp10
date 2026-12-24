@@ -5,8 +5,10 @@
 #
 # KIND is c, calls of C with arguments of every size and from every place,
 # math, the instructions on whole numbers, or dec, all that takes decimals:
-# instructions, tests, preserve, and calls of C and of our own.  COUNT is 500 unless it is
-# given, and SEED is 1: the same seed makes the same programs.  Each is given
+# instructions, tests, preserve, and calls of C and of our own.  COUNT is 500
+# unless it is given, and SEED is 1: the same seed makes the same programs.
+# FUZZ_MODE=check is with --check, FUZZ_MODE=test is the test build, and
+# FUZZ_MODE=both is the two together.  Each is given
 # to both translators: the status, the listing and the messages have to be the
 # same.  Many are refused, which is compared too; the end counts how many
 # ./jp10 accepted, and why it refused the others.  A program they differ on is
@@ -20,9 +22,12 @@ export TMPDIR=self/scratch
 # One program, for xargs below
 if [ "${1:-}" = --one ]; then
     d=$2
-    ./jp10 asm "$d/fuzz.j10" > "$d/c.out" 2> "$d/c.err"
+    check=
+    case ${FUZZ_MODE:-} in check | both) check=--check ;; esac
+    case ${FUZZ_MODE:-} in test | both) export JP10_TEST_BUILD=1 ;; esac
+    ./jp10 asm $check "$d/fuzz.j10" > "$d/c.out" 2> "$d/c.err"
     cs=$?
-    ./self/check asm "$d/fuzz.j10" > "$d/j.out" 2> "$d/j.err"
+    ./self/check asm $check "$d/fuzz.j10" > "$d/j.out" 2> "$d/j.err"
     js=$?
     if [ "$cs" -ne "$js" ] || ! cmp -s "$d/c.out" "$d/j.out" || ! cmp -s "$d/c.err" "$d/j.err"; then
         echo "differs $d"
@@ -41,6 +46,10 @@ seed=${3:-1}
 case $kind in
     c | math | dec) ;;
     *) echo "usage: sh self/fuzz.sh c|math|dec [COUNT] [SEED]" >&2; exit 2 ;;
+esac
+case ${FUZZ_MODE:-} in
+    '' | check | test | both) ;;
+    *) echo "FUZZ_MODE is check, test or both" >&2; exit 2 ;;
 esac
 [ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
 

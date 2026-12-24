@@ -213,7 +213,7 @@ Growth is 4,105 words, with `self/ptree.j10`. By the C line ranges above, 2,026 
 
 `self/asm/checks.j10` is the test, with 48 rows in `self/broken.sh`, which can name a mode: `check:NAME`, `test:NAME` or `both:NAME`. The programs of `tests/checks` were also built both ways in every mode and run: the same output and the same status.
 
-Random programs found one fault: the result of a call of C that goes to an array was widened before its index was tested, and `./jp10` does it after. `self/asm/ccalls.j10` has the case.
+Random programs found one fault: the result of a call of C that goes to an array was widened before its index was tested, and `./jp10` does it after. `self/asm/ccalls.j10` has the case. `FUZZ_MODE=check`, `test` or `both` sets the mode of `self/fuzz.sh`. Seed 11: 2,000 programs of each kind in each mode, 18,000 in all, and none differs.
 
 Found in `./jp10`, not changed: `--check` does not test an index in an argument, as in `call print(list[i])`. With `i` past the end it prints what lies after the array. `docs/reference.md` says that variable indexes are tested. `self/check` does the same as `./jp10`.
 
