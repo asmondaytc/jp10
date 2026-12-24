@@ -1,9 +1,11 @@
 # Makefile for jp10.
 #
-#   make                    build the jp10 command
+#   make                    build the jp10 command, and self/check, the same
+#                           translator written in JP10
 #   make test               build it and run every test
-#   make install DIR=FOLDER put jp10, its libraries and the editor plugin
-#                           in FOLDER (FOLDER/jp10, FOLDER/lib, FOLDER/editor)
+#   make install DIR=FOLDER put jp10, its libraries, the editor plugin and
+#                           self/check in FOLDER (FOLDER/jp10, FOLDER/lib,
+#                           FOLDER/editor, FOLDER/self)
 #   make public-list        accept lib/'s public declarations as they are now
 #   make clean              remove what make built
 
@@ -15,6 +17,8 @@ SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
           src/lower.c src/write.c src/header.c src/users.c src/learn.c src/learn_read.c
+
+all: jp10 self/check
 
 # The folder jp10 is built for, kept in .jp10-folder: jp10 reads that
 # folder's lib/, so a copy of the project (cp -a keeps the times, and
@@ -29,11 +33,18 @@ jp10: $(SOURCES) src/jp10.h src/learn.h .jp10-folder
 
 # The same folder for the translator written in JP10 (self/): a library
 # with the whole path of lib/ in it, written again when the folder changes.
-self/where.j10: .jp10-folder Makefile
-	@printf '%s\n' '# Written by make: where lib/ is.  jp10 has the same path built in.' \
+# Its .s files have the same .file lines as jp10's that way.  make install
+# writes one with the folder it installs in.
+WHERE = printf '%s\n' '\# Written by make: where lib/ is.  jp10 has the same path built in.' \
 	    'library where' '' \
-	    'text    public lib_dir  = "$(CURDIR)/lib/"' \
-	    '        public sys_file = "$(SYSCALLS)"' > $@
+	    'text    public lib_dir  = "$(1)/lib/"' \
+	    '        public sys_file = "$(1)/lib/syscalls.j10"'
+self/where.j10: .jp10-folder Makefile
+	@$(call WHERE,$(CURDIR)) > $@
+
+SELF = self/check.j10 self/drive.j10 self/ptree.j10 self/scan.j10 self/sh.j10
+self/check: jp10 self/where.j10 $(SELF) $(wildcard lib/*.j10)
+	./jp10 build self/check.j10
 
 # Programs the tests use: the forms checker and the agreement generator.
 TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
@@ -82,7 +93,7 @@ public-list: jp10
 	sh tests/public-list.sh write
 
 clean:
-	rm -f jp10 jp10-sanitize .jp10-folder self/where.j10 $(TOOLS)
+	rm -f jp10 jp10-sanitize .jp10-folder self/where.j10 self/check $(TOOLS)
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
 	      tests/arrays tests/shiftindex tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint \
@@ -97,21 +108,25 @@ clean:
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in
-# FOLDER/lib, and copied there with them and the editor plugin.
-install: $(SOURCES) src/jp10.h
+# FOLDER/lib, and copied there with them and the editor plugin.  That jp10
+# then builds self/check there, for the same folder.
+install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	@if [ -z "$(DIR)" ]; then \
 	    echo "make install DIR=FOLDER: say which folder, such as: make install DIR=$$HOME/jp10"; \
 	    exit 2; \
 	fi
-	mkdir -p "$(DIR)/lib" "$(DIR)/editor/lite-xl/jp10"
+	mkdir -p "$(DIR)/lib" "$(DIR)/editor/lite-xl/jp10" "$(DIR)/self"
 	$(CC) $(CFLAGS) -DJP10_SYSCALLS='"$(abspath $(DIR))/lib/syscalls.j10"' \
 	    -o "$(DIR)/jp10" $(SOURCES)
 	cp lib/*.j10 "$(DIR)/lib/"
 	cp editor/lite-xl/jp10.lua "$(DIR)/editor/lite-xl/"
 	cp editor/lite-xl/jp10/*.lua editor/lite-xl/jp10/notty.j10 "$(DIR)/editor/lite-xl/jp10/"
+	cp $(SELF) "$(DIR)/self/"
+	@$(call WHERE,$(abspath $(DIR))) > "$(DIR)/self/where.j10"
+	"$(DIR)/jp10" build "$(DIR)/self/check.j10"
 	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
 
-.PHONY: test check sabotage clean sanitize install FORCE
+.PHONY: all test check sabotage clean sanitize install FORCE
 
 # A copy of jp10 built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:

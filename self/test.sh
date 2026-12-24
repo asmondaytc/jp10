@@ -5,8 +5,8 @@
 #   sh self/test.sh
 #   JP10_JOBS=2 sh self/test.sh
 #
-# It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/ctest.sh and
-# self/atest.sh.  The last two take their files in parts, and JP10_JOBS parts
+# It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
+# self/ctest.sh and self/atest.sh.  The last two take their files in parts, and JP10_JOBS parts
 # run at once (4 if not set).  The parts are the same for any number of jobs,
 # and their counts are added up, so the totals are those of one run after
 # another.  The times of the readers and the parsers are only a rough guide:
@@ -50,6 +50,7 @@ export parts
     echo "rtest 0 1"
     echo "ptest 0 1"
     echo "dtest 0 1"
+    echo "itest 0 1"
     k=0
     while [ "$k" -lt "$APARTS" ]; do
         echo "atest $k $APARTS"
@@ -118,6 +119,8 @@ echo "the parser"
 report ptest 1
 echo "the command line"
 report dtest 1
+echo "make install"
+report itest 1
 # Against ./jp10 check, where, public and regs.
 echo "the checker"
 report ctest "$CPARTS"

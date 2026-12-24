@@ -105,7 +105,7 @@ For each library that comes with JP10, `./jp10` wrote `.file 2 "/home/.../lib/pr
 
 Now `make` writes `self/where.j10`, a small library with two public texts: the whole path of the `lib/` folder, and of `syscalls.j10` in it. Git ignores the file, and the harness makes it before it builds `self/check`. `./jp10` has not changed. The `sed` in `self/atest.sh` that took the folder off is gone, and the `.s` files are compared as they are, to the byte. What `check.j10` did to put the folder back, from `.jp10-folder`, is gone too: it is 787 words shorter. A message still names a library `lib/NAME.j10`, through `show_path`, as C's `shown_path` does.
 
-Left: `make install` does not install the JP10 translator yet. When it does, it has to write `where.j10` with the installed folder first. `self/check build` with no `TMPDIR` still makes its folder in `self/scratch`, so from another folder it needs `TMPDIR` set.
+`make` builds `self/check` too. `make install DIR=FOLDER` copies `self/`'s files to `FOLDER/self`, writes a `where.j10` there with the installed folder, and has the installed `jp10` build `FOLDER/self/check`. `self/itest.sh`, part of the gate, installs in a scratch folder and builds from another one: the `.s` files and the listings are those of the installed `jp10`, and name its `lib/`.
 
 ## Piece 2, the largest frame, in the libraries too
 
