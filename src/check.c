@@ -3322,8 +3322,20 @@ static void check_test(Ctx *ctx, Cond *c, int *scratch, int *xscratch)
         c->is_signed = 0;
         if (!in_xmm(reg_side))
             *xscratch = 1;
-        if ((l->kind == P_MEM && l->addr.needs > 0) || (r->kind == P_MEM && r->addr.needs > 0))
-            *scratch = 1;
+        {
+            /* Both addresses are made before either value is read, and
+             * r11 is all there is, as for whole numbers below. */
+            int addr = (l->kind == P_MEM ? l->addr.needs : 0)
+                       + (r->kind == P_MEM ? r->addr.needs : 0);
+
+            if (addr > 1)
+                error_at(ctx->path, c->line, "this test needs two scratch registers, and if has "
+                         "no via\n"
+                         "Its addresses need them.  Put one of the values in an xmm register "
+                         "first, with mov.");
+            if (addr > 0)
+                *scratch = 1;
+        }
         return;
     }
     if ((l->kind != P_CONST && is_aggregate(l->type)) || (r->kind != P_CONST && is_aggregate(r->type)))

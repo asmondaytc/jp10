@@ -1752,6 +1752,8 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 *Everything since 1.3.*
 
+- Fixed (found by the generator of the translator written in JP10, Dec 24, 2026): an `if` that compares decimals whose addresses need two scratch registers, such as `if a[j] < b[j]` with `j` an `i32`, or `p[j]` with `p` in memory, stopped jp10 with an internal error (1.0 to 1.3). It is refused now as the same test on whole numbers is: "this test needs two scratch registers, and if has no via". It could be translated, by reading the first value before the second address is made; so could the one on whole numbers, and neither is, as that would be a change to the language.
+
 - New (stage 12): **jpterm,** a terminal window that talks to the X server with system calls only, in `apps/jpterm`, and [docs/jpterm.md](docs/jpterm.md), which also works through a small program with its window library, `xwin`. bash, less, vi and the programs with `use term` are tested in it. `xwin` is not in `lib/` yet ("Later, if needed"). Beside xterm (`bench/jpterm`): 10 MB of text in 99 ms, where xterm takes 311, and no processor time with nothing to do.
 
 - jpterm, **the clipboard:** the left button selects characters, a double click words, a triple click lines. The middle button and Shift+Insert paste what was selected last; Ctrl+Shift+C copies to the clipboard and Ctrl+Shift+V pastes it. A line too long for its row is copied as one. A paste goes in brackets when the program asks for that, and control characters other than tabs are left out of it. A paste may be 64 MB. Tested with xclip, xsel, xterm and another jpterm.
