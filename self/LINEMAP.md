@@ -1,6 +1,6 @@
 # The line map and the build ID
 
-Approved by Ted on December 24, 2026. It is written in C on main first, and then in `self/check`, after the next merge of main.
+Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d`, and in `self/check` behind a switch, `JP10_LINEMAP=1`, until the next merge of main. Where the two differed, the C side's choice is here, but for the three points under "Open".
 
 `jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line. `jp10 run` builds, so it writes one too.
 
@@ -46,10 +46,10 @@ end 132
 - **Order:** `file` by number, then `func`, `loop` and `line`, each by its first address. A loop inside another comes after it. No two `line` ranges share an address, and no two `func` ranges, so a reader can search by halves.
 - **A line may have several ranges.** A range with nothing in it is left out.
 - **The checksum** is XXH64 of the whole file, 16 hex digits. `lib/hash` has it, so a JP10 program checks a file with one call of `hash_file`. It is of the bytes the translator read, not of the file read again.
-- **A path** is from the folder of the map, for the program and libraries beside it, and whole for JP10's own. So a folder can be moved. A newline in a path is `\n`, and a `\` is `\\`.
+- **A path** is whole for a library in JP10's own `lib/`. For the program, and for any other library, it is the name alone, since they are in the folder of the map. So a folder can be moved. A newline in a path is `\n`, and a `\` is `\\`.
 - **`end`** is there so that half a map is not taken for a map.
 - **The start of a loop** is where it is repeated from. A jump at the top of a loop runs once, before that, and is not in its range.
-- **A name in a library** is as in the program's symbols: `print.flush`. `start` is `start`, also in a program that uses C, where the symbol is `main`.
+- **A name in a library** is as in the program's symbols: `print.flush`. `start` is `start`, also in a program that uses C, where the symbol is `main`. A loop has its label as `jp10 asm` shows it, so there it is `main_loop1`.
 - **New entries** may come later under the same version. A reader passes over a first word it does not know. The version goes up only when an old reader would read something wrong.
 
 ## The build ID
@@ -62,15 +62,67 @@ The ID is of the program, and the checksums are of the source. Changing a word i
 
 ## How the addresses are found
 
-The translator does not know them: `as` and `ld` decide. It puts a label of its own at each `.loc`, `.Ljp10_map1` and so on, and at the end of the `.s` a table of how far each is from the first function. The table is in a section `.jplmap` marked `e`, which `ld` leaves out. After linking it reads the table from the `.o`, and the address of `start` (or `main`) from the program.
+The translator does not know them: `as` and `ld` decide. It puts labels of its own in the `.s`, and at the end a table of how far each is from the first function. `ld` leaves the table out. After linking the translator reads the table from the `.o`, and the address of `start` (or `main`) from the program.
+
+**The labels** are `.Ljp10_map1` and up, in one count for the whole `.s`:
+
+- one after each `.loc`, but where an `asm` block has none (below);
+- one at the end of each function, before its `.cfi_endproc`;
+- one after the routine of `--check`.
+
+**The table** stands just before `.section .note.GNU-stack`:
+
+```
+	.section	.jplmap,"e"
+	.long	LABEL-FIRSTFUNCTION
+```
+
+Its entries are four bytes each, in this order:
+
+1. the start and the end of each function, as they are in the `.s`;
+2. the start and the end of `--check`'s routine, `.Ljp10_check_fail`, if it is there;
+3. the start and the end of each loop, `.LNAME_loopN` and `.LNAME_loopN_end`, in the order their first labels stand;
+4. each label that is after a `.loc`.
+
+A loop that is left out of the map has no entry. A line goes on to the next label of its function, or to the function's end.
 
 Tried by hand with a script on `sum`, `tests/csort.j10`, which uses C, and `self/check.j10`: the program is byte for byte the one without the table. `as` takes 0.13 s for `self/check` where it took 0.11.
 
-`jp10 asm` does not show the labels or the table, as it does not show `.loc`.
-
-**An `asm` block that changes section.** The distance between two sections is not a number `as` can write, so a label in such a block would stop a program that builds today. A block with a directive in it that is not known to be harmless gets one label, at its start, and all of it counts as its first line. What it puts in another section is in no entry. It was tried: with labels inside, `as` refuses it.
+`jp10 asm` does not show the labels or the table, as it does not show `.loc`. Nor does a message about a line `as` refused.
 
 The other way is to read `.debug_line`. It needs no table, but a reader of that packed format in both translators, for each version of it that `as` writes, and it has no loops.
+
+## asm blocks
+
+`as` cannot write the distance between two sections as a number, and a label in lines it skips or repeats is not there, or is there twice. So a label in the wrong place would stop a program that builds today.
+
+**A harmless block** has a label at each of its lines. In it, each directive is one of these, or begins with `.cfi_`:
+
+```
+.byte .2byte .4byte .8byte .short .word .hword .value .int .long .quad .octa
+.float .single .double .ascii .asciz .string .zero .skip .space
+.align .balign .p2align .globl .global .local .weak .hidden .type .size
+```
+
+A directive stands first in a statement: at the start of a line or after a `;`, and after any labels. What is in a string, or a character such as `$';'`, is none. A comment with `/*`, or a string that goes on over the end of a line, makes a block not harmless.
+
+**Any other block** has one label, at its first line inside the braces, and all of it counts as that line. What it puts in another section is in no entry.
+
+**A block that leaves something open:** a section other than `.text`, an `.if`, a `.macro`, `.rept` or `.irp`, or a comment. From there to the end of the block that closes it there is no label, and all of it counts as the first line of the block that opened it. A loop that begins or ends in between is not in the map. Each function starts with nothing open.
+
+What follows the section, one directive at a time:
+
+| Directive | It is |
+|---|---|
+| `.text`, `.subsection` | `.text`, but with a number other than 0 after it another section |
+| `.section NAME`, `.pushsection NAME` | `.text` if NAME is `.text` itself |
+| `.data`, `.bss` | another section |
+| `.popsection` | what it was before `.pushsection` |
+| `.previous` | the section before the last change, see "Open" |
+
+A section directive inside a `.macro` or `.rept` is passed over: it comes and goes with what repeats it.
+
+**Data and `.balign`** in a harmless block belong to the line that wrote them. `objdump` has those bytes at the line before, and both map checkers allow for that.
 
 ## --check and test builds
 
@@ -93,17 +145,44 @@ A test build's own code counts for the line it stands at, as in the debug inform
 
 ## Libraries
 
-- Each library the program uses is a `file`, also one whose functions are not in the program.
+- Each library the program uses is a `file`, also one whose functions are not in the program. `lib/syscalls.j10` is none: it has no code.
 - Its functions, loops and lines are there as the program's are. Only what the program reaches is in it, so only that is in the map.
 - C's own libraries, and what gcc puts in front of `main`, are not in the map. An address outside every `func` is not JP10's: a profiler looks at the caller, or says "outside JP10".
 - `jp10 check` of a library writes no map, as it makes no program.
 
 ## Writing it
 
-- **It never writes over a file it did not make**, as the program does not. A `sum.jplmap` that does not start with `jplmap ` stops the build before anything is written.
-- An old map is removed before `ld` starts. The new one is written under another name and then renamed. When the build fails, or a signal stops it, there is no map.
+- **It never writes over a file it did not make**, as the program does not. A `sum.jplmap` that does not start with `jplmap ` stops the build before anything is written. So does a folder, a pipe, or a link to nothing. A link to a map is replaced by the new map.
+- A source that `jp10` refuses leaves the old program and its map alone. The old map is removed before `ld` starts (see "Open"). When `ld` fails, or a signal stops it, there is no map.
+- The new one is written beside it under another name, `sum.jplmap.XXXXXX`, and then renamed. Its permissions are those of any new file.
 - If the map cannot be written, the build fails, and leaves neither.
 - There is no option to leave it out. `self/check`'s is 1 MB, for a program of 0.7 MB and 1 MB of source. `sum`'s is 3 KB.
+
+## The messages
+
+`X` is the program's path, as other messages show it. The status is 1.
+
+```
+jp10: error: cannot make the line map X.jplmap: there is a file of that name, and jp10 did not make it
+    The map goes beside X.j10, named after it.  Rename that file, or delete it if you do not need it.
+```
+```
+jp10: error: cannot make the line map X.jplmap: there is a folder of that name
+    The map goes beside X.j10, named after it.  Rename the folder, or the .j10 file.
+```
+```
+jp10: error: cannot write X.jplmap
+    Check that you can write to that folder, and that the disk is not full.
+```
+
+When the old map cannot be removed, the second line of that one is only `Check that you can write to that folder.`
+
+```
+jp10: error: cannot make the line map: X has no build ID
+    The program needs as and ld from binutils; if they are, this is a bug in jp10.
+```
+
+The same message has the path of the `.o` or the program, and one of these, for what no `as` or `ld` from binutils does: `is not there`, `is not a 64-bit ELF file`, `is cut short`, `has no symbol for start`, `has not the table of its lines`.
 
 ## What else changes
 
@@ -121,8 +200,18 @@ A test build's own code counts for the line it stands at, as in the debug inform
 
 Point 2 was tried by hand on `sum` and `self/check`: all 34,524 line entries and 1,052 functions agree.
 
+## Open
+
+Three differences that are not only a matter of taste. `self/check` has the first way of each, and the C side the second.
+
+1. **Where the section is.** After a text of its own, for `print` or `--check`, the translator writes `.text`. So what follows is in `.text`, also when an `asm` block had left it, and `.previous` then means `.rodata`. `self/check` follows that, and what `.previous` goes back to. The C side takes `.previous` as "the other one", and passes over its own `.text`. Three small programs that build today stop building with it (`can't resolve .text.cold - start`): a block with two `.section` lines and then `.previous`; a `print` with a text between a block that leaves and one with `.previous`; and `self/asm/rawaway.j10`.
+2. **`.section ".text"`,** with quotes, is `.text` for `as`. `self/check` takes it so. The C side takes it for another section, and the rest of the function has no labels. The program still builds.
+3. **When the old map goes.** `self/check` removes it just before `ld`, so when `as` refuses a line of an `asm` block the old program keeps its map. The C side removes it just before `as`, and the old program is left without one.
+
 ## Decided by Ted
 
 1. **Addresses are hex.** They match every other tool. `lib/strings` reads decimal only, so a JP10 reader needs a loop of about ten lines.
 2. **There is no option to leave the map out.**
 3. **A build whose map cannot be written fails,** and leaves neither the program nor the map.
+4. **An `asm` block that leaves `.text` without returning** puts no labels until the block that returns.
+5. **Data and `.balign` bytes belong to the line that wrote them,** and both map checkers allow for it.
