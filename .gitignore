@@ -4,6 +4,9 @@
 
 # Built by the tests
 /tests/out/
+
+# Scratch for quick commands
+/self/scratch/
 /tests/hello
 /tests/text
 /tests/escapes
