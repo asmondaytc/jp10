@@ -172,3 +172,9 @@ Growth is 2,618 words, with `self/ptree.j10`: 2,102 to piece 2, which is at 14,5
 The tests are `self/asm/ccalls.j10` with `clib.j10` and `clib2.j10`, `cbig.j10` (a frame that is too large by C's slots) and `cmany.j10` (more arguments than a function of ours can have). `self/broken.sh` has 15 rows for them and for `dots.j10`. `self/atest.sh` compares files that use C now.
 
 `sh self/test.sh`: listing 1009 files, 988 matched, 744 refused, 21 later. `.s`: 154 matched, 12 built-later. `sh self/broken.sh`: 96 of 96 caught.
+
+## The random programs
+
+`sh self/fuzz.sh c|math [COUNT] [SEED]` writes random programs and gives each to both translators: the status, the listing and the messages have to be the same. `c` is calls of C, with arguments of every size and from every place, up to 23 of them, with `...`, callbacks and texts. `math` is `imul`, `fit`, the divisions and the plain instructions. A seed always makes the same programs. The `.s` is not compared, and nothing is run. Programs that differ are kept in `self/scratch/fuzz`.
+
+It found two faults in calls of C that no file of ours had: the arguments after a `...` were not counted in the frame, and a call with more than 15 arguments wrote past its table. `dots.j10` and `cmany.j10` have them now. After that, seed 3: `c` 20,000 programs, 12,758 accepted by `./jp10` and 7,242 refused; `math` 10,000, 2,740 accepted and 7,260 refused. None differs. Decimals are to be a third kind, with piece 4.
