@@ -2,6 +2,7 @@
 # self/broken.sh - does a test fail without the fix it is for?
 #
 #   sh self/broken.sh
+#   sh self/broken.sh fit [FILE]
 #
 # Each row below breaks one line of a copy of the translator, builds the copy,
 # and compares it with ./jp10 on the test named: the listing, and the .s of a
@@ -9,6 +10,10 @@
 # test first, or a difference would say nothing.  It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
 # JP10_JOBS is how many run at once, 4 unless it is set.
+#
+# fit builds nothing: it says which rows can no longer be applied, and why, or how
+# many there are.  self/ftest.sh runs it in the gate.  The rows are those below, or
+# those of FILE, with tabs between.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -417,12 +422,48 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
+files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10"
+
+if [ "${1:-}" = fit ]; then
+    if [ -n "${2:-}" ]; then
+        cat "$2"
+    else
+        row() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
+        rows
+    fi | awk -F '\t' '
+        # The rows are first, from standard input.
+        FILENAME == "-" { n++; test[n] = $1; func_of[n] = $2; old[n] = $3; new[n] = $4; next }
+        /^function .* \{$/ { f = substr($0, 10, length($0) - 11); there[f]++ }
+        f != "" { for (i = 1; i <= n; i++) if (func_of[i] == f && index($0, old[i])) hits[i]++ }
+        $0 == "}" { f = "" }
+        END {
+            for (i = 1; i <= n; i++) {
+                name = test[i]
+                sub(/^[a-z]*:/, "", name)
+                t = "self/asm/" name ".j10"
+                why = ""
+                if (name !~ /^(drive|users|header)$/ && (getline line < t) < 0) why = "there is no test " t
+                else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
+                else if (old[i] == new[i]) why = "it changes nothing"
+                else if (hits[i] == 0) why = "its text is not in the function"
+                else if (hits[i] > 1) why = "its text is in " hits[i] " lines"
+                close(t)
+                if (why != "") { print test[i] ", " func_of[i] ": " old[i] ": " why; bad = 1 }
+            }
+            if (n == 0) { print "there are no rows"; bad = 1 }
+            if (!bad) print n
+            exit bad
+        }
+    ' - $files
+    exit
+fi
+
 if [ "${1:-}" = one ]; then
     top=$2
     here=$top/$3
     IFS='	' read -r test func old new < "$here/row"
     cp self/*.j10 "$here/"
-    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10)
+    src=$(grep -l "^function $func {" $files)
     F=$func O=$old N=$new awk '
         BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
         $0 == "function " f " {" { in_it = 1 }
