@@ -17,7 +17,7 @@
 9    1     1
 10   1     1
 11   2     2
-13   77    77
+13   79    79
 14   38    38
 15   8     8
 16   15    15
@@ -63,6 +63,7 @@ jpback            86   86
 
 # The least there must be of the files some checks go through.
 broken-copies   123   123
+broken-fit      334   334
 wc-files       1736  1736
 tac-files      1770  1770
 regs-files     141   141

@@ -1799,6 +1799,40 @@ fi      # section 12
 # ------------------------------------------------------------------
 if section 13; then
 
+# Every broken copy can still be made: the text it changes is where it was.  None
+# is built, so a change that moves those lines shows here, and not only in a
+# full run.  First the check itself, on a small project with four that do not
+# fit and one that does.
+BF="$OUT/broken-fit"
+rm -rf "$BF"
+mkdir -p "$BF/p/apps" "$BF/p/src" "$BF/p/tests/tools" "$BF/p/tests/mutants"
+cp tests/tools/mutate "$BF/p/tests/tools/"
+printf 'one\ntwo\ntwo\nthree\n' > "$BF/p/apps/a.j10"
+cp "$BF/p/apps/a.j10" "$BF/p/src/a.c"
+fit_mut() { printf '# %s\nfile %s\nold\n%s\nnew\n%s\nend\n' "$1" "$2" "$3" "$4" > "$BF/p/tests/$1.mut"; }     # NAME FILE OLD NEW
+fit_mut mutants/fits a.c one 1
+fit_mut gone a.j10 four 4
+fit_mut nofile b.j10 one 1
+fit_mut same a.j10 one one
+fit_mut twice a.j10 two 2
+cat > "$BF/want" << 'END'
+tests/gone.mut: its old text is not in a.j10
+tests/nofile.mut: there is not one file b.j10:
+tests/same.mut: it changes nothing
+tests/twice.mut: its old text is more than once in a.j10
+END
+if ! sh tests/broken-fit.sh "$BF/p" "$BF/work" > "$BF/said" 2>&1 && sed 's/ *$//' "$BF/said" | cmp -s - "$BF/want"; then
+    ok "a broken copy whose text is gone, there twice or left as it is, or whose file is gone, is found"
+else
+    bad "a broken copy that cannot be made is found" "$(diff "$BF/want" "$BF/said")"
+fi
+if sh tests/broken-fit.sh . "$BF/work" > "$BF/said" 2>&1; then
+    ok "all $(cat "$BF/said") broken copies can still be made from the files as they are"
+    enough broken-fit "$(cat "$BF/said")" "the broken copies that can be made"
+else
+    bad "a broken copy cannot be made from the files as they are: change its text with them" "$(cat "$BF/said")"
+fi
+
 # What the check at the end finds in a /tmp: what has a name of our tools, the
 # lock of a server that is gone, and what a program of this run uses or was
 # seen using.  Another file or folder is a note; what was there, and what
