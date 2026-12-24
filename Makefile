@@ -14,7 +14,7 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c src/header.c src/users.c src/learn.c src/learn_read.c
+          src/lower.c src/write.c src/map.c src/header.c src/users.c src/learn.c src/learn_read.c
 
 # The folder jp10 is built for, kept in .jp10-folder: jp10 reads that
 # folder's lib/, so a copy of the project (cp -a keeps the times, and
@@ -86,6 +86,8 @@ clean:
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
 	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit \
 	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive tests/jpterm/jpshow tests/jpterm/jptext tests/jpterm/capcheck apps/jpterm/jpterm
+	rm -f tests/*.jplmap tests/*/*.jplmap tests/libs7/*/*.jplmap docs/examples/*.jplmap docs/examples/wrong/*.jplmap \
+	      bench/*/*.jplmap games/*/*.jplmap apps/*/*.jplmap apps/jpterm/font/*.jplmap
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

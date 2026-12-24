@@ -65,6 +65,7 @@
 #  31. Stage 12: jpterm's screen model, against tmux and xterm
 #  32. Stage 12: jpterm itself, on X displays of its own
 #  33. Stage 12: copy and paste in jpterm, with xclip, xsel and xterm
+#  35. The line map beside each program, against objdump, nm, readelf and as
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -1649,6 +1650,13 @@ check_files() {     # JP10
     [ -z "$why" ] && grep -q '^pass a TMPDIR' "$OUT/build-files.out"
 }
 
+# the line map (section 35)
+check_map() {       # JP10
+    sh tests/mapcheck.sh "$1" "$OUT/map-files" tests/map/loops.j10 tests/map/sections.j10 > "$OUT/map-files.out" 2>&1
+    why=$(sed -n '/^FAIL/{n;s/^ *//p;}' "$OUT/map-files.out" | head -1)
+    [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 2 ]
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -1656,9 +1664,10 @@ check_files() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn guard"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
+        map.c) first="map files" ;;
         main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
         lib/heap_check.j10) first=guard ;;
         lib/heap.j10) first=heap ;;
@@ -6518,6 +6527,30 @@ else
     done
 fi
 fi      # section 34
+
+# ------------------------------------------------------------------
+# 35. The line map
+# ------------------------------------------------------------------
+if section 35; then
+
+# NAME.jplmap, beside every program, against objdump, nm, readelf, as and
+# XXH64 in C (tests/mapcheck.sh).  What a build that fails leaves is in
+# section 13.
+map_programs=
+[ $QUICK = 1 ] || map_programs=$(grep -l '^program ' tests/*.j10 docs/examples/*.j10 games/lightwall/*.j10 apps/mdedit/mdedit.j10)
+sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map" > "$OUT/map.out" 2>&1
+[ -z "$map_programs" ] || sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-more" $map_programs > "$OUT/map-more.out" 2>&1
+[ $QUICK = 1 ] || cat "$OUT/map-more.out" >> "$OUT/map.out"
+maps=0
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "${line#pass }"; maps=$((maps + 1)) ;;
+        "FAIL "*) bad "${line#FAIL }"; maps=$((maps + 1)) ;;
+        *) echo "$line" ;;
+    esac
+done < "$OUT/map.out"
+[ $maps -gt 0 ] || bad "tests/mapcheck.sh ran" "$(tail -3 "$OUT/map.out")"
+fi      # section 35
 
 section_end
 

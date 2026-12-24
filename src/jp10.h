@@ -54,6 +54,9 @@ void hold_warnings(char **into);
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
 
+/* The folder of a path, with its / at the end, or "" for no folder. */
+char *folder_of(const char *path);
+
 /* A path as messages show it: relative to the folder jp10 runs in. */
 const char *shown_path(const char *path);
 
@@ -899,6 +902,15 @@ typedef struct {
     char **item_label;          /* or the label whose address it holds */
 } DataVar;
 
+/* A loop, for the line map: from its label to the label with _end. */
+typedef struct {
+    char *label;        /* such as start_loop1 */
+    const char *name;   /* its own, or NULL */
+    int line;           /* "loop {" */
+    int end_line;       /* "}" */
+    int left_out;       /* write.c: the map cannot have it */
+} MapLoop;
+
 typedef struct {
     char *name;
     int line;           /* "function name {" */
@@ -912,11 +924,14 @@ typedef struct {
                                frame is reserved) to the first stack name */
     Step *steps;
     int nsteps;
+    MapLoop *loops;       /* in the order their labels come */
+    int nloops;
 } LFunc;
 
 typedef struct {
     const char *path;   /* the source file, for line information */
     const char **files; /* every source file, files[0] the program (.file 1) */
+    const Source **srcs;    /* the same files, as they were read */
     int nfiles;
     LFunc *funcs;
     int nfuncs;
@@ -965,8 +980,39 @@ typedef struct {
 
 GasPlace gas_place(const Lowered *low, int n);
 
+/* The places in the .s where the code of a line begins, in order: each has a
+ * label, and the table for map.c has how far it is from the first function.
+ * Before them the table has the start and the end of each function (and of
+ * --check's routine, as one more), then of each loop. */
+typedef struct {
+    int func;           /* the function it is in, from 0 */
+    int line;
+} MapMark;
+
+typedef struct {
+    MapMark *mark;
+    int count;
+} MapMarks;
+
+MapMarks map_marks(const Lowered *low);
+
 /* Each source line followed by the assembly it became ("jp10 asm"). */
 void write_listing(FILE *out, const Lowered *low, const Source *src);
+
+/* ------------------------------------------------------------------ */
+/* map.c - the line map, sum.jplmap beside the program sum             */
+/* ------------------------------------------------------------------ */
+
+/* May it go to map, for the program of path?  Stops if a file is there that
+ * jp10 did not make. */
+void check_map(const char *map, const char *path);
+
+/* Write it, once the program is linked.  kind is what "build" says. */
+void write_map(const char *map, const char *program, const char *o_file, const Lowered *low,
+               const char *kind, void (*done)(void));
+
+/* For a way out before it is done, also in a signal handler. */
+void remove_half_map(void);
 
 /* ------------------------------------------------------------------ */
 /* header.c - jp10 header (stage 8)                                   */

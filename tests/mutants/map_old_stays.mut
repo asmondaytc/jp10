@@ -1,0 +1,7 @@
+# A build that fails leaves the line map of the program before.
+file main.c
+old
+    if (unlink(map) != 0 && errno != ENOENT)
+new
+    if (0)
+end

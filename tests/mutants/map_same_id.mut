@@ -1,0 +1,7 @@
+# Every program has the build ID of the one before.
+file main.c
+old
+        sprintf(cmd, "ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);
+new
+        sprintf(cmd, "ld --build-id=0x000102030405060708090a0b0c0d0e0f10111213 -e start -o '%s' '%s'", base, o_file);
+end

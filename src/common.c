@@ -137,6 +137,13 @@ const char *shown_path(const char *path)
     return path;
 }
 
+char *folder_of(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+
+    return xstrndup(path, slash != NULL ? (size_t)(slash - path + 1) : 0);
+}
+
 void *xmalloc(size_t size)
 {
     void *p = malloc(size == 0 ? 1 : size);

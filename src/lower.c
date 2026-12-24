@@ -2482,6 +2482,17 @@ static void lower_stmt(Lower *L, Stmt *s)
         if (s->jump != NULL)
             jump(L, s->line, s->jump, end);
         label(L, s->line, top);
+        {
+            MapLoop *all = grow_one(L->f->loops, (size_t)L->f->nloops, sizeof *all);
+            MapLoop *one = &all[L->f->nloops++];
+
+            L->f->loops = all;
+            one->label = xstrdup(top);
+            one->name = s->loop_name;
+            one->line = s->line;
+            one->end_line = s->body.close_line;
+            one->left_out = 0;
+        }
         L->open_loops = xrealloc(L->open_loops, (L->nloops + 1) * sizeof *L->open_loops);
         L->open_loops[L->nloops++] = s;
         lower_block(L, &s->body);
@@ -3062,9 +3073,11 @@ Lowered *lower_program(const Program *prog)
     low->path = prog->src->path;
     low->nfiles = 1 + prog->nlibs;
     low->files = xmalloc((size_t)low->nfiles * sizeof *low->files);
-    low->files[0] = prog->src->path;
-    for (k = 0; k < prog->nlibs; k++)
-        low->files[k + 1] = prog->libs[k]->src->path;
+    low->srcs = xmalloc((size_t)low->nfiles * sizeof *low->srcs);
+    for (k = 0; k < low->nfiles; k++) {
+        low->srcs[k] = k == 0 ? prog->src : prog->libs[k - 1]->src;
+        low->files[k] = low->srcs[k]->path;
+    }
 
     /* The names C owns, in a program that uses C (stage 8). */
     uses_c = prog->uses_c;

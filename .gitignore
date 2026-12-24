@@ -2,6 +2,9 @@
 /jp10
 /jp10-sanitize
 
+# Beside each program that is built: its line map
+*.jplmap
+
 # Built by the tests
 /tests/out/
 /tests/hello

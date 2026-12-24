@@ -7,7 +7,8 @@
 # In DIR, a new folder: files written by hand beside each source, under
 # every name a build could use, must be the same to the byte after a build
 # that works, after each way it can fail and after each signal that stops
-# it; and its own temporary folder must be gone, as must that of jp10 learn,
+# it; there must be no line map (NAME.jplmap) then, and no program without
+# one; and its own temporary folder must be gone, as must that of jp10 learn,
 # header and users when a signal stops them.  Prints "pass WHAT", or "FAIL WHAT" and the details.
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
@@ -31,7 +32,7 @@ fail() {
 by_hand() {
     rm -rf "$D/copy"
     mkdir "$D/copy"
-    for end in s o jp10-check c out; do
+    for end in s o jp10-check c out map jplmap.new; do
         echo "written by hand: $1.$end" > "$D/$1.$end"
         cp "$D/$1.$end" "$D/copy/"
     done
@@ -84,6 +85,8 @@ says() {
         fail "$1: the message" "$(cat "$D/said")"
     fi
 }
+# maps: every line map there is, whole or half (but the user's jplmap.new)
+maps() { ls -d "$D"/*.jplmap* 2> /dev/null | grep -v '\.jplmap\.new$'; }
 # fake NAME LINE...: a NAME that is found before the system's
 SYSTEM_PATH=$PATH
 fake() {
@@ -167,12 +170,13 @@ stopped() {     # TOOL PROGRAM SIGNAL NUMBER
     fake "$1" 'for f; do [ "$last" = -o ] && echo half > "$f"; last=$f; done' \
         "echo \$\$ > '$D/tool'" "kill -$3 \$(cat '$D/pid')" 'exec sleep 20'
     rm -f "$D/$2" "$D/tool" "$D/left"
+    echo "jplmap 1" > "$D/$2.jplmap"
     try "stopped by $3 while $1 works" "$2" $((128 + $4)) \
         "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$2.j10"
-    if why=$(gone) && [ ! -e "$D/$2" ]; then
-        pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays"
+    if why=$(gone) && [ ! -e "$D/$2" ] && [ -z "$(maps)" ]; then
+        pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, nor a line map"
     else
-        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays" "$why" "$(ls -l "$D/$2" 2>&1)"
+        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, nor a line map" "$why" "$(ls -l "$D/$2" 2>&1)" "$(maps)"
         kill "$(cat "$D/tool")" 2> /dev/null
     fi
 }
@@ -292,6 +296,93 @@ if [ "$(id -u)" != 0 ]; then
     fi
 else
     echo "skip 2 a file it cannot read, and a folder it cannot write to"
+fi
+# The line map, plain.jplmap
+map=$D/plain.jplmap
+id_of() { readelf -n "$1" 2> /dev/null | sed -n 's/^ *Build ID: //p'; }
+write plain 'call exit(3)'
+"$JP10" build "$D/plain.j10"
+cp "$map" "$D/first"
+write plain 'call exit(4)'
+"$JP10" build "$D/plain.j10"
+if [ "$(sed -n 2p "$map")" = "id $(id_of "$D/plain")" ] && [ "$(sed -n 2p "$map")" != "$(sed -n 2p "$D/first")" ] && [ "$(maps)" = "$map" ] \
+   && [ "$(stat -c %a "$map")" = "$(stat -c %a "$D/plain.j10")" ]; then
+    pass "a second build replaces the line map: it has the new program's ID"
+else
+    fail "a second build replaces the line map: it has the new program's ID" "$(id_of "$D/plain")" "$(head -3 "$map")" "$(maps)"
+fi
+# map_taken WHAT: there is something at plain.jplmap that jp10 did not make
+map_taken() {
+    rm -f "$D/plain"
+    ls -ld "$map" > "$D/mine"
+    [ ! -f "$map" ] || cat "$map" >> "$D/mine" 2> /dev/null
+    by_hand plain
+    timeout 10 "$JP10" build "$D/plain.j10" > "$D/said" 2>&1
+    status=$?
+    wrong=$({ ls -ld "$map"; [ ! -f "$map" ] || cat "$map" 2> /dev/null; } | cmp "$D/mine" - 2>&1; kept)
+    if [ $status = 1 ] && [ -z "$wrong" ] && [ ! -e "$D/plain" ] && [ "$(cat "$D/said")" = "$2" ]; then
+        pass "$1 where the line map goes is refused, and kept, and no program is made"
+    else
+        fail "$1 where the line map goes is refused, and kept, and no program is made" "status $status" "$wrong" "$(cat "$D/said")"
+    fi
+    chmod u+rwx "$map" 2> /dev/null
+    rm -rf "$map" "$D/mine"
+}
+not_mine="jp10: error: cannot make the line map plain.jplmap: there is a file of that name, and jp10 did not make it
+    The map goes beside plain.j10, named after it.  Rename that file, or delete it if you do not need it."
+echo "jplmaps of my own" > "$map"
+map_taken "a text" "$not_mine"
+: > "$map"
+map_taken "an empty file" "$not_mine"
+rm -f "$map"
+ln -s nowhere "$map"
+map_taken "a link to nothing" "$not_mine"
+rm -f "$map"
+mkfifo "$map"
+map_taken "a pipe" "$not_mine"
+rm -rf "$map"
+mkdir "$map"
+map_taken "a folder" "jp10: error: cannot make the line map plain.jplmap: there is a folder of that name
+    The map goes beside plain.j10, named after it.  Rename the folder, or the .j10 file."
+# A build that fails: no map, and no program without one.  neither WHAT TEXT
+neither() {
+    try "$1" plain 1 "$JP10" build "$D/plain.j10"
+    [ -d "$map" ] && rmdir "$map"
+    if [ -z "$(maps)" ] && [ ! -e "$D/plain" ] && [ "$(cat "$D/said")" = "$2" ]; then
+        pass "$1: the message, and neither a program nor a line map"
+    else
+        fail "$1: the message, and neither a program nor a line map" "$(maps)" "$(ls "$D/plain" 2>&1)" "$(cat "$D/said")"
+    fi
+}
+"$JP10" build "$D/plain.j10"
+rm "$D/plain"
+sp=' '
+fake as 'exit 1'
+neither "an as that fails" "jp10: error: as could not assemble the program:$sp
+    This is a bug in jp10; jp10 asm plain.j10 shows all of it."
+PATH=$SYSTEM_PATH
+"$JP10" build "$D/plain.j10"
+rm "$D/plain"
+fake ld 'exit 1'
+neither "a ld that fails" "jp10: error: ld could not link the program
+    This is a bug in jp10; jp10 asm plain.j10 shows all of it."
+fake ld "PATH='$SYSTEM_PATH'" "mkdir '$map'" 'exec ld "$@"'
+neither "a line map that cannot be written" "jp10: error: cannot write plain.jplmap
+    Check that you can write to that folder, and that the disk is not full."
+fake ld "PATH='$SYSTEM_PATH'" 'shift; exec ld "$@"'
+neither "a program without a build ID" "jp10: error: cannot make the line map: plain has no build ID
+    The program needs as and ld from binutils; if they are, this is a bug in jp10."
+PATH=$SYSTEM_PATH
+rm -rf "$D/fake"
+# a path that has a space, a \ and a line end is one line
+odd='a b\n
+c'
+mkdir "$D/odd"
+cp "$D/plain.j10" "$D/odd/$odd.j10"
+if "$JP10" build "$D/odd/$odd.j10" > "$D/said" 2>&1 && [ "$(sed -n 's/^file 1 [0-9]* [0-9a-f]* //p' "$D/odd/$odd.jplmap")" = 'a b\\n\nc.j10' ]; then
+    pass "a file name with a space, a \\ and a line end in it is one line of the line map"
+else
+    fail "a file name with a space, a \\ and a line end in it is one line of the line map" "$(cat "$D/said")" "$(grep '^file' "$D/odd/$odd.jplmap")"
 fi
 TMPDIR=$D/none "$JP10" build "$D/plain.j10" > "$D/said" 2>&1
 status=$?

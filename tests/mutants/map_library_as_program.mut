@@ -1,0 +1,7 @@
+# A library's lines have the program's file number in the line map.
+file map.c
+old
+                low->funcs[m->func].file, m->line);
+new
+                1, m->line);
+end

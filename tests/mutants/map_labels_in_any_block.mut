@@ -1,0 +1,7 @@
+# A label of the line map stands before each line of any asm block.
+file write.c
+old
+            if (one)
+new
+            if (one && 0)
+end

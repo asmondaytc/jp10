@@ -1,0 +1,7 @@
+# The line map takes the place of a file jp10 did not make.
+file map.c
+old
+    if (!made)
+new
+    if (!made && 0)
+end

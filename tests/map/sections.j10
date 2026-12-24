@@ -1,0 +1,160 @@
+# sections.j10 - asm blocks for the line map: some change the section, so a
+# label before each of their lines would stop as.  What each puts elsewhere is
+# read back, so that the program says whether it is all there.
+program sections
+use print
+
+functions
+    plain()
+        returns rax r: i64
+    pushed()
+        returns rax r: i64
+    named()
+        returns rax r: i64
+        changes rcx
+    twice()
+        returns rax r: i64
+    skipped()
+        returns rax r: i64
+    between()
+        returns rax r: i64
+        changes rcx
+    maybe()
+        returns rax r: i64
+    start()
+
+code
+# no section: each line has its own entry
+function plain {
+    asm returns rax {
+        jmp 2f
+1:      .byte 1, 2, 3, 4    # data, where it stands
+        .balign 8
+        .ascii ".section; .data"
+2:      movl 1b(%rip), %eax
+        cmpb $';', %al
+    }
+}
+
+function pushed {
+    asm returns rax {
+        .pushsection .rodata
+        .Lfar:  .quad 77
+        .popsection
+        movq .Lfar(%rip), %rax
+        nop
+    }
+}
+
+# in the middle of a line, after a label, and with .text to come back
+function named {
+    asm returns rax {
+        movl $1, %eax
+        nop; 3: .section .data.mine, "aw"
+        .Lmine: .quad 41
+        .text
+        addq .Lmine(%rip), %rax
+    }
+    asm changes rcx {
+        movq $1, %rcx
+        nop
+    }
+}
+
+# lines that as reads twice, or keeps for later
+function twice {
+    asm returns rax {
+        .macro jp10_more by
+        addq $\by, %rax
+        .endm
+        xorl %eax, %eax
+        .rept 3
+        jp10_more 5
+        .endr
+    }
+}
+
+# lines that as leaves out
+function skipped {
+    asm returns rax {
+        movl $9, %eax
+        .if 0
+        nop
+        .endif
+        /* nothing
+           of this */
+        nop
+    }
+}
+
+# what one block opens and a later one closes: no label between them either,
+# and the loop there is in no entry
+function between {
+    regs rcx n : i64
+
+    mov 0, r
+    asm {
+        jmp .Lover_there
+        .pushsection .text.mine, "ax"
+        .Lover_there:
+    }
+    mov 4, n
+    loop {
+        add 10, r
+        asm {
+            nop
+        }
+        dec n
+    } jnz
+    asm {
+        jmp .Lhere_again
+        .popsection
+        .Lhere_again:
+    }
+    add 2, r
+}
+
+function maybe {
+    mov 1, r
+    asm {
+        .if 0
+    }
+    mov 2, r
+    asm {
+        .endif
+    }
+    asm {
+        .if 1
+        /* this one
+    }
+    mov 3, r
+    asm {
+        */
+    }
+    add 5, r
+    asm {
+        .endif
+        nop
+    }
+    inc r
+}
+
+function start {
+    regs rbx sum : i64
+         rax x : i64
+
+    mov plain(), sum
+    mov pushed(), x
+    call print(sum, " ", x, " ")
+    mov named(), x
+    call print(x, " ")
+    mov twice(), x
+    call print(x, " ")
+    mov skipped(), x
+    call print(x, " ")
+    mov between(), x
+    call print(x, " ")
+    mov maybe(), x
+    call print(x, "\n")
+    call exit(0)
+}

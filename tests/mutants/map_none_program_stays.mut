@@ -1,0 +1,7 @@
+# A program whose line map cannot be written stays.
+file main.c
+old
+    work_program = base;
+new
+    work_program = NULL;
+end
