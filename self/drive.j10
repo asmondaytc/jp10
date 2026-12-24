@@ -1,0 +1,907 @@
+######################################################################
+##  drive.j10: files and tools of a build, for check.j10
+######################################################################
+# What src/common.c and src/main.c do around as, ld and gcc: a tool runs in
+# a group of its own, and a signal that stops jp10 stops the tool too; the
+# .s and the .o are in a folder that goes on every way out; and a program
+# never takes the place of a file that jp10 did not make.
+library drive
+use sh
+use heap
+use files
+use strbuf
+use strings
+use print
+
+const   SIGKILL     = 9
+        SIGTERM     = 15
+        SIGTTOU     = 22
+        SIG_IGN     = 1
+        STOP_MASK   = 20487            # bit N - 1 for each signal N in stops
+        SA_RESTORER = 0x04000000       # the way back that signal gave it, and no SA_RESTART
+        NSTOPS      = 5
+        SUBREAPER   = 36               # PR_SET_CHILD_SUBREAPER
+        WNOHANG     = 1
+        EINTR       = 4
+        EISDIR      = 21
+        ENOENT      = 2
+        PATIENCE    = 2000             # milliseconds a tool has to end
+        SYMTAB      = 2                # SHT_SYMTAB
+        STT_FILE    = 4
+        NOTES       = 12               # lines at the top of a description file
+
+struct  Action {                       # what the kernel takes
+            handler:  u64
+            flags:    u64
+            restorer: u64
+            mask:     u64
+        }
+        Ehdr {                         # the parts of an ELF file read here
+            magic:   u32
+            class:   u8
+            rest:    u8[35]
+            shoff:   u64
+            more:    u8[12]
+            shnum:   u16
+            last:    u16
+        }
+        Shdr {
+            name:    u32
+            kind:    u32
+            flags:   u64
+            addr:    u64
+            offset:  u64
+            size:    u64
+            link:    u32
+            info:    u32
+            align:   u64
+            entry:   u64
+        }
+        Sym {
+            name:    u32
+            info:    u8
+            other:   u8
+            section: u16
+            value:   u64
+            size:    u64
+        }
+
+data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE TERM
+        stop_set : u64 = STOP_MASK
+        running : i32 = 0              # the tool's process, or 0
+        half    : reads *u8 = 0        # what the linker is writing, or 0
+        work    : *u8 = 0              # the folder, or 0: there is none
+        public work_s     : *u8 = 0
+        public work_o     : *u8 = 0
+        public work_check : *u8 = 0
+
+buffers act : Action
+
+text    nothing   = ""
+        slash_tmp = "/tmp"
+
+functions
+    out_of_memory()
+        returns never
+    joined(rdi s0: reads *u8, rsi s1: reads *u8, rdx s2: reads *u8, rcx s3: reads *u8, r8 s4: reads *u8)
+        returns rax whole: *u8         # a piece from the heap
+        changes rcx, rdx, rsi, rdi, r8-r11
+    is_folder(rdi path: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The program's name: the source path without its .j10.
+    public program_name(rdi path: reads *u8)
+        returns rax name: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    hold_stops(rdi on: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    stop_set
+    # Runs a shell command, and gives its status, or 128 and the signal.
+    public run_stoppable(rdi command: reads *u8)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes running, act
+        uses    stop_set
+    stop_tool()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    running
+    remove_work()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    work, work_s, work_o, work_check
+    callback stopped(rdi sig: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    running, half, work, work_s, work_o, work_check
+    callback at_end()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
+        uses    work_s, work_o, work_check
+    public clear_work()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
+        uses    work_s, work_o, work_check
+    catch_stops()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
+        uses    stops, running, half, work, work_s, work_o, work_check
+    public make_work(rdi base: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes work, work_s, work_o, work_check, act
+        uses    stops, stop_set, running, half
+    public half_written(rdi path: reads *u8)
+        changes half
+    made_by_jp10(rdi path: reads *u8)
+        returns rax made: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # The program may go to base: nothing is there, or a program jp10 made.
+    public check_output(rdi base: reads *u8, rsi base_shown: reads *u8, rdx shown: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    public check_tool(rdi tool: reads *u8, rsi status: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    # What follows KEY on one of the first lines of a file, or 0.
+    note_at(rdi path: reads *u8, rsi key: reads *u8, rdx line: *i64)
+        returns rax rest: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    library_version(rdi pkg: reads *u8)
+        returns rax now: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
+        uses    stop_set, work_check
+    # A warning for a description of another version than is installed.
+    public check_version(rdi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
+        uses    stop_set, work_check
+    # Runs a program jp10 run built, with the arguments from args[0] on.
+    public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    must(rdi status: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+code
+function out_of_memory {
+    call eprint("jp10: error: out of memory\n")
+    call exit(1)
+}
+
+function must {
+    if status != 0 { call out_of_memory() }
+}
+
+function joined {
+    regs  rbx k  : i64
+          rdi b  : *StrBuf
+          rsi s  : reads *u8
+          rax st : i64
+    stack text0 : StrBuf
+          parts : reads *u8[5]
+
+    mov s0, parts[0]
+    mov s1, parts[1]
+    mov s2, parts[2]
+    mov s3, parts[3]
+    mov s4, parts[4]
+    preserve rbx, xmm0-xmm15 {
+        lea text0, b
+        mov strbuf_init(b), st
+        call must(st)
+        mov 0, k
+        loop {
+            lea text0, b
+            mov parts[k], s
+            mov strbuf_add(b, s), st
+            call must(st)
+            inc k
+            cmp 5, k
+        } jl
+        mov text0.p, whole
+    }
+}
+
+function is_folder {
+    regs  rbx fd  : i32
+          r12 bad : i64
+          rax got : i64
+          rsi p   : *u8
+    stack one : u8[8]
+
+    preserve rbx, r12 {
+        mov 0, bad
+        mov open(path, 0), fd
+        if fd >= 0 {
+            lea one, p
+            mov read(fd, p, 1), got
+            if got = -EISDIR { mov 1, bad }
+            call close(fd)
+        }
+        mov bad, yes
+    }
+}
+
+function program_name {
+    regs  rbx path0 : reads *u8
+          r12 n     : i64
+          r13 end   : reads *u8
+          rax y     : i64
+          rax at    : i64
+          rax c     : u8
+
+    preserve rbx, r12, r13 {
+        mov path, path0
+        mov str_length(path0), n
+        mov is_folder(path0), y
+        if y != 0 {
+            lea path0[n - 1], end
+            call eprint("jp10: error: ", path0, " is a folder, not a file\n    Name the .j10 file to use, such as ", path0)
+            if end[0] != '/' { call eprint("/") }
+            call eprint("NAME.j10.\n")
+            call exit(1)
+        }
+        mov 0, y
+        if n > 4 {
+            lea path0[n - 4], end
+            if end[0] = '.' && end[1] = 'j' && end[2] = '1' && end[3] = '0' { mov 1, y }
+        }
+        if y = 0 {
+            call eprint("jp10: error: ", path0, " does not end in .j10\n    JP10 source files end in .j10.\n")
+            call exit(1)
+        }
+        mov str_find(path0, '\''), at
+        if at >= 0 {
+            call eprint("jp10: error: the file name ", path0, " contains a ' character\n    Rename the file without it.\n")
+            call exit(1)
+        }
+        mov joined(path0, "", "", "", ""), name
+        mov 0, name[n - 4]
+    }
+}
+
+# ---- tools -------------------------------------------------------------------
+function hold_stops {
+    regs  r8  how : i32
+          rsi set : reads *u64
+
+    mov 1, how                         # SIG_UNBLOCK
+    if on != 0 { mov 0, how }
+    lea stop_set, set
+    call rt_sigprocmask(how, set, 0, 8)
+}
+
+function run_stoppable {
+    regs  rbx line : reads *u8
+          r12 pid  : i32
+          rsi p    : *i32
+          rsi a    : reads *Action
+          rax r    : i32
+          rax w    : i32
+    stack st : i32
+
+    preserve rbx, r12 {
+        mov command, line
+        call print_end()
+        call hold_stops(1)
+        mov fork(), pid
+        if pid = 0 {
+            call setpgid(0, 0)
+            mov SIG_IGN, act.handler   # it may write to the terminal
+            mov 0, act.flags
+            mov 0, act.mask
+            lea act, a
+            call rt_sigaction(SIGTTOU, a as reads *u8, 0, 8)
+            call hold_stops(0)
+            call execl("/bin/sh", "sh", "-c", line, 0)
+            call exit_group(127)
+        }
+        if pid > 0 {
+            call setpgid(pid, pid)     # whichever of the two is first
+            mov pid, running
+        }
+        call hold_stops(0)
+        if pid < 0 {
+            mov -1, status
+            return
+        }
+        mov 0, st
+        loop {
+            lea st, p
+            mov wait4(pid, p, 0, 0), r
+            cmp -EINTR, r
+        } je
+        mov 0, running
+        if r < 0 {
+            mov -1, status
+            return
+        }
+        mov st, w
+        and 0x7F, w
+        if w != 0 {
+            add 128, w
+        } else {
+            mov st, w
+            sar 8, w
+            and 0xFF, w
+        }
+        mov w, status
+    }
+}
+
+# The command is sh, and the tool is sh's child: when sh ends first the tool
+# becomes a child of this process, so all of the group can be waited for.
+# One that does not end in time is killed.
+function stop_tool {
+    regs  rbx group  : i32
+          r12 waited : i64
+          rax got    : i32
+
+    if running = 0 { return }
+    preserve rbx, r12 {
+        mov running, group
+        neg group
+        call prctl(SUBREAPER, 1, 0, 0, 0)
+        call kill(group, SIGTERM)
+        mov 0, waited
+        loop {
+            mov wait4(group, 0, WNOHANG, 0), got
+            cmp 0, got
+            jg continue                # one has ended: the next
+            cmp -EINTR, got
+            je continue
+            cmp 0, got
+            jl break
+            if waited = PATIENCE { call kill(group, SIGKILL) }
+            call poll(0, 0, 5)
+            add 5, waited
+        }
+    }
+}
+
+function remove_work {
+    call unlink(work_s)
+    call unlink(work_o)
+    call unlink(work_check)
+    call rmdir(work)
+}
+
+function stopped {
+    regs  rbx sig0 : i32
+          rax me   : i32
+
+    preserve rbx {
+        mov sig, sig0
+        call stop_tool()               # first, or it could write there again
+        if half != 0 { call unlink(half) }
+        if work != 0 { call remove_work() }
+        call signal(sig0, 0)
+        mov getpid(), me
+        call kill(me, sig0)            # held back until this returns
+    }
+}
+
+function clear_work {
+    if work = 0 { return }
+    call remove_work()
+    mov 0, work
+}
+
+function at_end {
+    call clear_work()
+}
+
+function catch_stops {
+    regs  rbx i    : i64
+          r12 sig  : i32
+          rdx old  : *Action
+          rsi new  : reads *Action
+          rax r    : i32
+
+    preserve rbx, r12 {
+        mov 0, i
+        loop {
+            mov stops[i], sig
+            lea act, old
+            mov rt_sigaction(sig, 0, old as *u8, 8), r
+            if r = 0 && act.handler != SIG_IGN {       # one ignored, as by nohup, stays so
+                call signal(sig, stopped)
+                lea act, old
+                call rt_sigaction(sig, 0, old as *u8, 8)
+                mov STOP_MASK, act.mask                # one at a time
+                mov SA_RESTORER, act.flags
+                lea act, new
+                call rt_sigaction(sig, new as reads *u8, 0, 8)
+            }
+            inc i
+            cmp NSTOPS, i
+        } jl
+    }
+}
+
+function make_work {
+    regs  rbx name : reads *u8
+          r12 dir  : reads *u8
+          r13 path : *u8
+          rcx bad  : i64
+          rax got  : *u8
+
+    preserve rbx, r12, r13 {
+        mov path_base(base), name
+        mov getenv("TMPDIR"), got
+        mov got, dir
+        if dir = 0 { lea nothing, dir }
+        if dir[0] = 0 { lea slash_tmp, dir }
+        mov joined(dir, "/jp10-build-XXXXXX", "", "", ""), path
+        call hold_stops(1)
+        mov str_find(path, '\''), bad
+        if bad < 0 {
+            mov mkdtemp(path), got
+            mov -1, bad
+            if got = 0 { mov 0, bad }
+        }
+        if bad >= 0 {
+            call eprint("jp10: error: cannot make a folder in ", dir, "\n    Check that you can write there, or set TMPDIR to another folder, without a ' in its name.\n")
+            call exit(1)
+        }
+        mov joined(path, "/", name, ".s", ""), work_s
+        mov joined(path, "/", name, ".o", ""), work_o
+        mov joined(path, "/check", "", "", ""), work_check
+        mov path, work
+        call atexit(at_end)
+        call catch_stops()
+        call hold_stops(0)
+    }
+}
+
+function half_written {
+    mov path, half
+}
+
+function check_tool {
+    regs  rbx tool0 : reads *u8
+          r12 st    : i64
+          rax order : i32
+
+    preserve rbx, r12 {
+        mov tool, tool0
+        mov status, st
+        if st = 127 {
+            call eprint("jp10: error: ", tool0, " is not installed\n    Install it: ")
+            mov str_compare(tool0, "gcc"), order
+            if order = 0 {
+                call eprint("a program that uses C is linked by it.\n")
+            } else {
+                call eprint("it is part of binutils.\n")
+            }
+            call exit(1)
+        }
+        if st < 0 || st > 128 {
+            if st < 0 { mov 128, st }
+            sub 128, st
+            call eprint("jp10: error: ", tool0, " was stopped before it was done (signal ", st, ")\n    Build the program again.\n")
+            call exit(1)
+        }
+    }
+}
+
+# ---- the program's place -------------------------------------------------------
+# Its symbol table then names a source file that ends in .j10, from the .file
+# line at the top of the .s: so not a script, a text, or what another
+# compiler made.
+function made_by_jp10 {
+    regs  rbx text0 : *u8
+          r12 e     : reads *Ehdr
+          rcx i     : u64
+          rdx at    : u64
+          rsi q_sy  : *u8
+          rsi sy    : reads *Shdr
+          rdi q_names : *u8
+          rdi names : reads *Shdr
+          r8  k     : u64
+          r9  q_one : *u8
+          r9  one   : reads *Sym
+          r10 j     : u64
+          r11 room  : u64
+          rax c     : u8
+          rax n     : u64
+          rax st    : i64
+          rsi op    : **u8
+          rdx np    : *i64
+    stack got  : *u8
+          size : i64
+          found : i64
+          top  : u64
+
+    preserve rbx, r12 {
+        mov 0, found
+        lea got, op
+        lea size, np
+        mov file_read_all(path, op, np), st
+        if st != 0 {
+            mov 0, made
+            return
+        }
+        mov got, text0
+        mov text0 as reads *Ehdr, e
+        mov size as u64, top
+        if size < sizeof(Ehdr) {
+            mov 0, made
+            return
+        }
+        if e.magic != 0x464C457F || e.class != 2 {
+            mov 0, made
+            return
+        }
+        mov 0, i
+        loop {
+            mov e.shnum, n
+            cmp n, i
+            jae break
+            cmp 0, found
+            jne break
+            mov e.shoff, at
+            cmp top, at
+            ja break
+            mov i, n
+            shl 6, n
+            add n, at
+            mov at, n
+            add sizeof(Shdr), n
+            cmp top, n
+            ja break
+            lea text0[at], q_sy
+            mov q_sy as reads *Shdr, sy
+            inc i
+            mov e.shnum, n
+            if sy.kind != SYMTAB { continue }
+            mov sy.link, at
+            if at >= n { continue }
+            shl 6, at
+            add e.shoff, at
+            mov at, n
+            add sizeof(Shdr), n
+            cmp top, n
+            ja break
+            lea text0[at], q_names
+            mov q_names as reads *Shdr, names
+            mov top, room
+            if sy.offset > room { break }
+            sub sy.offset, room
+            if sy.size > room { break }
+            mov top, room
+            if names.offset > room { break }
+            sub names.offset, room
+            if names.size > room { break }
+            mov 0, k
+            loop {
+                mov k, n
+                add sizeof(Sym), n
+                cmp sy.size, n
+                ja break
+                mov sy.offset, at
+                add k, at
+                lea text0[at], q_one
+            mov q_one as reads *Sym, one
+                add sizeof(Sym), k
+                mov one.info, c
+                and 15, c
+                if c != STT_FILE { continue }
+                mov one.name, j
+                if j >= names.size { continue }
+                mov names.offset, at
+                add j, at
+                mov 0, room            # how long the name is
+                loop {
+                    cmp names.size, j
+                    jae break
+                    cmp 0, text0[at]
+                    je break
+                    inc at
+                    inc j
+                    inc room
+                }
+                if j < names.size && room > 4 {
+                    if text0[at - 4] = '.' && text0[at - 3] = 'j' && text0[at - 2] = '1' && text0[at - 1] = '0' {
+                        mov 1, found
+                        break
+                    }
+                }
+            }
+        }
+        call heap_free(text0)
+        mov found, made
+    }
+}
+
+function check_output {
+    regs  rbx base0 : reads *u8
+          r12 says  : reads *u8
+          r13 beside : reads *u8
+          r14 folder : *u8
+          r15 fd    : i32
+          rax y     : i64
+          rax r     : i32
+
+    preserve rbx, r12-r15 {
+        mov base, base0
+        mov base_shown, says
+        mov shown, beside
+        mov is_folder(base0), y
+        if y != 0 {
+            call eprint("jp10: error: cannot make the program ", says, ": there is a folder of that name\n    The program goes beside ", beside, ", named after it.  Rename the folder, or the .j10 file.\n")
+            call exit(1)
+        }
+        mov joined(base0, "", "", "", ""), folder
+        mov path_dir_length(base0), y
+        if y = 0 {
+            # No / in it, or only the one it starts with
+            mov '/', folder[0]
+            if base0[0] != '/' { mov '.', folder[0] }
+            mov 1, y
+        }
+        mov 0, folder[y]
+        mov access(folder, 3), r       # W_OK, X_OK
+        if r != 0 {
+            call eprint("jp10: error: cannot write ", says, "\n    Check that you can write to that folder.\n")
+            call exit(1)
+        }
+        mov open(base0, 0), fd
+        if fd = -ENOENT { return }
+        mov 0, y
+        if fd >= 0 {
+            call close(fd)
+            mov made_by_jp10(base0), y
+        }
+        if y = 0 {
+            call eprint("jp10: error: cannot make the program ", says, ": there is a file of that name, and jp10 did not make it\n    The program goes beside ", beside, ", named after it.  Rename that file, or delete it if you do not need it.\n")
+            call exit(1)
+        }
+    }
+}
+
+# ---- the C libraries' versions ----------------------------------------------------
+function note_at {
+    regs  rbx key0 : reads *u8
+          r12 at   : *u8
+          r13 k    : i64
+          rcx i    : i64
+          rax c    : u8
+          rax st   : i64
+          rsi op   : **u8
+          rdx np   : *i64
+          rdx lp   : *i64
+    stack got   : *u8
+          size  : i64
+          line0 : *i64
+
+    preserve rbx, r12, r13 {
+        mov key, key0
+        mov line, line0
+        lea got, op
+        lea size, np
+        mov file_read_all(path, op, np), st
+        if st != 0 {
+            mov 0, rest
+            return
+        }
+        mov got, at
+        mov 0, k
+        loop {
+            cmp 0, at[0]
+            je break
+            cmp NOTES, k
+            jge break
+            inc k
+            mov 0, i
+            loop {
+                mov key0[i], c
+                cmp 0, c
+                je break
+                cmp at[i], c
+                jne break
+                inc i
+            }
+            if c = 0 {
+                lea at[i], at
+                mov 0, i
+                loop {
+                    cmp 0, at[i]
+                    je break
+                    cmp '\n', at[i]
+                    je break
+                    inc i
+                }
+                mov 0, at[i]
+                mov line0, lp
+                mov k, lp[0]
+                mov at, rest
+                return
+            }
+            loop {
+                mov at[0], c
+                cmp 0, c
+                je break
+                add 1, at
+                cmp '\n', c
+            } jne
+        }
+        mov 0, rest
+    }
+}
+
+function library_version {
+    regs  rbx pkg0 : reads *u8
+          r12 cmd  : *u8
+          r13 st   : i64
+          r14 whole : *u8
+          rcx i    : i64
+          rsi op   : **u8
+          rdx np   : *i64
+          rax r    : i64
+    stack got  : *u8
+          size : i64
+
+    preserve rbx, r12-r14 {
+        mov pkg, pkg0
+        if pkg0 != 0 {
+            mov joined("pkg-config --modversion '", pkg0, "' > '", work_check, "' 2> /dev/null"), cmd
+        } else {
+            mov joined("getconf GNU_LIBC_VERSION > '", work_check, "' 2> /dev/null", "", ""), cmd
+        }
+        mov run_stoppable(cmd), st
+        mov 0, whole
+        if st = 0 {
+            lea got, op
+            lea size, np
+            mov file_read_all(work_check, op, np), r
+            if r = 0 { mov got, whole }
+        }
+        call unlink(work_check)
+        if whole = 0 {
+            mov 0, now
+            return
+        }
+        mov 0, i
+        loop {
+            cmp 0, whole[i]
+            je break
+            cmp '\n', whole[i]
+            je break
+            inc i
+        }
+        loop {
+            cmp 0, i
+            je break
+            cmp ' ', whole[i - 1]
+            jne break
+            dec i
+        }
+        mov 0, whole[i]
+        if i = 0 {
+            mov 0, now
+            return
+        }
+        mov whole, now
+        if pkg0 != 0 { mov joined(pkg0, " ", whole, "", ""), now }
+    }
+}
+
+function check_version {
+    regs  rbx path0 : reads *u8
+          r12 at    : *u8
+          r13 pkg   : *u8
+          r14 from  : *u8
+          rcx n     : i64
+          rax c     : u8
+          rax order : i32
+          rdx lp    : *i64
+    stack line : i64
+
+    preserve rbx, r12-r14 {
+        mov path, path0
+        lea line, lp
+        mov note_at(path0, "# Made by: jp10 header ", lp), at
+        if at = 0 { return }
+        # Its words: NAME HEADER [PKG]
+        mov 0, n
+        mov 0, pkg
+        loop {
+            loop {
+                mov at[0], c
+                if c != ' ' && c != '\t' && c != '\r' { break }
+                add 1, at
+            }
+            cmp 0, c
+            je break
+            inc n
+            if n = 3 { mov at, pkg }
+            loop {
+                mov at[0], c
+                if c = 0 || c = ' ' || c = '\t' || c = '\r' { break }
+                add 1, at
+            }
+            cmp 0, c
+            je break
+            if n = 3 { mov 0, at[0] }
+            add 1, at
+        }
+        if n < 2 || n > 3 { return }
+        lea line, lp
+        mov note_at(path0, "# Made from: ", lp), from
+        if from = 0 { return }
+        mov library_version(pkg), at
+        if at = 0 { return }
+        mov str_compare(at, from), order
+        if order = 0 { return }
+        call eprint(path0, ":", line, ": warning: this file was made from ", from, ", and ", at, " is installed\n    Make it again for the version installed: jp10 header --again ", path0, "\n")
+    }
+}
+
+# ---- jp10 run --------------------------------------------------------------------
+function run_program {
+    regs  rbx b     : *StrBuf
+          r12 list  : **u8
+          r13 left  : i64
+          r14 s     : *u8
+          rax at    : i64
+          rax st    : i64
+          rax w     : i32
+          rdi line  : reads *u8
+    stack hold : StrBuf
+          name : reads *u8
+          one  : u8[8]
+          got  : i32
+
+    preserve rbx, r12-r14 {
+        mov built, name
+        mov args, list
+        mov n, left
+        lea hold, b
+        mov strbuf_init(b), st
+        call must(st)
+        # A name without a / would be looked up in PATH, not here.
+        mov strbuf_add(b, "'"), st
+        call must(st)
+        mov str_find(name, '/'), at
+        if at < 0 {
+            mov strbuf_add(b, "./"), st
+            call must(st)
+        }
+        mov strbuf_add(b, name), st
+        call must(st)
+        mov strbuf_add(b, "'"), st
+        call must(st)
+        # Each argument in single quotes, a ' in it written as '\''
+        loop {
+            cmp 0, left
+            jle break
+            mov list[0], s
+            add 8, list
+            dec left
+            mov strbuf_add(b, " '"), st
+            call must(st)
+            loop {
+                cmp 0, s[0]
+                je break
+                if s[0] = '\'' {
+                    mov strbuf_add(b, "'\\''"), st
+                } else {
+                    mov strbuf_add_bytes(b, s, 1), st
+                }
+                call must(st)
+                add 1, s
+            }
+            mov strbuf_add(b, "'"), st
+            call must(st)
+        }
+        call print_end()
+        mov b.p, line
+        mov system(line), got
+        if got = -1 {
+            call eprint("jp10: error: could not run ", name, "\n    Check that the file was built.\n")
+            call exit(1)
+        }
+        mov got, w
+        and 0x7F, w
+        if w != 0 {
+            add 128, w
+        } else {
+            mov got, w
+            sar 8, w
+            and 0xFF, w
+        }
+        mov w, status
+    }
+}

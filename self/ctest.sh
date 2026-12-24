@@ -14,8 +14,7 @@
 # the file: one declaration, one function, one regs or stack name, and
 # one more, up to four.  A file with none still runs where once.
 # regs is compared the same way, with no line number.  A sibling
-# NAME.syscalls file is JP10_SYSCALLS for ./jp10 and the last argument
-# of ./self/check.
+# NAME.syscalls file is JP10_SYSCALLS for both.
 # A padding warning is part of this piece.  A file ./jp10 check rejects
 # must match when its first error is one this piece owns.  Anything else
 # it rejects is counted as later.  A pointer stepped by the wrong number
@@ -418,12 +417,12 @@ while IFS= read -r path; do
     if [ -f "$base.syscalls" ]; then
         JP10_SYSCALLS="$base.syscalls" ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        JP10_SYSCALLS="$base.syscalls" ./self/check check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
         ./jp10 check "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
+        ./self/check check "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     fi
 
@@ -673,7 +672,7 @@ while IFS= read -r path; do
         if [ -f "$base.syscalls" ]; then
             JP10_SYSCALLS="$base.syscalls" ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
-            ./self/check where "$run" "$line" "$name" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+            JP10_SYSCALLS="$base.syscalls" ./self/check where "$run" "$line" "$name" > "$tmp/j.out" 2> "$tmp/j.err"
             js=$?
         else
             ./jp10 where "$run" "$line" "$name" > "$tmp/c.out" 2> "$tmp/c.err"
@@ -688,7 +687,7 @@ while IFS= read -r path; do
     if [ -f "$base.syscalls" ]; then
         JP10_SYSCALLS="$base.syscalls" ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check public "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        JP10_SYSCALLS="$base.syscalls" ./self/check public "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
         ./jp10 public "$run" > "$tmp/c.out" 2> "$tmp/c.err"
@@ -723,7 +722,7 @@ while IFS= read -r path; do
     if [ -f "$base.syscalls" ]; then
         JP10_SYSCALLS="$base.syscalls" ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"
         cs=$?
-        ./self/check regs "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        JP10_SYSCALLS="$base.syscalls" ./self/check regs "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
         ./jp10 regs "$run" > "$tmp/c.out" 2> "$tmp/c.err"

@@ -1,42 +1,161 @@
 #!/bin/sh
 # self/dtest.sh - the command line of self/check against ./jp10's.
 #
-#   sh self/dtest.sh
+#   sh self/dtest.sh [TRANSLATOR]
 #
 # Each case is run by both, and the status, what it prints and its messages
-# have to be the same.
+# have to be the same, and so does the program, when it builds one.  Then
+# tests/build-files.sh runs with self/check: what a build does to the files
+# beside the source, what it says when as, ld or gcc fail, and what is left
+# when a signal stops it.  self/broken.sh gives a TRANSLATOR to try, and
+# DTEST_FIRST=1, which stops at the first difference.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
 C=$PWD/jp10
-J=$PWD/self/check
-if [ -z "${JP10_BUILT:-}" ]; then
+J=$PWD/${1:-self/check}
+if [ -z "${JP10_BUILT:-}" ] && [ $# = 0 ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
 d=$(mktemp -d)
-trap 'rm -rf "$d"' EXIT
+trap 'chmod -R u+rwx "$d"; rm -rf "$d"' EXIT
 D=$(cd "$d" && pwd)
+export TMPDIR="$D/tmp"
+mkdir "$TMPDIR" "$D/w"
 
 cases=0
 fail=0
+# What same runs with: the folder, settings for env, and standard input.
+IN=$PWD
+E=
+FROM=/dev/null
+# A program it builds, to compare, or nothing.
+MADE=
+
+# one NAME TRANSLATOR ARGUMENTS...
+one() {
+    n=$1
+    shift
+    [ -z "$MADE" ] || rm -f "$MADE"
+    (cd "$IN" && exec env $E "$@") > "$D/$n.out" 2> "$D/$n.raw" < "$FROM"
+    echo "status $?" >> "$D/$n.out"
+    # Its own folder has another name each time.
+    sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$D/$n.raw" > "$D/$n.err"
+    rm -f "$D/$n.made"
+    if [ -n "$MADE" ] && [ -f "$MADE" ]; then cp "$MADE" "$D/$n.made"; else : > "$D/$n.made"; fi
+    ls -A "$TMPDIR" >> "$D/$n.out"
+}
+
 # same WHAT ARGUMENTS...
 same() {
     what=$1
     shift
-    "$C" "$@" > "$D/c.out" 2> "$D/c.err" < /dev/null
-    cs=$?
-    "$J" "$@" > "$D/j.out" 2> "$D/j.err" < /dev/null
-    js=$?
+    one c "$C" "$@"
+    one j "$J" "$@"
     cases=$((cases + 1))
-    if [ "$cs" -ne "$js" ] || ! cmp -s "$D/c.out" "$D/j.out" || ! cmp -s "$D/c.err" "$D/j.err"; then
+    if ! cmp -s "$D/c.out" "$D/j.out" || ! cmp -s "$D/c.err" "$D/j.err" || ! cmp -s "$D/c.made" "$D/j.made"; then
         fail=$((fail + 1))
-        echo "FAIL $what: C status $cs, JP10 status $js"
+        echo "FAIL $what"
         diff "$D/c.err" "$D/j.err" | head -n 10
         diff "$D/c.out" "$D/j.out" | head -n 10
+        cmp "$D/c.made" "$D/j.made"
+        [ -z "${DTEST_FIRST:-}" ] || exit 1
     fi
 }
+# built NAME WHAT ARGUMENTS...: the same, and what is at NAME after it
+built() {
+    MADE=$1
+    shift
+    same "$@"
+    MADE=
+}
+
+# ---- the commands and their arguments
+H=tests/hello.j10
+same "nothing"
+same "--version" --version
+same "--version and more" --version x
+same "a command there is not" compile $H
+same "a command there is not, on a name that is wrong" compile tests/hello.expected
+for cmd in build run asm check regs names public; do
+    same "$cmd, and nothing" $cmd
+    same "$cmd of a folder" $cmd tests
+    same "$cmd of a folder with a /" $cmd tests/
+    same "$cmd of a file that is not there" $cmd tests/nothing.j10
+    same "$cmd of a name that is wrong" $cmd tests/hello.expected
+    same "$cmd of a name that is only .j10" $cmd .j10
+    same "$cmd of a name with a ' in it" $cmd "tests/it's.j10"
+done
+for cmd in build asm check regs names public where compile; do
+    same "$cmd with one argument too many" $cmd $H 3 4 5 6
+    same "$cmd --check" $cmd --check
+    same "$cmd FILE --check" $cmd $H --check
+done
+for cmd in check regs names public where compile; do
+    same "$cmd --check FILE" $cmd --check $H
+done
+same "--check twice" asm --check --check $H
+same "asm --check FILE and more" asm --check $H x
+same "asm --check of a folder" asm --check tests
+same "check" check $H
+same "check of a library" check lib/print.j10
+same "asm" asm $H
+same "asm --check" asm --check tests/wc.j10
+same "asm of a library" asm lib/strings.j10
+for cmd in build run names; do
+    same "$cmd of a library" $cmd lib/print.j10
+done
+same "where of a library" where lib/print.j10 90 k
+same "public" public lib/strings.j10
+same "public of a program" public $H
+same "public and more" public lib/strings.j10 x
+same "names" names tests/errors/check_name_unknown.j10
+
+# ---- the editor's
+for line in 27 0 -1 +27 27x x "" " 27" 99999; do
+    same "regs FILE '$line'" regs tests/wc.j10 "$line"
+    same "where FILE '$line' lines" where tests/wc.j10 "$line" lines
+done
+same "regs of every line" regs tests/wc.j10
+same "where, a system call" where tests/wc.j10 66 exit
+same "where, and no name" where tests/wc.j10 66
+sed 's/lines/rows/g; 1a # one more line' tests/wc.j10 > "$D/unsaved"
+FROM=$D/unsaved
+same "asm --text" asm --text tests/wc.j10
+same "regs --text" regs --text tests/wc.j10
+same "regs --text FILE LINE" regs --text tests/wc.j10 28
+same "where --text" where --text tests/wc.j10 28 rows
+same "asm --text of a file that is not there" asm --text tests/nothing.j10
+same "check --text" check --text tests/wc.j10
+same "names --text" names --text tests/wc.j10
+same "build --text" build --text tests/wc.j10
+head -c 200000 /dev/zero | tr '\0' '#' > "$D/long"
+FROM=$D/long
+same "asm --text of one long comment" asm --text tests/wc.j10
+{ cat tests/wc.j10; for k in 1 2 3 4 5 6 7 8; do sed 's/^/# /' lib/print.j10; done; } > "$D/large"
+FROM=$D/large
+same "asm --text of a large file" asm --text tests/wc.j10
+FROM=/dev/null
+same "asm --text of nothing" asm --text tests/wc.j10
+
+# ---- what the environment says
+E=JP10_SYSCALLS=tests/nothing.syscalls
+same "JP10_SYSCALLS, a file that is not there" check $H
+E=JP10_SYSCALLS=
+same "JP10_SYSCALLS, empty" check $H
+for t in 1 0 11 ""; do
+    E=JP10_TEST_BUILD=$t
+    for cmd in check asm names public; do
+        same "JP10_TEST_BUILD='$t' $cmd" $cmd lib/strings.j10
+    done
+done
+E="JP10_TEST_BUILD=1 JP10_SYSCALLS=/dev/null"
+same "no system calls" check $H
+E="-u PWD"
+same "no PWD" public "$PWD/$H"
+E=
 
 # A path in a message is shorter inside the folder it runs in.
 cat > "$D/two.j10" << 'END'
@@ -67,7 +186,264 @@ END
 sed 's/program clash/program notlib/; s/use two/use clash/' "$D/clash.j10" > "$D/notlib.j10"
 same "public, of a program with its whole path" public "$D/clash.j10"
 same "a name a library has too, with its whole path" asm "$D/clash.j10"
+mkdir "$D/w2"
+cp "$D/clash.j10" "$D/two.j10" "$D/w2/"
+IN=$D/w
+same "public, of a program in a folder whose name starts so" public "$D/w2/clash.j10"
+IN=$PWD
 same "a program used as a library, with its whole path" asm "$D/notlib.j10"
+
+
+# ---- build and run
+W=$D/w
+IN=$W
+cp tests/hello.j10 tests/cat.j10 tests/cprint.j10 self/asm/checks.j10 tests/wc.j10 "$W/"
+for f in hello cprint checks; do
+    built "$W/$f" "build $f.j10" build $f.j10
+    built "$W/$f" "build --check, with its folder" build --check "$W/$f.j10"
+    built "$W/$f" "run $f.j10" run $f.j10
+    built "$W/$f" "run --check $f.j10" run --check "../w/$f.j10"
+    E=JP10_TEST_BUILD=1
+    built "$W/$f" "run $f.j10, the test build" run $f.j10
+    E=
+done
+printf 'two words\nx' > "$W/a file"
+printf 'quoted\n' > "$W/it's"
+printf 'plain\n' > "$W/\$HOME"
+same "run, with arguments a shell would change" run cat.j10 "a file" "it's" '$HOME'
+same "run, with an empty argument" run cat.j10 "" "it's"
+same "run, with --check for the program" run cat.j10 --check
+FROM=$W/it\'s
+same "run, with something to read" run cat.j10
+same "run wc" run wc.j10 cat.j10
+FROM=/dev/null
+write() {       # NAME LINE...: a program with these lines in start
+    n=$1
+    shift
+    { printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n'; printf '    %s\n' "$@"; echo '}'; } > "$W/$n.j10"
+}
+write status 'call exit(300)'
+same "run, and its status" run status.j10
+write killed 'mov getpid(), rax' 'call exit(1)'
+printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    asm changes rax, rcx, rdi, rsi, r11 {\n        movl $39, %%eax\n        syscall\n        movl %%eax, %%edi\n        movl $15, %%esi\n        movl $62, %%eax\n        syscall\n    }\n    call exit(0)\n}\n' > "$W/killed.j10"
+same "run, and a signal ends it" run killed.j10
+sed 's/\$39,/$110,/; s/\$15,/$9,/' "$W/killed.j10" > "$W/shell.j10"
+same "run, and a signal ends its shell" run shell.j10
+write crash 'asm changes rax {' 'ud2' '}' 'call exit(0)'
+same "run, and it crashes" run crash.j10
+same "run of a program that is wrong" run ../clash.j10
+
+# ---- as and ld, and what they say
+write warned 'asm changes rax {' '.warning "look here"' '}' 'call exit(0)'
+built "$W/warned" "a warning from as" build warned.j10
+write bad 'asm changes rax {' 'nonsense %rax' '}' 'call exit(0)'
+same "a line as refuses" build bad.j10
+same "a line as refuses, with --check" build --check bad.j10
+write bad2 'regs rax n : i64' 'mov 1, n' 'add 2, n' 'asm changes rax {' 'nop' "movq \$1, 	%rax, %rbx, $(printf '%0150d' 7)" 'loop_here: nop' '}' 'call exit(0)'
+same "a long line as refuses, with a tab in it" build bad2.j10
+write tabs 'asm changes rax {' 'nop	# x' 'movq	$1, %rax' 'nonsense	%rax' '1:' 'jmp	1b' '}' 'call exit(0)'
+same "tabs in the lines beside it" build tabs.j10
+write first 'asm {' '.if 1' '}' 'call exit(0)'
+same "a line as finds at the end" build first.j10
+write missing 'asm changes rax {' 'call nowhere' '}' 'call exit(0)'
+built "$W/missing" "a name ld does not find" build missing.j10
+cat > "$W/badlib.j10" << 'END'
+library badlib
+
+functions
+    public wrong()
+        changes rax
+
+code
+function wrong {
+    asm changes rax {
+        nonsense %rax
+    }
+}
+END
+printf 'program inlib\nuse badlib\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call wrong()\n    call exit(0)\n}\n' > "$W/inlib.j10"
+same "a line as refuses, in a library" build inlib.j10
+SYSTEM_PATH=$PATH
+fake() {        # NAME LINE...: a NAME that is found before the system's
+    rm -rf "$D/fake"
+    mkdir "$D/fake"
+    tool=$1
+    shift
+    { echo '#!/bin/sh'; printf '%s\n' "$@"; } > "$D/fake/$tool"
+    chmod +x "$D/fake/$tool"
+    E=PATH=$D/fake:$SYSTEM_PATH
+}
+for line in 1 2 3 4 7 12 13 14 15 16 17 18 30 31 32 33 999 0; do
+    # An as that finds a fault in one line of the .s
+    fake as "for f; do case \$f in *.s) echo \"\$f:$line: Error: made up\" >&2 ;; esac; done; exit 1"
+    same "as refuses line $line" build cat.j10
+    same "as refuses line $line, with an asm block" build killed.j10
+    same "as refuses line $line, with --check" build --check hello.j10
+done
+for lines in '5 16 14' '14 16' '3 999 5' '999 7 0 14' '1 2'; do
+    fake as "for f; do case \$f in *.s) for k in $lines; do echo \"\$f:\$k: Error: made up \$k\"; done >&2 ;; esac; done; exit 1"
+    same "as refuses lines $lines" build killed.j10
+done
+fake as 'echo "as: no such luck" >&2; echo more >&2; exit 1'
+same "as says something else" build hello.j10
+same "as says something else, with an asm block" build --check killed.j10
+fake as 'exit 1'
+same "as says nothing" build hello.j10
+fake as 'for n in 1 2 3 4 5 6 7 8 9; do printf "%0200d" $n >&2; done; exit 1'
+same "as says a great deal" build hello.j10
+fake as 'kill -TERM $$'
+same "as is ended by a signal" build hello.j10
+fake as 'kill -KILL $PPID' 'sleep 1'
+same "the shell as runs in is ended by a signal" build hello.j10
+fake as 'for f; do case $f in *.s) n=$(wc -l < "$f"); for k in 1 0 -1 -2 -3; do echo "$f:$((n + k)): Error: made up"; done >&2 ;; esac; done; exit 1'
+same "as refuses the last lines" build hello.j10
+fake as 'for f; do case $f in *.s) echo "$f:$(wc -l < "$f"): Error: made up" >&2 ;; esac; done; exit 1'
+same "as refuses the last line" build hello.j10
+same "as refuses the last line, with --check" build --check hello.j10
+# Stopped: the tool is asked to end before it is killed.
+fake as "trap 'echo asked > \"$D/asked\"; exit 1' TERM" "echo > '$D/up'" 'n=0; while [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done'
+for t in "$C" "$J"; do
+    rm -f "$D/up" "$D/asked"
+    (cd "$W" && exec env $E "$t" build hello.j10) 2> /dev/null &
+    pid=$!
+    n=0
+    while [ ! -f "$D/up" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    kill -TERM $pid
+    wait $pid 2> /dev/null
+    status=$?
+    cases=$((cases + 1))
+    if [ "$status" != 143 ] || [ ! -f "$D/asked" ]; then
+        fail=$((fail + 1))
+        echo "FAIL ${t##*/} asks a tool to end when it is stopped: status $status"
+        [ -z "${DTEST_FIRST:-}" ] || exit 1
+    fi
+done
+fake ld 'exit 1'
+same "ld fails" build hello.j10
+same "ld fails, with an asm block" build killed.j10
+fake ld 'exit 127'
+same "no ld" build hello.j10
+fake gcc 'exit 127'
+same "no gcc" build cprint.j10
+fake gcc 'exit 1'
+same "gcc fails" build cprint.j10
+E=
+
+# ---- C libraries
+clib() {        # NAME LINK [LINE...]: a library for C with this link line, and its program
+    n=$1
+    link=$2
+    shift 2
+    { [ $# = 0 ] || printf '%s\n' "$@"; printf 'library %s\n\nlink %s\n\nfunctions\n    public c abs(n: i32) returns i32\n' "${n}lib" "$link"; } > "$W/${n}lib.j10"
+    printf 'program %s\nuse %slib\n\nfunctions\n    start()\n\ncode\nfunction start {\n    regs rax n : i32\n\n    mov abs(-3), n\n    call exit(n)\n}\n' "$n" "$n" > "$W/$n.j10"
+}
+clib m 'lib m'
+built "$W/m" "a C library" build m.j10
+clib nolib 'lib jp10_nothing'
+same "a C library that is not there" build nolib.j10
+clib nopkg 'pkg-config jp10-nothing'
+same "a pkg-config name that is not there" build nopkg.j10
+fake pkg-config 'exit 127'
+same "no pkg-config" build nopkg.j10
+E=PKG_CONFIG_PATH=$PWD/tests/header
+printf '#!/bin/sh\ncase $1 in --modversion) echo "4.5 " ;; esac\n' > "$D/fake/pkg-config"
+E=PATH=$D/fake:$SYSTEM_PATH
+clib pkg 'pkg-config thing' '# Made by: jp10 header pkglib thing.h thing' '# Made from: thing 4.4'
+built "$W/pkg" "a description of another version" build pkg.j10
+clib pkg 'pkg-config thing' '# x' '# Made by: jp10 header pkglib thing.h	thing ' '# Made from: thing 4.5'
+built "$W/pkg" "a description of this version" build pkg.j10
+clib pkg 'pkg-config thing' '# Made by: jp10 header pkglib' '# Made from: thing 4.4'
+built "$W/pkg" "a description that names no header" build pkg.j10
+clib pkg 'pkg-config thing' '# Made by: jp10 header a b c d' '# Made from: thing 4.4'
+built "$W/pkg" "a description with too many words" build pkg.j10
+clib pkg 'pkg-config thing' '# Made by: jp10 header pkglib thing.h'
+built "$W/pkg" "a description that names no version" build pkg.j10
+clib pkg 'pkg-config thing' '# Made by: jp10 header pkglib thing.h' '' '# Made from: glibc 1'
+built "$W/pkg" "a version after an empty line" build pkg.j10
+clib pkg 'pkg-config thing' 1a 2 3 4 5 6 7 8 9 10 2> /dev/null
+clib pkg 'pkg-config thing' '# 1' '# 2' '# 3' '# 4' '# 5' '# 6' '# 7' '# 8' '# 9' '# 10' '# Made by: jp10 header pkglib thing.h' '# Made from: glibc 1'
+built "$W/pkg" "a description of another C library, on the last line that counts" build pkg.j10
+clib pkg 'pkg-config thing' '# 1' '# 2' '# 3' '# 4' '# 5' '# 6' '# 7' '# 8' '# 9' '# 10' '# 11' '# Made by: jp10 header pkglib thing.h' '# Made from: glibc 1'
+built "$W/pkg" "a line later" build pkg.j10
+E=
+
+# ---- the place the program goes to
+place() {       # WHAT: hello is a file of the user's; it stays as it is
+    cp "$W/hello" "$D/mine"
+    same "$1" build hello.j10
+    cmp -s "$W/hello" "$D/mine" || { echo "FAIL $1: the file is changed"; fail=$((fail + 1)); }
+    rm -f "$W/hello"
+}
+rm -f "$W/hello"
+./jp10 build "$W/hello.j10"
+cp "$W/hello" "$D/whole"
+strip "$W/hello"
+place "a program without its symbols"
+for size in 3 63 64 200 1000; do
+    head -c $size "$D/whole" > "$W/hello"
+    place "the first $size bytes of a program"
+done
+# A byte of the file changed: where its tables are, how many, and their kinds
+shoff=$(od -An -t u8 -j 40 -N 8 "$D/whole" | tr -d ' ')
+for at in 0 4 40 42 47 60 61 $((shoff + 68)) $((shoff + 4 * 64)); do
+    for byte in 000 001 377; do
+        cp "$D/whole" "$W/hello"
+        printf "\\$byte" | dd of="$W/hello" bs=1 seek="$at" conv=notrunc 2> /dev/null
+        same "a program with byte $at changed to $byte" build hello.j10
+    done
+done
+printf '.globl _start\n_start: nop\nmine.j10: nop\n' > "$D/other.s"
+as -o "$D/other.o" "$D/other.s" && ld -o "$W/hello" "$D/other.o"
+place "a program of another tool, with a name that ends in .j10"
+sections=$(od -An -t u2 -j 60 -N 2 "$D/whole" | tr -d ' ')
+k=0
+while [ "$k" -lt "$sections" ]; do
+    for field in 4 24 30 32 38 40; do
+        cp "$D/whole" "$W/hello"
+        printf '\377' | dd of="$W/hello" bs=1 seek=$((shoff + k * 64 + field)) conv=notrunc 2> /dev/null
+        same "a program with byte $field of section $k changed" build hello.j10
+    done
+    cp "$D/whole" "$W/hello"
+    printf "\\$(printf '%03o' "$k")" | dd of="$W/hello" bs=1 seek=60 conv=notrunc 2> /dev/null
+    same "a program with $k sections" build hello.j10
+    k=$((k + 1))
+done
+rm -f "$W/hello"
+mkdir "$W/hello"
+same "a folder where the program goes" build hello.j10
+rmdir "$W/hello"
+ln -s nowhere "$W/hello"
+built "$W/nowhere" "a link to nothing where the program goes" build hello.j10
+rm -f "$W/hello" "$W/nowhere"
+if [ "$(id -u)" != 0 ]; then
+    mkdir "$W/shut"
+    cp "$W/hello.j10" "$W/shut/"
+    chmod 555 "$W/shut"
+    same "a folder that is shut" build shut/hello.j10
+    same "a folder that is shut, by its whole name" build "$W/shut/hello.j10"
+fi
+E=TMPDIR=$D/none
+same "a TMPDIR that is not there" build hello.j10
+E=TMPDIR=
+built "$W/hello" "a TMPDIR that is empty" build hello.j10
+mkdir "$D/it's"
+E=TMPDIR=$D/it\'s
+same "a TMPDIR with a ' in it" build hello.j10
+E=
+cd "$W" || exit 2
+IN=/
+same "build in /" build "/nothing.j10"
+cd "$OLDPWD" || exit 2
+
+# ---- the files beside the source, and signals
+sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
+# learn, header and users are not here yet.
+yet=$(grep -c '^FAIL jp10 \(learn\|header\|users\) ' "$D/bf.out")
+grep '^FAIL ' "$D/bf.out" | grep -v '^FAIL jp10 \(learn\|header\|users\) ' > "$D/bf.bad"
+cat "$D/bf.bad"
+fail=$((fail + $(wc -l < "$D/bf.bad")))
+echo "build-files $(grep -c '^pass ' "$D/bf.out")"
+echo "not-yet $yet"
 
 echo "cases $cases"
 echo "driver-fail $fail"

@@ -3,7 +3,7 @@
 #
 #   sh self/broken.sh
 #
-# Each row below breaks one line of a copy of self/check.j10, builds the copy,
+# Each row below breaks one line of a copy of the translator, builds the copy,
 # and compares it with ./jp10 on the test named: the listing, and the .s of a
 # program.  The two have to differ.  The copy as it is has to agree on every
 # test first, or a difference would say nothing.  It is not part of
@@ -16,7 +16,8 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.
+# both:NAME with the two together.  The TEST drive is self/dtest.sh.  FUNCTION is
+# in self/check.j10, or in self/drive.j10 or self/scan.j10.
 rows() {
     # A system call's arguments, in an order that loses none
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
@@ -206,6 +207,67 @@ rows() {
     row math emit_div 'if w = 64 { call gop0("cqto") } else { call gop0("cltd") }' 'call gop0("cqto")'
     row math put_answer 'if from = into && d0.reg = id { return }' ''
     row math put_answer 'if from != into { mov 1, n }' ''
+    # The build driver and the command line
+    row drive run_stoppable 'add 128, w' ''
+    row drive run_stoppable 'sar 8, w' ''
+    row drive run_stoppable 'mov pid, running' ''
+    row drive stop_tool 'call prctl(SUBREAPER, 1, 0, 0, 0)' ''
+    row drive stop_tool 'call kill(group, SIGTERM)' ''
+    row drive stop_tool 'if waited = PATIENCE { call kill(group, SIGKILL) }' ''
+    row drive stopped 'if half != 0 { call unlink(half) }' ''
+    row drive stopped 'if work != 0 { call remove_work() }' ''
+    row drive stopped 'call signal(sig0, 0)' ''
+    row drive remove_work 'call unlink(work_check)' ''
+    row drive make_work 'call atexit(at_end)' ''
+    row drive make_work 'call catch_stops()' ''
+    row drive make_work 'if dir[0] = 0 { lea slash_tmp, dir }' ''
+    row drive make_work 'if got = 0 { mov 0, bad }' ''
+    row drive program_name 'if n > 4 {' 'if n >= 4 {'
+    row drive program_name 'if end[0] != '\''/'\'' { call eprint("/") }' 'call eprint("/")'
+    row drive is_folder 'if got = -EISDIR { mov 1, bad }' ''
+    row drive made_by_jp10 'if e.magic != 0x464C457F || e.class != 2 {' 'if e.magic != 0x464C457F {'
+    row drive made_by_jp10 'if sy.kind != SYMTAB { continue }' ''
+    row drive made_by_jp10 'if c != STT_FILE { continue }' ''
+    row drive made_by_jp10 'if at >= n { continue }' ''
+    row drive made_by_jp10 'if names.offset > room { break }' ''
+    row drive check_output 'if fd = -ENOENT { return }' ''
+    row drive check_output 'if base0[0] != '\''/'\'' { mov '\''.'\'', folder[0] }' ''
+    row drive check_output 'mov access(folder, 3), r       # W_OK, X_OK' 'mov 0, r'
+    row drive check_tool 'sub 128, st' ''
+    row drive check_tool 'if st < 0 || st > 128 {' 'if st < 0 {'
+    row drive note_at 'cmp NOTES, k' 'cmp 11, k'
+    row drive note_at 'mov k, lp[0]' ''
+    row drive library_version 'cmp '\'' '\'', whole[i - 1]' 'cmp 0, whole[i - 1]'
+    row drive check_version 'if n < 2 || n > 3 { return }' 'if n < 2 { return }'
+    row drive check_version 'if n = 3 { mov 0, at[0] }' ''
+    row drive check_version 'if order = 0 { return }' ''
+    row drive run_program 'mov strbuf_add(b, "./"), st' 'mov strbuf_add(b, ""), st'
+    row drive run_program 'if s[0] = '\''\'\'''\'' {' 'if s[0] = 1 {'
+    row drive run_program 'add 128, w' ''
+    row drive is_stdin 'inc k' 'mov 0, k'
+    row drive source_bytes 'shl 1, room' ''
+    row drive show_path 'if y != 0 && s0[n0] = '\''/'\'' { lea s0[n0 + 1], s0 }' 'if y != 0 { lea s0[n0 + 1], s0 }'
+    row drive declarations 'if p[0] != 0 {' 'if p != 0 {'
+    row drive note_line 'shl 32, at' ''
+    row drive lower_asm 'mov 0, lo0.raw_at' ''
+    row drive lower_asm 'if y = 0 { mov 1, lo0.raws }' ''
+    row drive gas_build 'call note_line(lop, 0)' ''
+    row drive gas_build 'if got != 0 { call eprint(got) }           # its warnings' ''
+    row drive gas_build 'call half_written(base0)       # while the linker writes it' ''
+    row drive gas_build 'call check_tool("as", st)' ''
+    row drive check_links 'call check_version(p.path)' ''
+    row drive is_hidden 'if yes0 = 0 { mov begins(q, "\t.loc\t"), yes0 }' ''
+    row drive add_s_line 'cmp 12, one.length' 'cmp 11, one.length'
+    row drive add_s_line 'call add_cut(b0, s, 120)' 'call add_cut(b0, s, 121)'
+    row drive add_s_line 'if m != 0 { mov -1, tab }            # as it was written' ''
+    row drive add_around 'if i = n0 {' 'if i = from {'
+    row drive fail_text 'if q[i - 1] = '\''\n'\'' && q[i] != 0 { call buf_add(one, "    ") }' ''
+    row drive bug_words 'if check_on != 0 { call buf_add(b0, "--check ") }' ''
+    row drive bug_words 'if lo0.raws != 0 { call buf_add(b0, ", unless an asm block led to it") }' ''
+    row drive as_refused 'if why = 0 || (raw > 0 && best_raw = 0) {' 'if why = 0 {'
+    row drive as_refused 'call add_cut(b, first, 900)' 'call add_cut(b, first, 901)'
+    row drive as_refused 'if q[0] != '\'' '\'' && q[0] != '\''\t'\'' { break }' 'break'
+    row drive regs_run 'if at = 3 { mov path0, stdin_path }' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -218,6 +280,13 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
+    if [ "$2" = drive ]; then
+        DTEST_FIRST=1 timeout 90 sh self/dtest.sh "$1" > /dev/null 2>&1
+        same=$?
+        # A broken one may be deaf to the signal that ends it.
+        pkill -KILL -f "^$PWD/$1 "
+        return "$same"
+    fi
     name=${2#*:}
     flag=
     case $2 in check:* | both:*) flag=--check ;; esac
@@ -244,6 +313,7 @@ if [ "${1:-}" = one ]; then
     here=$top/$3
     IFS='	' read -r test func old new < "$here/row"
     cp self/*.j10 "$here/"
+    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10)
     F=$func O=$old N=$new awk '
         BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
         $0 == "function " f " {" { in_it = 1 }
@@ -251,14 +321,14 @@ if [ "${1:-}" = one ]; then
         $0 == "}" { in_it = 0 }
         { print }
         END { exit hits == 1 ? 0 : 1 }
-    ' self/check.j10 > "$here/check.j10" || { echo "BAD ROW  $test, $func: $old"; exit; }
+    ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
     if ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
-        echo "BAD ROW  $test, $func: $old"
+        printf '%s\n' "BAD ROW  $test, $func: $old"
         sed 's/^/    /' "$here/built" | head -n 4
     elif agree "$here/check" "$test" "$here"; then
-        echo "MISSED   $test, $func: $old"
+        printf '%s\n' "MISSED   $test, $func: $old"
     else
-        echo "caught   $test, $func: $old"
+        printf '%s\n' "caught   $test, $func: $old"
     fi
     rm -rf "$here"
     exit

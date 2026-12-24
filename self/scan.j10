@@ -43,6 +43,9 @@ struct  public Tok {
 
 data    public toks : *Tok = 0
         public ntoks : i64 = 0
+        public stdin_path : *u8 = 0      # the file whose text is on standard input
+        stdin_text : *u8 = 0
+        stdin_n : i64 = 0
         tok_room : i64 = 0               # toks has room for this many
         path : *u8 = 0                   # the path as it was given
         src : *u8 = 0                    # the file, and a zero byte after it
@@ -225,11 +228,21 @@ functions
         changes toks, ntoks, tok_room
         uses    src, src_n, scratch, class
 
+    # The text of a file, as file_read_all gives it; or a copy of what is on
+    # standard input, for the file stdin_path names.
+    public source_bytes(rdi name: reads *u8, rsi out: **u8, rdx size: *i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, stdin_text, stdin_n
+        uses    stdin_path
+    is_stdin(rdi name: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rdi, r8, r9
+        uses    stdin_path
     public scan_file(rdi given: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_text, stdin_n
         changes path, src, src_n, line_no, scratch, brace, asm_on, got
         changes num_kind, num_value, toks, ntoks, tok_room, info
-        uses    class
+        uses    class, stdin_path
     # Line n of the file, starting at 1, without its newline.  The bytes
     # stay until the next call.  parse_link reads the name from here, as
     # parse.c reads Source.lines, because a name such as gtk+-3.0 is not
@@ -1315,6 +1328,93 @@ function scan_tokens {
     }
 }
 
+function is_stdin {
+    regs  r9  p : *u8
+          r8  c : u8
+          rcx k : i64
+
+    mov 0, yes
+    if stdin_path = 0 { return }
+    mov 0, k
+    loop {
+        mov stdin_path, p
+        mov p[k], c
+        if c != name[k] { return }
+        inc k
+        cmp 0, c
+    } jne
+    mov 1, yes
+}
+
+function source_bytes {
+    regs  rbx outp : **u8
+          r12 np   : *i64
+          r13 path0 : reads *u8
+          r13 room : i64
+          r14 n    : i64
+          rax came : i64
+          rax y    : i64
+          rax p    : *u8
+          rsi at   : *u8
+          rdx left : i64
+          rcx i    : i64
+          r8  c    : u8
+
+    preserve rbx, r12-r14 {
+        mov name, path0
+        mov out, outp
+        mov size, np
+        mov is_stdin(name), y
+        if y = 0 {
+            mov file_read_all(path0, outp, np), status
+            return
+        }
+        if stdin_text = 0 {
+            mov 65536, room
+            mov 0, n
+            mov heap_alloc(room), stdin_text
+            if stdin_text = 0 { call oom() }
+            loop {
+                mov stdin_text, p
+                lea p[n], at
+                mov room, left
+                sub n, left
+                dec left
+                mov file_read_full(0, at, left), came
+                cmp 0, came
+                jle break
+                add came, n
+                mov room, i
+                dec i
+                cmp i, n
+                jl break
+                shl 1, room
+                mov heap_resize(stdin_text, room), stdin_text
+                if stdin_text = 0 { call oom() }
+            }
+            mov stdin_text, p
+            mov 0, p[n]
+            mov n, stdin_n
+        }
+        mov stdin_n, n
+        mov n, i
+        inc i
+        mov heap_alloc(i), p
+        if p = 0 { call oom() }
+        mov stdin_text, at
+        mov 0, i
+        loop {
+            mov at[i], c
+            mov c, p[i]
+            inc i
+            cmp n, i
+        } jle
+        mov p, outp[0]
+        mov n, np[0]
+        mov 0, status
+    }
+}
+
 function scan_file {
     regs  rax st : i64
           rcx op : **u8
@@ -1326,14 +1426,17 @@ function scan_file {
     mov 0, toks
     mov 0, ntoks
     mov 0, tok_room
-    lea info, ip
-    mov file_info_follow(path, ip), st
+    mov is_stdin(path), st
     if st = 0 {
-        if info.kind = KIND_FOLDER { call err_folder() }
+        lea info, ip
+        mov file_info_follow(path, ip), st
+        if st = 0 {
+            if info.kind = KIND_FOLDER { call err_folder() }
+        }
     }
     lea src, op
     lea src_n, np
-    mov file_read_all(path, op, np), st
+    mov source_bytes(path, op, np), st
     if st < 0 {
         call eprint("jp10: error: cannot open ", path, "\n    Check the file name and that you can read it.\n")
         call exit(1)

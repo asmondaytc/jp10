@@ -152,8 +152,8 @@ modes() {
             JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
                 ./jp10 $cmd $flag "$src" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
-            JP10_TEST_BUILD=$junk AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
-                ./self/check $cmd $flag "$src" $sys > "$tmp/j.out" 2> "$tmp/j.err"
+            JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check $cmd $flag "$src" > "$tmp/j.out" 2> "$tmp/j.err"
             js=$?
             # Neither has a .s when the listing is asked for, or the build
             # stops before it.
@@ -197,7 +197,7 @@ while IFS= read -r path; do
         body=1
     fi
     if [ -f "$base.syscalls" ]; then
-        ./self/check asm "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
+        JP10_SYSCALLS="$base.syscalls" ./self/check asm "$run" > "$tmp/j.out" 2> "$tmp/j.err"
         js=$?
     else
         ./self/check asm "$run" > "$tmp/j.out" 2> "$tmp/j.err"
@@ -239,8 +239,8 @@ while IFS= read -r path; do
             cbs=$?
         fi
         if [ -f "$base.syscalls" ]; then
-            AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
-                ./self/check build "$src" "$base.syscalls" > "$tmp/j.bout" 2> "$tmp/j.berr"
+            JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
+                ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
         else
             AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \

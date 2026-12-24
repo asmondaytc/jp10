@@ -1,0 +1,201 @@
+#!/bin/sh
+# self/cmdfuzz.sh - the command line and the build of ./jp10 and self/check,
+# on random cases.
+#
+#   sh self/cmdfuzz.sh KIND [COUNT] [SEED]
+#
+# KIND is args, a random command, option, file and what follows them; run,
+# a program run with random arguments, of quotes, spaces, $ and such; tool,
+# an as that finds faults in random lines of the .s, and says random things;
+# or file, a program jp10 made with some of its bytes changed, where the new
+# one has to go.  COUNT is 500 unless it is given, and SEED is 1: the same
+# seed makes the same cases.  Each is a script, run by both translators: the
+# status, what is printed, the messages, the file where the program goes and
+# what is left in TMPDIR have to be the same.  One they differ on is kept in
+# self/scratch/cmdfuzz.  JP10_JOBS is how many run at once, 4 unless set.  It
+# uses the self/check that self/test.sh built.
+
+cd "$(dirname "$0")/.." || exit 2
+top=$PWD
+
+# One case, for xargs below
+if [ "${1:-}" = --one ]; then
+    cd "$2" || exit 2
+    for t in "$top/jp10" "$top/self/check"; do
+        n=${t##*/}
+        rm -rf w tmp
+        mkdir w tmp
+        cp ../w/* w/
+        (T=$t TMPDIR=$PWD/tmp SYSTEM_PATH=$PATH && export T TMPDIR SYSTEM_PATH && cd w && exec sh ../case) \
+            > "$n.out" 2> "$n.err" < ../w/wc.j10
+        echo "status $?" >> "$n.out"
+        ls -A tmp >> "$n.out"
+        (cd w && cksum *) >> "$n.out"
+        sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$n.err" >> "$n.out"
+    done
+    if ! cmp -s jp10.out check.out; then
+        echo "differs $2"
+    else
+        echo "same $(grep '^status ' jp10.out | head -n 1)"
+    fi
+    rm -rf w tmp
+    exit 0
+fi
+
+kind=${1:-}
+count=${2:-500}
+seed=${3:-1}
+case $kind in
+    args | run | tool | file) ;;
+    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file [COUNT] [SEED]" >&2; exit 2 ;;
+esac
+[ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
+mkdir -p self/scratch
+tmp=$(mktemp -d "$top/self/scratch/tmp.XXXXXX")
+rm -rf self/scratch/cmdfuzz
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir "$tmp/w" "$tmp/w/dir"
+cp tests/hello.j10 tests/wc.j10 tests/cat.j10 lib/strings.j10 "$tmp/w/"
+rmdir "$tmp/w/dir"
+# It prints its arguments, each on a line, and ends with their number.
+cat > "$tmp/w/echo.j10" << 'END'
+program echo
+use print
+
+functions
+    start(rbx n: i64, r12 list: **u8)
+
+code
+function start {
+    regs  r13 i  : i64
+          rdi st : i32
+
+    mov 1, i
+    loop {
+        cmp n, i
+        jge break
+        call print("[", list[i], "]\n")
+        inc i
+    }
+    and 127, n
+    fit n, st
+    je { call exit(200) }
+    call exit(st)
+}
+END
+cat > "$tmp/w/block.j10" << 'END'
+program block
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 5, n
+    asm changes rax, rcx {
+        movq	$1, %rax
+    1:
+        nop
+        leaq 8(%rax), %rcx      # a comment
+    }
+    imul 3, n
+    call print(n, "\n")
+    call exit(0)
+}
+END
+if [ "$kind" = file ]; then ./jp10 build "$tmp/w/hello.j10" || exit 2; fi
+bytes=0
+[ ! -f "$tmp/w/hello" ] || bytes=$(wc -c < "$tmp/w/hello")
+tables=0
+[ "$bytes" = 0 ] || tables=$(od -An -t u8 -j 40 -N 8 "$tmp/w/hello" | tr -d ' ')
+
+i=0
+while [ "$i" -lt "$count" ]; do
+    mkdir "$tmp/$i"
+    i=$((i + 1))
+done
+awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" -v bytes="$bytes" -v tables="$tables" '
+    # 0 to n - 1.  Not rand(), which differs from one awk to another.
+    function r(n) { state = (state * 16807) % 2147483647; return int(state / 7) % n }
+    function pick(s,    a, n) { n = split(s, a, "|"); return a[1 + r(n)] }
+    # A word as the shell has to be given it
+    function quoted(s) { gsub(q, q "\\" q q, s); return q s q }
+    function word(    s, n) {
+        s = ""
+        for (n = r(9); n > 0; n--)
+            s = s pick("a|b c|" q "|" q q "|\"|$HOME|$(echo x)|`|\\|\\\\|*|?|;|&|<|>|(|)|{|}|~|!|#|%|%s|-|--|\t|\n|é|=|" 7)
+        return s
+    }
+    function args(    s, n, c) {
+        s = "\"$T\" " quoted(c = pick("build|run|asm|check|regs|names|public|where|build|asm|regs|where|compile|--version|"))
+        for (n = r(5) - 2; n > 0; n--) s = s " " pick("--check|--check|--text|--text|-c")
+        if (r(12)) s = s " " quoted(pick("hello.j10|wc.j10|strings.j10|echo.j10|cat.j10|./wc.j10|../w/wc.j10|none.j10|.|./|.j10|hello|x.j1|it" q "s.j10|"))
+        if (c == "where" && r(4)) return s " " pick("2|9|12|27|27|66") " " pick("lines|print|exit|k|n|start|rax|total|c")
+        if (c == "regs" && r(2)) return s " " pick("1|9|12|27|44|66")
+        for (n = r(6) - 2; n > 0; n--)
+            s = s " " quoted(pick("1|12|27|66|0|-3|+9| 5|5 |5x|99999|99999999999|lines|k|exit|text_length|nothing|--check|--text||wc.j10"))
+        if (r(6) == 0) s = "JP10_TEST_BUILD=" pick("1|0|") " " s
+        if (r(9) == 0) s = "JP10_SYSCALLS=" pick("none|hello.j10|/dev/null|") " " s
+        return s
+    }
+    function run(    s, n) {
+        s = "\"$T\" run " pick("|--check ") "echo.j10"
+        for (n = r(7); n > 0; n--) s = s " " quoted(word())
+        return s
+    }
+    function tool(    s, n) {
+        s = "mkdir ../tmp/bin\ncat > ../tmp/bin/as << \"END\"\n#!/bin/sh\nfor s; do case $s in *.s) break ;; esac; done\n"
+        for (n = 1 + r(4); n > 0; n--)
+            s = s "echo " pick("\"$s:|\"$s:|\"$s:|\"$s:|\"$s|\"x:|\"") pick("|||||0|-|x") r(pick("9|40|40|90|400")) \
+                pick(":|:|:|: |") pick(" Error: | Error: | Error: | Warning: | Fatal error: |Error: | error: ") \
+                pick("no such thing|bad `mov %rax" q "|a: Error: b||%s %d|" sprintf("%0*d", 290 + r(20), 7)) "\" >&2\n"
+        s = s pick("exit 1|exit 1|exit 1|exit 2|exit 126|exit 127|exit 128|exit 130|kill -9 $$|PATH=$SYSTEM_PATH exec as \"$@\"") "\nEND\nchmod +x ../tmp/bin/as\n"
+        if (r(4) == 0) s = s "export JP10_TEST_BUILD=1\n"
+        s = s "PATH=$PWD/../tmp/bin:$PATH \"$T\" " pick("build|build|run") pick("|| --check") " " pick("|../w/") pick("hello|wc|echo|block|block") ".j10\n"
+        return s "st=$?\nrm -r ../tmp/bin\nexit $st"
+    }
+    function file(    s, n, at) {
+        s = ""
+        for (n = 1 + r(3); n > 0; n--) {
+            at = r(3) ? tables + r(bytes - tables) : r(3) ? r(64) : r(bytes)
+            s = s "printf " quoted("\\" pick("000|001|002|003|004|010|100|177|200|377")) " | dd of=hello bs=1 seek=" at " conv=notrunc 2> /dev/null\n"
+        }
+        if (r(9) == 0) s = s "head -c " r(bytes) " hello > cut; mv cut hello\n"
+        return s "\"$T\" build hello.j10"
+    }
+    BEGIN {
+        q = sprintf("%c", 39)
+        state = (seed * 7919 + 1) % 2147483647
+        for (i = 0; i < 20; i++) r(2)
+        for (i = 0; i < count; i++) {
+            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : file()
+            f = top "/" i "/case"
+            print s > f
+            close(f)
+        }
+    }
+' || exit 2
+
+i=0
+while [ "$i" -lt "$count" ]; do
+    echo "$tmp/$i"
+    i=$((i + 1))
+done | xargs -n 1 -P "${JP10_JOBS:-4}" sh self/cmdfuzz.sh --one > "$tmp/said"
+
+echo "cases $count"
+differs=$(grep -c '^differs' "$tmp/said")
+echo "differs $differs"
+sed -n 's/^same //p' "$tmp/said" | sort | uniq -c | sort -rn | head -n 8
+if [ "$differs" -ne 0 ]; then
+    mkdir self/scratch/cmdfuzz
+    cp -r "$tmp/w" self/scratch/cmdfuzz/
+    sed -n 's/^differs //p' "$tmp/said" | while IFS= read -r d; do
+        cp -r "$d" self/scratch/cmdfuzz/
+    done
+    echo "they are in self/scratch/cmdfuzz"
+    exit 1
+fi

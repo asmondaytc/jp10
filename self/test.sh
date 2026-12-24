@@ -7,9 +7,10 @@
 #
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/ctest.sh and
 # self/atest.sh.  The last two take their files in parts, and JP10_JOBS parts
-# run at once (4 if not set).  The parts are the same for any number of jobs, and their counts are
-# added up, so the totals are those of one run after another.  The times of
-# the readers and the parsers are only a rough guide: other parts run too.
+# run at once (4 if not set).  The parts are the same for any number of jobs,
+# and their counts are added up, so the totals are those of one run after
+# another.  The times of the readers and the parsers are only a rough guide:
+# other parts run too.
 
 cd "$(dirname "$0")/.." || exit 2
 

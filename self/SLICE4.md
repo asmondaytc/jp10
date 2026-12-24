@@ -218,3 +218,46 @@ Random programs found one fault: the result of a call of C that goes to an array
 Found in `./jp10`, not changed: `--check` does not test an index in an argument, as in `call print(list[i])`. With `i` past the end it prints what lies after the array. `docs/reference.md` says that variable indexes are tested. `self/check` does the same as `./jp10`.
 
 `sh self/test.sh`: listing 1015 files, all matched, 744 of them refused. `.s`: 182 built, all matched. In the other modes: 1369 comparisons, all matched. With 2 jobs it takes 9 minutes. `sh self/broken.sh`: 176 of 176 caught.
+
+## Piece 1, where the libraries are
+
+With a file of system calls of its own, in `JP10_SYSCALLS`, `self/check` looked for JP10's libraries beside that file. They are in `lib/`, wherever the declarations are. `self/asm/ownsys.j10` has the case. The random command lines found it.
+
+## Piece 6, the build driver
+
+In. `self/check` has the command line of `./jp10`: the same commands, options, messages and statuses. `JP10_SYSCALLS` names the declarations, where they were an argument before.
+
+`self/drive.j10` is a new library, with what `src/common.c` and `src/main.c` do around the tools. A tool runs in a process group of its own, through `sh`, and a signal that stops `self/check` stops the tool first: it is asked, and killed after 2 seconds. The handlers are set with C's `signal`, since a callback goes only to a C function, and then changed with `rt_sigaction`: the five signals are held while one is handled. The work folder goes on every way out: at the end, with `atexit` at an error, and in the handler. `lib/process` is not used, as it has no group and no handler of that kind.
+
+A program is written only where nothing is, or where the symbol table names a `.j10` file. `as_refused` shows the line of the `.s` that `as` names, with those around it and the source line it came from. For that, each piece of the lowering keeps its file and the line of its `asm` block.
+
+`jp10 run` uses `system`, as the C does. `regs`, `where` and `asm` take `--text`: `source_bytes` in `self/scan.j10` reads standard input for the file named. A description made for another version of its C library has its warning.
+
+Growth is 5,656 words, with the 516 for the link by gcc from before. The stop is 8,188.
+
+`self/dtest.sh` is the test: 402 command lines, each run by both, with the program compared too, and then `tests/build-files.sh` with `self/check`, whose 45 checks of `build` and `run` all pass. It is part of the gate. `self/broken.sh` has 60 rows for it.
+
+`self/cmdfuzz.sh` is the generator for this piece: random command lines, arguments for `run`, faults that `as` says it found, and changed bytes in the file where the program goes. Seed 11: 1,000 of each kind, and none differs.
+
+`sh self/fuzz.sh`, seed 23, 1,500 programs of each kind in each mode: 18,000, and none differs. `sh self/broken.sh`: 236 of 236 caught.
+
+`sh self/test.sh`: listing 1017 files, all matched, 744 of them refused. `.s`: 183 built, all matched. In the other modes: 1378 comparisons, all matched. The command line: 402 cases, all the same.
+
+The project's own tests, with `JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`: sections 1 to 28 pass 2,070 and fail 86, and every failure needs one of the four commands below; sections 29 to 33 pass 518 and fail none. That is the quick run, not all of `make test`.
+
+## What self/check does not do yet
+
+| Command | What it is in C | Size |
+|---|---|---|
+| `jp10 header NAME HEADER [PKG]`, `header --again FILE` | `src/header.c` | 9,068 words |
+| `jp10 learn FILE.c [NAME] [-- OPTIONS]` | `src/learn.c`, `src/learn_read.c` | 26,628 words |
+| `jp10 users [--check] NAME [FOLDER ...]` | `src/users.c` | 2,381 words |
+| `jp10 regs --probes FILE`, for `tests/tools/regsagree` | `main.c` lines 878-976 | 354 words |
+
+Each says "the JP10 translator has no ... yet", with status 2. None of them is in the pieces of slice 4.
+
+Also open:
+
+- `make install` installs only the translator in C, and `make` does not build `self/check`.
+- Messages with very long paths are cut in C, at 2,047 bytes for the text and 600 or less for some paths. Only the messages about `as` are cut here.
+- The message for an `if` on two decimals that need two scratch registers follows `./jp10` after the next merge of main.

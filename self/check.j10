@@ -26,9 +26,8 @@
 # program: mov, the arithmetic and shift instructions, lea, and return.
 # self/check build FILE writes the same .s and assembles it.
 #
-# Run:  self/check FILE
-#       self/check FILE SYSCALLS
-#       self/check regs FILE [LINE] [SYSCALLS]
+# The command line is ./jp10's: self/check build FILE, and the others that
+# its usage names.  learn, header, users and regs --probes are not here yet.
 program check
 use ptree
 use scan
@@ -39,6 +38,7 @@ use strbuf
 use strings
 use sh
 use where
+use drive
 
 const   REG_NONE = -1
         RAX = 0
@@ -320,6 +320,9 @@ struct  Prog {
             drop_loc: i64
             lines: Lines
             bytes: Lines
+            marks: Lines                 # its file's number, and at bit 32 the line
+            raw_at: i64                  # of its asm block: this one's, or 0
+            raws: i64                    # the program has a block of its own
             files: **u8                  # the file, and then its libraries
             nfiles: i64
             room: i64
@@ -717,7 +720,6 @@ text    t_dotj = ".j10"
         t_colon = ": "
         t_kept = " is a word JP10 keeps for itself\n    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.\n"
         t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
-        t_usage = "jp10: error: check needs one file\n    Write it as: check FILE\n"
         t_hexd = "0123456789abcdef"
         t_changes = "##  Changes"
         t_hash4 = "####"
@@ -836,11 +838,9 @@ text    t_dotj = ".j10"
         t_jp = "jp"
         t_jnp = "jnp"
         t_never_ln = "never\n"
-        t_scratch = "self/scratch"
         t_work = "/jp10-build-XXXXXX"
         t_dot_s = ".s"
         t_dot_o = ".o"
-        t_check = "check"
         t_byte = ".byte"
         t_short = ".short"
         t_long = ".long"
@@ -938,7 +938,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -971,7 +971,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    word_names, word_kinds, syscall_file, check_on
+        uses    word_names, word_kinds, syscall_file, check_on, stdin_path
         uses    allow_lib
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1406,7 +1406,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1415,7 +1415,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
@@ -1816,7 +1816,7 @@ functions
         uses    word_names, word_kinds, regs_line, regs_top
     note_jump(rdi w: *RegWalk, rsi line: i64, rdx st: *State, rcx jump: reads *u8, r8 where: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    regs_line, regs_top, nnoted, noted
+        uses    regs_line, regs_top, nnoted, noted, stdin_path
     note_never(rdi w: *RegWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes noted, nnoted
@@ -1974,17 +1974,17 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds, regs_line, regs_top, nnoted, noted
+        uses    word_names, word_kinds, regs_line, regs_top, nnoted, noted, stdin_path
     walk_if(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1997,42 +1997,42 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_loop(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -2066,7 +2066,7 @@ functions
         uses    noted, nnoted
     regs_report(rdi prog: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    regs_line, noted, nnoted
+        uses    regs_line, noted, nnoted, stdin_path
     regs_request(rdi line: i64)
         changes regs_line
     regs_set_top(rdi prog: *Prog)
@@ -2086,20 +2086,25 @@ functions
     load_src(rdi path: reads *u8)
         returns rax sf: *SrcFile
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    stdin_path
     ensure_src(rdi p: *Prog)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    stdin_path
     src_line(rdi p: *Prog, rsi line: i64)
         returns rax row: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    stdin_path
     trim_text(rdi s: *u8)
         returns rax out: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
     written_ops(rdi p: *Prog, rsi line: i64, rdx ao: **u8, rcx bo: **u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    stdin_path
     jump_condition(rdi p: *Prog, rsi setter: *Stmt, rdx jump: reads *u8)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+        uses    stdin_path
     lines_text(rdi from: i64, rsi to: i64)
         returns rax s: reads *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2241,12 +2246,11 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds, low_now
-    check_links(rdi lo: *Low, rsi folder: *u8)
+    check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-    no_link(rdi p: *Prog, rsi at: i64, rdx folder: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-    drop_folder(rdi folder: *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    work_check
+    no_link(rdi p: *Prog, rsi at: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     add_links(rdi b: *StrBuf, rsi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     swap_print(rdi prog: *Prog)
@@ -2296,7 +2300,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -3000,12 +3004,50 @@ functions
         changes gasb, hit_lib
         changes low_now
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops
-    gas_build(rdi p: *Prog)
+    line_start(rdi n: i64)
+        returns rax at: i64
+        changes rcx, rdi
+        uses    gasb
+    piece_at(rdi lo: *Low, rsi byte: i64)
+        returns rax m: i64
+        changes rcx
+    is_hidden(rdi lo: *Low, rsi byte: i64)
+        returns rax yes: i64
+        changes rcx, rsi, rdi, r11
+        uses    gasb
+    asm_block(rdi lo: *Low, rsi byte: i64)
+        returns rax line: i64
+        changes rcx, rsi, rdi, r11
+        uses    gasb
+    add_cut(rdi b: *StrBuf, rsi s: reads *u8, rdx most: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes xmm0-xmm15
-        changes gasb, gas_on, hit_lib
-        changes low_now
+    add_s_line(rdi b: *StrBuf, rsi lo: *Low, rdx byte: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    gasb
+    add_around(rdi b: *StrBuf, rsi lo: *Low, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    gasb
+    fail_text(rdi b: *StrBuf)
+        returns never
+    bug_words(rdi b: *StrBuf, rsi lo: *Low, rdx path: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    check_on
+    as_refused(rdi lo: *Low, rsi said: *u8)
+        returns never
+    gas_build(rdi p: *Prog, rsi base: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
+        changes gasb, gas_on, hit_lib, low_now
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
+    usage()
+        returns never
+    # What this JP10 does not do yet.
+    not_yet(rdi name: reads *u8)
+        returns never
+    declarations()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, syscall_file
+    line_asked(rdi s: reads *u8, rsi how: reads *u8)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
     asm_quote(rdi bytes: *u8, rsi len: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3021,6 +3063,7 @@ functions
         changes gasb, gas_on, hit_lib
         changes low_now
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
+        uses    stdin_path
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -23756,7 +23799,7 @@ function load_src {
         mov raw as *SrcFile, sf0
         lea hold, op
         lea nbytes, np
-        mov file_read_all(path0, op, np), st
+        mov source_bytes(path0, op, np), st
         if st != 0 {
             mov sf0, sf
             return
@@ -29808,53 +29851,38 @@ function emit_uses {
 # jp10 regs FILE [LINE] [SYSCALLS].  A bad line is an error.  Anything else
 # this command does not understand is the usage text.
 function regs_run {
-    regs rbx n0 : i64
+    regs rbx at : i64                  # where FILE is
           r12 args0 : **u8
           r13 path0 : *u8
           r14 prog : *Prog
           r15 y : i64
-    stack ok : i64
-          line : i64
-          def : reads *u8
-          spell : reads *u8
+          rcx n : i64
+    stack line : i64
           raw : *u8
           set : NameSet
           sp : *NameSet
+          count : i64
 
     preserve rbx, r12-r15 {
-        mov narg, n0
+        mov narg, count
         mov args, args0
-        mov 0, ok
-        if n0 = 3 { mov 1, ok }
-        if n0 = 4 { mov 1, ok }
-        if n0 = 5 { mov 1, ok }
-        if ok = 0 {
-            call eprint(t_cmd_usage)
-            call exit(2)
+        mov 2, at
+        if count >= 3 {
+            mov eq(args0[2], "--text"), y
+            if y != 0 { mov 3, at }
         }
-        mov args0[2], path0
+        mov count, n
+        sub at, n
+        if n != 1 && n != 2 { call usage() }
+        mov args0[at], path0
         mov 0, line
-        lea sys_file, def
-        mov copy_name(def), syscall_file
-        if n0 = 4 {
-            mov args0[3], raw
-            mov raw as reads *u8, spell
-            mov line_number(spell), y
-            if y >= 1 { mov y, line }
-            if y < 1 { mov raw, syscall_file via rax }
-        }
-        if n0 = 5 {
-            mov args0[3], raw
-            mov raw as reads *u8, spell
-            mov line_number(spell), y
+        if n = 2 {
+            mov line_asked(args0[at + 1], "regs FILE 12"), y
             mov y, line
-            if line < 1 {
-                call eprint("jp10: error: ", spell, " is not a line number\n    Write it as: jp10 regs FILE 12\n")
-                call exit(1)
-            }
-            mov args0[4], raw
-            mov raw, syscall_file via rax
         }
+        call program_name(path0)
+        if at = 3 { mov path0, stdin_path }
+        call declarations()
         call regs_request(line)
         mov read_one(path0), prog
         call regs_set_top(prog)
@@ -33227,6 +33255,7 @@ function line_texts {
 # What goes into gasb next belongs under this line.
 function note_line {
     regs rbx lo0 : *Low
+          rcx p : *Prog
           rdi l : *Lines
           rax at : i64
 
@@ -33236,6 +33265,12 @@ function note_line {
         call push_num(l, line)
         mov gasb.length, at
         lea lo0.bytes, l
+        call push_num(l, at)
+        mov lo0.raw_at, at
+        shl 32, at
+        mov lo0.p, p
+        add p.file_no, at
+        lea lo0.marks, l
         call push_num(l, at)
     }
 }
@@ -34005,12 +34040,18 @@ function lower_asm {
           r13 i : i64
           rax lines : *i64
           rax rows : **u8
+          rax y : i64
+          rdi p : *Prog
           rdi at : *u8
 
     preserve rbx, r12, r13 {
         mov lo, lo0
         mov s, s0
         mov 0, i
+        mov lo0.p, p
+        mov begins(p.path, lib_dir), y
+        if y = 0 { mov 1, lo0.raws }
+        mov s0.line, lo0.raw_at via rax
         loop {
             cmp s0.nraw, i
             jge break
@@ -34025,6 +34066,7 @@ function lower_asm {
             call gop0(at)
             inc i
         }
+        mov 0, lo0.raw_at
         call junk_changes(s0.asm_decl, s0.body.close_line)
     }
 }
@@ -35803,6 +35845,7 @@ function lower_all {
         }
         mov 0, lo0.lines.n
         mov 0, lo0.bytes.n
+        mov 0, lo0.marks.n
         if gas_on != 1 { mov 1, lo0.shown }
         call each_file(lo0, PUT_DATA)
         call each_file(lo0, PUT_BUFS)
@@ -35860,6 +35903,8 @@ function add_links {
 
 # Is each C library a link line names installed?  If not, one message at the
 # line says so, and the folder of this build goes.
+# Is each C library a link line names installed?  If not, one message at the
+# line says so.  And a description made for another version gets a warning.
 function check_links {
     regs rbx lo0 : *Low
           r12 i : i64
@@ -35869,14 +35914,13 @@ function check_links {
           rbp b : *StrBuf
           rax arr : **u8
           rax y : i64
-          rax st : i32
           rax cmd : *u8
     stack hold : StrBuf
-          folder0 : *u8
+          have : i64                   # pkg-config: 1 when it is there
 
     preserve rbx, rbp, r12-r15 {
         mov lo, lo0
-        mov folder, folder0
+        mov 0, have
         lea hold, b
         mov 1, i
         loop {
@@ -35890,15 +35934,19 @@ function check_links {
                 jge break
                 mov p.links, arr
                 mov arr[j], link
-                call strbuf_init(b)
+                mov strbuf_init(b), y
+                if y != 0 { call stop() }
                 mov begins(link, "pkg-config "), y
                 if y != 0 {
                     add 11, link
-                    mov system("pkg-config --version > /dev/null 2>&1"), st
-                    if st != 0 {
-                        call no_link(p, j, folder0)
-                        call eprint("pkg-config is not installed, and this line needs it to find the C library ", link, "\n    Install pkg-config, and the development package of ", link, ".\n")
-                        call exit(1)
+                    if have = 0 {
+                        mov run_stoppable("pkg-config --version > /dev/null 2>&1"), y
+                        if y != 0 {
+                            call no_link(p, j)
+                            call eprint("pkg-config is not installed, and this line needs it to find the C library ", link, "\n    Install pkg-config, and the development package of ", link, ".\n")
+                            call exit(1)
+                        }
+                        mov 1, have
                     }
                     call buf_add(b, "pkg-config --exists '")
                     call buf_add(b, link)
@@ -35906,214 +35954,590 @@ function check_links {
                 } else {
                     # link lib NAME: can gcc link a program with it?
                     call buf_add(b, "printf 'int main(void) { return 0; }\\n' | gcc -x c - -o '")
-                    call buf_add(b, folder0)
-                    call buf_add(b, "/try' ")
+                    call buf_add(b, work_check)
+                    call buf_add(b, "' ")
                     call buf_add(b, link)
                     call buf_add(b, " > /dev/null 2>&1")
                     mov begins(link, "-l"), y
                     if y != 0 { add 2, link }
                 }
                 mov b.p, cmd
-                mov system(cmd), st
-                if st != 0 {
-                    call no_link(p, j, folder0)
+                mov run_stoppable(cmd), y
+                if y != 0 {
+                    call no_link(p, j)
                     call eprint("the C library ", link, " is not installed\n    Install its development package (usually named after it, with -dev on Debian and Ubuntu, -devel on Fedora).\n")
                     call exit(1)
                 }
+                call unlink(work_check)
                 call strbuf_free(b)
                 inc j
             }
+            call check_version(p.path)
             inc i
         }
     }
 }
 
 function no_link {
-    regs rbx p0 : *Prog
-          r12 j : i64
-          rcx lines : *i64
-          rdx line : i64
-          rax sp : reads *u8
+    regs rcx lines : *i64
 
-    preserve rbx, r12 {
-        mov p, p0
-        mov at, j
-        call drop_folder(folder)
-        mov show_path(p0.path), sp
-        mov p0.link_at, lines
-        mov lines[j], line
-        call eprint(sp, ":", line, ": error: ")
+    mov p.link_at, lines
+    call eprint(p.path, ":", lines[at], ": error: ")
+}
+
+# ---- what as refused ---------------------------------------------------------
+# Where line N of the .s starts in gasb, or -1: it has fewer.
+function line_start {
+    regs rcx q : reads *u8
+
+    mov -1, at
+    if n < 1 { return }
+    mov gasb.p, q
+    mov 0, at
+    loop {
+        if at >= gasb.length {
+            mov -1, at
+            return
+        }
+        dec n
+        je break
+        loop {
+            inc at
+            cmp '\n', q[at - 1]
+        } jne
     }
 }
 
-function drop_folder {
-    regs rbx b : *StrBuf
-          r12 folder0 : *u8
-          rax cmd : *u8
-          rax st : i32
+# The piece of the lowering a byte of gasb is in, or -1: before the first.
+function piece_at {
+    regs rcx at : *i64
+
+    mov lo.bytes.at, at
+    mov lo.bytes.n, m
+    loop {
+        dec m
+        jl break
+        cmp byte, at[m]
+        jle break
+    }
+}
+
+# A .file or .loc of ours: it is not shown.
+function is_hidden {
+    regs rbx at0 : i64
+          r12 yes0 : i64
+          rdi q : *u8
+          rax m : i64
+          rcx marks : *i64
+
+    preserve rbx, r12 {
+        mov byte, at0
+        mov 0, yes0
+        mov piece_at(lo, at0), m
+        mov gasb.p, q
+        add at0, q
+        mov begins(q, "\t.file\t"), yes0
+        if yes0 = 0 { mov begins(q, "\t.loc\t"), yes0 }
+        mov yes0, yes
+    }
+}
+
+# The line of the asm block that a line of the .s is from, or 0.
+function asm_block {
+    regs rbx lo0 : *Low
+          r12 at : i64
+          rcx marks : *i64
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov lo, lo0
+        mov byte, at
+        mov is_hidden(lo0, at), y
+        if y != 0 {
+            mov 0, line
+            return
+        }
+        mov piece_at(lo0, at), line
+        if line < 0 {
+            mov 0, line
+            return
+        }
+        mov lo0.marks.at, marks
+        mov marks[line], line
+        sar 32, line
+    }
+}
+
+function add_cut {
+    regs rcx n : i64
+          rax st : i64
+
+    mov 0, n
+    loop {
+        cmp most, n
+        jge break
+        cmp 0, s[n]
+        je break
+        inc n
+    }
+    mov strbuf_add_bytes(b, s, n), st
+    if st != 0 { call stop() }
+}
+
+# Line N of the .s as a listing has it, 120 bytes of it at most.
+function add_s_line {
+    regs rbx b0 : *StrBuf
+          r12 lo0 : *Low
+          r13 at : i64
+          r14 end : i64
+          r15 one : *StrBuf
+          rbp q : *u8
+          rax m : i64
+          rax c : u8
+          rax st : i64
+          rcx marks : *i64
+          rcx n : i64
+          rdi s : *u8
+    stack hold : StrBuf
+          tab : i64
+          byte0 : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, b0
+        mov lo, lo0
+        mov byte, at
+        mov at, byte0
+        mov gasb.p, q
+        lea hold, one
+        mov strbuf_init(one), st
+        if st != 0 { call stop() }
+        mov at, end
+        mov -1, tab
+        loop {
+            cmp '\n', q[end]
+            je break
+            if tab < 0 && end > at && q[end] = '\t' { mov end, tab }
+            inc end
+        }
+        if q[at] = '\t' {
+            inc at
+            call buf_add(one, "    ")
+            mov asm_block(lo0, byte0), m
+            if m != 0 { mov -1, tab }            # as it was written
+            if tab >= 0 {
+                mov tab, n
+                sub at, n
+                lea q[at], s
+                mov strbuf_add_bytes(one, s, n), st
+                if st != 0 { call stop() }
+                loop {
+                    cmp 12, one.length
+                    jge break
+                    call buf_add(one, " ")
+                }
+                call buf_add(one, " ")
+                mov tab, at
+                inc at
+            }
+        }
+        mov end, n
+        sub at, n
+        lea q[at], s
+        mov strbuf_add_bytes(one, s, n), st
+        if st != 0 { call stop() }
+        mov one.p, s
+        call add_cut(b0, s, 120)
+        call strbuf_free(one)
+    }
+}
+
+# Line N of the .s, marked, with the two before it and the two after.
+function add_around {
+    regs rbx b0 : *StrBuf
+          r12 lo0 : *Low
+          r13 n0 : i64
+          r14 i : i64
+          r15 k : i64
+          rax at : i64
+          rax y : i64
+    stack from : i64
+          to : i64
+          here : i64
+
+    preserve rbx, r12-r15 {
+        mov b, b0
+        mov lo, lo0
+        mov n, n0
+        mov n0, from
+        mov n0, to
+        mov n0, i
+        mov 0, k
+        loop {
+            dec i
+            jle break
+            cmp 2, k
+            jge break
+            mov line_start(i), at
+            mov is_hidden(lo0, at), y
+            if y = 0 {
+                mov i, from
+                inc k
+            }
+        }
+        mov n0, i
+        mov 0, k
+        loop {
+            inc i
+            cmp 2, k
+            jge break
+            mov line_start(i), at
+            cmp 0, at
+            jl break
+            mov is_hidden(lo0, at), y
+            if y = 0 {
+                mov i, to
+                inc k
+            }
+        }
+        mov from, i
+        loop {
+            cmp to, i
+            jg break
+            mov line_start(i), at
+            mov at, here
+            if i = n0 {
+                call buf_add(b0, "\n  > ")
+            } else {
+                mov is_hidden(lo0, here), y
+                if y != 0 {
+                    inc i
+                    continue
+                }
+                call buf_add(b0, "\n    ")
+            }
+            call add_s_line(b0, lo0, here)
+            inc i
+        }
+    }
+}
+
+# A message whose parts have lines of their own: each after the first is
+# indented.  It is cut where ./jp10 cuts it.
+function fail_text {
+    regs rbx q : *u8
+          r12 i : i64
+          r13 one : *StrBuf
+          rax st : i64
+          rcx from : *u8
     stack hold : StrBuf
 
-    preserve rbx, r12 {
-        mov folder, folder0
-        lea hold, b
-        call strbuf_init(b)
-        call buf_add(b, "rm -rf '")
-        call buf_add(b, folder0)
-        call buf_add(b, "'")
-        mov b.p, cmd
-        mov system(cmd), st
-        call strbuf_free(b)
+    mov b.p, q
+    lea hold, one
+    mov strbuf_init(one), st
+    if st != 0 { call stop() }
+    mov 0, i
+    loop {
+        cmp 2047, i
+        jge break
+        cmp 0, q[i]
+        je break
+        lea q[i], from
+        mov strbuf_add_bytes(one, from, 1), st
+        if st != 0 { call stop() }
+        inc i
+        if q[i - 1] = '\n' && q[i] != 0 { call buf_add(one, "    ") }
+    }
+    if q[i - 1] != '\n' { call buf_add(one, "\n") }
+    call eprint(one.p)
+    call exit(1)
+}
+
+function bug_words {
+    regs rbx b0 : *StrBuf
+          r12 lo0 : *Low
+          r13 path0 : *u8
+          rax sp : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov b, b0
+        mov lo, lo0
+        mov path, path0
+        call buf_add(b0, "\nThis is a bug in jp10")
+        if lo0.raws != 0 { call buf_add(b0, ", unless an asm block led to it") }
+        call buf_add(b0, "; jp10 asm ")
+        if check_on != 0 { call buf_add(b0, "--check ") }
+        mov show_path(path0), sp
+        call buf_add(b0, sp)
+        call buf_add(b0, " shows all of it.")
     }
 }
 
+# as refused the .s: said is what it wrote.  The line it names, or the first
+# of an asm block's, with those around it and where it came from.
+function as_refused {
+    regs rbx lo0 : *Low
+          r12 at : *u8
+          r13 next : *u8
+          r14 b : *StrBuf
+          r15 num : i64
+          rbp why : *u8
+          rax c : u8
+          rax d : i64
+          rax y : i64
+          rax m : i64
+          rax arr : **u8
+          rax p : *Prog
+          rcx marks : *i64
+          rax sf : *SrcFile
+          rcx rows : **u8
+          rax sp : reads *u8
+          rcx q : *u8
+    stack first : *u8
+          raw : i64
+          mark : i64
+          line : i64                   # in the source, and 0: none
+          best : i64
+          best_raw : i64
+          best_line : i64
+          best_file : i64
+          path : *u8
+          text0 : *u8
+          hold : StrBuf
+
+    mov lo, lo0
+    mov said, at
+    mov said, first
+    mov 0, why
+    mov 0, best
+    mov 0, best_raw
+    mov 0, best_line
+    mov 0, best_file
+    loop {
+        cmp 0, at[0]
+        je break
+        mov at, next
+        loop {
+            mov next[0], c
+            cmp 0, c
+            je break
+            add 1, next
+            cmp '\n', c
+        } jne
+        if c = '\n' { mov 0, next[-1] }
+        mov begins(at, work_s), y
+        if y != 0 {
+            mov str_length(work_s), y
+            add y, at
+            if at[0] = ':' {
+                add 1, at
+                mov 0, num
+                loop {
+                    mov at[0], c
+                    if c < '0' || c > '9' { break }
+                    sub '0', c
+                    mov c, d
+                    imul 10, num
+                    add d, num
+                    add 1, at
+                }
+                loop {                 # Error: and what it is
+                    cmp 0, at[0]
+                    je break
+                    mov begins(at, "Error: "), y
+                    cmp 0, y
+                    jne break
+                    add 1, at
+                }
+                mov line_start(num), m
+                if at[0] != 0 && m >= 0 {
+                    mov m, mark
+                    mov asm_block(lo0, mark), y
+                    mov y, raw
+                    mov piece_at(lo0, mark), m
+                    mov 0, line
+                    mov 0, mark
+                    if m >= 0 {
+                        mov lo0.lines.at, marks
+                        mov marks[m], line via rdx
+                        mov lo0.marks.at, marks
+                        mov marks[m], mark via rdx
+                    }
+                    if why = 0 || (raw > 0 && best_raw = 0) {
+                        lea at[7], why
+                        mov num, best
+                        mov raw, best_raw via rdx
+                        mov line, best_line via rdx
+                        mov mark, best_file via rdx
+                    }
+                }
+            }
+        }
+        mov next, at
+    }
+    lea hold, b
+    mov strbuf_init(b), y
+    if y != 0 { call stop() }
+    mov lo0.files, arr
+    mov arr[0] as *Prog, p
+    mov p.path, path via rdx
+    if why = 0 {
+        call buf_add(b, "as could not assemble the program: ")
+        call add_cut(b, first, 900)
+        call bug_words(b, lo0, path)
+        call eprint("jp10: error: ")
+        call fail_text(b)
+    }
+    call buf_add(b, "as could not assemble this line: ")
+    call add_cut(b, why, 300)
+    call add_around(b, lo0, best)
+    if best_line > 0 {
+        mov best_file, y
+        and 0xFFFF, y
+        mov lo0.files, rows
+        mov rows[y - 1] as *Prog, p
+        mov p.path, path via rdx
+    }
+    if best_raw > 0 {
+        call buf_add(b, "\nThe mistake is in the asm block on line ")
+        mov strbuf_add_i64(b, best_raw), y
+        call buf_add(b, ".")
+        call eprint(path, ":", best_line, ": error: ")
+        call fail_text(b)
+    }
+    if best_line > 0 {
+        call buf_add(b, "\nIt came from ")
+        mov show_path(path), sp
+        call buf_add(b, sp)
+        call buf_add(b, ":")
+        mov strbuf_add_i64(b, best_line), y
+        call buf_add(b, ": ")
+        mov load_src(path), sf
+        if best_line <= sf.n {
+            mov sf.rows, rows
+            mov best_line, y
+            mov rows[y - 1], q
+            loop {
+                if q[0] != ' ' && q[0] != '\t' { break }
+                add 1, q
+            }
+            call add_cut(b, q, 200)
+        }
+    }
+    call bug_words(b, lo0, path)
+    call eprint("jp10: error: ")
+    call fail_text(b)
+}
+
+# ---- jp10 build --------------------------------------------------------------
+# Translate, assemble and link: base is where the program goes.
 function gas_build {
     regs rbx p0 : *Prog
           r12 b : *StrBuf
-          r13 dir : reads *u8
-          r14 folder : *u8
-          r15 path0 : *u8
-          rbp raw : *u8
-          r10 srcb : reads *u8
-          r9 ix : i64
-    stack n : i64
-          y : i64
-          src : *u8
-          base : reads *u8
-          name : *u8
-          spath : *u8
-          opath : *u8
-          cpath : *u8
-          outp : *u8
-          said : *u8
+          r13 base0 : *u8
+          r14 st : i64
+          r15 lop : *Low
+          rax y : i64
+          rsi src : *u8
+          rdx size : i64
+          rsi hp : **u8
+          rdx np : *i64
+          rax sp : reads *u8
+    stack lo : Low
+          hold : StrBuf
+          got : *u8
           sz : i64
-          hold : *u8
-          hp : **u8
-          np : *i64
-          st : i32
-          ch : u8
-          lo : Low
-          lop : *Low
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, r12-r15 {
         mov p, p0
-        mov p0.path, path0
-        mov getenv("TMPDIR"), dir
-        if dir = 0 { lea t_scratch, dir }
-        mov str_length(dir), n
-        if n = 0 { lea t_scratch, dir }
-        mov str_length(dir), n
+        mov base, base0
+        lea lo, lop
         lea gasb, b
-        call strbuf_init(b)
-        mov strbuf_add(b, dir), y
+        mov strbuf_init(b), y
         if y != 0 { call stop() }
-        mov dir[n - 1], y via rdx
-        if y != '/' {
-            mov strbuf_add(b, "/"), y
-            if y != 0 { call stop() }
-        }
-        mov strbuf_add(b, "jp10-build-XXXXXX"), y
-        if y != 0 { call stop() }
-        mov b.length, n
-        inc n
-        mov heap_alloc(n), raw
-        if raw = 0 { call stop() }
-        mov b.p, src
-        call copy_bytes(raw, src, n)
-        mov mkdtemp(raw), folder
-        if folder = 0 {
-            call eprint("jp10: error: cannot make a folder for the build\n")
-            call exit(1)
-        }
-        call strbuf_free(b)
-        call strbuf_init(b)
         mov 1, gas_on
-        lea lo, lop
         call lower_all(lop, p0)
-        if p0.is_c != 0 {
-            lea lo, lop
-            call check_links(lop, folder)
-        }
-        lea lo, lop
+        call make_work(base0)
+        if p0.is_c != 0 { call check_links(lop) }
+        call note_line(lop, 0)
         call put_check_code(lop)
         call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
         mov 0, gas_on
-        mov path_base(path0), base
-        mov str_length(base), n
-        sub 4, n
-        mov n, y
-        add 3, y
-        mov heap_alloc(y), name
-        if name = 0 { call stop() }
-        mov base, srcb
-        mov 0, ix
-        loop {
-            cmp n, ix
-            jge break
-            mov srcb[ix], ch via rdx
-            mov ch, name[ix] via rdx
-            inc ix
-        }
-        mov '.', name[n] via rdx
-        mov 's', name[n + 1] via rdx
-        mov 0, name[n + 2] via rdx
-        mov path_join(folder, name), spath
-        mov 'o', name[n + 1] via rdx
-        mov path_join(folder, name), opath
-        mov path_join(folder, t_check), cpath
-        mov str_length(path0), n
-        sub 4, n
-        mov n, y
-        inc y
-        mov heap_alloc(y), outp
-        if outp = 0 { call stop() }
-        call copy_bytes(outp, path0, n)
-        mov 0, outp[n] via rdx
-        mov b.p, src
-        mov b.length, n
-        mov file_write_all(spath, src, n), y
+        mov gasb.p, src
+        mov gasb.length, size
+        mov file_write_all(work_s, src, size), y
         if y != 0 {
-            call eprint("jp10: error: cannot write ", spath, "\n")
+            mov y, st
+            call eprint("jp10: error: cannot write ", work_s)
+            if st = -28 || st = -27 || st = -122 {         # no room: ENOSPC, EFBIG, EDQUOT
+                call eprint("\n    Check that the disk is not full.\n")
+            } else {
+                call eprint("\n    Check that you can write to that folder.\n")
+            }
             call exit(1)
         }
-        call strbuf_free(b)
-        call strbuf_init(b)
-        mov strbuf_add(b, "LC_ALL=C as --64 -o '"), y
-        mov strbuf_add(b, opath), y
-        mov strbuf_add(b, "' '"), y
-        mov strbuf_add(b, spath), y
-        mov strbuf_add(b, "' 2> '"), y
-        mov strbuf_add(b, cpath), y
-        mov strbuf_add(b, "'"), y
-        mov b.p, src
-        mov system(src), st
-        lea hold, hp
+        lea hold, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        call buf_add(b, "LC_ALL=C as --64 -o '")
+        call buf_add(b, work_o)
+        call buf_add(b, "' '")
+        call buf_add(b, work_s)
+        call buf_add(b, "' 2> '")
+        call buf_add(b, work_check)
+        call buf_add(b, "'")
+        mov run_stoppable(b.p), st
+        lea got, hp
         lea sz, np
-        mov file_read_all(cpath, hp, np), y
-        if y = 0 {
-            mov hold, said
-            if sz > 0 { call eprint(said) }
+        mov file_read_all(work_check, hp, np), y
+        if y != 0 { mov 0, got }
+        call check_tool("as", st)
+        if st != 0 {
+            if got = 0 {
+                mov copy_name(t_empty), src
+                mov src, got
+            }
+            call as_refused(lop, got)
         }
-        if st != 0 { call exit(1) }
+        if got != 0 { call eprint(got) }           # its warnings
         call strbuf_free(b)
-        call strbuf_init(b)
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        call half_written(base0)       # while the linker writes it
         if p0.is_c = 0 {
             call buf_add(b, "ld -e start -o '")
         } else {
             call buf_add(b, "gcc -no-pie -o '")
         }
-        mov strbuf_add(b, outp), y
-        mov strbuf_add(b, "' '"), y
-        mov strbuf_add(b, opath), y
-        mov strbuf_add(b, "'"), y
+        call buf_add(b, base0)
+        call buf_add(b, "' '")
+        call buf_add(b, work_o)
+        call buf_add(b, "'")
+        if p0.is_c != 0 { call add_links(b, lop) }
+        mov run_stoppable(b.p), st
         if p0.is_c != 0 {
-            lea lo, lop
-            call add_links(b, lop)
+            call check_tool("gcc", st)
+            if st != 0 {
+                call eprint("jp10: error: gcc could not link the program\n    Check that the C libraries the link lines name are installed.\n")
+                call exit(1)
+            }
+        } else {
+            call check_tool("ld", st)
+            if st != 0 {
+                mov show_path(p0.path), sp
+                call eprint("jp10: error: ld could not link the program\n    ")
+                if lo.raws != 0 {
+                    call eprint("Its message above names what is missing.  If an asm block uses that, the mistake is there; if not, this is a bug in jp10.  ")
+                } else {
+                    call eprint("This is a bug in jp10; ")
+                }
+                mov show_path(p0.path), sp
+                call eprint("jp10 asm ", sp, " shows all of it.\n")
+                call exit(1)
+            }
         }
-        mov b.p, src
-        mov system(src), st
-        if st != 0 { call exit(1) }
+        call half_written(0)
+        call clear_work()
         call strbuf_free(b)
-        call drop_folder(folder)
     }
 }
 
@@ -36212,195 +36636,210 @@ function asm_list {
     }
 }
 
+function usage {
+    call eprint(t_cmd_usage)
+    call exit(2)
+}
+
+function not_yet {
+    call eprint("jp10: error: the JP10 translator has no ", name, " yet\n    Use the one written in C for it.\n")
+    call exit(2)
+}
+
+# Where the system calls are declared: lib/syscalls.j10, or the file that
+# JP10_SYSCALLS names.
+function declarations {
+    regs rax p : *u8
+
+    mov env_text("JP10_SYSCALLS"), p
+    if p != 0 {
+        if p[0] != 0 {
+            mov p, syscall_file
+            return
+        }
+    }
+    mov copy_name(sys_file), p
+    mov p, syscall_file
+}
+
+function line_asked {
+    regs rbx s0 : reads *u8
+          r12 how0 : reads *u8
+
+    preserve rbx, r12 {
+        mov s, s0
+        mov how, how0
+        mov line_number(s0), n
+        if n < 1 {
+            call eprint("jp10: error: ", s0, " is not a line number\n    Write it as: jp10 ", how0, "\n")
+            call exit(1)
+        }
+    }
+}
+
 function start {
     regs rbx path0 : *u8
           r12 prog : *Prog
-          r13 y : i64
-    stack ok : i64
-          def : reads *u8
+          r13 cmd : *u8
+          rbp base : *u8
+          rax y : i64
+          rax spell : *u8
+          rax spell_shown : reads *u8
+          rax st : i32
+          rcx k : i64
+          rsi tail : **u8
+    stack first : i64                  # jp10 run: where the program's arguments start
           line : i64
-          nm : reads *u8
-          spell : reads *u8
+          built : i64
+          shown0 : reads *u8
 
-    preserve rbx, r12, r13 {
-        mov getenv("JP10_TEST_BUILD"), spell
-        if spell != 0 {
-            mov eq(spell, "1"), y
-            if y != 0 { mov 1, test_on }
+    mov env_text("JP10_TEST_BUILD"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { mov 1, test_on }
+    }
+    if argc < 2 { call usage() }
+    mov argv[1], cmd
+    mov eq(cmd, "--version"), y
+    if y != 0 && argc = 2 {
+        call print("JP10 1.3\n")
+        call exit(0)
+    }
+    mov eq(cmd, "learn"), y
+    if y = 0 { mov eq(cmd, "header"), y }
+    if y = 0 { mov eq(cmd, "users"), y }
+    if y != 0 { call not_yet(cmd) }
+    mov eq(cmd, "regs"), y
+    if y != 0 {
+        if argc = 4 {
+            mov eq(argv[2], "--probes"), y
+            if y != 0 { call not_yet("regs --probes") }
         }
-        if argc >= 4 {
-            mov eq(argv[2], "--check"), y
-            if y != 0 {
-                mov argv[1], path0
-                mov eq(path0, "build"), y
-                if y = 0 { mov eq(path0, "asm"), y }
-                if y = 0 {
-                    call eprint("jp10: error: --check works with build, run and asm, not ", path0, "\n    Write it as: jp10 build --check FILE\n")
-                    call exit(1)
-                }
-                mov 1, check_on
-                add 8, argv
-                dec argc
-                mov path0, argv[1]
-            }
-        }
-        mov argv[1], path0
-        mov eq(path0, "build"), y
-        if y = 1 {
-            mov 0, allow_lib
-            mov 0, ok
-            if argc = 3 { mov 1, ok }
-            if argc = 4 { mov 1, ok }
-            if ok = 0 {
-                call eprint(t_usage)
-                call exit(1)
-            }
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-            if argc = 4 {
-                mov argv[3], syscall_file via rax
-            }
-            mov argv[2], path0
-            mov read_one(path0), prog
-            call check_tree(prog)
-            call place_funcs(prog, 0)
-            call place_libs(prog)
-            call reach_from(prog)
-            call stack_limit(prog)
-            call libs_limit(prog)
-            call gas_build(prog)
-            call print_end()
-            call exit(0)
-        }
-        mov eq(path0, "asm"), y
-        if y = 1 {
-            mov 0, ok
-            if argc = 3 { mov 1, ok }
-            if argc = 4 { mov 1, ok }
-            if ok = 0 {
-                call eprint(t_usage)
-                call exit(1)
-            }
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-            if argc = 4 {
-                mov argv[3], syscall_file via rax
-            }
-            mov argv[2], path0
-            mov read_one(path0), prog
-            call check_tree(prog)
-            call place_funcs(prog, 0)
-            call place_libs(prog)
-            call reach_from(prog)
-            call stack_limit(prog)
-            call libs_limit(prog)
-            call asm_list(prog)
-            call print_end()
-            call exit(0)
-        }
-        mov eq(path0, "names"), y
-        if y = 1 {
-            mov 0, allow_lib
-            if argc != 3 {
-                call eprint(t_usage)
-                call exit(1)
-            }
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-            mov argv[2], path0
-            mov read_one(path0), prog
-            call names_report(prog)
-            call exit(0)
-        }
-        mov eq(path0, "where"), y
-        if y = 1 {
-            mov 0, allow_lib
-            mov 0, ok
-            if argc = 5 { mov 1, ok }
-            if argc = 6 { mov 1, ok }
-            if ok = 0 {
-                call eprint(t_cmd_usage)
-                call exit(2)
-            }
-            mov argv[3], spell via rax
-            mov line_number(spell), y
-            mov y, line
-            if line < 1 {
-                call eprint("jp10: error: ", spell, " is not a line number\n    Write it as: jp10 where FILE 12 NAME\n")
-                call exit(1)
-            }
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-            if argc = 6 {
-                mov argv[5], syscall_file via rax
-            }
-            mov argv[2], path0
-            mov argv[4], nm via rax
-            mov read_one(path0), prog
-            mov prog.is_lib, y
-            if y != 0 {
-                mov prog.unit_line, y
-                mov prog.unit, spell via rax
-                call eprint(path0, ":", y, ": error: ", path0, " is a library, not a program\n    A program starts with program NAME and has use ", spell, ".  jp10 check and jp10 asm take a library.\n")
-                call exit(1)
-            }
-            call where_report(prog, line, nm)
-            call exit(0)
-        }
-        mov eq(path0, "public"), y
-        if y = 1 {
-            mov 0, ok
-            if argc = 3 { mov 1, ok }
-            if argc = 4 { mov 1, ok }
-            if ok = 0 {
-                call eprint(t_cmd_usage)
-                call exit(2)
-            }
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-            if argc = 4 {
-                mov argv[3], syscall_file via rax
-            }
-            mov argv[2], path0
-            mov read_one(path0), prog
-            mov prog.is_lib, y
-            if y = 0 {
-                mov show_path(path0), spell
-                call eprint("jp10: error: ", spell, " is a program, not a library\n    jp10 public lists what a library makes public.\n")
-                call exit(1)
-            }
-            call check_tree(prog)
-            call place_funcs(prog, 0)
-            call place_libs(prog)
-            call reach_from(prog)
-            call public_report(prog)
-            call change_notes(path0)
-            call exit(0)
-        }
-        mov eq(path0, "regs"), y
-        if y = 1 {
-            call regs_run(argc, argv)
-        }
-        mov 0, ok
-        if argc = 2 { mov 1, ok }
-        if argc = 3 { mov 1, ok }
-        if ok = 0 {
-            call eprint(t_usage)
+        call regs_run(argc, argv)
+    }
+    mov eq(cmd, "public"), y
+    if y != 0 && argc = 3 {
+        mov argv[2], path0
+        call program_name(path0)
+        call declarations()
+        mov read_one(path0), prog
+        if prog.is_lib = 0 {
+            mov show_path(path0), spell_shown
+            call eprint("jp10: error: ", spell_shown, " is a program, not a library\n    jp10 public lists what a library makes public.\n")
             call exit(1)
         }
-        if argc = 3 { mov argv[2], syscall_file via rax }
-        if argc = 2 {
-            lea sys_file, def
-            mov copy_name(def), syscall_file
-        }
-        mov argv[1], path0
-        mov read_one(path0), prog
         call check_tree(prog)
         call place_funcs(prog, 0)
         call place_libs(prog)
         call reach_from(prog)
-        call stack_limit(prog)
-        call libs_limit(prog)
+        call public_report(prog)
+        call change_notes(path0)
         call exit(0)
     }
+    mov eq(cmd, "names"), y
+    if y != 0 && argc = 3 {
+        mov argv[2], path0
+        call program_name(path0)
+        call declarations()
+        mov 0, allow_lib
+        mov read_one(path0), prog
+        call names_report(prog)
+        call exit(0)
+    }
+    mov eq(cmd, "where"), y
+    if y != 0 {
+        mov 2, first
+        if argc = 6 {
+            mov eq(argv[2], "--text"), y
+            if y != 0 { mov 3, first }
+        }
+        mov first, k
+        add 3, k
+        if argc != k { call usage() }
+        mov line_asked(argv[k - 2], "where FILE 12 NAME"), y
+        mov y, line
+        mov first, k
+        mov argv[k], path0
+        call program_name(path0)
+        if first = 3 { mov path0, stdin_path }
+        call declarations()
+        mov 0, allow_lib
+        mov read_one(path0), prog
+        mov first, k
+        call where_report(prog, line, argv[k + 2])
+        call exit(0)
+    }
+    # build, run, asm and check
+    mov 2, first
+    if argc >= 4 {
+        mov eq(argv[2], "--check"), y
+        if y != 0 {
+            mov eq(cmd, "build"), y
+            if y = 0 { mov eq(cmd, "run"), y }
+            if y = 0 { mov eq(cmd, "asm"), y }
+            if y = 0 {
+                call eprint("jp10: error: --check works with build, run and asm, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
+                call exit(1)
+            }
+            mov 1, check_on
+            mov 3, first
+        }
+        if y = 0 && argc = 4 {
+            mov eq(argv[2], "--text"), y
+            if y != 0 { mov eq(cmd, "asm"), y }
+            if y != 0 {
+                mov 3, first
+                mov argv[3], stdin_path via rax
+            }
+        }
+    }
+    if argc < 3 { call usage() }
+    mov first, k
+    mov argv[k], path0
+    inc first
+    mov 0, built
+    mov eq(cmd, "run"), y
+    if y != 0 { mov 1, built }
+    if y = 0 && argc > first { call usage() }
+    mov program_name(path0), base
+    call declarations()
+    mov eq(cmd, "build"), y
+    if y != 0 { mov 1, built }
+    if built = 0 {
+        mov eq(cmd, "asm"), y
+        if y = 0 { mov eq(cmd, "check"), y }
+        if y = 0 { call usage() }
+    } else {
+        mov 0, allow_lib
+    }
+    mov read_one(path0), prog
+    call check_tree(prog)
+    call place_funcs(prog, 0)
+    call place_libs(prog)
+    call reach_from(prog)
+    if built != 0 {
+        mov show_path(path0), spell_shown
+        mov spell_shown, shown0
+        mov show_path(base), spell_shown
+        call check_output(base, spell_shown, shown0)
+    }
+    call stack_limit(prog)
+    call libs_limit(prog)
+    if built = 0 {
+        mov eq(cmd, "asm"), y
+        if y != 0 {
+            call asm_list(prog)
+            call print_end()
+        }
+        call exit(0)
+    }
+    call gas_build(prog, base)
+    mov eq(cmd, "run"), y
+    if y = 0 { call exit(0) }
+    mov first, k
+    lea argv[k], tail
+    mov argc, k
+    sub first, k
+    mov run_program(base, tail, k), st
+    call exit(st)
 }
