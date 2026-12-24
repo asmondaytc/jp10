@@ -27,7 +27,7 @@
 # self/check build FILE writes the same .s and assembles it.
 #
 # The command line is ./jp10's: self/check build FILE, and the others that
-# its usage names.  learn, header, users and regs --probes are not here yet.
+# its usage names.  learn, header and users are not here yet.
 program check
 use ptree
 use scan
@@ -717,16 +717,15 @@ text    t_dotj = ".j10"
         t_star = "*"
         t_lb = "["
         t_rb = "]"
-        t_colon = ": "
         t_kept = " is a word JP10 keeps for itself\n    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.\n"
         t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
         t_hexd = "0123456789abcdef"
-        t_changes = "##  Changes"
-        t_hash4 = "####"
-        t_hashsp = "##  "
         t_fnword = "function"
         t_cword = "c"
         t_cbword = "callback"
+        t_hashsp = "##  "
+        t_hash4 = "####"
+        t_changes = "##  Changes"
         t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
         t_quot = "the quotient"
@@ -819,11 +818,6 @@ text    t_dotj = ".j10"
         t_the_if = "the if"
         t_retv = "the value being returned"
         t_theret = "the return"
-        t_skip_loop = "skips the loop"
-        t_go_back = "goes back"
-        t_to_else = "goes to the else"
-        t_skips = "skips the block"
-        t_leaves = "leaves the loop"
         t_never = "this line can never run\n    The lines before it always leave the block: a break, a continue, a return, an exit or a loop that never ends.\n"
         t_jl = "jl"
         t_jle = "jle"
@@ -838,9 +832,6 @@ text    t_dotj = ".j10"
         t_jp = "jp"
         t_jnp = "jnp"
         t_never_ln = "never\n"
-        t_work = "/jp10-build-XXXXXX"
-        t_dot_s = ".s"
-        t_dot_o = ".o"
         t_byte = ".byte"
         t_short = ".short"
         t_long = ".long"
@@ -849,16 +840,9 @@ text    t_dotj = ".j10"
 functions
     stop()
         returns never
-    eq(rdi a: reads *u8, rsi b: reads *u8)
-        returns rax yes: i64
-        changes rcx, rdx
     reg_name(rdi r: i64)
         returns rax nm: reads *u8
         uses    word_names, word_kinds
-    is_reserved(rdi nm: reads *u8)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi
-        uses    word_names
     is_xmm(rdi r: i64)
         returns rax yes: i64
     is_pointer(rdi ty: *Type)
@@ -908,12 +892,6 @@ functions
         returns rax got: *LibGot
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ngot, got_room, got_list
-    env_text(rdi name: reads *u8)      # getenv, and the xmm registers are kept
-        returns rax value: *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
-    show_path(rdi path: reads *u8)
-        returns rax s: reads *u8
-        changes rcx, rdx, rsi, rdi, r8-r11
     texts_same(rdi pa: reads *u8, rsi pb: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1419,9 +1397,6 @@ functions
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
-    begins(rdi s: reads *u8, rsi pre: reads *u8)
-        returns rax yes: i64
-        changes rcx, r11
     unsigned_type(rdi bits: i64)
         returns rax ty: *Type
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1513,8 +1488,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, syscall_file
-    buf_add(rdi b: *StrBuf, rsi s: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_u64(rdi b: *StrBuf, rsi n: u64)
@@ -2174,6 +2147,16 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    syscall_file
     regs_run(rdi narg: i64, rsi args: **u8)
+        returns never
+    check_file(rdi path: *u8)
+        returns never
+    line_start_of(rdi s: reads *u8, rsi size: i64, rdx n: i64)
+        returns rax at: i64
+        changes rcx, r8, rdx
+    probe(rdi path: *u8, rsi src: *u8, rdx size: i64, rcx line: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_path, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, ask_on
+    probes_run(rdi path: *u8)
         returns never
     unreachable()
         returns rax st: *State
@@ -3026,8 +3009,6 @@ functions
     add_around(rdi b: *StrBuf, rsi lo: *Low, rdx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    gasb
-    fail_text(rdi b: *StrBuf)
-        returns never
     bug_words(rdi b: *StrBuf, rsi lo: *Low, rdx path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    check_on
@@ -3072,22 +3053,6 @@ function stop {
     call exit(1)
 }
 
-function eq {
-    regs rdx i : i64
-          rcx c : u8
-
-    mov 0, yes
-    if a = 0 || b = 0 { return }
-    mov 0, i
-    loop {
-        mov a[i], c
-        if c != b[i] { return }
-        inc i
-        cmp 0, c
-    } jne
-    mov 1, yes
-}
-
 function reg_name {
     regs rbx i : i64
           r12 k : i64
@@ -3110,32 +3075,6 @@ function reg_name {
             inc i
         }
         mov nm0, nm
-    }
-}
-
-function is_reserved {
-    regs rbx i : i64
-          r12 w : reads *u8
-          r13 y : i64
-          r14 ans : i64
-          r15 name : reads *u8
-
-    preserve rbx, r12-r15 {
-        mov nm, name
-        mov 0, ans
-        mov 0, i
-        loop {
-            cmp NWORDS, i
-            jge break
-            mov word_names[i], w
-            mov eq(w, name), y
-            if y = 1 {
-                mov 1, ans
-                break
-            }
-            inc i
-        }
-        mov ans, yes
     }
 }
 
@@ -3809,89 +3748,6 @@ function got_add {
     }
 }
 
-# The path as a message shows it. A built-in library is lib/NAME.j10
-# wherever that folder is.
-function env_text {
-    preserve xmm0-xmm15 {
-        mov getenv(name), value
-    }
-}
-
-function show_path {
-    regs rbx s0 : reads *u8
-          r12 dir : reads *u8
-          r13 n0 : i64
-          r14 m0 : i64
-          r15 at : i64
-          rbp raw : *u8
-    stack ch : u8
-          i : i64
-          y : i64
-
-    preserve rbx, rbp, r12-r15 {
-        mov path, s0
-        lea lib_dir, dir
-        mov begins(s0, dir), y
-        if y = 0 {
-            # Inside the folder self/check runs in: without that folder.
-            mov env_text("PWD"), raw
-            mov 0, n0
-            if raw != 0 { mov str_length(raw), n0 }
-            if n0 != 0 {
-                mov begins(s0, raw), y
-                if y != 0 && s0[n0] = '/' { lea s0[n0 + 1], s0 }
-            }
-            mov s0, s
-            return
-        }
-        mov str_length(dir), n0
-        if n0 < 1 {
-            mov s0, s
-            return
-        }
-        mov n0, at
-        sub 1, at
-        loop {
-            if at <= 0 { break }
-            mov at, i
-            sub 1, i
-            mov dir[i], ch via rax
-            if ch = '/' { break }
-            sub 1, at
-        }
-        mov str_length(s0), m0
-        mov n0, i
-        sub at, i
-        add m0, i
-        sub n0, i
-        inc i
-        mov heap_alloc(i), raw
-        if raw = 0 { call stop() }
-        mov 0, i
-        mov at, y
-        loop {
-            cmp n0, y
-            jge break
-            mov dir[y], ch via rax
-            mov ch, raw[i] via rax
-            inc i
-            inc y
-        }
-        mov n0, y
-        loop {
-            cmp m0, y
-            jge break
-            mov s0[y], ch via rax
-            mov ch, raw[i] via rax
-            inc i
-            inc y
-        }
-        mov 0, ch
-        mov ch, raw[i] via rax
-        mov raw, s
-    }
-}
-
 function texts_same {
     regs rbx st : i64
     stack a : *u8
@@ -4555,13 +4411,6 @@ function c_owner {
         lea t_program, nm
         return nm
     }
-}
-
-function buf_add {
-    regs rax st : i64
-
-    mov strbuf_add(b, s), st
-    if st != 0 { call stop() }
 }
 
 function buf_add_i64 {
@@ -10654,37 +10503,6 @@ function place_cond {
         lea c0.right, ap
         call resolve(prog, d0, f0, ap, line0, 0, outp)
     }
-}
-
-# True when pre is a prefix of s.  A null on either side counts as a match.
-function begins {
-    regs rcx i : i64
-    stack ca : i64
-          cb : i64
-          ans : i64
-
-    mov 1, ans
-    if s = 0 {
-        mov ans, yes
-        return
-    }
-    if pre = 0 {
-        mov ans, yes
-        return
-    }
-    mov 0, ans
-    mov 0, i
-    loop {
-        mov pre[i], cb
-        if cb = 0 {
-            mov 1, ans
-            break
-        }
-        mov s[i], ca
-        if ca != cb { break }
-        inc i
-    }
-    mov ans, yes
 }
 
 # An unsigned type of the given width, for a cast print builds.
@@ -29874,6 +29692,245 @@ function emit_uses {
 
 # jp10 regs FILE [LINE] [SYSCALLS].  A bad line is an error.  Anything else
 # this command does not understand is the usage text.
+function check_file {
+    regs  rbx prog : *Prog
+
+    mov read_one(path), prog
+    call check_tree(prog)
+    call place_funcs(prog, 0)
+    call place_libs(prog)
+    call reach_from(prog)
+    call exit(0)
+}
+
+# Where line n of the text starts: size for the line after the last, and -1
+# when there is no such line.
+function line_start_of {
+    regs  rcx i : i64
+          r8  c : u8
+
+    mov -1, at
+    if n < 1 { return }
+    mov 0, i
+    loop {
+        if n = 1 { break }
+        if i >= size { return }
+        loop {
+            cmp size, i
+            jge break
+            mov s[i], c
+            inc i
+            cmp '\n', c
+        } jne
+        dec n
+    }
+    mov i, at
+}
+
+# One line of standard input, LINE<tab>TEXT: is TEXT refused there?  The
+# copy is checked in a process of its own.
+function probe {
+    regs  rbx said : *u8
+          r12 at   : i64
+          r13 n    : i64
+          r14 path0 : *u8
+          r15 rest : i64
+          rbp num  : i32
+          rax raw  : *u8
+          rax y    : i64
+          rax r    : i32
+          rax w    : i64
+          rcx left : i64
+          rsi p    : *u8
+          rdi b    : *StrBuf
+          rdi f    : *i32
+    stack src0 : *u8
+          size0 : i64
+          line0 : *u8
+          copy  : StrBuf
+          want  : StrBuf
+          fd    : i32[2]
+          pid   : i32
+          out   : u8[8192]
+          more  : u8[1200]
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, path0
+        mov src, src0
+        mov size, size0
+        mov line, line0
+        mov str_find(line0, '\t'), at
+        if at < 0 {
+            call print_end()
+            call eprint("jp10: error: jp10 regs --probes: a line without a tab on standard input\n    Write each as: LINE<tab>TEXT\n")
+            call exit(1)
+        }
+        mov line0, said
+        lea said[at + 1], said
+        mov atoi(line0), num
+        mov num, rest
+        mov line_start_of(src0, size0, rest), at
+        if at < 0 {
+            call print_end()
+            call eprint("jp10: error: jp10 regs --probes: ", num, " is not a line of ", path0, "\n")
+            call exit(1)
+        }
+        # The copy: the lines before, the text, then the rest
+        lea copy, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        lea copy, b
+        mov strbuf_add_bytes(b, src0, at), y
+        if y != 0 { call stop() }
+        if at > 0 {
+            mov src0, raw
+            if raw[at - 1] != '\n' {
+                lea copy, b
+                call buf_add(b, "\n")
+            }
+        }
+        lea copy, b
+        call buf_add(b, said)
+        lea copy, b
+        call buf_add(b, "\n")
+        mov size0, rest
+        sub at, rest
+        mov src0, raw
+        lea raw[at], p
+        lea copy, b
+        mov strbuf_add_bytes(b, p, rest), y
+        if y != 0 { call stop() }
+        call print_end()
+        lea fd, f
+        mov pipe2(f, 0), r
+        if r < 0 {
+            call eprint("jp10: error: jp10 regs --probes: cannot make a pipe for a copy\n")
+            call exit(1)
+        }
+        mov fork(), pid
+        if pid < 0 {
+            call eprint("jp10: error: jp10 regs --probes: cannot start a process for a copy\n")
+            call exit(1)
+        }
+        if pid = 0 {
+            call close(fd[0])
+            call dup2(fd[1], 2)
+            call use_text(path0, copy.p, copy.length)
+            mov 0, ask_on              # the file asked about, not a library of it
+            call check_file(path0)
+        }
+        call close(fd[1])
+        mov 0, n
+        loop {
+            mov 8191, left
+            sub n, left
+            lea out[n], p
+            mov read(fd[0], p, left), w
+            cmp 0, w
+            jle break
+            add w, n
+        }
+        mov 0, out[n]
+        loop {                         # the rest, unread
+            lea more, p
+            mov read(fd[0], p, 1200), w
+            cmp 0, w
+        } jg
+        call close(fd[0])
+        call wait_child(pid)
+        lea want, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        lea want, b
+        call buf_add(b, path0)
+        lea want, b
+        call buf_add(b, ":")
+        lea want, b
+        mov num, rest
+        call buf_add_i64(b, rest)
+        lea want, b
+        call buf_add(b, ": error:")
+        lea out, p
+        mov text_at(p, want.p), y
+        mov y, n
+        call print_i64(rest)
+        if n >= 0 { call print_text("\trefused\n") } else { call print_text("\taccepted\n") }
+        lea copy, b
+        call strbuf_free(b)
+        lea want, b
+        call strbuf_free(b)
+    }
+}
+
+# jp10 regs --probes FILE, for tests/tools/regsagree
+function probes_run {
+    regs  rbx path0 : *u8
+          r12 prog : *Prog
+          r12 all  : *u8
+          r13 n    : i64
+          r14 at   : i64
+          r15 end  : i64
+          rbp c    : u8
+          rax st   : i64
+          rcx room : i64
+          rsi op   : **u8
+          rdx np   : *i64
+          rcx one  : *u8
+    stack src  : *u8
+          size : i64
+          said : *u8
+          came : i64
+
+    mov path, path0
+    call declarations()
+    # The file and its libraries, checked once: a copy below finds the
+    # libraries read and checked.
+    mov read_one(path0), prog
+    call check_tree(prog)
+    call place_funcs(prog, 0)
+    call place_libs(prog)
+    call reach_from(prog)
+    lea src, op
+    lea size, np
+    mov file_read_all(path0, op, np), st
+    if st != 0 { call exit(1) }
+    # Every line is read before the first copy runs.
+    mov path0, stdin_path
+    lea said, op
+    lea came, np
+    mov source_bytes(path0, op, np), st
+    if st != 0 { call exit(1) }
+    mov said, all
+    mov came, n
+    mov 0, at
+    loop {
+        cmp n, at
+        jge break
+        mov at, end
+        loop {                         # a line, or its first 4,095 bytes
+            cmp n, end
+            jge break
+            mov all[end], c
+            cmp '\n', c
+            je break
+            mov end, room
+            sub at, room
+            cmp 4095, room
+            jge break
+            inc end
+        }
+        mov all[end], c
+        mov 0, all[end]
+        lea all[at], one
+        call probe(path0, src, size, one)
+        mov c, all[end]
+        mov end, at
+        if c = '\n' { inc at }
+    }
+    call print_end()
+    call exit(0)
+}
+
 function regs_run {
     regs rbx at : i64                  # where FILE is
           r12 args0 : **u8
@@ -36241,37 +36298,6 @@ function add_around {
     }
 }
 
-# A message whose parts have lines of their own: each after the first is
-# indented.  It is cut where ./jp10 cuts it.
-function fail_text {
-    regs rbx q : *u8
-          r12 i : i64
-          r13 one : *StrBuf
-          rax st : i64
-          rcx from : *u8
-    stack hold : StrBuf
-
-    mov b.p, q
-    lea hold, one
-    mov strbuf_init(one), st
-    if st != 0 { call stop() }
-    mov 0, i
-    loop {
-        cmp 2047, i
-        jge break
-        cmp 0, q[i]
-        je break
-        lea q[i], from
-        mov strbuf_add_bytes(one, from, 1), st
-        if st != 0 { call stop() }
-        inc i
-        if q[i - 1] = '\n' && q[i] != 0 { call buf_add(one, "    ") }
-    }
-    if q[i - 1] != '\n' { call buf_add(one, "\n") }
-    call eprint(one.p)
-    call exit(1)
-}
-
 function bug_words {
     regs rbx b0 : *StrBuf
           r12 lo0 : *Low
@@ -36733,7 +36759,7 @@ function start {
     if y != 0 {
         if argc = 4 {
             mov eq(argv[2], "--probes"), y
-            if y != 0 { call not_yet("regs --probes") }
+            if y != 0 { call probes_run(argv[3]) }
         }
         call regs_run(argc, argv)
     }

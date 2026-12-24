@@ -12,6 +12,8 @@ use files
 use strbuf
 use strings
 use print
+use where
+use ptree
 
 const   SIGKILL     = 9
         SIGTERM     = 15
@@ -81,9 +83,26 @@ text    nothing   = ""
         slash_tmp = "/tmp"
 
 functions
-    out_of_memory()
+    # The status of a process fork made, as the kernel gives it.
+    public wait_child(rdi pid: i32)
+        returns rax status: i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public begins(rdi s: reads *u8, rsi pre: reads *u8)
+        returns rax yes: i64
+        changes rcx, r11
+    public env_text(rdi name: reads *u8)      # getenv, and the xmm registers are kept
+        returns rax value: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    public show_path(rdi path: reads *u8)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    # Where pat first starts in s, or -1.
+    public text_at(rdi s: reads *u8, rsi pat: reads *u8)
+        returns rax at: i64
+        changes rcx, rdx, r8, r9
+    public out_of_memory()
         returns never
-    joined(rdi s0: reads *u8, rsi s1: reads *u8, rdx s2: reads *u8, rcx s3: reads *u8, r8 s4: reads *u8)
+    public joined(rdi s0: reads *u8, rsi s1: reads *u8, rdx s2: reads *u8, rcx s3: reads *u8, r8 s4: reads *u8)
         returns rax whole: *u8         # a piece from the heap
         changes rcx, rdx, rsi, rdi, r8-r11
     is_folder(rdi path: reads *u8)
@@ -117,9 +136,20 @@ functions
     public clear_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    work_s, work_o, work_check
-    catch_stops()
+    public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
         uses    stops, running, half, work, work_s, work_o, work_check
+    # A folder of its own for a command, in TMPDIR, with the signals held.
+    own_folder(rdi kind: reads *u8)
+        returns rax path: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        uses    stop_set
+    keep_clean(rdi path: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes work, act
+        uses    stops, stop_set, running, half, work_s, work_o, work_check
+    # The folder of jp10 users: work_s, work_o and work_check are list, err
+    # and out in it.
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
@@ -135,10 +165,10 @@ functions
     public check_tool(rdi tool: reads *u8, rsi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     # What follows KEY on one of the first lines of a file, or 0.
-    note_at(rdi path: reads *u8, rsi key: reads *u8, rdx line: *i64)
+    public note_at(rdi path: reads *u8, rsi key: reads *u8, rdx line: *i64)
         returns rax rest: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
-    library_version(rdi pkg: reads *u8)
+    public library_version(rdi pkg: reads *u8)
         returns rax now: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, running, act
         uses    stop_set, work_check
@@ -150,10 +180,163 @@ functions
     public run_program(rdi built: reads *u8, rsi args: **u8, rdx n: i64)
         returns rax status: i32
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-    must(rdi status: i64)
+    public must(rdi status: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
 
+    public eq(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx
+    public buf_add(rdi b: *StrBuf, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    public fail_text(rdi b: *StrBuf)
+        returns never
+    public is_reserved(rdi nm: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi
+        uses    word_names
 code
+# True when pre is a prefix of s.  A null on either side counts as a match.
+function begins {
+    regs rcx i : i64
+    stack ca : i64
+          cb : i64
+          ans : i64
+
+    mov 1, ans
+    if s = 0 {
+        mov ans, yes
+        return
+    }
+    if pre = 0 {
+        mov ans, yes
+        return
+    }
+    mov 0, ans
+    mov 0, i
+    loop {
+        mov pre[i], cb
+        if cb = 0 {
+            mov 1, ans
+            break
+        }
+        mov s[i], ca
+        if ca != cb { break }
+        inc i
+    }
+    mov ans, yes
+}
+
+# The path as a message shows it. A built-in library is lib/NAME.j10
+# wherever that folder is.
+function env_text {
+    preserve xmm0-xmm15 {
+        mov getenv(name), value
+    }
+}
+
+function show_path {
+    regs rbx s0 : reads *u8
+          r12 dir : reads *u8
+          r13 n0 : i64
+          r14 m0 : i64
+          r15 at : i64
+          rbp raw : *u8
+    stack ch : u8
+          i : i64
+          y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov path, s0
+        lea lib_dir, dir
+        mov begins(s0, dir), y
+        if y = 0 {
+            # Inside the folder self/check runs in: without that folder.
+            mov env_text("PWD"), raw
+            mov 0, n0
+            if raw != 0 { mov str_length(raw), n0 }
+            if n0 != 0 {
+                mov begins(s0, raw), y
+                if y != 0 && s0[n0] = '/' { lea s0[n0 + 1], s0 }
+            }
+            mov s0, s
+            return
+        }
+        mov str_length(dir), n0
+        if n0 < 1 {
+            mov s0, s
+            return
+        }
+        mov n0, at
+        sub 1, at
+        loop {
+            if at <= 0 { break }
+            mov at, i
+            sub 1, i
+            mov dir[i], ch via rax
+            if ch = '/' { break }
+            sub 1, at
+        }
+        mov str_length(s0), m0
+        mov n0, i
+        sub at, i
+        add m0, i
+        sub n0, i
+        inc i
+        mov heap_alloc(i), raw
+        if raw = 0 { call out_of_memory() }
+        mov 0, i
+        mov at, y
+        loop {
+            cmp n0, y
+            jge break
+            mov dir[y], ch via rax
+            mov ch, raw[i] via rax
+            inc i
+            inc y
+        }
+        mov n0, y
+        loop {
+            cmp m0, y
+            jge break
+            mov s0[y], ch via rax
+            mov ch, raw[i] via rax
+            inc i
+            inc y
+        }
+        mov 0, ch
+        mov ch, raw[i] via rax
+        mov raw, s
+    }
+}
+
+function text_at {
+    regs  rcx i : i64
+          rdx k : i64
+          r8  c : u8
+          r9  e : u8
+          rax rest : reads *u8
+
+    mov 0, i
+    loop {
+        mov 0, k
+        loop {
+            mov pat[k], c
+            if c = 0 {
+                mov i, at
+                return
+            }
+            lea s[i], rest
+            mov rest[k], e
+            if e != c { break }
+            inc k
+        }
+        cmp 0, s[i]
+        je break
+        inc i
+    }
+    mov -1, at
+}
+
 function out_of_memory {
     call eprint("jp10: error: out of memory\n")
     call exit(1)
@@ -410,24 +593,24 @@ function catch_stops {
     }
 }
 
-function make_work {
-    regs  rbx name : reads *u8
+function own_folder {
+    regs  rbx one  : *u8
           r12 dir  : reads *u8
-          r13 path : *u8
+          r13 kind0 : reads *u8
           rcx bad  : i64
           rax got  : *u8
 
     preserve rbx, r12, r13 {
-        mov path_base(base), name
+        mov kind, kind0
         mov getenv("TMPDIR"), got
         mov got, dir
         if dir = 0 { lea nothing, dir }
         if dir[0] = 0 { lea slash_tmp, dir }
-        mov joined(dir, "/jp10-build-XXXXXX", "", "", ""), path
+        mov joined(dir, "/jp10-", kind0, "-XXXXXX", ""), one
         call hold_stops(1)
-        mov str_find(path, '\''), bad
+        mov str_find(one, '\''), bad
         if bad < 0 {
-            mov mkdtemp(path), got
+            mov mkdtemp(one), got
             mov -1, bad
             if got = 0 { mov 0, bad }
         }
@@ -435,13 +618,29 @@ function make_work {
             call eprint("jp10: error: cannot make a folder in ", dir, "\n    Check that you can write there, or set TMPDIR to another folder, without a ' in its name.\n")
             call exit(1)
         }
+        mov one, path
+    }
+}
+
+# From here on, what is in the folder goes on every way out.
+function keep_clean {
+    mov path, work
+    call atexit(at_end)
+    call catch_stops()
+    call hold_stops(0)
+}
+
+function make_work {
+    regs  rbx name : reads *u8
+          r13 path : *u8
+
+    preserve rbx, r13 {
+        mov path_base(base), name
+        mov own_folder("build"), path
         mov joined(path, "/", name, ".s", ""), work_s
         mov joined(path, "/", name, ".o", ""), work_o
         mov joined(path, "/check", "", "", ""), work_check
-        mov path, work
-        call atexit(at_end)
-        call catch_stops()
-        call hold_stops(0)
+        call keep_clean(path)
     }
 }
 
@@ -905,3 +1104,102 @@ function run_program {
         mov w, status
     }
 }
+
+function wait_child {
+    regs  rbx child : i32
+          rsi p     : *i32
+          rax r     : i32
+    stack st : i32
+
+    preserve rbx {
+        mov pid, child
+        mov 0, st
+        loop {
+            lea st, p
+            mov wait4(child, p, 0, 0), r
+            cmp -EINTR, r
+        } je
+        mov st, status
+    }
+}
+
+function eq {
+    regs rdx i : i64
+          rcx c : u8
+
+    mov 0, yes
+    if a = 0 || b = 0 { return }
+    mov 0, i
+    loop {
+        mov a[i], c
+        if c != b[i] { return }
+        inc i
+        cmp 0, c
+    } jne
+    mov 1, yes
+}
+
+function buf_add {
+    regs rax st : i64
+
+    mov strbuf_add(b, s), st
+    if st != 0 { call out_of_memory() }
+}
+
+# A message whose parts have lines of their own: each after the first is
+# indented.  It is cut where ./jp10 cuts it.
+function fail_text {
+    regs rbx q : *u8
+          r12 i : i64
+          r13 one : *StrBuf
+          rax st : i64
+          rcx from : *u8
+    stack hold : StrBuf
+
+    mov b.p, q
+    lea hold, one
+    mov strbuf_init(one), st
+    if st != 0 { call out_of_memory() }
+    mov 0, i
+    loop {
+        cmp 2047, i
+        jge break
+        cmp 0, q[i]
+        je break
+        lea q[i], from
+        mov strbuf_add_bytes(one, from, 1), st
+        if st != 0 { call out_of_memory() }
+        inc i
+        if q[i - 1] = '\n' && q[i] != 0 { call buf_add(one, "    ") }
+    }
+    if q[i - 1] != '\n' { call buf_add(one, "\n") }
+    call eprint(one.p)
+    call exit(1)
+}
+
+function is_reserved {
+    regs rbx i : i64
+          r12 w : reads *u8
+          r13 y : i64
+          r14 ans : i64
+          r15 name : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov nm, name
+        mov 0, ans
+        mov 0, i
+        loop {
+            cmp NWORDS, i
+            jge break
+            mov word_names[i], w
+            mov eq(w, name), y
+            if y = 1 {
+                mov 1, ans
+                break
+            }
+            inc i
+        }
+        mov ans, yes
+    }
+}
+

@@ -245,6 +245,14 @@ Growth is 5,656 words, with the 516 for the link by gcc from before. The stop is
 
 The project's own tests, with `JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`: sections 1 to 28 pass 2,070 and fail 86, and every failure needs one of the four commands below; sections 29 to 33 pass 518 and fail none. That is the quick run, not all of `make test`.
 
+## regs --probes
+
+In, for `tests/tools/regsagree`: `jp10 regs --probes FILE` reads lines of `LINE<tab>TEXT`, and says for each if FILE is accepted with TEXT put in at that line. FILE and its libraries are read and checked once; each probe is a child that reads the file again and checks only that. `./jp10` works the same way.
+
+`eq`, `buf_add`, `fail_text`, `is_reserved` and what finds a text in another moved from `self/check.j10` to `self/drive.j10`, where a library can use them.
+
+Growth is 1,089 words, and the stop was 1,416. `self/utest.sh` is the test, and `sh self/cmdfuzz.sh probes` the generator. `sh self/broken.sh`: 241 of 241 caught.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
@@ -252,12 +260,9 @@ The project's own tests, with `JP10=./self/check JP10_QUICK=1 sh tests/run_tests
 | `jp10 header NAME HEADER [PKG]`, `header --again FILE` | `src/header.c` | 9,068 words |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | `src/learn.c`, `src/learn_read.c` | 26,628 words |
 | `jp10 users [--check] NAME [FOLDER ...]` | `src/users.c` | 2,381 words |
-| `jp10 regs --probes FILE`, for `tests/tools/regsagree` | `main.c` lines 878-976 | 354 words |
 
 Each says "the JP10 translator has no ... yet", with status 2. None of them is in the pieces of slice 4.
 
 Also open:
 
-- `make install` installs only the translator in C, and `make` does not build `self/check`.
 - Messages with very long paths are cut in C, at 2,047 bytes for the text and 600 or less for some paths. Only the messages about `as` are cut here.
-- The message for an `if` on two decimals that need two scratch registers follows `./jp10` after the next merge of main.

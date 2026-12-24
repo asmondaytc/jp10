@@ -7,8 +7,8 @@
 # KIND is args, a random command, option, file and what follows them; run,
 # a program run with random arguments, of quotes, spaces, $ and such; tool,
 # an as that finds faults in random lines of the .s, and says random things;
-# or file, a program jp10 made with some of its bytes changed, where the new
-# one has to go.  COUNT is 500 unless it is given, and SEED is 1: the same
+# file, a program jp10 made with some of its bytes changed, where the new one
+# has to go; or probes, random lines for jp10 regs --probes.  COUNT is 500 unless it is given, and SEED is 1: the same
 # seed makes the same cases.  Each is a script, run by both translators: the
 # status, what is printed, the messages, the file where the program goes and
 # what is left in TMPDIR have to be the same.  One they differ on is kept in
@@ -30,7 +30,7 @@ if [ "${1:-}" = --one ]; then
             > "$n.out" 2> "$n.err" < ../w/wc.j10
         echo "status $?" >> "$n.out"
         ls -A tmp >> "$n.out"
-        (cd w && cksum *) >> "$n.out"
+        (cd w && find . -type f -exec cksum {} + | sort -k 3) >> "$n.out"
         sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$n.err" >> "$n.out"
     done
     if ! cmp -s jp10.out check.out; then
@@ -46,8 +46,8 @@ kind=${1:-}
 count=${2:-500}
 seed=${3:-1}
 case $kind in
-    args | run | tool | file) ;;
-    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file [COUNT] [SEED]" >&2; exit 2 ;;
+    args | run | tool | file | probes) ;;
+    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file|probes [COUNT] [SEED]" >&2; exit 2 ;;
 esac
 [ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
 mkdir -p self/scratch
@@ -167,12 +167,19 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" -v bytes="$b
         if (r(9) == 0) s = s "head -c " r(bytes) " hello > cut; mv cut hello\n"
         return s "\"$T\" build hello.j10"
     }
+    function probes(    s, n, f) {
+        f = pick("wc.j10|echo.j10|cat.j10|strings.j10|block.j10")
+        s = "cat > ../tmp/lines << \"END\"\n"
+        for (n = r(12); n > 0; n--)
+            s = s pick("||||| |+") (r(40) ? 1 + r(40) : r(400)) pick("\t|\t|\t|\t|\t|\t|\t|\t|\t|\t|\t|\t| ") pick("mov 1, n|mov rbx, rcx|je break|x|# x|}|loop {|    call exit(0)|\"|inc i|mov i, n|jl {|return|if n = 1 { return }||\t|use print|start()|preserve rbx {") "\n"
+        return s "END\n\"$T\" regs --probes " f " < ../tmp/lines\nst=$?\nrm ../tmp/lines\nexit $st"
+    }
     BEGIN {
         q = sprintf("%c", 39)
         state = (seed * 7919 + 1) % 2147483647
         for (i = 0; i < 20; i++) r(2)
         for (i = 0; i < count; i++) {
-            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : file()
+            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : kind == "file" ? file() : probes()
             f = top "/" i "/case"
             print s > f
             close(f)

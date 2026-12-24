@@ -218,10 +218,10 @@ rows() {
     row drive stopped 'if work != 0 { call remove_work() }' ''
     row drive stopped 'call signal(sig0, 0)' ''
     row drive remove_work 'call unlink(work_check)' ''
-    row drive make_work 'call atexit(at_end)' ''
-    row drive make_work 'call catch_stops()' ''
-    row drive make_work 'if dir[0] = 0 { lea slash_tmp, dir }' ''
-    row drive make_work 'if got = 0 { mov 0, bad }' ''
+    row drive keep_clean 'call atexit(at_end)' ''
+    row drive keep_clean 'call catch_stops()' ''
+    row drive own_folder 'if dir[0] = 0 { lea slash_tmp, dir }' ''
+    row drive own_folder 'if got = 0 { mov 0, bad }' ''
     row drive program_name 'if n > 4 {' 'if n >= 4 {'
     row drive program_name 'if end[0] != '\''/'\'' { call eprint("/") }' 'call eprint("/")'
     row drive is_folder 'if got = -EISDIR { mov 1, bad }' ''
@@ -268,6 +268,11 @@ rows() {
     row drive as_refused 'call add_cut(b, first, 900)' 'call add_cut(b, first, 901)'
     row drive as_refused 'if q[0] != '\'' '\'' && q[0] != '\''\t'\'' { break }' 'break'
     row drive regs_run 'if at = 3 { mov path0, stdin_path }' ''
+    row probes line_start_of 'if i >= size { return }' ''
+    row probes probe 'if raw[at - 1] != '\''\n'\'' {' 'if raw[at - 1] = 0 {'
+    row probes probe 'mov 0, ask_on              # the file asked about, not a library of it' ''
+    row probes probes_run 'cmp 4095, room' 'cmp 4096, room'
+    row probes probes_run 'if c = '\''\n'\'' { inc at }' 'inc at'
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -280,8 +285,10 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ]; then
-        DTEST_FIRST=1 timeout 90 sh self/dtest.sh "$1" > /dev/null 2>&1
+    if [ "$2" = drive ] || [ "$2" = probes ]; then
+        t=self/dtest.sh
+        [ "$2" = drive ] || t=self/utest.sh
+        DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
         pkill -KILL -f "^$PWD/$1 "

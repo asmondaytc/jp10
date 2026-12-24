@@ -234,6 +234,9 @@ functions
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11, stdin_text, stdin_n
         uses    stdin_path
+    # The n bytes, and a zero byte after them, stand for the file name.
+    public use_text(rdi name: *u8, rsi bytes: *u8, rdx n: i64)
+        changes stdin_path, stdin_text, stdin_n
     is_stdin(rdi name: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rdi, r8, r9
@@ -1326,6 +1329,12 @@ function scan_tokens {
             call err_byte(c)
         }
     }
+}
+
+function use_text {
+    mov name, stdin_path
+    mov bytes, stdin_text
+    mov n, stdin_n
 }
 
 function is_stdin {

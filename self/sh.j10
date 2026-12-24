@@ -7,10 +7,12 @@
 library sh
 
 functions
+    public c strerror(err: i32) returns *u8
     public c system(command: reads *u8) returns i32
     public c getenv(name: reads *u8) returns *u8
     public c mkdtemp(template: *u8) returns *u8
     public c access(path: reads *u8, how: i32) returns i32
+    public c atoi(s: reads *u8) returns i32
     public c atexit(what: callback) returns i32
     public c execl(path: reads *u8, name: reads *u8, ...) returns i32
     public c kill(pid: i32, sig: i32) returns i32
