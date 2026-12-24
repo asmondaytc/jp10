@@ -17,7 +17,8 @@ export TMPDIR=self/scratch
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  The TEST drive is self/dtest.sh.  FUNCTION is
-# in self/check.j10, or in self/drive.j10, self/scan.j10 or self/users.j10.
+# in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
+# self/header.j10.
 rows() {
     # A system call's arguments, in an order that loses none
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
@@ -309,6 +310,70 @@ rows() {
     row users probe 'mov 0, ask_on              # the file asked about, not a library of it' ''
     row users probes_run 'cmp 4095, room' 'cmp 4096, room'
     row users probes_run 'if c = '\''\n'\'' { inc at }' 'inc at'
+    row header drop_words 'if gap != 0 && to > 0 {' 'if gap != 0 {'
+    row header drop_words 'inc stars_seen' ''
+    row header belongs 'if k = n { continue dirs }     # gcc searches it on its own' ''
+    row header belongs 'if y < 0 { mov 0, hit }' ''
+    row header find_own_bits 'mov eq(path, place), i' 'mov 0, i'
+    row header find_own_bits 'if keep[depth - 1] != 0 {' 'if depth > 0 {'
+    row header kept_name 'if c = '\''_'\'' || (c >= '\''A'\'' && c <= '\''Z'\'') { mov 1, yes }' 'mov 1, yes'
+    row header run_probes 'if dropped[i] = 0 {' 'if i >= 0 {'
+    row header run_probes 'mov 1, dropped[line]' 'mov 1, dropped[0]'
+    row header ask_probes 'if what = '\''c'\'' { mov K_CHAR, pr.cls }' ''
+    row header ask_probes 'if n != 0 { mov 1, pr.sgn }' ''
+    row header own_struct 'mov 1, yes' 'mov 0, yes'
+    row header struct_type 'dec n0' ''
+    row header jp_type 'if stars = 1 { mov constant, reading }' 'mov constant, reading'
+    row header jp_type 'if found != 0 { mov found, name }' ''
+    row header jp_type 'if pr.cls = K_BOOL || (pr.cls = K_CHAR && stars > 0) { or 4, i }' ''
+    row header jp_type 'if pr.pointee = K_FUNCTION && stars = 0 {' 'if pr.pointee = K_FUNCTION {'
+    row header split_commas 'if c = 0 || (c = '\'','\'' && depth = 0) {' 'if c = 0 || c = '\'','\'' {'
+    row header read_aux_line 'if c = '\''F'\'' { mov 1, defined }' ''
+    row header read_aux_line 'if y != 0 { add 7, decl }' ''
+    row header read_aux_line 'if f.nparams > MAX_ARGS { lea why_many, f.why via rcx }' ''
+    row header read_aux_line 'if y != 0 { return }           # declared again: the first counts' ''
+    row header last_word 'if y >= 0 { mov y, end }' ''
+    row header last_word 'inc words' 'mov 2, words'
+    row header whole_number 'if minus != 0 && value > most {' 'if minus > 1 {'
+    row header whole_number 'mov 8, base' ''
+    row header read_directive 'call forget_macro(name)' 'mov name, t'
+    row header read_directive 'if q < n && p[q] = '\''('\'' {' 'if q > n {'
+    row header find_typedefs 'if c = '\''{'\'' || k = e {' 'if k = e {'
+    row header find_union 'if p != 0 { mov p, tag }' ''
+    row header find_enum 'mov 0, expect' ''
+    row header find_structs 'if p != 0 { mov p, tag }' ''
+    row header new_field 'if h.fields.n = 256 {' 'if h.fields.n = 257 {'
+    row header read_members 'if c = '\''*'\'' { inc stars }' ''
+    row header read_members 'if c != '\'' '\'' && c != '\''*'\'' { break }' 'if c != '\'' '\'' { break }'
+    row header read_members 'if d[0] = '\''['\'' { mov 1, f.item }' ''
+    row header probe_structs 'if h.is_union != 0 && h.align > 8 { lea why_lined_up, h.why via rax }' ''
+    row header probe_structs 'if n != 0 { lea why_packed, h.why via rax }' ''
+    row header add_const 'if c.value = 0 { mov value0, c.value }' 'mov value0, c.value'
+    row header jp10_string 'if v < 32 || v = 127 {' 'if v < 32 {'
+    row header ask_macros 'mov MAC_MOVES, c.kind' ''
+    row header ask_macros 'mov MAC_PLACE, c.kind' ''
+    row header ask_about 'if what = '\''f'\'' && c.quoted != 0 { mov 1, y }' ''
+    row header list_macro 'if n > 70 { mov 0, t[70] }' ''
+    row header list_macro 'if t[0] = 0 { lea why_empty, w }' ''
+    row header probe_values 'if h.body != 0 && (h.has_layout = 0 || h.holds_union != 0) {' 'if h.body != 0 && h.has_layout = 0 {'
+    row header bad_name 'lea bad_start, w' 'lea bad_print, w'
+    row header lay_out 'if inner.is_union != 0 || inner.holds_union != 0 { mov 1, h.holds_union }' 'if inner.is_union != 0 { mov 1, h.holds_union }'
+    row header write_consts 'if w = 0 { mov taken(name), w }' ''
+    row header write_structs 'if j < h.fields.n || at < h.size { call print_text(",") }' 'if j < h.fields.n { call print_text(",") }'
+    row header field_type 'if y != 0 { add 6, t0 }' ''
+    row header write_opaque 'if known != 0 && h.size > 0 {' 'if known != 0 {'
+    row header write_funcs 'mov 0, params_named.n' ''
+    row header write_funcs 'if y >= 0 { lea bad_used, w }' ''
+    row header param_name 'if y > 63 { mov 63, y }' ''
+    row header param_name 'if y >= 0 { mov 0, given0 }' ''
+    row header find_header 'if y != 0 { continue }' ''
+    row header header_run 'if version = 0 { lea no_version, version }' ''
+    row header header_run 'if y = 0 || (name0[0] >= '\''0'\'' && name0[0] <= '\''9'\'') {' 'if y = 0 {'
+    row header header_again 'if n < 2 || n > 3 {' 'if n < 2 {'
+    row header header_again 'if n = 3 { mov words[2], c }' ''
+    row header remove_again 'call unlink(half_again)' ''
+    row header remove_work 'if p != 0 { call unlink(p) }' ''
+    row header keep_work 'mov 0, work' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -321,9 +386,10 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
+        [ "$2" != header ] || t=self/htest.sh
         DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
@@ -356,7 +422,7 @@ if [ "${1:-}" = one ]; then
     here=$top/$3
     IFS='	' read -r test func old new < "$here/row"
     cp self/*.j10 "$here/"
-    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10 self/users.j10)
+    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10)
     F=$func O=$old N=$new awk '
         BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
         $0 == "function " f " {" { in_it = 1 }

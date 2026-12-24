@@ -27,7 +27,7 @@
 # self/check build FILE writes the same .s and assembles it.
 #
 # The command line is ./jp10's: self/check build FILE, and the others that
-# its usage names.  learn and header are not here yet.
+# its usage names.  learn is not here yet.
 program check
 use ptree
 use scan
@@ -40,6 +40,7 @@ use sh
 use where
 use drive
 use users
+use header
 use sort
 
 const   REG_NONE = -1
@@ -36572,8 +36573,23 @@ function start {
         call exit(0)
     }
     mov eq(cmd, "learn"), y
-    if y = 0 { mov eq(cmd, "header"), y }
     if y != 0 { call not_yet(cmd) }
+    mov eq(cmd, "header"), y
+    if y != 0 {
+        call declarations()
+        if argc = 4 {
+            mov eq(argv[2], "--again"), y
+            if y != 0 {
+                call header_again(argv[3], syscall_file)
+                call exit(0)
+            }
+        }
+        if argc != 4 && argc != 5 { call usage() }
+        mov 0, spell
+        if argc = 5 { mov argv[4], spell }
+        call header_run(argv[2], argv[3], spell, syscall_file)
+        call exit(0)
+    }
     mov eq(cmd, "users"), y
     if y != 0 { call users_run(argc, argv) }
     mov eq(cmd, "regs"), y

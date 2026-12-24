@@ -9,7 +9,8 @@
 # an as that finds faults in random lines of the .s, and says random things;
 # file, a program jp10 made with some of its bytes changed, where the new one
 # has to go; users, jp10 users on files of random words, with libraries and
-# notes among them; or probes, random lines for jp10 regs --probes.  COUNT is 500 unless it is given, and SEED is 1: the same
+# notes among them; probes, random lines for jp10 regs --probes; or header,
+# jp10 header on a header of random types, structs, macros and functions.  COUNT is 500 unless it is given, and SEED is 1: the same
 # seed makes the same cases.  Each is a script, run by both translators: the
 # status, what is printed, the messages, the file where the program goes and
 # what is left in TMPDIR have to be the same.  One they differ on is kept in
@@ -47,8 +48,8 @@ kind=${1:-}
 count=${2:-500}
 seed=${3:-1}
 case $kind in
-    args | run | tool | file | users | probes) ;;
-    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file|users|probes [COUNT] [SEED]" >&2; exit 2 ;;
+    args | run | tool | file | users | probes | header) ;;
+    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file|users|probes|header [COUNT] [SEED]" >&2; exit 2 ;;
 esac
 [ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
 mkdir -p self/scratch
@@ -203,12 +204,67 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" -v bytes="$b
             s = s pick("||||| |+") (r(40) ? 1 + r(40) : r(400)) pick("\t|\t|\t|\t|\t|\t|\t|\t|\t|\t|\t|\t| ") pick("mov 1, n|mov rbx, rcx|je break|x|# x|}|loop {|    call exit(0)|\"|inc i|mov i, n|jl {|return|if n = 1 { return }||\t|use print|start()|preserve rbx {") "\n"
         return s "END\n\"$T\" regs --probes " f " < ../tmp/lines\nst=$?\nrm ../tmp/lines\nexit $st"
     }
+    # A header: types of every kind, structs and unions of them, #defines
+    # that may or may not be a value, enums and functions
+    function ctype(    s, t) {
+        s = pick("||||||const |const |volatile ")
+        t = pick("int|char|unsigned char|signed char|short|unsigned|long|unsigned long long|float|double|void|_Bool|long double|long unsigned int|unsigned short int|T1|T1|T2|T3|T4|T5|T6|struct s1|struct s1|union u1|enum e1|FILE|size_t|int8_t|uint16_t|char_t|cb|hidp|__int128|struct tm|struct hid|fn")
+        if (t ~ /^(void|struct hid|fn)$/ && r(40)) return s t pick(" *| *| **")
+        if (t ~ /^(cb|hidp|T[1-6])$/ && r(40)) return s t pick(" | | | *")
+        return s t pick(" | | | *| *| *| **| *const | * const *")
+    }
+    function field(k,    s) {
+        s = ctype() " " pick("f|f|f|f|reads|text|add_|_g") k
+        if (r(5) == 0) s = s "[" pick("3|1|A + 2|4|2][2") "]"
+        if (r(9) == 0) s = s ", *h" k pick("||[2]")
+        if (r(15) == 0) s = s " : 3"
+        if (r(12) == 0) s = "int (*g" k ")(" ctype() ")"
+        if (r(25) == 0) s = "struct { int in; } n" k
+        if (r(30) == 0) s = "union { int in; }"
+        return s "; "
+    }
+    function body(    s, k, n) {
+        n = r(12) ? 1 + r(5) : 0
+        for (k = 1; k <= n; k++) s = s field(k)
+        return "{ " s "}" pick("||||||||||| __attribute__((packed))")
+    }
+    function value(    s, k) {
+        s = pick("|(||(-|-|(|~|(char)|(unsigned long)")
+        s = s pick("0|1|7|42|0x1F|0Xabcdef|017|08|1u|2UL|3LL|4uu|0x|18446744073709551615|18446744073709551616|9223372036854775808|1.5|2.f|a_var|E1|E2|A|B|C|D|__LINE__|__FILE__|__func__|\"t\"|\"a\\n\\x41\"|\"\\177\"|q|q()|sizeof(int)|(int *)0|NULL|void|int|{ 1 }|;|#x|]|M(2)|M|\"t\" \"u\"|L\"w\"|" q "a" q "|" q "\\" q q "||\"")
+        for (k = r(4); k > 1; k--) s = s pick(" + | | << | , |)| : |? 1 :") pick("1|A|B|0x10|)|(|M(3)|\"v\"|E2")
+        return s pick("||||)|)|))|  /* c */|\t")
+    }
+    function header(    s, n, k, i, name) {
+        s = "cat > made.pc << \"END\"\nName: w\nDescription: w\nVersion: 1\nCflags: -I.\nEND\ncat > h.h << \"END\"\n"
+        s = s "#include <stdio.h>\n#include <stdint.h>\n#include <time.h>\n#define A 3\n#define M(x) ((x) + 1)\nextern int a_var;\nint q(void);\ntypedef char char_t;\ntypedef int (*cb)(void *);\ntypedef int fn(int);\ntypedef struct hid *hidp;\nenum e1 { E1, E2 = " pick("5|-1|A << 2|4000000000u") pick("|, E3|,") " };\n"
+        s = s "struct s1 { int a; char b" pick("|[3]|; short c") "; };\nunion u1 { int i; " pick("double d|char c[3]|short s") "; };\n"
+        for (i = 1; i <= 6; i++)
+            s = s pick("typedef int T|typedef unsigned char T|typedef struct s1 T|typedef struct s1 *T|typedef const struct hid *T|typedef union u1 T|typedef enum e1 T|typedef double T|typedef char **T|typedef void *T|typedef struct { int z; } T|typedef struct t" i " { struct t" i " *next; char c; } T|typedef short T|typedef struct later T|typedef long double T") i ";\n"
+        s = s "struct s2 " body() ";\n"
+        for (n = 2 + r(8); n > 0; n--) {
+            k = r(10)
+            name = pick("A|B|B|C|D|two|v|w_|_x|__y|_Z|mov|read|O_RDONLY|start|print|loop|g") (r(3) ? n : "")
+            if (k < 4) s = s "#define " name pick("| | | | |(x) ") value() "\n"
+            else if (k == 4) s = s "#undef " name "\n"
+            else if (k == 5) s = s pick("struct |struct |union |typedef struct ") "x" n " " body() pick("|| y" n) ";\n"
+            else if (k == 6) s = s "enum " pick("|en" n " ") "{ K" n pick("| = 3| = A| = E2 * 2") ", L" n pick("|,| = 1 << 5") " };\n"
+            else if (k == 7) s = s "typedef " ctype() " W" n pick("|[2]|") ";\n"
+            else {
+                s = s pick("|||extern |static inline ") ctype() " " pick("||\n") "fun" name n pick("| |\n  ") "("
+                k = r(5)
+                for (i = 0; i < k; i++)
+                    s = s (i ? pick(",|, | ,\n    ") : "") ctype(1) pick("|| a| b" i "| mov" i "| __c" i "| _Up" i "| f" i "[]| f" i "[4]|/* n */ d" i "| (*p" i ")(int)")
+                s = s (i ? pick("|||, ...") : pick("void|")) ")" pick("|||||| __attribute__((const))") pick(";|;|;|;|;|; int more" n "(int z);") "\n"
+            }
+        }
+        return s "END\nPKG_CONFIG_PATH=. \"$T\" header lib h.h made 2> ../tmp/said\nst=$?\nsed \"s/jp10-header-[A-Za-z0-9]*/jp10-header-X/g\" ../tmp/said >&2\nrm -r ../tmp/*\nexit $st"
+    }
     BEGIN {
         q = sprintf("%c", 39)
         state = (seed * 7919 + 1) % 2147483647
         for (i = 0; i < 20; i++) r(2)
         for (i = 0; i < count; i++) {
-            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : kind == "file" ? file() : kind == "users" ? users() : probes()
+            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : kind == "file" ? file() : kind == "users" ? users() : kind == "header" ? header() : probes()
             f = top "/" i "/case"
             print s > f
             close(f)

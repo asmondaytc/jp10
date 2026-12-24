@@ -243,7 +243,7 @@ Growth is 5,656 words, with the 516 for the link by gcc from before. The stop is
 
 `sh self/test.sh`: listing 1017 files, all matched, 744 of them refused. `.s`: 183 built, all matched. In the other modes: 1378 comparisons, all matched. The command line: 402 cases, all the same.
 
-The project's own tests, with `JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`: sections 1 to 28 pass 2,070 and fail 86, and every failure needs one of the four commands below; sections 29 to 33 pass 518 and fail none. That is the quick run, not all of `make test`.
+The project's own tests, with `JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`: sections 1 to 28 pass 2,070 and fail 86, and every failure needs `learn`, `header`, `users` or `regs --probes`, which were not in yet; sections 29 to 33 pass 518 and fail none. That is the quick run, not all of `make test`.
 
 ## regs --probes
 
@@ -259,15 +259,21 @@ In: `jp10 users [--check] NAME [FOLDER ...]`. `self/users.j10` is `src/users.c`,
 
 `self/utest.sh` has its cases, and `sh self/cmdfuzz.sh users` makes files of random words with libraries and notes among them. `sh self/broken.sh`: 277 of 277 caught.
 
+## header
+
+In: `jp10 header NAME HEADER [PKG]` and `jp10 header --again FILE`. `self/header.j10` is `src/header.c`: it asks gcc the same questions, with the same programs of probes. Growth is 19,356 words, and the stop was 36,272.
+
+`self/htest.sh` is the test: a header with a case of each thing `header.c` decides, those of the tests, ten of the system's, the tools missing or failing, and `--again`. `sh self/cmdfuzz.sh header` makes random headers. Once, by hand: the 302 headers in `/usr/include` and its `sys`, SDL's and GTK's (31,996 lines), all the same. GTK's takes 14.5 seconds, and `./jp10`'s 13.8. `sh self/broken.sh`: 341 of 341 caught.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
 |---|---|---|
-| `jp10 header NAME HEADER [PKG]`, `header --again FILE` | `src/header.c` | 9,068 words |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | `src/learn.c`, `src/learn_read.c` | 26,628 words |
 
-Each says "the JP10 translator has no ... yet", with status 2. None of them is in the pieces of slice 4.
+It says "the JP10 translator has no learn yet", with status 2. It is not in the pieces of slice 4, and waits until after 2.0.
 
 Also open:
 
 - Messages with very long paths are cut in C, at 2,047 bytes for the text and 600 or less for some paths. Only the messages about `as` are cut here.
+- `self/check regs self/check.j10` takes 11 GB of memory at its peak, and `./jp10` 1 GB; `asm` takes 3 GB, and `./jp10` 1 GB. So two gates at once can fill a computer of 32 GB.

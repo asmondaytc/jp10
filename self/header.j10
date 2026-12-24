@@ -1,0 +1,5284 @@
+######################################################################
+##  header.j10: jp10 header, for check.j10
+######################################################################
+# What src/header.c does: a description file for a C library.  The C
+# compiler says everything: gcc -M where the header is, gcc -aux-info every
+# function, gcc -E -dD every #define and every struct, and small programs,
+# built and run, the size and class of each type, the place of each field
+# and the value of each #define that is not a plain number.  What gives no
+# line is listed at the end with the reason.
+library header
+use drive
+use files
+use heap
+use print
+use ptree
+use scan
+use sh
+use strbuf
+use strings
+
+const   K_INT      = 1                 # what gcc's __builtin_classify_type says
+        K_CHAR     = 2
+        K_ENUM     = 3
+        K_BOOL     = 4
+        K_POINTER  = 5
+        K_REAL     = 8
+        K_COMPLEX  = 9
+        K_FUNCTION = 10
+        K_RECORD   = 12
+        K_UNION    = 13
+        MAC_WHOLE  = 1                 # what a #define's text is
+        MAC_DECIMAL = 2
+        MAC_TEXT   = 3
+        MAC_OTHER  = 4
+        MAC_MOVES  = 5                 # a whole number, not the same on every line
+        MAC_PLACE  = 6                 # a text, not the same in every file
+        MAC_BYTES  = 7                 # a text with a byte JP10 has no escape for
+        MAX_ARGS   = 32
+        PARTS      = MAX_ARGS + 2
+        NQUALS     = 6
+        NTYPE_WORDS = 10
+
+struct  List { s: **u8, n: i64, room: i64 }
+        Probe {
+            asked:    i64
+            complete: i64              # it compiled: C shows its contents
+            cls:      i64
+            size:     i64
+            sgn:      i64              # 1 signed, 2 unsigned
+            pointee:  i64              # K_FUNCTION, -1 for anything else, 0 not said
+        }
+        HFunc {
+            name:     *u8
+            file:     *u8
+            ret:      *u8
+            line:     i64
+            params:   **u8
+            names:    **u8             # from the header's text, or 0
+            nparams:  i64
+            varargs:  i64
+            why:      reads *u8        # why it is left out, or 0
+        }
+        HConst {
+            value:    *u8              # as JP10 writes it, or 0
+            words:    *u8              # a #define's own, if it is no plain number
+            kind:     i64
+            quoted:   *u8              # a text's bytes, as JP10 writes them
+        }
+        HField {
+            name:     *u8
+            decl:     *u8
+            probed:   i64
+            offset:   i64
+            size:     i64
+            item:     i64              # of an array
+            align:    i64
+        }
+        HStruct {
+            name:     *u8              # as programs write it: the typedef or the tag
+            ctype:    *u8              # as C does: "Name" or "struct Tag"
+            body:     *u8              # its members, or 0
+            why:      reads *u8        # why it stays opaque, or 0
+            fields:   List
+            size:     i64
+            align:    i64              # a union's
+            has_layout: i64
+            is_union: i64
+            holds_union: i64           # it keeps its SIZEOF_ constant
+        }
+
+data    folder  : *u8 = 0
+        cflags  : reads *u8 = 0
+        place   : *u8 = 0              # the header, found
+        given   : *u8 = 0              # and as it was given
+        why     : reads *u8 = 0        # why jp_type gave 0
+        cur     : *u8 = 0              # in what a program of probes printed
+        num_ok  : i64 = 0
+        rest    : *u8 = 0              # for next_word
+        stars_seen : i64 = 0
+        asked   : *u8 = 0              # which #defines
+        asked_path : reads *u8 = 0     # the last one belongs had, and its answer
+        asked_yes  : i64 = 0
+        last_path : *u8 = 0
+        last_text : *u8 = 0
+        pool    : *u8 = 0              # where the next word goes
+        pp_file : *u8 = 0
+        kept_by_c : i64 = 0
+        half_again : reads *u8 = 0
+        qualifiers : reads *u8[NQUALS] = {
+            "const", "volatile", "restrict", "__restrict", "__restrict__", "__extension__" }
+        type_words : reads *u8[NTYPE_WORDS] = {
+            "int", "char", "long", "short", "double", "float", "unsigned", "signed", "void", "const" }
+        number_types : reads *u8[8] = { "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64" }
+        macro_why : reads *u8[8] = {
+            "a macro that is not a number", "a whole number known only when the program runs",
+            "a decimal", "a pointer to a text, not a text written out",
+            "a macro that is not a number", "a number that depends on the line it is on",
+            "a text that depends on the file it is in", "a text with a byte JP10 has no escape for" }
+
+buffers one   : StrBuf                 # what is being put together
+        left  : StrBuf                 # what is left out
+        lines : List                   # of probes
+        own_dirs : List                # the header's folder and PKG's
+        system_dirs : List             # those gcc searches on its own
+        own_files : List               # the bits/ files a system header includes
+        files_named : List
+        probe_names : List
+        probes : List
+        structs_named : List           # those a type points to
+        alias_tag : List               # typedef struct TAG NAME
+        alias_name : List
+        ptr_name : List                # typedef X *NAME
+        ptr_text : List
+        decl_name : List               # where each was declared
+        decl_file : List
+        func_names : List
+        hfuncs : List
+        inline_functions : List
+        const_names : List
+        hconsts : List
+        macro_functions : List
+        hwords : List
+        word_files : List
+        struct_names : List
+        hstructs : List
+        unions : List
+        union_ctype : List
+        enum_names : List
+        names_used : List
+        params_named : List
+
+text    no_text = ""
+        hex_digits = "0123456789ABCDEF"
+        const_ = "const "
+        a_callback = "callback"
+        an_i8 = "i8"
+        an_f32 = "f32"
+        an_f64 = "f64"
+        unasked = "?"
+        bytes_type = "*u8"
+        no_version = "a version no one knows"
+        const_first = "\nconst   public "
+        struct_first = "\nstruct  public "
+        text_first = "\ntext    public "
+        entry_next = "        public "
+        opaque_struct = "#   struct "
+        opaque_union = "#   union "
+        far_lines = "#line 1000000\n"
+        far_file = "#line 1000000 \"another_file.h\"\n"
+        why_long = "a type too long to read"
+        why_va_list = "it takes a va_list"
+        why_function_pointer = "a pointer to a function pointer"
+        why_array = "an array"
+        why_no_name = "a type with no name"
+        why_void = "void"
+        why_union = "a union passed whole"
+        why_struct = "a struct passed whole"
+        why_unknown = "a type whose contents C does not show"
+        why_128 = "a whole number of 128 bits"
+        why_long_double = "long double"
+        why_not_said = "the compiler could not say whether a pointer type points to a function"
+        why_complex = "a complex number"
+        why_no_match = "a type JP10 has no match for"
+        why_returns_function = "it returns a function pointer"
+        why_many = "it takes more than 32 arguments"
+        why_many_fields = "it has more than 256 fields"
+        why_inside = "it holds a struct or union written inside it"
+        why_attribute = "a field has an __attribute__"
+        why_field = "a field could not be read"
+        why_bitfield = "it has a bitfield"
+        why_arrays = "a field is an array of arrays"
+        why_no_size = "its size could not be found"
+        why_lined_up = "it is lined up to more than 8 bytes"
+        why_no_place = "a field's place could not be found"
+        why_packed = "it is packed: a field is not lined up to its size"
+        why_empty = "a macro with no value"
+        bad_reserved = "a word JP10 keeps for itself (an instruction, keyword or section name)"
+        bad_call = "the name of a system call"
+        bad_const = "the name of a constant every program has"
+        bad_start = "start and main belong to the program"
+        bad_print = "the name of JP10's print"
+        bad_taken = "a function or struct has the same name"
+        bad_used = "a constant or struct has the same name"
+
+functions
+    is_space(rdi c: u8)
+        returns rax yes: i64
+    trim(rdi s: *u8)
+        returns rax t: *u8
+        changes rcx, rdx, rdi
+    copy_text(rdi s: reads *u8, rsi n: i64)
+        returns rax t: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    copy_all(rdi s: reads *u8)
+        returns rax t: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    add_own(rdi l: *List, rsi s: *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    add_to(rdi l: *List, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    index_of(rdi l: *List, rsi s: reads *u8)
+        returns rax at: i64
+        changes rcx, rdx, r8, r9
+    add_new(rdi l: *List, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    look_up(rdi keys: *List, rsi values: *List, rdx key: reads *u8)
+        returns rax value: *u8
+        changes rcx, rdx, rsi, r8, r9
+    add_pair(rdi keys: *List, rsi values: *List, rdx key: reads *u8, rcx value: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    anew()
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    say(rdi s: reads *u8)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    say_n(rdi n: i64)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    say_before(rdi n: i64)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    say_tmp(rdi name: reads *u8)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    folder
+    fail()
+        returns never
+    run()
+        returns rax st: i64
+        uses    one
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
+        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    read_text(rdi path: reads *u8)
+        returns rax bytes: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    read_tmp(rdi name: reads *u8)
+        returns rax bytes: *u8
+        uses    folder
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    write_tmp(rdi name: reads *u8)
+        uses    folder
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    next_line()
+        changes cur, rax
+    number()
+        returns rax n: i64
+        changes num_ok, cur, rcx, rdx, rsi, rdi
+    dir_length(rdi dir: reads *u8)
+        returns rax n: i64
+    under(rdi path: reads *u8, rsi dir: reads *u8)
+        returns rax yes: i64
+        changes rdx, rsi, rdi, rcx, r8
+    begins_n(rdi path: reads *u8, rsi dir: reads *u8, rdx n: i64)
+        returns rax yes: i64
+        changes rcx, r8
+    belongs(rdi path: reads *u8)
+        returns rax yes: i64
+        uses    place, own_dirs, system_dirs
+        changes asked_path, own_files, asked_yes, rcx, rdx, rsi, rdi, r8, r9
+    find_system_dirs()
+        changes one, system_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        uses    folder
+        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    end_line(rdi s: *u8)
+        returns rax next: *u8
+    find_own_bits()
+        uses    system_dirs, place, cflags, folder
+        changes one, own_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
+        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    kept_name(rdi name: reads *u8)
+        returns rax yes: i64
+        changes rcx
+    probe_of(rdi name: reads *u8)
+        returns rax pr: *Probe
+        changes probe_names, probes, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    run_probes(rdi head: reads *u8)
+        returns rax out: *u8
+        uses    lines, folder, cflags, given
+        changes one, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    start_probe(rdi more: reads *u8)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        uses    given
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    add_line()
+        changes lines, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    one
+    ask_probes()
+        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        uses    probes, probe_names, folder, cflags, given
+        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    own_struct(rdi name: reads *u8)
+        returns rax yes: i64
+        changes decl_name, decl_file, asked_path, own_files, asked_yes, rcx, rdx, rsi, rdi, r8, r9
+        uses    place, own_dirs, system_dirs
+    drop_word(rdi s: *u8, rsi word: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    drop_words(rdi s: *u8)
+        uses    qualifiers
+        changes stars_seen, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    type_text(rdi stars: i64, rsi name: reads *u8, rdx reading: i64)
+        returns rax ours: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
+        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    struct_type(rdi stars: i64, rsi name: reads *u8, rdx reading: i64)
+        returns rax ours: *u8
+        uses    place, own_dirs, system_dirs
+        changes decl_name, decl_file, asked_path, own_files, asked_yes, structs_named, rcx, rdx, rsi, rdi
+        changes r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
+        changes xmm12, xmm13, xmm14, xmm15
+    jp_type(rdi c: reads *u8, rsi ask: i64)
+        returns rax ours: reads *u8
+        changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
+        uses    qualifiers, place, own_dirs, system_dirs, number_types
+        changes own_files, asked_yes, structs_named, probe_names, probes, rcx, rdx, rsi, rdi, r8, r9, r10
+        changes r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13
+        changes xmm14, xmm15
+    split_commas(rdi s: *u8, rsi parts: **u8, rdx most: i64)
+        returns rax n: i64
+        changes rcx, rdx, rdi
+    last_of(rdi s: reads *u8, rsi c: u8)
+        returns rax at: i64
+        changes rcx
+    func_named(rdi name: reads *u8)
+        returns rax yes: i64
+        changes func_names, rcx, rdx, rsi, rdi, r8, r9
+    read_aux_line(rdi s: *u8)
+        changes inline_functions, func_names, hfuncs, rax, rcx, rsi, rdi, r11, rdx, r8, r9, r10, xmm0, xmm1
+        changes xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, asked_path
+        uses    place, own_dirs, system_dirs
+        changes own_files, asked_yes, files_named
+    belongs_copy(rdi path: *u8)
+        returns rax own: *u8
+        uses    place, own_dirs, system_dirs
+        changes asked_path, own_files, asked_yes, files_named, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    find_names(rdi g: *HFunc)
+        changes last_path, last_text, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    type_words
+    last_word(rdi s: *u8)
+        returns rax word: *u8
+        uses    type_words
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    same_bytes(rdi a: reads *u8, rsi b: reads *u8, rdx n: i64)
+        returns rax yes: i64
+        changes rcx, r8
+    whole_number(rdi s: reads *u8)
+        returns rax out: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
+        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    hex_digit(rdi c: u8)
+        returns rax d: i64
+        changes rdi
+    add_hex(rdi b: *StrBuf, rsi n0: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    take_out(rdi l: *List, rsi k: i64)
+        changes rax, rcx, rdx
+    forget_macro(rdi name: reads *u8)
+        changes const_names, hconsts, macro_functions, rax, rcx, rdx, rsi, rdi, r8, r9
+    new_const(rdi name: reads *u8)
+        returns rax c: *HConst
+        changes const_names, hconsts, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    add_tok(rdi s: reads *u8, rsi n: i64)
+        changes pool, hwords, word_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    pp_file
+    read_preprocessed(rdi text0: *u8)
+        changes pool, pp_file, hwords, word_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, asked_path, own_files
+        uses    place, own_dirs, system_dirs
+        changes asked_yes, const_names, hconsts, macro_functions, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6
+        changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    read_directive(rdi line: *u8, rsi size: i64)
+        changes pp_file, asked_path, own_files, asked_yes, const_names, hconsts, macro_functions, rax, rcx
+        uses    place, own_dirs, system_dirs
+        changes rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9
+        changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    tok(rdi i: i64, rsi more: i64)
+        returns rax s: *u8
+        uses    hwords
+        changes rcx, rdi
+    tok_file(rdi i: i64)
+        returns rax s: *u8
+        uses    word_files
+        changes rcx
+    tok_c(rdi i: i64, rsi more: i64)
+        returns rax c: u8
+        uses    hwords
+        changes rcx, rdx, rdi, rsi
+    tok_is(rdi i: i64, rsi more: i64, rdx word: reads *u8)
+        returns rax yes: i64
+        uses    hwords
+        changes rcx, rdx, rdi, rsi, r8
+    tok_name(rdi i: i64, rsi more: i64)
+        returns rax yes: i64
+        uses    hwords
+        changes rcx, rdi, rsi
+    tok_tag(rdi i: i64, rsi more: i64)
+        returns rax yes: i64
+        uses    hwords
+        changes rcx, rdx, rsi, rdi, r8
+    tok_text(rdi a: i64, rsi b: i64)
+        returns rax s: *u8
+        uses    hwords
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
+        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    close_of(rdi open: i64)
+        returns rax close: i64
+        uses    hwords
+        changes rcx, rdx, rdi, rsi
+    depth_change(rdi i: i64)
+        returns rax by: i64
+        uses    hwords
+        changes rcx, rdx, rsi, rdi
+    find_typedefs()
+        uses    hwords, word_files
+        changes decl_name, decl_file, alias_tag, alias_name, ptr_name, ptr_text, rax, rcx, rdx, rsi, rdi, r8
+        changes r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12
+        changes xmm13, xmm14, xmm15
+    new_struct(rdi name: reads *u8, rsi ctype: reads *u8)
+        returns rax s: *HStruct
+        changes struct_names, hstructs, rdi, rcx, rdx, rsi, r8, r9, r10, r11
+    struct_named(rdi name: reads *u8)
+        returns rax s: *HStruct
+        changes struct_names, rcx, rdx, rsi, rdi, r8, r9
+        uses    hstructs
+    find_union(rdi i: i64)
+        uses    hwords
+        changes alias_tag, alias_name, unions, union_ctype, struct_names, hstructs, rax, rcx, rdx, rsi, rdi
+        changes r8, r9, r10, r11
+    find_enum(rdi i: i64)
+        uses    hwords
+        changes enum_names, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    find_structs()
+        uses    hwords, word_files, place, own_dirs, system_dirs
+        changes asked_path, own_files, asked_yes, alias_tag, alias_name, unions, union_ctype, struct_names
+        changes hstructs, enum_names, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    new_field(rdi s: *HStruct, rsi name: *u8, rdx decl: *u8)
+        returns rax f: *HField
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    read_members(rdi s: *HStruct)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    probe_structs()
+        changes lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        uses    hstructs, folder, cflags, given
+        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    add_const(rdi name: reads *u8, rsi value: *u8)
+        changes const_names, hconsts, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    can_probe(rdi s: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, r8, r9, r10
+    jp10_string(rdi hex: *u8)
+        returns rax text0: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    ask_macros(rdi kind: i64)
+        returns rax answers: i64
+        changes lines, one, cur, num_ok, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        uses    hconsts, const_names, asked, folder, cflags, given
+        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    ask_about(rdi kind: i64)
+        uses    hconsts, const_names, folder, cflags, given
+        changes asked, lines, one, cur, num_ok, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2
+        changes xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    list_macro(rdi name: reads *u8, rsi c: *HConst)
+        uses    macro_why
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, left
+    note(rdi s: reads *u8)
+        changes left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    note3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8, rcx d: reads *u8)
+        changes left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    say_value(rdi what: reads *u8, rsi name: reads *u8, rdx i: i64)
+        changes one, lines, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
+        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    probe_values()
+        changes lines, one, cur, num_ok, const_names, hconsts, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0
+        uses    enum_names, unions, union_ctype, hstructs, folder, cflags, given
+        changes xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    bad_name(rdi name: reads *u8)
+        returns rax w: reads *u8
+        uses    word_names, nsys, sys, nconsts, consts
+        changes rcx, rdx, rsi, rdi, r11
+    safe_name(rdi name: reads *u8)
+        returns rax safe: reads *u8
+        uses    word_names
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    bare_name(rdi decl: reads *u8)
+        returns rax name: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    lay_out()
+        uses    hstructs, qualifiers, place, own_dirs, system_dirs, number_types
+        changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
+        changes own_files, asked_yes, structs_named, probe_names, probes, struct_names, rax, rcx, rdx, rsi
+        changes rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
+        changes xmm12, xmm13, xmm14, xmm15
+    print3(rdi a: reads *u8, rsi b: reads *u8, rdx c: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    write_consts()
+        uses    hconsts, const_names, macro_why, word_names, nsys, sys, nconsts, consts, hstructs
+        changes kept_by_c, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, func_names, struct_names
+    taken(rdi name: reads *u8)
+        returns rax w: reads *u8
+        changes func_names, struct_names, rcx, rdx, rsi, rdi, r8, r9
+        uses    hstructs
+    write_structs()
+        uses    hstructs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs
+        changes left, names_used, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
+        uses    number_types
+        changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi
+        changes r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11
+        changes xmm12, xmm13, xmm14, xmm15
+    field_type(rdi t: reads *u8)
+        returns rax its: reads *u8
+        changes rcx, rdx, rsi, rdi, r11
+    write_pad(rdi k: i64, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    write_opaque(rdi s: *HStruct)
+        changes left, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    write_texts()
+        uses    hconsts, const_names, word_names, nsys, sys, nconsts, consts, hstructs
+        changes func_names, struct_names, left, names_used, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    write_funcs()
+        uses    hfuncs, word_names, nsys, sys, nconsts, consts, qualifiers, place, own_dirs, system_dirs, number_types
+        changes kept_by_c, why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file
+        changes asked_path, own_files, asked_yes, structs_named, probe_names, probes, names_used, left, params_named
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, one
+    param_name(rdi name: *u8, rsi k: i64)
+        returns rax its: reads *u8
+        uses    word_names
+        changes params_named, one, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
+        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    write_left()
+        uses    inline_functions, macro_functions
+        changes kept_by_c, left, one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4
+        changes xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    check_names(rdi name: *u8, rsi header: *u8, rdx pkg: *u8)
+        changes one, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    package(rdi pkg: *u8)
+        changes one, cflags, rest, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        uses    folder
+        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    next_word(rdi between: reads *u8)
+        returns rax word: *u8
+        changes rest, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    find_header()
+        changes one, rest, place, own_dirs, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3
+        uses    given, folder, cflags
+        changes xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    find_functions()
+        changes one, inline_functions, func_names, hfuncs, asked_path, own_files, asked_yes, files_named, rax
+        uses    cflags, folder, given, place, own_dirs, system_dirs
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8
+        changes xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    preprocess()
+        changes one, pool, pp_file, hwords, word_files, asked_path, own_files, asked_yes, const_names, hconsts
+        uses    cflags, folder, given, place, own_dirs, system_dirs
+        changes macro_functions, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
+        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    ask_types(rdi pass: i64)
+        uses    hfuncs, qualifiers, place, own_dirs, system_dirs, number_types, hstructs
+        changes why, stars_seen, ptr_name, ptr_text, alias_tag, alias_name, decl_name, decl_file, asked_path
+        changes own_files, asked_yes, structs_named, probe_names, probes, rax, rcx, rdx, rsi, rdi, r8, r9
+        changes r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12
+        changes xmm13, xmm14, xmm15
+    public header_run(rdi name: *u8, rsi header: *u8, rdx pkg: *u8, rcx calls: *u8)
+        changes given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
+        uses    word_names, stdin_path, word_kinds, work_s, work_o, type_words, qualifiers, number_types, macro_why
+        changes use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs, nstructs, datas
+        changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks, work_check
+        changes folder, cflags, left, rest, own_dirs, system_dirs, place, own_files, inline_functions, func_names
+        changes hfuncs, asked_path, asked_yes, files_named, last_path, last_text, pool, pp_file, hwords, word_files
+        changes const_names, hconsts, macro_functions, decl_name, decl_file, alias_tag, alias_name, ptr_name
+        changes ptr_text, unions, union_ctype, struct_names, hstructs, enum_names, why, stars_seen, structs_named
+        changes probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used, params_named, rax, rcx
+        changes rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7, xmm8, xmm9
+        changes xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    public header_again(rdi path: *u8, rsi calls: *u8)
+        changes one, rest, half_again, given, file, is_library, prog_name, prog_line, functions_line, code_line
+        uses    work_s, work_o, word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
+        uses    macro_why
+        changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
+        changes nstructs, datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs
+        changes toks, ntoks, work_check, folder, cflags, left, own_dirs, system_dirs, place, own_files, inline_functions
+        changes func_names, hfuncs, asked_path, asked_yes, files_named, last_path, last_text, pool, pp_file
+        changes hwords, word_files, const_names, hconsts, macro_functions, decl_name, decl_file, alias_tag
+        changes alias_name, ptr_name, ptr_text, unions, union_ctype, struct_names, hstructs, enum_names, why
+        changes stars_seen, structs_named, probe_names, probes, lines, cur, num_ok, asked, kept_by_c, names_used
+        changes params_named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5
+        changes xmm6, xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    cannot_write(rdi path: reads *u8)
+        returns never
+    callback remove_again()
+        uses    half_again
+        changes rax, rcx, rdi, r11, rdx, rsi, r8, r9, r10, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+
+code
+function is_space {
+    mov 0, yes
+    if c = ' ' || (c >= 9 && c <= 13) { mov 1, yes }
+}
+
+function trim {
+    regs  rcx e : i64
+          rdx c : u8
+
+    loop {
+        mov s[0], c
+        if c != ' ' && (c < 9 || c > 13) { break }
+        add 1, s
+    }
+    mov 0, e
+    loop {
+        cmp 0, s[e]
+        je break
+        inc e
+    }
+    loop {
+        cmp 0, e
+        je break
+        mov s[e - 1], c
+        if c != ' ' && (c < 9 || c > 13) { break }
+        dec e
+        mov 0, s[e]
+    }
+    mov s, t
+}
+
+function copy_text {
+    regs  rbx from : reads *u8
+          r12 size : i64
+          rcx i    : i64
+          rdx c    : u8
+
+    preserve rbx, r12 {
+        mov s, from
+        mov n, size
+        inc n
+        mov heap_alloc(n), t
+        if t = 0 { call out_of_memory() }
+        mov 0, i
+        loop {
+            cmp size, i
+            jge break
+            mov from[i], c
+            mov c, t[i]
+            inc i
+        }
+        mov 0, t[i]
+    }
+}
+
+function copy_all {
+    regs  rbx from : reads *u8
+          rsi n    : i64
+
+    preserve rbx {
+        mov s, from
+        mov str_length(from), n
+        mov copy_text(from, n), t
+    }
+}
+
+function add_own {
+    regs  rbx to    : *List
+          r12 text0 : *u8
+          rsi size  : i64
+          rax p     : *u8
+          rdi old   : *u8
+          rcx n     : i64
+          rdx all   : **u8
+
+    preserve rbx, r12 {
+        mov l, to
+        mov s, text0
+        mov to.n, n
+        if n = to.room {
+            shl 1, to.room
+            if n = 0 { mov 32, to.room }
+            mov to.room, size
+            shl 3, size
+            mov to.s, all
+            mov all as *u8, old
+            if old = 0 {
+                mov heap_alloc(size), p
+            } else {
+                mov heap_resize(old, size), p
+            }
+            if p = 0 { call out_of_memory() }
+            mov p as **u8, all
+            mov all, to.s
+        }
+        mov to.s, all
+        mov to.n, n
+        mov text0, all[n]
+        inc to.n
+    }
+}
+
+function add_to {
+    regs  rbx to : *List
+          rax p  : *u8
+
+    preserve rbx {
+        mov l, to
+        mov copy_all(s), p
+        call add_own(to, p)
+    }
+}
+
+function index_of {
+    regs  rdx all : **u8
+          rcx k   : i64
+          r8  p   : *u8
+          r9  c   : u8
+
+    mov l.s, all
+    mov 0, at
+    loop next {
+        cmp l.n, at
+        jge break
+        mov all[at], p
+        mov 0, k
+        loop {
+            mov p[k], c
+            if c != s[k] { break }
+            if c = 0 { return }
+            inc k
+        }
+        inc at
+    }
+    mov -1, at
+}
+
+function add_new {
+    regs  rbx to : *List
+          r12 s0 : reads *u8
+          rax at : i64
+
+    preserve rbx, r12 {
+        mov l, to
+        mov s, s0
+        mov index_of(to, s0), at
+        if at < 0 { call add_to(to, s0) }
+    }
+}
+
+function look_up {
+    regs  r12 from : *List
+          rax at   : i64
+          rcx all  : **u8
+
+    preserve r12 {
+        mov values, from
+        mov index_of(keys, key), at
+        if at < 0 {
+            mov 0, value
+            return
+        }
+        mov from.s, all
+        mov all[at], value
+    }
+}
+
+function add_pair {
+    regs  rbx k0 : *List
+          r12 v0 : *List
+          r13 s0 : reads *u8
+          r14 s1 : reads *u8
+          rax at : i64
+
+    preserve rbx, r12-r14 {
+        mov keys, k0
+        mov values, v0
+        mov key, s0
+        mov value, s1
+        mov index_of(k0, s0), at
+        if at >= 0 { return }
+        call add_to(k0, s0)
+        call add_to(v0, s1)
+    }
+}
+
+# ---- The command, message or program being put together
+function anew {
+    regs  rax st : i64
+          rdi b  : *StrBuf
+          rcx p  : *u8
+
+    mov one.p, p
+    if p = 0 {
+        lea one, b
+        mov strbuf_init(b), st
+        call must(st)
+        mov one.p, p
+    }
+    mov 0, one.length
+    mov 0, p[0]
+}
+
+function say {
+    regs  rdi b : *StrBuf
+          rsi t : reads *u8
+
+    mov s, t
+    lea one, b
+    call buf_add(b, t)
+}
+
+function say_n {
+    regs  rdi b  : *StrBuf
+          rsi m  : i64
+          rax st : i64
+
+    mov n, m
+    lea one, b
+    mov strbuf_add_i64(b, m), st
+    call must(st)
+}
+
+function say_before {
+    regs  rsi m : i64
+
+    mov n, m
+    dec m
+    call say_n(m)
+}
+
+function say_tmp {
+    regs  rbx name0 : reads *u8
+
+    preserve rbx {
+        mov name, name0
+        call say(" '")
+        call say(folder)
+        call say("/")
+        call say(name0)
+        call say("'")
+    }
+}
+
+function fail {
+    regs  rdi b : *StrBuf
+
+    call eprint("jp10: error: ")
+    lea one, b
+    call fail_text(b)
+}
+
+function run {
+    mov run_stoppable(one.p), st
+}
+
+function read_text {
+    regs  rsi op : **u8
+          rdx np : *i64
+          rax r  : i64
+    stack got  : *u8
+          size : i64
+
+    lea got, op
+    lea size, np
+    mov file_read_all(path, op, np), r
+    if r != 0 { mov 0, got }
+    mov got, bytes
+}
+
+function read_tmp {
+    regs  rax p : *u8
+
+    mov joined(folder, "/", name, "", ""), p
+    mov read_text(p), bytes
+}
+
+# What is in one
+function write_tmp {
+    regs  rbx path : *u8
+          rax r    : i64
+
+    preserve rbx {
+        mov joined(folder, "/", name, "", ""), path
+        mov file_write_all(path, one.p, one.length), r
+        if r != 0 {
+            call anew()
+            call say("cannot write ")
+            call say(path)
+            call say("\nCheck that there is room in ")
+            call say(folder)
+            call say(".")
+            call fail()
+        }
+    }
+}
+
+# ---- Lines of numbers, as the programs of probes print them
+function next_line {
+    regs  rax p : *u8
+
+    mov cur, p
+    loop {
+        cmp 0, p[0]
+        je break
+        add 1, p
+        cmp '\n', p[-1]
+    } jne
+    mov p, cur
+}
+
+function number {
+    regs  rcx p   : *u8
+          rdx c   : u8
+          rsi d   : i64
+          rdi minus : i64
+
+    mov cur, p
+    loop {
+        cmp ' ', p[0]
+        jne break
+        add 1, p
+    }
+    mov 0, minus
+    if p[0] = '-' {
+        mov 1, minus
+        add 1, p
+    }
+    mov 0, n
+    mov 0, num_ok
+    loop {
+        mov p[0], c
+        if c < '0' || c > '9' { break }
+        mov c, d
+        sub '0', d
+        imul 10, n
+        add d, n
+        mov 1, num_ok
+        add 1, p
+    }
+    if minus != 0 { neg n }
+    mov p, cur
+}
+
+# ---- Which files belong to the library
+function dir_length {
+    mov 0, n
+    loop {
+        cmp 0, dir[n]
+        je break
+        inc n
+    }
+    loop {
+        cmp 1, n
+        jle break
+        cmp '/', dir[n - 1]
+        jne break
+        dec n
+    }
+}
+
+function under {
+    regs  rbx path0 : reads *u8
+          r12 dir0  : reads *u8
+          rax n     : i64
+          rdx m     : i64
+
+    preserve rbx, r12 {
+        mov path, path0
+        mov dir, dir0
+        mov dir_length(dir0), n
+        mov n, m
+        mov begins_n(path0, dir0, m), yes
+    }
+}
+
+# Its first n bytes, and then a /
+function begins_n {
+    regs  rcx i : i64
+          r8  c : u8
+
+    mov 0, yes
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        mov dir[i], c
+        if c != path[i] { return }
+        inc i
+    }
+    if path[n] = '/' { mov 1, yes }
+}
+
+function belongs {
+    regs  rbx path0 : reads *u8
+          r12 i     : i64
+          r13 j     : i64
+          r14 dir   : *u8
+          r15 n     : i64
+          rdx all   : **u8
+          rax y     : i64
+          rdi l     : *List
+          rcx k     : i64
+          rsi sdir  : *u8
+          r8  c     : u8
+    stack hit : i64
+
+    if path = asked_path {
+        mov asked_yes, yes
+        return
+    }
+    mov path, asked_path
+    preserve rbx, r12-r15 {
+        mov path, path0
+        mov 1, hit
+        mov eq(path0, place), y
+        if y = 0 {
+            lea own_files, l
+            mov index_of(l, path0), y
+            if y < 0 { mov 0, hit }
+        }
+        mov 0, i
+        loop dirs {
+            if hit != 0 || i >= own_dirs.n { break }
+            mov own_dirs.s, all
+            mov all[i], dir
+            inc i
+            mov dir_length(dir), n
+            mov 0, j
+            loop {
+                cmp system_dirs.n, j
+                jge break
+                mov system_dirs.s, all
+                mov all[j], sdir
+                inc j
+                mov dir_length(sdir), y
+                if y != n { continue }
+                mov system_dirs.s, all
+                mov all[j - 1], sdir
+                mov 0, k
+                loop {
+                    cmp n, k
+                    jge break
+                    mov dir[k], c
+                    cmp c, sdir[k]
+                    jne break
+                    inc k
+                }
+                if k = n { continue dirs }     # gcc searches it on its own
+            }
+            mov under(path0, dir), y
+            if y != 0 { mov 1, hit }
+        }
+        mov hit, yes
+        mov yes, asked_yes
+    }
+}
+
+# The folders gcc searches on its own, from gcc -v
+function find_system_dirs {
+    regs  rbx line : *u8
+          r12 on   : i64
+          r13 next : *u8
+          rax y    : i64
+          rax st   : i64
+          rax p    : *u8
+          rdi l    : *List
+
+    preserve rbx, r12, r13 {
+        call anew()
+        call say("gcc -xc -E -v /dev/null > /dev/null 2>")
+        call say_tmp("v.txt")
+        mov run(), st
+        if st != 0 {
+            call anew()
+            call say("gcc did not run\njp10 header asks gcc about the header.  Check that gcc is installed.")
+            call fail()
+        }
+        mov read_tmp("v.txt"), line
+        if line = 0 { return }
+        mov 0, on
+        loop {
+            cmp 0, line[0]
+            je break
+            mov end_line(line), next
+            mov text_at(line, "search starts here"), y
+            if y >= 0 {
+                mov 1, on
+                mov next, line
+                continue
+            }
+            mov text_at(line, "End of search list"), y
+            cmp 0, y
+            jge break
+            if on != 0 && line[0] = ' ' {
+                mov trim(line), p
+                lea system_dirs, l
+                call add_to(l, p)
+            }
+            mov next, line
+        }
+    }
+}
+
+# Its newline becomes 0
+function end_line {
+    mov s, next
+    loop {
+        cmp 0, next[0]
+        je break
+        add 1, next
+        cmp '\n', next[-1]
+        jne continue
+        mov 0, next[-1]
+        break
+    }
+}
+
+# A header in a system folder has parts of itself in bits/ files: those it
+# includes, itself or through such files.  gcc -H gives the tree, one dot
+# for each level.
+function find_own_bits {
+    regs  rbx line  : *u8
+          r12 depth : i64
+          r13 next  : *u8
+          r14 path  : *u8
+          r15 i     : i64
+          rax y     : i64
+          rax st    : i64
+          rdx all   : **u8
+          rsi dir   : *u8
+          rdi l     : *List
+    stack keep : i64[64]
+          inside : i64
+
+    preserve rbx, r12-r15 {
+        mov 0, inside
+        mov 0, i
+        loop {
+            cmp system_dirs.n, i
+            jge break
+            mov system_dirs.s, all
+            mov all[i], dir
+            mov under(place, dir), y
+            if y != 0 { mov 1, inside }
+            inc i
+        }
+        if inside = 0 { return }
+        call anew()
+        call say("gcc -w ")
+        call say(cflags)
+        call say(" -H -fsyntax-only")
+        call say_tmp("h.c")
+        call say(" 2>")
+        call say_tmp("tree.txt")
+        mov run(), st
+        if st != 0 { return }
+        mov read_tmp("tree.txt"), line
+        if line = 0 { return }
+        mov 0, keep[0]
+        loop {
+            cmp 0, line[0]
+            je break
+            mov end_line(line), next
+            mov 0, depth
+            loop {
+                cmp '.', line[depth]
+                jne break
+                inc depth
+            }
+            if depth > 0 && depth < 64 && line[depth] = ' ' {
+                lea line[depth + 1], path
+                mov 0, i
+                if depth = 1 {
+                    mov eq(path, place), i
+                } else {
+                    if keep[depth - 1] != 0 {
+                        mov text_at(path, "/bits/"), y
+                        if y >= 0 { mov 1, i }
+                    }
+                }
+                mov i, keep[depth]
+                if depth > 1 && i != 0 {
+                    lea own_files, l
+                    call add_new(l, path)
+                }
+            }
+            mov next, line
+        }
+    }
+}
+
+# A name the C implementation keeps for itself: __x, or _X
+function kept_name {
+    regs  rcx c : u8
+
+    mov 0, yes
+    if name[0] != '_' { return }
+    mov name[1], c
+    if c = '_' || (c >= 'A' && c <= 'Z') { mov 1, yes }
+}
+
+# ---- Types: asked of the compiler
+function probe_of {
+    regs  rbx name0 : reads *u8
+          rdi l     : *List
+          rax at    : i64
+          rax raw   : *u8
+          rcx all   : **u8
+
+    preserve rbx {
+        mov name, name0
+        lea probe_names, l
+        mov index_of(l, name0), at
+        if at < 0 {
+            lea probe_names, l
+            call add_to(l, name0)
+            mov zero_room(sizeof(Probe)), raw
+            lea probes, l
+            call add_own(l, raw)
+            mov probes.n, at
+            dec at
+        }
+        mov probes.s, all
+        mov all[at] as *Probe, pr
+    }
+}
+
+# Compile and run a program of probes, one to a line after its first
+# lines.  A probe that does not compile is dropped, and the rest compiled
+# again.
+function run_probes {
+    regs  rbx all     : **u8
+          r12 dropped : *u8
+          r13 first   : i64
+          r14 i       : i64
+          r15 any     : i64
+          rbp errs    : *u8
+          rax y       : i64
+          rax st      : i64
+          rax n32     : i32
+          rcx line    : i64
+          rsi s       : *u8
+          rcx p       : *u8
+          rax raw     : *u8
+    stack round : i64
+          count : i64
+          whole_errs : *u8
+          head0 : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov head, head0
+        mov lines.n, count
+        mov lines.s, all
+        mov zero_room(count), raw
+        mov raw, dropped
+        mov 0, round
+        loop {
+            call start_probe(head0)
+            call say("int main(void)\n{\n")
+            mov one.p, p
+            mov 1, first
+            loop {
+                cmp 0, p[0]
+                je break
+                if p[0] = '\n' { inc first }
+                add 1, p
+            }
+            mov 0, i
+            loop {
+                cmp count, i
+                jge break
+                if dropped[i] = 0 {
+                    mov all[i], s
+                    call say(s)
+                }
+                call say("\n")
+                inc i
+            }
+            call say("return 0;\n}\n")
+            call write_tmp("probe.c")
+            call anew()
+            call say("gcc -w ")
+            call say(cflags)
+            call say(" -o")
+            call say_tmp("probe")
+            call say_tmp("probe.c")
+            call say(" 2>")
+            call say_tmp("probe.err")
+            mov run(), st
+            if st = 0 {
+                call anew()
+                call say_tmp("probe")
+                call say(" >")
+                call say_tmp("probe.out")
+                mov run(), st
+                if st != 0 {
+                    call keep_work()
+                    call anew()
+                    call say("a probe of the header did not run\nThis is a bug in jp10 header.  The files are in ")
+                    call say(folder)
+                    call say(".")
+                    call fail()
+                }
+                mov read_tmp("probe.out"), out
+                return
+            }
+            # Drop each probe an error names
+            mov read_tmp("probe.err"), errs
+            mov errs, whole_errs
+            mov 0, any
+            loop {
+                cmp 0, errs
+                je break
+                mov text_at(errs, "probe.c:"), y
+                cmp 0, y
+                jl break
+                lea errs[y + 8], errs
+                mov atoi(errs), n32
+                mov n32, line
+                sub first, line
+                if line >= 0 && line < count {
+                    if dropped[line] = 0 {
+                        mov 1, dropped[line]
+                        mov 1, any
+                    }
+                }
+            }
+            if any = 0 {
+                call keep_work()
+                call anew()
+                call say("the probes of the header do not compile\n")
+                if whole_errs != 0 { call say(whole_errs) }
+                call say("\nCheck HEADER and PKG.  The files are in ")
+                call say(folder)
+                call say(".")
+                call fail()
+            }
+            inc round
+            cmp 50, round
+        } jl
+        call keep_work()
+        call anew()
+        call say("the probes of the header do not compile\nThe files are in ")
+        call say(folder)
+        call say(".")
+        call fail()
+    }
+}
+
+function start_probe {
+    regs  rbx more0 : reads *u8
+
+    preserve rbx {
+        mov more, more0
+        call anew()
+        call say("#include <")
+        call say(given)
+        call say(">\n#include <stdio.h>\n#include <stddef.h>\n")
+        call say(more0)
+    }
+}
+
+# What is in one, to the lines of probes
+function add_line {
+    regs  rdi l : *List
+
+    lea lines, l
+    call add_to(l, one.p)
+}
+
+# Every probe not yet asked: class, size and sign; and for a pointer, what
+# it points to
+function ask_probes {
+    regs  rbx pr  : *Probe
+          r12 i   : i64
+          r13 id  : i64
+          r14 a   : i64
+          r15 b   : i64
+          rbp name : *u8
+          rcx all : **u8
+          rax c   : i64
+          rax n   : i64
+          rdx what : u8
+          rax p   : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, lines.n
+        mov 0, i
+        loop {
+            cmp probes.n, i
+            jge break
+            mov probes.s, all
+            mov all[i] as *Probe, pr
+            if pr.asked = 0 {
+                mov 1, pr.asked
+                mov probe_names.s, all
+                mov all[i], name
+                call anew()
+                call say("{ __typeof__(")
+                call say(name)
+                call say(") *p = 0; printf(\"")
+                call say_n(i)
+                call say(" %d %d\\n\", __builtin_classify_type(*p), (int)sizeof(*p)); }")
+                call add_line()
+            }
+            inc i
+        }
+        if lines.n = 0 { return }
+        mov run_probes(""), p
+        mov p, cur
+        loop {
+            mov cur, p
+            if p = 0 { break }
+            if p[0] = 0 { break }
+            mov number(), id
+            mov number(), a
+            mov number(), b
+            if num_ok != 0 && id >= 0 && id < probes.n {
+                mov probes.s, all
+                mov all[id] as *Probe, pr
+                mov 1, pr.complete
+                mov a, pr.cls
+                mov b, pr.size
+            }
+            call next_line()
+        }
+        # The sign of whole numbers, and whether they are C's char (its
+        # class is that of any whole number); and what pointers point to
+        mov 0, lines.n
+        mov 0, i
+        loop {
+            cmp probes.n, i
+            jge break
+            mov probes.s, all
+            mov all[i] as *Probe, pr
+            mov probe_names.s, all
+            mov all[i], name
+            inc i
+            if pr.complete = 0 || pr.sgn != 0 || pr.pointee != 0 { continue }
+            mov i, id
+            dec id
+            mov pr.cls, c
+            if c >= K_INT && c <= K_BOOL {
+                call anew()
+                call say("printf(\"")
+                call say_n(id)
+                call say(" %c %d\\n\", _Generic((__typeof__(")
+                call say(name)
+                call say("))0, char: 'c', default: 's'), (int)((__typeof__(")
+                call say(name)
+                call say("))-1 < (__typeof__(")
+                call say(name)
+                call say("))0));")
+                call add_line()
+                continue
+            }
+            if c = K_POINTER {
+                # A function becomes a pointer to itself in _Generic's first
+                # operand; anything else stays what it is
+                call anew()
+                call say("printf(\"")
+                call say_n(id)
+                call say(" p %d\\n\", _Generic(*(__typeof__(")
+                call say(name)
+                call say("))0, __typeof__(*(__typeof__(")
+                call say(name)
+                call say("))0) *: 1, default: 0));")
+                call add_line()
+            }
+        }
+        if lines.n = 0 { return }
+        mov run_probes(""), p
+        mov p, cur
+        loop {
+            mov cur, p
+            if p = 0 { break }
+            if p[0] = 0 { break }
+            mov number(), id
+            mov cur, p
+            if p[0] = ' ' && id >= 0 && id < probes.n {
+                mov p[1], what
+                add 2, cur
+                preserve rdx { mov number(), n }
+                mov probes.s, all
+                mov all[id] as *Probe, pr
+                if what = 'c' { mov K_CHAR, pr.cls }
+                if what = 'p' {
+                    mov -1, pr.pointee
+                    if n != 0 { mov K_FUNCTION, pr.pointee }
+                } else {
+                    mov 2, pr.sgn      # 1 signed, 2 unsigned
+                    if n != 0 { mov 1, pr.sgn }
+                }
+            }
+            call next_line()
+        }
+    }
+}
+
+# ---- From a C type to a JP10 type
+# A struct a program may name: declared in the library's own files, or
+# declared nowhere that can be seen
+function own_struct {
+    regs  rax path : *u8
+          rdi keys   : *List
+          rsi values : *List
+          rdx key    : reads *u8
+
+    mov name, key
+    lea decl_name, keys
+    lea decl_file, values
+    mov look_up(keys, values, key), path
+    if path = 0 {
+        mov 1, yes
+        return
+    }
+    mov belongs(path), yes
+}
+
+# Remove a word from a type's text: const, volatile, restrict ...
+function drop_word {
+    regs  rbx at    : *u8
+          r12 w     : reads *u8
+          r13 n     : i64
+          r14 from  : *u8
+          rax y     : i64
+          rcx k     : i64
+          rdx c     : u8
+          rax inner : i64
+
+    preserve rbx, r12-r14 {
+        mov s, at
+        mov s, from
+        mov word, w
+        mov str_length(w), n
+        loop {
+            mov text_at(at, w), y
+            cmp 0, y
+            jl break
+            add y, at
+            mov 0, inner
+            if at != from { mov letter_kind(at[-1]), inner }
+            if inner = 0 { mov letter_kind(at[n]), inner }
+            if inner != 0 {
+                add n, at
+                continue
+            }
+            mov n, k
+            loop {
+                mov at[k], c
+                sub n, k
+                mov c, at[k]
+                add n, k
+                inc k
+                cmp 0, c
+            } jne
+        }
+    }
+}
+
+# And spaces: one between two words
+function drop_words {
+    regs  rbx text0 : *u8
+          r12 i     : i64
+          rsi w     : reads *u8
+          rcx to    : i64
+          rdx c     : u8
+          rax gap   : i64
+
+    preserve rbx, r12 {
+        mov s, text0
+        mov 0, i
+        loop {
+            mov qualifiers[i], w
+            call drop_word(text0, w)
+            inc i
+            cmp NQUALS, i
+        } jl
+        mov 0, i
+        mov 0, to
+        mov 0, gap
+        loop {
+            mov text0[i], c
+            cmp 0, c
+            je break
+            inc i
+            if c = '*' {
+                inc stars_seen
+                mov ' ', c
+            }
+            if c = ' ' || (c >= 9 && c <= 13) {
+                mov 1, gap
+                continue
+            }
+            if gap != 0 && to > 0 {
+                mov ' ', text0[to]
+                inc to
+            }
+            mov 0, gap
+            mov c, text0[to]
+            inc to
+        }
+        mov 0, text0[to]
+    }
+}
+
+
+# "reads ", the stars, the name
+function type_text {
+    regs  rbx n0    : i64
+          r12 name0 : reads *u8
+          r13 i     : i64
+          rdi b     : *StrBuf
+          rsi t     : reads *u8
+          rax st    : i64
+    stack hold : StrBuf
+          r0   : i64
+
+    preserve rbx, r12, r13 {
+        mov stars, n0
+        mov name, name0
+        mov reading, r0
+        lea hold, b
+        mov strbuf_init(b), st
+        call must(st)
+        if r0 != 0 {
+            lea hold, b
+            call buf_add(b, "reads ")
+        }
+        if n0 > 15 { mov 15, n0 }
+        mov 0, i
+        loop {
+            cmp n0, i
+            jge break
+            lea hold, b
+            call buf_add(b, "*")
+            inc i
+        }
+        lea hold, b
+        mov name0, t
+        call buf_add(b, t)
+        mov hold.p, ours
+    }
+}
+
+# A pointer to a struct: by its name, or as *u8 if it is not the library's
+function struct_type {
+    regs  rbx n0    : i64
+          r12 name0 : reads *u8
+          r13 r0    : i64
+          rax y     : i64
+          rdi l     : *List
+
+    preserve rbx, r12, r13 {
+        mov stars, n0
+        mov name, name0
+        mov reading, r0
+        mov own_struct(name0), y
+        if y = 0 {
+            dec n0
+            mov type_text(n0, "*u8", r0), ours
+            return
+        }
+        lea structs_named, l
+        call add_new(l, name0)
+        mov type_text(n0, name0, r0), ours
+    }
+}
+
+# The JP10 type of a C type as aux-info or a header writes it, such as
+# "const char *", "struct SDL_Window *" or "void (*)(void *)".  0 if there
+# is none, with the reason in why.  With ask 0, only the names are taken.
+function jp_type {
+    regs  rbx base     : *u8
+          r12 stars    : i64
+          r13 constant : i64
+          r14 reading  : i64
+          r15 pr       : *Probe
+          rbp name     : reads *u8
+          rax y        : i64
+          rcx k        : i64
+          rdi keys     : *List
+          rsi values   : *List
+          rax found    : *u8
+          rcx bits     : i64
+          rdx i        : i64
+    stack ask0 : i64
+          at   : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov ask, ask0
+        mov c, name
+        mov 0, why
+        mov str_length(name), y
+        if y >= 512 {
+            lea why_long, why
+            mov 0, ours
+            return
+        }
+        mov text_at(name, "va_list"), y
+        if y >= 0 {
+            lea why_va_list, why
+            mov 0, ours
+            return
+        }
+        mov str_find(name, '('), y
+        if y >= 0 {
+            if name[y + 1] = '*' && name[y + 2] = ')' {
+                lea a_callback, ours
+                return
+            }
+            lea why_function_pointer, why
+            mov 0, ours
+            return
+        }
+        mov str_find(name, '['), y
+        if y >= 0 {
+            lea why_array, why
+            mov 0, ours
+            return
+        }
+        mov copy_all(name), base
+        # const before the first star: the target is only read
+        mov 0, constant
+        mov str_find(base, '*'), y
+        mov y, at
+        if y >= 0 {
+            mov text_at(base, "const"), y
+            if y >= 0 && y < at { mov 1, constant }
+        }
+        mov 0, stars_seen
+        call drop_words(base)
+        mov stars_seen, stars
+        if base[0] = 0 {
+            lea why_no_name, why
+            mov 0, ours
+            return
+        }
+        mov 0, reading
+        if stars = 1 { mov constant, reading }
+
+        mov eq(base, "void"), y
+        if y != 0 {
+            if stars = 0 {
+                lea why_void, why
+                mov 0, ours
+                return
+            }
+            dec stars
+            mov type_text(stars, "*u8", reading), ours
+            return
+        }
+        # A typedef of a pointer: read as what it stands for
+        lea ptr_name, keys
+        lea ptr_text, values
+        mov look_up(keys, values, base), found
+        if found != 0 {
+            mov found, base
+            lea no_text, name
+            if constant != 0 { lea const_, name }
+            mov type_text(stars, "", 0), ours
+            mov joined(name, base, ours, "", ""), base
+            mov jp_type(base, ask0), ours
+            return
+        }
+        # A char pointer is a text: *u8
+        mov eq(base, "char"), y
+        if y != 0 && stars = 0 {
+            lea an_i8, ours
+            return
+        }
+        if y = 0 { mov eq(base, "signed char"), y }
+        if y = 0 { mov eq(base, "unsigned char"), y }
+        if y != 0 && stars > 0 {
+            mov type_text(stars, "u8", reading), ours
+            return
+        }
+        mov begins(base, "struct "), y
+        mov y, at                      # 1: a struct
+        if y = 0 { mov begins(base, "union "), y }
+        if y != 0 {
+            if stars = 0 {
+                lea why_union, why
+                if at != 0 { lea why_struct, why }
+                mov 0, ours
+                return
+            }
+            mov str_find(base, ' '), y
+            lea base[y + 1], name
+            lea alias_tag, keys        # one set of tags in C
+            lea alias_name, values
+            mov look_up(keys, values, name), found
+            if found != 0 { mov found, name }
+            mov struct_type(stars, name, reading), ours
+            return
+        }
+        mov begins(base, "enum "), y
+        if y != 0 {
+            mov type_text(stars, "i32", reading), ours
+            return
+        }
+
+        # A plain C name or a typedef: the compiler knows
+        if ask0 = 0 {
+            call probe_of(base)
+            lea unasked, ours
+            return
+        }
+        mov probe_of(base), pr
+        mov pr.cls, k
+        if pr.complete = 0 || k = K_RECORD || k = K_UNION {
+            if stars = 0 {
+                lea why_unknown, why
+                if k = K_RECORD { lea why_struct, why }
+                if k = K_UNION { lea why_union, why }
+                mov 0, ours
+                return
+            }
+            mov struct_type(stars, base, reading), ours
+            return
+        }
+        if k >= K_INT && k <= K_BOOL {
+            mov 0, i
+            mov pr.size, bits
+            if bits = 2 { mov 1, i }
+            if bits = 4 { mov 2, i }
+            if bits = 8 { mov 3, i }
+            if i = 0 && bits != 1 {
+                lea why_128, why
+                mov 0, ours
+                return
+            }
+            if pr.sgn != 1 { add 4, i }
+            # _Bool is u8, and a char * is a text, *u8
+            if pr.cls = K_BOOL || (pr.cls = K_CHAR && stars > 0) { or 4, i }
+            if pr.cls = K_ENUM { mov 2, i }
+            mov number_types[i], name
+            mov type_text(stars, name, reading), ours
+            return
+        }
+        if k = K_REAL {
+            if pr.size != 4 && pr.size != 8 {
+                lea why_long_double, why
+                mov 0, ours
+                return
+            }
+            lea an_f64, name
+            if pr.size = 4 { lea an_f32, name }
+            mov type_text(stars, name, reading), ours
+            return
+        }
+        if k = K_POINTER {
+            if pr.pointee = 0 {        # never guessed: it is listed instead
+                lea why_not_said, why
+                mov 0, ours
+                return
+            }
+            if pr.pointee = K_FUNCTION && stars = 0 {
+                lea a_callback, ours
+                return
+            }
+            mov type_text(stars, "*u8", 0), ours
+            return
+        }
+        lea why_no_match, why
+        if k = K_COMPLEX { lea why_complex, why }
+        mov 0, ours
+    }
+}
+
+# ---- Functions: from gcc -aux-info
+# Split "a, b (c, d), e" at the commas outside parentheses; -1 for more
+# than most
+function split_commas {
+    regs  rbx p     : *u8
+          r12 to    : **u8
+          r13 depth : i64
+          r14 from  : *u8
+          r15 k     : i64
+          rbp room0 : i64
+          rcx c     : u8
+          rax part  : *u8
+    stack last : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, p
+        mov s, from
+        mov parts, to
+        mov most, room0
+        mov 0, depth
+        mov 0, k
+        loop {
+            mov p[0], c
+            add 1, p
+            if c = '(' || c = '[' {
+                inc depth
+                continue
+            }
+            if c = ')' || c = ']' {
+                dec depth
+                continue
+            }
+            if c = 0 || (c = ',' && depth = 0) {
+                if k = room0 {
+                    mov -1, n
+                    return
+                }
+                mov 0, last
+                if c = 0 { mov 1, last }
+                mov 0, p[-1]
+                mov trim(from), part
+                mov part, to[k]
+                inc k
+                if last != 0 { break }
+                mov p, from
+            }
+        }
+        mov k, n
+    }
+}
+
+function last_of {
+    regs  rcx i : i64
+
+    mov -1, at
+    mov 0, i
+    loop {
+        if s[i] = c { mov i, at }
+        cmp 0, s[i]
+        je break
+        inc i
+    }
+}
+
+function func_named {
+    regs  rdi l  : *List
+          rsi n  : reads *u8
+          rax at : i64
+
+    mov name, n
+    lea func_names, l
+    mov index_of(l, n), at
+    if at >= 0 {
+        mov 1, yes
+        return
+    }
+    mov 0, yes
+}
+
+# One aux-info line:  /* FILE:LINE:NC */ extern RET NAME (PARAMS);
+# An F in place of the C is a static inline function, with no symbol in
+# the library: only its name is kept, to list.
+function read_aux_line {
+    regs  rbx line  : *u8
+          r12 decl  : *u8
+          r13 f     : *HFunc
+          r14 open  : i64
+          r15 close : i64
+          rbp path  : *u8
+          rax y     : i64
+          rcx c     : u8
+          rdx i     : i64
+          rdi depth : i64
+          rax p     : *u8
+          rax raw   : *u8
+          rax n32   : i32
+          rax k     : i64
+          rdi l     : *List
+          rdi from  : reads *u8
+          rsi size  : i64
+          rsi parts : **u8
+    stack defined : i64
+          lineno  : i64
+          name    : *u8
+          name_at : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, line
+        mov begins(line, "/* "), y
+        if y = 0 { return }
+        mov text_at(line, " */"), y
+        if y < 0 { return }
+        mov 0, line[y]
+        lea line[y + 3], decl
+        lea line[3], path
+        mov last_of(path, ':'), y      # :NC
+        if y < 0 { return }
+        if path[y + 1] = 0 { return }
+        mov path[y + 2], c
+        if c != 'C' && c != 'F' { return }
+        mov 0, defined
+        if c = 'F' { mov 1, defined }
+        mov 0, path[y]
+        mov last_of(path, ':'), y
+        if y < 0 { return }
+        mov 0, path[y]
+        lea path[y + 1], p
+        mov atoi(p), n32
+        mov n32, lineno
+        mov belongs_copy(path), path
+        if path = 0 { return }
+        mov trim(decl), decl
+        mov begins(decl, "static "), y
+        if y != 0 { mov 1, defined }
+        if defined != 0 {              # its arguments follow in a comment
+            mov text_at(decl, "/*"), y
+            if y >= 0 { mov 0, decl[y] }
+        }
+        mov begins(decl, "extern "), y
+        if y != 0 { add 7, decl }
+
+        # The parameters: the last pair of parentheses, which ends the line
+        mov str_length(decl), close
+        loop {
+            cmp 0, close
+            jle break
+            mov decl[close - 1], c
+            if c != ';' {
+                mov is_space(c), y
+                cmp 0, y
+                je break
+            }
+            dec close
+        }
+        if close = 0 { return }
+        dec close
+        if decl[close] != ')' { return }
+        mov 0, depth
+        mov close, open
+        loop {
+            cmp 0, open
+            jle break
+            if decl[open] = ')' {
+                inc depth
+            } else {
+                if decl[open] = '(' {
+                    dec depth
+                    cmp 0, depth
+                    je break
+                }
+            }
+            dec open
+        }
+        mov open, i
+        loop {
+            cmp 0, i
+            jle break
+            mov decl[i - 1], c
+            mov is_space(c), y
+            cmp 0, y
+            je break
+            dec i
+        }
+        mov i, name_at                 # its end
+        loop {
+            cmp 0, i
+            jle break
+            mov letter_kind(decl[i - 1]), y
+            cmp 0, y
+            je break
+            dec i
+        }
+        mov name_at, size
+        sub i, size
+        mov i, name_at
+        if size = 0 { return }
+        lea decl[i], from
+        mov copy_text(from, size), p
+        mov p, name
+        if defined != 0 {
+            lea inline_functions, l
+            call add_new(l, name)
+            return
+        }
+        mov zero_room(sizeof(HFunc)), raw
+        mov raw as *HFunc, f
+        mov path, f.file
+        mov lineno, f.line via rax
+        mov name, f.name via rax
+        mov copy_text(decl, name_at), p
+        mov trim(p), p
+        mov p, f.ret
+        mov str_find(f.ret, '('), y
+        if y < 0 { mov str_find(f.ret, ')'), y }
+        if y >= 0 {
+            lea why_returns_function, f.why via rax
+            mov f.ret, p
+            mov 0, p[0]
+        }
+        mov 0, decl[close]
+        mov zero_room(PARTS * 8), raw
+        mov raw as **u8, f.params
+        mov zero_room(PARTS * 8), raw
+        mov raw as **u8, f.names
+        lea decl[open + 1], p
+        mov trim(p), decl
+        mov eq(decl, "void"), y
+        if y = 0 && decl[0] != 0 {
+            mov f.params, parts
+            mov copy_all(decl), p
+            mov f.params, parts
+            mov split_commas(p, parts, MAX_ARGS + 1), k
+            if k < 0 {
+                lea why_many, f.why via rcx
+                mov 0, k
+            }
+            if k > 0 {
+                mov k, f.nparams
+                mov f.params, parts
+                mov parts[k - 1], p
+                mov eq(p, "..."), y
+                if y != 0 {
+                    mov 1, f.varargs
+                    dec f.nparams
+                }
+                if f.nparams > MAX_ARGS { lea why_many, f.why via rcx }
+            }
+        }
+        mov func_named(name), y
+        if y != 0 { return }           # declared again: the first counts
+        lea func_names, l
+        call add_to(l, name)
+        lea hfuncs, l
+        call add_own(l, f as *u8)
+    }
+}
+
+# A name of its own for each file, or 0
+function belongs_copy {
+    regs  rbx path0 : *u8
+          rax y     : i64
+          rcx all   : **u8
+          rdi l     : *List
+
+    preserve rbx {
+        mov path, path0
+        mov belongs(path0), y
+        mov 0, asked_path              # path0 is in a line that goes
+        if y = 0 {
+            mov 0, own
+            return
+        }
+        lea files_named, l
+        call add_new(l, path0)
+        lea files_named, l
+        mov index_of(l, path0), y
+        mov files_named.s, all
+        mov all[y], own
+    }
+}
+
+# The parameter names, from the header's own text: the declaration at the
+# line aux-info gave, NAME ( ... ).  Each parameter's name is its last
+# word, or for a function pointer the word after (*.
+function find_names {
+    regs  rbx f     : *HFunc
+          r12 p     : *u8
+          r13 i     : i64
+          r14 n     : i64
+          r15 s     : *u8
+          rbp size  : i64
+          rax y     : i64
+          rax q     : *u8
+          rcx depth : i64
+          rcx line  : i64
+          rdx c     : u8
+          rdi from  : *u8
+          rsi k     : i64
+          rdx all   : **u8
+    stack parts : *u8[PARTS]
+          at    : i64
+          name  : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov g, f
+        mov f.file, p
+        if p != last_path {
+            mov p, last_path
+            mov read_text(p), q
+            mov q, last_text
+        }
+        mov last_text, p
+        if p = 0 { return }
+        mov str_length(f.name), size
+        mov 1, line
+        loop {
+            cmp 0, p[0]
+            je break
+            cmp f.line, line
+            jge break
+            if p[0] = '\n' { inc line }
+            add 1, p
+        }
+        # NAME followed by ( on this line or the next few
+        mov 0, i
+        loop {
+            mov p[0], c
+            cmp 0, c
+            je break
+            cmp 4000, i
+            jg break
+            inc i
+            add 1, p
+            mov f.name, from
+            if c != from[0] { continue }
+            sub 1, p
+            mov same_bytes(p, from, size), y
+            xor 1, y
+            if y = 0 && p != last_text { mov letter_kind(p[-1]), y }
+            if y = 0 { mov letter_kind(p[size]), y }
+            add 1, p
+            if y != 0 { continue }
+            mov size, k
+            loop {
+                mov p[k - 1], c
+                mov is_space(c), y
+                cmp 0, y
+                je break
+                inc k
+            }
+            if c = '(' {
+                lea p[k], p
+                mov -1, i
+                break
+            }
+        }
+        if i != -1 { return }
+        mov 1, depth
+        mov 0, k
+        loop {
+            mov p[k], c
+            cmp 0, c
+            je break
+            if c = '(' { inc depth }
+            if c = ')' {
+                dec depth
+                cmp 0, depth
+                je break
+            }
+            inc k
+        }
+        if c != ')' { return }
+        mov copy_text(p, k), q
+        lea parts, all
+        mov split_commas(q, all, PARTS), n
+        if n < 0 { return }
+        if n > 0 {
+            mov parts[n - 1], s
+            mov eq(s, "..."), y
+            if y != 0 { dec n }
+        }
+        if n = 1 {
+            mov parts[0], s
+            mov eq(s, "void"), y
+            if y != 0 { mov 0, n }
+        }
+        if n != f.nparams { return }
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov parts[i], s
+            mov 0, name
+            mov text_at(s, "(*"), y
+            if y >= 0 {
+                lea s[y + 2], s
+                loop {
+                    mov is_space(s[0]), y
+                    cmp 0, y
+                    je break
+                    add 1, s
+                }
+                mov letter_kind(s[0]), y
+                if y = 1 {
+                    mov 0, k
+                    loop {
+                        inc k
+                        mov letter_kind(s[k]), y
+                        cmp 0, y
+                    } jne
+                    mov copy_text(s, k), q
+                    mov q, name
+                }
+            } else {
+                mov last_word(s), q
+                mov q, name
+            }
+            mov f.names, all
+            mov name, all[i] via rax
+            inc i
+        }
+    }
+}
+
+# The last word outside brackets, if there are two or more and it is not
+# one of a type, as in "unsigned int"
+function last_word {
+    regs  rbx text0 : *u8
+          r12 i     : i64
+          r13 words : i64
+          r14 end   : i64
+          rax y     : i64
+          rsi k     : i64
+          rsi w     : reads *u8
+          rdi from  : *u8
+
+    preserve rbx, r12-r14 {
+        mov s, text0
+        mov 0, words
+        mov 0, i
+        loop {
+            cmp 0, text0[i]
+            je break
+            mov letter_kind(text0[i]), y
+            inc i
+            if y = 1 {
+                inc words
+                loop {
+                    mov letter_kind(text0[i]), y
+                    cmp 0, y
+                    je break
+                    inc i
+                }
+            }
+        }
+        mov i, end
+        mov str_find(text0, '['), y
+        if y >= 0 { mov y, end }
+        loop {
+            cmp 0, end
+            jle break
+            mov letter_kind(text0[end - 1]), y
+            cmp 0, y
+            jne break
+            dec end
+        }
+        mov end, i
+        loop {
+            cmp 0, i
+            jle break
+            mov letter_kind(text0[i - 1]), y
+            cmp 0, y
+            je break
+            dec i
+        }
+        mov 0, y
+        if words >= 2 && i < end { mov letter_kind(text0[i]), y }
+        if y != 1 {
+            mov 0, word
+            return
+        }
+        mov end, k
+        sub i, k
+        lea text0[i], from
+        mov copy_text(from, k), text0
+        mov 0, i
+        loop {
+            mov type_words[i], w
+            mov eq(text0, w), y
+            if y != 0 {
+                mov 0, word
+                return
+            }
+            inc i
+            cmp NTYPE_WORDS, i
+        } jl
+        mov text0, word
+    }
+}
+
+function same_bytes {
+    regs  rcx i : i64
+          r8  c : u8
+
+    mov 0, yes
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        mov a[i], c
+        if c != b[i] { return }
+        inc i
+    }
+    mov 1, yes
+}
+
+# ---- Constants and structs: from gcc -E -dD
+# A plain whole number as JP10 writes it, or 0: 32, 0x20, (-1), 0755, 1u
+function whole_number {
+    regs  rbx t     : *u8
+          r12 minus   : i64
+          r13 base  : u64
+          r14 value : u64
+          r15 hex   : i64
+          rax n     : i64
+          rcx c     : u8
+          rdx d     : u64
+          rax p     : *u8
+          rsi most  : u64
+          rdi b     : *StrBuf
+          rax st    : i64
+    stack hold : StrBuf
+          over : i64
+
+    preserve rbx, r12-r15 {
+        mov copy_all(s), t
+        mov str_length(t), n
+        if n >= 128 {
+            mov 0, out
+            return
+        }
+        mov trim(t), t
+        if t[0] = '(' {
+            mov str_length(t), n
+            if t[n - 1] != ')' {
+                mov 0, out
+                return
+            }
+            mov 0, t[n - 1]
+            add 1, t
+            mov trim(t), t
+        }
+        mov 0, minus
+        if t[0] = '-' {
+            mov 1, minus
+            add 1, t
+            mov trim(t), t
+        }
+        mov t[0], c
+        if c < '0' || c > '9' {
+            mov 0, out
+            return
+        }
+        mov 0, hex
+        mov 10, base
+        if c = '0' {
+            mov 8, base
+            mov t[1], c
+            if c = 'x' || c = 'X' {
+                mov 1, hex
+                mov hex_digit(t[2]), n
+                if n >= 0 {
+                    mov 16, base
+                    add 2, t
+                }
+            }
+        }
+        mov 0, value
+        mov 0, over
+        loop {
+            mov hex_digit(t[0]), n
+            cmp 0, n
+            jl break
+            mov n as u64, d
+            cmp base, d
+            jae break
+            add 1, t
+            # The most that base times the value can take
+            mov 0x1999999999999999, most
+            if base = 16 { mov 0x0FFFFFFFFFFFFFFF, most }
+            if base = 8 { mov 0x1FFFFFFFFFFFFFFF, most }
+            if value > most { mov 1, over }
+            imul base, value
+            add d, value
+            if value < d { mov 1, over }
+        }
+        if over != 0 { mov 0xFFFFFFFFFFFFFFFF, value }
+        loop {
+            mov t[0], c
+            if c != 'u' && c != 'U' && c != 'l' && c != 'L' { break }
+            add 1, t
+        }
+        mov trim(t), p
+        if p[0] != 0 {
+            mov 0, out
+            return
+        }
+        mov 0x8000000000000000, most
+        if minus != 0 && value > most {
+            mov 0, out
+            return
+        }
+        lea hold, b
+        mov strbuf_init(b), st
+        call must(st)
+        if minus != 0 {
+            lea hold, b
+            call buf_add(b, "-")
+        }
+        if hex != 0 {
+            lea hold, b
+            call add_hex(b, value)
+        } else {
+            lea hold, b
+            mov strbuf_add_u64(b, value), st
+            call must(st)
+        }
+        mov hold.p, out
+    }
+}
+
+function hex_digit {
+    mov -1, d
+    if c >= '0' && c <= '9' {
+        mov c, d
+        sub '0', d
+    }
+    or 32, c
+    if c >= 'a' && c <= 'f' {
+        mov c, d
+        sub 'a' - 10, d
+    }
+}
+
+function add_hex {
+    regs  rcx i : i64
+          rdx d : u64
+          rsi s : *u8
+          rax n : u64
+          r8  c : u8
+          r9  q : reads *u8
+    stack text0 : u8[24]
+
+    lea hex_digits, q
+    mov n0, n
+    mov 20, i
+    mov 0, text0[i]
+    loop {
+        dec i
+        mov n, d
+        and 15, d
+        mov q[d], c
+        mov c, text0[i]
+        shr 4, n
+        cmp 0, n
+    } jne
+    dec i
+    mov 'x', text0[i]
+    dec i
+    mov '0', text0[i]
+    lea text0[i], s
+    call buf_add(b, s)
+}
+
+# Item k of a list
+function take_out {
+    regs  rcx i   : i64
+          rdx all : **u8
+          rax p   : *u8
+
+    mov l.s, all
+    mov k, i
+    dec l.n
+    loop {
+        cmp l.n, i
+        jge break
+        mov all[i + 1], p
+        mov p, all[i]
+        inc i
+    }
+}
+
+# A name #defined again, or #undef'd: what was kept of it goes
+function forget_macro {
+    regs  rbx name0 : reads *u8
+          rax at    : i64
+          rdi l     : *List
+          rsi k     : i64
+
+    preserve rbx {
+        mov name, name0
+        lea const_names, l
+        mov index_of(l, name0), at
+        if at >= 0 {
+            mov at, k
+            lea const_names, l
+            call take_out(l, k)
+            lea hconsts, l
+            call take_out(l, k)
+        }
+        lea macro_functions, l
+        mov index_of(l, name0), at
+        if at >= 0 {
+            mov at, k
+            lea macro_functions, l
+            call take_out(l, k)
+        }
+    }
+}
+
+function new_const {
+    regs  rbx c0  : *HConst
+          rax raw : *u8
+          rdi l   : *List
+          r12 name0 : reads *u8
+
+    preserve rbx, r12 {
+        mov name, name0
+        mov zero_room(sizeof(HConst)), raw
+        mov raw as *HConst, c0
+        lea const_names, l
+        call add_to(l, name0)
+        lea hconsts, l
+        call add_own(l, c0 as *u8)
+        mov c0, c
+    }
+}
+
+function add_tok {
+    regs  rcx i   : i64
+          rdx c   : u8
+          r8  to  : *u8
+          rdi l   : *List
+          rbx p   : *u8
+
+    preserve rbx {
+        mov pool, to
+        mov to, p
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov s[i], c
+            mov c, to[i]
+            inc i
+        }
+        mov 0, to[i]
+        lea to[i + 1], to
+        mov to, pool
+        lea hwords, l
+        call add_own(l, p)
+        lea word_files, l
+        call add_own(l, pp_file)
+    }
+}
+
+# Line markers say which file each part comes from, #define lines give the
+# constants and the macros that look like functions, and the rest is words.
+function read_preprocessed {
+    regs  rbx p    : *u8
+          r12 n    : i64               # of the line
+          r13 q    : i64
+          r14 from : i64
+          r15 name : *u8
+          rbp hc   : *HConst
+          rcx c    : u8
+          rdx e    : u8
+          rax y    : i64
+          rax t    : *u8
+          rdi s    : *u8
+          rdi l    : *List
+          rsi k    : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov text0, p
+        mov str_length(p), k
+        shl 1, k
+        add 16, k
+        mov heap_alloc(k), t
+        if t = 0 { call out_of_memory() }
+        mov t, pool
+        mov zero_room(1), t
+        mov t, pp_file
+        loop {
+            cmp 0, p[0]
+            je break
+            mov 0, n
+            loop {
+                mov p[n], c
+                if c = 0 || c = '\n' { break }
+                inc n
+            }
+            if p[0] = '#' {
+                call read_directive(p, n)
+                mov n, q
+            } else {
+                mov 0, q
+            }
+            loop {
+                cmp n, q
+                jge break
+                mov p[q], c
+                mov is_space(c), y
+                if y != 0 {
+                    inc q
+                    continue
+                }
+                mov q, from
+                inc q
+                mov letter_kind(c), y
+                if y != 0 {
+                    loop {
+                        cmp n, q
+                        jge break
+                        mov p[q], c
+                        mov letter_kind(c), y
+                        if y = 0 {
+                            # A number has dots too
+                            if c != '.' || p[from] > '9' { break }
+                        }
+                        inc q
+                    }
+                } else {
+                    if c = '"' || c = '\'' {
+                        mov c, e
+                        loop {
+                            cmp n, q
+                            jge break
+                            mov p[q], c
+                            cmp e, c
+                            je break
+                            if c = '\\' { inc q }
+                            inc q
+                        }
+                        inc q
+                    }
+                }
+                mov q, k
+                sub from, k
+                lea p[from], s
+                call add_tok(s, k)
+            }
+            add n, p
+            if p[0] != 0 { add 1, p }
+        }
+    }
+}
+
+function read_directive {
+    regs  rbx p    : *u8
+          r12 n    : i64
+          r13 q    : i64
+          r14 from : i64
+          r15 name : *u8
+          rbp hc   : *HConst
+          rcx c    : u8
+          rax y    : i64
+          rax t    : *u8
+          rdi s    : *u8
+          rdi l    : *List
+          rsi k    : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov line, p
+        mov size, n
+        if p[1] = ' ' && p[2] >= '0' && p[2] <= '9' {
+            mov str_find(p, '"'), q
+            if q < 0 || q >= n { return }
+            lea p[q + 1], s
+            mov str_find(s, '"'), k
+            if k < 0 { return }
+            lea p[q + 1], s
+            mov copy_text(s, k), t
+            mov t, pp_file
+            return
+        }
+        mov 0, from
+        mov begins(p, "#define "), y
+        if y != 0 {
+            mov belongs(pp_file), y
+            if y != 0 { mov 8, from }
+        } else {
+            mov begins(p, "#undef "), y
+            if y != 0 { mov 7, from }
+        }
+        if from = 0 { return }
+        mov from, q
+        loop {
+            cmp n, q
+            jge break
+            mov letter_kind(p[q]), y
+            cmp 0, y
+            je break
+            inc q
+        }
+        mov q, k
+        sub from, k
+        lea p[from], s
+        mov copy_text(s, k), name
+        call forget_macro(name)
+        if from != 8 { return }
+        if q < n && p[q] = '(' {
+            lea macro_functions, l
+            call add_to(l, name)
+            return
+        }
+        mov new_const(name), hc
+        mov n, k
+        sub q, k
+        lea p[q], s
+        mov copy_text(s, k), t
+        mov t, name
+        mov whole_number(name), t
+        mov t, hc.value
+        if t = 0 {
+            mov trim(name), t
+            mov t, hc.words
+        }
+    }
+}
+
+# ---- The words of the preprocessed text
+function tok {
+    regs  rcx all : **u8
+
+    add more, i
+    mov hwords.s, all
+    mov all[i], s
+}
+
+function tok_file {
+    regs  rcx all : **u8
+
+    mov word_files.s, all
+    mov all[i], s
+}
+
+# A word of one character, or 0
+function tok_c {
+    regs  rcx all : **u8
+          rsi s   : *u8
+
+    mov 0, c
+    add more, i
+    if i < 0 || i >= hwords.n { return }
+    mov hwords.s, all
+    mov all[i], s
+    if s[0] = 0 { return }
+    if s[1] = 0 { mov s[0], c }
+}
+
+function tok_is {
+    regs  r8  w   : reads *u8
+          rcx all : **u8
+          rsi s   : reads *u8
+
+    mov 0, yes
+    add more, i
+    if i < 0 || i >= hwords.n { return }
+    mov word, w
+    mov hwords.s, all
+    mov all[i], s
+    mov eq(s, w), yes
+}
+
+# It starts as a name does
+function tok_name {
+    regs  rcx all : **u8
+          rsi s   : *u8
+
+    mov 0, yes
+    add more, i
+    if i < 0 || i >= hwords.n { return }
+    mov hwords.s, all
+    mov all[i], s
+    mov letter_kind(s[0]), yes
+    if yes != 1 { mov 0, yes }
+}
+
+function tok_tag {
+    regs  rbx i0 : i64
+
+    preserve rbx {
+        mov i, i0
+        add more, i0
+        mov tok_is(i0, 0, "struct"), yes
+        if yes = 0 { mov tok_is(i0, 0, "union"), yes }
+    }
+}
+
+# Those between a and b, a space between two
+function tok_text {
+    regs  rbx i  : i64
+          r12 e  : i64
+          r13 a0 : i64
+          rax p  : *u8
+          rdi t  : *StrBuf
+          rsi w  : reads *u8
+          rax st : i64
+    stack hold : StrBuf
+
+    preserve rbx, r12, r13 {
+        mov a, i
+        inc i
+        mov i, a0
+        mov b, e
+        lea hold, t
+        mov strbuf_init(t), st
+        call must(st)
+        loop {
+            cmp e, i
+            jge break
+            if i > a0 {
+                lea hold, t
+                call buf_add(t, " ")
+            }
+            mov tok(i, 0), p
+            mov p, w
+            lea hold, t
+            call buf_add(t, w)
+            inc i
+        }
+        mov hold.p, s
+    }
+}
+
+# The } of the { at open
+function close_of {
+    regs  rbx i     : i64
+          r12 depth : i64
+          rax c     : u8
+
+    preserve rbx, r12 {
+        mov open, i
+        mov 0, depth
+        loop {
+            cmp hwords.n, i
+            jge break
+            mov tok_c(i, 0), c
+            if c = '{' { inc depth }
+            if c = '}' {
+                dec depth
+                cmp 0, depth
+                je break
+            }
+            inc i
+        }
+        mov i, close
+    }
+}
+
+function depth_change {
+    regs  rdx c : u8
+
+    mov tok_c(i, 0), c
+    mov 0, by
+    if c = '{' || c = '(' { mov 1, by }
+    if c = '}' || c = ')' { mov -1, by }
+}
+
+function find_typedefs {
+    regs  rbx i     : i64
+          r12 depth : i64
+          r13 e     : i64
+          r14 name  : *u8
+          r15 k     : i64
+          rbp by    : i64
+          rax y     : i64
+          rcx c     : u8
+          rax p     : *u8
+          rdi keys  : *List
+          rsi values : *List
+          rdx key   : *u8
+          rcx value : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, depth
+        mov -1, i
+        loop {
+            inc i
+            cmp hwords.n, i
+            jge break
+            mov depth_change(i), by
+            add by, depth
+            if depth != 0 { continue }
+            mov tok_tag(i, 0), y
+            if y != 0 {
+                mov tok_c(i, 2), c
+                if c = '{' {           # where the tag is declared
+                    mov tok(i, 1), p
+                    mov p, name
+                    mov tok_file(i), p
+                    mov p, value
+                    mov name, key
+                    lea decl_name, keys
+                    lea decl_file, values
+                    call add_pair(keys, values, key, value)
+                }
+            }
+            mov tok_is(i, 0, "typedef"), y
+            if y = 0 { continue }
+            mov i, e                   # its ; at this depth
+            mov 0, k
+            loop {
+                inc e
+                cmp hwords.n, e
+                jge break
+                mov depth_change(e), by
+                add by, k
+                if k != 0 || by != 0 { continue }
+                mov tok_c(e, 0), c
+                cmp ';', c
+            } jne
+            if e >= hwords.n { break }
+            mov tok_name(e, -1), y
+            if y = 0 { continue }
+            mov tok(e, -1), name
+            mov tok_file(i), p
+            mov p, value
+            mov name, key
+            lea decl_name, keys
+            lea decl_file, values
+            call add_pair(keys, values, key, value)
+            # typedef struct TAG NAME;  typedef struct TAG { ... } NAME;
+            mov tok_c(e, -2), c
+            mov c, by
+            mov tok_tag(i, 1), y
+            if y != 0 && by != '*' {
+                mov i, k
+                add 2, k
+                if k < e { mov tok_name(k, 0), y } else { mov 0, y }
+                if y != 0 {
+                    mov tok_c(i, 3), c
+                    add 2, k
+                    if c = '{' || k = e {
+                        mov tok(i, 2), key
+                        mov name, value
+                        lea alias_tag, keys
+                        lea alias_name, values
+                        call add_pair(keys, values, key, value)
+                        continue
+                    }
+                }
+            }
+            # typedef [const] [struct] X * ... * NAME;
+            if by = '*' {
+                mov i, k
+                loop {
+                    inc k
+                    cmp e, k
+                    jge break
+                    mov tok_c(k, 0), c
+                    if c = '(' || c = '{' { break }
+                }
+                if k >= e {
+                    mov e, k
+                    dec k
+                    mov tok_text(i, k), value
+                    mov name, key
+                    lea ptr_name, keys
+                    lea ptr_text, values
+                    call add_pair(keys, values, key, value)
+                }
+            }
+            mov e, i
+        }
+    }
+}
+
+function new_struct {
+    regs  rbx name0 : reads *u8
+          r12 type0 : reads *u8
+          r13 h     : *HStruct
+          rax at    : i64
+          rax raw   : *u8
+          rcx all   : **u8
+          rdi l     : *List
+
+    preserve rbx, r12, r13 {
+        mov name, name0
+        mov ctype, type0
+        mov struct_named(name0), s
+        if s != 0 { return }
+        mov zero_room(sizeof(HStruct)), raw
+        mov raw as *HStruct, h
+        mov copy_all(name0), raw
+        mov raw, h.name
+        mov copy_all(type0), raw
+        mov raw, h.ctype
+        lea struct_names, l
+        call add_to(l, name0)
+        lea hstructs, l
+        call add_own(l, h as *u8)
+        mov h, s
+    }
+}
+
+function struct_named {
+    regs  rdi l   : *List
+          rsi n   : reads *u8
+          rax at  : i64
+          rcx all : **u8
+
+    mov name, n
+    lea struct_names, l
+    mov index_of(l, n), at
+    if at < 0 {
+        mov 0, s
+        return
+    }
+    mov hstructs.s, all
+    mov all[at] as *HStruct, s
+}
+
+# union TAG { ... }  or  typedef union [TAG] { ... } NAME;
+function find_union {
+    regs  rbx i0   : i64
+          r12 u    : i64
+          r13 tag  : *u8
+          r14 e    : i64
+          r15 ct   : *u8
+          rax y    : i64
+          rcx c    : u8
+          rax p    : *u8
+          rdi l    : *List
+          rdi keys : *List
+          rsi values : *List
+          rax h    : *HStruct
+
+    preserve rbx, r12-r15 {
+        mov i, i0
+        mov i, u
+        inc u
+        mov 0, tag
+        mov tok_name(u, 0), y
+        if y != 0 {
+            mov tok(u, 0), tag
+            inc u
+        }
+        mov tok_c(u, 0), c
+        if c != '{' { return }
+        mov close_of(u), e
+        mov tok_is(i0, -1, "typedef"), y
+        if y != 0 { mov tok_name(e, 1), y }
+        if y != 0 {
+            mov tok_c(e, 2), c
+            mov 0, y
+            if c = ';' { mov 1, y }
+        }
+        if y != 0 {
+            mov tok(e, 1), tag
+            mov tag, ct
+        } else {
+            if tag = 0 { return }
+            mov joined("union ", tag, "", "", ""), ct
+            lea alias_tag, keys
+            lea alias_name, values
+            mov look_up(keys, values, tag), p
+            if p != 0 { mov p, tag }
+        }
+        lea unions, l
+        mov index_of(l, tag), y
+        if y >= 0 { return }
+        lea unions, l
+        call add_to(l, tag)
+        lea union_ctype, l
+        call add_to(l, ct)
+        mov new_struct(tag, ct), h
+        mov 1, h.is_union
+    }
+}
+
+# enum [TAG] { A, B = 2, ... }: the names, for the compiler to give values
+function find_enum {
+    regs  rbx u      : i64
+          r12 depth  : i64
+          r13 expect : i64
+          r14 by     : i64
+          rax y      : i64
+          rcx c      : u8
+          rax p      : *u8
+          rdi l      : *List
+
+    preserve rbx, r12-r14 {
+        mov i, u
+        inc u
+        mov tok_name(u, 0), y
+        if y != 0 { inc u }
+        mov tok_c(u, 0), c
+        if c != '{' { return }
+        mov 1, expect
+        mov 0, depth
+        dec u
+        loop {
+            inc u
+            cmp hwords.n, u
+            jge break
+            mov depth_change(u), by
+            if by != 0 {
+                add by, depth
+                if by < 0 && depth = 0 { break }
+                continue
+            }
+            if depth != 1 { continue }
+            mov tok_c(u, 0), c
+            if c = ',' {
+                mov 1, expect
+                continue
+            }
+            if expect = 0 { continue }
+            mov tok_name(u, 0), y
+            if y = 0 { continue }
+            mov 0, expect
+            mov tok(u, 0), p
+            lea enum_names, l
+            call add_new(l, p)
+        }
+    }
+}
+
+# The struct definitions at file level in the library's own files:
+#   struct TAG { ... };   typedef struct [TAG] { ... } NAME;
+function find_structs {
+    regs  rbx i     : i64
+          r12 depth : i64
+          r13 tag   : *u8
+          r14 open  : i64
+          r15 close : i64
+          rbp name  : *u8
+          rax y     : i64
+          rcx c     : u8
+          rax p     : *u8
+          rdi keys  : *List
+          rsi values : *List
+          rcx hs    : *HStruct
+    stack h : *HStruct
+          own : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, depth
+        mov -1, i
+        loop {
+            inc i
+            cmp hwords.n, i
+            jge break
+            mov depth_change(i), y
+            add y, depth
+            mov tok(i, 0), name
+            if name[0] != 'e' && name[0] != 's' && name[0] != 'u' { continue }
+            mov 0, own
+            if depth = 0 { mov tok_tag(i, 0), own }
+            if own = 0 { mov tok_is(i, 0, "enum"), own }
+            if own = 0 { continue }
+            mov tok_file(i), p
+            mov belongs(p), y
+            if y = 0 { continue }
+            if name[0] = 'u' {
+                call find_union(i)
+                continue
+            }
+            if name[0] = 'e' {
+                call find_enum(i)
+                continue
+            }
+            mov 0, tag
+            mov i, open
+            inc open
+            mov tok_name(open, 0), y
+            if y != 0 {
+                mov tok_is(open, 0, "__attribute__"), y
+                if y = 0 {
+                    mov tok(open, 0), tag
+                    inc open
+                }
+            }
+            mov tok_c(open, 0), c
+            if c != '{' { continue }
+            mov close_of(open), close
+            if close >= hwords.n { break }
+            mov tok_is(i, -1, "typedef"), y
+            if y != 0 { mov tok_name(close, 1), y }
+            if y != 0 {
+                mov tok_c(close, 2), c
+                mov 0, y
+                if c = ';' { mov 1, y }
+            }
+            mov 0, name
+            if y != 0 {
+                mov tok(close, 1), tag
+                mov tag, name
+            } else {
+                if tag != 0 {          # named by its typedef, if it has one
+                    mov joined("struct ", tag, "", "", ""), name
+                    lea alias_tag, keys
+                    lea alias_name, values
+                    mov look_up(keys, values, tag), p
+                    if p != 0 { mov p, tag }
+                }
+            }
+            if name != 0 {
+                mov new_struct(tag, name), h
+                mov tok_text(open, close), p
+                mov h, hs
+                mov p, hs.body
+            }
+            mov close, i
+        }
+    }
+}
+
+# 0: that is one too many
+function new_field {
+    regs  rbx h     : *HStruct
+          r12 name0 : *u8
+          r13 decl0 : *u8
+          rax raw   : *u8
+          rdi l     : *List
+
+    preserve rbx, r12, r13 {
+        mov s, h
+        mov name, name0
+        mov decl, decl0
+        if h.fields.n = 256 {
+            lea why_many_fields, h.why via rax
+            mov 0, f
+            return
+        }
+        mov zero_room(sizeof(HField)), raw
+        lea h.fields, l
+        preserve rax { call add_own(l, raw) }
+        mov raw as *HField, f
+        mov name0, f.name
+        mov decl0, f.decl
+    }
+}
+
+# The members of a struct: "TYPE a, *b, c[4];" ...  Each becomes a field,
+# its C type written so that jp_type can read it.
+function read_members {
+    regs  rbx h     : *HStruct
+          r12 m     : *u8
+          r13 first : *u8
+          r14 k     : i64
+          r15 d     : *u8
+          rbp e     : i64
+          rax y     : i64
+          rax p     : *u8
+          rcx c     : u8
+          rdi from  : *u8
+          rsi most  : i64
+          rsi all   : **u8
+          rax f     : *HField
+    stack parts : *u8[64]
+          next  : *u8
+          n     : i64
+          stars : i64
+          base  : *u8
+          name  : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov s, h
+        mov copy_all(h.body), m
+        loop {
+            mov str_find(m, ';'), y
+            cmp 0, y
+            jl break
+            mov 0, m[y]
+            lea m[y + 1], p
+            mov p, next
+            mov trim(m), first
+            mov next, m
+            if first[0] = 0 { continue }
+            mov str_find(first, '{'), y
+            if y >= 0 {
+                lea why_inside, h.why via rax
+                return
+            }
+            mov text_at(first, "__attribute__"), y
+            if y >= 0 {
+                lea why_attribute, h.why via rax
+                return
+            }
+            lea parts, all
+            mov split_commas(first, all, 64), y
+            mov y, n
+            if y <= 0 {
+                lea why_field, h.why via rax
+                return
+            }
+            mov parts[0], first
+            mov str_find(first, ':'), y
+            if y >= 0 {
+                lea why_bitfield, h.why via rax
+                return
+            }
+            mov str_find(first, '('), y
+            if y >= 0 {                # a pointer to a function
+                mov text_at(first, "( *"), y
+                if n != 1 || y < 0 {
+                    lea why_field, h.why via rax
+                    return
+                }
+                lea first[y + 3], d
+                loop {
+                    cmp ' ', d[0]
+                    jne break
+                    add 1, d
+                }
+                mov 0, e
+                loop {
+                    mov letter_kind(d[e]), y
+                    cmp 0, y
+                    je break
+                    inc e
+                }
+                mov copy_text(d, e), p
+                mov p, name
+                mov copy_all("void *"), p
+                mov new_field(h, name, p), f
+                if f = 0 { return }
+                continue
+            }
+            # The type: the first part up to its name
+            mov str_find(first, '['), e
+            if e < 0 { mov str_length(first), e }
+            loop {
+                cmp 0, e
+                jle break
+                cmp ' ', first[e - 1]
+                jne break
+                dec e
+            }
+            loop {
+                cmp 0, e
+                jle break
+                mov letter_kind(first[e - 1]), y
+                cmp 0, y
+                je break
+                dec e
+            }
+            loop {
+                cmp 0, e
+                jle break
+                mov first[e - 1], c
+                if c != ' ' && c != '*' { break }
+                dec e
+            }
+            if e = 0 {
+                lea why_field, h.why via rax
+                return
+            }
+            mov e, most
+            if most > 511 { mov 511, most }
+            mov copy_text(first, most), p
+            mov p, base
+            lea first[e], p
+            mov p, parts[0]
+            mov 0, k
+            loop {
+                cmp n, k
+                jge break
+                mov trim(parts[k]), d
+                inc k
+                mov 0, stars
+                loop {
+                    mov d[0], c
+                    if c = '*' { inc stars }
+                    if c != '*' && c != ' ' { break }
+                    add 1, d
+                }
+                mov 0, e
+                loop {
+                    mov letter_kind(d[e]), y
+                    cmp 0, y
+                    je break
+                    inc e
+                }
+                if e = 0 {
+                    lea why_field, h.why via rax
+                    return
+                }
+                mov copy_text(d, e), p
+                mov p, name
+                loop {
+                    cmp ' ', d[e]
+                    jne break
+                    inc e
+                }
+                lea d[e], d
+                if d[0] = '[' {
+                    lea d[1], from
+                    mov str_find(from, '['), y
+                    if y >= 0 {
+                        lea why_arrays, h.why via rax
+                        return
+                    }
+                }
+                mov type_text(stars, "", 0), p
+                mov joined(base, " ", p, "", ""), p
+                mov trim(p), p
+                mov new_field(h, name, p), f
+                if f = 0 { return }
+                if d[0] = '[' { mov 1, f.item }
+            }
+        }
+    }
+}
+
+# ---- What only the compiler knows
+# Each struct's size, and each field's offset, size, item size and the
+# alignment of its type, which a packed struct does not keep
+function probe_structs {
+    regs  rbx h    : *HStruct
+          r12 i    : i64
+          r13 j    : i64
+          r14 f    : *HField
+          r15 ct   : *u8
+          rbp name : *u8
+          rcx all  : **u8
+          rax p    : *u8
+          rax v    : i64
+          rdx n    : i64
+          rdi l    : *List
+    stack a : i64
+          b : i64
+          c : i64
+          any : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, lines.n
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            mov h.ctype, ct
+            inc i
+            if h.is_union = 0 && (h.body = 0 || h.why != 0) { continue }
+            call anew()
+            call say("printf(\"")
+            call say_before(i)
+            if h.is_union != 0 {
+                call say(" -2 %d %d 0 0\\n\", (int)sizeof(")
+                call say(ct)
+                call say("), (int)_Alignof(")
+                call say(ct)
+                call say("));")
+                call add_line()
+                continue
+            }
+            call say(" -1 %d 0 0 0\\n\", (int)sizeof(")
+            call say(ct)
+            call say("));")
+            call add_line()
+            mov 0, j
+            loop {
+                cmp h.fields.n, j
+                jge break
+                mov h.fields.s, all
+                mov all[j] as *HField, f
+                mov f.name, name
+                call anew()
+                call say("printf(\"")
+                call say_before(i)
+                call say(" ")
+                call say_n(j)
+                call say(" %d %d %d %d\\n\", (int)offsetof(")
+                call say(ct)
+                call say(", ")
+                call say(name)
+                call say("), (int)sizeof(((")
+                call say(ct)
+                call say(" *)0)->")
+                call say(name)
+                call say("), ")
+                if f.item != 0 {
+                    call say("(int)sizeof(((")
+                    call say(ct)
+                    call say(" *)0)->")
+                    call say(name)
+                    call say("[0])")
+                } else {
+                    call say("0")
+                }
+                call say(", (int)_Alignof(__typeof__(((")
+                call say(ct)
+                call say(" *)0)->")
+                call say(name)
+                call say(")));")
+                call add_line()
+                inc j
+            }
+        }
+        if lines.n = 0 { return }
+        mov run_probes(""), p
+        mov p, cur
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            mov -1, h.size
+            inc i
+        }
+        loop {
+            mov cur, p
+            if p = 0 { break }
+            if p[0] = 0 { break }
+            mov number(), i
+            mov number(), j
+            mov number(), v
+            mov v, a
+            mov number(), v
+            mov v, b
+            mov number(), v
+            mov v, c
+            mov number(), v
+            if num_ok != 0 && i >= 0 && i < hstructs.n {
+                mov hstructs.s, all
+                mov all[i] as *HStruct, h
+                if j < 0 {
+                    mov a, h.size via rdx
+                    if j = -2 { mov b, h.align via rdx }
+                } else {
+                    if j < h.fields.n {
+                        mov h.fields.s, all
+                        mov all[j] as *HField, f
+                        mov a, f.offset via rdx
+                        mov b, f.size via rdx
+                        if f.item != 0 { mov c, f.item via rdx }
+                        mov v, f.align
+                        mov 1, f.probed
+                    }
+                }
+            }
+            call next_line()
+        }
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            inc i
+            if h.is_union != 0 && h.align > 8 { lea why_lined_up, h.why via rax }
+            if h.is_union != 0 && h.size <= 0 { lea why_no_size, h.why via rax }
+            if h.body = 0 || h.why != 0 { continue }
+            if h.size < 0 { lea why_no_size, h.why via rax }
+            mov 0, j
+            loop {
+                if h.why != 0 || j >= h.fields.n { break }
+                mov h.fields.s, all
+                mov all[j] as *HField, f
+                inc j
+                if f.probed = 0 {
+                    lea why_no_place, h.why via rax
+                    break
+                }
+                if f.align > 0 {
+                    mov f.offset, v
+                    idiv f.align, v -> _, n
+                    if n != 0 { lea why_packed, h.why via rax }
+                }
+            }
+        }
+    }
+}
+
+# A constant to write, unless a #define gave the name one: some headers
+# have #define X X beside an enum's X
+function add_const {
+    regs  rbx name0  : reads *u8
+          r12 value0 : *u8
+          rdi l      : *List
+          rax at     : i64
+          rax c      : *HConst
+          rcx all    : **u8
+
+    preserve rbx, r12 {
+        mov name, name0
+        mov value, value0
+        lea const_names, l
+        mov index_of(l, name0), at
+        if at < 0 {
+            mov new_const(name0), c
+        } else {
+            mov hconsts.s, all
+            mov all[at] as *HConst, c
+        }
+        if c.value = 0 { mov value0, c.value }
+    }
+}
+
+# Can a macro's text stand in a probe?  Not one that is empty, or holds
+# half of a pair, a brace, a ; or a comment: it would spoil the lines after.
+function can_probe {
+    regs  rcx i      : i64
+          rdx c      : u8
+          r8  quote  : u8
+          r9  round  : i64
+          r10 square : i64
+
+    mov 0, yes
+    mov 0, round
+    mov 0, square
+    mov 0, i
+    loop {
+        mov s[i], c
+        cmp 0, c
+        je break
+        inc i
+        if c = '"' || c = '\'' {
+            mov c, quote
+            loop {
+                mov s[i], c
+                if c = 0 { return }
+                inc i
+                if c = quote { break }
+                if c = '\\' && s[i] != 0 { inc i }
+            }
+            continue
+        }
+        if c = '{' || c = '}' || c = ';' || c = '#' { return }
+        if c = '(' { inc round }
+        if c = ')' { dec round }
+        if c = '[' { inc square }
+        if c = ']' { dec square }
+        if round < 0 || square < 0 { return }
+    }
+    if i != 0 && round = 0 && square = 0 { mov 1, yes }
+}
+
+# Bytes in hex, up to a -, as a JP10 string with its quotes; 0 if one has
+# no escape in JP10.  Those above 127, such as UTF-8, go as they are.
+function jp10_string {
+    regs  rbx h : *u8
+          rcx o : i64
+          rdx c : u8
+          rsi v : i64
+          rax d : i64
+          rsi n : i64
+          rax p : *u8
+          r12 to : *u8
+
+    preserve rbx, r12 {
+        mov hex, h
+        mov str_length(h), n
+        add 3, n
+        mov zero_room(n), p
+        mov p, to
+        mov '"', to[0]
+        mov 1, o
+        loop {
+            mov hex_digit(h[0]), d
+            cmp 0, d
+            jl break
+            mov d, v
+            shl 4, v
+            mov hex_digit(h[1]), d
+            cmp 0, d
+            jl break
+            or d, v
+            add 2, h
+            mov 0, d
+            if v = 0 { mov '0', d }
+            if v = '\n' { mov 'n', d }
+            if v = '\t' { mov 't', d }
+            if v = '\r' { mov 'r', d }
+            if v = '\\' || v = '"' { mov v, d }
+            if d != 0 {
+                mov '\\', to[o]
+                inc o
+                mov d, v
+            } else {
+                if v < 32 || v = 127 {
+                    mov 0, text0
+                    return
+                }
+            }
+            fit v, c
+            je { break }               # always fits: it is two digits
+            mov c, to[o]
+            inc o
+        }
+        mov '"', to[o]
+        mov 0, to[o + 1]
+        mov to, text0
+    }
+}
+
+# One question about each #define still asked, in one program.  'k': what
+# it is.  'v': the value of a whole number that is a constant (what a case
+# label takes).  'w': the value again on lines far from the first, as
+# __LINE__ is no constant.  For a text, 't': its bytes in hex with a - at
+# the end, which only a string written out has; and 'f': the same in a file
+# of another name, as __FILE__ is no constant.  How many it answered.
+function ask_macros {
+    regs  rbx c     : *HConst
+          r12 i     : i64
+          r13 name  : *u8
+          r14 what  : i64
+          r15 count : i64
+          rcx all   : **u8
+          rax p     : *u8
+          rcx q     : *u8
+          rax y     : i64
+          rsi n     : i64
+          rdi from  : *u8
+          rsi old   : reads *u8
+    stack got : *u8
+
+    preserve rbx, r12-r15 {
+        mov kind, what
+        mov 0, count
+        mov 0, lines.n
+        mov 0, i
+        loop {
+            cmp hconsts.n, i
+            jge break
+            mov const_names.s, all
+            mov all[i], name
+            inc i
+            mov asked, q
+            if q[i - 1] = 0 { continue }
+            call anew()
+            if what = 'k' {
+                call say("printf(\"")
+                call say_before(i)
+                call say(" %d\\n\", _Generic((")
+                call say(name)
+                call say("), _Bool: 1, char: 1, signed char: 1, unsigned char: 1, short: 1, unsigned short: 1, int: 1, unsigned: 1, long: 1, unsigned long: 1, long long: 1, unsigned long long: 1, float: 2, double: 2, long double: 2, char *: 3, const char *: 3, default: 4));")
+            }
+            if what = 't' || what = 'f' {
+                call say("{ static const char t_[] = ")
+                call say(name)
+                call say("; size_t k_; printf(\"")
+                call say_before(i)
+                call say(" \"); for (k_ = 0; k_ + 1 < sizeof t_; k_++) printf(\"%02x\", (unsigned char)t_[k_]); printf(\"-\\n\"); }")
+            }
+            if what = 'v' || what = 'w' {
+                call say("{ switch (")
+                call say(name)
+                call say(") { case (")
+                call say(name)
+                call say("): ; } printf((")
+                call say(name)
+                call say(") < 0 ? \"")
+                call say_before(i)
+                call say(" %lld\\n\" : \"")
+                call say_before(i)
+                call say(" %llu\\n\", (unsigned long long)(")
+                call say(name)
+                call say(")); }")
+            }
+            call add_line()
+        }
+        if lines.n = 0 {
+            mov 0, answers
+            return
+        }
+        lea no_text, old
+        if what = 'w' { lea far_lines, old }
+        if what = 'f' { lea far_file, old }
+        mov run_probes(old), p
+        mov p, cur
+        loop {
+            mov cur, p
+            if p = 0 { break }
+            if p[0] = 0 { break }
+            mov number(), i
+            mov cur, from
+            mov asked, q
+            if num_ok != 0 && i >= 0 && i < hconsts.n && from[0] = ' ' {
+                if q[i] != 0 {
+                    mov 0, q[i]
+                    inc count
+                    mov hconsts.s, all
+                    mov all[i] as *HConst, c
+                    add 1, from
+                    if what = 't' || what = 'f' {
+                        mov jp10_string(from), p
+                    } else {
+                        mov 0, n
+                        loop {
+                            cmp ' ', from[n]
+                            jbe break
+                            inc n
+                        }
+                        mov copy_text(from, n), p
+                    }
+                    mov p, got
+                    if what = 'k' {
+                        mov p[0], y
+                        sub '0', y
+                        mov y, c.kind
+                    }
+                    if what = 'v' { mov got, c.value via rax }
+                    if what = 'w' {
+                        mov c.value, old
+                        mov eq(got, old), y
+                        if y = 0 {
+                            mov 0, c.value
+                            mov MAC_MOVES, c.kind
+                        }
+                    }
+                    if what = 't' {
+                        mov got, p
+                        mov p, c.quoted
+                        if p = 0 { mov MAC_BYTES, c.kind }
+                    }
+                    if what = 'f' {
+                        mov c.quoted, old
+                        mov eq(got, old), y
+                        if y = 0 {
+                            mov 0, c.quoted
+                            mov MAC_PLACE, c.kind
+                        }
+                    }
+                }
+            }
+            call next_line()
+        }
+        mov count, answers
+    }
+}
+
+# Which are asked: 'k' of those with no value yet, and so on
+function ask_about {
+    regs  rbx c     : *HConst
+          r12 i     : i64
+          r13 what  : i64
+          r14 name  : *u8
+          r15 to    : *u8
+          rcx all   : **u8
+          rax y     : i64
+
+    preserve rbx, r12-r15 {
+        mov kind, what
+        mov hconsts.n, i
+        inc i
+        mov zero_room(i), to
+        mov to, asked
+        mov 0, i
+        loop {
+            cmp hconsts.n, i
+            jge break
+            mov hconsts.s, all
+            mov all[i] as *HConst, c
+            mov const_names.s, all
+            mov all[i], name
+            mov 0, y
+            if what = 'k' && c.value = 0 {
+                mov kept_name(name), y
+                xor 1, y
+                if y != 0 {
+                    mov str_length(name), y
+                    if y < 200 { mov 1, y } else { mov 0, y }
+                }
+                if y != 0 { mov can_probe(c.words), y }
+            }
+            if what = 'v' && c.value = 0 && c.kind = MAC_WHOLE { mov 1, y }
+            if what = 'w' && c.value != 0 && c.kind = MAC_WHOLE { mov 1, y }
+            if what = 't' && c.value = 0 && c.kind = MAC_TEXT { mov 1, y }
+            if what = 'f' && c.quoted != 0 { mov 1, y }
+            mov 0, to[i]
+            if y != 0 { mov 1, to[i] }
+            inc i
+        }
+        # One that does not compile can spoil the lines after it, so those
+        # not answered are asked again, as long as that answers any
+        loop {
+            mov ask_macros(what), y
+            cmp 0, y
+            je break
+            if what = 'w' || what = 'f' { break }
+        }
+    }
+}
+
+# Why a #define gives no constant and no text, with its own text
+function list_macro {
+    regs  rbx c0 : *HConst
+          r12 t  : *u8
+          r13 name0 : reads *u8
+          rsi w  : reads *u8
+          r14 k  : i64
+          rax n  : i64
+
+    preserve rbx, r12-r14 {
+        mov c, c0
+        mov c0.words, t
+        mov name, name0
+        call note("#   ")
+        call note(name0)
+        call note(": ")
+        mov c0.kind, k
+        mov macro_why[k], w
+        if t[0] = 0 { lea why_empty, w }
+        call note(w)
+        if t[0] != 0 {
+            call note(": ")
+            mov str_length(t), n
+            mov n, k
+            if n > 70 { mov 0, t[70] }
+            call note(t)
+            if k > 70 { call note(" ...") }
+        }
+        call note("\n")
+    }
+}
+
+function note {
+    regs  rdi b : *StrBuf
+          rsi t : reads *u8
+
+    mov s, t
+    lea left, b
+    call buf_add(b, t)
+}
+
+function note3 {
+    regs  rbx s1 : reads *u8
+          r12 s2 : reads *u8
+          r13 s3 : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov b, s1
+        mov c, s2
+        mov d, s3
+        call note(a)
+        call note(s1)
+        call note(s2)
+        call note(s3)
+        call note("\n")
+    }
+}
+
+# A probe that prints one value
+function say_value {
+    regs  rbx what0 : reads *u8
+          r12 name0 : reads *u8
+          r13 i0    : i64
+
+    preserve rbx, r12, r13 {
+        mov what, what0
+        mov name, name0
+        mov i, i0
+        call anew()
+        call say("printf(\"")
+        call say(what0)
+        call say_n(i0)
+        call say(" %lld\\n\", (long long)")
+        if what0[0] != 'e' { call say("sizeof") }
+        call say("(")
+        call say(name0)
+        call say("));")
+        call add_line()
+    }
+}
+
+# Each enum value, and the size of each union and of each struct that
+# cannot be laid out: SIZEOF_NAME, so that a program can set aside room.
+function probe_values {
+    regs  rbx i    : i64
+          r12 h    : *HStruct
+          r13 name : *u8
+          r14 what : i64
+          rcx all  : **u8
+          rax p    : *u8
+          rax n    : i64
+          rcx q    : *u8
+          rdi from : *u8
+          rsi k    : i64
+    stack value : *u8
+
+    preserve rbx, r12-r14 {
+        mov 0, lines.n
+        mov 0, i
+        loop {
+            cmp enum_names.n, i
+            jge break
+            mov enum_names.s, all
+            mov all[i], name
+            call say_value("e ", name, i)
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp unions.n, i
+            jge break
+            mov union_ctype.s, all
+            mov all[i], name
+            call say_value("u ", name, i)
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            if h.body != 0 && (h.has_layout = 0 || h.holds_union != 0) {
+                mov h.ctype, name
+                call say_value("s ", name, i)
+            }
+            inc i
+        }
+        if lines.n = 0 { return }
+        mov run_probes(""), p
+        mov p, cur
+        loop {
+            mov cur, p
+            if p = 0 { break }
+            if p[0] = 0 { break }
+            mov p[0], what
+            add 1, cur
+            mov number(), i
+            mov cur, from
+            if from[0] = ' ' && i >= 0 {
+                add 1, from
+                mov 0, k
+                loop {
+                    cmp ' ', from[k]
+                    jbe break
+                    inc k
+                }
+                mov copy_text(from, k), p
+                mov p, value
+                mov 0, name
+                if what = 'e' && i < enum_names.n {
+                    mov enum_names.s, all
+                    mov all[i], name
+                }
+                if what = 'u' && i < unions.n {
+                    mov unions.s, all
+                    mov all[i], name
+                }
+                if what = 's' && i < hstructs.n {
+                    mov hstructs.s, all
+                    mov all[i] as *HStruct, h
+                    mov h.name, name
+                    mov number(), n
+                    mov n, h.size
+                }
+                if name != 0 {
+                    if what != 'e' { mov joined("SIZEOF_", name, "", "", ""), name }
+                    call add_const(name, value)
+                }
+            }
+            call next_line()
+        }
+    }
+}
+
+# ---- Names
+# Why a C name cannot be a JP10 name, or 0
+function bad_name {
+    regs  rbx name0 : reads *u8
+          r12 i     : i64
+          r13 d     : *Decl
+          r13 e     : *ConstEntry
+          rax y     : i64
+          rsi its   : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov name, name0
+        mov is_reserved(name0), y
+        if y != 0 {
+            lea bad_reserved, w
+            return
+        }
+        mov 0, i
+        loop {
+            cmp nsys, i
+            jge break
+            lea sys[i], d via rdx
+            mov d.name, its
+            mov eq(name0, its), y
+            if y != 0 {
+                lea bad_call, w
+                return
+            }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp nconsts, i
+            jge break
+            lea consts[i], e via rdx
+            mov e.name, its
+            mov eq(name0, its), y
+            if y != 0 {
+                lea bad_const, w
+                return
+            }
+            inc i
+        }
+        mov eq(name0, "start"), y
+        if y = 0 { mov eq(name0, "main"), y }
+        if y != 0 {
+            lea bad_start, w
+            return
+        }
+        mov eq(name0, "print"), y
+        if y = 0 { mov eq(name0, "eprint"), y }
+        if y != 0 {
+            lea bad_print, w
+            return
+        }
+        mov 0, w
+    }
+}
+
+# A parameter's or a field's: NAME, or NAME_
+function safe_name {
+    regs  rbx name0 : reads *u8
+          rax y     : i64
+
+    preserve rbx {
+        mov name, name0
+        mov is_reserved(name0), y
+        if y = 0 {
+            mov name0, safe
+            return
+        }
+        mov joined(name0, "_", "", "", ""), safe
+    }
+}
+
+# ---- Which structs can be laid out
+# Of a struct held whole
+function bare_name {
+    regs  rbx t : *u8
+
+    preserve rbx {
+        mov copy_all(decl), t
+        call drop_word(t, "const")
+        call drop_word(t, "struct")
+        call drop_word(t, "union")
+        mov trim(t), name
+    }
+}
+
+# Every field has a JP10 type of the same size, a struct field only of a
+# struct laid out itself
+function lay_out {
+    regs  rbx h     : *HStruct
+          r12 i     : i64
+          r13 j     : i64
+          r14 inner : *HStruct
+          r15 f     : *HField
+          rbp changed : i64
+          rcx all   : **u8
+          rax t     : reads *u8
+          rax p     : *u8
+          rax y     : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            inc i
+            mov 0, y
+            if h.why = 0 && (h.is_union != 0 || (h.body != 0 && h.fields.n > 0)) { mov 1, y }
+            mov y, h.has_layout
+        }
+        loop {
+            mov 0, changed
+            mov 0, i
+            loop each {
+                cmp hstructs.n, i
+                jge break
+                mov hstructs.s, all
+                mov all[i] as *HStruct, h
+                inc i
+                if h.has_layout = 0 { continue }
+                mov 0, j
+                loop {
+                    cmp h.fields.n, j
+                    jge break
+                    mov h.fields.s, all
+                    mov all[j] as *HField, f
+                    inc j
+                    mov jp_type(f.decl, 1), t
+                    if t != 0 { continue }
+                    mov bare_name(f.decl), p
+                    mov struct_named(p), inner
+                    mov 0, y
+                    if inner != 0 { mov inner.has_layout, y }
+                    if y = 0 {
+                        mov 0, h.has_layout
+                        mov why, t
+                        mov t, h.why
+                        mov 1, changed
+                        continue each
+                    }
+                    if inner.is_union != 0 || inner.holds_union != 0 { mov 1, h.holds_union }
+                }
+            }
+            cmp 0, changed
+        } jne
+    }
+}
+
+# ---- Writing the file
+function print3 {
+    regs  rbx s1 : reads *u8
+          r12 s2 : reads *u8
+
+    preserve rbx, r12 {
+        mov b, s1
+        mov c, s2
+        call print_text(a)
+        call print_text(s1)
+        call print_text(s2)
+    }
+}
+
+function write_consts {
+    regs  rbx c0    : *HConst
+          r12 i     : i64
+          r13 name  : *u8
+          r14 w     : reads *u8
+          r15 first : reads *u8
+          rcx all   : **u8
+          rax y     : i64
+          rax s     : *HStruct
+          rdi l     : *List
+
+    preserve rbx, r12-r15 {
+        lea const_first, first
+        mov 0, i
+        loop {
+            cmp hconsts.n, i
+            jge break
+            mov hconsts.s, all
+            mov all[i] as *HConst, c0
+            mov const_names.s, all
+            mov all[i], name
+            inc i
+            mov kept_name(name), y
+            if y != 0 {
+                inc kept_by_c
+                continue
+            }
+            if c0.value = 0 {
+                if c0.quoted = 0 { call list_macro(name, c0) }
+                continue               # a text: in the text section
+            }
+            mov bad_name(name), w
+            if w = 0 { mov taken(name), w }
+            if w != 0 {
+                call note3("#   const ", name, ": ", w)
+                continue
+            }
+            call print3(first, name, " = ")
+            call print3(c0.value, "\n", "")
+            lea names_used, l
+            call add_to(l, name)
+            lea entry_next, first
+        }
+    }
+}
+
+# By a function or a struct
+function taken {
+    regs  rbx name0 : reads *u8
+          rax y     : i64
+          rax s     : *HStruct
+
+    preserve rbx {
+        mov name, name0
+        mov func_named(name0), y
+        if y = 0 {
+            mov struct_named(name0), s
+            if s = 0 {
+                mov 0, w
+                return
+            }
+        }
+        lea bad_taken, w
+    }
+}
+
+function write_structs {
+    regs  rbx h     : *HStruct
+          r12 i     : i64
+          r13 j     : i64
+          r14 f     : *HField
+          r15 at    : i64              # where the next byte would go
+          rbp name  : *u8
+          rcx all   : **u8
+          rax w     : reads *u8
+          rax n     : i64
+          rdx left_over : i64
+          rdi l     : *List
+          rdi x     : i64
+    stack first : reads *u8
+          pads  : i64
+          w0    : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        lea struct_first, first via rax
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            mov h.name, name
+            inc i
+            mov bad_name(name), w
+            if w != 0 {
+                mov w, w0
+                call note3("#   struct ", name, ": ", w0)
+                continue
+            }
+            lea names_used, l
+            call add_to(l, name)
+            call print3(first, name, "")
+            lea entry_next, first via rax
+            if h.has_layout = 0 {
+                call write_opaque(h)
+                continue
+            }
+            if h.is_union != 0 {
+                call print_text(" {  # a C union: read what it holds with as\n               bytes: u")
+                mov h.align, x
+                shl 3, x
+                call print_i64(x)
+                call print_text("[")
+                mov h.size, n
+                idiv h.align, n -> n, _
+                mov n, x
+                call print_i64(x)
+                call print_text("]\n           }\n")
+                continue
+            }
+            call print_text(" {\n")
+            mov 0, at
+            mov 0, pads
+            mov 0, j
+            loop {
+                cmp h.fields.n, j
+                jge break
+                mov h.fields.s, all
+                mov all[j] as *HField, f
+                inc j
+                mov f.offset, x
+                if x > at {
+                    sub at, x
+                    call write_pad(pads, x)
+                    call print_text(",\n")
+                    inc pads
+                }
+                call print_text("               ")
+                mov safe_name(f.name), w
+                call print_text(w)
+                call print_text(": ")
+                mov jp_type(f.decl, 1), w
+                if w = 0 { mov bare_name(f.decl), w }
+                mov field_type(w), w
+                call print_text(w)
+                if f.item > 0 {
+                    call print_text("[")
+                    mov f.size, n
+                    idiv f.item, n -> n, _
+                    mov n, x
+                    call print_i64(x)
+                    call print_text("]")
+                }
+                mov f.offset, at
+                add f.size, at
+                if j < h.fields.n || at < h.size { call print_text(",") }
+                call print_text("\n")
+            }
+            mov h.size, x
+            if x > at {
+                sub at, x
+                call write_pad(pads, x)
+                call print_text("\n")
+            }
+            call print_text("           }\n")
+        }
+    }
+}
+
+# Neither a callback nor reads
+function field_type {
+    regs  rbx t0 : reads *u8
+          rax y  : i64
+
+    preserve rbx {
+        mov t, t0
+        mov eq(t0, "callback"), y
+        if y != 0 {
+            lea bytes_type, its
+            return
+        }
+        mov begins(t0, "reads "), y
+        if y != 0 { add 6, t0 }
+        mov t0, its
+    }
+}
+
+function write_pad {
+    regs  rbx size : i64
+
+    preserve rbx {
+        mov n, size
+        preserve rdi { call print_text("               _pad") }
+        call print_i64(k)
+        call print_text(": u8[")
+        call print_i64(size)
+        call print_text("]")
+    }
+}
+
+function write_opaque {
+    regs  rbx h     : *HStruct
+          r12 n     : i64
+          r13 known : i64
+          rax y     : i64
+          rsi name  : *u8
+          rcx w     : reads *u8
+          rdi s1    : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov s, h
+        mov str_length(h.name), y
+        mov 31, n
+        sub y, n
+        if n < 1 { mov 1, n }
+        loop {
+            call print_text(" ")
+            dec n
+        } jnz
+        call print_text("# contents unknown: only pointers to it")
+        mov 0, known
+        if h.body != 0 || h.is_union != 0 { mov 1, known }
+        if known != 0 && h.size > 0 {
+            call print3("; SIZEOF_", h.name, " bytes")
+        }
+        call print_text("\n")
+        if known != 0 && h.why != 0 {
+            lea opaque_struct, s1
+            if h.is_union != 0 { lea opaque_union, s1 }
+            mov h.name, name
+            mov h.why, w
+            call note3(s1, name, ": opaque, because ", w)
+        }
+    }
+}
+
+# The #defines that are a text
+function write_texts {
+    regs  rbx c0    : *HConst
+          r12 i     : i64
+          r13 name  : *u8
+          r14 w     : reads *u8
+          r15 first : reads *u8
+          rcx all   : **u8
+          rdi l     : *List
+
+    preserve rbx, r12-r15 {
+        lea text_first, first
+        mov 0, i
+        loop {
+            cmp hconsts.n, i
+            jge break
+            mov hconsts.s, all
+            mov all[i] as *HConst, c0
+            mov const_names.s, all
+            mov all[i], name
+            inc i
+            if c0.value != 0 || c0.quoted = 0 { continue }
+            mov bad_name(name), w
+            if w = 0 { mov taken(name), w }
+            if w != 0 {
+                call note3("#   text ", name, ": ", w)
+                continue
+            }
+            call print3(first, name, " = ")
+            call print3(c0.quoted, "\n", "")
+            lea names_used, l
+            call add_to(l, name)
+            lea entry_next, first
+        }
+    }
+}
+
+function write_funcs {
+    regs  rbx f    : *HFunc
+          r12 i    : i64
+          r13 j    : i64
+          r14 w    : reads *u8
+          r15 result : reads *u8
+          rbp name : *u8
+          rcx all  : **u8
+          rcx k    : i64
+          rax y    : i64
+          rax t    : reads *u8
+          rdi l    : *List
+    stack types : reads *u8[MAX_ARGS]
+          p     : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        call print_text("\nfunctions\n")
+        mov 0, i
+        loop {
+            cmp hfuncs.n, i
+            jge break
+            mov hfuncs.s, all
+            mov all[i] as *HFunc, f
+            mov f.name, name
+            inc i
+            mov kept_name(name), y
+            if y != 0 {
+                inc kept_by_c
+                continue
+            }
+            mov f.why, w
+            if w = 0 { mov bad_name(name), w }
+            mov 0, j
+            loop {
+                if w != 0 || j >= f.nparams { break }
+                mov f.params, all
+                mov all[j], p via rax
+                mov jp_type(p, 1), t
+                mov t, types[j]
+                if t = 0 { mov why, w }
+                inc j
+            }
+            mov 0, result
+            if w = 0 {
+                mov eq(f.ret, "void"), y
+                if y = 0 {
+                    mov jp_type(f.ret, 1), t
+                    if t = 0 {
+                        mov why, w
+                    } else {
+                        mov field_type(t), result
+                    }
+                }
+            }
+            if w = 0 {
+                lea names_used, l
+                mov index_of(l, name), y
+                if y >= 0 { lea bad_used, w }
+            }
+            if w != 0 {
+                call note3("#   ", name, ": ", w)
+                continue
+            }
+            lea names_used, l
+            call add_to(l, name)
+            call print3("    public c ", name, "(")
+            mov 0, params_named.n
+            mov 0, j
+            loop {
+                cmp f.nparams, j
+                jge break
+                if j > 0 { call print_text(", ") }
+                mov f.names, all
+                mov all[j], p via rax
+                mov param_name(p, j), t
+                call print3(t, ": ", types[j])
+                inc j
+            }
+            if f.varargs != 0 {
+                if j > 0 { call print_text(", ") }
+                call print_text("...")
+            }
+            call print_text(")")
+            if result != 0 { call print3(" returns ", result, "") }
+            call print_text("\n")
+        }
+    }
+}
+
+# Its own if it can be, or a1, a2 ...
+function param_name {
+    regs  rbx given0 : reads *u8
+          r12 i      : i64
+          rax y      : i64
+          rax s      : reads *u8
+          rdi l      : *List
+          rsi most   : i64
+          rdi from   : reads *u8
+
+    preserve rbx, r12 {
+        mov name, given0
+        mov k, i
+        if given0 != 0 {               # __dest becomes dest
+            loop {
+                cmp '_', given0[0]
+                jne break
+                mov letter_kind(given0[1]), y
+                cmp 1, y
+                jne break
+                add 1, given0
+            }
+            mov safe_name(given0), s
+            mov s, given0
+            lea params_named, l
+            mov index_of(l, given0), y
+            if y >= 0 { mov 0, given0 }
+        }
+        if given0 != 0 {
+            mov str_length(given0), y
+            if y > 63 { mov 63, y }
+            mov y, most
+            mov given0, from
+            mov copy_text(from, most), given0
+        } else {
+            call anew()
+            call say("a")
+            inc i
+            call say_n(i)
+            mov copy_all(one.p), given0
+        }
+        lea params_named, l
+        call add_to(l, given0)
+        mov given0, its
+    }
+}
+
+function write_left {
+    regs  rbx i    : i64
+          r12 name : *u8
+          rcx all  : **u8
+          rax y    : i64
+
+    preserve rbx, r12 {
+        mov 0, i
+        loop {
+            cmp inline_functions.n, i
+            jge break
+            mov inline_functions.s, all
+            mov all[i], name
+            inc i
+            mov kept_name(name), y
+            if y != 0 {
+                inc kept_by_c
+                continue
+            }
+            call note3("#   ", name, ": an inline function, which the library has no code to call for", "")
+        }
+        mov 0, i
+        loop {
+            cmp macro_functions.n, i
+            jge break
+            mov macro_functions.s, all
+            mov all[i], name
+            inc i
+            mov kept_name(name), y
+            if y != 0 {
+                inc kept_by_c
+                continue
+            }
+            call note3("#   ", name, ": a macro that looks like a function", "")
+        }
+        if kept_by_c > 0 {
+            call anew()
+            call say("#   ")
+            call say_n(kept_by_c)
+            call say(" names the C implementation keeps for itself (__x and _X)\n")
+            call note(one.p)
+        }
+        if left.length > 0 {
+            call print3("\n# Left out, for a person to write by hand:\n", left.p, "")
+        }
+    }
+}
+
+# ---- jp10 header NAME HEADER [PKG]
+function check_names {
+    regs  rbx header0 : *u8
+          r12 pkg0    : *u8
+          rax y       : i64
+
+    preserve rbx, r12 {
+        mov header, header0
+        mov pkg, pkg0
+        mov str_find(name, '\''), y
+        if y < 0 { mov str_find(header0, '\''), y }
+        if y < 0 && pkg0 != 0 { mov str_find(pkg0, '\''), y }
+        if y >= 0 {
+            call anew()
+            call say("a ' in the arguments\nGive the names without it.")
+            call fail()
+        }
+    }
+}
+
+# The flags and the include folders of PKG
+function package {
+    regs  rbx name : *u8
+          r12 p    : *u8
+          r13 e    : i64
+          rax st   : i64
+          rax y    : i64
+          rdi l    : *List
+          rcx c    : u8
+          rsi dir  : *u8
+          rax t    : *u8
+
+    preserve rbx, r12, r13 {
+        mov pkg, name
+        mov run_stoppable("pkg-config --version > /dev/null 2>&1"), st
+        if st != 0 {
+            call anew()
+            call say("pkg-config is not installed\njp10 header asks it where ")
+            call say(name)
+            call say("'s headers are.  Install pkg-config, or leave PKG out for a header gcc finds on its own.")
+            call fail()
+        }
+        call anew()
+        call say("pkg-config --cflags '")
+        call say(name)
+        call say("' >")
+        call say_tmp("cflags.txt")
+        call say(" 2> /dev/null")
+        mov run(), st
+        if st != 0 {
+            call anew()
+            call say("pkg-config does not know ")
+            call say(name)
+            call say("\nInstall its development package, or check the name with: pkg-config --list-all")
+            call fail()
+        }
+        mov read_tmp("cflags.txt"), p
+        mov copy_all(p), t
+        mov trim(t), t
+        mov t, cflags
+        mov p, rest
+        loop {
+            mov next_word(" \t\n"), p
+            cmp 0, p
+            je break
+            mov begins(p, "-I"), y
+            if y != 0 && p[2] != 0 {
+                lea p[2], dir
+                lea own_dirs, l
+                call add_to(l, dir)
+            }
+        }
+    }
+}
+
+# Of rest, or 0; the text is cut up
+function next_word {
+    regs  rbx p    : *u8
+          r12 e    : i64
+          r13 set  : reads *u8
+          rax y    : i64
+
+    preserve rbx, r12, r13 {
+        mov between, set
+        mov rest, p
+        loop {
+            cmp 0, p[0]
+            je break
+            mov str_find(set, p[0]), y
+            cmp 0, y
+            jl break
+            add 1, p
+        }
+        mov 0, e
+        loop {
+            cmp 0, p[e]
+            je break
+            mov str_find(set, p[e]), y
+            cmp 0, y
+            jge break
+            inc e
+        }
+        mov 0, word
+        if e = 0 { return }
+        lea p[e], word
+        if word[0] != 0 {
+            mov 0, word[0]
+            add 1, word
+        }
+        mov word, rest
+        mov p, word
+    }
+}
+
+# The first file the probe includes, after the probe itself, skipping
+# stdc-predef.h, which gcc includes on its own
+function find_header {
+    regs  rbx p   : *u8
+          r12 n   : i64
+          rax st  : i64
+          rax y   : i64
+          rdi l   : *List
+          rsi dir : *u8
+
+    preserve rbx, r12 {
+        call anew()
+        call say("#include <")
+        call say(given)
+        call say(">\n")
+        call write_tmp("h.c")
+        call anew()
+        call say("gcc -M ")
+        call say(cflags)
+        call say_tmp("h.c")
+        call say(" >")
+        call say_tmp("h.d")
+        call say(" 2>")
+        call say_tmp("h.err")
+        mov run(), st
+        if st != 0 {
+            call anew()
+            call say("gcc cannot find ")
+            call say(given)
+            call say("\nGive it as you would #include it, such as SDL2/SDL.h, and the pkg-config name if it has one.")
+            call fail()
+        }
+        mov read_tmp("h.d"), p
+        mov p, rest
+        mov 0, n
+        loop {
+            mov next_word(" \\\n"), p
+            cmp 0, p
+            je break
+            inc n
+            cmp 2, n
+            jle continue
+            mov str_length(p), y
+            if y >= 14 {
+                lea p[y - 14], dir
+                mov eq(dir, "/stdc-predef.h"), y
+                if y != 0 { continue }
+            }
+            break
+        }
+        if p = 0 {
+            call anew()
+            call say("gcc did not say where ")
+            call say(given)
+            call say(" is\nGive it as you would #include it, such as SDL2/SDL.h.")
+            call fail()
+        }
+        mov p, place
+        mov last_of(p, '/'), y
+        if y >= 0 {
+            mov copy_text(p, y), dir
+            lea own_dirs, l
+            call add_to(l, dir)
+        }
+    }
+}
+
+function find_functions {
+    regs  rbx line : *u8
+          r12 next : *u8
+          rax st   : i64
+
+    preserve rbx, r12 {
+        call anew()
+        call say("gcc -w ")
+        call say(cflags)
+        call say(" -aux-info")
+        call say_tmp("aux.txt")
+        call say(" -fsyntax-only")
+        call say_tmp("h.c")
+        call say(" 2>")
+        call say_tmp("aux.err")
+        mov run(), st
+        if st != 0 {
+            call anew()
+            call say("gcc -aux-info failed on ")
+            call say(given)
+            call say("\nCheck the header and the pkg-config name.")
+            call fail()
+        }
+        mov read_tmp("aux.txt"), line
+        if line != 0 {
+            loop {
+                cmp 0, line[0]
+                je break
+                mov end_line(line), next
+                call read_aux_line(line)
+                mov next, line
+            }
+        }
+    }
+}
+
+function preprocess {
+    regs  rax st : i64
+          rax p  : *u8
+
+    call anew()
+    call say("gcc -w ")
+    call say(cflags)
+    call say(" -E -dD")
+    call say_tmp("h.c")
+    call say(" >")
+    call say_tmp("pp.txt")
+    call say(" 2> /dev/null")
+    mov run(), st
+    if st != 0 {
+        call anew()
+        call say("gcc -E failed on ")
+        call say(given)
+        call say("\nCheck the header and the pkg-config name.")
+        call fail()
+    }
+    mov read_tmp("pp.txt"), p
+    if p != 0 { call read_preprocessed(p) }
+}
+
+# Every C type: a first pass takes the names, the probes run, and a second
+# pass has the answers
+function ask_types {
+    regs  rbx i    : i64
+          r12 j    : i64
+          r13 f    : *HFunc
+          r13 h    : *HStruct
+          r14 pass0 : i64
+          rcx all  : **u8
+          rax y    : i64
+          rdx d    : *HField
+          rdi t    : *u8
+
+    preserve rbx, r12-r14 {
+        mov pass, pass0
+        mov 0, i
+        loop {
+            cmp hfuncs.n, i
+            jge break
+            mov 0, j
+            loop {
+                mov hfuncs.s, all
+                mov all[i] as *HFunc, f
+                cmp f.nparams, j
+                jge break
+                mov f.params, all
+                mov all[j], t
+                call jp_type(t, pass0)
+                inc j
+            }
+            mov f.ret, t
+            mov eq(t, "void"), y
+            mov f.ret, t
+            if y = 0 && t[0] != 0 { call jp_type(t, pass0) }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov 0, j
+            loop {
+                mov hstructs.s, all
+                mov all[i] as *HStruct, h
+                cmp h.fields.n, j
+                jge break
+                mov h.fields.s, all
+                mov all[j] as *HField, d
+                mov d.decl, t
+                call jp_type(t, pass0)
+                inc j
+            }
+            inc i
+        }
+    }
+}
+
+function header_run {
+    regs  rbx name0   : *u8
+          r12 pkg0    : *u8
+          r13 i       : i64
+          r14 version : reads *u8
+          rax y       : i64
+          rax p       : *u8
+          rcx all     : **u8
+          rdi h       : *HStruct
+          rsi its     : *u8
+          rdi f       : *HFunc
+          rdi b       : *StrBuf
+
+    preserve rbx, r12-r14 {
+        mov name, name0
+        mov pkg, pkg0
+        mov header, given
+        mov calls, file
+        call check_names(name0, header, pkg0)
+        mov 0, i
+        loop {
+            cmp 0, name0[i]
+            je break
+            mov letter_kind(name0[i]), y
+            if y = 0 || (name0[0] >= '0' && name0[0] <= '9') {
+                call anew()
+                call say(name0)
+                call say(" is not a library name\nA library's name is a JP10 name, such as sdl2.")
+                call fail()
+            }
+            inc i
+        }
+        mov is_reserved(name0), y
+        if y != 0 {
+            call anew()
+            call say(name0)
+            call say(" is a word JP10 keeps for itself\nChoose another library name.")
+            call fail()
+        }
+        call reset_tree()
+        mov file, p
+        call scan_file(p)
+        call parse_syscalls()
+
+        mov header_work(), p
+        mov p, folder
+        lea no_text, cflags via rax
+        lea left, b
+        mov strbuf_init(b), y
+        call must(y)
+        if pkg0 != 0 { call package(pkg0) }
+        call find_system_dirs()
+        call find_header()
+        call find_own_bits()
+        call find_functions()
+        mov 0, i
+        loop {
+            cmp hfuncs.n, i
+            jge break
+            mov hfuncs.s, all
+            mov all[i] as *HFunc, f
+            call find_names(f)
+            inc i
+        }
+        call preprocess()
+        call find_typedefs()
+        call find_structs()
+        mov 0, i
+        loop {
+            cmp hstructs.n, i
+            jge break
+            mov hstructs.s, all
+            mov all[i] as *HStruct, h
+            inc i
+            if h.body != 0 { call read_members(h) }
+        }
+        call ask_types(0)
+        call ask_probes()
+        call ask_types(1)
+        call probe_structs()
+        call ask_about('k')
+        call ask_about('v')
+        call ask_about('w')
+        call ask_about('t')
+        call ask_about('f')
+        # One that a pointer names, with no definition here
+        mov 0, i
+        loop {
+            cmp structs_named.n, i
+            jge break
+            mov structs_named.s, all
+            mov all[i], its
+            mov its, p
+            call new_struct(p, its)
+            inc i
+        }
+        call lay_out()
+        call probe_values()
+
+        mov library_version(pkg0), p
+        mov p, version
+        if version = 0 { lea no_version, version }
+        call print_text("#############################################################\n##  ")
+        call print3(name0, ".j10: written by jp10 header from ", given)
+        call print_text("\n#############################################################\n# Made from: ")
+        call print3(version, "\n# Made by: jp10 header ", name0)
+        call print3(" ", given, "")
+        if pkg0 != 0 { call print3(" ", pkg0, "") }
+        call print_text("\n# Do not change this file: jp10 header --again FILE makes it again,\n")
+        call print_text("# for the version installed.  Lines written by hand go in a second\n")
+        call print_text("# library that uses this one (chapter 9).  The list at the end says\n")
+        call print3("# what was left out, and why.\nlibrary ", name0, "\n")
+        if pkg0 != 0 { call print3("link pkg-config ", pkg0, "\n") }
+        call write_consts()
+        call write_structs()
+        call write_texts()
+        call write_funcs()
+        call write_left()
+        call print_end()
+    }
+}
+
+# jp10 header --again FILE: from its "# Made by:" line
+function header_again {
+    regs  rbx path0 : *u8
+          r12 n     : i64
+          r13 fd    : i32
+          r14 tmp   : *u8
+          rax p     : *u8
+          rcx k     : i64
+          rax r     : i32
+          rdi a     : *u8
+          rsi b     : *u8
+          rdx c     : *u8
+          rdx lp    : *i64
+    stack words : *u8[4]
+          calls_file : *u8
+          line  : i64
+
+    preserve rbx, r12-r14 {
+        mov path, path0
+        mov calls, calls_file
+        mov read_text(path0), p
+        if p = 0 {
+            call anew()
+            call say("cannot read ")
+            call say(path0)
+            call say("\nCheck the name.")
+            call fail()
+        }
+        lea line, lp
+        mov note_at(path0, "# Made by: jp10 header ", lp), p
+        mov 0, n
+        if p != 0 {
+            mov p, rest
+            loop {
+                mov next_word(" \t\r"), p
+                cmp 0, p
+                je break
+                mov p, words[n]
+                inc n
+                cmp 4, n
+            } jl
+        }
+        if n < 2 || n > 3 {
+            call anew()
+            call say(path0)
+            call say(" was not written by jp10 header\nIt has no \"# Made by: jp10 header ...\" line near its top, so there is nothing to make again.")
+            call fail()
+        }
+        mov joined(path0, ".new", "", "", ""), tmp
+        mov tmp, half_again
+        call catch_stops()
+        call half_written(tmp)
+        call atexit(remove_again)
+        mov creat(tmp, 0x1B6), fd         # read and write for all, less the umask
+        if fd < 0 { call cannot_write(tmp) }
+        call dup2(fd, 1)
+        call close(fd)
+        mov words[0], a
+        mov words[1], b
+        mov 0, c
+        if n = 3 { mov words[2], c }
+        call header_run(a, b, c, calls_file)
+        mov rename(tmp, path0), r
+        if r < 0 { call cannot_write(path0) }
+        call half_written(0)
+        mov 0, half_again
+    }
+}
+
+function cannot_write {
+    regs  rbx path0 : reads *u8
+
+    preserve rbx {
+        mov path, path0
+        call anew()
+        call say("cannot write ")
+        call say(path0)
+        call say("\nCheck that you can write to that folder.")
+        call fail()
+    }
+}
+
+function remove_again {
+    if half_again != 0 {
+        call unlink(half_again)
+        call rmdir(half_again)         # C's remove takes an empty folder too
+    }
+}

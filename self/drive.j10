@@ -31,6 +31,7 @@ const   SIGKILL     = 9
         SYMTAB      = 2                # SHT_SYMTAB
         STT_FILE    = 4
         NOTES       = 12               # lines at the top of a description file
+        NFILES      = 13               # jp10 header makes
 
 struct  Action {                       # what the kernel takes
             handler:  u64
@@ -76,8 +77,12 @@ data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE T
         public work_s     : *u8 = 0
         public work_o     : *u8 = 0
         public work_check : *u8 = 0
+        header_files : reads *u8[NFILES] = {
+            "/v.txt", "/cflags.txt", "/h.c", "/h.d", "/h.err", "/tree.txt", "/aux.txt", "/aux.err",
+            "/pp.txt", "/probe", "/probe.c", "/probe.err", "/probe.out" }
 
 buffers act : Action
+        work_files : *u8[NFILES]       # what jp10 header makes there
 
 text    nothing   = ""
         slash_tmp = "/tmp"
@@ -126,19 +131,19 @@ functions
         uses    running
     remove_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    work, work_s, work_o, work_check
+        uses    work, work_s, work_o, work_check, work_files
     callback stopped(rdi sig: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    running, half, work, work_s, work_o, work_check
+        uses    running, half, work, work_s, work_o, work_check, work_files
     callback at_end()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    work_s, work_o, work_check
+        uses    work_s, work_o, work_check, work_files
     public clear_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    work_s, work_o, work_check
+        uses    work_s, work_o, work_check, work_files
     public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
-        uses    stops, running, half, work, work_s, work_o, work_check
+        uses    stops, running, half, work, work_s, work_o, work_check, work_files
     # A folder of its own for a command, in TMPDIR, with the signals held.
     own_folder(rdi kind: reads *u8)
         returns rax path: *u8
@@ -147,18 +152,25 @@ functions
     keep_clean(rdi path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, act
-        uses    stops, stop_set, running, half, work_s, work_o, work_check
+        uses    stops, stop_set, running, half, work_s, work_o, work_check, work_files
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half
+        uses    stops, stop_set, running, half, work_files
+    public header_work()
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_files
+        changes work, work_check, act
+        uses    stops, stop_set, running, half, work_s, work_o, header_files
+    public keep_work()                 # it stays, for a person to look at
+        changes work
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half
+        uses    stops, stop_set, running, half, work_files
     public half_written(rdi path: reads *u8)
         changes half
     made_by_jp10(rdi path: reads *u8)
@@ -544,10 +556,23 @@ function stop_tool {
 }
 
 function remove_work {
-    call unlink(work_s)
-    call unlink(work_o)
-    call unlink(work_check)
-    call rmdir(work)
+    regs  rbx k : i64
+          rdi p : *u8
+
+    preserve rbx {
+        call unlink(work_s)
+        call unlink(work_o)
+        call unlink(work_check)
+        mov 0, k
+        loop {
+            cmp NFILES, k
+            jge break
+            mov work_files[k], p
+            if p != 0 { call unlink(p) }
+            inc k
+        }
+        call rmdir(work)
+    }
 }
 
 function stopped {
@@ -652,6 +677,32 @@ function make_work {
         mov joined(path, "/check", "", "", ""), work_check
         call keep_clean(path)
     }
+}
+
+function header_work {
+    regs  rbx path : *u8
+          r12 k    : i64
+          rsi name : reads *u8
+          rax p    : *u8
+
+    preserve rbx, r12 {
+        mov own_folder("header"), path
+        mov 0, k
+        loop {
+            mov header_files[k], name
+            mov joined(path, name, "", "", ""), p
+            mov p, work_files[k]
+            inc k
+            cmp NFILES, k
+        } jl
+        mov joined(path, "/version.txt", "", "", ""), work_check
+        call keep_clean(path)
+        mov path, made
+    }
+}
+
+function keep_work {
+    mov 0, work
 }
 
 function users_work {
