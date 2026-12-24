@@ -1741,7 +1741,28 @@ Nothing else: no public name was added to a library 1.1.1 had, no system call, n
 
 - Faster (found while planning stage 11): names are found through a table (`name_at` in `src/check.c`), not by going through the lists one by one. A program with `use gtk3`, 19,000 names, is checked in 0.14 s; before, 2.6 s here. `jp10` writes the same assembly and the same messages as before.
 
-**Notes for the next version** (after 1.3).
+**Notes for version 1.4 (not released yet: Ted says when it is tagged, and until then `jp10 --version` prints `JP10 1.3`).** It is 1.4, not 1.3.1, because it has jpterm, new system calls and a new public function. The language is the same.
+
+*Every program 1.3 built that 1.4 refuses.* Looked for in the changes to `src/` and `lib/` since `v1.3`, and by giving both versions the 963 `.j10` files outside `lib/` at `v1.3`: 1.3 passes 234 of them, and 1.4 all but four, which are mdedit's, for its function named `connect` (`attach` now).
+
+- A program or library with a function of its own named as one of the 7 new system calls, `socket`, `connect`, `sendto`, `uname`, `clock_gettime`, `rt_sigprocmask` or `signalfd4`, or that declares C's function of that name itself.
+- A program with `use process` and a function of its own named `run_exec`.
+
+Rename the program's one; the message names it. Only a function clashes with a system call: a variable, a constant, a struct or a register may have such a name. Each of the eight was tried in a small program, which 1.3 takes and 1.4 refuses. No library is new in `lib/`, so none of a program's own is refused for its name.
+
+*Everything since 1.3.*
+
+- New (stage 12): **jpterm,** a terminal window that talks to the X server with system calls only, in `apps/jpterm`, and [docs/jpterm.md](docs/jpterm.md), which also works through a small program with its window library, `xwin`. bash, less, vi and the programs with `use term` are tested in it. `xwin` is not in `lib/` yet ("Later, if needed"). Beside xterm (`bench/jpterm`): 10 MB of text in 99 ms, where xterm takes 311, and no processor time with nothing to do.
+
+- jpterm, **the clipboard:** the left button selects characters, a double click words, a triple click lines. The middle button and Shift+Insert paste what was selected last; Ctrl+Shift+C copies to the clipboard and Ctrl+Shift+V pastes it. A line too long for its row is copied as one. A paste goes in brackets when the program asks for that, and control characters other than tabs are left out of it. A paste may be 64 MB. Tested with xclip, xsel, xterm and another jpterm.
+
+- jpterm, **a double click on a web address** takes all of it, without the `.`, `:` or `?` that ends a sentence. Brackets that are pairs belong to it, as in `https://en.wikipedia.org/wiki/Mercury_(planet)`, but end every other word. This is on purpose, whatever xterm does.
+
+- jpterm, **lines above the screen:** what goes off the top is kept, 32 MB of it, or what `--back MB` says, from 0 (none) to 4,096. 32 MB are about 660,000 lines of source code. Shift+Page Up, Shift+Page Down and the wheel go through them, a key that goes to the program returns to the bottom, and a selection may begin up there. The memory is taken only as lines come, and when it is full the oldest go.
+
+- jpterm, **the wheel on the other screen,** as in less, man or vi: five Up or Down arrow keys for each notch. `ESC [?1007l` turns that off and `ESC [?1007h` on. A program that asks for the mouse gets nothing from the wheel ("Later, if needed").
+
+- jpterm, Caps Lock gives every small letter up to U+FFFF its capital, from Unicode 17's own table. Where keys differ from Xlib's, as with the Turkish `i`, is in `docs/jpterm.md`.
 
 - Fixed (found on Ubuntu in a container whose init collects no orphans): when a signal stopped `jp10 build`, `learn`, `header` or `users`, the `as`, `ld`, `gcc`, `pkg-config` or `find` it ran was stopped, but jp10 waited only for the `sh` between them. The tool went to init, and stayed there as a zombie. Now what `sh` leaves comes to jp10 (`PR_SET_CHILD_SUBREAPER`, set only when it is being stopped), which waits for all of it, on every signal, before it ends. A tool that has not ended after 2 seconds is killed; before, it went on alone. Tests: `tests/tools/noreap`, a parent that collects nobody's children and tells what was left; a zombie counts as stopped, but jp10 may not leave one; a tool that ignores TERM; two broken copies.
 

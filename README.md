@@ -35,24 +35,31 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
     Put it in a register print_end keeps, such as rbx, or preserve it first.
 ```
 
-## Since 1.3, not released yet
+## New in 1.4, not released yet
 
 - **jpterm,** a terminal window that talks to the X server with system
   calls only, no C library: `apps/jpterm`. [docs/jpterm.md](docs/jpterm.md)
   says how to use it, and works through a small program with its window
-  library.
+  library. It has:
+  - copy and paste, with the mouse and with Ctrl+Shift+C and Ctrl+Shift+V;
+  - a double click that takes a whole web address;
+  - the lines that went off the top: 32 MB of them, or what `--back MB` says;
+  - the wheel, which goes through those lines, and in less, man or vi sends
+    arrow keys.
 - `run_exec` in `process`, for a copy that `fork` made: it finds a program
   in `PATH` and becomes it.
 - New system calls: `socket`, `connect`, `sendto`, `uname`,
-  `clock_gettime`, `rt_sigprocmask` and `signalfd4`. A program with a
-  function of its own of one of these names, or with `use process` and its
-  own `run_exec`, has to rename it.
+  `clock_gettime`, `rt_sigprocmask` and `signalfd4`.
 - `--check` works on big programs: the heap's guard mode no longer runs into
   Linux's limit on memory mappings. Above 16,000 pieces in use it says what it
   then catches later than on the guilty line.
 - The heap is faster with many pieces: in `bench/heap`, up to 6 times
   less of the program's own time.
-- Fixes, listed in PLAN.md under "Notes for the next version".
+- Fixes, listed in PLAN.md under "Notes for version 1.4".
+
+One kind of program that 1.3 built is refused: one with a function of its
+own named as one of those seven system calls or, with `use process`,
+`run_exec`. Rename yours.
 
 ## New in 1.3
 
