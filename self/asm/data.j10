@@ -1,0 +1,39 @@
+# The data, buffers and text sections, for self/atest.sh: arrays of numbers
+# and of texts, and a text that nothing uses, which is left out.
+program data
+
+const   SIZE = 3
+
+struct  Pair { a: u16, b: u16 }
+
+data    one    : i8 = -5
+        names  : reads *u8[3] = { "first", shown, "a\tb\"\\\0c" }
+        none   : *Pair = 0
+        nums   : i16[SIZE] = { -1, 2, SIZE * 4 }
+        more   : reads *u8[2] = { "first", "" }
+        zeros  : u64[2] = { 0, 0 }
+
+buffers pairs  : Pair[SIZE]
+        big    : u64[2]
+
+text    shown  = "in an array"
+        unused = "nothing has my address"
+        length = "only my length"
+        called = "in a call\n"
+        taken  = "by lea"
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 p : reads *u8
+
+    mov length.len, n
+    lea taken, p
+    mov names[1], p
+    call write(1, called)
+    call write(1, "here\n")
+    call exit(0)
+}

@@ -186,6 +186,7 @@ struct  public Expr {
             bytes: *u8
             len: i64
             is_public: i64
+            used: i64                    # filled by the lowerer: something has its address
         }
         public Listed { name: reads *u8, line: i64 }
         public Param {
