@@ -1,0 +1,143 @@
+# Calls of JP10 functions, for self/atest.sh: arguments that cross, results
+# kept in registers and in memory and extended, return f(...), a call that
+# never returns, print in all its kinds, and what a library brings with it.
+program calls
+use print
+use callslib
+use calldeep
+
+struct  Cell { small: u8, pad: u8[3], wide: i32, big: i64, next: *Cell }
+
+data    kept   : i64 = 0
+        word   : u16 = 3
+        names  : reads *u8[2] = { "zero", "one" }
+
+buffers cells  : Cell[4]
+        line   : u8[8]
+
+text    title  = "calls\n"
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+        changes rdi
+    third(rdi a: i64, rsi b: i64, rdx c: i64)
+        returns rax i64
+    low(rdi n: i32)
+        returns rax i32
+    byte(rdi n: u8)
+        returns rcx u8
+    twist(rdi a: i64, rsi b: i64, rdx c: i64)
+        returns rax i64
+        changes rdi, rsi, rdx
+    swap(rdi a: i64, rsi b: i64, rdx c: *Cell)
+        returns rax i64
+        changes rdi, rsi, rdx
+    named(rdi n: i64)
+        returns rax r: i64
+        changes rdi
+    fresh(rdi c: *Cell)
+        returns rax *Cell
+    give(r8 c: *Cell, r9 i: i64)
+        changes rax, rcx, rdi, r11
+        changes kept, cells
+    stop(rdi why: i32)
+        returns never
+    pick(rdi n: i64)
+        returns rax i64
+        changes rdi
+    start(r14 argc: i64, r15 argv: **u8)
+
+code
+function twice {
+    add n, n
+    return n
+}
+
+function third {
+    return c
+}
+
+function low {
+    return n
+}
+
+function byte {
+    return n
+}
+
+function twist {
+    return third(c, a, b)
+}
+
+function swap {
+    if a = 0 { return third(b, a, c.big) }
+    return third(c.wide, b, a)
+}
+
+function named {
+    mov twice(n), r
+    mov low(5), r
+    return
+}
+
+function fresh {
+    return c
+}
+
+function give {
+    mov low(1), kept
+    mov low(-1), c.wide
+    mov low(7), c.big
+    mov byte(200), c.small
+    mov byte(200), c.big
+    mov twice(4), kept
+    mov byte(9), cells[i].small
+    mov fresh(c), c.next
+}
+
+function stop {
+    call exit(why)
+}
+
+function pick {
+    if n > 9 { call stop(9) } else {
+        if n = 3 { return twice(n) }
+    }
+    return low(4)
+}
+
+function start {
+    regs  rbx n  : i64
+          r12 w  : i32
+          r13 u  : u64
+          rbp p  : *u8
+          rax t  : i64
+          rdi cp : *Cell
+    stack room : i64
+          got  : i64
+
+    mov argv[0], p
+    lea cells, cp
+    call give(cp, 1)
+    mov twist(1, 2, 3), n
+    mov named(n), n
+    mov pick(3), room
+    call print("n is ", n, "\n")
+    call print(title, names[1], " ", 5, " ", -5, " ", 0xFFFFFFFFFFFFFFFF, "\n")
+    mov low(-3), t
+    mov 6, w
+    mov 7, u
+    call print(w, " ", u, " ", hex(u), " ", char('x'), width(n, 5), width(u, 6), "\n")
+    call print(word, char(word), hex(w), "\n")
+    mov 2, t
+    call print("t ", t, " ", room, "\n")
+    call eprint("to the other\n")
+    mov print("counted\n"), got
+    call shout(3)
+    mov total(4), n
+    mov write(1, title), n
+    mov getpid(), got
+    if got > 0 { call stop(0) }
+    call exit(1)
+}

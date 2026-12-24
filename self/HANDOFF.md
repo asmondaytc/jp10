@@ -8,7 +8,7 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3 is control flow. `if`, loops, the conditional jumps, `break` and `continue` are in; `preserve` and `restore` are not. Its stop is 6,700 words, measured from `b431843`, and 2,401 are used. The listing: 977 files, 803 matched, 174 later, 40 built, none failed. 739 of the matched are files `./jp10` refuses.
+Piece 3 is control flow. `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions and `print` are in; `preserve` and `restore` are not. Its stop is 6,700 words, measured from `b431843`, and 3,393 are used. 1,564 are kept for `preserve`. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,634. The listing: 984 files, 867 matched, 117 later, none failed; 739 of the matched are files `./jp10` refuses. The `.s`: 56 matched, 44 built-later.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 
@@ -16,7 +16,7 @@ Piece 3 is control flow. `if`, loops, the conditional jumps, `break` and `contin
 
 `imul`, `div`, and `fit` are later. An odd index already emits `imulq $scale, %reg, %reg`. That is not the `imul` instruction.
 
-A call that is not a system call is later, including `mov name(...)`.
+A call of C is later, and so is any file that uses C: `start` is `main` there, and the frame is 8 past a multiple of 16. A call that takes or gives a decimal is later too.
 
 `return`, and the `ret` at the end of a function that returns, are in, as of `d2b4365`. `start` still has no `ret`. A function marked `never` has no `ret`. A bare `return` at the end of the body is only the label and `ret`. A `return` that is not last is `jmp .Lname_exit`. A value moves into the result register first. A named stack is given back with `addq` before that `ret`.
 
@@ -32,18 +32,18 @@ Of the 186 files C accepts and that were later before control flow, 134 are prog
 
 | With | Programs | Programs, listing only | Libraries |
 |---|---|---|---|
-| control flow | 10 | 10 | 2 |
-| + calls of JP10 functions | 22 | 65 | 4 |
+| control flow (in) | 10 | 10 | 2 |
+| + calls of JP10 functions (in) | 22 | 65 | 4 |
 | + `preserve` | 27 | 80 | 6 |
 | + `imul`, `fit`, `div` | 64 | 108 | 35 |
 | + C calls and `asm` | 74 | 121 | 43 |
 | + decimals | 134 | 134 | 52 |
 
-This was read from the source, not run. The first row came out exactly.
+This was read from the source, not run. The first two rows came out exactly.
 
 ## Traps
 
-`self/check.j10`'s `lowers` decides whether a function is emitted. `is_lowered` in `self/atest.sh` must allow the same lines. A file the harness compares, and the emitter skips, comes out as an empty function and fails. `lowers` does not see decimals in an `if`; the harness leaves those files out.
+`self/check.j10`'s `lowers` decides whether a function is emitted. `is_lowered` in `self/atest.sh` must allow the same lines. A file the harness compares, and the emitter skips, comes out as an empty function and fails. `lowers` does not see decimals in an `if`; the harness leaves those files out. A function of a library that `lowers` refuses is missing from the `.s`, so `ld` fails; `libs_lowered` in `self/atest.sh` finds those programs, and counts them as `built-later`.
 
 A `regs` or `stack` line may continue on the next line. The harness also skips any code line that contains `:`. That is wider than a real continuation.
 

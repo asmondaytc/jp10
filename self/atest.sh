@@ -4,10 +4,10 @@
 #   sh self/atest.sh
 #
 # The same files as self/ctest.sh.  A file that ./jp10 refuses is compared
-# whatever is in it: nothing of it is lowered.  A file whose code this piece
-# lowers is compared, the listing, and for a program the .s a build writes
-# too.  Any other function body is later.  A file with no function body is compared on
-# the listing only.
+# whatever is in it: nothing of it is lowered.  A file whose code is all in
+# the pieces that are done is compared, the listing; any other is later.  For
+# a program the .s a build writes is compared too, unless a function it
+# reaches in a library is later: that is counted as built-later.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -110,39 +110,34 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
-# Code this piece lowers: system calls, the straight-line instructions,
-# if, loops and jumps.  A block may be written on one line, so a line is cut
-# at its braces.  A regs or stack line may continue on the next line.  A mov
-# of a call stays later, and so does a function with decimals.
+# Is all of this file's code in the pieces that are done?  With names, only
+# those functions of it.  Read from the source, and not asked of the
+# translator, so that one it leaves out by mistake is a failure.
 is_lowered() {
-    awk '
+    awk -v names="${2:-}" '
         BEGIN {
-            while ((getline line < "lib/syscalls.j10") > 0) {
-                if (line ~ /^syscall /) {
-                    sub(/^syscall[ ]+[0-9]+[ ]+/, "", line)
-                    sub(/\(.*/, "", line)
-                    sy[line] = 1
-                }
-            }
+            some = split(names, list, " ")
+            for (i = 1; i <= some; i++) wanted[list[i]] = 1
+            want = 1
         }
-        function one(s,    name) {
+        function one(s) {
             gsub(/^[ \t]+|[ \t]+$/, "", s)
             if (s == "") return
-            if (s ~ /^call /) {
-                name = s
-                sub(/^call[ ]+/, "", name)
-                sub(/\(.*/, "", name)
-                if (!sy[name]) other = 1
-                return
-            }
-            if (s ~ /^(mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) {
-                if (s ~ /^mov[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/ && s !~ /^mov[ \t]+(sizeof|offsetof)[ \t]*\(/) other = 1
-                return
-            }
-            if (s ~ /^return[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/ && s !~ /^return[ \t]+(sizeof|offsetof)[ \t]*\(/) { other = 1; return }
+            if (s ~ /^(call|mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) return
             if (s ~ /^(return|if|else|loop|break|continue)([ \t]|$)/) return
             if (s ~ /^j(e|ne|z|nz|l|le|g|ge|b|be|a|ae|o|no|p|np)([ \t]+(loop|break|continue)([ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?$/) return
             other = 1
+        }
+        # The names a line gives a decimal type.
+        function decimals(s, into,    at, part, m, i) {
+            m = split(s, part, /[,({}]|[ \t]regs[ \t]|[ \t]stack[ \t]/)
+            for (i = 1; i <= m; i++)
+                if (part[i] ~ /[A-Za-z0-9_][ \t]*:.*f(32|64)/) {
+                    at = part[i]
+                    sub(/[ \t]*:.*/, "", at)
+                    sub(/.*[ \t]/, "", at)
+                    into[at] = 1
+                }
         }
         {
             line = $0
@@ -153,12 +148,43 @@ is_lowered() {
             sub(/#.*/, "", line)
             gsub(/^[ \t]+|[ \t]+$/, "", line)
             if (line == "") next
+            if (line ~ /^(const|struct|data|buffers|text|functions)([ \t]|$)/) section = $1
             if (line ~ /^code$/) { incode = 1; next }
-            if (!incode) next
-            if (line ~ /:[ \t]*f(32|64)/) other = 1
-            sub(/^function [A-Za-z0-9_]+/, "", line)
-            if (line ~ /^(regs|stack)[ \t]/) next
-            if (line ~ /:/) next
+            if (!incode && section == "functions") {
+                if (line ~ /^(public[ \t]+)?[A-Za-z_][A-Za-z0-9_]*\(/) {
+                    fn = line
+                    sub(/^public[ \t]+/, "", fn)
+                    sub(/\(.*/, "", fn)
+                }
+                if (line !~ /^(changes|uses)/ && line ~ /xmm|f32|f64/) dec[fn] = 1
+                next
+            }
+            if (!incode) {
+                decimals(line, dec)
+                if (line ~ /=[ \t]*-?[0-9]+\.[0-9]/) {
+                    fn = line
+                    sub(/[ \t]*[:=].*/, "", fn)
+                    sub(/.*[ \t]/, "", fn)
+                    dec[fn] = 1
+                }
+                next
+            }
+            if (line ~ /^function /) {
+                fn = line
+                sub(/^function[ \t]+/, "", fn)
+                sub(/[^A-Za-z0-9_].*/, "", fn)
+                want = some == 0 || (fn in wanted)
+                if (want && (fn in dec)) other = 1
+                split("", own)
+                sub(/^function [A-Za-z0-9_]+/, "", line)
+            }
+            if (!want) next
+            if (line ~ /^(regs|stack)[ \t]/ || line ~ /:/) { decimals(line, own); next }
+            words = line
+            if (words ~ /xmm|[0-9]\.[0-9]/) other = 1
+            gsub(/[^A-Za-z0-9_]+/, " ", words)
+            nw = split(words, word, " ")
+            for (i = 1; i <= nw; i++) if ((word[i] in dec) || (word[i] in own)) other = 1
             # A call that goes over lines is one statement.
             whole = whole " " line
             opened = gsub(/\(/, "(", whole)
@@ -169,6 +195,29 @@ is_lowered() {
         }
         END { exit other ? 1 : 0 }
     ' "$1"
+}
+
+# Does this file, or a library it uses, have a function of C?  stage_of has
+# listed them.
+uses_c() {
+    {
+        printf '%s\n' "$1"
+        cut -f 2 "$tmp/closure"
+        sed 's|.*|lib/&.j10|' "$tmp/seen"
+    } | while IFS= read -r one; do
+        [ -f "$one" ] && grep -E -q '^(functions)?[[:space:]]*(public )?c [a-z_A-Z0-9]+\(' "$one" && echo c
+    done | grep -q c
+}
+
+# Is every function in the .s that a library brought, in the pieces done?
+# The .s of ./jp10 names the files, and the functions the program reaches.
+libs_lowered() {
+    reached=$(sed -n 's/^\t\.type\t\(.*\), @function$/\1/p' "$1" | tr '\n' ' ')
+    sed -n 's/^\t\.file\t[0-9]* "\(.*\)"$/\1/p' "$1" | sed 1d > "$tmp/libfiles"
+    while IFS= read -r one; do
+        unit=$(basename "$one" .j10)
+        is_lowered "$one" "$(printf '%s' " $reached" | sed "s/ $unit\\./ /g")" || return 1
+    done < "$tmp/libfiles"
 }
 
 mkdir -p "$tmp/bin"
@@ -188,6 +237,7 @@ later=0
 fail=0
 n=0
 built=0
+slater=0
 refused=0
 
 while IFS= read -r path; do
@@ -204,7 +254,7 @@ while IFS= read -r path; do
     body=0
     if has_body "$path"; then
         body=1
-        if [ "$cs" -eq 0 ] && ! is_lowered "$path"; then
+        if [ "$cs" -eq 0 ] && { uses_c "$path" || ! is_lowered "$path"; }; then
             later=$((later + 1))
             continue
         fi
@@ -261,6 +311,13 @@ while IFS= read -r path; do
             : > "$tmp/c.s"
             : > "$tmp/j.s"
         fi
+        # ./jp10 has the whole path of lib/ in it, and self/check does not.
+        sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/c.s"
+        if ! libs_lowered "$tmp/c.s"; then
+            slater=$((slater + 1))
+            match=$((match + 1))
+            continue
+        fi
         if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
             && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
             [ "$cbs" -ne 0 ] || built=$((built + 1))
@@ -284,5 +341,6 @@ echo "match $match"
 echo "refused $refused"
 echo "later $later"
 echo "built $built"
+echo "built-later $slater"
 echo "fail $fail"
 [ "$fail" -eq 0 ]

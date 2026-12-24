@@ -1,0 +1,22 @@
+# What callslib.j10 uses, so the .s has it before callslib.
+library calldeep
+
+data    public depth : i32 = 2
+buffers public pit   : i64[2]
+text    public floor = "the floor\n"
+        never_said   = "nothing says this"
+
+functions
+    public dig(rdi n: i32)
+        returns rax i32
+    public fill_in(rdi n: i64)
+        returns rax i64
+
+code
+function dig {
+    return n
+}
+
+function fill_in {
+    return n
+}

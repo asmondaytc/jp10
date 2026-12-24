@@ -1,0 +1,57 @@
+# The library of calls.j10 and reach.j10: a private function, some that
+# nothing reaches, a library of its own, and names in every section.
+library callslib
+use calldeep
+
+data    public seen : i64 = 0
+        hidden : u8[3] = { 1, 2, 3 }
+        words  : reads *u8[2] = { "a", bang }
+
+buffers tally  : i64[4]
+
+text    bang   = "!\n"
+        unused = "unused in callslib"
+        public motto = "nobody reads this"
+
+functions
+    public shout(rdi times: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11
+        changes seen, pit
+        uses    words, depth
+    public total(rdi n: i64)
+        returns rax i64
+        changes rdi
+        changes tally
+    public lonely()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11
+    half(rdi n: i64)
+        returns rax i64
+        changes rdi
+
+code
+function shout {
+    regs rax w : reads *u8
+
+    add times, seen
+    mov dig(depth), pit[1]
+    mov words[1], w
+    call write(1, w, 2)
+    call write(1, floor)
+}
+
+function total {
+    mov half(8), tally[2]
+    mov tally[2], n
+    return half(n)
+}
+
+function lonely {
+    call write(1, "never\n")
+    return fill_in(4)
+}
+
+function half {
+    sar 1, n
+    return n
+}

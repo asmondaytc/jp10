@@ -76,3 +76,17 @@ The arguments of a system call were loaded from left to right. `write(c, b, a)` 
 The data section was wrong in the same way: in a program's `.s`, a text or a string in an array became a number, and a text that nothing uses was written. The listing and the `.s` had a writer each for the three sections. There is one now, in `gasb`, as for the functions, and it numbers the strings of data first. The functions are lowered once and thrown away, to see which texts they use. `self/asm/data.j10` has the cases. This made the checker 1,139 words shorter, so piece 2 is at 10,534. `sh self/test.sh`: checker 979 files, listing 979 files, 805 matched, 739 refused, 174 later, 42 built, none failed.
 
 `start`'s arguments were never loaded: the count is at the stack pointer, and the list 8 bytes after it. `emit_open` does it now, and `self/asm/entry.j10` has the case. That is 100 words more, so piece 2 is at 10634. `sh self/test.sh`: checker 980 files, listing 980 files, 806 matched, 739 refused, 174 later, 43 built, none failed.
+
+## Piece 3, calls of JP10 functions
+
+`call f(...)`, `mov f(...), place` and `return f(...)`: in, for functions of the file, of a library, and system calls. So are `print` and `eprint`, which are the calls the checker makes of them. The result is extended into its place, through `r11` when that is in memory. A call that never returns ends its block, so no jump comes after it. A call of C, a file that uses C, and a call that takes or gives a decimal stay later.
+
+A `.s` has the libraries now: a `.file` for each, after those it uses, then the data of every file, the buffers, the texts that something uses, and the functions the program reaches. A listing has only the file asked about.
+
+The harness counts the two apart. `later` is a file whose listing is not compared. `built-later` is a program whose listing matches, and whose `.s` has a library function that is later, such as `print.put_text`, which has a `preserve`. It is read from the source of the functions in C's `.s`, and not asked of the translator. `./jp10` has the whole path of `lib/` built in, and `self/check` says `lib/`, so the harness takes the folder off in the `.file` lines of C's `.s`.
+
+The test programs are `self/asm/calls.j10` and `reach.j10`, with `callslib.j10` and `calldeep.j10`. Six mutants of the new code were tried, and all six fail: the library's name left off, the libraries in the wrong order, a result not sign-extended, a call that never returns forgotten, every library function written out, and the wrong register stored.
+
+Growth of `self/check.j10` since `c871cf3` is 260 lines, 992 words. The stop for calls was 2,735: what control flow left of piece 3's 6,700, less 1,564 for `preserve`. Piece 3 is at 3,393.
+
+`sh self/test.sh`: reader 1029 files, parser 978, checker 984 files, all matched. Listing: 984 files, 867 matched, 739 refused, 117 later. `.s`: 56 matched, 44 built-later. None failed.
