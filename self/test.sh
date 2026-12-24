@@ -68,8 +68,8 @@ xargs -L 1 -P "$JOBS" sh -c '
     echo $? > "$parts/$0.$1.status"
 ' < "$parts/work"
 
-# The parts of one script as one report.  A count is added up, and so is a line
-# of a table.  Anything else, such as a file that fails, is printed as it is.
+# The parts of one script as one report.  A count is added up.  Anything else,
+# such as a file that fails, is printed as it is.
 report() {
     script=$1
     n=$2
@@ -87,25 +87,15 @@ report() {
     done
     awk '
         function item(s) { if (!(s in seen)) { seen[s] = 1; order[++n] = s } }
-        /^(ok|failed|building the JP10 checker)$/ { table = ""; next }
-        /^later, .*:$/ { table = $0; item($0); next }
-        table != "" && /^ +[0-9]+ / {
-            text = $0
-            sub(/^ +[0-9]+ /, "", text)
-            if (!((table, text) in sum)) row[table, ++rows[table]] = text
-            sum[table, text] += $1
-            next
-        }
-        { table = "" }
+        /^(ok|failed|building the JP10 checker)$/ { next }
         /^(where and public|regs)$/ { item($0); next }
         /^[a-z-]+ [0-9]+$/ { item($1); count[$1] += $2; next }
         { print }
         END {
             for (i = 1; i <= n; i++) {
                 s = order[i]
-                if (s in count) { print s, count[s]; continue }
-                print s
-                for (k = 1; k <= rows[s]; k++) printf "%7d %s\n", sum[s, row[s, k]], row[s, k]
+                if (s in count) print s, count[s]
+                else print s
             }
         }
     ' "$parts/all"

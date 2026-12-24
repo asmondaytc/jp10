@@ -283,6 +283,8 @@ In: `jp10 header NAME HEADER [PKG]` and `jp10 header --again FILE`. `self/header
 
 `./jp10 regs` prints its `use` lines and then works out the stack, so a program refused for its stack still has them. `self/check` tested the stack first, and printed none. `regs_run` has the C order now. `self/broken.sh` has `regs:NAME` for `regs` on a test.
 
+`self/ctest.sh` had seen the difference, and called it later: while the port was half done, a refused file only failed when its message was in a list of those that were in. The lists are gone. Every file has to match on all it prints and its status, refused or not, with `check`, `where`, `public` and `regs`.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
