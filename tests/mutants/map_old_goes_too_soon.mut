@@ -1,0 +1,10 @@
+# The old line map goes before as runs, so a program that stays has none.
+file main.c
+old
+     * No -g for as: the .loc lines already say which source line each
+new
+     */
+    clear_map(map);
+    /*
+     * No -g for as: the .loc lines already say which source line each
+end

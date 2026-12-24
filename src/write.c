@@ -553,8 +553,9 @@ static void emit_data(Output *out, const DataItem *d)
  * The strings written on one source line go straight after that line's
  * instructions, in the read-only section, and then the code goes on in
  * .text.  So the .s file and "jp10 asm" both show where each one lives.
+ * Returns whether there was one.
  */
-static void emit_line_strings(Output *out, const Lowered *low, int line, char *done)
+static int emit_line_strings(Output *out, const Lowered *low, int line, char *done)
 {
     int i, first = 1;
 
@@ -572,6 +573,7 @@ static void emit_line_strings(Output *out, const Lowered *low, int line, char *d
     }
     if (!first)
         emit(out, line, 0, ".text", "");
+    return !first;
 }
 
 /* ------------------------------------------------------------------ */
@@ -597,7 +599,9 @@ static int is_gas_word(int c)
  * in another section, or read by as another time or not at all. */
 typedef struct {
     int away;                   /* in another section than .text */
+    int was_away;               /* the same of the one before, for .previous */
     unsigned long long pushed;  /* by .pushsection: away for each, the last lowest */
+    unsigned long long was_pushed;
     int skips;                  /* .if without its .endif */
     int repeats;                /* .rept, .irp or .macro without its end */
     int comment;                /* a comment that goes on */
@@ -619,7 +623,10 @@ static void follow_directive(AsmOpen *o, const char *word, size_t n, const char 
 {
     size_t arg = 0;
     int text;                   /* what follows names .text itself */
+    int to = -1;                /* the section from now on: away, or not */
 
+    if (*rest == '"')
+        rest++;
     while (is_gas_word((unsigned char)rest[arg]))
         arg++;
     text = is_word(rest, arg, ".text");
@@ -636,21 +643,38 @@ static void follow_directive(AsmOpen *o, const char *word, size_t n, const char 
             o->skips--;
     } else if (o->repeats > 0) {
         return;                 /* it comes and goes with what repeats it */
-    } else if (is_word(word, n, ".pushsection")) {
-        o->pushed = o->pushed << 1 | (unsigned)o->away;
-        o->away = !text;
     } else if (is_word(word, n, ".popsection")) {
         o->away = (int)(o->pushed & 1);
+        o->was_away = (int)(o->was_pushed & 1);
         o->pushed >>= 1;
+        o->was_pushed >>= 1;
+    } else if (is_word(word, n, ".pushsection")) {
+        o->pushed = o->pushed << 1 | (unsigned)o->away;
+        o->was_pushed = o->was_pushed << 1 | (unsigned)o->was_away;
+        to = !text;
     } else if (is_word(word, n, ".section")) {
-        o->away = !text;
+        to = !text;
     } else if (is_word(word, n, ".text") || is_word(word, n, ".subsection")) {
-        o->away = arg > 0 && !is_word(rest, arg, "0");
+        to = arg > 0 && !is_word(rest, arg, "0");   /* .text 1 is not where .text is */
     } else if (is_word(word, n, ".previous")) {
-        o->away = !o->away;
+        to = o->was_away;
     } else if (is_word(word, n, ".data") || is_word(word, n, ".bss")) {
-        o->away = 1;
+        to = 1;
     }
+    if (to >= 0) {
+        o->was_away = o->away;
+        o->away = to;
+    }
+}
+
+/* jp10 has put a text in .rodata, and then written .text: as goes there too,
+ * but where it skips lines or keeps them for later. */
+static void follow_own_text(AsmOpen *o)
+{
+    if (o->skips > 0 || o->repeats > 0 || o->comment)
+        return;
+    o->away = 0;
+    o->was_away = 1;
 }
 
 /* May a label stand before each line of this text, from an asm block?  Not
@@ -898,6 +922,7 @@ static Output build_output(const Lowered *low)
         int labels = 1;         /* does the code here have labels for the map? */
 
         memset(&open, 0, sizeof open);
+        open.was_away = i == 0;         /* before the first one is the data */
 
         cur_file = f->file;
         emit(&out, f->line, 0, ".text", "");
@@ -956,8 +981,9 @@ static Output build_output(const Lowered *low)
                 emit(&out, s->line, 0, ".cfi_restore_state", "");
 
             /* After the last step of a line, the strings it uses. */
-            if (j + 1 == f->nsteps || f->steps[j + 1].line != s->line)
-                emit_line_strings(&out, low, s->line, done);
+            if ((j + 1 == f->nsteps || f->steps[j + 1].line != s->line)
+                && emit_line_strings(&out, low, s->line, done))
+                follow_own_text(&open);
         }
 
         func_end[i] = emit_map_label(&out, f->end_line);

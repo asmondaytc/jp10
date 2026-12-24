@@ -173,10 +173,14 @@ stopped() {     # TOOL PROGRAM SIGNAL NUMBER
     echo "jplmap 1" > "$D/$2.jplmap"
     try "stopped by $3 while $1 works" "$2" $((128 + $4)) \
         "$NOREAP" "$D/left" $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$2.j10"
-    if why=$(gone) && [ ! -e "$D/$2" ] && [ -z "$(maps)" ]; then
-        pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, nor a line map"
+    # (the old line map goes when the program does, just before ld or gcc)
+    left='nor a line map'
+    old=
+    [ "$1" != as ] || { left='and the old line map does'; old=$D/$2.jplmap; }
+    if why=$(gone) && [ ! -e "$D/$2" ] && [ "$(maps)" = "$old" ]; then
+        pass "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, $left"
     else
-        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, nor a line map" "$why" "$(ls -l "$D/$2" 2>&1)" "$(maps)"
+        fail "stopped by $3 while $1 works: $1 is stopped too, and no half a program stays, $left" "$why" "$(ls -l "$D/$2" 2>&1)" "$(maps)"
         kill "$(cat "$D/tool")" 2> /dev/null
     fi
 }
@@ -355,11 +359,14 @@ neither() {
     fi
 }
 "$JP10" build "$D/plain.j10"
-rm "$D/plain"
-sp=' '
+before=$(cat "$D/plain" "$map" | cksum)
 fake as 'exit 1'
-neither "an as that fails" "jp10: error: as could not assemble the program:$sp
-    This is a bug in jp10; jp10 asm plain.j10 shows all of it."
+try "an as that fails" plain 1 "$JP10" build "$D/plain.j10"
+if [ "$(cat "$D/plain" "$map" 2>&1 | cksum)" = "$before" ] && [ "$(maps)" = "$map" ]; then
+    pass "an as that fails leaves the program and its line map as they were"
+else
+    fail "an as that fails leaves the program and its line map as they were" "$(maps)" "$(cat "$D/said")"
+fi
 PATH=$SYSTEM_PATH
 "$JP10" build "$D/plain.j10"
 rm "$D/plain"

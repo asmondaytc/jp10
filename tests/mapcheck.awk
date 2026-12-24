@@ -36,15 +36,67 @@ what == "locals" {
     next
 }
 
-# How many more words of the text begin one of these than end one?
-function opens(text,   n) {
-    n = gsub(/\.pushsection|\.if|\.macro|\.rept|\/\*/, "", text)
-    return n - gsub(/\.popsection|\.endif|\.endm|\.endr|\*\//, "", text)
+# The .s: after which lines of the source jp10 wrote .text, after a text of
+# its own.  (A .text that an asm block has is at a line of that block.)
+what == "own" {
+    if ($1 == ".loc")
+        own_line = $2 SUBSEP $3
+    else if ($0 == "\t.text")
+        own_text[own_line] = 1
+    next
 }
+
+# What one line of an asm block leaves: in another section (away), in lines
+# that as skips or repeats, or in a comment.
+function follow(text,   n, i, k, part, word, now) {
+    gsub(/"\.text"/, ".text", text)
+    gsub(/"[^"]*"/, "", text)
+    gsub(/\$'.'/, "", text)
+    sub(/#.*/, "", text)
+    if (comment) {
+        if (!match(text, /\*\//))
+            return
+        comment = 0
+        text = substr(text, RSTART + 2)
+    }
+    gsub(/\/\*.*\*\//, " ", text)
+    if (match(text, /\/\*/)) {
+        comment = 1
+        text = substr(text, 1, RSTART - 1)
+    }
+    n = split(text, part, ";")
+    for (i = 1; i <= n; i++) {
+        sub(/^[ \t]*([A-Za-z_.0-9]+:[ \t]*)*/, "", part[i])
+        word[1] = word[2] = ""
+        split(part[i], word, /[ \t,]+/)
+        k = word[1]
+        if (k ~ /^\.(macro|rept|irp|irpc)$/) repeats++
+        else if (k ~ /^\.(endm|endr)$/) repeats--
+        else if (k ~ /^\.if/) skips++
+        else if (k == ".endif") skips--
+        else if (repeats > 0) continue
+        else if (k == ".popsection") {
+            away = kept_away[pushes]
+            was_away = kept_was[pushes--]
+        } else if (k ~ /^\.(section|pushsection|previous|text|subsection|data|bss)$/) {
+            if (k == ".pushsection") {
+                kept_away[++pushes] = away
+                kept_was[pushes] = was_away
+            }
+            now = 1
+            if (k == ".previous") now = was_away
+            else if (k ~ /section$/ && k != ".subsection") now = word[2] != ".text"
+            else if (k == ".text" || k == ".subsection") now = word[2] + 0 != 0
+            was_away = away
+            away = now
+        }
+    }
+}
+function is_open() { return away || skips > 0 || repeats > 0 || comment }
 
 # The source, "FILE<tab>LINE<tab>TEXT": and in an asm block where a directive
 # changes the section, or what as reads, every line is the first of it; so is
-# all from one that opens something to the end of the one that closes it.
+# all from one that leaves something open to the end of the one that closes it.
 what == "source" {
     split($0, part, "\t")
     n = part[1]
@@ -52,32 +104,43 @@ what == "source" {
     text = $0
     sub(/^[^\t]*\t[^\t]*\t/, "", text)
     source[n, line] = text
+    if (text ~ /^[ \t]*function[ \t]/) {
+        away = pushes = skips = repeats = comment = 0
+        # before the first one is the data; the program is file 1
+        was_away = n == 1 && !nstarts++
+    }
     if (in_asm) {
         in_block[n, line] = 1
         if (text ~ /^[ \t]*}[ \t]*(#.*)?$/) {
-            if (odd)
+            if (odd || was_open)
                 for (k = asm_from; k < line; k++)
                     first_of[n, k] = was_open ? open_from : asm_from
-            if (depth > 0 && !was_open)
+            if (is_open() && !was_open)
                 open_from = asm_from
             in_asm = 0
-        } else if (text ~ /(^|[ \t;:])\.(section|pushsection|popsection|previous|text|data|bss|macro|rept|irp|if|else|endif)([ \t]|$)/ \
-                   && text !~ /\.ascii/)
-            odd = 1
-        depth += opens(text)
-        if (text ~ /\/\*|\*\//)
-            odd = 1
-        if (depth > 0)
-            first_of[n, line] = was_open ? open_from : asm_from
+        } else {
+            if (text ~ /(^|[ \t;:])\.(section|pushsection|popsection|previous|text|subsection|data|bss|macro|rept|irp|if|else|endif)([ \t]|$)/ \
+                && text !~ /\.ascii/)
+                odd = 1
+            if (text ~ /\/\*|\*\//)
+                odd = 1
+            follow(text)
+        }
     } else if (text ~ /^[ \t]*asm[ \t].*{[ \t]*(#.*)?$/) {
         in_asm = 1
         odd = 0
         asm_from = line + 1
-        was_open = depth > 0
-    } else if (depth > 0) {
-        first_of[n, line] = open_from
-        if (text ~ /^[ \t]*loop([ \t]|$)/)
-            loops_between++
+        was_open = is_open()
+    } else {
+        if (is_open()) {
+            first_of[n, line] = open_from
+            if (text ~ /^[ \t]*loop([ \t]|$)/)
+                loops_between++
+        }
+        if ((n, line) in own_text && skips <= 0 && repeats <= 0 && !comment) {
+            away = 0
+            was_away = 1
+        }
     }
     next
 }

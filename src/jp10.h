@@ -1007,6 +1007,9 @@ void write_listing(FILE *out, const Lowered *low, const Source *src);
  * jp10 did not make. */
 void check_map(const char *map, const char *path);
 
+/* The old map goes, and none is left if the build ends before write_map. */
+void clear_map(const char *map);
+
 /* Write it, once the program is linked.  kind is what "build" says. */
 void write_map(const char *map, const char *program, const char *o_file, const Lowered *low,
                const char *kind, void (*done)(void));

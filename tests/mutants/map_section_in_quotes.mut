@@ -1,0 +1,7 @@
+# .section ".text" is taken for another section.
+file write.c
+old
+    if (*rest == '"')
+        rest++;
+new
+end

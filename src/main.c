@@ -818,10 +818,6 @@ static char *build(const char *path)
     if (fclose(f) != 0)
         error_plain("cannot write %s\nCheck that the disk is not full.", s_file);
 
-    /* The old map: from here on a build that fails leaves none. */
-    if (unlink(map) != 0 && errno != ENOENT)
-        error_plain("cannot write %s\nCheck that you can write to that folder.", shown_path(map));
-
     /*
      * No -g for as: the .loc lines already say which source line each
      * instruction came from, and -g would point gdb at the .s file.
@@ -841,6 +837,9 @@ static char *build(const char *path)
         free(said);
     }
 
+    /* The old map goes when the program does: from here on a build that fails
+     * leaves none. */
+    clear_map(map);
     half_written(base);             /* while ld writes it, and until it has its map */
     if (!low->uses_c) {
         sprintf(cmd, "ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);

@@ -203,7 +203,7 @@ static uint64_t elf_address(const Elf *e, const char *name)
 /* Writing the map                                                    */
 /* ------------------------------------------------------------------ */
 
-static char *half_map;          /* the new map, until it has its name */
+static const char *volatile half_map;   /* the new map, until it has its name */
 
 void remove_half_map(void)
 {
@@ -248,6 +248,13 @@ void check_map(const char *map, const char *path)
         error_plain("cannot make the line map %s: there is a file of that name, and jp10 did not "
                     "make it\nThe map goes beside %s, named after it.  Rename that file, or "
                     "delete it if you do not need it.", shown_path(map), shown_path(path));
+}
+
+void clear_map(const char *map)
+{
+    half_map = map;
+    if (unlink(map) != 0 && errno != ENOENT)
+        error_plain("cannot write %s\nCheck that you can write to that folder.", shown_path(map));
 }
 
 static void cannot_write(const char *map)

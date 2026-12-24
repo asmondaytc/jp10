@@ -1652,9 +1652,9 @@ check_files() {     # JP10
 
 # the line map (section 35)
 check_map() {       # JP10
-    sh tests/mapcheck.sh "$1" "$OUT/map-files" tests/map/loops.j10 tests/map/sections.j10 > "$OUT/map-files.out" 2>&1
+    sh tests/mapcheck.sh "$1" "$OUT/map-files" tests/map/loops.j10 tests/map/sections.j10 tests/map/away.j10 > "$OUT/map-files.out" 2>&1
     why=$(sed -n '/^FAIL/{n;s/^ *//p;}' "$OUT/map-files.out" | head -1)
-    [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 2 ]
+    [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 3 ]
 }
 
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
