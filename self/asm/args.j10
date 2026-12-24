@@ -2,7 +2,7 @@
 # still reads, in circles, extended where they are, and through addresses.
 program args
 
-struct  Two { a: *u8, n: i64 }
+struct  Two { a: *u8, n: i64, f: i32, pad: i32 }
 
 data    size : i64 = 3
         fd   : i32 = 1
@@ -23,6 +23,10 @@ functions
     through(rdi p: *Two, rsi i: i64, rdx q: *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
     circle(rdi p: *Two, rsi q: *Two)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    knot(rdi p: *Two, rsi q: *Two)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    first(r8 a: *u8, r9 f: i32)
         changes rax, rcx, rdx, rsi, rdi, r11
     names(rdx i: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
@@ -51,6 +55,17 @@ function through {
 
 function circle {
     call write(1, q.a, p.n)
+}
+
+# A circle through memory: each address is in the other's register.
+function knot {
+    call write(q.f, p.a, 3)
+}
+
+# Registers go before a number, and move whole.
+function first {
+    call write(f, a, 3)
+    call write(1, a, 3)
 }
 
 function names {

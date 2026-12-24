@@ -90,3 +90,11 @@ The test programs are `self/asm/calls.j10` and `reach.j10`, with `callslib.j10` 
 Growth of `self/check.j10` since `c871cf3` is 260 lines, 992 words. The stop for calls was 2,735: what control flow left of piece 3's 6,700, less 1,564 for `preserve`. Piece 3 is at 3,393.
 
 `sh self/test.sh`: reader 1029 files, parser 978, checker 984 files, all matched. Listing: 984 files, 867 matched, 739 refused, 117 later. `.s`: 56 matched, 44 built-later. None failed.
+
+## The fixes to piece 2, each with a test that fails without it
+
+The translator from before each fix was built again and run on that fix's test: `3e2786c` on `args.j10`, `ea30ed7` on `data.j10`, `c3c2dbf` on `entry.j10`. Each gives another listing than `./jp10`. With the fix, each agrees.
+
+A fix has more than one part, so `sh self/broken.sh` breaks them one line at a time: 25 lines, in copies of `self/check.j10`, each compared with `./jp10` on the listing and the `.s` of its test. The first run missed three. `args.j10` had no circle through memory, no 32-bit register that moves whole, and no register that goes before a number; it has now. `entry1.j10` is new: a `start` with no stack names. So is `argslib.j10`: a library shown on its own, with private names. All 25 are caught. The script first checks that the copy with nothing broken agrees. It takes about 15 seconds, and is not part of the gate.
+
+`sh self/test.sh`: listing 986 files, 869 matched, 739 refused, 117 later; `.s` 57 matched, 44 built-later. None failed.

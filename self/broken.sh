@@ -1,0 +1,133 @@
+#!/bin/sh
+# self/broken.sh - does a test fail without the fix it is for?
+#
+#   sh self/broken.sh
+#
+# Each row below breaks one line of a copy of self/check.j10, builds the copy,
+# and compares it with ./jp10 on the test named: the listing, and the .s of a
+# program.  The two have to differ.  The copy as it is has to agree on every
+# test first, or a difference would say nothing.  It is not part of
+# self/test.sh: run it after changing a function named here, or its test.
+# JP10_JOBS is how many run at once, 4 unless it is set.
+
+cd "$(dirname "$0")/.." || exit 2
+mkdir -p self/scratch
+export TMPDIR=self/scratch
+
+# row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
+rows() {
+    # A system call's arguments, in an order that loses none
+    row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
+    row args next_move 'if isr = pass {' 'if pass = 0 {'
+    row args swap_regs 'mov b, pl.addr_reg' 'mov a, pl.addr_reg'
+    row args swap_regs 'if pl.addr_reg = b { mov a, pl.addr_reg }' ''
+    row args swap_regs 'if pl.reg = b { mov a, pl.reg }' ''
+    row args at_home 'inc w.nlast' ''
+    row args put_move 'if m0.v.pl.kind = P_REG { mov 64, w }' ''
+    row args drop_move 'mov w.wait[n], m' 'mov w.wait[0], m'
+    row argslib take_move 'mov sym_name(p0, te.name, te.is_public), nm' 'mov te.name, nm'
+    # The data, buffers and text sections
+    row data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
+    row data put_item 'if te != 0 {' 'if size0 = 99 {'
+    row data number_data 'inc n0' ''
+    row data number_data 'if te != 0 { mov 1, te.used }' ''
+    row data take_move 'mov 1, te.used' ''
+    row data stack_as_reg 'mov 1, te.used' ''
+    row data put_texts 'if ent.used != 0 || lo0.alone != 0 {' 'if i >= 0 {'
+    row data put_data 'call put_head(nm, whole, size)' 'call put_head(nm, size, size)'
+    row argslib put_texts 'if ent.used != 0 || lo0.alone != 0 {' 'if ent.used != 0 {'
+    row argslib put_data 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
+    row argslib put_bufs 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
+    # The arguments of start
+    row entry emit_open 'mov d.nparams, n' 'mov 0, n'
+    row entry emit_open 'if n > 1 {' 'if n > 2 {'
+    row entry emit_open '8(%rsp), ' '16(%rsp), '
+    row entry1 emit_open 'if hold > 0 || n > 0 {' 'if hold > 0 {'
+    row entry1 emit_open 'if y = 1 && p0.with_c = 0 {' 'if p0.with_c = 0 {'
+}
+
+# The .s that TRANSLATOR builds, or nothing.
+assembly() {
+    mkdir -p "$3"
+    cp self/asm/*.j10 "$3/"
+    AS_SAVE=$4 PATH="$PWD/$top/bin:$PATH" timeout 20 "$1" build "$3/$2.j10" > /dev/null 2>&1
+    rm -rf "$3"
+}
+
+# Do ./jp10 and TRANSLATOR agree on TEST?
+agree() {
+    ./jp10 asm "self/asm/$2.j10" > "$3/c.out" 2>&1 || { echo "./jp10 refuses $2"; exit 2; }
+    timeout 20 "$1" asm "self/asm/$2.j10" > "$3/j.out" 2>&1
+    cmp -s "$3/c.out" "$3/j.out" || return 1
+    grep -q '^program ' "self/asm/$2.j10" || return 0
+    # The same folder for both: its name is in the .s.
+    rm -f "$3/c.s" "$3/j.s"
+    assembly ./jp10 "$2" "$3/b" "$3/c.s"
+    assembly "$1" "$2" "$3/b" "$3/j.s"
+    [ -f "$3/c.s" ] || { echo "no .s of $2"; exit 2; }
+    cmp -s "$3/c.s" "$3/j.s"
+}
+
+if [ "${1:-}" = one ]; then
+    top=$2
+    here=$top/$3
+    IFS='	' read -r test func old new < "$here/row"
+    cp self/*.j10 "$here/"
+    F=$func O=$old N=$new awk '
+        BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
+        $0 == "function " f " {" { in_it = 1 }
+        in_it && (at = index($0, o)) { $0 = substr($0, 1, at - 1) n substr($0, at + length(o)); hits++ }
+        $0 == "}" { in_it = 0 }
+        { print }
+        END { exit hits == 1 ? 0 : 1 }
+    ' self/check.j10 > "$here/check.j10" || { echo "BAD ROW  $test, $func: $old"; exit; }
+    if ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
+        echo "BAD ROW  $test, $func: $old"
+        sed 's/^/    /' "$here/built" | head -n 4
+    elif agree "$here/check" "$test" "$here"; then
+        echo "MISSED   $test, $func: $old"
+    else
+        echo "caught   $test, $func: $old"
+    fi
+    rm -rf "$here"
+    exit
+fi
+
+top=$(mktemp -d)
+trap 'rm -rf "$top"' EXIT
+mkdir "$top/bin" "$top/whole"
+cat > "$top/bin/as" << 'END'
+#!/bin/sh
+for a in "$@"; do
+    case $a in
+        *.s) cp "$a" "$AS_SAVE" ;;
+    esac
+done
+exec /usr/bin/as "$@"
+END
+chmod +x "$top/bin/as"
+
+n=0
+row() {
+    n=$((n + 1))
+    mkdir "$top/$n"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" > "$top/$n/row"
+    echo "$1" >> "$top/tests"
+}
+rows
+
+cp self/*.j10 "$top/whole/"
+./jp10 build "$top/whole/check.j10" || exit 2
+for test in $(sort -u "$top/tests"); do
+    if ! agree "$top/whole/check" "$test" "$top/whole"; then
+        echo "FAIL $test: ./jp10 and self/check differ with nothing broken"
+        exit 1
+    fi
+done
+
+seq 1 "$n" | xargs -P "${JP10_JOBS:-4}" -I{} sh self/broken.sh one "$top" {} > "$top/said"
+sort "$top/said"
+caught=$(grep -c '^caught' "$top/said")
+echo "broken $n"
+echo "caught $caught"
+[ "$caught" -eq "$n" ]

@@ -1,0 +1,18 @@
+# start with the count alone, and no stack names: the load is the first thing
+# in the frame, and has a .loc of its own.  Only start loads its arguments so.
+program entry1
+
+functions
+    leave(rdi n: i32)
+        returns never
+    start(r12 count: i64)
+
+code
+function leave {
+    call exit(n)
+}
+
+function start {
+    if count > 5 { call leave(1) }
+    call leave(0)
+}

@@ -1,0 +1,23 @@
+# A library shown on its own, for self/atest.sh: its private names are
+# argslib.NAME, as a call's argument too, and it keeps a text nothing uses.
+library argslib
+
+data    turns  : i64 = 0
+
+buffers space  : u8[16]
+
+text    mark   = "mark\n"
+        spare  = "nothing uses this"
+
+functions
+    public say()
+        changes rax, rcx, rdx, rsi, rdi, r11
+        changes turns, space
+
+code
+function say {
+    inc turns
+    mov 1, space[3]
+    call write(1, mark)
+    call write(1, space, 16)
+}
