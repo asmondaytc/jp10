@@ -124,7 +124,7 @@ is_lowered() {
             gsub(/^[ \t]+|[ \t]+$/, "", s)
             if (s == "") return
             if (s ~ /^(call|mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) return
-            if (s ~ /^(return|if|else|loop|break|continue)([ \t]|$)/) return
+            if (s ~ /^(return|if|else|loop|break|continue|preserve|restore)([ \t]|$)/) return
             if (s ~ /^j(e|ne|z|nz|l|le|g|ge|b|be|a|ae|o|no|p|np)([ \t]+(loop|break|continue)([ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?$/) return
             other = 1
         }

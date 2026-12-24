@@ -328,6 +328,7 @@ struct  Prog {
             name: reads *u8
             n: i64
             up: *LoopAt
+            block: *Stmt                 # not a loop, but a preserve block
         }
         Lines {
             at: *i64
@@ -538,6 +539,10 @@ data    syscall_file : *u8 = 0
             "mov", "add", "sub", "and", "or", "xor", "cmp", "test", "inc", "dec", "neg", "not",
             "lea", "shl", "shr", "sar", "rol", "ror" }
         # The signed ones after je and jne, then the unsigned.
+        # Each beside its opposite.
+        jump_pairs : reads *u8[16] = {
+            "je", "jne", "jz", "jnz", "jl", "jge", "jle", "jg",
+            "jb", "jae", "jbe", "ja", "jo", "jno", "jp", "jnp" }
         rel_jumps : reads *u8[10] = {
             "je", "jne", "jl", "jge", "jg", "jle", "jb", "jae", "ja", "jbe" }
         loop_stk : **Stmt = 0
@@ -1767,6 +1772,8 @@ functions
     close_blocks(rdi w: *RegWalk, rsi st: *State, rdx down_to: i64, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
+    note_from(rdi s: *Stmt, rsi reg: i64, rdx by: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
     do_restore(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
@@ -2005,15 +2012,13 @@ functions
     has_jump(rdi s: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-    take_reg(rdi base: *u8, rsi reg: i64)
-        returns rax yes: i64
-        changes r11
-    one_save(rdi d: *Decl, rsi f: *FuncDef, rdx s: *Stmt)
-        returns rax n: i64
-        changes rdi, rsi, r11
-    count_saves(rdi b: *Block, rsi d: *Decl, rdx f: *FuncDef)
-        returns rax n: i64
-        changes rdi, rsi, rdx, r11
+    list_reg(rdi out: *RegList, rsi reg: i64)
+        changes rax, rcx
+    list_saved(rdi d: *Decl, rsi f: *FuncDef, rdx s: *Stmt, rcx out: *RegList)
+        changes rax, rcx, rsi, rdi, r11
+    number_saves(rdi b: *Block, rsi d: *Decl, rdx f: *FuncDef, rcx n: i64)
+        returns rax next: i64
+        changes rcx, rdx, rsi, rdi, r11
     c_stack_n(rdi d: *Decl)
         returns rax n: i64
         changes r11
@@ -2272,30 +2277,46 @@ functions
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
+    move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    leave_blocks(rdi lo: *Low, rsi from: *LoopAt, rdx to: *LoopAt, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    opposite(rdi jcc: reads *u8)
+        returns rax reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    jump_pairs
+    lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
-        uses    gas_on
-    lower_return(rdi lo: *Low, rsi s: *Stmt)
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds, jump_pairs
+    lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps
+        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2347,15 +2368,15 @@ functions
     each_file(rdi lo: *Low, rsi part: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, reach_list, nreach
+        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, reach_list, nreach
+        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, reach_list, nreach
+        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
     plain_call(rdi cal: *Decl)
         returns rax yes: i64
         changes rcx, rdx, r11
@@ -2368,7 +2389,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes xmm0-xmm15
         changes gasb, gas_on, hit_lib
-        uses    word_names, word_kinds, straight, rel_jumps, reach_list, nreach
+        uses    word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
     asm_quote(rdi bytes: *u8, rsi len: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2382,7 +2403,7 @@ functions
     asm_list(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, gas_on, hit_lib
-        uses    word_names, word_kinds, straight, rel_jumps, reach_list, nreach
+        uses    word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -25017,6 +25038,29 @@ function close_blocks {
     }
 }
 
+# This restore puts reg back from that preserve.
+function note_from {
+    regs rbx s0 : *Stmt
+          r12 reg0 : i64
+          r13 by0 : *Stmt
+          rax raw : *u8
+          rax arr : **Stmt
+
+    preserve rbx, r10, r12, r13 {
+        mov s, s0
+        mov reg, reg0
+        mov by, by0
+        if s0.from = 0 {
+            mov heap_alloc(REG_N * 8), raw
+            if raw = 0 { call stop() }
+            mov raw as **Stmt, s0.from
+            call zero_bytes(raw, REG_N * 8)
+        }
+        mov s0.from, arr
+        mov by0, arr[reg0]
+    }
+}
+
 function do_restore {
     regs rbx w0 : *RegWalk
           r12 st0 : *State
@@ -25161,6 +25205,7 @@ function do_restore {
                     mov 1, bad
                 }
                 if bad = 0 {
+                    call note_from(s0, regn, by0)
                     lea st0.saved, base
                     mov reg_at(base, regn), copy0
                     mov st0.saved_stamp[regn], stamp0
@@ -28170,136 +28215,106 @@ function regcheck_function {
     }
 }
 
-# 1 when reg is newly marked in the 32-byte set.
-function take_reg {
-    stack ch : u8
+function list_reg {
+    regs rax i : i64
+          rcx n : i64
 
-    mov 0, yes
-    if base = 0 { return }
-    if reg < 0 { return }
-    if reg >= REG_N { return }
-    mov base[reg], ch
-    if ch != 0 { return }
-    mov 1, ch
-    mov ch, base[reg]
-    mov 1, yes
+    mov out.n, n
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        if out.at[i] = reg { return }
+        inc i
+    }
+    mov reg, out.at[n]
+    inc out.n
 }
 
-# How many registers one preserve saves.  A bare preserve saves each named register once.
-function one_save {
+# The registers a preserve saves, in the order of their slots: those it
+# names, or each one the function names.
+function list_saved {
     regs rbx d0 : *Decl
           r12 f0 : *FuncDef
-          r13 s0 : *Stmt
+          r13 out0 : *RegList
           r14 i : i64
-          r15 n0 : i64
-          r10 pa0 : *Param
-          r9 rent0 : *RegEntry
-    stack all0 : i64
-          mark : u8[32]
-          raw : *u8
-          base : *Param
-          rbase : *RegEntry
-          regn : i64
-          y : i64
-          nm : reads *u8
+          r15 s0 : *Stmt
+          rax pa : *Param
+          rax ent : *RegEntry
 
-    preserve rbx, r9, r10, r12-r15 {
+    preserve rbx, r12-r15 {
         mov d, d0
         mov f, f0
         mov s, s0
-        mov 0, n
-        if s0 = 0 { return }
-        mov s0.all_regs, all0
-        if all0 = 0 {
-            mov s0.nregs, n
-            return
-        }
-        lea mark, raw
-        call zero_bytes(raw, 32)
-        mov 0, n0
-        mov d0.nparams, y
-        mov d0.params, base
+        mov out, out0
+        mov 0, out0.n
         mov 0, i
         loop {
-            cmp y, i
+            cmp s0.nregs, i
             jge break
-            lea base[i], pa0 via rax
-            mov pa0.reg, regn
-            mov take_reg(raw, regn), regn
-            add regn, n0
+            call list_reg(out0, s0.reg_ids[i])
             inc i
         }
-        mov d0.has_result, y
-        if y != 0 {
-            mov d0.result_name, nm
-            if nm != 0 {
-                mov d0.result_reg, regn
-                mov take_reg(raw, regn), regn
-                add regn, n0
-            }
-        }
-        mov f0.nregs, y
-        mov f0.named, rbase
+        if s0.all_regs = 0 { return }
         mov 0, i
         loop {
-            cmp y, i
+            cmp d0.nparams, i
             jge break
-            lea rbase[i], rent0 via rax
-            mov rent0.reg, regn
-            mov take_reg(raw, regn), regn
-            add regn, n0
+            mov d0.params, pa
+            lea pa[i], pa
+            call list_reg(out0, pa.reg)
             inc i
         }
-        mov n0, n
+        if d0.has_result != 0 && d0.result_name != 0 { call list_reg(out0, d0.result_reg) }
+        mov 0, i
+        loop {
+            cmp f0.nregs, i
+            jge break
+            mov f0.named, ent
+            lea ent[i], ent
+            call list_reg(out0, ent.reg)
+            inc i
+        }
     }
 }
 
-# Preserve slots in this block and in the blocks inside it.
-function count_saves {
+# Each preserve gets a stack slot for each register it saves.
+function number_saves {
     regs rbx b0 : *Block
           r12 d0 : *Decl
           r13 f0 : *FuncDef
           r14 i : i64
-          r15 nsum : i64
-    stack n0 : i64
-          stmts : **Stmt
-          s0 : *Stmt
-          k : i64
-          bp : *Block
-          part : i64
+          r15 s0 : *Stmt
+          rbp n0 : i64
+          rax stmts : **Stmt
+          rcx gp : *RegList
+          rdi bp : *Block
+    stack got : RegList
 
-    preserve rbx, r12-r15 {
+    preserve rbx, rbp, r12-r15 {
         mov b, b0
         mov d, d0
         mov f, f0
-        mov 0, nsum
-        if b0 = 0 {
-            mov 0, n
-            return
-        }
-        mov b0.n, n0
-        mov b0.stmts, stmts
+        mov n, n0
         mov 0, i
         loop {
-            cmp n0, i
+            cmp b0.n, i
             jge break
-            mov stmts[i], s0 via rax
-            if s0 != 0 {
-                mov s0.kind, k via rax
-                if k = S_PRESERVE {
-                    mov one_save(d0, f0, s0), part
-                    add part, nsum
-                }
-                lea s0.body, bp via rax
-                mov count_saves(bp, d0, f0), part
-                add part, nsum
-                lea s0.other, bp via rax
-                mov count_saves(bp, d0, f0), part
-                add part, nsum
+            mov b0.stmts, stmts
+            mov stmts[i], s0
+            if s0.kind = S_PRESERVE {
+                mov n0, s0.slot
+                lea got, gp
+                call list_saved(d0, f0, s0, gp)
+                add got.n, n0
             }
+            lea s0.body, bp
+            mov number_saves(bp, d0, f0, n0), n0
+            lea s0.other, bp
+            mov number_saves(bp, d0, f0, n0), n0
             inc i
         }
-        mov nsum, n
+        mov n0, next
     }
 }
 
@@ -28430,6 +28445,8 @@ function lay_slots {
         mov 0, q
         if ob != 0 { mov q, ob[0] }
         if f0 = 0 { return }
+        mov f0.kept, q via rdx
+        if ob != 0 { mov q, ob[0] }
         mov f0.nslots, n0
         mov f0.slots, sbase
         if n0 <= 0 { return }
@@ -28438,7 +28455,7 @@ function lay_slots {
         mov heap_alloc(bytes), raw
         if raw = 0 { call stop() }
         mov raw as *i64, at0
-        mov 0, fill
+        mov f0.kept, fill via rax
         mov 0, i
         loop {
             cmp n0, i
@@ -28478,8 +28495,10 @@ function stack_limit {
           r12 i : i64
           r13 f0 : *FuncDef
           r14 n : i64
+          r15 saves : i64
           rax d : *Decl
           rax y : i64
+          rdi bp : *Block
     stack bodies : **FuncDef
           hold : i64
           sp : *i64
@@ -28488,7 +28507,7 @@ function stack_limit {
           nm : reads *u8
           line0 : i64
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
         mov p, p0
         if p0 = 0 { return }
         mov p0.n_body, n
@@ -28503,7 +28522,13 @@ function stack_limit {
             if y != 0 {
                 lea hold, sp
                 mov lay_slots(p0, f0, sp), offs
-                if hold > 2147483647 {
+                # The registers preserve saves are in the frame too.
+                mov find_decl(p0, f0.name), d
+                lea f0.body, bp
+                mov number_saves(bp, d, f0, 0), saves
+                shl 3, saves
+                add hold, saves
+                if saves > 2147483647 {
                     mov p0.path, path0
                     mov f0.name, nm
                     mov f0.line, line0 via rdx
@@ -28704,7 +28729,7 @@ function regs_places {
                 mov lay_slots(p0, f0, sp), offs
                 mov hold, sb
                 lea f0.body, bp
-                mov count_saves(bp, d0, f0), saves
+                mov number_saves(bp, d0, f0, 0), saves
                 mov 0, outn
                 mov 0, pad
                 mov p0.with_c, y
@@ -31612,6 +31637,7 @@ function lower_loop {
         mov lo, lo0
         mov s, s0
         mov up, at.up
+        mov 0, at.block
         lea topa, top
         lea enda, end
         inc lo0.loops
@@ -31643,26 +31669,31 @@ function lower_leave {
     regs rbx lo0 : *Low
           r12 s0 : *Stmt
           r13 at : *LoopAt
+          r14 from : *LoopAt
+          r15 stays : i64
           rax y : i64
           rcx to : *Lab
           rdx jcc : reads *u8
     stack toa : Lab
+          staya : Lab
 
-    preserve rbx, r12, r13 {
+    preserve rbx, r12-r15 {
         mov lo, lo0
         mov s, s0
         mov up, at
-        if s0.loop_name != 0 {
-            loop {
-                cmp 0, at.name
-                jne {
-                    mov at.up, at
-                    continue
+        mov up, from
+        mov 0, stays
+        loop {
+            if at.block != 0 {
+                mov 1, stays
+            } else {
+                if s0.loop_name = 0 { break }
+                if at.name != 0 {
+                    mov eq(at.name, s0.loop_name), y
+                    if y != 0 { break }
                 }
-                mov eq(at.name, s0.loop_name), y
-                if y != 0 { break }
-                mov at.up, at
             }
+            mov at.up, at
         }
         lea toa, to
         if s0.kind = S_BREAK {
@@ -31671,12 +31702,151 @@ function lower_leave {
             call set_lab(to, "loop", at.n, "")
         }
         mov s0.jump, jcc
+        if stays != 0 {
+            # The registers go back first, and only if the jump is taken.
+            if jcc = 0 {
+                mov 0, stays
+            } else {
+                inc lo0.jumps
+                lea staya, to
+                call set_lab(to, "skip", lo0.jumps, "")
+                mov opposite(s0.jump), jcc
+                lea staya, to
+                call put_jump(lo0, s0.line, jcc, to)
+            }
+            call leave_blocks(lo0, from, at, s0.line)
+            mov 0, jcc
+        }
         lea toa, to
         if jcc = 0 {
             call put_jump(lo0, s0.line, "jmp", to)
         } else {
             call put_jump(lo0, s0.line, jcc, to)
         }
+        if stays != 0 {
+            lea staya, to
+            call put_label(lo0, s0.line, to)
+        }
+    }
+}
+
+# The jump taken exactly when this one is not.
+function opposite {
+    regs rbx jcc0 : reads *u8
+          r12 i : i64
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov jcc, jcc0
+        mov 0, i
+        loop {
+            mov eq(jump_pairs[i], jcc0), y
+            if y != 0 { break }
+            inc i
+            cmp 16, i
+        } jl
+        if i = 16 { call stop() }
+        xor 1, i
+        return jump_pairs[i]
+    }
+}
+
+# Save the registers of a preserve in their slots, or put them back.  only
+# is one of them, or -1 for all.
+function move_saved {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          r13 only0 : i64
+          r14 i : i64
+          r15 reg : i64
+          rbp back0 : i64
+          rax d : *Decl
+          rax fd : *FuncDef
+          rcx gp : *RegList
+          rdi at : i64
+    stack got : RegList
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov s, s0
+        mov only, only0
+        mov back, back0
+        call op_line(lo0, line)
+        mov lo0.fd, fd
+        mov find_decl(lo0.p, fd.name), d
+        lea got, gp
+        call list_saved(d, lo0.fd, s0, gp)
+        mov 0, i
+        loop {
+            cmp got.n, i
+            jge break
+            mov got.at[i], reg
+            if only0 < 0 || only0 = reg {
+                if reg < 16 { call ginst("movq") } else { call ginst("movsd") }
+                if back0 = 0 {
+                    call gas_reg(reg, 64)
+                    call gout(", ")
+                }
+                mov s0.slot, at
+                add i, at
+                shl 3, at
+                call gout_u64(at as u64)
+                call gout("(%rsp)")
+                if back0 != 0 {
+                    call gout(", ")
+                    call gas_reg(reg, 64)
+                }
+                call gout("\n")
+            }
+            inc i
+        }
+    }
+}
+
+# Out of the blocks from this one up to that one: every preserve on the way
+# puts its registers back, the innermost first.
+function leave_blocks {
+    regs rbx lo0 : *Low
+          r12 at : *LoopAt
+          r13 to0 : *LoopAt
+          r14 line0 : i64
+
+    preserve rbx, r12-r14 {
+        mov lo, lo0
+        mov from, at
+        mov to, to0
+        mov line, line0
+        loop {
+            cmp to0, at
+            je break
+            if at.block != 0 { call move_saved(lo0, at.block, line0, -1, 1) }
+            mov at.up, at
+        }
+    }
+}
+
+function lower_preserve {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          rax n : i64
+          rsi bp : *Block
+          rdx here : *LoopAt
+    stack at : LoopAt
+
+    preserve rbx, r12 {
+        mov lo, lo0
+        mov s, s0
+        mov up, at.up
+        mov s0, at.block
+        mov 0, at.name
+        call move_saved(lo0, s0, s0.line, -1, 0)
+        if s0.has_block = 0 { return }
+        lea s0.body, bp
+        lea at, here
+        call lower_block(lo0, bp, here)
+        lea s0.body, bp
+        mov leaves(lo0.p, bp), n
+        if n = 0 { call move_saved(lo0, s0, s0.body.close_line, -1, 1) }
     }
 }
 
@@ -31689,9 +31859,11 @@ function lower_return {
           r13 from : i64
           r14 was : i64
           rax now : i64
+          r15 up0 : *LoopAt
     stack mid : i64
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
+        mov up, up0
         mov lo, lo0
         mov s, s0
         call step_line(lo0, s0.line)
@@ -31701,6 +31873,7 @@ function lower_return {
         mov gasb.length, now
         mov now, mid
         call emit_return(lo0.p, lo0.fd, s0)
+        call leave_blocks(lo0, up0, 0, s0.line)
         mov gasb.length, now
         if now != mid {
             mov now, from
@@ -31725,6 +31898,7 @@ function lower_block {
           r15 s : *Stmt
           rbp k : i64
           rax stmts : **Stmt
+          rax by : *Stmt
           rsi bp : *Block
 
     preserve rbx, rbp, r12-r15 {
@@ -31755,7 +31929,19 @@ function lower_block {
             if k = S_IF || k = S_JUMP { call lower_branch(lo0, s, up0) }
             if k = S_LOOP { call lower_loop(lo0, s, up0) }
             if k = S_BREAK || k = S_CONTINUE { call lower_leave(lo0, s, up0) }
-            if k = S_RETURN { call lower_return(lo0, s) }
+            if k = S_RETURN { call lower_return(lo0, s, up0) }
+            if k = S_PRESERVE { call lower_preserve(lo0, s, up0) }
+            if k = S_RESTORE && s.from != 0 {
+                # In the order of the registers, not as written.
+                mov 0, k
+                loop {
+                    mov s.from, stmts
+                    mov stmts[k], by
+                    if by != 0 { call move_saved(lo0, by, s.line, k, 1) }
+                    inc k
+                    cmp REG_N, k
+                } jl
+            }
             inc i
         }
     }
@@ -31812,6 +31998,11 @@ function lower_func {
         mov lowers(p0, bp), y
         if y = 0 { return }
         mov f0, lo0.fd
+        mov find_decl(p0, f0.name), d
+        lea f0.body, bp
+        mov number_saves(bp, d, f0, 0), y
+        shl 3, y
+        mov y, f0.kept
         mov find_decl(p0, f0.name), d
         # start never leaves, and neither does a function marked never.
         mov d.never_returns, ends
@@ -32409,6 +32600,7 @@ function lowers {
             }
             if k = S_RETURN || k = S_BREAK || k = S_CONTINUE { mov 1, yes }
             if k = S_IF || k = S_JUMP || k = S_LOOP { mov 1, yes }
+            if k = S_PRESERVE || k = S_RESTORE { mov 1, yes }
             if yes = 0 { return }
             lea s.body, bp
             mov lowers(p0, bp), yes

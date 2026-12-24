@@ -1,0 +1,32 @@
+# preserve in a .s that needs nothing later, for self/atest.sh.
+program keep2
+use keeplib
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+        changes seen
+    start()
+
+code
+function twice {
+    preserve rdi {
+        add n, n
+        if n > 9 {
+            mov 3, n
+        }
+        call note(n)
+    }
+    return n
+}
+
+function start {
+    regs rbx n : i64
+
+    mov twice(4), n
+    preserve rbx {
+        mov 6, n
+        if n > 5 { call exit(0) }
+    }
+    call exit(1)
+}

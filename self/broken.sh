@@ -48,6 +48,21 @@ rows() {
     row big libs_limit 'call stack_limit(kids[i])' ''
     row big libs_limit 'preserve rax { call libs_limit(kids[i]) }' ''
     row small stack_limit 'if y != 0 {' 'if i >= 0 {'
+    # preserve and restore
+    row keep list_reg 'if out.at[i] = reg { return }' ''
+    row keep list_saved 'if d0.has_result != 0 && d0.result_name != 0 {' 'if i < 0 {'
+    row keep number_saves 'mov n0, s0.slot' 'mov 0, s0.slot'
+    row keep lay_slots 'mov f0.kept, fill via rax' 'mov 0, fill'
+    row keep2 lay_slots 'mov f0.kept, q via rdx' ''
+    row keepbig stack_limit 'add hold, saves' 'mov hold, saves'
+    row keep note_from 'mov by0, arr[reg0]' ''
+    row keep lower_block 'move_saved(lo0, by, s.line, k, 1)' 'move_saved(lo0, by, s.line, -1, 1)'
+    row keep lower_preserve 'if n = 0 {' 'if n >= 0 {'
+    row keep lower_return 'call leave_blocks(lo0, up0, 0, s0.line)' ''
+    row keep lower_leave 'call leave_blocks(lo0, from, at, s0.line)' ''
+    row keep lower_leave 'call leave_blocks(lo0, from, at, s0.line)' 'call leave_blocks(lo0, from, 0, s0.line)'
+    row keep lower_leave 'mov opposite(s0.jump), jcc' 'mov s0.jump, jcc'
+    row keep lower_leave 'inc lo0.jumps' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.

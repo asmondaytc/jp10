@@ -276,6 +276,9 @@ struct  public Expr {
             nraw: i64
             raw_room: i64
             line_room: i64
+            slot: i64                    # a preserve: its first stack slot
+            from: **Stmt                 # a restore: the preserve of each
+                                         # register, filled by the checker
         }
         public RegEntry {
             reg: i64
@@ -294,6 +297,7 @@ struct  public Expr {
             nslots: i64
             slot_room: i64
             body: Block
+            kept: i64                    # the bytes preserve takes, under them
         }
 
 data    public file : *u8 = 0

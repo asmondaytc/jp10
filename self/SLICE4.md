@@ -114,3 +114,17 @@ Not done yet: it needs a rule in the Makefile, which is outside `self/`. Until t
 ## Piece 2, the largest frame, in the libraries too
 
 A frame has to fit in a signed 32-bit size. `./jp10` refuses a larger one in any function that goes out, and `self/check` looked only at the file asked about, so it took a program that reaches such a function in a library. `libs_limit` looks at them now, each library after those it uses, once it is known what the program reaches. `self/asm/big.j10` and `small.j10` have the cases, with `biglib.j10` and `bigdeep.j10`, and `self/broken.sh` has three rows for it. That is 92 words more, so piece 2 is at 10,726.
+
+## Piece 3, preserve and restore
+
+In, both the block and the plain line, for the registers named or for all the function names. Each preserve has its own stack slots, in the order of the source, under the stack names. `FuncDef.kept` is their size, and `lay_slots` puts the names above it.
+
+A block puts its registers back at its closing brace, unless its last line leaves. A `return` puts back every block it is in, the innermost first, after the value is in its register. A `break` or `continue` puts back the blocks inside the loop it goes to. With a jump, the opposite jump goes round that, so the registers go back only if the jump is taken. The blocks are in the same chain as the loops, `LoopAt`.
+
+A plain `restore` needs to know which preserve each register comes from. The checker's walk knows, and writes it on the statement, in `Stmt.from`. Decimal registers are saved with `movsd`, as in C; that was tried by hand, since a file with decimals is later for the harness.
+
+The largest frame counts these slots too: `keepbig.j10` is refused only because of one. `keep.j10`, `keep2.j10` and `keeplib.j10` are the other tests. `self/broken.sh` has 14 rows for this part, and catches all 42 of its rows.
+
+Growth is 744 words, with `self/ptree.j10`; the stop was 1,564. `number_saves` and `list_saved` took the place of three older functions that only counted. Piece 3 is at 4137 of 6,700, and is done.
+
+`sh self/test.sh`: reader 1039 files, parser 988, checker 994 files, all matched. Listing: 994 files, 894 matched, 743 refused, 100 later. `.s`: 65 matched, 54 built-later. None failed.

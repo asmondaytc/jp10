@@ -8,7 +8,7 @@ Piece 1, the library loader, is done.
 
 Piece 2 is straight-line programs, the listing, and the `.s`. Its stop is 37,960 words, four times the 9,490 C words, measured by `sh self/size.sh` from `1143b7a`. Comments are out, blank lines are dropped, and a word is text separated by spaces. Count `self/check.j10` and `self/sh.j10` together. Do not use `wc`.
 
-Piece 3 is control flow. `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions and `print` are in; `preserve` and `restore` are not. Its stop is 6,700 words, measured from `b431843`, and 3,393 are used. 1,564 are kept for `preserve`. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,726. The listing: 984 files, 867 matched, 117 later, none failed; 739 of the matched are files `./jp10` refuses. The `.s`: 56 matched, 44 built-later.
+Piece 3, control flow, is done: `if`, loops, the conditional jumps, `break`, `continue`, calls of JP10 functions, `print`, `preserve` and `restore`. Its stop is 6,700 words, measured from `b431843`, and 4,137 are used. Fixes to piece 2 made since are their own commits, and count to piece 2, which is at 10,726. The listing: 994 files, 894 matched, 100 later, none failed; 743 of the matched are files `./jp10` refuses. The `.s`: 65 matched, 54 built-later.
 
 `self/SLICE4.md` has the milestone write-ups. The scratch folder is ignored by `b3557ba`.
 
@@ -20,9 +20,7 @@ A call of C is later, and so is any file that uses C: `start` is `main` there, a
 
 `return`, and the `ret` at the end of a function that returns, are in, as of `d2b4365`. `start` still has no `ret`. A function marked `never` has no `ret`. A bare `return` at the end of the body is only the label and `ret`. A `return` that is not last is `jmp .Lname_exit`. A value moves into the result register first. A named stack is given back with `addq` before that `ret`.
 
-`preserve` and `restore` are later. The frame is only the named stack, rounded up to 8 bytes. The C call's outgoing area is not in the frame, and neither are preserve slots. `stack_base` is treated as 0.
-
-A `return`, `break` or `continue` that leaves a `preserve` has to put the registers back first: `lower_return` and `lower_leave` do not yet.
+The frame is the slots of `preserve`, and then the named stack, rounded up to 8 bytes. The C call's outgoing area is not in it yet.
 
 Decimals (`addsd` and the rest) are piece 4. `--check` and the test build are piece 5. The rest of the build driver is piece 6. `self/check build` still uses `system`, as the C tool does.
 
@@ -34,12 +32,12 @@ Of the 186 files C accepts and that were later before control flow, 134 are prog
 |---|---|---|---|
 | control flow (in) | 10 | 10 | 2 |
 | + calls of JP10 functions (in) | 22 | 65 | 4 |
-| + `preserve` | 27 | 80 | 6 |
+| + `preserve` (in) | 27 | 80 | 6 |
 | + `imul`, `fit`, `div` | 64 | 108 | 35 |
 | + C calls and `asm` | 74 | 121 | 43 |
 | + decimals | 134 | 134 | 52 |
 
-This was read from the source, not run. The first two rows came out exactly.
+This was read from the source, not run. The first three rows came out exactly.
 
 ## Traps
 
@@ -71,7 +69,7 @@ A function that calls itself only gets a warning for a register in `changes` tha
 
 Set `TMPDIR` to the relative path `self/scratch`. An absolute path under the repo makes `where` look later: C strips a prefix of the current directory, and this checker does not. Do not put scratch in `/tmp`. Do not write `tests/out/` or `/tmp` while `make check` or `make test` runs. `self/scratch/` is gitignored.
 
-`sh self/test.sh` is the gate before every commit that stays under `self/`. It runs `rtest.sh`, `ptest.sh`, `ctest.sh` and `atest.sh`, the last two in parts, 4 at once; `JP10_JOBS=2` while the other CLI runs its tests. The totals are the same for any number of jobs. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
+`sh self/test.sh` is the gate before every commit that stays under `self/`. It runs `rtest.sh`, `ptest.sh`, `ctest.sh` and `atest.sh`, the last two in parts, 4 at once; `JP10_JOBS=2` while the other CLI runs its tests. The totals are the same for any number of jobs. `sh self/broken.sh` breaks one line at a time, and each has to fail its test; run it after changing a function it names. `self/check.j10` must build with nothing on stderr. `make check` is for a merge of main or a commit outside `self/`, with `JP10_JOBS=4` and file descriptors 3 through 255 closed. `make test` is before the last commit of a slice and before every push or tag. A skip is not a pass. The usual skips are the three nasmkit dupe tests.
 
 Commits are one sentence, plus a why paragraph when it helps. No `Co-Authored-By` line. The author on this branch is Ted, `asmonday.tc@gmail.com`.
 

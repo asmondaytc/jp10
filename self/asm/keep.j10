@@ -1,0 +1,195 @@
+# preserve and restore, for self/atest.sh: blocks and plain lines, all the
+# registers a function names, and every way out of a block.
+program keep
+use keeplib
+
+data    total : i64 = 0
+
+functions
+    spoil(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+    all(rdi a: i64, rsi b: i32)
+        returns rax r: i64
+        changes rcx, r11
+    plain(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+    leave(rdi n: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+    loops(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi
+        changes total
+    jumps(rdi n: i64)
+        changes rax, rcx, rdx
+    last(rdi n: i64)
+        returns never
+    start()
+
+code
+function spoil {
+    regs rcx c : i64
+         rdx d : i64
+         rsi s : i64
+
+    mov 1, c
+    mov 2, d
+    mov 3, s
+    add c, n
+    add d, n
+    add s, n
+    return n
+}
+
+function all {
+    regs rcx x : i64
+         rcx y : i64
+    stack here : i64
+          small : u8
+
+    mov 0, r
+    mov a, here
+    mov 1, small
+    mov 5, x
+    preserve {
+        mov here, a
+        mov 7, y
+        add small, y
+    }
+    add x, r
+    add b, r
+    return
+}
+
+function plain {
+    regs rcx c : i64
+         rdx d : i64
+         rbx k : i64
+
+    preserve rbx
+    mov 4, c
+    mov 5, d
+    mov n, k
+    preserve rdx, rcx
+    mov spoil(k), n
+    restore rcx, rdx
+    add c, n
+    preserve rdx, rcx, rdi
+    mov spoil(1), k
+    restore except rcx
+    add k, n
+    add d, n
+    mov 0, c
+    preserve rdi, rcx
+    mov spoil(2), k
+    restore
+    add k, n
+    add c, n
+    restore rbx
+    return n
+}
+
+function leave {
+    regs rbx k : i64
+         r12 m : i64
+
+    preserve rbx, r12 {
+        mov n, k
+        mov 2, m
+        if k > 10 { return k }
+        preserve rcx, rdi {
+            mov spoil(k), m
+            if m = 9 { return 1 }
+            if m = 8 { return spoil(m) }
+        }
+        add n, m
+        return m
+    }
+}
+
+function loops {
+    regs rbx i : i64
+         rcx j : i64
+         r12 t : i64
+
+    preserve rbx, r12 {
+        mov 0, i
+        mov 0, t
+        loop {
+            inc i
+            preserve rdi, rcx {
+                mov spoil(i), t
+                if t > 40 { break }
+                if t = 13 { continue }
+                cmp 11, t
+                je break
+                cmp 9, t
+                jl continue
+                jg continue
+                test 1, t
+                jz break
+                cmp 10, t
+                jle break
+            }
+            add t, total
+            cmp n, i
+        } jl
+        loop outer {
+            mov 3, j
+            preserve rsi {
+                loop inner {
+                    preserve rcx, rdi {
+                        mov spoil(j), t
+                        if t = 20 { break outer }
+                        if t = 21 { continue outer }
+                        if t = 22 { break }
+                        cmp 30, t
+                        jge break outer
+                        je continue inner
+                    }
+                    dec j
+                } jg
+            }
+            dec i
+        } jg
+    }
+}
+
+function jumps {
+    regs rcx c : i64
+
+    mov 3, c
+    loop {
+        preserve rcx {
+            add 1, c
+            jo break
+            cmp c, n
+            jne break
+        }
+        preserve rcx, rdx { mov 2, c }
+        dec c
+    } jnz
+}
+
+function last {
+    regs rbx k : i64
+
+    preserve rbx {
+        mov n, k
+        call exit(0)
+    }
+}
+
+function start {
+    regs rbx n : i64
+
+    mov all(1, 2), n
+    mov plain(n), n
+    mov leave(n), n
+    call loops(5)
+    call jumps(1)
+    call note(total)
+    call note(n)
+    call last(0)
+}

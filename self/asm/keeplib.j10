@@ -1,0 +1,35 @@
+# The library of keep.j10 and keep2.j10.
+library keeplib
+
+data    public seen : i64 = 0
+
+functions
+    public note(rdi n: i64)
+        changes seen
+    inner(rdi n: i64)
+        returns rax i64
+        changes seen
+
+code
+# preserve in a library, around a system call, with stack names above it.
+function note {
+    regs rax r : i64
+    stack line : u8[5]
+          k    : i64
+
+    preserve rax, rcx, rdx, rsi, rdi, r11 {
+        mov inner(n), r
+        mov r, k
+        mov '.', line[1]
+        call write(1, line, 0)
+        mov k, seen via rax
+    }
+}
+
+function inner {
+    preserve rdi {
+        add 1, n
+        mov n, seen
+    }
+    return n
+}

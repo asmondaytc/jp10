@@ -1,0 +1,20 @@
+# A frame that preserve takes past the limit, for self/atest.sh.  The stack
+# names fit on their own, by 7 bytes, and ./jp10 refuses them with the slot.
+program keepbig
+
+functions
+    wide()
+    start()
+
+code
+function wide {
+    regs rbx n : i64
+    stack line : u8[1073741824]
+          more : u8[1073741816]
+
+    preserve rbx { mov 1, n }
+}
+
+function start {
+    call exit(0)
+}
