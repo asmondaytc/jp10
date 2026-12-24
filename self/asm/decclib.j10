@@ -1,0 +1,11 @@
+# Functions of C with decimals, for deccall.j10.
+library decclib
+
+link lib m
+
+functions
+    public c pow(x: f64, y: f64) returns f64
+    public c sqrtf(x: f32) returns f32
+    public c snprintf(to: *u8, size: u64, how: reads *u8, ...) returns i32
+    public c puts(s: reads *u8) returns i32
+    public c many(a: f64, b: f32, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f32, k: f32, l: i32, m: f64, n: f32) returns f64

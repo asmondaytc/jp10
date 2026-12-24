@@ -141,9 +141,9 @@ Growth is 1,686 words, with `self/ptree.j10`. Piece 2 is at 12,412 of 37,960.
 
 `sh self/test.sh`: reader 1041 files, parser 990, checker 996 files, all matched. Listing: 996 files, 952 matched, 743 refused, 44 later. `.s`: 105 matched, 44 built-later. None failed. `sh self/broken.sh`: 73 of 73 caught.
 
-## Not gated yet: decimal registers in preserve
+## Decimal registers in preserve
 
-A `preserve` saves a decimal register with `movsd`. No test in the gate has one, because `self/atest.sh` leaves out a file with decimals. One listing was compared by hand, and was the same. This stays here until decimals are in, and then needs a test and rows in `self/broken.sh`.
+These are gated now that decimals are in: `self/asm/dec.j10` has a block and a plain `preserve` with `xmm` registers, and `self/broken.sh` has a row for it.
 
 ## Piece 3, asm blocks
 
@@ -182,3 +182,21 @@ It found two faults in calls of C that no file of ours had: the arguments after 
 ## Piece 2, the bits of a decimal constant
 
 The checker made an `f32` of a constant through an `f64`, so it was rounded twice. It refused `340282356779733661637539395458142568447.0` as an `f32`, which C takes. `decimal_bits` rounds the digits once now, straight to the size asked for, and does not use `str_to_f64`. It is one word longer. 38,800 random constants, with ties and the smallest numbers, came out as C's. `self/asm/round.j10` has the hard ones, with 6 rows in `self/broken.sh`.
+
+## Piece 4, decimals
+
+In. The C code is `lower.c` 1183-1502, with the decimal parts of the moves, the calls and the tests elsewhere.
+
+A decimal constant is read from read-only memory. `float_place` puts its bits in a list, `Low.floats`, and makes the operand the place `.LfN`; `put_floats` writes the list after the texts of each file. `emit_move` picks `movsd`, `movss`, `movq` or `movd`. `emit_decimal` has the instructions, `emit_fit_decimal` the `fit` from a decimal, with its two bounds from `fit_bound`, and `dec_test` a test in an `if`. Arguments that wait for each other in a circle are changed over with three `xorpd`, or go through `r11` when only one of the two is an `xmm` register. A decimal moved to where it already is takes no instruction, and then no `.loc`.
+
+Every function is lowered now, so `lowers` and `plain_call` are gone, and `self/atest.sh` compares every file. It has no `later` or `built-later` any more.
+
+Growth is 3,040 words. The stop is 5,012.
+
+`self/asm/dec.j10`, `decif.j10` and `deccall.j10` with `decclib.j10` are the tests, and `self/broken.sh` has 26 rows for them. Five were missed at first, and the tests have those cases now. The three programs were also run, from both builds, with the same output.
+
+`sh self/fuzz.sh dec` is the third kind of random program: instructions, tests, `preserve`, and calls of C and of our own with decimals. Seed 4: 20,000 programs, 9,748 accepted by `./jp10` and 10,252 refused, and none differs.
+
+It found a fault in `./jp10`, not fixed here: an `if` on two decimals that need two registers for their addresses, as in `if a[i] < b[j]` with `i32` indexes, stops with "internal error ... This is a bug in jp10". A test on whole numbers says "this test needs two scratch registers, and if has no via". `self/check` stops with the words of `./jp10`, until `./jp10` has a better message.
+
+`sh self/test.sh`: listing 1014 files, all matched, 744 of them refused. `.s`: 181 built, all matched. `sh self/broken.sh`: 128 of 128 caught. `self/check` builds `self/check.j10`, and the program is the same, byte for byte, as the one `./jp10` builds.

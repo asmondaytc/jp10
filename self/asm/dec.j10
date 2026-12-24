@@ -1,0 +1,195 @@
+# Decimals: each instruction on them, from and to registers and memory.
+program dec
+use print
+
+const   HALF = 0.5
+
+struct  Pair { low: f32, pad: u32, high: f64 }
+
+data    total  : f64 = 0.0
+        single : f32 = -300.75
+        list   : f64[3] = { 1.5, HALF, -2.25 }
+        small  : f32[2] = { 0.1, -0.0 }
+        index  : i32 = 1
+        byte   : u8 = 200
+        bytes  : u8[2] = { 3, 250 }
+        word   : u32 = 4000000000
+        got    : u32 = 0
+
+buffers pairs : Pair[3]
+
+functions
+    moves(rdi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm3, list, small, pairs
+        uses    index
+    maths(xmm0 x: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, xmm1, xmm14, xmm15, total, single
+        uses    index, byte, word, bytes
+        changes list
+    fits(xmm0 x: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm15, got, single
+        uses    list, index
+    keeps(xmm3 x: f64)
+        returns xmm0 r: f64
+        changes xmm1
+    half()
+        returns xmm0 f32
+    start()
+
+code
+function moves {
+    regs  rdx p : *Pair
+          rcx w : u64
+          rsi v : i32
+          xmm1 a : f64
+          xmm2 b : f64
+          xmm3 c : f32
+    stack here : f64
+          odd  : f32
+
+    mov 1.25, a
+    mov a, b
+    mov 0.1, c
+    mov 2.5, here
+    mov 0.1, odd
+    mov c, small[0]
+    mov odd, small[1]
+    mov here, list[index] via rax
+    lea pairs[1], p
+    mov b, p.high
+    mov c, p.low
+    mov list[n], a
+    mov a, pairs[n].high
+    mov a as u64, w
+    mov c as i32, v
+    add 1, w
+    mov w as f64, b
+    mov v as f32, c
+    call print(a, " ", b, " ", c, " ", w, " ", v, "\n")
+    call print(list[1], " ", small[1], " ", pairs[1].low, "\n")
+}
+
+function maths {
+    regs  rcx n : i64
+          xmm1 y : f32
+
+    mov 7, n
+    addsd 0.25, x
+    subsd list[index], x
+    mulsd x, x
+    divsd list[2], x
+    addsd x, total
+    sqrtsd 2.0, x
+    addsd x, total via xmm14
+    sqrtsd total, total
+    cvtsi2sd n, x
+    addsd x, total
+    cvtsi2sd byte, x
+    addsd x, total
+    cvtsi2sd word, x
+    addsd x, total
+    cvtsi2sd -3, x
+    subsd x, total
+    cvtsi2sd index, total
+    cvtsi2ss n, single
+    cvtsi2sd bytes[index], x via rax
+    addsd x, list[index] via xmm14
+    addsd list[index], total
+    cvtsi2ss word, y
+    # An argument is widened from an xmm register too.
+    preserve xmm1 { call print_u64(y as u32) }
+    preserve xmm1 { call print_i64(y as i32) }
+    mulss single, y
+    cvtsd2ss total, single
+    cvtss2sd single, x
+    cvtss2sd 1.5, total
+    call print(x, " ", y, " ", total, " ", single, "\n")
+}
+
+function fits {
+    regs  rcx a : i8
+          rdx b : u8
+          rsi c : i16
+          rdi d : u16
+          r8  e : i32
+          r9  f : u32
+          r10 g : i64
+          rax n : u32
+
+    # A bit for each type it fits, first as an f64 and then as an f32
+    mov 0, n
+    fit x, a
+    je { or 1, n }
+    fit x, b
+    je { or 2, n }
+    fit x, c
+    je { or 4, n }
+    fit x, d
+    je { or 8, n }
+    fit x, e
+    je { or 16, n }
+    fit x, f
+    je { or 32, n }
+    fit x, g
+    je { or 64, n }
+    cvtsd2ss x, single
+    fit single, a
+    je { or 128, n }
+    fit single, b
+    je { or 256, n }
+    fit single, c
+    je { or 512, n }
+    fit single, d
+    je { or 1024, n }
+    fit single, e
+    je { or 2048, n }
+    fit single, f
+    je { or 4096, n }
+    fit single, g
+    je { or 8192, n }
+    call print(n, " ")
+    fit list[index], got via rax
+    jne { mov 1, got }
+    call print(got, "\n")
+}
+
+function keeps {
+    regs  xmm1 y : f64
+
+    mov x, y
+    preserve xmm3
+    mov 4.5, x
+    preserve xmm1, rbx {
+        mov x, y
+        mulsd y, x
+    }
+    addsd x, y
+    mov y, r
+    restore xmm3
+    subsd x, r
+}
+
+function half {
+    return HALF
+}
+
+function start {
+    regs  xmm0 r : f64
+          xmm0 q : f32
+
+    call moves(2)
+    call maths(12.5)
+    call fits(127.9)
+    call fits(-0.99)
+    call fits(-128.5)
+    call fits(65535.5)
+    call fits(-2147483648.5)
+    call fits(4294967295.5)
+    call fits(9223372036854775807.0)
+    call fits(-9223372036854775808.0)
+    mov keeps(3.0), r
+    call print(r, "\n")
+    mov half(), q
+    call print(q, "\n")
+    call exit(0)
+}

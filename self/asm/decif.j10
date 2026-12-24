@@ -1,0 +1,90 @@
+# Tests of decimals in an if: each relation, where it goes when true and when
+# false, from registers and memory, and with a value that is not a number.
+program decif
+use print
+
+data    list  : f64[2] = { 1.5, 0.0 }
+        first : f32 = 0.25
+        at    : i32 = 1
+
+functions
+    each(xmm0 x: f64, xmm1 y: f64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm15
+        uses    list, at, first
+    start()
+
+code
+function each {
+    regs  rcx n : i64
+          rdx m : i64
+
+    mov 0, n
+    mov 0, m
+    if x = y { or 1, n }
+    if x != y { or 2, n }
+    if x < y { or 4, n }
+    if x <= y { or 8, n }
+    if x > y { or 16, n }
+    if x >= y { or 32, n }
+    if x = 1.5 || y = x { or 64, n }
+    if x != 1.5 || y != x { or 128, n }
+    if x < 1.5 || y < x { or 256, n }
+    if x <= 1.5 || y <= x { or 512, n }
+    if x > 1.5 || y > x { or 1024, n }
+    if x >= 1.5 || y >= x { or 2048, n }
+    if list[at] = x && x = list[0] { or 4096, n }
+    if list[at] != x && x != list[0] { or 8192, n }
+    if list[at] < x && x < list[0] { or 16384, n }
+    if list[at] <= x && x <= list[0] { or 32768, n }
+    if list[at] > x && x > list[0] { or 65536, n }
+    if list[at] >= x && x >= list[0] { or 131072, n }
+    if (x = y || x > 9.0) && y != 7.0 {
+        or 1, m
+    } else {
+        xor 4096, m
+    }
+    if (x != y || x > 9.0) && y != 7.0 {
+        or 2, m
+    } else {
+        xor 4096, m
+    }
+    if (x < y || x > 9.0) && y != 7.0 {
+        or 4, m
+    } else {
+        xor 4096, m
+    }
+    if (x <= y || x > 9.0) && y != 7.0 {
+        or 8, m
+    } else {
+        xor 4096, m
+    }
+    if (x > y || x > 9.0) && y != 7.0 {
+        or 16, m
+    } else {
+        xor 4096, m
+    }
+    if (x >= y || x > 9.0) && y != 7.0 {
+        or 32, m
+    } else {
+        xor 4096, m
+    }
+    if first < 0.5 { or 8192, m }
+    if 0.5 <= first { or 16384, m }
+    call print(n, " ", m, "\n")
+}
+
+function start {
+    regs  rbx bits : u64
+          xmm0 bad : f64
+
+    call each(1.0, 2.0)
+    call each(2.0, 1.0)
+    call each(1.5, 1.5)
+    call each(-0.0, 0.0)
+    mov 0x7FF8000000000000, bits
+    mov bits as f64, bad
+    call each(bad, 1.5)
+    mov bits as f64, bad
+    call each(bad, bad)
+    call exit(0)
+}

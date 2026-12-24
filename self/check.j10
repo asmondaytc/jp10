@@ -90,7 +90,6 @@ const   REG_NONE = -1
         C_TEST = 0
         C_AND = 1
         C_OR = 2
-        STRAIGHT_N = 22
         LEN_MAX = 0x7FFFFFFFFFFF
         MAX_NOTES = 64
         MAX_OBJECT = 1073741824
@@ -121,7 +120,14 @@ const   REG_NONE = -1
         V_ADDRESS = 3
         V_DECIMAL = 4
         V_SKIP = 5
+        DEC_NO = 0                       # not on decimals
+        DEC_MOV = 1
+        DEC_FIT = 2
+        DEC_UCOMI = 3
+        DEC_CVTSI = 4                    # from a whole number
+        DEC_MATH = 5
         M_PLACE = 0
+        M_DEC = 9                        # a decimal constant
         M_ADDR = 1
         M_NUMBER = 2
         M_TEXT = 3
@@ -318,8 +324,18 @@ struct  Prog {
             begun: i64                   # the section has something in it
             alone: i64                   # a library shown on its own
             all: i64                     # an asm block may name any text
+            floats: **u8                 # the decimal constants, .LfN
+            nfloats: i64
+            froom: i64
         }
         # A label: .L, the function, _, and these four.  part is left out at 0.
+        Float {
+            p: *Prog                     # whose function reads it
+            line: i64
+            n: i64
+            size: i64                    # in bits
+            bits: u64
+        }
         Lab {
             word: reads *u8
             n: i64
@@ -542,10 +558,6 @@ data    syscall_file : *u8 = 0
         # 2: a listing, into gasb.
         gas_on : i64 = 0
         # The instructions this piece lowers.
-        straight : reads *u8[STRAIGHT_N] = {
-            "mov", "add", "sub", "and", "or", "xor", "cmp", "test", "inc", "dec", "neg", "not",
-            "lea", "shl", "shr", "sar", "rol", "ror",
-            "imul", "fit", "div", "idiv" }
         # The signed ones after je and jne, then the unsigned.
         # Each beside its opposite.
         jump_pairs : reads *u8[16] = {
@@ -554,6 +566,7 @@ data    syscall_file : *u8 = 0
         rel_jumps : reads *u8[10] = {
             "je", "jne", "jl", "jge", "jg", "jle", "jb", "jae", "ja", "jbe" }
         loop_stk : **Stmt = 0
+        low_now : *Low = 0               # what is being lowered
         nloops : i64 = 0
         loop_room : i64 = 0
         shown_call : reads *u8 = 0
@@ -587,6 +600,10 @@ buffers gasb : StrBuf
 text    t_dotj = ".j10"
         t_program = "program"
         t_main = "main"
+        t_movsd = "movsd"
+        t_movss = "movss"
+        t_movq = "movq"
+        t_movd = "movd"
         t_print_c = "print_c"
         t_liblist = "print, strings, arena, heap, term, files, sort, strbuf, hash, process, cstd, cmath, sdl2, gtk3"
         t_uses = " uses "
@@ -2123,7 +2140,7 @@ functions
         returns rax next: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     check_links(rdi lo: *Low, rsi folder: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     no_link(rdi p: *Prog, rsi at: i64, rdx folder: *u8)
@@ -2214,7 +2231,7 @@ functions
     emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
         changes rdx, r11
@@ -2233,7 +2250,7 @@ functions
     put_move(rdi m: *Move)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     next_move(rdi w: *Moves, rsi circle: i64)
         returns rax i64
         changes rsi, rdi, r11
@@ -2253,11 +2270,79 @@ functions
     emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds, low_now
+    put_floats(rdi lo: *Low)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gout_hex(rdi n: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    emit_move(rdi bits: i64, rsi a: *Place, rdx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
         uses    gas_on, word_names, word_kinds
+    emit_sse(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    float_place(rdi pl: *Place, rsi size: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    low_now
+    bits_place(rdi pl: *Place, rsi size: i64, rdx v: u64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    low_now
+    float_bits(rdi pl: *Place, rsi size: i64)
+        returns rax v: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    low_now
+    swap_with(rdi op: reads *u8, rsi a: i64, rdx b: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    dec_kind(rdi s: *Stmt, rsi a: *Place, rdx b: *Place)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    dec_scratch(rdi kind: i64, rsi a: *Place, rdx b: *Place)
+        returns rax i64
+        changes r11
+    emit_decimal(rdi lo: *Low, rsi s: *Stmt)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        changes hit_lib
+        uses    gas_on, word_names, word_kinds, low_now
+    emit_cvtsi(rdi op: reads *u8, rsi suffix: reads *u8, rdx a: *Place, rcx b: *Place, r8 bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    operand(rdi lo: *Low, rsi s: *Stmt, rdx which: i64, rcx out: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    xmm_place(rdi s: *Stmt, rsi pl: *Place, rdx out: *Place)
+        changes rax, rsi, rdi, r11
+    emit_fit_decimal(rdi lo: *Low, rsi s: *Stmt, rdx a: *Place, rcx b: *Place, r8 r: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds, low_now
+    fit_bound(rdi out: *Place, rsi ty: *Type, rdx size: i64, rcx upper: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    low_now
+    dec_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx left: *Place, r8 right: *Place, r9 t: *Lab, r10 f: *Lab)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds, low_now
+    lower_op(rdi lo: *Low, rsi s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        changes hit_lib
+        uses    gas_on, word_names, word_kinds, low_now
     emit_place(rdi pl: *Place, rsi bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2312,7 +2397,7 @@ functions
     emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2387,22 +2472,22 @@ functions
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-    lower_test(rdi lo: *Low, rsi c: *Cond, rdx t: *Lab, rcx f: *Lab)
+    lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now
     move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -2418,7 +2503,7 @@ functions
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -2426,7 +2511,7 @@ functions
     lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds
+        uses    gas_on, word_names, word_kinds, low_now
     lower_asm(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2447,14 +2532,14 @@ functions
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2506,28 +2591,22 @@ functions
     each_file(rdi lo: *Low, rsi part: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
-    plain_call(rdi cal: *Decl)
-        returns rax yes: i64
-        changes rcx, rdx, r11
-    lowers(rdi p: *Prog, rsi b: *Block)
-        returns rax yes: i64
-        changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
-        uses    straight
+        changes low_now
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach
     gas_build(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes xmm0-xmm15
         changes gasb, gas_on, hit_lib
-        uses    word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
+        changes low_now
+        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach
     asm_quote(rdi bytes: *u8, rsi len: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2541,7 +2620,8 @@ functions
     asm_list(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, gas_on, hit_lib
-        uses    word_names, word_kinds, straight, rel_jumps, jump_pairs, reach_list, nreach
+        changes low_now
+        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -13310,6 +13390,59 @@ function place_uses_reg {
 }
 
 # How many scratch registers the line needs.  Shifts and one-operand lines need none.
+# What this instruction does with decimals, if it does.
+function dec_kind {
+    regs rbx s0 : *Stmt
+          r12 a0 : *Place
+          r13 b0 : *Place
+          rax y : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov a, a0
+        mov b, b0
+        if s0.nops != 2 { return DEC_NO }
+        mov is_op(s0, "fit"), y
+        if y != 0 {
+            mov is_decimal(a0.ty), y
+            if y != 0 { return DEC_FIT }
+            return DEC_NO
+        }
+        mov is_op(s0, "mov"), y
+        if y != 0 {
+            mov place_is_decimal(a0), y
+            if y = 0 { mov place_is_decimal(b0), y }
+            if y = 0 { mov in_xmm(a0), y }
+            if y = 0 { mov in_xmm(b0), y }
+            return y
+        }
+        mov begins(s0.op, "cvtsi2s"), y
+        if y != 0 { return DEC_CVTSI }
+        mov begins(s0.op, "ucomi"), y
+        if y != 0 { return DEC_UCOMI }
+        mov sse_size(s0.op), y
+        if y = 0 { mov is_cvt_op(s0.op), y }
+        if y != 0 { return DEC_MATH }
+        return DEC_NO
+    }
+}
+
+# Does it need a whole-number register of its own?
+function dec_scratch {
+    regs rax y : i64
+
+    if kind = DEC_FIT { return 1 }
+    if kind = DEC_MOV && b.kind = P_MEM {
+        if a.kind = P_MEM { return 1 }
+        if a.kind = P_CONST && b.ty.bits = 64 { return 1 }
+    }
+    if kind = DEC_CVTSI {
+        if a.kind = P_CONST { return 1 }
+        if a.ty.letter != 'i' || a.ty.bits < 32 { return 1 }
+    }
+    return 0
+}
+
 function scratch_needed {
     regs rbx s0 : *Stmt
           r12 a0 : *Place
@@ -13331,6 +13464,11 @@ function scratch_needed {
         mov b, b0
         mov 0, ans
         mov s0.nops, nops
+        mov dec_kind(s0, a0, b0), k
+        if k != DEC_NO {
+            mov dec_scratch(k, a0, b0), n
+            return
+        }
         mov is_shift(s0), y
         if nops = 1 {
             mov ans, n
@@ -29507,6 +29645,11 @@ function gas_reg {
         mov r, id
         mov bits, w
         call gout("%")
+        if id >= XMM0 {
+            mov reg_name(id), nm
+            call gout(nm)
+            return
+        }
         if w <= 8 {
             if id >= 8 {
                 mov reg_name(id), nm
@@ -29837,6 +29980,8 @@ function keep_result {
           rax num : i64
           rdi pl : *Place
           r10 out : *Place
+          rsi from_at : *Place
+          rdx to_at : *Place
     stack res : Place
           dst : Place
           id : i64
@@ -29880,12 +30025,11 @@ function keep_result {
         }
         lea dst, pl
         call prepare_mem(pl, R11, R11)
-        call emit_sized("mov", bits)
-        call gas_reg(id, bits)
-        call gout(", ")
-        lea dst, pl
-        call emit_place(pl, bits)
-        call gout("\n")
+        mov id, num
+        mov num, res.reg
+        lea res, from_at
+        lea dst, to_at
+        call emit_move(bits, from_at, to_at)
     }
 }
 
@@ -30107,6 +30251,7 @@ function emit_return {
             mov s0.line, k via rdx
             call resolve(p0, d0, f0, a0, k, 0, pa)
             call stack_as_reg(p0, f0, pa)
+            if sa.kind = P_CONST && sa.is_decimal != 0 { call float_place(pa, bits0) }
             mov sa.kind, k via rdx
             if k = P_MEM {
                 mov sa.needs, need via rdx
@@ -30138,18 +30283,9 @@ function emit_return {
                     }
                 }
                 if k != P_CONST {
-                    if fromb != bits0 {
-                        mov 0, sig
-                        if ty != 0 { mov is_signed(ty), sig }
-                        call emit_widen(pa, fromb, bits0, sig, id)
-                    }
-                    if fromb = bits0 {
-                        call emit_sized("mov", bits0)
-                        call emit_place(pa, bits0)
-                        call gout(", ")
-                        call gas_reg(id, bits0)
-                        call gout("\n")
-                    }
+                    mov 0, sig
+                    if ty != 0 { mov is_signed(ty), sig }
+                    call emit_widen(pa, fromb, bits0, sig, id)
                 }
             }
         }
@@ -30179,6 +30315,7 @@ function take_move {
         mov M_PLACE, m0.kind
         if k = V_ADDRESS { mov M_ADDR, m0.kind }
         if k = V_NUMBER { mov M_NUMBER, m0.kind }
+        if k = V_DECIMAL { mov M_DEC, m0.kind }
         if k != V_SKIP { return }
         mov M_TEXT, m0.kind
         if a0.kind = A_STRING {
@@ -30227,6 +30364,13 @@ function put_move {
 
     preserve rbx {
         mov m, m0
+        if m0.kind = M_DEC {
+            lea m0.v.pl, pl
+            call float_place(pl, m0.bits)
+            mov M_PLACE, m0.kind
+            mov m0.bits, w
+            mov w, m0.from
+        }
         if m0.kind = M_PLACE {
             if m0.from < m0.bits {
                 call widen_move(m0, m0.from)
@@ -30414,15 +30558,33 @@ function settle_moves {
 }
 
 # Only circles are left.  xchg turns one, and needs no other register.
+function swap_with {
+    regs rbx a0 : i64
+          r12 b0 : i64
+
+    preserve rbx, r12 {
+        mov a, a0
+        mov b, b0
+        call ginst(op)
+        call gas_reg(a0, 64)
+        call gout(", ")
+        call gas_reg(b0, 64)
+        call gout("\n")
+    }
+}
+
 function turn_circle {
     regs rbx w0 : *Moves
           r12 a : i64
           r13 b : i64
           r14 i : i64
           rax m : *Move
+          r15 x : i64
+          rax y : i64
           rdi pl : *Place
+    stack pa : Place
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12-r15 {
         mov w, w0
         mov next_move(w0, 1), i
         if i < 0 { call stop() }
@@ -30430,11 +30592,24 @@ function turn_circle {
         mov m.dst, b
         mov w0.other, a
         if m.kind = M_PLACE && m.v.pl.kind = P_REG { mov m.v.pl.reg, a }
-        call ginst("xchgq")
-        call gas_reg(a, 64)
-        call gout(", ")
-        call gas_reg(b, 64)
-        call gout("\n")
+        mov is_xmm(a), x
+        mov is_xmm(b), y
+        if x != y {
+            # xchg cannot join these two: the value goes through r11.
+            mov R11, b
+            lea pa, pl
+            call reg_place(pl, a)
+            lea pa, pl
+            call emit_widen(pl, 64, 64, 0, R11)
+        } else {
+            if x = 0 {
+                call swap_with("xchgq", a, b)
+            } else {
+                call swap_with("xorpd", a, b)
+                call swap_with("xorpd", b, a)
+                call swap_with("xorpd", a, b)
+            }
+        }
         mov 0, i
         loop {
             cmp w0.n, i
@@ -30462,6 +30637,7 @@ function stack_args {
           rax ty : *Type
           rax v : *Val
           rax y : i64
+          rax v64 : u64
           rdi pl : *Place
     stack p0 : *Prog
           d1 : *Decl
@@ -30469,6 +30645,7 @@ function stack_args {
           s1 : *Stmt
           one : Move
           slot : i64
+          pa_bits : i64
           next0 : i64
           by_r11 : i64                    # 0 when nothing goes through r11
 
@@ -30491,6 +30668,8 @@ function stack_args {
                 mov pa.type, ty
                 mov ty.bits, bits
                 if bits < 32 { mov 32, bits }
+                if ty.letter = 'f' { mov ty.bits, bits }
+                mov bits, pa_bits
                 if ty.letter = '*' || ty.letter = 'c' { mov 64, bits }
                 mov s1.args, a
                 lea a[i], a
@@ -30518,6 +30697,13 @@ function stack_args {
                     mov 64, bits
                     mov 64, m.bits
                 }
+                if m.kind = M_DEC {
+                    mov pa_bits, bits
+                    lea m.v.pl, pl
+                    mov float_bits(pl, bits), v64
+                    call emit_imm(0, v64, R11, 64)
+                    mov 0, by_r11
+                }
                 if m.kind = M_NUMBER {
                     mov fits_imm32(m.v.minus, m.v.num), by_r11
                     if by_r11 != 0 {
@@ -30540,7 +30726,11 @@ function stack_args {
                     call put_move(m)
                 }
                 if id != REG_NONE {
-                    call emit_sized("mov", bits)
+                    if id < XMM0 {
+                        call emit_sized("mov", bits)
+                    } else {
+                        if bits = 64 { call ginst(t_movsd) } else { call ginst(t_movss) }
+                    }
                     call gas_reg(id, bits)
                     call gout(", ")
                 }
@@ -30900,12 +31090,145 @@ function emit_sized {
     }
 }
 
+# mov, for decimals too: an xmm register and memory with movsd or movss, and
+# an xmm register and a whole-number one with movq or movd.
+function emit_move {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 w : i64
+          r14 xa : i64
+          rax xb : i64
+          rdi op : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov bits, w
+        mov a, a0
+        mov b, b0
+        mov in_xmm(a0), xa
+        mov in_xmm(b0), xb
+        if xa = 0 && xb = 0 {
+            call emit_two("mov", w, a0, b0)
+            return
+        }
+        if (xa = 0 && a0.kind = P_REG) || (xb = 0 && b0.kind = P_REG) {
+            lea t_movq, op
+            if w = 32 { lea t_movd, op }
+        } else {
+            lea t_movsd, op
+            if w = 32 { lea t_movss, op }
+        }
+        call emit_sse(op, w, a0, b0)
+    }
+}
+
+# An instruction whose name has its size, on two places.
+function emit_sse {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 w : i64
+
+    preserve rbx, r12, r13 {
+        mov bits, w
+        mov a, a0
+        mov b, b0
+        call ginst(op)
+        call emit_place(a0, w)
+        call gout(", ")
+        call emit_place(b0, w)
+        call gout("\n")
+    }
+}
+
+# A decimal constant becomes the place .LfN, which holds its bits.
+function float_place {
+    regs rbx pl0 : *Place
+          r12 size0 : i64
+          rax v : u64
+
+    preserve rbx, r12 {
+        mov pl, pl0
+        mov size, size0
+        mov float_bits(pl0, size0), v
+        call bits_place(pl0, size0, v)
+    }
+}
+
+# The same for bits at hand: they go in the list, and the place is .LfN.
+function bits_place {
+    regs rbx pl0 : *Place
+          r12 size0 : i64
+          r13 lo0 : *Low
+          r14 fl : *Float
+          rax n : i64
+          rax raw : *u8
+          rax arr : **u8
+          rax p : *Prog
+          rdi b : *StrBuf
+          rsi np : *i64
+          rdx rp : *i64
+          rdi list : **u8
+    stack hold : StrBuf
+          bits0 : u64
+
+    preserve rbx, r12-r14 {
+        mov pl, pl0
+        mov size, size0
+        mov v, bits0
+        mov low_now, lo0
+        mov heap_alloc(sizeof(Float)), raw
+        if raw = 0 { call stop() }
+        mov raw as *Float, fl
+        mov lo0.p, p
+        mov p, fl.p
+        mov lo0.line, n
+        mov n, fl.line
+        mov size0, fl.size
+        mov bits0, fl.bits via rax
+        mov lo0.nfloats, n
+        inc n
+        mov n, fl.n
+        mov lo0.floats, list
+        lea lo0.nfloats, np
+        lea lo0.froom, rp
+        mov push_ptr(list, np, rp, fl as *u8), arr
+        mov arr, lo0.floats
+        lea hold, b
+        call strbuf_init(b)
+        lea hold, b
+        call buf_add(b, ".Lf")
+        mov number_text(0, fl.n as u64), raw
+        lea hold, b
+        call buf_add(b, raw)
+        call clear_place(pl0)
+        mov P_MEM, pl0.kind
+        mov AB_SYM, pl0.base
+        mov hold.p, raw
+        mov raw, pl0.sym
+    }
+}
+
+function float_bits {
+    regs  rax lo  : *Low
+          r9  own : *Prog
+          r10 at  : *u8
+          r11 ln  : i64
+
+    mov low_now, lo
+    mov lo.line, ln
+    mov lo.p, own
+    mov own.path, at
+    mov decimal_bits(at, ln, pl.negative, pl.dtext, size), v
+}
+
 function emit_widen {
     regs rbx p0 : *Place
           r12 from0 : i64
           r13 to0 : i64
           r14 sig0 : i64
           r15 id : i64
+          rax y : i64
+          rdx here : *Place
+    stack into : Place
 
     preserve rbx, r12-r15 {
         mov pl, p0
@@ -30913,13 +31236,20 @@ function emit_widen {
         mov to, to0
         mov sig, sig0
         mov reg, id
+        lea into, pl
+        call reg_place(pl, id)
         if from0 = to0 {
-            call emit_sized("mov", to0)
-            call emit_place(p0, to0)
-            call gout(", ")
-            call gas_reg(id, to0)
-            call gout("\n")
+            lea into, here
+            call emit_move(to0, p0, here)
             return
+        }
+        # movsx and movzx take no xmm register: its bits come over first.
+        mov in_xmm(p0), y
+        if y != 0 {
+            lea into, here
+            call emit_move(from0, p0, here)
+            if sig0 = 0 && from0 = 32 { return }
+            lea into, p0
         }
         if sig0 = 0 {
             if from0 = 32 {
@@ -31375,6 +31705,356 @@ function emit_div {
     }
 }
 
+# An instruction on decimals.  Is it one?
+function emit_decimal {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          r13 k : i64
+          r14 r : i64
+          r15 size : i64                 # of the answer
+          rbp from : i64
+          rax d : *Decl
+          rax fd : *FuncDef
+          rax ty : *Type
+          rax num : u64
+          rax y : i64
+          rdi p : *Prog
+          rcx args : *Arg
+          rsi a : *Place
+          rdx b : *Place
+          rsi op : reads *u8
+          r10 out : *Place
+          rdi pl : *Place
+    stack sa : Place
+          sb : Place
+          one : Place                    # the scratch register
+          x : Place                      # b, or the xmm register for it
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov s, s0
+        mov eq(s0.op, "lea"), y
+        if y != 0 || s0.nops != 2 { return 0 }
+        lea sa, pl
+        call operand(lo0, s0, 0, pl)
+        lea sb, pl
+        call operand(lo0, s0, 1, pl)
+        lea sa, a
+        lea sb, b
+        mov dec_kind(s0, a, b), k
+        if k = DEC_NO { return 0 }
+        lea sa, a
+        lea sb, b
+        mov dec_scratch(k, a, b), r
+        lea sa, a
+        lea sb, b
+        call prepare_ops(s0, a, b, r)
+        lea sa, a
+        lea sb, b
+        mov scratch_pick(s0, a, b, 0), r
+        lea one, pl
+        call reg_place(pl, r)
+        mov sb.ty, ty
+        mov ty.bits, size
+        if k = DEC_MOV {
+            if sa.kind = P_CONST {
+                if sb.kind = P_REG {
+                    lea sa, pl
+                    call float_place(pl, size)
+                } else {
+                    lea sa, pl
+                    mov float_bits(pl, size), num
+                    if size = 64 {
+                        call emit_imm(0, num, r, 64)
+                        lea one, a
+                    } else {
+                        mov num, sa.value
+                        mov 0, sa.negative
+                        lea sa, a
+                    }
+                    lea sb, b
+                    call emit_move(size, a, b)
+                    return 1
+                }
+            }
+            if sa.kind = P_MEM && sb.kind = P_MEM {
+                lea sa, a
+                lea one, b
+                call emit_move(size, a, b)
+                lea one, a
+                lea sb, b
+                call emit_move(size, a, b)
+                return 1
+            }
+            if sa.kind = P_REG && sb.kind = P_REG {
+                mov sa.reg, y
+                if y = sb.reg { return 1 }
+            }
+            lea sa, a
+            lea sb, b
+            call emit_move(size, a, b)
+            return 1
+        }
+        if k = DEC_FIT {
+            lea sa, a
+            lea sb, b
+            call emit_fit_decimal(lo0, s0, a, b, r)
+            return 1
+        }
+        # The other instructions work in an xmm register.
+        lea sb, pl
+        lea x, out
+        call xmm_place(s0, pl, out)
+        mov size, from
+        if k = DEC_CVTSI {
+            if sa.kind = P_CONST {
+                call emit_imm(sa.negative, sa.value, r, 64)
+                mov 64, from
+                lea one, a
+            } else {
+                mov sa.ty, ty
+                mov ty.bits, from
+                lea sa, a
+                if ty.letter != 'i' || from < 32 {
+                    mov is_signed(ty), y
+                    lea sa, pl
+                    call emit_widen(pl, from, 64, y, r)
+                    mov 64, from
+                    lea one, a
+                }
+            }
+            lea x, b
+            if from = 64 { call emit_cvtsi(s0.op, "q", a, b, from) } else { call emit_cvtsi(s0.op, "l", a, b, from) }
+        } else {
+            mov sse_size(s0.op), y
+            if y = 0 {
+                # A change of size reads the other one.
+                xor 96, from
+            }
+            mov begins(s0.op, "sqrt"), y
+            if y = 0 && from = size && sb.kind = P_MEM {
+                lea sb, a
+                lea x, b
+                call emit_move(size, a, b)
+            }
+            if sa.kind = P_CONST {
+                lea sa, pl
+                call float_place(pl, from)
+            }
+            lea sa, a
+            lea x, b
+            call emit_sse(s0.op, from, a, b)
+            if k = DEC_UCOMI { return 1 }
+        }
+        if sb.kind = P_MEM {
+            lea x, a
+            lea sb, b
+            call emit_move(size, a, b)
+        }
+        return 1
+    }
+}
+
+# cvtsi2sd or cvtsi2ss, and the size of what it reads.
+function emit_cvtsi {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+          r13 w : i64
+
+    preserve rbx, r12, r13 {
+        mov a, a0
+        mov b, b0
+        mov bits, w
+        call gsized(op, suffix)
+        call emit_place(a0, w)
+        call gout(", ")
+        call emit_place(b0, w)
+        call gout("\n")
+    }
+}
+
+# This operand of a line, with its names as registers and addresses.
+function operand {
+    regs rbx lo0 : *Low
+          r12 out0 : *Place
+          rax d : *Decl
+          rax fd : *FuncDef
+          r13 s0 : *Stmt
+          r14 i : i64
+          rcx a : *Arg
+
+    preserve rbx, r12-r14 {
+        mov lo, lo0
+        mov out, out0
+        mov s, s0
+        mov which, i
+        call clear_place(out0)
+        mov lo0.fd, fd
+        mov find_decl(lo0.p, fd.name), d
+        mov s0.ops, a
+        lea a[i], a
+        call resolve(lo0.p, d, lo0.fd, a, s0.line, 0, out0)
+        call stack_as_reg(lo0.p, lo0.fd, out0)
+    }
+}
+
+# The xmm register a decimal is worked on in: its own, or the scratch one.
+function xmm_place {
+    regs rbx s0 : *Stmt
+          r12 pl0 : *Place
+          r13 out0 : *Place
+          rax y : i64
+          rsi reg : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov pl, pl0
+        mov out, out0
+        mov in_xmm(pl0), y
+        mov pl0.reg, reg
+        if y = 0 {
+            mov XMM15, reg
+            if s0.via_reg != REG_NONE && s0.via_reg >= XMM0 { mov s0.via_reg, reg }
+        }
+        call reg_place(out0, reg)
+    }
+}
+
+# fit from a decimal: the fraction goes, and the number is stored only when it
+# is between the bounds.  je is taken then.  What is not a number fails the
+# first compare.
+function emit_fit_decimal {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          r13 a0 : *Place
+          r14 b0 : *Place
+          r15 size : i64
+          rbp w : i64
+          rax ty : *Type
+          rax y : i64
+          rcx v : u64
+          rdx c : *Place
+          rsi one : u64
+          rdi pl : *Place
+          rcx to : *Lab
+    stack x : Place
+          num : Place
+          out : Lab
+          end : Lab
+          part : i64
+          r0 : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov s, s0
+        mov a, a0
+        mov b, b0
+        mov r, r0
+        inc lo0.fits
+        lea out, to
+        call set_lab(to, "fit", lo0.fits, "_no")
+        lea end, to
+        call set_lab(to, "fit", lo0.fits, "")
+        mov a0.ty, ty
+        mov ty.bits, size
+        mov b0.ty, ty
+        mov ty.bits, w
+        lea x, c
+        call xmm_place(s0, a0, c)
+        if a0.kind = P_MEM {
+            lea x, c
+            call emit_move(size, a0, c)
+        }
+        mov 0, part
+        loop {
+            lea num, pl
+            call fit_bound(pl, b0.ty, size, part)
+            lea num, pl
+            lea x, c
+            if size = 64 { call emit_sse("ucomisd", 64, pl, c) } else { call emit_sse("ucomiss", 32, pl, c) }
+            lea out, to
+            if part = 0 { call put_jump(lo0, s0.line, "jb", to) } else { call put_jump(lo0, s0.line, "ja", to) }
+            inc part
+            cmp 2, part
+        } jl
+        lea num, pl
+        call reg_place(pl, r0)
+        lea x, pl
+        lea num, c
+        if size = 64 { call emit_sse("cvttsd2siq", 64, pl, c) } else { call emit_sse("cvttss2siq", 64, pl, c) }
+        lea num, c
+        call emit_two("mov", w, c, b0)
+        lea num, c
+        call emit_two("cmp", 64, c, c)
+        lea end, to
+        call put_jump(lo0, s0.line, "jmp", to)
+        lea out, to
+        call put_label(lo0, s0.line, to)
+        mov RSP, num.reg
+        lea num, c
+        call emit_two("test", 64, c, c)
+        lea end, to
+        call put_label(lo0, s0.line, to)
+    }
+}
+
+# The place of a bound of fit: the smallest decimal above the least number
+# less one, or, for the second, the largest below the most and one.  Both are
+# next to a power of two, so their bits are too.
+function fit_bound {
+    regs rbx out0 : *Place
+          r12 bits : i64
+          r13 size0 : i64
+          r14 keep : i64
+          rcx i : i64
+          rdx one : u64
+          rsi v : u64
+          rax sig : i64
+          rdi pl0 : *Place
+    stack upper0 : i64
+
+    preserve rbx, r12-r14 {
+        mov out, out0
+        mov size, size0
+        mov upper, upper0
+        mov ty.bits, bits
+        mov is_signed(ty), sig
+        # 2 to the top bit's power, or to 0 for the least of an unsigned one
+        mov bits, i
+        if sig != 0 { dec i }
+        if sig = 0 && upper0 = 0 { mov 0, i }
+        mov 53, keep
+        add 1023, i
+        if size0 != 64 {
+            mov 24, keep
+            sub 896, i
+        }
+        mov i, v as i64
+        mov keep, i
+        dec i
+        shl i, v
+        if upper0 = 0 {
+            # The least less one, when that is a number of this size
+            if sig != 0 && bits <= keep {
+                mov keep, i
+                sub bits, i
+                mov 1, one
+                shl i, one
+                add one, v
+            }
+            mov 1, one
+            mov size0, i
+            dec i
+            shl i, one
+            or one, v
+            if sig = 0 || bits <= keep { dec v }
+        } else {
+            dec v
+        }
+        call bits_place(out0, size0, v)
+    }
+}
+
 function emit_op {
     regs rbx p0 : *Prog
           r12 f0 : *FuncDef
@@ -31410,6 +32090,8 @@ function emit_op {
             call emit_div(p0, f0, s0)
             return
         }
+        mov emit_decimal(lo0, s0), y
+        if y != 0 { return }
         mov s0.op, nm via rdx
         mov eq(nm, "mov"), y
         if y != 0 {
@@ -31548,7 +32230,8 @@ function scratch_pick {
         add na, n
         add nb, n
         mov s0.via_reg, via0 via rdx
-        if via0 = REG_NONE {
+        # One in xmm is for the decimals.
+        if via0 = REG_NONE || via0 >= XMM0 {
             mov R11, id
             return
         }
@@ -32346,7 +33029,7 @@ function leaves {
 }
 
 # One test.  Control goes to t when it is true and to f when it is false; 0
-# is the next step.  At most one of them is 0.  Decimals come later.
+# is the next step.  At most one of them is 0.
 function lower_test {
     regs rbx lo0 : *Low
           r12 c0 : *Cond
@@ -32359,6 +33042,7 @@ function lower_test {
           rsi jcc : reads *u8
     stack sa : Place
           sb : Place
+          at0 : *IfAt
           t0 : *Lab
           f0 : *Lab
           d0 : *Decl
@@ -32372,6 +33056,7 @@ function lower_test {
 
     preserve rbx, rbp, r12-r15 {
         mov lo, lo0
+        mov at, at0
         mov c, c0
         mov t, t0
         mov f, f0
@@ -32392,6 +33077,12 @@ function lower_test {
         call resolve(p0, d0, fd0, a0, line, 0, y)
         call stack_as_reg(p0, fd0, x)
         call stack_as_reg(p0, fd0, y)
+        mov place_is_decimal(x), swap
+        if swap = 0 { mov place_is_decimal(y), swap }
+        if swap != 0 {
+            call dec_test(lo0, at0, c0, x, y, t0, f0)
+            return
+        }
         # The flags of x - y are "cmp y, x", and a constant has to be the y.
         mov 0, swap
         if x.kind = P_CONST {
@@ -32422,6 +33113,120 @@ function lower_test {
 }
 
 # A whole test, with its ands and ors.
+# A test of decimals, as C compares them: each is false when one side is not a
+# number, but != is true.  ucomisd sets the carry, zero and parity flags then,
+# so < and <= are > and >= the other way round, and = and != look at the
+# parity flag first.
+function dec_test {
+    regs rbx lo0 : *Low
+          r12 c0 : *Cond
+          r13 x : *Place                 # goes in a register
+          r14 y : *Place
+          r15 size : i64
+          rbp k : i64                    # 0 > 1 >= 2 = 3 !=
+          rax ty : *Type
+          rax v : i64
+          rdi pl : *Place
+          rdx b : *Place
+          rcx lab : *Lab
+          r8 atp : *IfAt
+    stack t0 : *Lab
+          f0 : *Lab
+          at0 : *IfAt
+          part : Lab
+          xr : Place
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov at, at0
+        mov c, c0
+        mov left, x
+        mov right, y
+        mov t, t0
+        mov f, f0
+        # if has r11 and no other.  ./jp10 stops here too, with these words.
+        mov x.needs, v
+        add y.needs, v
+        if v > 1 {
+            call eprint("jp10: error: internal error: line ", c0.line, " has too few scratch registers for its addresses\n    This is a bug in jp10.\n")
+            call exit(1)
+        }
+        call prepare_mem(x, R11, R11)
+        call prepare_mem(y, R11, R11)
+        mov x.ty, ty
+        if x.kind = P_CONST { mov y.ty, ty }
+        mov ty.bits, size
+        mov 3, k
+        mov begins(c0.rel, "="), v
+        if v != 0 { mov 2, k }
+        mov begins(c0.rel, ">"), v
+        if v != 0 { mov 0, k }
+        mov begins(c0.rel, "<"), v
+        if v != 0 {
+            mov 0, k
+            mov x, b
+            mov y, x
+            mov b, y
+        }
+        if k = 0 {
+            mov eq(c0.rel, ">="), v
+            if v = 0 { mov eq(c0.rel, "<="), v }
+            mov v, k
+        }
+        lea xr, pl
+        call reg_place(pl, XMM15)
+        mov in_xmm(x), v
+        if v = 0 {
+            if x.kind = P_CONST { call float_place(x, size) }
+            lea xr, b
+            call emit_move(size, x, b)
+            lea xr, x
+        }
+        if y.kind = P_CONST { call float_place(y, size) }
+        if size = 64 { call emit_sse("ucomisd", 64, y, x) } else { call emit_sse("ucomiss", 32, y, x) }
+        if k <= 1 {
+            if t0 = 0 {
+                if k = 0 { call put_jump(lo0, c0.line, "jbe", f0) } else { call put_jump(lo0, c0.line, "jb", f0) }
+                return
+            }
+            if k = 0 { call put_jump(lo0, c0.line, "ja", t0) } else { call put_jump(lo0, c0.line, "jae", t0) }
+            if f0 != 0 { call put_jump(lo0, c0.line, "jmp", f0) }
+            return
+        }
+        mov at0, atp
+        inc atp.parts
+        lea part, lab
+        call set_lab(lab, "if", atp.n, "_part")
+        mov at0, atp
+        mov atp.parts, v
+        mov v, part.part
+        lea part, lab
+        # Where a value that is not a number goes, and what = goes with.
+        if t0 = 0 {
+            if k = 2 {
+                call put_jump(lo0, c0.line, "jp", f0)
+                call put_jump(lo0, c0.line, "jne", f0)
+                return
+            }
+            call put_jump(lo0, c0.line, "jp", lab)
+            call put_jump(lo0, c0.line, "je", f0)
+            lea part, lab
+            call put_label(lo0, c0.line, lab)
+            return
+        }
+        if k = 2 {
+            call put_jump(lo0, c0.line, "jp", lab)
+            call put_jump(lo0, c0.line, "je", t0)
+            lea part, lab
+            call put_label(lo0, c0.line, lab)
+        } else {
+            call put_jump(lo0, c0.line, "jp", t0)
+            call put_jump(lo0, c0.line, "jne", t0)
+        }
+        if f0 != 0 { call put_jump(lo0, c0.line, "jmp", f0) }
+    }
+}
+
 function lower_cond {
     regs rbx lo0 : *Low
           r12 c0 : *Cond
@@ -32444,7 +33249,7 @@ function lower_cond {
         mov t, t0
         mov f, f0
         if c0.kind = C_TEST {
-            call lower_test(lo0, c0, t0, f0)
+            call lower_test(lo0, at0, c0, t0, f0)
             return
         }
         # An and goes to f at the first false test, an or to t at the first
@@ -33007,6 +33812,34 @@ function asm_all {
     }
 }
 
+# A line with one instruction.  A decimal moved to where it is already takes
+# none, and then there is no .loc for it either.
+function lower_op {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          r13 from : i64
+          r14 mid : i64
+          r15 was : i64
+          rdi b : *StrBuf
+
+    preserve rbx, r12-r15 {
+        mov lo, lo0
+        mov s, s0
+        call step_line(lo0, s0.line)
+        mov gasb.length, from
+        mov lo0.loc, was
+        call op_line(lo0, s0.line)
+        mov gasb.length, mid
+        call emit_op(lo0, s0)
+        if gasb.length = mid && mid > from {
+            sub from, mid
+            lea gasb, b
+            call strbuf_remove(b, from, mid)
+            mov was, lo0.loc
+        }
+    }
+}
+
 function lower_block {
     regs rbx lo0 : *Low
           r12 b0 : *Block
@@ -33029,10 +33862,7 @@ function lower_block {
             mov b0.stmts, stmts
             mov stmts[i], s
             mov s.kind, k
-            if k = S_OP {
-                call op_line(lo0, s.line)
-                call emit_op(lo0, s)
-            }
+            if k = S_OP { call lower_op(lo0, s) }
             if k = S_CALL {
                 # print is the calls it became.
                 if s.body.n > 0 {
@@ -33113,8 +33943,6 @@ function lower_func {
         mov fd, f0
         mov lo0.p, p0
         lea f0.body, bp
-        mov lowers(p0, bp), y
-        if y = 0 { return }
         mov f0, lo0.fd
         mov find_decl(p0, f0.name), d
         lea f0.body, bp
@@ -33268,9 +34096,13 @@ function put_item {
           rax num : i64
           rdx negp : *i64
           rcx valp : *u64
+          rcx textp : *reads *u8
+          r8 bits : i64
+          rax v64 : u64
     stack minus : i64
           val : u64
           is_text : i64
+          spell : reads *u8
 
     preserve rbx, r12, r13 {
         mov p, p0
@@ -33293,6 +34125,16 @@ function put_item {
                 call gout("\n")
                 return
             }
+        }
+        lea minus, negp
+        lea spell, textp
+        mov decimal_constant_of(p0, a0, negp, textp), num
+        if num != 0 {
+            mov size0, bits
+            shl 3, bits
+            mov decimal_bits(p0.path, a0.line, minus, spell, bits), v64
+            call put_number(size0, 0, v64)
+            return
         }
         lea minus, negp
         lea val, valp
@@ -33436,6 +34278,56 @@ function put_texts {
             }
             inc i
         }
+        call put_floats(lo0)
+    }
+}
+
+# The decimal constants of this file's functions, each at its size.
+function put_floats {
+    regs rbx lo0 : *Low
+          r12 i : i64
+          r13 fl : *Float
+          rax arr : **u8
+
+    preserve rbx, r12, r13 {
+        mov lo, lo0
+        mov 0, i
+        loop {
+            cmp lo0.nfloats, i
+            jge break
+            mov lo0.floats, arr
+            mov arr[i] as *Float, fl
+            inc i
+            if fl.p != lo0.p { continue }
+            call note_line(lo0, fl.line)
+            if lo0.begun = 0 { call put_rodata() }
+            mov 1, lo0.begun
+            call ginst(".balign")
+            if fl.size = 64 { call gout("8\n") } else { call gout("4\n") }
+            if gas_on != 1 { call gout("            ") }
+            call gout(".Lf")
+            call gout_u64(fl.n as u64)
+            call gout(":\n")
+            if fl.size = 64 { call ginst(".quad") } else { call ginst(".long") }
+            call gout("0x")
+            call gout_hex(fl.bits)
+            call gout("\n")
+        }
+    }
+}
+
+function gout_hex {
+    regs rbx v : u64
+
+    preserve rbx {
+        mov n, v
+        shr 4, n
+        if n != 0 { call gout_hex(n) }
+        mov v, n
+        and 15, n
+        add '0', n
+        if n > '9' { add 39, n }        # a to f
+        call gout_char(n)
     }
 }
 
@@ -33597,6 +34489,7 @@ function lower_all {
         mov lo, lo0
         mov p, p0
         call zero_bytes(lo0 as *u8, sizeof(Low))
+        mov lo0, low_now
         call add_file(lo0, p0)
         mov p0.is_lib, lo0.alone via rax
         if gas_on = 1 {
@@ -33651,89 +34544,9 @@ function lower_all {
         call each_file(lo0, PUT_DATA)
         call each_file(lo0, PUT_BUFS)
         call each_file(lo0, PUT_TEXTS)
+        # The same constants again, with the same numbers.
+        mov 0, lo0.nfloats
         call each_file(lo0, PUT_FUNCS)
-    }
-}
-
-# No C, and no decimals.
-function plain_call {
-    regs rcx i : i64
-          rdx pa : *Param
-          rdx ty : *Type
-
-    mov 0, yes
-    mov cal.result_type, ty
-    if ty != 0 {
-        if ty.letter = 'f' { return }
-    }
-    mov 0, i
-    loop {
-        cmp cal.nparams, i
-        jge break
-        mov cal.params, pa
-        lea pa[i], pa
-        mov pa.type, ty
-        if ty.letter = 'f' { return }
-        inc i
-    }
-    mov 1, yes
-}
-
-# Is every statement of the block, and of the blocks in it, one that is
-# lowered?  Then its function is written.
-function lowers {
-    regs rbx p0 : *Prog
-          r12 b0 : *Block
-          r13 i : i64
-          r14 s : *Stmt
-          r15 k : i64
-          rbp j : i64
-          rax stmts : **Stmt
-          rdi cal : *Decl
-          rsi bp : *Block
-
-    preserve rbx, rbp, r12-r15 {
-        mov p, p0
-        mov b, b0
-        mov 0, i
-        mov 0, yes
-        loop {
-            cmp b0.n, i
-            jge break
-            mov b0.stmts, stmts
-            mov stmts[i], s
-            mov s.kind, k
-            mov 0, yes
-            if k = S_OP {
-                mov 0, j
-                loop {
-                    mov eq(s.op, straight[j]), yes
-                    cmp 0, yes
-                    jne break
-                    inc j
-                    cmp STRAIGHT_N, j
-                } jl
-            }
-            if k = S_CALL {
-                mov 1, yes
-                if s.body.n = 0 {
-                    mov callee_of(p0, s.callee), cal
-                    mov plain_call(cal), yes
-                }
-            }
-            if k = S_RETURN || k = S_BREAK || k = S_CONTINUE { mov 1, yes }
-            if k = S_IF || k = S_JUMP || k = S_LOOP { mov 1, yes }
-            if k = S_PRESERVE || k = S_RESTORE || k = S_ASM { mov 1, yes }
-            if yes = 0 { return }
-            lea s.body, bp
-            mov lowers(p0, bp), yes
-            if yes = 0 { return }
-            lea s.other, bp
-            mov lowers(p0, bp), yes
-            if yes = 0 { return }
-            inc i
-        }
-        mov 1, yes
     }
 }
 

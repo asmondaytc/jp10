@@ -3,11 +3,8 @@
 #
 #   sh self/atest.sh
 #
-# The same files as self/ctest.sh.  A file that ./jp10 refuses is compared
-# whatever is in it: nothing of it is lowered.  A file whose code is all in
-# the pieces that are done is compared, the listing; any other is later.  For
-# a program the .s a build writes is compared too, unless a function it
-# reaches in a library is later: that is counted as built-later.
+# The same files as self/ctest.sh: the listing, or the messages of a file that
+# ./jp10 refuses.  For a program the .s a build writes is compared too.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -111,109 +108,6 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
-# Is all of this file's code in the pieces that are done?  With names, only
-# those functions of it.  Read from the source, and not asked of the
-# translator, so that one it leaves out by mistake is a failure.
-is_lowered() {
-    awk -v names="${2:-}" '
-        BEGIN {
-            some = split(names, list, " ")
-            for (i = 1; i <= some; i++) wanted[list[i]] = 1
-            want = 1
-        }
-        function one(s) {
-            gsub(/^[ \t]+|[ \t]+$/, "", s)
-            if (s == "") return
-            if (s ~ /^(call|mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror|imul|fit|i?div)([ \t]|$)/) return
-            if (s ~ /^(return|if|else|loop|break|continue|preserve|restore)([ \t]|$)/) return
-            if (s ~ /^j(e|ne|z|nz|l|le|g|ge|b|be|a|ae|o|no|p|np)([ \t]+(loop|break|continue)([ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?$/) return
-            other = 1
-        }
-        # The names a line gives a decimal type.
-        function decimals(s, into,    at, part, m, i) {
-            m = split(s, part, /[,({}]|[ \t]regs[ \t]|[ \t]stack[ \t]/)
-            for (i = 1; i <= m; i++)
-                if (part[i] ~ /[A-Za-z0-9_][ \t]*:.*f(32|64)/) {
-                    at = part[i]
-                    sub(/[ \t]*:.*/, "", at)
-                    sub(/.*[ \t]/, "", at)
-                    into[at] = 1
-                }
-        }
-        {
-            line = $0
-            # What is in a text or a character is not code.
-            gsub(/\\./, "", line)
-            gsub(/"[^"]*"/, "\"\"", line)
-            gsub(/\047[^\047]*\047/, "0", line)
-            sub(/#.*/, "", line)
-            gsub(/^[ \t]+|[ \t]+$/, "", line)
-            if (line == "") next
-            if (line ~ /^(const|struct|data|buffers|text|functions)([ \t]|$)/) section = $1
-            if (line ~ /^code$/) { incode = 1; next }
-            if (!incode && section == "functions") {
-                sub(/^functions[ \t]+/, "", line)
-                sub(/^public[ \t]+/, "", line)
-                sub(/^(c|callback)[ \t]+/, "", line)
-                if (line ~ /^[A-Za-z_][A-Za-z0-9_]*\(/) {
-                    fn = line
-                    sub(/\(.*/, "", fn)
-                }
-                if (line !~ /^(changes|uses)/ && line ~ /xmm|f32|f64/) dec[fn] = 1
-                next
-            }
-            if (!incode) {
-                decimals(line, dec)
-                if (line ~ /=[ \t]*-?[0-9]+\.[0-9]/) {
-                    fn = line
-                    sub(/[ \t]*[:=].*/, "", fn)
-                    sub(/.*[ \t]/, "", fn)
-                    dec[fn] = 1
-                }
-                next
-            }
-            if (line ~ /^function /) {
-                fn = line
-                sub(/^function[ \t]+/, "", fn)
-                sub(/[^A-Za-z0-9_].*/, "", fn)
-                want = some == 0 || (fn in wanted)
-                if (want && (fn in dec)) other = 1
-                split("", own)
-                sub(/^function [A-Za-z0-9_]+/, "", line)
-            }
-            if (!want) next
-            # The lines of an asm block are not JP10, to the } alone.
-            if (raw) { if (line == "}") raw = 0; next }
-            if (line ~ /^asm([ \t{]|$)/) { if (line ~ /xmm/) other = 1; raw = 1; next }
-            if (line ~ /^(regs|stack)[ \t]/ || line ~ /:/) { decimals(line, own); next }
-            words = line
-            if (words ~ /xmm|[0-9]\.[0-9]/) other = 1
-            gsub(/[^A-Za-z0-9_]+/, " ", words)
-            nw = split(words, word, " ")
-            for (i = 1; i <= nw; i++) if ((word[i] in dec) || (word[i] in own)) other = 1
-            # A call that goes over lines is one statement.
-            whole = whole " " line
-            opened = gsub(/\(/, "(", whole)
-            if (opened > gsub(/\)/, ")", whole)) next
-            n = split(whole, part, /[{}]/)
-            whole = ""
-            for (i = 1; i <= n; i++) one(part[i])
-        }
-        END { exit other ? 1 : 0 }
-    ' "$1"
-}
-
-# Is every function in the .s that a library brought, in the pieces done?
-# The .s of ./jp10 names the files, and the functions the program reaches.
-libs_lowered() {
-    reached=$(sed -n 's/^\t\.type\t\(.*\), @function$/\1/p' "$1" | tr '\n' ' ')
-    sed -n 's/^\t\.file\t[0-9]* "\(.*\)"$/\1/p' "$1" | sed 1d > "$tmp/libfiles"
-    while IFS= read -r one; do
-        unit=$(sed -n "s/^library  *\([A-Za-z0-9_]*\).*/\1/p" "$one")
-        is_lowered "$one" "$(printf '%s' " $reached" | sed "s/ $unit\\./ /g")" || return 1
-    done < "$tmp/libfiles"
-}
-
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/as" << 'EOF'
 #!/bin/sh
@@ -227,11 +121,9 @@ EOF
 chmod +x "$tmp/bin/as"
 
 match=0
-later=0
 fail=0
 n=0
 built=0
-slater=0
 refused=0
 
 while IFS= read -r path; do
@@ -248,10 +140,6 @@ while IFS= read -r path; do
     body=0
     if has_body "$path"; then
         body=1
-        if [ "$cs" -eq 0 ] && ! is_lowered "$path"; then
-            later=$((later + 1))
-            continue
-        fi
     fi
     if [ -f "$base.syscalls" ]; then
         ./self/check asm "$run" "$base.syscalls" > "$tmp/j.out" 2> "$tmp/j.err"
@@ -293,14 +181,6 @@ while IFS= read -r path; do
                 ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
         fi
-        if [ -f "$tmp/c.s" ]; then
-            # Not built when a function is later: ld would fail.
-            if ! libs_lowered "$tmp/c.s"; then
-                slater=$((slater + 1))
-                match=$((match + 1))
-                continue
-            fi
-        fi
         if [ -f "$base.syscalls" ]; then
             AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
                 ./self/check build "$src" "$base.syscalls" > "$tmp/j.bout" 2> "$tmp/j.berr"
@@ -337,8 +217,6 @@ done < "$tmp/files"
 echo "files $n"
 echo "match $match"
 echo "refused $refused"
-echo "later $later"
 echo "built $built"
-echo "built-later $slater"
 echo "fail $fail"
 [ "$fail" -eq 0 ]

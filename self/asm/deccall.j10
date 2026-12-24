@@ -1,0 +1,102 @@
+# Calls with decimals: arguments that wait for each other, in xmm registers and
+# between the two kinds, and calls of C with more than eight.  many is not in
+# C: the asm block has it, and it adds what is on the stack.
+program deccall
+use decclib
+
+data    list : f64[2] = { 1.5, 2.5 }
+        low  : f32 = 0.75
+        got  : f64 = 0.0
+
+buffers line : u8[200]
+
+functions
+    turn(xmm0 a: f64, xmm1 b: f64, xmm2 c: f64)
+        returns xmm0 r: f64
+    cross(xmm0 a: f64, rdi b: u64, xmm1 c: f32, rsi d: i64)
+        returns xmm0 r: f64
+        changes xmm2
+    third(xmm1 a: f64)
+        returns xmm0 f64
+    helper()
+    start()
+
+code
+function turn {
+    addsd b, a
+    mulsd b, a
+    subsd c, a
+    mov a, r
+}
+
+function cross {
+    regs  xmm2 t : f64
+
+    mov b as f64, t
+    addsd t, a
+    cvtss2sd c, t
+    addsd t, a
+    cvtsi2sd d, t
+    addsd t, a
+    mov a, r
+}
+
+function third {
+    return a
+}
+
+function helper {
+    asm {
+        jmp     1f
+        .globl  many
+    many:
+        addsd    8(%rsp), %xmm0
+        cvtss2sd 16(%rsp), %xmm1
+        addsd    %xmm1, %xmm0
+        cvtss2sd 24(%rsp), %xmm1
+        addsd    %xmm1, %xmm0
+        addsd    32(%rsp), %xmm0
+        ret
+    1:
+    }
+}
+
+function start {
+    regs  xmm0 x : f64
+          xmm1 y : f64
+          xmm2 z : f64
+          xmm3 f : f32
+          rdi  w : u64
+          rsi  k : i64
+          rax  n : i32
+
+    call helper()
+    mov 1.25, x
+    mov 2.5, y
+    mov 4.0, z
+    mov turn(y, x, z), x
+    mov x, got
+    mov 3.0, y
+    mov 5.0, z
+    mov turn(y, z, x), x
+    addsd x, got
+    # A value in each other's registers: through r11
+    mov 1.0, x
+    mov 0x4000000000000000, w
+    mov 1.5, f
+    mov 6, k
+    mov cross(w as f64, x as u64, f, k), x
+    addsd x, got
+    mov third(0.1), x
+    addsd list[1], x
+    addsd x, got
+    mov pow(x, list[1]), got
+    mov 2.25, f
+    mov sqrtf(f), f
+    mov 1.0, x
+    mov f, low
+    mov many(x, f, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, list[0], low, f, 5, 10.0, 0.1), x
+    mov snprintf(line, 200, "%.10g %.10g %.3f %d %g %g %g %g %g %g %g\n", x, got, list[1], 3, 0.1, 5.0, 6.0, 7.0, 8.0, 9.5, 1.0e300), n
+    mov puts(line), n
+    call exit(0)
+}
