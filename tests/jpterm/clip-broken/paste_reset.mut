@@ -2,7 +2,11 @@
 file jpscreen.j10
 old
     mov 0, s.paste
+    mov 1, s.wheel
+    mov 0, s.mouse
     mov 0, s.state
 new
+    mov 1, s.wheel
+    mov 0, s.mouse
     mov 0, s.state
 end

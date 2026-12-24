@@ -6379,7 +6379,7 @@ elif ! { gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/xside" tests/tools/xsid
          && gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/clipside" tests/tools/clipside.c -lX11; } > "$JB/gcc.err" 2>&1; then
     bad "tests/tools/xside.c and clipside.c build" "$(head -5 "$JB/gcc.err")"
 else
-    jb_parts="store same shows rules"
+    jb_parts="store same wheel shows rules"
     have tmux || skip "all that was kept against tmux (section 34)" "tmux (Debian and Ubuntu: apt install tmux)" 3
     for kind in normal junk check; do
         jb_build "$JB/$kind" $kind || bad "jpterm and its drivers build ($kind build)" "$(head -4 "$JB/$kind/build.out")"

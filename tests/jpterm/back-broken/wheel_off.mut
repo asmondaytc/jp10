@@ -1,0 +1,7 @@
+# ?1007l does not turn it off.
+file jpterm.j10
+old
+                if held = 0 && t.wheel != 0 && t.mouse = 0 { call wheel_keys(t, step) }
+new
+                if held = 0 && t.mouse = 0 { call wheel_keys(t, step) }
+end

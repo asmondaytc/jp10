@@ -1474,6 +1474,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.
 - **Leaving out a library's unused `data` and `buffers`** (Ted, Dec 21, 2026). A library's unused data and buffers still go into the program, though its unused functions and texts do not. What it would save today, measured on eight programs (every variable no instruction and no array in `data` refers to): in the file, 40 to 108 bytes of `data` (`wc`, `tac`, `menu` and `csort` 40, `sdlshow` and lightwall 56, `dupes` 72, `walltext` 108); in memory while it runs, 5.6 to 9.7 KB of `buffers` (`wc`, `tac`, `menu` 5,600, lightwall and `sdlshow` 8,481, `walltext` 8,505, `dupes` 8,553, `csort` 9,720), which are zeros and take no room in the file. Nearly all of it is what `print` and `strings` need for decimals (`print.big`, `strings.bigA` and the like, 800 to 1,040 bytes each), and `print.out` or `print.err` where a program uses only one of the two. lightwall is 60,240 bytes, so it is worth little until a library has large tables.
+- **The wheel in programs that ask for the mouse, in jpterm** (Ted, Dec 23, 2026). They get nothing from it for now. First try what Claude Code and Grok do with arrows and with Page Up, then decide.
 - **Telling a program about the mouse, in jpterm** (Ted, Dec 23, 2026). If it is ever added, it is off by default. And Shift with a drag, and Shift with the middle button, always use jpterm's own selection and PRIMARY, even when a program asks for the mouse. Claude Code and Grok's CLI both ask for it (part 8).
 - **Three things about jpterm's keys that Xlib does otherwise** (Ted, Dec 23, 2026; compared key by key with Xlib, `docs/jpterm.md` has the characters). Turkish `i` with Caps Lock gives I, not İ: the table of capitals is Unicode's and knows no language. Polish AltGr+q with Caps Lock gives Π, not Ω: the capital of what the key has, where Xlib takes the key's next character. Romanian Shift+AltGr on a key with nothing for the two gives what AltGr alone does, not nothing.
 
@@ -2569,6 +2570,80 @@ Neither sent the code that empties saved lines, so by Ted's rule `CSI 3 J` and `
 - tmux differs from xterm in one thing: it also keeps rows that scroll out of a region lower down.
 - Known differences from xterm: new output does not go to the bottom, a key does (xterm's `scrollKey`), the count in the corner, and turning the wheel while the button is held goes on selecting from where it began.
 - `linering` and `jpline` came to 420 and 370 lines, with 250 and 200 on paper; the changes to the other three to about 1,000, with 400 on paper.
+
+*Part 8b (the wheel on the other screen): done (Dec 23, 2026). The paper comes first, and Ted's answers and what was done after it.*
+
+*What Ted asked for.* On the other screen the wheel sends Up and Down arrow keys, three for each notch, as xterm's `alternateScroll`, when the program has not been given the mouse, which in jpterm is always.
+
+*What xterm sends* (414, tried in an Xvfb with a real wheel, the bytes the program gets)
+
+| | One notch up |
+| --- | --- |
+| As it comes | Nothing: `alternateScroll` is off |
+| `alternateScroll` on, or after `CSI ? 1007 h` | `ESC [ A` five times, not three: as many as the wheel's lines on the main screen |
+| The same after `CSI ? 1 h` (arrows for applications) | `ESC O A` five times |
+| Down | The same with `B` |
+| With Shift or Alt | The same five |
+| With Ctrl | Twelve: half a screen |
+| While the left button is held | The same five |
+| The main screen | Nothing: it scrolls |
+| After `CSI ? 1007 l` | Nothing |
+| After `ESC c` | As before it: a reset does not touch it |
+| The program asked for the mouse (1000 and 1006) | A mouse report, `ESC [ < 64 ; 17 ; 8 M`, and no arrows |
+| Shift+Page Up on the other screen | Twelve Up arrows; jpterm sends `ESC [ 5 ; 2 ~`, as decided in part 8 |
+
+*What programs do with it* (in the same xterm, told to send three, then five; 200 numbered lines, the screen read from what the program wrote)
+
+| | One notch down | Ten more, after one back up | |
+| --- | --- | --- | --- |
+| `less`, 3 | The text moves 3 lines | Line 34 is first | `ESC O B`: it asks for application arrows |
+| `less`, 5 | 5 lines | Line 56 is first | |
+| `vi` (vim 9.2 with no settings), 3 | The cursor goes from line 1 to 4, the text stays | The cursor is on line 34, line 12 is first | The text moves only when the cursor is at the edge |
+| `vi`, 5 | The cursor goes to line 6 | On line 56, line 34 is first | |
+| `nano`, 3 | The cursor, as in vi | The cursor is on line 34 | |
+| `man`, 3 | 3 lines, as `less` | Line 34 | |
+| `top`, `less -X` | Nothing | Nothing | They stay on the main screen, where the wheel goes through the saved lines |
+
+None of them, nor Claude Code or Grok in the recordings of part 8, sends `CSI ? 1007`.
+
+*What jpterm would do*
+
+- On the other screen a notch puts three arrows in the queue for the program, together, as `ESC [ A` or `ESC O A`, whichever the arrow keys send then. On the main screen nothing changes.
+- Shift, Ctrl and Alt make no difference. `--back 0` makes none either.
+- While the left button is held nothing is sent: the program would draw again and the marked part would go.
+- It is in `mouse` in `jpterm.j10`, with one more number in `Screen` if question 2 is yes: about 40 lines. No new system call.
+
+*The tests*
+
+- `less.keys` and `vi.keys` get a step `wheel up 2` or `wheel down 2`: the program gets the arrows in the terminal without a window and the wheel in jpterm's window, and both have to show the same, every pixel, as at each look now.
+- Section 34: the exact bytes, in both arrow modes, up and down; none on the main screen, none with the button held; the case in it now that says "the wheel does nothing there" changes.
+- Beside xterm told to send three: the same bytes.
+- Broken copies: the other direction, always `ESC [`, sent on the main screen too, sent while the button is held.
+
+*The questions, each with the answer suggested*
+
+1. **Three or five.** xterm sends five; it is not xterm's number that is three. Suggested: three, as Ted said. In less a notch then moves 3 lines, and on the main screen 5.
+2. **`CSI ? 1007 l` and `h`,** by which a program turns this off and on. Suggested: yes, on at first and again after `ESC c`. xterm is off at first.
+3. **Programs that ask for the mouse,** as Claude Code and Grok do. xterm sends them reports; jpterm would send arrows, by the rule above. In a box where one types, Up often means the prompt before this one and not a line up, so there the wheel may change what is typed. This was not tried. Suggested: send nothing to a program that has asked for the mouse, until that is tried.
+
+*Ted's answers:* 1: five, the same as on the main screen. 2: yes, `ESC [?1007l` and `h`, on at the start. 3: a program that asked for the mouse gets nothing from the wheel for now; what Claude Code and Grok do with arrows and Page Up is to be tried first ("Later, if needed").
+
+*What was done*
+
+- `wheel_keys` in `jpterm.j10`, and two numbers in `Screen`, for `?1007` and for a mouse mode (9, 1000 to 1003). No new system call.
+- 16 states against the exact bytes, 11 of them also against xterm with `alternateScroll` on. In the other five jpterm differs on purpose or xterm starts otherwise.
+- `less.keys` and `vi.keys` turn the wheel, and every pixel is compared.
+
+*Found first: a test that failed once on Ubuntu* (vi, place 13, junk build). The test was wrong, not jpterm. Without a window the recording of vi is cut at each look after 200 ms of silence. At `:syntax on` vim reads its syntax files; when the disk takes longer than that, the recording ends before the colours, and the window, which has them, is compared with a picture without. The first cell vim colours is the pixel in the message.
+
+| 25 runs, junk build, the file made to take 400 ms and the window compared 0.2 s later | Failed |
+| --- | --- |
+| The test as it was | 25, each with Ubuntu's message |
+| With the fix | 0 |
+
+As it comes it failed in 0 of 50 runs here before the fix, and in 0 of 50 after it. Now the recording waits for the colour itself (`comes` in a file of keys).
+
+*What part 8 reads before it is set:* one thing, and not the cause. `screen_start` read `kept` before anything had set it, which is 0 in `buffers` and so did no harm in jpterm; a `Screen` in other memory would have crashed. It sets all its fields now, the test drivers start with junk in the screen and the ring, and a broken copy holds it. jpterm with junk in all its buffers at the start passed the window tests, and valgrind found nothing on the stack.
 
 *Found since, for part 2:* every glyph in the two BDF files (font-misc-misc 1.1.3) is exactly 9 by 18, so the tool can refuse anything else; only the glyphs used need to be in the repo, about 340 KB instead of 970. Xvfb's own visual is TrueColor. Writing to a server that has gone raises SIGPIPE, which would end the program: so requests go out with `sendto` and `MSG_NOSIGNAL`, a fourth new system call, and a dead server comes back as -EPIPE (Ted).
 

@@ -78,6 +78,8 @@ struct  public Saved {                 # what ESC 7 saves
             origin   : i32             # rows count from top
             app_cursor : i32           # the arrows send ESC O A
             app_pad  : i32
+            wheel    : i32             # 1: on the other screen the wheel sends arrows, ?1007
+            mouse    : i32             # 1: the program asked to be told about the mouse
             paste    : i32             # a paste comes in brackets, ESC [ 200 ~ and 201 ~
             _pad     : i32
             other    : i32             # 1: the other screen, which full-screen programs use
@@ -1123,6 +1125,8 @@ function reset {
 
     call plain(s)
     mov 0, s.paste
+    mov 1, s.wheel
+    mov 0, s.mouse
     mov 0, s.state
     mov 0, s.need
     mov 0, s.last
@@ -1469,6 +1473,8 @@ function mode {
     if m = 7 { mov on, s.autowrap }
     if m = 25 { mov on, s.visible }
     if m = 2004 { mov on, s.paste }
+    if m = 1007 { mov on, s.wheel }
+    if m = 9 || (m >= 1000 && m <= 1003) { mov on, s.mouse }
     if m = 47 || m = 1047 || m = 1049 {
         call use_other(s, m, on)
         return

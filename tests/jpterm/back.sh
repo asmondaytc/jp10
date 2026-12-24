@@ -10,6 +10,7 @@
 #           the models in ringagree and selagree, and all that was kept against tmux
 #   same    the same keys, wheel and drags in xterm and in jpterm (xterm goes to the
 #           bottom at a key only with -sk)
+#   wheel   on the other screen: the arrows the program gets, beside xterm
 #   shows   every pixel of the window: lines above the screen, how many, while a
 #           program writes, when the oldest go, after another size
 #   rules   what goes to the program, what empties them, --back, memory
@@ -242,6 +243,66 @@ result "Shift with Page Up and Page Down, the wheel, a key, drags and clicks: th
 fi
 
 # ----------------------------------------------------------------------
+# What the program gets from the wheel, one notch up and two down: SETUP, then
+# which arrows (none: -), and whether xterm is asked too (it sends reports of
+# the mouse to a program that wants them, and is off until ?1007h)
+if [ "$PART" = wheel ]; then
+server main -screen 0 1400x900x24
+export DISPLAY=":$number"
+arrows() { k=0; while [ $k -lt "$1" ]; do printf '\033%s' "$2"; k=$((k + 1)); done; }      # HOW MANY WHICH
+gets() {        # WINDOW: the wheel over it, with the button held when $held is 1
+    wid=$1
+    xdotool mousemove --window "$wid" 100 100
+    [ "$held" = 0 ] || xdotool mousedown 1
+    xdotool click 4 click 5 click 5
+    [ "$held" = 0 ] || xdotool mouseup 1
+    sleep 0.3
+}
+n=0
+while IFS='|' read -r setup which held asked; do
+    n=$((n + 1))
+    if [ "$which" = - ]; then : > "$W/want"; else { arrows 5 "${which}A"; arrows 10 "${which}B"; } > "$W/want"; fi
+    for t in jpterm xterm; do
+        [ $t = jpterm ] || [ "$asked" = yes ] || continue
+        rm -f "$W/keys"
+        set -- sh -c 'stty raw -echo; printf "$1"; exec cat > "$2"' sh "$setup" "$W/keys"
+        if [ $t = jpterm ]; then
+            term "$@"
+        else
+            xterm -xrm '*alternateScroll:true' -b 0 -bw 0 +sb -geometry 80x24 -fn 6x13 -e "$@" 2> "$W/xterm.err" &
+            xterm=$!
+            others="$others $xterm"
+        fi
+        await test -e "$W/keys"
+        sleep 0.2
+        [ $t = jpterm ] || id=$(xdotool search --onlyvisible --class xterm | tail -1)
+        gets "$id"
+        cmp -s "$W/keys" "$W/want" || tell "$t, $setup, button held $held: $(od -An -c "$W/keys" | tr -s ' \n' ' ' | head -c 200)"
+        if [ $t = jpterm ]; then quit || tell "it ends with $status"; else kill $xterm; wait $xterm 2> /dev/null; fi
+    done
+done << 'END'
+\033[?1049h|[|0|yes
+\033[?47h|[|0|yes
+\033[?1h\033[?1049h|O|0|yes
+\033[?1049h\033[?1h\033[?1l|[|0|yes
+one\r\ntwo|-|0|yes
+\033[?1049h\033[?1049l|-|0|yes
+\033[?1049h\033[?1007l|-|0|yes
+\033[?1007l\033[?1007h\033[?1049h|[|0|yes
+\033[?1007l\033c\033[?1049h|[|0|no
+\033[?1049h\033[?1000h|-|0|no
+\033[?1049h\033[?1003h\033[?1006h|-|0|no
+\033[?1049h\033[?9h|-|0|no
+\033[?1002h\033c\033[?1049h|[|0|yes
+\033[?1049h\033[?1006h|[|0|yes
+\033[?1049h\033[?1000h\033[?1002h\033[?1002l|[|0|yes
+\033[?1049h|-|1|no
+END
+[ $n = 16 ] || tell "$n cases, and not 16"
+result "the wheel on the other screen: five arrows for a notch, as xterm, in $n states; none with the button held, or for a program that asked for the mouse"
+fi
+
+# ----------------------------------------------------------------------
 if [ "$PART" = shows ]; then
 server main -screen 0 1400x1400x24
 export DISPLAY=":$number"
@@ -346,6 +407,7 @@ clean_end() {   # does it end, and has it given all its memory back?
     exec 9>&-
     [ "$(cat "$W/err")" = "0 pieces of the heap in use" ] || tell "$1: $(head -3 "$W/err")"
 }
+arrows() { k=0; while [ $k -lt "$1" ]; do printf '\033%s' "$2"; k=$((k + 1)); done; }      # HOW MANY WHICH
 runs "$W/words"
 mouse 10 10
 xdotool key shift+Prior
@@ -355,14 +417,14 @@ sleep 0.2
 top other "the other screen is shown at once"
 wheel up 3
 top other "the wheel on the other screen"
+mouse 10 10
 xdotool key shift+Prior shift+Next
 printf '\033[?1049l' >&9
 top "this is line 277" "back on the main screen"
-printf '\033[5~\033[6~' > "$W/want"
 sleep 0.1
 # (with Shift a program gets ESC [ 5 ; 2 ~)
-printf '\033[5;2~\033[6;2~' | cmp -s - "$W/keys" || tell "the program got $(od -An -c "$W/keys")"
-result "the other screen has no lines above it: the wheel does nothing, and its program gets Shift with Page Up and Page Down"
+{ arrows 15 '[A'; printf '\033[5;2~\033[6;2~'; } | cmp -s - "$W/keys" || tell "the program got $(od -An -c "$W/keys")"
+result "the other screen has no lines above it: its program gets five arrows for each notch of the wheel, and Shift with Page Up and Page Down"
 
 wheel up 1
 top "this is line 272" "the lines are still there"

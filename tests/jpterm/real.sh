@@ -17,6 +17,8 @@
 #   run COMMAND       the program, in a home folder made for it
 #   type TEXT         characters, one key each
 #   key NAME BYTES    a key as xdotool names it, and what a terminal sends
+#   wheel up|down N   so many notches of the wheel over the window; without one, the
+#                     arrows it is to send: five for each, as the program asked for them
 #   wait MS
 #   comes BYTES       without a window, wait until the program has sent these, after
 #                     the last ones waited for: for what may take it a while.  After
@@ -78,6 +80,7 @@ session() {     # NAME
     # with no window
     awk '$1 == "type" { print "send " substr($0, 6) }
          $1 == "key"  { print "send " $3 }
+         $1 == "wheel" { s = ""; for (k = 0; k < 5 * $3; k++) s = s ($2 == "up" ? "\\eOA" : "\\eOB"); print "send " s }
          $1 == "wait" { print }
          $1 == "comes" { print "expect " substr($0, 7) }
          $1 == "look" { print "quiet 200" }
@@ -108,6 +111,7 @@ session() {     # NAME
         case $line in
             type\ *) printf '%s' "$rest" | sed 's/\\\\/\\/g' | xdotool type --delay 4 --file - ;;
             key\ *) xdotool key "${rest%% *}" ;;
+            wheel\ *) xdotool mousemove --window "$id" 200 100 click --repeat "${rest#* }" --delay 10 "$([ "${rest% *}" = up ] && echo 4 || echo 5)" ;;
             wait\ *) sleep "$(echo "$rest" | awk '{ print $1 / 1000 }')" ;;
             size\ *|look*)
                 read -r at <&4

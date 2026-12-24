@@ -104,6 +104,7 @@ data    basic   : u32[16] = {          # xterm's own
         top     : i64 = BOTTOM         # the line in the first row, when that is not the screen's
         drawn   : i64 = BOTTOM         # what top was in the last picture
         base_was : i64 = -1            # and screen_base then; -1: draw all of it
+        arrow   : u8[3] = { 27, 0, 0 }
         drift   : i64 = 0              # -1 or 1: the mouse is held above or below the window
         drift_at : i64 = 0             # when the next line comes
         shell   : reads *u8[2] = { "/bin/sh", "" }             # and 0
@@ -190,8 +191,10 @@ functions
     select_to(rdi s: *Screen)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, again, dirty, shown, part, from_x, from_y
         uses    part_x, part_y, by, top
+    wheel_keys(rsi s: reads *Screen, rdi n: i64)   # n times Down for the program, or Up when it is below 0
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, arrow, typed_at, typed, typed_room, typed_n
     mouse(rdi ev: reads *WinEvent, rsi kind: i64, rdx s: *Screen)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, part_x, part_y, again, dirty, shown, part, clean, typed_at, typed, typed_room, typed_n, clicks, click_at, by, from_x, from_y, held, drift, drift_at, top
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, part_x, part_y, again, dirty, shown, part, clean, typed_at, typed, typed_room, typed_n, clicks, click_at, by, from_x, from_y, held, drift, drift_at, top, arrow
         uses    x_screen, bracket_on, bracket_off, high
     clip_key(rdi ev: reads *WinEvent, rsi s: *Screen)
         returns rax i32                # 1: it was one
@@ -203,7 +206,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, typed, typed_n, r11, typed_at, typed_room, r8, r9, r10
     window_said(rbx s: *Screen)        # all that happened to the window
         returns rax i64                # a WIN_ number, WIN_CLOSE or WIN_NOTHING, or below 0
-        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at, arrow
         uses    keysym_from, keysym_char, x_screen, bracket_on, bracket_off
     program_said(rbx s: *Screen)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nobody, came_in, dirty, typed, typed_n, again, shown, held, typed_at, typed_room, top, drift
@@ -216,7 +219,7 @@ functions
         changes rcx, rdx
     follow(rdi s_: *Screen)            # until it is over
         returns rax i64                # what to end with, or below 0: win_why says why
-        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at, base_was, drawn
+        changes rcx, rdx, rsi, rdi, r8-r11, happened, typed, typed_n, focused, dirty, wide, high, resized, edges, nobody, came_in, cursor, at_x, at_y, ink, paper, style, run_empty, run_ink, run_paper, run_style, chars, waits, clean, typed_at, typed_room, part_x, part_y, again, shown, part, clicks, click_at, by, from_x, from_y, held, top, drift, drift_at, base_was, drawn, arrow
         uses    keysym_from, keysym_char, x_screen, wide_from, wide_to, wide_is, palette, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, bracket_on, bracket_off
     start(r14 argc: i64, r15 argv: **u8)
 
@@ -1135,6 +1138,32 @@ function select_to {
     }
 }
 
+# The program is on the other screen, which has no lines above it: it gets the
+# arrow keys, as if they were pressed.
+function wheel_keys {
+    regs  r12 left : i64
+          rax c    : u8
+          rdi p    : reads *u8
+
+    mov 'B', c
+    if n < 0 {
+        mov 'A', c
+        neg n
+    }
+    mov c, arrow[2]
+    mov '[', c
+    if s.app_cursor != 0 { mov 'O', c }
+    mov c, arrow[1]
+    preserve r12 {
+        mov n, left
+        loop {
+            lea arrow, p
+            call type_in(p, 3)
+            dec left
+        } jne
+    }
+}
+
 function mouse {
     stack n    : i64
           when : u32
@@ -1176,6 +1205,10 @@ function mouse {
         if what = WIN_PRESS && (e.n = WHEEL_UP || e.n = WHEEL_DOWN) {
             mov WHEEL, step
             if e.n = WHEEL_UP { neg step }
+            if t.other != 0 {
+                if held = 0 && t.wheel != 0 && t.mouse = 0 { call wheel_keys(t, step) }
+                return
+            }
             call scroll_view(t, step)
             if held != 0 {             # the part goes along
                 call cell_at(t, e.x, e.y)

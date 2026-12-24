@@ -1,0 +1,7 @@
+# The wheel sends arrows while the button is held.
+file jpterm.j10
+old
+                if held = 0 && t.wheel != 0 && t.mouse = 0 { call wheel_keys(t, step) }
+new
+                if t.wheel != 0 && t.mouse = 0 { call wheel_keys(t, step) }
+end

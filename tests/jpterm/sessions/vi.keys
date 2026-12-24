@@ -64,6 +64,12 @@ size 100 30
 look
 size 80 24
 look
+wheel up 1
+look
+wheel up 6
+look
+wheel down 9
+look
 type ggdG
 look
 type :q!

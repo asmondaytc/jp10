@@ -40,9 +40,9 @@ While you are up there, a small number in the top right corner says how many lin
 
 They are kept by memory, not by count: 32 MB, or what `--back MB` says, from 0 (none) to 4,096. A line takes its characters, 12 bytes for each change of colour or style, and 8 more. So 32 MB hold about 660,000 lines of source code, 420,000 of `ls -l --color`, or 32,000 with a colour of its own for every character. The memory is taken as it is needed, and when it is full the oldest lines go.
 
-A program on the other screen, such as vi or less, has none above it, as in xterm: there the wheel does nothing, and the program gets Shift+Page Up itself. `clear` empties them (`ESC [3J`), and so does a reset (`ESC c`). A window with more rows takes lines back from above.
+A program on the other screen, such as vi or less, has none above it, as in xterm. There the program gets Shift+Page Up itself, and for each notch of the wheel five Up or Down arrow keys: less and man move five lines, and in vi and nano the cursor does. Nothing is sent while the left button is held. A program turns that off with `ESC [?1007l` and on with `h`; one that asks for the mouse gets nothing from the wheel. `clear` empties them (`ESC [3J`), and so does a reset (`ESC c`). A window with more rows takes lines back from above.
 
-Three things xterm does otherwise, unless it is told: new output takes it to the bottom, a key does not, and it keeps 1,024 lines.
+Four things xterm does otherwise, unless it is told: new output takes it to the bottom, a key does not, it keeps 1,024 lines, and the wheel sends no arrows.
 
 **Copy and paste.**
 
@@ -64,7 +64,7 @@ Ctrl+C and Ctrl+V go to the program, as in every terminal. A line that is too lo
 
 **What it does not do:**
 
-- Tell a program about the mouse. Claude Code and Grok's CLI draw on the other screen and ask for the wheel, so in them it does nothing here; both can be told to stay on the main screen.
+- Tell a program about the mouse. Claude Code and Grok's CLI draw on the other screen and ask for the wheel, and a program that asks for it gets nothing from the wheel here; both can be told to stay on the main screen.
 - Dead keys, the Compose key, and typing Chinese, Japanese or Korean. AltGr works.
 - Characters the font has not: they are an empty box, two columns wide for wide ones. It has Latin, Greek, Cyrillic, arrows, maths, box drawing, blocks and braille, in one size, 9 by 18 pixels. Combining accents are dropped.
 - Shift on the number pad with Num Lock on: it gives the digits, as without Shift. xterm does what the system's keyboard data says, and before `xkeyboard-config` 2.48 (Ubuntu 24.04 has 2.41) that is Home, Up and the like.
