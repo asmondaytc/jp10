@@ -301,8 +301,6 @@ while IFS= read -r path; do
             cbs=$?
         fi
         if [ -f "$tmp/c.s" ]; then
-            # The whole path of lib/, made short in both.
-            sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/c.s"
             # Not built when a function is later: ld would fail.
             if ! libs_lowered "$tmp/c.s"; then
                 slater=$((slater + 1))
@@ -319,7 +317,6 @@ while IFS= read -r path; do
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
         fi
-        [ ! -f "$tmp/j.s" ] || sed -i "s|^\(\t\.file\t[0-9]* \"\)$PWD/lib/|\1lib/|" "$tmp/j.s"
         # A build that stops before the .s, as for a C library that is not
         # installed, has to stop so in both.
         if [ "$cbs" -ne 0 ] && [ ! -f "$tmp/c.s" ] && [ ! -f "$tmp/j.s" ]; then

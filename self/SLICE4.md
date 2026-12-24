@@ -99,17 +99,13 @@ A fix has more than one part, so `sh self/broken.sh` breaks them one line at a t
 
 `sh self/test.sh`: listing 986 files, 869 matched, 739 refused, 117 later; `.s` 57 matched, 44 built-later. None failed.
 
-## To settle before 2.0: the path of lib/ in a .s
+## Settled: the path of lib/ in a .s
 
-The frozen C check needs the files of both translators to be identical, and one line of a `.s` is not. For each library that comes with JP10, `./jp10` writes `.file 2 "/home/.../lib/print.j10"` and `self/check` writes `.file 2 "lib/print.j10"`. The assembler puts the folder in the program too, for gdb, so the programs differ as well. `self/atest.sh` takes the folder off C's line before it compares, which hides the difference and does not settle it.
+For each library that comes with JP10, `./jp10` wrote `.file 2 "/home/.../lib/print.j10"` and `self/check` wrote `.file 2 "lib/print.j10"`. The frozen C check needs the same bytes. `./jp10` has the whole path built in by the Makefile; `self/check` had `lib/` written in it, so it also found its libraries only from the top of the tree.
 
-The cause: the Makefile builds the whole path into `./jp10` (`-DJP10_SYSCALLS`), and `make install` builds in the installed one. `self/check` has `lib/` written in it, in `t_lib` and `t_sys`. So it also finds its libraries only when it is run from the top of the tree. Both go away together.
+Now `make` writes `self/where.j10`, a small library with two public texts: the whole path of the `lib/` folder, and of `syscalls.j10` in it. Git ignores the file, and the harness makes it before it builds `self/check`. `./jp10` has not changed. The `sed` in `self/atest.sh` that took the folder off is gone, and the `.s` files are compared as they are, to the byte. What `check.j10` did to put the folder back, from `.jp10-folder`, is gone too: it is 787 words shorter. A message still names a library `lib/NAME.j10`, through `show_path`, as C's `shown_path` does.
 
-Suggestion: build the same path into the JP10 translator, and leave `./jp10` as it is. The build writes a small library, such as `self/where.j10`, with one public text, the whole path of the `lib/` folder; git ignores it. `check.j10` uses that text in place of `t_lib` and `t_sys`. `make` writes it with `$(CURDIR)/lib/`, and `make install` with the installed folder, as each does for the C. Then both write the same bytes, the `sed` in `self/atest.sh` goes, and the comparison is exact.
-
-Two other ways are worse. Finding the folder from `/proc/self/exe` gives another path than the Makefile's when a folder on the way is a link. Writing `lib/` in both means changing `./jp10`, and gdb would find the source only from one folder.
-
-Not done yet: it needs a rule in the Makefile, which is outside `self/`. Until then "identical" means after that `sed`.
+Left: `make install` does not install the JP10 translator yet. When it does, it has to write `where.j10` with the installed folder first. `self/check build` with no `TMPDIR` still makes its folder in `self/scratch`, so from another folder it needs `TMPDIR` set.
 
 ## Piece 2, the largest frame, in the libraries too
 
