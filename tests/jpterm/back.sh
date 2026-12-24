@@ -104,6 +104,7 @@ if command -v tmux > /dev/null; then
     cd "$W" || exit 1
     tm="tmux -S tmux.socket -f tmux.conf"
     printf '%b\n' 'set -g history-limit 50000\nset -g scroll-on-clear off' > "$W/tmux.conf"
+    tmux_starts "all that was written, from the first line on, is as in tmux" || exit 0
     lines 1 2000 > "$W/bytes.1"
     awk 'BEGIN { for (n = 1; n <= 700; n++) { s = ""; for (k = 0; k < n % 50; k++) s = s " word" n + k; printf "%s\r\n", s } }' > "$W/bytes.2"
     awk 'BEGIN { srand(7); for (n = 1; n <= 900; n++) { if (n % 40 == 0) printf "\033[%d;%dr", 1, 5 + n % 19; if (n % 90 == 0) printf "\033[r\033[24;1H"; printf "%d of them\r\n", n; if (n % 33 == 0) printf "\033[H\033[2J" } }' > "$W/bytes.3"
@@ -438,7 +439,8 @@ result "without memory for another size all stays as it is"
 if command -v tmux > /dev/null; then
     cd "$W" || exit 1
     tm="tmux -S tmux.socket -f tmux.conf"
-    printf '%b\n' 'set -g history-limit 50000\nset -g status off\nset -g window-size manual' > "$W/tmux.conf"
+    printf '%b\n' 'set -g history-limit 50000\nset -g status off' > "$W/tmux.conf"
+    tmux_starts "each row after three sizes is as in tmux" || exit 0
     for n in 1 2 3 4 5 6; do
         "$D/wrapagree" text $n plain > "$W/bytes.$n"
         $tm new-session -d -x 40 -y 10 -s s$n "stty raw -echo; cat '$W/bytes.$n'; : > '$W/there.$n'; exec sleep 60"
@@ -449,6 +451,8 @@ if command -v tmux > /dev/null; then
         "$D/jptext" 40 10 0 0 0 0 4 30000000 $sizes < "$W/bytes.$n" | ends > "$W/ours"
         await sh -c "$tm capture-pane -p -S - -t s$n | grep -q '^60:'"
         set -- $sizes
+        # (this makes the window's size manual too; with "set -g window-size manual"
+        # among the settings tmux 3.4 ends at once)
         while [ $# -gt 0 ]; do $tm resize-window -t s$n -x $1 -y $2; shift 2; done
         k=0
         until $tm capture-pane -p -S - -t s$n 2> /dev/null | ends > "$W/tmux" && cmp -s "$W/ours" "$W/tmux"; do

@@ -1793,6 +1793,8 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - Fixed (tests, Dec 24, 2026): the editor's test of `.lite_project.lua` counted built programs with the project's files, and could pass its limit of 1,500 in a folder with many of them. It now leaves out what git ignores.
 
+- Fixed (tests, found on Ubuntu, Dec 24, 2026): tmux 3.4 ends at once with `set -g window-size manual` among its settings, and that counted as a fault of jpterm's. The line is out, as `resize-window` makes a window's size manual itself. In sections 33 and 34 a tmux that does not start is now a skip that gives what tmux said. Both sections pass with tmux 3.4, built from its source, and with 3.8.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

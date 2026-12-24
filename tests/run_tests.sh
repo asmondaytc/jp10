@@ -6411,6 +6411,7 @@ else
                 case $line in
                     "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
             done < "$JC/$kind/$part.out"
@@ -6497,6 +6498,7 @@ else
                 case $line in
                     "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
             done < "$JB/$kind/$part.out"

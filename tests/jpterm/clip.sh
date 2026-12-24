@@ -89,6 +89,7 @@ if command -v tmux > /dev/null; then
     # (a socket's whole path may be too long for one, so it is named from its folder)
     cd "$W" || exit 1
     tm="tmux -S tmux.socket -f /dev/null"
+    tmux_starts "lines that are too long for a row are one line, as tmux joins them" || exit 0
     wrong=
     for seed in 1 2 3 4 5 6; do
         cols=$((10 + seed * 7))
