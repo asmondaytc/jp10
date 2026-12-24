@@ -4,7 +4,8 @@
 #   sh self/fuzz.sh KIND [COUNT] [SEED]
 #
 # KIND is c, calls of C with arguments of every size and from every place,
-# or math, the instructions on whole numbers.  COUNT is 500 unless it is
+# math, the instructions on whole numbers, or dec, all that takes decimals:
+# instructions, tests, preserve, and calls of C and of our own.  COUNT is 500 unless it is
 # given, and SEED is 1: the same seed makes the same programs.  Each is given
 # to both translators: the status, the listing and the messages have to be the
 # same.  Many are refused, which is compared too; the end counts how many
@@ -38,8 +39,8 @@ kind=${1:-}
 count=${2:-500}
 seed=${3:-1}
 case $kind in
-    c | math) ;;
-    *) echo "usage: sh self/fuzz.sh c|math [COUNT] [SEED]" >&2; exit 2 ;;
+    c | math | dec) ;;
+    *) echo "usage: sh self/fuzz.sh c|math|dec [COUNT] [SEED]" >&2; exit 2 ;;
 esac
 [ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
 
@@ -62,6 +63,12 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
     # A number, near the edges of a type more often than not
     function number(t,    s, k) {
         s = size(t); k = r(10)
+        if (sign(t) == "f") {
+            if (k < 4) return pick("0.0 1.0 -1.5 0.1 100.25 3.14159 -0.0")
+            if (k < 6) return r(100000) "." r(100000)
+            if (s == 32) return pick("3.4028235e38 1.0e-45 16777217.0 -2.5e10 1.17549435e-38")
+            return pick("1.7976931348623157e308 4.9e-324 9007199254740993.0 -1.0e100 0.3")
+        }
         if (r(kind == "c" ? 200 : 40) == 0) return pick("256 -129 65536 -32769 4294967296 -2147483649 -1")
         if (k < 4) return r(100)
         if (sign(t) == "i") {
@@ -76,6 +83,9 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         if (s == 32) return pick("4294967295 2147483648")
         return pick("18446744073709551615 9223372036854775808 4294967296 4294967295 2147483648")
     }
+
+    # To set a name before it is read
+    function number_in(t) { return sign(t) == "f" ? r(100) "." r(100) : r(100) }
 
     # A name for a place of type t.  wr is 1 when the line writes it.
     function place(t, wr,    k, i, n, got) {
@@ -96,7 +106,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         if (k == 6) { if (wr) chg["recs"] = 1; else use["recs"] = 1; return "pt.f_" t }
         if (k == 7) { if (wr) chg["recs"] = 1; else use["recs"] = 1; return "recs[" pick(kind == "c" && r(6) ? "1 2" : "1 ix ix small") "].f_" t }
         # An item reached through memory needs a register of its own: fewer in calls
-        if (kind == "c" && r(4)) { onstack[t] = 1; return "s_" t }
+        if (kind != "math" && r(4)) { onstack[t] = 1; return "s_" t }
         use["dp"] = 1
         return "dp.f_" t
     }
@@ -112,6 +122,9 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
 
     function value(t,    s, p) {
         if (r(4) == 0) return number(t)
+        if (kind == "dec" && size(t) >= 32 && r(12) == 0)
+            return place((sign(t) == "f" ? "u" : "f") size(t), 0) " as " t
+        if (sign(t) == "f") return place(r(80) ? t : pick(types), 0)
         s = narrower(t)
         if (r(12) == 0) return place((sign(s) == "i" ? "u" : "i") size(s), 0) " as " s
         return place(s, 0)
@@ -137,7 +150,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
 
     # The registers a call loads from, set just before it
     function settle(ind,    i) {
-        for (i = 1; i <= nreg; i++) if (need[i]) body = body ind "mov " (r(100)) ", r_" i "\n"
+        for (i = 1; i <= nreg; i++) if (need[i]) body = body ind "mov " number_in(rtype[i]) ", r_" i "\n"
         if (need["ptr"] && !ptrkept) body = body ind "lea room, ptr\n"
         split("", need)
     }
@@ -182,18 +195,99 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         split("", need)
     }
 
+    # What a line wrote in registers is read, so that it counts
+    function keep(ind,    i) {
+        for (i in wrote) { chg["d_" rtype[i]] = 1; body = body ind "mov r_" i ", d_" rtype[i] "\n" }
+        split("", wrote)
+    }
+
+    function test(    t, one) {
+        t = r(4) ? pick("f32 f64") : pick(types)
+        one = value(t) " " pick("= != < <= > >=") " " value(t)
+        return one
+    }
+
+    function decimal(ind,    k, t, s, u, line, more) {
+        t = pick("f32 f64")
+        s = t == "f64" ? "sd" : "ss"
+        k = r(16)
+        more = ""
+        if (k < 3) line = "mov " value(t) ", " place(t, 1)
+        else if (k < 7) line = pick("add sub mul div") s " " value(t) ", " place(t, 1)
+        else if (k < 8) line = "sqrt" s " " value(t) ", " place(t, 1)
+        else if (k < 9) line = (t == "f64" ? "cvtss2sd " value("f32") : "cvtsd2ss " value("f64")) ", " place(t, 1)
+        else if (k < 11) { u = pick("i8 u8 i16 u16 i32 u32 i64"); line = "cvtsi2" s " " (r(5) ? place(u, 0) : number(u)) ", " place(t, 1) }
+        else if (k < 13) {
+            line = "fit " place(t, 0) ", " place(pick(r(10) ? "i8 u8 i16 u16 i32 u32 i64" : types), 1)
+            chg["d_u8"] = 1; more = ind pick("je jne") " { mov 1, d_u8 }\n"
+        } else if (k < 14) {
+            line = "ucomi" s " " value(t) ", " place(t, 0)
+            chg["d_u8"] = 1; more = ind pick("ja jb jp jae") " { mov 1, d_u8 }\n"
+        } else {
+            line = "if " test() (r(3) ? "" : pick("&& ||") == "&&" ? " && " test() : " || " test()) " {"
+            chg["d_u8"] = 1; more = ind "    mov 2, d_u8\n" ind (r(2) ? "} else {\n" ind "    mov 3, d_u8\n" ind "}\n" : "}\n")
+        }
+        if (k < 14 && r(10) == 0) line = line " via " pick("r10 xmm14 xmm3 rax")
+        settle(ind)
+        body = body ind line "\n" more
+        keep(ind)
+    }
+
+    # A register, read as the type wanted, or else any value
+    function in_reg(t,    i, k) {
+        for (k = 0; k < 12; k++) {
+            i = 1 + r(nreg)
+            if (rkept[i]) continue
+            if (rtype[i] == t) { need[i] = 1; return "r_" i }
+            if (size(t) == size(rtype[i]) && size(t) >= 32) { need[i] = 1; return "r_" i " as " t }
+        }
+        return value(t)
+    }
+
+    # A call of one of ours, with its arguments in any registers
+    function our_call(ind,    f, i, line, dst) {
+        f = 1 + r(nours)
+        line = "own_" f "("
+        # Mostly from registers, which then wait for each other
+        for (i = 1; i <= onp[f]; i++) line = line (i > 1 ? ", " : "") (r(4) ? in_reg(otype[f, i]) : value(otype[f, i]))
+        settle(ind)
+        dst = place(r(6) ? ortyp[f] : pick(types), 1)
+        body = body ind "mov " line "), " dst "\n"
+        keep(ind)
+    }
+
     function join(set, first,    k, out, i, n, all) {
-        n = split("d_i8 d_u8 d_i16 d_u16 d_i32 d_u32 d_i64 d_u64 a_i8 a_u8 a_i16 a_u16 a_i32 a_u32 a_i64 a_u64 recs dp dq room", all, " ")
+        n = split("d_i8 d_u8 d_i16 d_u16 d_i32 d_u32 d_i64 d_u64 a_i8 a_u8 a_i16 a_u16 a_i32 a_u32 a_i64 a_u64 d_f32 d_f64 a_f32 a_f64 recs dp dq room", all, " ")
         out = first
         for (i = 1; i <= n; i++) if (all[i] in set) out = out (out == "" ? "" : ", ") all[i]
         return out
     }
 
-    function program(at,    i, j, k, f, t, n, ks, all, lib, out, decl, order, tmp1, more, regs, st, ind) {
+    # Functions of ours: parameters in any registers, some of them decimals
+    function our_functions(    f, i, j, k, n, regs, one, t) {
+        odecl = ""; obody = ""
+        nours = 1 + r(2)
+        for (f = 1; f <= nours; f++) {
+            n = split("rdi rsi rdx rcx r8 r9 xmm0 xmm1 xmm2 xmm3 xmm4", regs, " ")
+            for (i = n; i > 1; i--) { j = 1 + r(i); one = regs[i]; regs[i] = regs[j]; regs[j] = one }
+            onp[f] = 1 + r(6)
+            odecl = odecl "    own_" f "("
+            for (i = 1; i <= onp[f]; i++) {
+                t = regs[i] ~ /xmm/ ? pick("f32 f64") : pick("i8 u8 i16 u16 i32 u32 i64 u64")
+                otype[f, i] = t
+                odecl = odecl (i > 1 ? ", " : "") regs[i] " p" i ": " t
+            }
+            ortyp[f] = pick("f32 f64")
+            odecl = odecl ")\n        returns xmm0 " ortyp[f] "\n        changes xmm1, xmm2, rax\n"
+            obody = obody "function own_" f " {\n    return " (r(2) ? number(ortyp[f]) : otype[f, 1] == ortyp[f] ? "p1" : "2.5") "\n}\n\n"
+        }
+    }
+
+    function program(at,    i, j, k, f, t, n, ks, all, lib, out, decl, order, tmp1, more, regs, st, ind, more_regs, j0) {
         split("", use); split("", chg); split("", onstack)
         chg["recs"] = chg["room"] = 1; split("", need); split("", wrote)
         body = ""
-        if (kind == "c") {
+        if (kind != "math") {
             nfn = 1 + r(3)
             lib = "library fuzzlib\n\nfunctions\n"
             for (f = 1; f <= nfn; f++) {
@@ -217,55 +311,60 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         # The registers: rbx is an index, r12 a pointer, and the others any type
         n = split("r13 r14 r15 rbp rax rcx rdx rsi rdi r8 r9 r10 r11", all, " ")
         nreg = 0
+        n += dec ? split("xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm7 xmm9 xmm13", more_regs, " ") : 0
+        for (i = 14; i <= n; i++) all[i] = more_regs[i - 13]
         ptrkept = r(2)
         regs = "    regs  rbx ix : i64\n          r12 pt : *Rec\n          " (ptrkept ? "r13" : pick("rdi rsi rax r8 r9 r10")) " ptr : *u8\n"
         for (i = ptrkept ? 2 : 1; i <= n; i++) {
             if (kind == "math" && r(3) == 0) continue
             # The arguments on the stack go through r11
-            if (kind == "c" && all[i] == "r11" && r(5)) continue
+            if (kind != "math" && all[i] == "r11" && r(5)) continue
+            if (dec && r(4) == 0) continue
             nreg++
-            rtype[nreg] = pick(types)
+            rtype[nreg] = !dec ? pick(types) : i > 13 ? pick("f32 f64") : pick("i8 u8 i16 u16 i32 u32 i64 u64")
             rkept[nreg] = i <= 4
             rname[nreg] = all[i]
             regs = regs "          " all[i] " r_" nreg " : " rtype[nreg] "\n"
         }
         ks = 1 + r(kind == "c" ? 3 : 4)
+        if (dec) our_functions()
         for (j = 1; j <= ks; j++) {
             ind = "        "
-            k = kind == "c" ? r(6) : 5
+            k = kind != "math" ? r(6) : 5
             if (k == 0) { body = body ind "if ix > " r(9) " {\n"; ind = ind "    " }
-            if (k == 1) { body = body ind "preserve " pick("rbx r12 rbx,r12") " {\n"; ind = ind "    " }
-            if (kind == "c") c_call(ind); else math(ind)
+            if (k == 1) { body = body ind "preserve " (dec ? pick("rbx,xmm3 xmm1 xmm9,xmm2") : pick("rbx r12 rbx,r12")) " {\n"; ind = ind "    " }
+            if (kind == "c") c_call(ind); else if (kind == "math") math(ind)
+            else { j0 = r(8); if (j0 < 5) decimal(ind); else if (j0 < 7) our_call(ind); else c_call(ind) }
             if (k < 2) body = body "        }\n"
         }
-        out = "program fuzz\n" (kind == "c" ? "use fuzzlib\n" : "") "\nstruct  Rec { "
+        out = "program fuzz\n" (kind != "math" ? "use fuzzlib\n" : "") "\nstruct  Rec { "
         # The fields in any order, so an item is of any size
-        nt = split(types, order, " ")
+        nt = split("i8 u8 i16 u16 i32 u32 i64 u64" (dec ? " f32 f64" : ""), order, " ")
         for (i = nt; i > 1; i--) { j = 1 + r(i); tmp1 = order[i]; order[i] = order[j]; order[j] = tmp1 }
         for (i = 1; i <= nt; i++) out = out (i > 1 ? ", " : "") "f_" order[i] ": " order[i]
         if (r(2)) out = out ", more: u8[" pick("2 2 2 1 5") "]"
         out = out " }\n\ndata    small : i32 = 1\n        dp : *Rec = 0\n        dq : *u8 = 0\n"
         for (i = 1; i <= nt; i++) {
             t = order[i]
-            out = out "        d_" t " : " t " = " (1 + r(100)) "\n        a_" t " : " t "[4] = { 1, 2, 3, 4 }\n"
+            out = out "        d_" t " : " t " = " (sign(t) == "f" ? number(t) "\n        a_" t " : " t "[4] = { " number(t) ", 2.0, 3.5, " number(t) " }\n" : (1 + r(100)) "\n        a_" t " : " t "[4] = { 1, 2, 3, 4 }\n")
         }
         out = out "\nbuffers recs : Rec[4]\n        room : u8[64]\n\ntext    words = \"some words\"\n\nfunctions\n"
-        if (kind == "c") out = out "    callback back()\n    callback other(rdi a: *u8)\n        returns rax n: i32\n"
-        out = out "    work()\n        changes rax, rcx, rdx, rsi, rdi, r8-r11" (kind == "c" ? ", xmm0-xmm15" : "") "\n"
+        if (kind != "math") out = out "    callback back()\n    callback other(rdi a: *u8)\n        returns rax n: i32\n" odecl
+        out = out "    work()\n        changes rax, rcx, rdx, rsi, rdi, r8-r11" (kind != "math" ? ", xmm0-xmm15" : "") "\n"
         more = join(chg, "")
         if (more != "") out = out "        changes " more "\n"
         for (i in chg) delete use[i]
         use["small"] = 1
         more = join(use, "small")
         out = out "        uses    " more "\n    start()\n\ncode\n"
-        if (kind == "c") out = out "function back {\n}\n\nfunction other {\n    mov 1, n\n}\n\n"
+        if (kind != "math") out = out "function back {\n}\n\nfunction other {\n    mov 1, n\n}\n\n" obody
         st = ""
         for (i = 1; i <= nt; i++) if (order[i] in onstack) st = st (st == "" ? "    stack " : "          ") "s_" order[i] " : " order[i] "\n"
         if (r(2)) st = st (st == "" ? "    stack " : "          ") "gap : u8[" (1 + r(40)) "]\n"
         out = out "function work {\n" regs st "\n    preserve rbx, rbp, r12-r15 {\n        mov 2, ix\n        lea recs[1], pt\n"
         if (ptrkept) out = out "        lea room, ptr\n"
         for (i = 1; i <= nreg; i++) if (rkept[i] || kind == "math") out = out "        mov " r(100) ", r_" i "\n"
-        for (i = 1; i <= nt; i++) if (order[i] in onstack) out = out "        mov " r(100) ", s_" order[i] "\n"
+        for (i = 1; i <= nt; i++) if (order[i] in onstack) out = out "        mov " number_in(order[i]) ", s_" order[i] "\n"
         out = out body "    }\n}\n\nfunction start {\n    call work()\n    call exit(0)\n}\n"
         printf "%s", out > (top "/" at "/fuzz.j10")
         close(top "/" at "/fuzz.j10")
@@ -273,6 +372,8 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
 
     BEGIN {
         types = "i8 u8 i16 u16 i32 u32 i64 u64"
+        dec = kind == "dec"
+        if (dec) types = types " f32 f64 f32 f64"
         state = (seed * 7919 + 1) % 2147483647
         for (i = 0; i < 20; i++) r(2)
         for (at = 0; at < count; at++) program(at)
