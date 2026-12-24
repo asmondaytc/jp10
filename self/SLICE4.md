@@ -265,6 +265,10 @@ In: `jp10 header NAME HEADER [PKG]` and `jp10 header --again FILE`. `self/header
 
 `self/htest.sh` is the test: a header with a case of each thing `header.c` decides, those of the tests, ten of the system's, the tools missing or failing, and `--again`. `sh self/cmdfuzz.sh header` makes random headers. Once, by hand: the 302 headers in `/usr/include` and its `sys`, SDL's and GTK's (31,996 lines), all the same. GTK's takes 14.5 seconds, and `./jp10`'s 13.8. `sh self/broken.sh`: 341 of 341 caught.
 
+## The project's own tests, with header in
+
+`JP10=./self/check JP10_QUICK=1 sh tests/run_tests.sh`, all sections: 2,711 pass and 52 fail, and each of the 52 needs `learn`. `sh self/test.sh`: listing 1021 files, all matched, 746 of them refused. `.s`: 183 built, all matched. In the other modes: 1384 comparisons, all matched.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
