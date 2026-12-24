@@ -1,0 +1,19 @@
+program bad
+
+buffers p : *f32
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx j : i32
+          r12 n : i64
+
+    mov 1, j
+    mov 0, n
+    if p[j] >= 1.5 {
+        mov 1, n
+    }
+    call exit(0)
+}

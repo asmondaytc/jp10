@@ -1,0 +1,2 @@
+tests/errors/check_test_decimal_pointer.j10:15: error: this test needs two scratch registers, and if has no via
+    Its addresses need them.  Put one of the values in an xmm register first, with mov.

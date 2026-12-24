@@ -49,6 +49,8 @@ function count {
     if items[n].d >= d         { add 1024, hits }
     if bytes[at] = 7 && words[at] = 7 && reals[at] > 2.0 { add 2048, hits }
     if bytes[at] = 5 || longs[at] = -1                   { add 4096, hits }
+    if reals[at] < reals[n + 1]  { add 8192, hits }      # both in memory, and one
+    if reals[n + 1] < reals[at]  { add 16384, hits }     # address needs r11
 }
 
 function start {

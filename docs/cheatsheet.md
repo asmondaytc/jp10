@@ -218,4 +218,4 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.3`. From 1.0 on, nothing already written breaks |
+| `jp10 --version` | `JP10 1.4`. From 1.0 on, nothing already written breaks |
