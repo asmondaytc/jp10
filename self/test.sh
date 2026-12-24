@@ -122,7 +122,7 @@ echo "the command line"
 report dtest 1
 echo "make install"
 report itest 1
-echo "regs --probes"
+echo "users and regs --probes"
 report utest 1
 # Against ./jp10 check, where, public and regs.
 echo "the checker"

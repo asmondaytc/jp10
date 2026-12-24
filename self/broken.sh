@@ -17,7 +17,7 @@ export TMPDIR=self/scratch
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  The TEST drive is self/dtest.sh.  FUNCTION is
-# in self/check.j10, or in self/drive.j10 or self/scan.j10.
+# in self/check.j10, or in self/drive.j10, self/scan.j10 or self/users.j10.
 rows() {
     # A system call's arguments, in an order that loses none
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
@@ -268,11 +268,47 @@ rows() {
     row drive as_refused 'call add_cut(b, first, 900)' 'call add_cut(b, first, 901)'
     row drive as_refused 'if q[0] != '\'' '\'' && q[0] != '\''\t'\'' { break }' 'break'
     row drive regs_run 'if at = 3 { mov path0, stdin_path }' ''
-    row probes line_start_of 'if i >= size { return }' ''
-    row probes probe 'if raw[at - 1] != '\''\n'\'' {' 'if raw[at - 1] = 0 {'
-    row probes probe 'mov 0, ask_on              # the file asked about, not a library of it' ''
-    row probes probes_run 'cmp 4095, room' 'cmp 4096, room'
-    row probes probes_run 'if c = '\''\n'\'' { inc at }' 'inc at'
+    row users letter_kind 'if c = '\''_'\'' { mov 1, kind }' ''
+    row users words_of 'if e != 0 && e != '\''\n'\'' { inc i }' 'inc i'
+    row users words_of 'if c = q { inc i }' 'inc i'
+    row users words_of 'if c = '\''.'\'' { continue }' ''
+    row users words_of 'if c != '\'' '\'' && c != '\''\t'\'' { break }' 'if c != '\'' '\'' { break }'
+    row users words_of 'mov '\''0'\'', last' ''
+    row users words_of 'mov q, last' ''
+    row users words_of 'shl 1, have' ''
+    row users is_name 'if name[k] = 0 { mov 1, yes }' 'mov 1, yes'
+    row users read_names 'if i = 0 { mov is_name(f0, w, "library"), y }' 'mov is_name(f0, w, "library"), y'
+    row users read_names 'if k = w.line {' 'if k != 0 {'
+    row users read_names 'if w.before = '\''\n'\'' {' 'if w.before != 0 {'
+    row users find_files 'mov sort_text(list, left), st' 'mov 0, st'
+    row users put_quoted 'call put(to, "'\''\\'\'''\''")' 'call put(to, "'\''")'
+    row users uses_library 'if n != 0 || mine[0] = '\''/'\'' { inc n }' ''
+    row users uses_library 'mov same(got, other.bytes), yes' 'mov 1, yes'
+    row users declares 'if y != 0 && left > 2 && x.after != '\''('\'' { lea w[2], x }     # public c NAME(...)' 'if y != 0 && left > 2 { lea w[2], x }'
+    row users declares 'if at = w.line {' 'if at != 0 {'
+    row users uses_in 'mov 2, field' 'mov 0, field'
+    row users uses_in 'if field = 0 && w.before = '\'','\'' { continue }' 'if field = 0 { continue }'
+    row users uses_in 'if w.before = '\''.'\'' || w.after = '\'':'\'' { continue }' 'if w.before = '\''.'\'' { continue }'
+    row users uses_in 'if n > 0 && list[n - 1] = k { continue }' ''
+    row users show_line 'if c != '\'' '\'' && c != '\''\t'\'' { break }' 'if c != '\'' '\'' { break }'
+    row users a_word 'dec most' 'sub 0, most'
+    row users change_notes 'if row[0] != '\''#'\'' { break }             # the banners are at the top' ''
+    row users change_notes 'if inb = 0 { continue }' ''
+    row users change_notes 'if y != 0 { mov 0, inb }' ''
+    row users change_notes 'if y = end { continue }' ''
+    row users change_notes 'if y != 0 && row[4] >= '\''0'\'' && row[4] <= '\''9'\'' {' 'if y != 0 && row[4] != '\'' '\'' {'
+    row users check_one 'if v = named[i] { mov 1, hit }' 'mov 1, hit'
+    row users check_one 'mov 0, err[i + 1]' ''
+    row users one_library 'mov same(p, "_check.j10"), y' 'mov 0, y'
+    row users one_library 'if nlines = 1 { lea no_text, many }' ''
+    row users known 'if one.bytes != 0 { mov same(one.bytes, f0.bytes), yes }' ''
+    row users users_run 'inc bad' ''
+    row users users_run 'mov fs.nsaid, bad' 'mov 0, bad'
+    row users line_start_of 'if i >= size { return }' ''
+    row users probe 'if raw[at - 1] != '\''\n'\'' {' 'if raw[at - 1] = 0 {'
+    row users probe 'mov 0, ask_on              # the file asked about, not a library of it' ''
+    row users probes_run 'cmp 4095, room' 'cmp 4096, room'
+    row users probes_run 'if c = '\''\n'\'' { inc at }' 'inc at'
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -285,7 +321,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = probes ]; then
+    if [ "$2" = drive ] || [ "$2" = users ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
@@ -320,7 +356,7 @@ if [ "${1:-}" = one ]; then
     here=$top/$3
     IFS='	' read -r test func old new < "$here/row"
     cp self/*.j10 "$here/"
-    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10)
+    src=$(grep -l "^function $func {" self/check.j10 self/drive.j10 self/scan.j10 self/users.j10)
     F=$func O=$old N=$new awk '
         BEGIN { f = ENVIRON["F"]; o = ENVIRON["O"]; n = ENVIRON["N"] }
         $0 == "function " f " {" { in_it = 1 }

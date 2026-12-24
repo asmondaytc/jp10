@@ -8,7 +8,8 @@
 # a program run with random arguments, of quotes, spaces, $ and such; tool,
 # an as that finds faults in random lines of the .s, and says random things;
 # file, a program jp10 made with some of its bytes changed, where the new one
-# has to go; or probes, random lines for jp10 regs --probes.  COUNT is 500 unless it is given, and SEED is 1: the same
+# has to go; users, jp10 users on files of random words, with libraries and
+# notes among them; or probes, random lines for jp10 regs --probes.  COUNT is 500 unless it is given, and SEED is 1: the same
 # seed makes the same cases.  Each is a script, run by both translators: the
 # status, what is printed, the messages, the file where the program goes and
 # what is left in TMPDIR have to be the same.  One they differ on is kept in
@@ -46,8 +47,8 @@ kind=${1:-}
 count=${2:-500}
 seed=${3:-1}
 case $kind in
-    args | run | tool | file | probes) ;;
-    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file|probes [COUNT] [SEED]" >&2; exit 2 ;;
+    args | run | tool | file | users | probes) ;;
+    *) echo "usage: sh self/cmdfuzz.sh args|run|tool|file|users|probes [COUNT] [SEED]" >&2; exit 2 ;;
 esac
 [ -x self/check ] || { echo "self/check is not built: run sh self/test.sh" >&2; exit 2; }
 mkdir -p self/scratch
@@ -167,6 +168,34 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" -v bytes="$b
         if (r(9) == 0) s = s "head -c " r(bytes) " hello > cut; mv cut hello\n"
         return s "\"$T\" build hello.j10"
     }
+    # Lines of words that mean something to jp10 users, and their traps
+    function soup(n,    s, k) {
+        s = ""
+        for (; n > 0; n--) {
+            for (k = r(7); k > 0; k--)
+                s = s pick("one|two|one|public|public|c|offsetof|use|library|data|const|functions|struct|own|lib|0x1|7|line|\"one\"|\"|" q "|" q "a" q "|\\\\|#|.|,|:|(|)|one,|(one|one(|.one|one:|_one|one_") pick(" | | | ||\t|, |. |\r")
+            s = s "\n"
+        }
+        return s
+    }
+    function notes(    s, n) {
+        s = ""
+        for (n = r(8); n > 0; n--)
+            s = s pick("##  Changes, newest first|##  Changes|##  2026-12-20  one|##  2026-12-20 two|##  1  one|##  2026-12-20-20-20  one|##  9\tone  more|##      was: a|##      now: b|##        deep|##  text|####|##|# x||##  2026") "\n"
+        return s
+    }
+    function users(    s, i, n) {
+        s = "mkdir a b\n"
+        n = split("a/lib.j10 b/lib.j10 b/lib_check.j10 a/own.j10 a/x.j10 b/y.j10 b/z.j10", files, " ")
+        for (i = 1; i <= n; i++) {
+            if (r(5) == 0) continue
+            s = s "cat > " files[i] " << \"END\"\n"
+            if (i < 5) s = s notes() pick("library lib|library lib|library own|program lib|library") "\n" pick("|use own") "\n" pick("functions|const|data|text|struct|") "\n    public " pick("one|two|c one|c two(|one(") "\n" soup(3)
+            else s = s "program x\n" pick("use lib|use own|use lib\nuse own|  use  lib|use") "\n" soup(2 + r(8))
+            s = s "END\n"
+        }
+        return s "\"$T\" users " pick("||--check ") pick("one|one|two|own|c|exit") " " pick("|a|b|a b|b a|. a|a/lib.j10 b|none a")
+    }
     function probes(    s, n, f) {
         f = pick("wc.j10|echo.j10|cat.j10|strings.j10|block.j10")
         s = "cat > ../tmp/lines << \"END\"\n"
@@ -179,7 +208,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" -v bytes="$b
         state = (seed * 7919 + 1) % 2147483647
         for (i = 0; i < 20; i++) r(2)
         for (i = 0; i < count; i++) {
-            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : kind == "file" ? file() : probes()
+            s = kind == "args" ? args() : kind == "run" ? run() : kind == "tool" ? tool() : kind == "file" ? file() : kind == "users" ? users() : probes()
             f = top "/" i "/case"
             print s > f
             close(f)

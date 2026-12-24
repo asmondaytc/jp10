@@ -1,0 +1,1382 @@
+######################################################################
+##  users.j10: jp10 users, and the notes about changes, for check.j10
+######################################################################
+# What src/users.c does: where a library declares a public name, and every
+# line of the .j10 files below some folders that uses it.  A use is the name
+# as a word of the code: not in a comment or a string, not after a dot, not
+# before a colon, and not the field of an offsetof.  With --check each file
+# is checked too, and an error on such a line has the library's notes.
+library users
+use drive
+use files
+use heap
+use print
+use sh
+use sort
+use strbuf
+use strings
+use where
+
+const   NSECTIONS = 7
+        FIRST_WORDS = 10240            # 256 words
+        MAX_NAMED = 16                 # line numbers taken from one message
+
+struct  Word {
+            at:     i64                # where it is in the file
+            size:   i64
+            line:   i64
+            before: u64                # the character before it, spaces skipped
+            after:  u64                # and the one after it
+        }
+        File {
+            path:   *u8
+            bytes:  *u8                # 0: it could not be read
+            err:    i64                # and why
+            unit:   *u8                # the name on its library line, or 0
+            used:   **u8               # its use lines
+            nuses:  i64
+            words:  *Word
+            nwords: i64
+        }
+        Found {
+            file:   *File
+            n:      i64
+            said:   **u8               # what find could not read
+            nsaid:  i64
+        }
+
+data    sections : reads *u8[NSECTIONS] = {
+            "const", "struct", "data", "buffers", "text", "functions", "code" }
+        kinds : reads *u8[NSECTIONS] = {
+            "constant", "struct", "variable in data", "variable in buffers",
+            "text", "function", "function" }
+
+buffers named : i64[MAX_NAMED]
+
+text    no_text = ""
+        one_s   = "s"
+
+functions
+    same(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax yes: i64
+        changes rcx, r8
+    put(rdi b: *StrBuf, rsi s: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    put_quoted(rdi b: *StrBuf, rsi s: reads *u8)    # for the shell
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    words_of(rdi f: *File)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    is_name(rdi f: *File, rsi w: *Word, rdx name: reads *u8)
+        returns rax yes: i64
+        changes rsi, rdi, r8, r9
+    word_copy(rdi f: *File, rsi w: *Word)
+        returns rax s: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    read_names(rdi f: *File)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    zero_ends(rdi s: *u8, rsi n: i64, rdx last: u8)
+        returns rax count: i64
+        changes rcx
+    find_files(rdi found: *Found, rsi folders: **u8, rdx n: i64, rcx tmp: reads *u8)
+        uses    work_s, work_o
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    uses_library(rdi f: *File, rsi unit: reads *u8, rdx lib: *File)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    declares(rdi f: *File, rsi name: reads *u8, rdx linep: *i64)
+        returns rax kind: reads *u8    # or 0
+        uses    sections, kinds
+        changes rcx, rdx, rsi, rdi, r8, r9
+    uses_in(rdi f: *File, rsi name: reads *u8, rdx np: *i64)
+        returns rax lines: *i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    show_line(rdi s: *u8, rsi n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    a_word(rdi s: *u8, rsi from: i64, rdx most: i64, rcx end: *i64)
+        returns rax at: i64
+        changes rdx, r8, r9
+    # The notes in a library's Changes banner: a line for each, or, for one
+    # name, those notes as they are written.
+    public change_notes(rdi path: reads *u8, rsi only: reads *u8)
+        returns rax count: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    named_lines(rdi s: reads *u8, rsi n0: i64)
+        returns rax n: i64
+        changes named, rcx, rdx, rsi, rdi, r8, r9, r11
+    check_one(rdi me: reads *u8, rsi f: *File, rdx lib: *File, rcx name: reads *u8, r8 lines: *i64, r9 nlines: i64)
+        uses    work_check
+        changes named, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6
+        changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
+        returns rax yes: i64
+        uses    sections, kinds, work_check
+        changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
+        changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
+    uses_it(rdi f: *File, rsi lib: *File)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    known(rdi f: *File, rsi among: *Found)
+        returns rax yes: i64
+        changes rcx, rsi, rdi, r8
+    public users_run(rdi narg: i64, rsi args: **u8)
+        returns never
+
+code
+function same {
+    regs  rcx i : i64
+          r8  c : u8
+
+    mov 0, yes
+    mov 0, i
+    loop {
+        mov a[i], c
+        if c != b[i] { return }
+        inc i
+        cmp 0, c
+    } jne
+    mov 1, yes
+}
+
+function put {
+    regs  rax st : i64
+
+    mov strbuf_add(b, s), st
+    call must(st)
+}
+
+function put_quoted {
+    regs  rbx to   : *StrBuf
+          r12 from : reads *u8
+          r13 i    : i64
+          rsi p    : reads *u8
+          rax st   : i64
+          rax c    : u8
+
+    preserve rbx, r12, r13 {
+        mov b, to
+        mov s, from
+        call put(to, " '")
+        mov 0, i
+        loop {
+            mov from[i], c
+            if c = 0 { break }
+            if c = '\'' {
+                call put(to, "'\\''")
+            } else {
+                lea from[i], p
+                mov strbuf_add_bytes(to, p, 1), st
+                call must(st)
+            }
+            inc i
+        }
+        call put(to, "'")
+    }
+}
+
+function words_of {
+    regs  rbx s    : *u8
+          r12 i    : i64
+          r13 line : i64
+          r14 last : u64
+          r15 c    : u8
+          rbp w    : *Word
+          rax kind : i64
+          rcx j    : i64
+          rdi old  : *u8
+          rsi size : i64
+          rax p    : *u8
+          rcx e    : u8
+    stack f0   : *File
+          q    : u8
+          from : i64
+          have : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov f, f0
+        mov f.bytes, s
+        mov 256, have                  # FIRST_WORDS bytes
+        mov zero_room(FIRST_WORDS), p
+        mov p as *Word, w
+        mov w, f0.words
+        mov 0, i
+        mov 1, line
+        mov '\n', last
+        loop {
+            mov s[i], c
+            if c = 0 { break }
+            if c = '\n' {
+                inc line
+                mov '\n', last
+                inc i
+                continue
+            }
+            if c = ' ' || c = '\t' || c = '\r' {
+                inc i
+                continue
+            }
+            if c = '#' {
+                loop {
+                    inc i
+                    mov s[i], c
+                    if c = 0 || c = '\n' { break }
+                }
+                continue
+            }
+            if c = '"' || c = '\'' {
+                mov c, q
+                inc i
+                loop {
+                    mov s[i], c
+                    if c = 0 || c = q || c = '\n' { break }
+                    if c = '\\' {
+                        mov s[i + 1], e
+                        if e != 0 && e != '\n' { inc i }
+                    }
+                    inc i
+                }
+                if c = q { inc i }
+                mov q, last
+                continue
+            }
+            mov letter_kind(c), kind
+            if kind = 0 {
+                mov c, last
+                inc i
+                continue
+            }
+            if kind = 2 {
+                loop {
+                    inc i
+                    mov s[i], c
+                    if c = '.' { continue }
+                    mov letter_kind(c), kind
+                    cmp 0, kind
+                } jne
+                mov '0', last
+                continue
+            }
+            mov i, from
+            loop {
+                inc i
+                mov s[i], c
+                mov letter_kind(c), kind
+                cmp 0, kind
+            } jne
+            mov i, j
+            loop {
+                mov s[j], c
+                if c != ' ' && c != '\t' { break }
+                inc j
+            }
+            mov from, w.at
+            mov i, j
+            sub from, j
+            mov j, w.size
+            mov line, w.line
+            mov last, w.before
+            mov c, w.after
+            mov 'a', last
+            add sizeof(Word), w
+            inc f0.nwords
+            mov f0.nwords, j
+            if j = have {
+                shl 1, have
+                mov have, size
+                imul sizeof(Word), size
+                mov f0.words, w
+                mov w as *u8, old
+                mov heap_resize(old, size), p
+                if p = 0 { call out_of_memory() }
+                mov p as *Word, w
+                mov w, f0.words
+                mov f0.nwords, j
+                imul sizeof(Word), j
+                add j, w
+            }
+        }
+    }
+}
+
+function is_name {
+    regs  rdi t   : reads *u8
+          rsi len : i64
+          r8  k   : i64
+          r9  at  : i64
+          r9  c   : u8
+
+    mov 0, yes
+    mov w.at, at
+    mov w.size, len
+    mov f.bytes, t
+    lea t[at], t
+    mov 0, k
+    loop {
+        cmp len, k
+        jge break
+        mov t[k], c
+        if c != name[k] { return }
+        inc k
+    }
+    if name[k] = 0 { mov 1, yes }
+}
+
+function word_copy {
+    regs  rbx from : *u8
+          r12 n    : i64
+          rcx i    : i64
+          rdx c    : u8
+          rdi size : i64
+
+    preserve rbx, r12 {
+        mov f.bytes, from
+        mov w.at, i
+        lea from[i], from
+        mov w.size, n
+        mov n, size
+        inc size
+        mov zero_room(size), s
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov from[i], c
+            mov c, s[i]
+            inc i
+        }
+    }
+}
+
+# The file's text and words, the name on its library line, and its use
+# lines.
+function read_names {
+    regs  rbx f0   : *File
+          r12 w    : *Word
+          r13 next : *Word
+          r14 i    : i64
+          r15 list : **u8
+          rax st   : i64
+          rax y    : i64
+          rax s    : *u8
+          rcx k    : i64
+          rsi op   : **u8
+          rdx np   : *i64
+    stack got  : *u8
+          size : i64
+
+    preserve rbx, r12-r15 {
+        mov f, f0
+        lea got, op
+        lea size, np
+        mov file_read_all(f0.path, op, np), st
+        if st < 0 {
+            neg st
+            mov st, f0.err
+            return
+        }
+        mov got, s
+        mov s, f0.bytes
+        call words_of(f0)
+        mov f0.nwords, k
+        imul 8, k
+        mov zero_room(k), s
+        mov s as **u8, list
+        mov list, f0.used
+        mov f0.words, w
+        mov 0, i
+        loop {
+            lea w[1], next
+            mov i, k
+            inc k
+            cmp f0.nwords, k
+            jge break
+            if w.before = '\n' {
+                mov 0, y
+                if i = 0 { mov is_name(f0, w, "library"), y }
+                if y != 0 {
+                    mov word_copy(f0, next), s
+                    mov s, f0.unit
+                } else {
+                    mov is_name(f0, w, "use"), y
+                    if y != 0 {
+                        mov next.line, k
+                        if k = w.line {
+                            mov word_copy(f0, next), s
+                            mov s, list[0]
+                            add 8, list
+                            inc f0.nuses
+                        }
+                    }
+                }
+            }
+            mov next, w
+            inc i
+        }
+    }
+}
+
+# How many times last is in the n bytes, each made a zero byte.
+function zero_ends {
+    regs  rcx i : i64
+
+    mov 0, count
+    mov 0, i
+    loop {
+        cmp n, i
+        jge break
+        if s[i] = last {
+            mov 0, s[i]
+            inc count
+        }
+        inc i
+    }
+}
+
+# Every .j10 file below the folders, through find.  What find cannot read is
+# kept, to be reported.
+function find_files {
+    regs  rbx fp   : *Found
+          r12 dirs : **u8
+          r13 i    : i64
+          r14 list : **u8
+          r15 one  : *File
+          rbp s    : *u8
+          rdi b    : *StrBuf
+          rdi p    : *u8
+          rsi op   : **u8
+          rdx np   : *i64
+          rcx last : u8
+          rax st   : i64
+          rax raw  : *u8
+          rax y    : i64
+          rcx k    : i64
+    stack ndirs : i64
+          tmp0  : reads *u8
+          cmd   : StrBuf
+          got   : *u8
+          size  : i64
+          left  : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov found, fp
+        mov folders, dirs
+        mov n, ndirs
+        mov tmp, tmp0
+        lea cmd, b
+        mov strbuf_init(b), st
+        call must(st)
+        lea cmd, b
+        call put(b, "LC_ALL=C find")
+        mov 0, i
+        loop {
+            cmp ndirs, i
+            jge break
+            lea cmd, b
+            call put_quoted(b, dirs[i])
+            inc i
+        }
+        lea cmd, b
+        call put(b, " -name '*.j10' -type f -print0 > ")
+        lea cmd, b
+        call put(b, work_s)
+        lea cmd, b
+        call put(b, " 2> ")
+        lea cmd, b
+        call put(b, work_o)
+        mov run_stoppable(cmd.p), st
+        if st = -1 {
+            call eprint("jp10: error: jp10 users could not run find\n    It lists the folders with find.\n")
+            call exit(1)
+        }
+        lea got, op
+        lea size, np
+        mov file_read_all(work_s, op, np), st
+        if st < 0 {
+            call eprint("jp10: error: jp10 users could not read what find wrote\n    Check that you can write to ", tmp0, ".\n")
+            call exit(1)
+        }
+        # The paths, sorted by their bytes, then the files
+        mov got, s
+        mov size, k
+        mov 0, i
+        loop {
+            dec k
+            jl break
+            if s[k] = 0 { inc i }
+        }
+        mov i, fp.n
+        mov i, left
+        mov i, k
+        imul 8, k
+        mov zero_room(k), raw
+        mov raw as **u8, list
+        mov 0, i
+        loop {
+            cmp left, i
+            jge break
+            mov s, list[i]
+            mov str_length(s), y
+            lea s[y + 1], s
+            inc i
+        }
+        mov sort_text(list, left), st
+        call must(st)
+        mov left, k
+        imul sizeof(File), k
+        mov zero_room(k), raw
+        mov raw as *File, one
+        mov one, fp.file
+        mov 0, i
+        loop {
+            cmp left, i
+            jge break
+            mov list[i], p
+            mov p, one.path
+            call read_names(one)
+            add sizeof(File), one
+            inc i
+        }
+        # What find said, a line each
+        lea got, op
+        lea size, np
+        mov file_read_all(work_o, op, np), st
+        if st < 0 { return }
+        mov got, s
+        mov '\n', last
+        mov size, k
+        mov zero_ends(s, k, '\n'), y
+        mov y, i
+        inc i
+        imul 8, i
+        mov zero_room(i), raw
+        mov raw as **u8, list
+        mov list, fp.said
+        mov 0, i
+        loop {
+            cmp size, i
+            jge break
+            if s[i] != 0 {
+                lea s[i], p
+                mov p, list[0]
+                add 8, list
+                inc fp.nsaid
+                mov str_length(p), y
+                add y, i
+            }
+            inc i
+        }
+    }
+}
+
+# Is the library named unit, as file f uses it, the one in lib?  It is
+# unit.j10 in f's folder when there is one, or else the one that comes with
+# JP10; two files with the same text are one.
+function uses_library {
+    regs  rbx mine : *u8
+          r12 name : reads *u8
+          r13 other : *File
+          rcx n    : i64
+          rax st   : i64
+          rsi op   : **u8
+          rdx np   : *i64
+          rax p    : *u8
+          rdi path : *u8
+    stack got  : *u8
+          size : i64
+
+    preserve rbx, r12, r13 {
+        mov unit, name
+        mov lib, other
+        mov joined(f.path, "", "", "", ""), mine
+        mov path_dir_length(mine), n
+        if n != 0 || mine[0] = '/' { inc n }
+        mov 0, mine[n]
+        mov joined(mine, name, ".j10", "", ""), p
+        mov p, path
+        lea got, op
+        lea size, np
+        mov file_read_all(path, op, np), st
+        if st < 0 {
+            mov joined(lib_dir, name, ".j10", "", ""), p
+            mov p, path
+            lea got, op
+            lea size, np
+            mov file_read_all(path, op, np), st
+            if st < 0 {
+                mov 0, yes
+                return
+            }
+        }
+        mov same(got, other.bytes), yes
+        preserve rax { call heap_free(got) }
+    }
+}
+
+# What f says the public name is, and the line, or 0.
+function declares {
+    regs  rbx f0   : *File
+          r12 w    : *Word
+          r13 i    : i64
+          r14 sec  : i64
+          r15 x    : *Word
+          rbp k    : i64
+          rax y    : i64
+          rcx left : i64
+          rdx at   : i64
+          rcx lp   : *i64
+    stack nm   : reads *u8
+          outp : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov f, f0
+        mov name, nm
+        mov linep, outp
+        mov f0.words, w
+        mov -1, sec
+        mov 0, i
+        loop {
+            cmp f0.nwords, i
+            jge break
+            if w.before = '\n' {
+                mov 0, k
+                loop {
+                    mov is_name(f0, w, sections[k]), y
+                    if y != 0 { mov k, sec }
+                    inc k
+                    cmp NSECTIONS, k
+                } jl
+            }
+            mov 0, y
+            mov f0.nwords, left
+            sub i, left
+            if sec >= 0 && left > 1 { mov is_name(f0, w, "public"), y }
+            if y != 0 {
+                lea w[1], x
+                mov is_name(f0, x, "c"), y
+                mov f0.nwords, left
+                sub i, left
+                if y != 0 && left > 2 && x.after != '(' { lea w[2], x }     # public c NAME(...)
+                mov x.line, at
+                if at = w.line {
+                    mov is_name(f0, x, nm), y
+                    if y != 0 {
+                        mov outp, lp
+                        mov x.line, at
+                        mov at, lp[0]
+                        mov kinds[sec], kind
+                        return
+                    }
+                }
+            }
+            add sizeof(Word), w
+            inc i
+        }
+        mov 0, kind
+    }
+}
+
+# The lines of f that use the name, each once.
+function uses_in {
+    regs  rbx f0   : *File
+          r12 w    : *Word
+          r13 i    : i64
+          r14 n    : i64
+          r15 list : *i64
+          rbp field : i64              # the words until offsetof's field
+          rax raw  : *u8
+          rax y    : i64
+          rcx k    : i64
+          rcx outp : *i64
+    stack nm   : reads *u8
+          np0  : *i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov f, f0
+        mov name, nm
+        mov np, np0
+        mov f0.nwords, k
+        imul 8, k
+        mov zero_room(k), raw
+        mov raw as *i64, list
+        mov f0.words, w
+        sub sizeof(Word), w
+        mov -1, i
+        mov 0, n
+        mov 0, field
+        loop {
+            add sizeof(Word), w
+            inc i
+            cmp f0.nwords, i
+            jge break
+            if w.after = '(' {
+                mov is_name(f0, w, "offsetof"), y
+                if y != 0 {
+                    mov 2, field
+                    continue
+                }
+            }
+            if field > 0 {
+                dec field
+                if field = 0 && w.before = ',' { continue }
+            }
+            if w.before = '.' || w.after = ':' { continue }
+            mov is_name(f0, w, nm), y
+            if y = 0 { continue }
+            mov w.line, k
+            if n > 0 && list[n - 1] = k { continue }
+            mov k, list[n]
+            inc n
+        }
+        mov np0, outp
+        mov n, outp[0]
+        mov list, lines
+    }
+}
+
+# Line n of a text, without its indent.
+function show_line {
+    regs  rbx t : *u8
+          r12 i : i64
+          rcx c : u8
+          rdx e : i64
+    stack whole : *u8
+          end   : i64
+          was   : u8
+
+    preserve rbx, r12 {
+        mov s, t
+        mov 0, i
+        loop {
+            cmp 1, n
+            jle break
+            mov t[i], c
+            if c = 0 { break }
+            if c = '\n' { dec n }
+            inc i
+        }
+        loop {
+            mov t[i], c
+            if c != ' ' && c != '\t' { break }
+            inc i
+        }
+        mov i, e
+        loop {
+            mov t[e], c
+            if c = 0 || c = '\n' { break }
+            inc e
+        }
+        mov t[e], c
+        mov c, was
+        mov e, end
+        mov 0, t[e]
+        mov t, whole
+        lea t[i], t
+        call print(t, "\n")
+        mov whole, t
+        mov end, e
+        mov was, c
+        mov c, t[e]
+    }
+}
+
+# The word at from or after it, of at most so many bytes: where it starts,
+# and where it ends.
+function a_word {
+    regs  r8 i : i64
+          r9 c : u8
+
+    mov from, at
+    loop {
+        mov s[at], c
+        if c != ' ' && (c < 9 || c > 13) { break }
+        inc at
+    }
+    mov at, i
+    loop {
+        mov s[i], c
+        if c = 0 || c = ' ' || (c >= 9 && c <= 13) { break }
+        dec most
+        jl break
+        inc i
+    }
+    mov i, end[0]
+}
+
+function change_notes {
+    regs  rbx s     : *u8
+          r12 at    : i64
+          r13 row   : *u8
+          r14 inb   : i64              # in the banner
+          r15 inn   : i64              # in a note asked for
+          rbp many  : i64
+          rax y     : i64
+          rax c     : u8
+          rax date  : *u8
+          rcx i     : i64
+          rcx endp  : *i64
+          rsi op    : **u8
+          rsi called : *u8
+          rdx np    : *i64
+    stack only0 : reads *u8
+          got   : *u8
+          size  : i64
+          end   : i64
+          date_end : i64
+          date0 : *u8
+          start_at : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov only, only0
+        lea got, op
+        lea size, np
+        mov file_read_all(path, op, np), y
+        mov 0, many
+        if y < 0 {
+            mov 0, count
+            return
+        }
+        mov got, s
+        mov 0, at
+        mov 0, inb
+        mov 0, inn
+        loop {
+            if s[at] = 0 { break }
+            lea s[at], row
+            loop {
+                mov s[at], c
+                if c = 0 { break }
+                inc at
+                cmp '\n', c
+            } jne
+            if c != 0 { mov 0, s[at - 1] }
+            if row[0] = 0 { continue }
+            if row[0] != '#' { break }             # the banners are at the top
+            mov begins(row, "##  Changes"), y
+            if y != 0 {
+                mov 1, inb
+                continue
+            }
+            if inb = 0 { continue }
+            mov begins(row, "##  "), y
+            if y != 0 && row[4] >= '0' && row[4] <= '9' {
+                mov 0, inn
+                add 4, row
+                lea end, endp
+                mov a_word(row, 0, 15, endp), y
+                mov end, i
+                mov i, date_end
+                lea end, endp
+                mov a_word(row, date_end, 199, endp), y
+                if y = end { continue }
+                mov y, start_at
+                mov joined(row, "", "", "", ""), date
+                mov date_end, i
+                mov 0, date[i]
+                mov date, date0
+                mov end, i
+                mov 0, row[i]
+                mov start_at, i
+                lea row[i], called
+                if only0 = 0 {
+                    call print("note ", date0, " ", called, "\n")
+                    inc many
+                    continue
+                }
+                mov called, row
+                mov same(called, only0), y
+                if y != 0 {
+                    call print("      ", date0, "  ", row, "\n")
+                    mov 1, inn
+                    inc many
+                }
+                continue
+            }
+            mov begins(row, "##      "), y
+            if y != 0 {
+                if inn != 0 {
+                    add 8, row
+                    call print("          ", row, "\n")
+                }
+                continue
+            }
+            mov 0, inn
+            mov begins(row, "####"), y
+            if y != 0 { mov 0, inb }
+        }
+        call heap_free(s)
+        mov many, count
+    }
+}
+
+# The line numbers in a message, "line 12" and "lines 9 and 22", into named
+# from n0 on.
+function named_lines {
+    regs  rbx p : reads *u8
+          r12 k : i64
+          rax y : i64
+          rax c : u8
+          rcx v : i64
+          rdx d : i64
+
+    preserve rbx, r12 {
+        mov s, p
+        mov n0, k
+        loop {
+            cmp MAX_NAMED, k
+            jge break
+            mov text_at(p, "line"), y
+            if y < 0 { break }
+            lea p[y + 4], p
+            if p[0] = 's' { add 1, p }
+            loop {
+                if p[0] != ' ' { break }
+                loop {
+                    cmp ' ', p[0]
+                    jne break
+                    add 1, p
+                }
+                mov 0, v
+                mov p[0], c
+                if c < '0' || c > '9' { break }
+                loop {
+                    mov p[0], c
+                    if c < '0' || c > '9' { break }
+                    mov c, d
+                    imul 10, v
+                    add d, v
+                    sub '0', v
+                    add 1, p
+                }
+                mov v, named[k]
+                inc k
+                if p[0] = ',' { add 1, p }
+                mov begins(p, " and"), y
+                if y != 0 { add 4, p }
+                cmp MAX_NAMED, k
+            } jl
+        }
+        mov k, n
+    }
+}
+
+# jp10 check of one file: its error, if any, in one block.
+function check_one {
+    regs  rbx f0   : *File
+          r12 out  : *u8
+          r13 err  : *u8
+          r14 n    : i64
+          r15 hit  : i64
+          rbp i    : i64
+          rdi b    : *StrBuf
+          rsi op   : **u8
+          rdx np   : *i64
+          rax st   : i64
+          rax y    : i64
+          rcx k    : i64
+          rcx p    : *u8
+          rdi at   : *i64
+          rdx v    : i64
+          rax num  : i32
+          rax lp   : *File
+          rax shown : reads *u8
+    stack lib0 : *File
+          nm   : reads *u8
+          list : *i64
+          nlist : i64
+          cmd  : StrBuf
+          got  : *u8
+          size : i64
+          me0  : reads *u8
+          status : i64
+          mine : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov f, f0
+        mov lib, lib0
+        mov name, nm
+        mov lines, list
+        mov nlines, nlist
+        mov me, me0
+        lea cmd, b
+        mov strbuf_init(b), st
+        call must(st)
+        lea cmd, b
+        call put_quoted(b, me0)
+        lea cmd, b
+        call put(b, " check")
+        lea cmd, b
+        call put_quoted(b, f0.path)
+        lea cmd, b
+        call put(b, " > ")
+        lea cmd, b
+        call put(b, work_check)
+        lea cmd, b
+        call put(b, " 2>&1")
+        mov run_stoppable(cmd.p), st
+        mov st, status
+        lea got, op
+        lea size, np
+        mov file_read_all(work_check, op, np), st
+        if st < 0 {
+            mov zero_room(1), out
+        } else {
+            mov got, out
+        }
+        mov text_at(out, ": error: "), y
+        if status = 0 || y < 0 {
+            call print("    ", f0.path, ": checks without error\n")
+            return
+        }
+        # Back to the start of the error's line, and its two lines
+        loop {
+            cmp 0, y
+            jle break
+            cmp '\n', out[y - 1]
+            je break
+            dec y
+        }
+        lea out[y], err
+        mov str_find(err, '\n'), y
+        if y >= 0 && err[y + 1] != 0 {
+            mov y, i
+            lea err[y + 1], p
+            mov str_find(p, '\n'), y
+            if y >= 0 {
+                add y, i
+                mov 0, err[i + 1]
+            }
+        }
+        call print("    ", err, "\n")
+        # Is it on a line that uses the name, or does it name one?
+        mov begins(err, f0.path), mine
+        mov str_length(f0.path), n
+        if err[n] != ':' { mov 0, mine }
+        mov 0, hit
+        if mine != 0 {
+            lea err[n + 1], p
+            mov atoi(p), num
+            mov num, v
+            mov v, named[0]
+            mov text_at(err, ": error: "), y
+            lea err[y], p
+            mov named_lines(p, 1), n
+            mov list, at
+            mov 0, i
+            loop {
+                cmp n, i
+                jge break
+                mov 0, k
+                loop {
+                    cmp nlist, k
+                    jge break
+                    mov at[k], v
+                    if v = named[i] { mov 1, hit }
+                    inc k
+                }
+                inc i
+            }
+        }
+        if hit != 0 {
+            mov lib0, lp
+            mov show_path(lp.path), shown
+            call print("      It is on a line that uses ", nm, ", or names one.  The notes in ", shown, ":\n")
+            mov lib0, lp
+            mov change_notes(lp.path, nm), y
+            if y = 0 {
+                call print("      (none for ", nm, ": a change to it needs one, in the Changes banner at the top)\n")
+            }
+        }
+    }
+}
+
+# The uses of the public name, when the library declares it.
+function one_library {
+    regs  rbx lib0 : *File
+          r12 f    : *File
+          r13 k    : i64
+          r14 n    : i64
+          r15 list : *i64
+          rbp i    : i64
+          rax y    : i64
+          rax shown : reads *u8
+          rdx np   : *i64
+          rcx j    : i64
+          rcx p    : *u8
+          rax fsp  : *Found
+          rsi many : reads *u8
+          rdi all  : reads *u8
+    stack nm   : reads *u8
+          fs0  : *Found
+          chk  : i64
+          me0  : reads *u8
+          line : i64
+          kind : reads *u8
+          nl   : i64
+          nlines : i64
+          nfiles : i64
+          said : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov lib, lib0
+        mov fs, fs0
+        mov name, nm
+        mov check, chk
+        mov me, me0
+        mov 0, yes
+        if lib0.unit = 0 { return }
+        lea line, np
+        mov declares(lib0, nm, np), shown
+        mov shown, kind
+        if kind = 0 {
+            mov 0, yes
+            return
+        }
+        mov show_path(lib0.path), shown
+        mov shown, said
+        # NAME_check.j10 is read in place of NAME.j10, by the same programs.
+        mov str_length(lib0.path), k
+        sub 10, k
+        if k > 0 {
+            mov lib0.path, p
+            lea p[k], p
+            mov same(p, "_check.j10"), y
+            if y != 0 {
+                call print(nm, ": a public ", kind, " of the ", lib0.unit, " library, ", said, " line ", line, ", which --check builds read in place of ", lib0.unit, ".j10: the same uses\n")
+                mov 1, yes
+                return
+            }
+        }
+        call print(nm, ": a public ", kind, " of the ", lib0.unit, " library, ", said, " line ", line, "\n")
+        mov 0, nlines
+        mov 0, nfiles
+        mov fs0, fsp
+        mov fsp.file, f
+        mov fsp.n, n
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov 0, y
+            if f.bytes != 0 { mov same(f.bytes, lib0.bytes), y } else { mov 1, y }
+            if y = 0 {
+                mov uses_it(f, lib0), y
+                if y != 0 {
+                    lea nl, np
+                    mov uses_in(f, nm, np), list
+                    if nl > 0 { inc nfiles }
+                    mov 0, k
+                    loop {
+                        cmp nl, k
+                        jge break
+                        call print("  ", f.path, ":", list[k], ":  ")
+                        mov list[k], j
+                        call show_line(f.bytes, j)
+                        inc k
+                    }
+                    add k, nlines
+                    if chk != 0 && nl > 0 { call check_one(me0, f, lib0, nm, list, nl) }
+                }
+            }
+            add sizeof(File), f
+            inc i
+        }
+        lea one_s, many
+        if nlines = 1 { lea no_text, many }
+        lea one_s, all
+        if nfiles = 1 { lea no_text, all }
+        call print("  ", nlines, " line", many, " in ", nfiles, " file", all, "\n")
+        mov 1, yes
+    }
+}
+
+# Does one of f's use lines bring in this library?
+function uses_it {
+    regs  rbx f0   : *File
+          r12 lib0 : *File
+          r13 i    : i64
+          rax y    : i64
+          rdi list : **u8
+
+    preserve rbx, r12, r13 {
+        mov f, f0
+        mov lib, lib0
+        mov 0, i
+        loop {
+            cmp f0.nuses, i
+            jge break
+            mov f0.used, list
+            mov same(list[i], lib0.unit), y
+            if y != 0 {
+                mov uses_library(f0, lib0.unit, lib0), y
+                if y != 0 {
+                    mov 1, yes
+                    return
+                }
+            }
+            inc i
+        }
+        mov 0, yes
+    }
+}
+
+# jp10 users [--check] NAME [FOLDER ...]
+function users_run {
+    regs  rbx one  : *File
+          r12 i    : i64
+          r13 at   : i64
+          r14 tmp  : reads *u8
+          r15 seen : i64
+          rbp argp : **u8
+          rax y    : i64
+          rax p    : *u8
+          rcx k    : i64
+          rdx n    : i64
+          rdi fp   : *Found
+          rsi dirs : **u8
+          rdi err  : i32
+    stack count : i64
+          name  : reads *u8
+          check : i64
+          bad   : i64
+          fs    : Found
+          libs  : Found
+          mine  : *u8[1]
+
+    mov args, argp
+    mov narg, count
+    mov 2, at
+    mov 0, check
+    if count > 2 {
+        mov same(argp[2], "--check"), y
+        if y != 0 {
+            mov 1, check
+            inc at
+        }
+    }
+    if at >= count {
+        call eprint("jp10: error: jp10 users needs a name\n    Write it as: jp10 users [--check] NAME [FOLDER ...]\n")
+        call exit(1)
+    }
+    mov argp[at], p
+    mov p, name
+    inc at
+    mov users_work(), tmp
+    mov 0, fs.n
+    mov 0, fs.nsaid
+    mov 0, libs.n
+    mov 0, libs.nsaid
+    mov count, n
+    sub at, n
+    lea argp[at], dirs
+    if n = 0 {
+        mov joined(".", "", "", "", ""), p
+        mov p, mine[0]
+        lea mine, dirs
+        mov 1, n
+    }
+    lea fs, fp
+    call find_files(fp, dirs, n, tmp)
+    # lib_dir without the / at its end
+    mov joined(lib_dir, "", "", "", ""), p
+    mov p, mine[0]
+    mov str_length(p), k
+    if k > 1 {
+        mov mine[0], p
+        if p[k - 1] = '/' { mov 0, p[k - 1] }
+    }
+    lea libs, fp
+    lea mine, dirs
+    call find_files(fp, dirs, 1, tmp)
+
+    # What could not be read is said, never left out in silence.
+    mov fs.nsaid, bad
+    mov 0, i
+    loop {
+        cmp fs.nsaid, i
+        jge break
+        mov fs.said, dirs
+        call print("cannot read: ", dirs[i], "\n")
+        inc i
+    }
+    mov fs.file, one
+    mov 0, i
+    loop {
+        cmp fs.n, i
+        jge break
+        if one.bytes = 0 {
+            mov one.err, k
+            fit k, err
+            je { mov 5, err }
+            mov strerror(err), p
+            call print("cannot read ", one.path, ": ", p, "\n")
+            inc bad
+        }
+        add sizeof(File), one
+        inc i
+    }
+
+    # Each library that declares the name: JP10's, and then those in the
+    # folders that are not one of JP10's found again
+    mov 0, seen
+    mov libs.file, one
+    mov 0, i
+    loop {
+        cmp libs.n, i
+        jge break
+        if one.bytes != 0 {
+            lea fs, fp
+            mov one_library(one, fp, name, check, argp[0]), y
+            add y, seen
+        }
+        add sizeof(File), one
+        inc i
+    }
+    mov fs.file, one
+    mov 0, i
+    loop {
+        cmp fs.n, i
+        jge break
+        if one.bytes != 0 {
+            lea libs, fp
+            mov known(one, fp), y
+            if y = 0 {
+                lea fs, fp
+                mov one_library(one, fp, name, check, argp[0]), y
+                add y, seen
+            }
+        }
+        add sizeof(File), one
+        inc i
+    }
+    if seen = 0 {
+        call eprint("jp10: error: no library declares a public ", name, "\n    jp10 users looks in the libraries that come with JP10 and in the folders named.\n")
+        call exit(1)
+    }
+    if bad > 0 { call exit(1) }
+    call exit(0)
+}
+
+# Is there a file with the same text among them?
+function known {
+    regs  rbx f0  : *File
+          r12 one : *File
+          r13 i   : i64
+
+    preserve rbx, r12, r13 {
+        mov f, f0
+        mov among.file, one
+        mov among.n, i
+        mov 0, yes
+        loop {
+            dec i
+            jl break
+            mov 0, yes
+            if one.bytes != 0 { mov same(one.bytes, f0.bytes), yes }
+            if yes != 0 { return }
+            add sizeof(File), one
+        }
+        mov 0, yes
+    }
+}

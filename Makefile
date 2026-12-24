@@ -42,7 +42,7 @@ WHERE = printf '%s\n' '\# Written by make: where lib/ is.  jp10 has the same pat
 self/where.j10: .jp10-folder Makefile
 	@$(call WHERE,$(CURDIR)) > $@
 
-SELF = self/check.j10 self/drive.j10 self/ptree.j10 self/scan.j10 self/sh.j10
+SELF = self/check.j10 self/drive.j10 self/ptree.j10 self/scan.j10 self/sh.j10 self/users.j10
 self/check: jp10 self/where.j10 $(SELF) $(wildcard lib/*.j10)
 	./jp10 build self/check.j10
 

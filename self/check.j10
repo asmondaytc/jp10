@@ -27,7 +27,7 @@
 # self/check build FILE writes the same .s and assembles it.
 #
 # The command line is ./jp10's: self/check build FILE, and the others that
-# its usage names.  learn, header and users are not here yet.
+# its usage names.  learn and header are not here yet.
 program check
 use ptree
 use scan
@@ -39,6 +39,8 @@ use strings
 use sh
 use where
 use drive
+use users
+use sort
 
 const   REG_NONE = -1
         RAX = 0
@@ -723,9 +725,6 @@ text    t_dotj = ".j10"
         t_fnword = "function"
         t_cword = "c"
         t_cbword = "callback"
-        t_hashsp = "##  "
-        t_hash4 = "####"
-        t_changes = "##  Changes"
         t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
         t_quot = "the quotient"
@@ -1740,10 +1739,6 @@ functions
     public_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
-    note_words(rdi p: *u8, rsi a: i64, rdx b: i64)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
-    change_notes(rdi path: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
     fresh_state()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -21705,181 +21700,6 @@ function public_report {
     }
 }
 
-function note_words {
-    regs rbx raw : *u8
-          r12 from : i64
-          r13 last : i64
-          r14 i : i64
-          r15 ch : u8
-    stack w1 : i64
-          e1 : i64
-          w2 : i64
-          e2 : i64
-          buf : StrBuf
-          bp : *StrBuf
-          st : i64
-          wide : i64
-          p0 : *u8
-          lit : reads *u8
-
-    preserve rbx, r12-r15 {
-        mov p, raw
-        mov a, from
-        mov b, last
-        mov from, i
-        loop {
-            cmp last, i
-            jge break
-            mov raw[i], ch
-            if ch != ' ' {
-                if ch != 9 { break }
-            }
-            inc i
-        }
-        mov i, w1
-        loop {
-            cmp last, i
-            jge break
-            mov raw[i], ch
-            if ch = ' ' { break }
-            if ch = 9 { break }
-            inc i
-        }
-        mov i, e1
-        if e1 = w1 { return }
-        loop {
-            cmp last, i
-            jge break
-            mov raw[i], ch
-            if ch != ' ' {
-                if ch != 9 { break }
-            }
-            inc i
-        }
-        mov i, w2
-        loop {
-            cmp last, i
-            jge break
-            mov raw[i], ch
-            if ch = ' ' { break }
-            if ch = 9 { break }
-            inc i
-        }
-        mov i, e2
-        if e2 = w2 { return }
-        lea buf, bp
-        mov strbuf_init(bp), st
-        if st != 0 { call stop() }
-        call buf_add(bp, "note ")
-        mov e1, wide
-        sub w1, wide
-        mov w1, i
-        lea raw[i], p0 via rax
-        mov p0 as reads *u8, lit
-        mov strbuf_add_bytes(bp, lit, wide), st
-        if st != 0 { call stop() }
-        call buf_add(bp, " ")
-        mov e2, wide
-        sub w2, wide
-        mov w2, i
-        lea raw[i], p0 via rax
-        mov p0 as reads *u8, lit
-        mov strbuf_add_bytes(bp, lit, wide), st
-        if st != 0 { call stop() }
-        call buf_add(bp, "\n")
-        mov buf.p, p0
-        mov p0 as reads *u8, lit
-        call print(lit)
-    }
-}
-
-function change_notes {
-    regs rbx raw : *u8
-          r12 nlen : i64
-          r13 at : i64
-          r14 last : i64
-          r15 y : i64
-          rbp inb : i64
-    stack path0 : reads *u8
-          buf : *u8
-          op : **u8
-          np : *i64
-          nbytes : i64
-          st : i64
-          ch : u8
-          lit : reads *u8
-          row : reads *u8
-          linep : *u8
-          k : i64
-          mark : i64
-
-    preserve rbx, rbp, r12-r15 {
-        mov path, path0
-        lea buf, op
-        lea nbytes, np
-        mov file_read_all(path0, op, np), st
-        if st < 0 { return }
-        mov buf, raw
-        mov nbytes, nlen
-        mov 0, at
-        mov 0, inb
-        loop {
-            cmp nlen, at
-            jge break
-            mov at, last
-            loop {
-                cmp nlen, last
-                jge break
-                mov raw[last], ch
-                if ch = 10 { break }
-                inc last
-            }
-            mov last, y
-            sub at, y
-            mov 0, st
-            if y != 0 {
-                mov raw[at], ch
-                if ch != '#' { mov 1, st }
-                if ch = '#' {
-                    mov 0, ch
-                    mov ch, raw[last]
-                    lea raw[at], linep via rax
-                    mov linep as reads *u8, row
-                    lea t_changes, lit
-                    mov begins(row, lit), y
-                    if y = 1 { mov 1, inb }
-                    if y = 0 {
-                        if inb = 1 {
-                            lea t_hash4, lit
-                            mov begins(row, lit), y
-                            if y = 1 { mov 0, inb }
-                            if y = 0 {
-                                lea t_hashsp, lit
-                                mov begins(row, lit), y
-                                if y = 1 {
-                                    mov at, mark
-                                    add 4, mark
-                                    if mark < last {
-                                        mov raw[mark], ch via rax
-                                        mov 0, k
-                                        if ch >= '0' {
-                                            if ch <= '9' { mov 1, k }
-                                        }
-                                        if k = 1 { call note_words(raw, mark, last) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if st = 1 { break }
-            mov last, at
-            if at < nlen { inc at }
-        }
-    }
-}
-
 function check_piece {
     regs rbx prog : *Prog
     stack y : i64
@@ -36753,8 +36573,9 @@ function start {
     }
     mov eq(cmd, "learn"), y
     if y = 0 { mov eq(cmd, "header"), y }
-    if y = 0 { mov eq(cmd, "users"), y }
     if y != 0 { call not_yet(cmd) }
+    mov eq(cmd, "users"), y
+    if y != 0 { call users_run(argc, argv) }
     mov eq(cmd, "regs"), y
     if y != 0 {
         if argc = 4 {
@@ -36779,7 +36600,7 @@ function start {
         call place_libs(prog)
         call reach_from(prog)
         call public_report(prog)
-        call change_notes(path0)
+        call change_notes(path0, 0)
         call exit(0)
     }
     mov eq(cmd, "names"), y

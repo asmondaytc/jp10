@@ -437,9 +437,9 @@ cd "$OLDPWD" || exit 2
 
 # ---- the files beside the source, and signals
 sh tests/build-files.sh "$J" "$D/bf" > "$D/bf.out" 2>&1
-# learn, header and users are not here yet.
-yet=$(grep -c '^FAIL jp10 \(learn\|header\|users\) ' "$D/bf.out")
-grep '^FAIL ' "$D/bf.out" | grep -v '^FAIL jp10 \(learn\|header\|users\) ' > "$D/bf.bad"
+# learn and header are not here yet.
+yet=$(grep -c '^FAIL jp10 \(learn\|header\) ' "$D/bf.out")
+grep '^FAIL ' "$D/bf.out" | grep -v '^FAIL jp10 \(learn\|header\) ' > "$D/bf.bad"
 cat "$D/bf.bad"
 fail=$((fail + $(wc -l < "$D/bf.bad")))
 echo "build-files $(grep -c '^pass ' "$D/bf.out")"

@@ -150,6 +150,11 @@ functions
         uses    stops, stop_set, running, half, work_s, work_o, work_check
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
+    public users_work()
+        returns rax made: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+        changes work, work_s, work_o, work_check, act
+        uses    stops, stop_set, running, half
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
@@ -194,6 +199,11 @@ functions
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
         uses    word_names
+    public zero_room(rdi n: i64)                   # n bytes, all 0
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    public letter_kind(rdi c: u8)                  # 1 starts a word, 2 a digit, or 0
+        returns rax kind: i64
 code
 # True when pre is a prefix of s.  A null on either side counts as a match.
 function begins {
@@ -641,6 +651,19 @@ function make_work {
         mov joined(path, "/", name, ".o", ""), work_o
         mov joined(path, "/check", "", "", ""), work_check
         call keep_clean(path)
+    }
+}
+
+function users_work {
+    regs  rbx path : *u8
+
+    preserve rbx {
+        mov own_folder("users"), path
+        mov joined(path, "/list", "", "", ""), work_s
+        mov joined(path, "/err", "", "", ""), work_o
+        mov joined(path, "/out", "", "", ""), work_check
+        call keep_clean(path)
+        mov path, made
     }
 }
 
@@ -1203,3 +1226,28 @@ function is_reserved {
     }
 }
 
+function zero_room {
+    regs  rbx size : i64
+          rcx i    : i64
+
+    preserve rbx {
+        mov n, size
+        if size < 1 { mov 1, size }
+        mov heap_alloc(size), p
+        if p = 0 { call out_of_memory() }
+        mov 0, i
+        loop {
+            mov 0, p[i]
+            inc i
+            cmp size, i
+        } jl
+    }
+}
+
+function letter_kind {
+    mov 0, kind
+    if c = '_' { mov 1, kind }
+    if c >= 'a' && c <= 'z' { mov 1, kind }
+    if c >= 'A' && c <= 'Z' { mov 1, kind }
+    if c >= '0' && c <= '9' { mov 2, kind }
+}

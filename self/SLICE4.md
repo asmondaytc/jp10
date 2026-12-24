@@ -253,13 +253,18 @@ In, for `tests/tools/regsagree`: `jp10 regs --probes FILE` reads lines of `LINE<
 
 Growth is 1,089 words, and the stop was 1,416. `self/utest.sh` is the test, and `sh self/cmdfuzz.sh probes` the generator. `sh self/broken.sh`: 241 of 241 caught.
 
+## users
+
+In: `jp10 users [--check] NAME [FOLDER ...]`. `self/users.j10` is `src/users.c`, and the notes of `jp10 public` come from it too. Growth is 4,405 words, and the stop was 9,524.
+
+`self/utest.sh` has its cases, and `sh self/cmdfuzz.sh users` makes files of random words with libraries and notes among them. `sh self/broken.sh`: 277 of 277 caught.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
 |---|---|---|
 | `jp10 header NAME HEADER [PKG]`, `header --again FILE` | `src/header.c` | 9,068 words |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | `src/learn.c`, `src/learn_read.c` | 26,628 words |
-| `jp10 users [--check] NAME [FOLDER ...]` | `src/users.c` | 2,381 words |
 
 Each says "the JP10 translator has no ... yet", with status 2. None of them is in the pieces of slice 4.
 
