@@ -14,7 +14,5 @@ tests/run_tests.sh|'s/^note: /note  new in \/tmp,
 tests/jpterm/term.sh|rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
 tests/jpterm/x11.sh|rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"
 tests/jpterm/x11.sh|"no X server answers at /tmp/.X11-unix/X31999"
-tests/jpterm/clip.sh|tm=${TMPDIR:-/tmp}
-tests/jpterm/clip.sh|[ ${#tm} -le 65 ] || tm=/tmp
 tests/tools/screenagree.c|tmp = "/tmp";
 tests/tools/xfake.c|"/tmp/.X11-unix/X%d"

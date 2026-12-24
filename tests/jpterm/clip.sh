@@ -19,8 +19,8 @@ T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"
 . "$T/window.sh"
 export LC_ALL=C.UTF-8
-others= tm_place=
-trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home" $tm_place' EXIT
+others=
+trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home"' EXIT
 
 # A program that writes FILE as it is, and keeps what it is sent in $W/keys
 shown() {       # FILE [WHAT IT WRITES THEN, for printf]
@@ -86,12 +86,9 @@ else
     fail "a double click takes a word or a whole web address" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"
 fi
 if command -v tmux > /dev/null; then
-    # (its socket is in TMPDIR, or in /tmp where that name is too long for one)
-    tm=${TMPDIR:-/tmp}
-    [ ${#tm} -le 65 ] || tm=/tmp
-    tm_place=$(mktemp -d "$tm/jpclip-XXXXXX") || exit 1
-    export TMUX_TMPDIR="$tm_place"
-    tm="tmux -L clip -f /dev/null"
+    # (a socket's whole path may be too long for one, so it is named from its folder)
+    cd "$W" || exit 1
+    tm="tmux -S tmux.socket -f /dev/null"
     wrong=
     for seed in 1 2 3 4 5 6; do
         cols=$((10 + seed * 7))
@@ -111,7 +108,6 @@ if command -v tmux > /dev/null; then
         done
     done
     $tm kill-server
-    rm -rf "$tm_place"
     if [ -z "$wrong" ]; then pass "lines that are too long for a row are one line, as tmux joins them"; else fail "lines too long for a row are one line, as in tmux" "$wrong"; fi
 fi
 exit 0
