@@ -8,7 +8,8 @@ Read [docs/ai-start.md](docs/ai-start.md) before you write or change any JP10 (`
 
 - Never push or tag without Ted's yes.
 - Never change or commit `bits`, `bits.j10`, `later.md` or `surprise.md` in the root folder.
-- `make check` before each commit. `make test` before a part's last commit, and before any push or tag. Use `JP10_JOBS=4`.
+- `make check` before each commit. `make test` before a part's last commit, and before any push or tag.
+- Use the default job count; don't lower it because another agent is testing. A failure during overlapping tests is rerun alone before it counts.
 - Tools that are committed are written in JP10 or shell; checkers of JP10's output in C, shell or system tools. No Python in the repository.
 - Window tests run only in an Xvfb display of their own.
 - The language changes only when Ted decides it. The translator never silently changes code.
