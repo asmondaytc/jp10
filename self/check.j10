@@ -22,7 +22,8 @@
 # The register report is in this file.  The walk records it when jp10 regs
 # asks.  self/check regs FILE prints the same lines as ./jp10 regs.
 # self/check asm FILE prints the same listing as ./jp10 asm.  A file
-# with no function body, and a program whose code is only system calls.
+# with no function body, a program of system calls, and a straight-line
+# program: mov, the arithmetic and shift instructions, and lea.
 # self/check build FILE writes the same .s and assembles it.
 #
 # Run:  self/check FILE
@@ -1941,6 +1942,8 @@ functions
     lay_slots(rdi p: *Prog, rsi f: *FuncDef, rdx outb: *i64)
         returns rax at: *i64
         changes rcx, rdx, rsi, rdi, r8-r11
+    stack_limit(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2013,6 +2016,8 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         uses    gas_on
+    stack_as_reg(rdi p: *Prog, rsi f: *FuncDef, rdx pl: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
     emit_close(rdi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2025,7 +2030,50 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r10, r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    emit_val(rdi p: *Prog, rsi fd: *FuncDef, rdx ap: *Arg, rcx reg: i64, r8 bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    emit_place(rdi pl: *Place, rsi bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
+        uses    gas_on, word_names, word_kinds
+    gsized(rdi op: reads *u8, rsi suf: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    emit_sized(rdi op: reads *u8, rsi bits: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    emit_widen(rdi pl: *Place, rsi from: i64, rdx to: i64, rcx sig: i64, r8 reg: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_mov(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    emit_op(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
+        returns rax id: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    prepare_mem(rdi pl: *Place, rsi reg: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names, word_kinds
+    emit_lea(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
+        uses    gas_on, word_names, word_kinds
+    emit_shift(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
     emit_strings(rdi p: *Prog, rsi fd: *FuncDef, rdx stmts: **Stmt, rcx from: i64, r8 upto: i64)
         changes rax, rcx, rdx, rsi, rdi, r9-r11
@@ -2033,24 +2081,36 @@ functions
         uses    gas_on
     asm_func_line(rdi p: *Prog, rsi fd: *FuncDef, rdx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
     asm_code_line(rdi p: *Prog, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
+    gas_sym(rdi p: *Prog, rsi nm: reads *u8, rdx pub: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    gas_data(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names
+    gas_bufs(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
     gas_texts(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         uses    gas_on
     gas_func(rdi p: *Prog, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
     gas_build(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r9-r11
         changes xmm0-xmm15
-        changes gasb, gas_on
+        changes gasb, gas_on, hit_lib
         uses    word_names, word_kinds
     asm_pad(rdi op: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2078,7 +2138,7 @@ functions
         uses    gas_on
     asm_list(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, hit_lib
         uses    word_names, word_kinds, gas_on
     start(r14 argc: i64, r15 argv: **u8)
 
@@ -28169,6 +28229,46 @@ function lay_slots {
     }
 }
 
+# The lowerer refuses a frame that does not fit in a signed 32-bit size.
+function stack_limit {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 f0 : *FuncDef
+          r14 n : i64
+    stack bodies : **FuncDef
+          hold : i64
+          sp : *i64
+          offs : *i64
+          path0 : *u8
+          nm : reads *u8
+          line0 : i64
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        if p0 = 0 { return }
+        mov p0.n_body, n
+        mov p0.body, bodies
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov bodies[i], f0 via rdx
+            if f0 != 0 {
+                lea hold, sp
+                mov lay_slots(p0, f0, sp), offs
+                if hold > 2147483647 {
+                    mov p0.path, path0
+                    mov f0.name, nm
+                    mov f0.line, line0 via rdx
+                    call eprint(path0, ":", line0, ": error: the stack names of ", nm, " take ", hold, " bytes, which is too many\n    Put large arrays in buffers.\n")
+                    call exit(1)
+                }
+            }
+            inc i
+        }
+    }
+}
+
 # 1 when nm is one of the n names.
 function listed_has {
     regs rbx base0 : *Listed
@@ -28674,6 +28774,7 @@ function regs_run {
         call regs_set_top(prog)
         call check_tree(prog)
         call place_funcs(prog, 0)
+        call stack_limit(prog)
         call place_libs(prog)
         call reach_from(prog)
         lea set, sp
@@ -29294,6 +29395,40 @@ function gas_reg {
         mov r, id
         mov bits, w
         call gout("%")
+        if w <= 8 {
+            if id >= 8 {
+                mov reg_name(id), nm
+                call gout(nm)
+                call gout("b")
+                return
+            }
+            if id = 0 { call gout("al") }
+            if id = 1 { call gout("bl") }
+            if id = 2 { call gout("cl") }
+            if id = 3 { call gout("dl") }
+            if id = 4 { call gout("sil") }
+            if id = 5 { call gout("dil") }
+            if id = 6 { call gout("bpl") }
+            if id = 7 { call gout("spl") }
+            return
+        }
+        if w <= 16 {
+            if id >= 8 {
+                mov reg_name(id), nm
+                call gout(nm)
+                call gout("w")
+                return
+            }
+            if id = 0 { call gout("ax") }
+            if id = 1 { call gout("bx") }
+            if id = 2 { call gout("cx") }
+            if id = 3 { call gout("dx") }
+            if id = 4 { call gout("si") }
+            if id = 5 { call gout("di") }
+            if id = 6 { call gout("bp") }
+            if id = 7 { call gout("sp") }
+            return
+        }
         if w >= 64 {
             mov reg_name(id), nm
             call gout(nm)
@@ -29369,6 +29504,8 @@ function syscall_only {
     stack n : i64
           stmts : **Stmt
           k : i64
+          y : i64
+          hit : i64
           nm : reads *u8
 
     preserve rbx, r12-r15 {
@@ -29382,15 +29519,63 @@ function syscall_only {
             jge break
             mov stmts[i], st
             mov st.kind, k
-            if k != S_CALL {
-                mov 0, yes
-                return
+            if k = S_CALL {
+                mov st.callee, nm
+                mov find_syscall(p0, nm), cal
+                if cal = 0 {
+                    mov 0, yes
+                    return
+                }
             }
-            mov st.callee, nm
-            mov find_syscall(p0, nm), cal
-            if cal = 0 {
-                mov 0, yes
-                return
+            if k = S_OP {
+                mov st.op, nm
+                mov 0, y
+                mov eq(nm, "mov"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "add"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "sub"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "and"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "or"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "xor"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "cmp"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "test"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "inc"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "dec"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "neg"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "not"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "lea"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "shl"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "shr"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "sar"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "rol"), hit
+                if hit != 0 { mov 1, y }
+                mov eq(nm, "ror"), hit
+                if hit != 0 { mov 1, y }
+                if y = 0 {
+                    mov 0, yes
+                    return
+                }
+            }
+            if k != S_CALL {
+                if k != S_OP {
+                    mov 0, yes
+                    return
+                }
             }
             inc i
         }
@@ -29593,12 +29778,56 @@ function emit_imm {
     }
 }
 
+function stack_as_reg {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 pl0 : *Place
+          r14 idx : i64
+          r15 offs : *i64
+    stack k : i64
+          hold : i64
+          hp : *i64
+          off : i64
+          disp : i64
+          child : *Place
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov f, f0
+        mov pl, pl0
+        mov pl0.kind, k via rdx
+        if k != P_MEM { return }
+        mov pl0.index, child via rdx
+        if child != 0 { call stack_as_reg(p0, f0, child) }
+        mov pl0.base, k via rdx
+        if k = AB_LOAD {
+            mov pl0.load, child via rdx
+            if child != 0 { call stack_as_reg(p0, f0, child) }
+        }
+        if k != AB_STACK { return }
+        lea hold, hp
+        mov lay_slots(p0, f0, hp), offs
+        if offs = 0 { return }
+        mov pl0.stack_at, idx
+        mov offs[idx], off via rdx
+        mov pl0.disp, disp via rdx
+        add off, disp
+        mov disp, pl0.disp via rdx
+        mov AB_REG, pl0.base
+        mov RSP, pl0.addr_reg
+    }
+}
+
 function emit_open {
     regs rbx p0 : *Prog
           r12 f0 : *FuncDef
           r13 y : i64
           r14 nm : reads *u8
           r15 c : i64
+    stack hold : i64
+          hp : *i64
+          offs : *i64
+          val : u64
 
     preserve rbx, r12-r15 {
         mov p, p0
@@ -29623,6 +29852,27 @@ function emit_open {
                 call gout("%rip\n")
             }
         }
+        lea hold, hp
+        mov lay_slots(p0, f0, hp), offs
+        if hold > 0 {
+            mov gas_on, y
+            if y != 0 {
+                mov f0.line, c
+                call gout("\t.loc\t1 ")
+                mov c as u64, val
+                call gout_u64(val)
+                call gout(" 0\n")
+            }
+            call ginst("subq")
+            call gout("$")
+            mov hold as u64, val
+            call gout_u64(val)
+            call gout(", %rsp\n")
+            call ginst(".cfi_adjust_cfa_offset")
+            mov hold as u64, val
+            call gout_u64(val)
+            call gout("\n")
+        }
     }
 }
 
@@ -29638,6 +29888,81 @@ function emit_close {
         call gout(nm)
         call gout(", .-")
         call gout(nm)
+        call gout("\n")
+    }
+}
+
+function emit_val {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 a0 : *Arg
+          r14 id : i64
+          r15 bits0 : i64
+    stack d0 : *Decl
+          sa : Place
+          pa : *Place
+          ty : *Type
+          raw : *u8
+          nm : reads *u8
+          k : i64
+          fromb : i64
+          sig : i64
+          need : i64
+          neg0 : i64
+          val : u64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov ap, a0
+        mov reg, id
+        mov bits, bits0
+        mov f0.name, nm via rdx
+        mov find_decl(p0, nm), d0
+        lea sa, pa
+        mov pa as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        mov a0.line, k via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pa)
+        call stack_as_reg(p0, f0, pa)
+        mov sa.kind, k via rdx
+        if k = P_MEM {
+            mov sa.needs, need via rdx
+            if need > 0 { call prepare_mem(pa, R11) }
+        }
+        mov bits0, fromb
+        mov sa.ty, ty via rdx
+        if ty != 0 { mov ty.bits, fromb via rdx }
+        if k = P_CONST {
+            if bits0 = 64 {
+                mov sa.negative, neg0 via rdx
+                mov sa.value, val via rdx
+                call emit_imm(neg0, val, id, 64)
+                return
+            }
+            call emit_sized("mov", bits0)
+            call emit_place(pa, bits0)
+            call gout(", ")
+            call gas_reg(id, bits0)
+            call gout("\n")
+            return
+        }
+        if fromb != bits0 {
+            mov 0, sig
+            if ty != 0 { mov is_signed(ty), sig }
+            call emit_widen(pa, fromb, bits0, sig, id)
+            return
+        }
+        call emit_sized("mov", bits0)
+        mov 0, sig
+        if k = P_REG { mov 1, sig }
+        if sig = 1 {
+            mov sa.reg, k via rdx
+            call gas_reg(k, bits0)
+        }
+        if sig = 0 { call emit_place(pa, bits0) }
+        call gout(", ")
+        call gas_reg(id, bits0)
         call gout("\n")
     }
 }
@@ -29671,6 +29996,8 @@ function emit_call {
           ln : i64
           sno : i64
           num : u64
+          pathn : i64
+          ahold : *Arg
 
     preserve rbx, rbp, r8, r9, r12-r15 {
         mov p, p0
@@ -29723,10 +30050,12 @@ function emit_call {
             }
             if k = 0 {
                 mov arg_of(s0, cal, mode, i), ap
+                mov ap, ahold
                 mov ap.kind, y
                 mov ap.name, nm via rdx
                 mov ap.negative, minus via rdx
                 mov ap.value, val via rdx
+                mov ap.npath, pathn via rdx
                 if let = '*' {
                     if y = A_STRING {
                         mov call_str_no(p0, f0, s0, si), sno
@@ -29739,24 +30068,28 @@ function emit_call {
                         call gout("\n")
                     }
                     if y = A_NAME {
-                        mov find_lit(p0, nm), te
-                        if te != 0 {
-                            mov te.name, nm via rdx
-                            call ginst("leaq")
-                            call gout(nm)
-                            call gout("(%rip), ")
-                            call gas_reg(reg, 64)
-                            call gout("\n")
-                        }
-                        if te = 0 {
-                            mov find_memo(p0, nm), bu
-                            if bu != 0 {
-                                mov bu.name, nm via rdx
+                        if pathn > 0 { call emit_val(p0, f0, ahold, reg, 64) }
+                        if pathn = 0 {
+                            mov find_lit(p0, nm), te
+                            if te != 0 {
+                                mov te.name, nm via rdx
                                 call ginst("leaq")
                                 call gout(nm)
                                 call gout("(%rip), ")
                                 call gas_reg(reg, 64)
                                 call gout("\n")
+                            }
+                            if te = 0 {
+                                mov find_memo(p0, nm), bu
+                                if bu != 0 {
+                                    mov bu.name, nm via rdx
+                                    call ginst("leaq")
+                                    call gout(nm)
+                                    call gout("(%rip), ")
+                                    call gas_reg(reg, 64)
+                                    call gout("\n")
+                                }
+                                if bu = 0 { call emit_val(p0, f0, ahold, reg, 64) }
                             }
                         }
                     }
@@ -29778,6 +30111,7 @@ function emit_call {
                             mov ce.number, val via rdx
                             call emit_imm(minus, val, reg, pbits)
                         }
+                        if ce = 0 { call emit_val(p0, f0, ahold, reg, pbits) }
                     }
                 }
                 inc si
@@ -29787,6 +30121,752 @@ function emit_call {
         mov cal.number, num
         call emit_imm(0, num, RAX, 32)
         call gop0("syscall")
+    }
+}
+
+function emit_place {
+    regs rbx p0 : *Place
+          r12 w : i64
+          r13 k : i64
+          r14 id : i64
+          r15 disp : i64
+    stack nm : reads *u8
+          minus0 : i64
+          val : u64
+          ip : *Place
+          sc : i64
+
+    preserve rbx, r12-r15 {
+        mov pl, p0
+        mov bits, w
+        mov p0.kind, k
+        if k = P_CONST {
+            call gout("$")
+            mov p0.negative, minus0
+            mov p0.value, val
+            if minus0 != 0 { call gout("-") }
+            call gout_u64(val)
+            return
+        }
+        if k = P_REG {
+            mov p0.reg, id
+            call gas_reg(id, w)
+            return
+        }
+        mov p0.base, k
+        if k = AB_SYM {
+            mov p0.sym, nm
+            call gout(nm)
+            mov p0.disp, disp
+            if disp > 0 {
+                call gout("+")
+                mov disp as u64, val
+                call gout_u64(val)
+            }
+            if disp < 0 {
+                call gout("-")
+                mov disp, minus0
+                neg minus0
+                mov minus0 as u64, val
+                call gout_u64(val)
+            }
+            mov p0.index, ip via rdx
+            if ip = 0 { call gout("(%rip)") }
+            if ip != 0 {
+                call gout("(,")
+                mov ip.reg, id via rdx
+                call gas_reg(id, 64)
+                call gout(",")
+                mov p0.scale, sc via rdx
+                mov sc as u64, val
+                call gout_u64(val)
+                call gout(")")
+            }
+        }
+        if k = AB_REG {
+            mov p0.disp, disp
+            if disp < 0 {
+                call gout("-")
+                mov disp, minus0
+                neg minus0
+                mov minus0 as u64, val
+                call gout_u64(val)
+            }
+            if disp > 0 {
+                mov disp as u64, val
+                call gout_u64(val)
+            }
+            call gout("(")
+            mov p0.addr_reg, id
+            call gas_reg(id, 64)
+            mov p0.index, ip via rdx
+            if ip != 0 {
+                call gout(",")
+                mov ip.reg, id via rdx
+                call gas_reg(id, 64)
+                call gout(",")
+                mov p0.scale, sc via rdx
+                mov sc as u64, val
+                call gout_u64(val)
+            }
+            call gout(")")
+        }
+    }
+}
+
+function gsized {
+    regs rbx op0 : reads *u8
+          r12 suf0 : reads *u8
+    stack b : StrBuf
+          bp : *StrBuf
+          raw : *u8
+          y : i64
+
+    preserve rbx, r12 {
+        mov op, op0
+        mov suf, suf0
+        lea b, bp
+        mov strbuf_init(bp), y
+        if y != 0 { call stop() }
+        mov strbuf_add(bp, op0), y
+        if y != 0 { call stop() }
+        mov strbuf_add(bp, suf0), y
+        if y != 0 { call stop() }
+        mov b.p, raw
+        call ginst(raw)
+        call strbuf_free(bp)
+    }
+}
+
+function emit_sized {
+    regs rbx op0 : reads *u8
+          r12 bits0 : i64
+
+    preserve rbx, r12 {
+        mov op, op0
+        mov bits, bits0
+        if bits0 <= 8 {
+            call gsized(op0, "b")
+            return
+        }
+        if bits0 <= 16 {
+            call gsized(op0, "w")
+            return
+        }
+        if bits0 <= 32 {
+            call gsized(op0, "l")
+            return
+        }
+        call gsized(op0, "q")
+    }
+}
+
+function emit_widen {
+    regs rbx p0 : *Place
+          r12 from0 : i64
+          r13 to0 : i64
+          r14 sig0 : i64
+          r15 id : i64
+
+    preserve rbx, r12-r15 {
+        mov pl, p0
+        mov from, from0
+        mov to, to0
+        mov sig, sig0
+        mov reg, id
+        if from0 = to0 {
+            call emit_sized("mov", to0)
+            call emit_place(p0, to0)
+            call gout(", ")
+            call gas_reg(id, to0)
+            call gout("\n")
+            return
+        }
+        if sig0 = 0 {
+            if from0 = 32 {
+                call ginst("movl")
+                call emit_place(p0, 32)
+                call gout(", ")
+                call gas_reg(id, 32)
+                call gout("\n")
+                return
+            }
+        }
+        if sig0 != 0 {
+            if from0 = 8 {
+                if to0 = 16 { call gsized("movs", "bw") }
+                if to0 = 32 { call gsized("movs", "bl") }
+                if to0 = 64 { call gsized("movs", "bq") }
+            }
+            if from0 = 16 {
+                if to0 = 32 { call gsized("movs", "wl") }
+                if to0 = 64 { call gsized("movs", "wq") }
+            }
+            if from0 = 32 { call gsized("movs", "lq") }
+        }
+        if sig0 = 0 {
+            if from0 = 8 {
+                if to0 = 16 { call gsized("movz", "bw") }
+                if to0 = 32 { call gsized("movz", "bl") }
+                if to0 = 64 { call gsized("movz", "bq") }
+            }
+            if from0 = 16 {
+                if to0 = 32 { call gsized("movz", "wl") }
+                if to0 = 64 { call gsized("movz", "wq") }
+            }
+        }
+        call emit_place(p0, from0)
+        call gout(", ")
+        call gas_reg(id, to0)
+        call gout("\n")
+    }
+}
+
+function emit_op {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 d0 : *Decl
+          r15 bits0 : i64
+    stack sa : Place
+          sb : Place
+          pa : *Place
+          pb : *Place
+          args : *Arg
+          a0 : *Arg
+          ty : *Type
+          raw : *u8
+          nm : reads *u8
+          nops : i64
+          k : i64
+          own : i64
+          id : i64
+          fromb : i64
+          sig : i64
+          neg0 : i64
+          val : u64
+          y : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov s0.op, nm via rdx
+        mov eq(nm, "mov"), y
+        if y != 0 {
+            call emit_mov(p0, f0, s0)
+            return
+        }
+        mov eq(nm, "lea"), y
+        if y != 0 {
+            call emit_lea(p0, f0, s0)
+            return
+        }
+        mov is_shift(s0), y
+        if y != 0 {
+            call emit_shift(p0, f0, s0)
+            return
+        }
+        mov f0.name, nm via rdx
+        mov find_decl(p0, nm), d0
+        mov s0.op, nm via rdx
+        mov s0.nops, nops via rdx
+        mov s0.ops, args via rdx
+        lea sa, pa
+        mov pa as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[0], a0 via rdx
+        mov s0.line, k via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pa)
+        call stack_as_reg(p0, f0, pa)
+        if nops = 1 {
+            mov 64, bits0
+            mov sa.ty, ty via rdx
+            if ty != 0 { mov ty.bits, bits0 via rdx }
+            call emit_sized(nm, bits0)
+            call emit_place(pa, bits0)
+            call gout("\n")
+            return
+        }
+        lea sb, pb
+        mov pb as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[1], a0 via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pb)
+        call stack_as_reg(p0, f0, pb)
+        mov 64, bits0
+        mov sb.ty, ty via rdx
+        if ty != 0 { mov ty.bits, bits0 via rdx }
+        mov scratch_needed(s0, pa, pb), own
+        mov sa.kind, k via rdx
+        if own = 1 {
+            mov s0.via_reg, id via rdx
+            if id = REG_NONE { mov R11, id }
+            if k = P_CONST {
+                mov sa.negative, neg0 via rdx
+                mov sa.value, val via rdx
+                call emit_imm(neg0, val, id, 64)
+                call emit_sized(nm, 64)
+                call gas_reg(id, 64)
+                call gout(", ")
+                call emit_place(pb, 64)
+                call gout("\n")
+                return
+            }
+            mov bits0, fromb
+            mov sa.ty, ty via rdx
+            if ty != 0 { mov ty.bits, fromb via rdx }
+            if fromb != bits0 {
+                mov 0, sig
+                if ty != 0 { mov is_signed(ty), sig }
+                call emit_widen(pa, fromb, bits0, sig, id)
+            }
+            if fromb = bits0 {
+                call emit_sized("mov", bits0)
+                call emit_place(pa, bits0)
+                call gout(", ")
+                call gas_reg(id, bits0)
+                call gout("\n")
+            }
+            call emit_sized(nm, bits0)
+            call gas_reg(id, bits0)
+            call gout(", ")
+            call emit_place(pb, bits0)
+            call gout("\n")
+            return
+        }
+        call emit_sized(nm, bits0)
+        call emit_place(pa, bits0)
+        call gout(", ")
+        call emit_place(pb, bits0)
+        call gout("\n")
+    }
+}
+
+function scratch_pick {
+    regs rbx s0 : *Stmt
+          r12 a0 : *Place
+          r13 b0 : *Place
+          r14 which0 : i64
+          r15 n : i64
+    stack own : i64
+          na : i64
+          nb : i64
+          k : i64
+          via0 : i64
+
+    preserve rbx, r12-r15 {
+        mov st, s0
+        mov a, a0
+        mov b, b0
+        mov which, which0
+        mov scratch_needed(s0, a0, b0), own
+        mov 0, na
+        mov 0, nb
+        mov a0.kind, k via rdx
+        if k = P_MEM { mov a0.needs, na via rdx }
+        mov b0.kind, k via rdx
+        if k = P_MEM { mov b0.needs, nb via rdx }
+        mov own, n
+        add na, n
+        add nb, n
+        mov s0.via_reg, via0 via rdx
+        if via0 = REG_NONE {
+            mov R11, id
+            return
+        }
+        if n = 1 {
+            mov via0, id
+            return
+        }
+        if which0 = 0 {
+            mov R11, id
+            return
+        }
+        mov via0, id
+    }
+}
+
+function prepare_mem {
+    regs rbx p0 : *Place
+          r12 id : i64
+          r13 ip : *Place
+          r14 fromb : i64
+          r15 sig : i64
+    stack ty : *Type
+          k : i64
+          odd0 : i64
+          sc : i64
+          val : u64
+          ready : i64
+
+    preserve rbx, r12-r15 {
+        mov pl, p0
+        mov reg, id
+        mov p0.kind, k via rdx
+        if k != P_MEM { return }
+        mov p0.index, ip
+        if ip = 0 { return }
+        mov 0, ready
+        mov ip.kind, k via rdx
+        if k = P_REG {
+            mov ip.ty, ty via rdx
+            mov 0, fromb
+            if ty != 0 { mov ty.bits, fromb via rdx }
+            if fromb = 64 {
+                mov p0.odd, odd0 via rdx
+                if odd0 = 0 { mov 1, ready }
+            }
+        }
+        if ready = 1 { return }
+        mov 64, fromb
+        mov 0, sig
+        mov ip.ty, ty via rdx
+        if ty != 0 {
+            mov ty.bits, fromb via rdx
+            mov is_signed(ty), sig
+        }
+        mov 0, ready
+        mov ip.kind, k via rdx
+        if k = P_REG {
+            if fromb = 64 { mov 1, ready }
+        }
+        if ready = 0 { call emit_widen(ip, fromb, 64, sig, id) }
+        mov p0.odd, odd0 via rdx
+        if odd0 != 0 {
+            call ginst("imulq")
+            call gout("$")
+            mov p0.scale, sc via rdx
+            mov sc as u64, val
+            call gout_u64(val)
+            call gout(", ")
+            call gas_reg(id, 64)
+            call gout(", ")
+            call gas_reg(id, 64)
+            call gout("\n")
+            mov 1, p0.scale
+            mov 0, p0.odd
+        }
+        mov P_REG, ip.kind
+        mov id, ip.reg
+    }
+}
+
+function emit_lea {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 d0 : *Decl
+          r15 id : i64
+    stack sa : Place
+          sb : Place
+          pa : *Place
+          pb : *Place
+          args : *Arg
+          a0 : *Arg
+          raw : *u8
+          nm : reads *u8
+          k : i64
+          own : i64
+          need : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov f0.name, nm via rdx
+        mov find_decl(p0, nm), d0
+        mov s0.ops, args via rdx
+        lea sa, pa
+        mov pa as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[0], a0 via rdx
+        mov s0.line, k via rdx
+        call resolve(p0, d0, f0, a0, k, 1, pa)
+        lea sb, pb
+        mov pb as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[1], a0 via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pb)
+        call stack_as_reg(p0, f0, pa)
+        call stack_as_reg(p0, f0, pb)
+        mov scratch_needed(s0, pa, pb), own
+        mov 0, need
+        mov sa.kind, k via rdx
+        if k = P_MEM { mov sa.needs, need via rdx }
+        if need > 0 {
+            mov own, k
+            mov scratch_pick(s0, pa, pb, k), id
+            call prepare_mem(pa, id)
+        }
+        mov sb.kind, k via rdx
+        if k = P_REG {
+            call ginst("leaq")
+            call emit_place(pa, 64)
+            call gout(", ")
+            mov sb.reg, id
+            call gas_reg(id, 64)
+            call gout("\n")
+            return
+        }
+        mov scratch_pick(s0, pa, pb, 0), id
+        call ginst("leaq")
+        call emit_place(pa, 64)
+        call gout(", ")
+        call gas_reg(id, 64)
+        call gout("\n")
+        call ginst("movq")
+        call gas_reg(id, 64)
+        call gout(", ")
+        call emit_place(pb, 64)
+        call gout("\n")
+    }
+}
+
+function emit_shift {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 d0 : *Decl
+          r15 bits0 : i64
+    stack sa : Place
+          sb : Place
+          pa : *Place
+          pb : *Place
+          args : *Arg
+          a0 : *Arg
+          ty : *Type
+          raw : *u8
+          nm : reads *u8
+          k : i64
+          k2 : i64
+          own : i64
+          at : i64
+          need : i64
+          id : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov f0.name, nm via rdx
+        mov find_decl(p0, nm), d0
+        mov s0.op, nm via rdx
+        mov s0.ops, args via rdx
+        lea sa, pa
+        mov pa as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[0], a0 via rdx
+        mov s0.line, k via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pa)
+        lea sb, pb
+        mov pb as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[1], a0 via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pb)
+        call stack_as_reg(p0, f0, pa)
+        call stack_as_reg(p0, f0, pb)
+        mov scratch_needed(s0, pa, pb), own
+        mov own, at
+        mov sa.kind, k via rdx
+        if k = P_MEM {
+            mov sa.needs, need via rdx
+            if need > 0 {
+                mov scratch_pick(s0, pa, pb, at), id
+                call prepare_mem(pa, id)
+                add need, at
+            }
+        }
+        mov sb.kind, k2 via rdx
+        if k2 = P_MEM {
+            mov sb.needs, need via rdx
+            if need > 0 {
+                mov scratch_pick(s0, pa, pb, at), id
+                call prepare_mem(pb, id)
+            }
+        }
+        mov 64, bits0
+        mov sb.ty, ty via rdx
+        if ty != 0 { mov ty.bits, bits0 via rdx }
+        mov sa.kind, k via rdx
+        if k = P_CONST {
+            call emit_sized(nm, bits0)
+            call emit_place(pa, 8)
+            call gout(", ")
+            call emit_place(pb, bits0)
+            call gout("\n")
+            return
+        }
+        mov 0, k2
+        if k = P_REG {
+            mov sa.reg, id via rdx
+            if id = RCX { mov 1, k2 }
+        }
+        if k2 = 0 {
+            call emit_sized("mov", 8)
+            call emit_place(pa, 8)
+            call gout(", ")
+            call gas_reg(RCX, 8)
+            call gout("\n")
+        }
+        call emit_sized(nm, bits0)
+        call gas_reg(RCX, 8)
+        call gout(", ")
+        call emit_place(pb, bits0)
+        call gout("\n")
+    }
+}
+
+function emit_mov {
+    regs rbx p0 : *Prog
+          r12 f0 : *FuncDef
+          r13 s0 : *Stmt
+          r14 d0 : *Decl
+          r15 bits0 : i64
+    stack sa : Place
+          sb : Place
+          pa : *Place
+          pb : *Place
+          args : *Arg
+          a0 : *Arg
+          ty : *Type
+          k : i64
+          k2 : i64
+          raw : *u8
+          val : u64
+          nm : reads *u8
+          own : i64
+          id : i64
+          fromb : i64
+          sig : i64
+          at : i64
+          need : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov fd, f0
+        mov st, s0
+        mov f0.name, nm
+        mov find_decl(p0, nm), d0
+        mov s0.ops, args
+        lea sa, pa
+        mov pa as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[0], a0 via rdx
+        mov s0.line, k
+        call resolve(p0, d0, f0, a0, k, 0, pa)
+        lea sb, pb
+        mov pb as *u8, raw
+        call zero_bytes(raw, sizeof(Place))
+        lea args[1], a0 via rdx
+        call resolve(p0, d0, f0, a0, k, 0, pb)
+        call stack_as_reg(p0, f0, pa)
+        call stack_as_reg(p0, f0, pb)
+        mov scratch_needed(s0, pa, pb), own
+        mov own, at
+        mov sa.kind, k via rdx
+        if k = P_MEM {
+            mov sa.needs, need via rdx
+            if need > 0 {
+                mov scratch_pick(s0, pa, pb, at), id
+                call prepare_mem(pa, id)
+                add need, at
+            }
+        }
+        mov sb.kind, k via rdx
+        if k = P_MEM {
+            mov sb.needs, need via rdx
+            if need > 0 {
+                mov scratch_pick(s0, pa, pb, at), id
+                call prepare_mem(pb, id)
+            }
+        }
+        mov 64, bits0
+        mov pb.ty, ty via rdx
+        if ty != 0 { mov ty.bits, bits0 via rdx }
+        mov sa.kind, k via rdx
+        mov sb.kind, k2 via rdx
+        if k = P_CONST {
+            if k2 = P_REG {
+                if bits0 = 64 {
+                    mov sa.negative, k via rdx
+                    mov sb.reg, k2 via rdx
+                    mov sa.value, val via rdx
+                    call emit_imm(k, val, k2, bits0)
+                    return
+                }
+            }
+        }
+        if own = 1 {
+            mov scratch_pick(s0, pa, pb, 0), id
+            if k = P_CONST {
+                mov sa.negative, sig via rdx
+                mov sa.value, val via rdx
+                call emit_imm(sig, val, id, 64)
+                call ginst("movq")
+                call gas_reg(id, 64)
+                call gout(", ")
+                call emit_place(pb, 64)
+                call gout("\n")
+                return
+            }
+            mov bits0, fromb
+            mov sa.ty, ty via rdx
+            if ty != 0 { mov ty.bits, fromb via rdx }
+            if fromb != bits0 {
+                mov 0, sig
+                if ty != 0 { mov is_signed(ty), sig }
+                if k2 = P_REG {
+                    mov sb.reg, id via rdx
+                    call emit_widen(pa, fromb, bits0, sig, id)
+                    return
+                }
+                call emit_widen(pa, fromb, bits0, sig, id)
+                call emit_sized("mov", bits0)
+                call gas_reg(id, bits0)
+                call gout(", ")
+                call emit_place(pb, bits0)
+                call gout("\n")
+                return
+            }
+            call emit_sized("mov", bits0)
+            call emit_place(pa, bits0)
+            call gout(", ")
+            call gas_reg(id, bits0)
+            call gout("\n")
+            call emit_sized("mov", bits0)
+            call gas_reg(id, bits0)
+            call gout(", ")
+            call emit_place(pb, bits0)
+            call gout("\n")
+            return
+        }
+        if k != P_CONST {
+            mov bits0, fromb
+            mov sa.ty, ty via rdx
+            if ty != 0 { mov ty.bits, fromb via rdx }
+            if fromb != bits0 {
+                if k2 = P_REG {
+                    mov 0, sig
+                    if ty != 0 { mov is_signed(ty), sig }
+                    mov sb.reg, id via rdx
+                    call emit_widen(pa, fromb, bits0, sig, id)
+                    return
+                }
+            }
+        }
+        if bits0 <= 8 { call ginst("movb") }
+        if bits0 > 8 {
+            if bits0 <= 16 { call ginst("movw") }
+        }
+        if bits0 > 16 {
+            if bits0 <= 32 { call ginst("movl") }
+        }
+        if bits0 > 32 { call ginst("movq") }
+        call emit_place(pa, bits0)
+        call gout(", ")
+        call emit_place(pb, bits0)
+        call gout("\n")
     }
 }
 
@@ -29905,7 +30985,9 @@ function asm_func_line {
             mov st.line, ln via rdx
             if ln = line0 {
                 if from0 < 0 { mov i, from0 }
-                call emit_call(p0, f0, st)
+                mov st.kind, y
+                if y = S_OP { call emit_op(p0, f0, st) }
+                if y = S_CALL { call emit_call(p0, f0, st) }
                 mov i, upto
                 inc upto
             }
@@ -29936,6 +31018,174 @@ function asm_code_line {
             jge break
             mov bodies[i], fd via rdx
             call asm_func_line(p0, fd, line0)
+            inc i
+        }
+    }
+}
+
+function gas_sym {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 pub0 : i64
+          r14 y : i64
+    stack unit : reads *u8
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov nm, nm0
+        mov pub, pub0
+        mov p0.is_lib, y
+        if y != 0 {
+            if pub0 = 0 {
+                mov p0.unit, unit
+                call gout(unit)
+                call gout(".")
+            }
+        }
+        call gout(nm0)
+    }
+}
+
+function gas_data {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 ent : *DataEntry
+          r14 j : i64
+          r15 ap : *Arg
+    stack n : i64
+          base : *DataEntry
+          ty : *Type
+          elem : *Type
+          nm : reads *u8
+          pub : i64
+          esz : i64
+          whole : i64
+          al : i64
+          k : i64
+          y : i64
+          ni : i64
+          items : *Arg
+          minus : i64
+          val : u64
+          negp : *i64
+          valp : *u64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov p0.n_variable, n
+        if n = 0 { return }
+        mov p0.variable, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent via rdx
+            if i = 0 { call gop0(".data") }
+            mov ent.type, ty via rdx
+            mov ty, elem via rdx
+            mov ty.letter, k via rdx
+            if k = 'a' { mov ty.to, elem via rdx }
+            mov type_size(p0, elem), esz
+            mov type_size(p0, ty), whole
+            mov type_align(p0, ty), al
+            mov ent.name, nm via rdx
+            mov ent.is_public, pub via rdx
+            call ginst(".balign")
+            mov al as u64, val
+            call gout_u64(val)
+            call gout("\n")
+            call ginst(".type")
+            call gas_sym(p0, nm, pub)
+            call gout(", @object\n")
+            call ginst(".size")
+            call gas_sym(p0, nm, pub)
+            call gout(", ")
+            mov whole as u64, val
+            call gout_u64(val)
+            call gout("\n")
+            call gas_sym(p0, nm, pub)
+            call gout(":\n")
+            mov ent.has_items, y via rdx
+            if y = 0 {
+                mov ent.negative, minus via rdx
+                mov ent.number, val via rdx
+                if esz = 1 { call ginst(".byte") }
+                if esz = 2 { call ginst(".short") }
+                if esz = 4 { call ginst(".long") }
+                if esz = 8 { call ginst(".quad") }
+                if minus != 0 { call gout("-") }
+                call gout_u64(val)
+                call gout("\n")
+            }
+            if y != 0 {
+                mov ent.nitems, ni via rdx
+                mov ent.items, items via rdx
+                mov 0, j
+                loop {
+                    cmp ni, j
+                    jge break
+                    lea items[j], ap via rdx
+                    lea minus, negp
+                    lea val, valp
+                    mov constant_of(p0, ap, negp, valp), k
+                    if esz = 1 { call ginst(".byte") }
+                    if esz = 2 { call ginst(".short") }
+                    if esz = 4 { call ginst(".long") }
+                    if esz = 8 { call ginst(".quad") }
+                    if minus != 0 { call gout("-") }
+                    call gout_u64(val)
+                    call gout("\n")
+                    inc j
+                }
+            }
+            inc i
+        }
+    }
+}
+
+function gas_bufs {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 ent : *BufEntry
+    stack n : i64
+          base : *BufEntry
+          nm : reads *u8
+          sz : i64
+          al : i64
+          val : u64
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov p0.n_memo, n
+        if n = 0 { return }
+        mov p0.memo, base
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea base[i], ent via rdx
+            mov ent.name, nm via rdx
+            mov ent.size, sz via rdx
+            mov ent.align, al via rdx
+            if i = 0 { call gop0(".bss") }
+            call ginst(".balign")
+            mov al as u64, val
+            call gout_u64(val)
+            call gout("\n")
+            call ginst(".type")
+            call gout(nm)
+            call gout(", @object\n")
+            call ginst(".size")
+            call gout(nm)
+            call gout(", ")
+            mov sz as u64, val
+            call gout_u64(val)
+            call gout("\n")
+            call glab(nm)
+            call ginst(".zero")
+            mov sz as u64, val
+            call gout_u64(val)
+            call gout("\n")
             inc i
         }
     }
@@ -30023,7 +31273,9 @@ function gas_func {
                 mov stmts[i], st via rdx
                 mov st.line, ln via rdx
                 if ln != line0 { break }
-                call emit_call(p0, f0, st)
+                mov st.kind, y
+                if y = S_OP { call emit_op(p0, f0, st) }
+                if y = S_CALL { call emit_call(p0, f0, st) }
                 inc i
             }
             call emit_strings(p0, f0, stmts, from0, i)
@@ -30102,6 +31354,8 @@ function gas_build {
         call gout("\t.file\t1 ")
         call asm_quote(path0, n)
         call gout("\n")
+        call gas_data(p0)
+        call gas_bufs(p0)
         call gas_texts(p0)
         mov p0.n_body, many
         mov p0.body, bodies
@@ -30251,6 +31505,7 @@ function start {
             mov read_one(path0), prog
             call check_tree(prog)
             call place_funcs(prog, 0)
+            call stack_limit(prog)
             call place_libs(prog)
             call reach_from(prog)
             call gas_build(prog)
@@ -30275,6 +31530,7 @@ function start {
             mov read_one(path0), prog
             call check_tree(prog)
             call place_funcs(prog, 0)
+            call stack_limit(prog)
             call place_libs(prog)
             call reach_from(prog)
             call asm_list(prog)
@@ -30379,6 +31635,7 @@ function start {
         mov read_one(path0), prog
         call check_tree(prog)
         call place_funcs(prog, 0)
+        call stack_limit(prog)
         call place_libs(prog)
         call reach_from(prog)
         call exit(0)

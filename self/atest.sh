@@ -3,10 +3,9 @@
 #
 #   sh self/atest.sh
 #
-# The same files as self/ctest.sh.  A file whose code is only system
-# calls is compared, listing and the .s a build writes.  Any other
-# function body is later.  A file with no function body is compared
-# on the listing only.
+# The same files as self/ctest.sh.  A straight-line program is compared,
+# listing and the .s a build writes.  Any other function body is later.
+# A file with no function body is compared on the listing only.
 
 cd "$(dirname "$0")/.." || exit 2
 
@@ -98,7 +97,9 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
-# Code that is only calls to system calls.  Those programs assemble.
+# A straight-line program: system calls, and the instructions this piece
+# lowers.  A regs or stack line may continue on the next line.  A mov of
+# a call stays later.
 is_syscall() {
     awk '
         BEGIN {
@@ -128,6 +129,13 @@ is_syscall() {
                 if (!sy[name]) bad = 1
                 next
             }
+            if (line ~ /^(mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) {
+                if (line ~ /^mov[ \t][A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) { other = 1; next }
+                simple = 1
+                next
+            }
+            if (line ~ /^(regs|stack)[ \t]/) next
+            if (line ~ /:/) next
             other = 1
         }
         END { exit (prog && calls && !other && !bad) ? 0 : 1 }
