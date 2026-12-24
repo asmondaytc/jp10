@@ -1,0 +1,19 @@
+# A macro may make a name that no line has, so every text goes in.
+program rawall
+
+text    one = "one"
+        two = "two"
+
+functions
+    start()
+
+code
+function start {
+    asm changes rax {
+        .macro take n
+        leaq    \n(%rip), %rax
+        .endm
+        take    one
+    }
+    call exit(0)
+}

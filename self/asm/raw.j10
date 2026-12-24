@@ -1,0 +1,55 @@
+# asm blocks in a .s that needs nothing later, for self/atest.sh: the lines
+# of a block, its labels, and the texts that only a block names.
+program raw
+use rawlib
+
+data    count : i64 = 3
+
+text    named  = "a block names it"
+        name   = "part of a longer name, so it is not used"
+        nobody = "nothing names it"
+        amed   = "only the end of a name"
+
+functions
+    first(rdi n: i64)
+        returns rax i64
+        changes rcx
+    start()
+
+code
+function first {
+    regs  rax a : i64
+
+    if n > 2 {
+        asm reads rdi returns rax changes rcx {
+            # a comment alone
+            movq    %rdi, %rcx        # and one after
+        1:
+            decq    %rcx
+
+            jnz     1b
+              leaq  2(%rdi), %rax
+        }
+        return a
+    }
+    return 1
+}
+
+function start {
+    regs  rbx k : i64
+          rax a : i64
+
+    mov first(4), k
+    asm returns rax uses count {
+        leaq    named(%rip), %rax
+        movq    count(%rip), %rax
+    }
+    add a, k
+    preserve rbx {
+        asm changes rbx {
+            xorl %ebx, %ebx
+        }
+    }
+    call mark(k)
+    call exit(0)
+}

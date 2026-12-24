@@ -180,6 +180,9 @@ is_lowered() {
                 sub(/^function [A-Za-z0-9_]+/, "", line)
             }
             if (!want) next
+            # The lines of an asm block are not JP10, to the } alone.
+            if (raw) { if (line == "}") raw = 0; next }
+            if (line ~ /^asm([ \t{]|$)/) { if (line ~ /xmm/) other = 1; raw = 1; next }
             if (line ~ /^(regs|stack)[ \t]/ || line ~ /:/) { decimals(line, own); next }
             words = line
             if (words ~ /xmm|[0-9]\.[0-9]/) other = 1

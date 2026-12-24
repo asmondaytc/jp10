@@ -313,6 +313,7 @@ struct  Prog {
             room: i64
             begun: i64                   # the section has something in it
             alone: i64                   # a library shown on its own
+            all: i64                     # an asm block may name any text
         }
         # A label: .L, the function, _, and these four.  part is left out at 0.
         Lab {
@@ -2318,6 +2319,23 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds
+    lower_asm(rdi lo: *Low, rsi s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on
+    line_has(rdi line: reads *u8, rsi nm: reads *u8, rdx whole: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    name_byte(rcx c: u8)
+        returns rax yes: i64
+    asm_texts(rdi lo: *Low, rsi b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_names(rdi lo: *Low, rsi line: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    asm_all(rdi lo: *Low, rsi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    reach_list, nreach
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -32153,6 +32171,192 @@ function lower_return {
     }
 }
 
+# An asm block: its lines as they were written, without their indent.
+function lower_asm {
+    regs rbx lo0 : *Low
+          r12 s0 : *Stmt
+          r13 i : i64
+          rax lines : *i64
+          rax rows : **u8
+          rdi at : *u8
+
+    preserve rbx, r12, r13 {
+        mov lo, lo0
+        mov s, s0
+        mov 0, i
+        loop {
+            cmp s0.nraw, i
+            jge break
+            mov s0.raw_line, lines
+            call op_line(lo0, lines[i])
+            mov s0.raw, rows
+            mov rows[i], at
+            loop {
+                if at[0] != ' ' && at[0] != '\t' { break }
+                add 1, at
+            }
+            call gop0(at)
+            inc i
+        }
+    }
+}
+
+# Is this in the line?  With whole, it is no part of a longer name.
+function line_has {
+    regs rbx at : reads *u8
+          r12 nm0 : reads *u8
+          r13 whole0 : i64
+          r14 n : i64
+          r15 was : i64
+          rax y : i64
+
+    preserve rbx, r12-r15 {
+        mov line, at
+        mov nm, nm0
+        mov whole, whole0
+        mov str_length(nm0), n
+        mov 0, was
+        loop {
+            cmp 0, at[0]
+            je break
+            mov begins(at, nm0), y
+            if y != 0 && was = 0 {
+                mov 0, y
+                if whole0 != 0 { mov name_byte(at[n]), y }
+                if y = 0 { return 1 }
+            }
+            if whole0 != 0 { mov name_byte(at[0]), was }
+            add 1, at
+        }
+        return 0
+    }
+}
+
+function name_byte {
+    mov 1, yes
+    if c >= 'a' && c <= 'z' { return }
+    if c >= 'A' && c <= 'Z' { return }
+    if c >= '0' && c <= '9' { return }
+    if c = '_' { return }
+    mov 0, yes
+}
+
+# The texts the asm blocks of a block name are used, in any file.  A macro
+# or a file they include may make names no line has: then all of them are.
+function asm_texts {
+    regs rbx lo0 : *Low
+          r12 b0 : *Block
+          r13 i : i64
+          r14 st : *Stmt
+          r15 j : i64
+          rax stmts : **Stmt
+          rax rows : **u8
+          rsi bp : *Block
+
+    preserve rbx, r12-r15 {
+        mov lo, lo0
+        mov b, b0
+        mov 0, i
+        loop {
+            cmp b0.n, i
+            jge break
+            mov b0.stmts, stmts
+            mov stmts[i], st
+            if st.kind = S_ASM {
+                mov 0, j
+                loop {
+                    cmp st.nraw, j
+                    jge break
+                    mov st.raw, rows
+                    call asm_names(lo0, rows[j])
+                    inc j
+                }
+            }
+            lea st.body, bp
+            call asm_texts(lo0, bp)
+            lea st.other, bp
+            call asm_texts(lo0, bp)
+            inc i
+        }
+    }
+}
+
+function asm_names {
+    regs rbx lo0 : *Low
+          r12 line0 : reads *u8
+          r13 i : i64
+          r14 j : i64
+          r15 p : *Prog
+          rbp te : *TextEntry
+          rax arr : **u8
+          rax nm : reads *u8
+          rax y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov line, line0
+        mov line_has(line0, "\\", 0), y
+        if y = 0 { mov line_has(line0, ".include", 0), y }
+        if y != 0 { mov 1, lo0.all }
+        mov 0, i
+        loop {
+            mov lo0.files, arr
+            mov arr[i] as *Prog, p
+            mov 0, j
+            loop {
+                cmp p.n_literal, j
+                jge break
+                mov p.literal, te
+                lea te[j], te
+                mov sym_name(p, te.name, te.is_public), nm
+                mov line_has(line0, nm, 1), y
+                if y != 0 { mov 1, te.used }
+                inc j
+            }
+            inc i
+            cmp lo0.nfiles, i
+        } jl
+    }
+}
+
+# asm_texts for every function that goes out, the libraries first.
+function asm_all {
+    regs rbx lo0 : *Low
+          r12 p0 : *Prog
+          r13 i : i64
+          rax kids : **Prog
+          r14 fd : *FuncDef
+          rax bodies : **FuncDef
+          rax y : i64
+          rsi bp : *Block
+
+    preserve rbx, r12-r14 {
+        mov lo, lo0
+        mov p, p0
+        mov 0, i
+        loop {
+            cmp p0.n_child, i
+            jge break
+            mov p0.child, kids
+            call asm_all(lo0, kids[i])
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_body, i
+            jge break
+            mov p0.body, bodies
+            mov bodies[i], fd
+            mov goes_out(p0, fd), y
+            if y != 0 {
+                lea fd.body, bp
+                call asm_texts(lo0, bp)
+            }
+            inc i
+        }
+    }
+}
+
 function lower_block {
     regs rbx lo0 : *Low
           r12 b0 : *Block
@@ -32194,6 +32398,7 @@ function lower_block {
             if k = S_BREAK || k = S_CONTINUE { call lower_leave(lo0, s, up0) }
             if k = S_RETURN { call lower_return(lo0, s, up0) }
             if k = S_PRESERVE { call lower_preserve(lo0, s, up0) }
+            if k = S_ASM { call lower_asm(lo0, s) }
             if k = S_RESTORE && s.from != 0 {
                 # In the order of the registers, not as written.
                 mov 0, k
@@ -32540,7 +32745,7 @@ function put_texts {
             jge break
             mov p0.literal, ent
             lea ent[i], ent
-            if ent.used != 0 || lo0.alone != 0 {
+            if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {
                 call note_line(lo0, ent.line)
                 if lo0.begun = 0 { call put_rodata() }
                 mov 1, lo0.begun
@@ -32746,6 +32951,7 @@ function lower_all {
             call asm_quote(p0.path, i)
             call gout("\n")
         }
+        call asm_all(lo0, p0)
         mov 0, n
         mov 0, k
         loop {
@@ -32864,7 +33070,7 @@ function lowers {
             }
             if k = S_RETURN || k = S_BREAK || k = S_CONTINUE { mov 1, yes }
             if k = S_IF || k = S_JUMP || k = S_LOOP { mov 1, yes }
-            if k = S_PRESERVE || k = S_RESTORE { mov 1, yes }
+            if k = S_PRESERVE || k = S_RESTORE || k = S_ASM { mov 1, yes }
             if yes = 0 { return }
             lea s.body, bp
             mov lowers(p0, bp), yes

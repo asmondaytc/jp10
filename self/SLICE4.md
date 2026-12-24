@@ -144,3 +144,13 @@ Growth is 1,686 words, with `self/ptree.j10`. Piece 2 is at 12,412 of 37,960.
 ## Not gated yet: decimal registers in preserve
 
 A `preserve` saves a decimal register with `movsd`. No test in the gate has one, because `self/atest.sh` leaves out a file with decimals. One listing was compared by hand, and was the same. This stays here until decimals are in, and then needs a test and rows in `self/broken.sh`.
+
+## Piece 3, asm blocks
+
+In. Each line of a block goes out as it is written, without its indent, under its own source line. `lower.c` lowers a block among the statements, so it counts to piece 3.
+
+A block may name a text, and only the texts a program uses go into it. `asm_all` looks at the blocks of every function that goes out, and marks each text a line names, in any file. A line with a `\` or an `.include` may make names of its own, so then every text goes in. `line_has` looks for a whole name.
+
+Growth is 698 words. Piece 3 is at 4,962 of 6,700. `self/asm/raw.j10`, `rawlib.j10` and `rawall.j10` are the tests, with 8 rows in `self/broken.sh`; the first run missed two, both about a name that is part of another.
+
+`sh self/test.sh`: listing 1003 files, 968 matched, 743 refused, 35 later. `.s`: 149 matched, 7 built-later. The `.s` went up by 44, since the libraries most programs reach have a block. `sh self/broken.sh`: 81 of 81 caught.

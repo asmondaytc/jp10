@@ -1,0 +1,18 @@
+library rawlib
+
+text    inside = "a block of this library names it"
+        left   = "nothing names it"
+        named  = "the program names its own, and not this"
+        public shared = "a block names this one too"
+
+functions
+    public mark(rdi n: i64)
+        changes rax, rcx
+
+code
+function mark {
+    asm changes rax, rcx {
+        leaq    rawlib.inside(%rip), %rax
+        leaq    shared(%rip), %rcx
+    }
+}

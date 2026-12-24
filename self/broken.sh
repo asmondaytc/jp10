@@ -33,9 +33,9 @@ rows() {
     row data number_data 'if te != 0 { mov 1, te.used }' ''
     row data take_move 'mov 1, te.used' ''
     row data stack_as_reg 'mov 1, te.used' ''
-    row data put_texts 'if ent.used != 0 || lo0.alone != 0 {' 'if i >= 0 {'
+    row data put_texts 'if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {' 'if i >= 0 {'
     row data put_data 'call put_head(nm, whole, size)' 'call put_head(nm, size, size)'
-    row argslib put_texts 'if ent.used != 0 || lo0.alone != 0 {' 'if ent.used != 0 {'
+    row argslib put_texts 'if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {' 'if ent.used != 0 {'
     row argslib put_data 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
     row argslib put_bufs 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
     # The arguments of start
@@ -67,6 +67,15 @@ rows() {
     row keep lower_leave 'call leave_blocks(lo0, from, at, s0.line)' 'call leave_blocks(lo0, from, 0, s0.line)'
     row keep lower_leave 'mov opposite(s0.jump), jcc' 'mov s0.jump, jcc'
     row keep lower_leave 'inc lo0.jumps' ''
+    # asm blocks
+    row raw lower_asm 'call op_line(lo0, lines[i])' 'call op_line(lo0, s0.line)'
+    row raw lower_asm "if at[0] != ' ' && at[0] != '\\t' { break }" 'break'
+    row raw line_has 'if y = 0 { return 1 }' 'if y >= 0 { return 1 }'
+    row raw line_has 'if whole0 != 0 { mov name_byte(at[0]), was }' ''
+    row raw asm_texts 'call asm_names(lo0, rows[j])' ''
+    row raw asm_names 'mov sym_name(p, te.name, te.is_public), nm' 'mov te.name, nm'
+    row raw asm_all 'call asm_all(lo0, kids[i])' ''
+    row rawall asm_names 'if y != 0 { mov 1, lo0.all }' ''
     # imul, fit, div and idiv
     row math emit_imul 'if b0.kind = P_MEM { mov two, id }' ''
     row math emit_imul 'if id != acc.reg { call emit_widen(a0, 8, 32, sig, id) }' 'call emit_widen(a0, 8, 32, sig, id)'
