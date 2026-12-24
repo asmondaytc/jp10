@@ -2,6 +2,7 @@
 file main.c
 old
     clear_map(map);
+    hold_stop_signals(0);
 new
-    ;
+    hold_stop_signals(0);
 end

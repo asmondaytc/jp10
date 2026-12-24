@@ -46,24 +46,54 @@ what == "own" {
     next
 }
 
-# What one line of an asm block leaves: in another section (away), in lines
-# that as skips or repeats, or in a comment.
+# One line of an asm block without its comments, and with "" for a string or a
+# character; but ".text" stays, without its quotes.  A comment or a string may
+# go on in the next line: then the block counts as its first line (odd).
+function plain(text,   out, c, i, n) {
+    n = length(text)
+    out = ""
+    if (string || comment)
+        odd = 1
+    for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (comment) {
+            if (substr(text, i, 2) == "*/") {
+                comment = 0
+                i++
+            }
+        } else if (string) {
+            if (c == "\\") {
+                i++
+                held = held "\\"
+            } else if (c == "\"") {
+                string = 0
+                out = out (held == ".text" ? held : "\"\"")
+            } else
+                held = held c
+        } else if (c == "\"") {
+            string = 1
+            held = ""
+        } else if (substr(text, i, 2) == "/*") {
+            comment = odd = 1
+            i++
+        } else if (c == "#")
+            break
+        else if (c == "'") {
+            i += substr(text, i + 1, 1) == "\\" ? 2 : 1
+            if (substr(text, i + 1, 1) == "'")
+                i++
+            out = out "\"\""
+        } else
+            out = out c
+    }
+    if (string)
+        odd = 1
+    return out
+}
+
+# What a line leaves: in another section (away), or in lines that as skips or
+# repeats.
 function follow(text,   n, i, k, part, word, now) {
-    gsub(/"\.text"/, ".text", text)
-    gsub(/"[^"]*"/, "", text)
-    gsub(/\$'.'/, "", text)
-    sub(/#.*/, "", text)
-    if (comment) {
-        if (!match(text, /\*\//))
-            return
-        comment = 0
-        text = substr(text, RSTART + 2)
-    }
-    gsub(/\/\*.*\*\//, " ", text)
-    if (match(text, /\/\*/)) {
-        comment = 1
-        text = substr(text, 1, RSTART - 1)
-    }
     n = split(text, part, ";")
     for (i = 1; i <= n; i++) {
         sub(/^[ \t]*([A-Za-z_.0-9]+:[ \t]*)*/, "", part[i])
@@ -105,7 +135,7 @@ what == "source" {
     sub(/^[^\t]*\t[^\t]*\t/, "", text)
     source[n, line] = text
     if (text ~ /^[ \t]*function[ \t]/) {
-        away = pushes = skips = repeats = comment = 0
+        away = pushes = skips = repeats = comment = string = 0
         # before the first one is the data; the program is file 1
         was_away = n == 1 && !nstarts++
     }
@@ -119,10 +149,8 @@ what == "source" {
                 open_from = asm_from
             in_asm = 0
         } else {
-            if (text ~ /(^|[ \t;:])\.(section|pushsection|popsection|previous|text|subsection|data|bss|macro|rept|irp|if|else|endif)([ \t]|$)/ \
-                && text !~ /\.ascii/)
-                odd = 1
-            if (text ~ /\/\*|\*\//)
+            text = plain(text)
+            if (text ~ /(^|[ \t;:])\.(section|pushsection|popsection|previous|text|subsection|data|bss|macro|rept|irp|if|else|endif)([ \t;]|$)/)
                 odd = 1
             follow(text)
         }
@@ -149,6 +177,8 @@ what == "source" {
 what == "lines" {
     if (match($0, /[ \t]([0-9]+|-)[ \t]+0x[0-9a-f]+/)) {
         split(substr($0, RSTART, RLENGTH), part)
+        if (nrows == 0 || row_line[nrows] == "-")
+            part_from[++nparts] = nrows + 1
         nrows++
         row_at[nrows] = hex(substr(part[2], 3))
         row_line[nrows] = part[1]
@@ -162,7 +192,33 @@ what == "lines" {
     next
 }
 
+function is_data(n, line) {
+    return in_block[n, line] && source[n, line] ~ /(^|[ \t;:])\.(byte|[248]byte|short|h?word|value|int|long|quad|octa|float|single|double|ascii|asciz|string|zero|skip|space|(p2|b)?align)[ \t]/
+}
+
 # ---- the map
+# The parts of the lines by address: one of another section may be first.
+FNR == 1 {
+    for (i = 1; i <= nparts; i++) {
+        part_to[i] = i < nparts ? part_from[i + 1] - 1 : nrows
+        for (k = i; k > 1 && row_at[part_from[order[k - 1]]] > row_at[part_from[i]]; k--)
+            order[k] = order[k - 1]
+        order[k] = i
+    }
+    k = 0
+    for (i = 1; i <= nparts; i++)
+        for (r = part_from[order[i]]; r <= part_to[order[i]]; r++) {
+            new_at[++k] = row_at[r]
+            new_line[k] = row_line[r]
+            new_file[k] = row_file[r]
+        }
+    for (r = 1; r <= nrows; r++) {
+        row_at[r] = new_at[r]
+        row_line[r] = new_line[r]
+        row_file[r] = new_file[r]
+    }
+    r = 0
+}
 FNR == 1 { if ($0 != "jplmap 1") wrong("the first line is " $0); next }
 FNR == 2 { if ($0 != "id " id || length(id) != 40) wrong($0 ", and readelf says " id); next }
 FNR == 3 { if ($0 != "build " build) wrong($0 ", and it is " build); next }
@@ -266,10 +322,11 @@ $1 == "line" {
         # there a line between two blocks has an entry of its own)
         if (($4, got) in first_of && (got != $5 || in_block[$4, got]))
             got = first_of[$4, got]
-        # as gives data in an asm block no row: it is under the one before
-        if (got < $5 && in_block[$4, $5] && in_block[$4, got] \
-            && source[$4, $5] ~ /(^|[ \t;:])\.(byte|short|word|long|quad|ascii|asciz|string|zero|skip|balign)[ \t]/)
-            got = $5
+        # as gives data in an asm block no row where it begins: it is under the
+        # one before, which may be of another function, or there is none.  Data
+        # may have its row where it ends.
+        if (k == r && is_data($4, $5) && (k == 0 || row_at[k] < from || is_data($4, got)))
+            continue
         if (k == 0 || got != $5 || row_file[k] != file_name[$4])
             wrong("objdump has line " row_line[k] " of " row_file[k] ": " $0)
     }

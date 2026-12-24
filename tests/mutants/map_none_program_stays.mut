@@ -1,7 +1,7 @@
 # A program whose line map cannot be written stays.
 file main.c
 old
-    work_program = base;
+    if (work_program != NULL)
+        unlink(work_program);
 new
-    work_program = NULL;
 end

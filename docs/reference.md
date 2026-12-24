@@ -938,4 +938,4 @@ end 132
 - **C's own code** is not in it: an address in no `func` is not JP10's.
 - **A reader** passes over an entry whose first word it does not know. The version goes up only when an old reader would read something wrong.
 
-A file `sum.jplmap` that jp10 did not make stops the build before anything is written. A source that jp10 or `as` refuses leaves the old program and its map alone. When `ld` or `gcc` fails, or a signal stops it, there is no map. If the map cannot be written, the build fails, and leaves no program either.
+A file `sum.jplmap` that jp10 did not make stops the build before anything is written. A source that jp10 or `as` refuses leaves the old program and its map alone. The old two go together just before `ld` or `gcc` starts, so when it fails, or a signal stops it, neither is left. So a program always has its own map beside it. If the map cannot be written, the build fails, and leaves no program either.

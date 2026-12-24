@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -640,7 +641,8 @@ static void check_output(const char *base, const char *path)
  * over a file beside the source.  It goes on every way out: at the end, at
  * an error (atexit), and when a signal stops jp10. */
 static char *work_folder, *work_s, *work_o, *work_check;
-/* The program, while it has no line map yet: it goes too. */
+/* The program, from when the linker may write it until its line map is there
+ * too: it goes as well, so that no program is left without its map. */
 static const char *volatile work_program;
 
 /* Only what a signal handler may call. */
@@ -650,9 +652,9 @@ static void remove_work(void)
     unlink(work_o);
     unlink(work_check);
     rmdir(work_folder);
-    remove_half_map();
     if (work_program != NULL)
         unlink(work_program);
+    remove_half_map();
 }
 
 static void clear_work(void)
@@ -784,7 +786,21 @@ static void as_refused(const Lowered *low, char *said)
 static void all_written(void)
 {
     work_program = NULL;
-    half_written(NULL);
+}
+
+/* The old program and its line map go together, before the linker starts:
+ * whatever happens from here on, neither is left without the other.  The
+ * program goes first, as a map alone does no harm. */
+static void clear_old(const char *base, const char *map)
+{
+    struct stat st;
+
+    hold_stop_signals(1);
+    if (unlink(base) != 0 && errno != ENOENT && lstat(map, &st) == 0)
+        error_plain("cannot write %s\nCheck that you can write to that folder.", shown_path(map));
+    work_program = base;
+    clear_map(map);
+    hold_stop_signals(0);
 }
 
 /* Translate, assemble and link.  Returns the program's path. */
@@ -837,10 +853,7 @@ static char *build(const char *path)
         free(said);
     }
 
-    /* The old map goes when the program does: from here on a build that fails
-     * leaves none. */
-    clear_map(map);
-    half_written(base);             /* while ld writes it, and until it has its map */
+    clear_old(base, map);
     if (!low->uses_c) {
         sprintf(cmd, "ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);
         status = run_stoppable(cmd);
@@ -876,7 +889,6 @@ static char *build(const char *path)
             error_plain("gcc could not link the program\nCheck that the C libraries the link "
                         "lines name are installed.");
     }
-    work_program = base;
     write_map(map, base, o_file, low, check_build ? test_build ? "check test" : "check"
                                       : test_build ? "test" : "plain", all_written);
 

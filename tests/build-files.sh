@@ -381,6 +381,60 @@ neither "a program without a build ID" "jp10: error: cannot make the line map: p
     The program needs as and ld from binutils; if they are, this is a bug in jp10."
 PATH=$SYSTEM_PATH
 rm -rf "$D/fake"
+# Wherever a build stops, a program is never without its line map, and a map is
+# never another program's.  Each starts with a program and its map of an older
+# source.  When as stops it both are as they were; from ld or gcc on both are gone.
+# (withc is linked by gcc.)
+# after TOOL PROGRAM STATUS WHAT LINE...: the tool that these lines make
+after() {
+    tool=$1; prog=$2; want=$3; what="$1 $4"
+    shift 4
+    PATH=$SYSTEM_PATH
+    sed "s/call exit([0-9]*)/call exit(5)/" "$D/$prog.j10" > "$D/older"
+    cp "$D/$prog.j10" "$D/newer"
+    cp "$D/older" "$D/$prog.j10"
+    "$JP10" build "$D/$prog.j10" > "$D/said" 2>&1
+    was=$(cat "$D/$prog" "$D/$prog.jplmap" 2>&1 | cksum)
+    sed "s/call exit([0-9]*)/call exit(6)/" "$D/newer" > "$D/$prog.j10"
+    older_id=$(id_of "$D/$prog")
+    fake "$tool" "REAL='$(command -v "$tool")'" "PATH='$SYSTEM_PATH'" "$@"
+    $NOT_IGNORED sh -c 'ulimit -c 0; echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/$prog.j10" > "$D/said" 2>&1
+    status=$?
+    PATH=$SYSTEM_PATH
+    cp "$D/newer" "$D/$prog.j10"
+    if [ "$tool" = as ]; then
+        [ "$(cat "$D/$prog" "$D/$prog.jplmap" 2>&1 | cksum)" = "$was" ] && [ -n "$older_id" ] \
+            && [ "$(sed -n 2p "$D/$prog.jplmap")" = "id $older_id" ]
+        good=$?
+        left="the older program and its line map are as they were"
+    else
+        [ -n "$older_id" ] && [ ! -e "$D/$prog" ] && [ -z "$(maps)" ]
+        good=$?
+        left="neither a program nor a line map is left"
+    fi
+    if [ $good = 0 ] && [ $status = "$want" ]; then
+        pass "$what: $left"
+    else
+        fail "$what: $left" "status $status, wanted $want" "$(ls -l "$D/$prog" "$D/$prog.jplmap" 2>&1)" "$(head -5 "$D/said")"
+    fi
+    rm -f "$D/$prog" "$D/$prog.jplmap" "$D/older" "$D/newer"
+}
+rm -f "$D"/plain "$D"/plain.jplmap "$D"/withc "$D"/withc.jplmap
+for pair in "as plain" "ld plain" "gcc withc"; do
+    t=${pair% *}
+    p=${pair#* }
+    after $t $p 1 "fails before it writes" 'exit 1'
+    after $t $p 1 "fails after its work" '"$REAL" "$@"' 'exit 1'
+    after $t $p 1 "is not there" 'exit 127'
+    after $t $p 1 "is killed" 'kill -KILL $$'
+    for sig in HUP:129 INT:130 QUIT:131 PIPE:141 TERM:143; do
+        after $t $p ${sig#*:} "is stopped by ${sig%:*} before it writes" "kill -${sig%:*} \$(cat '$D/pid')" 'exec sleep 20'
+        after $t $p ${sig#*:} "is stopped by ${sig%:*} after its work" '"$REAL" "$@"' "kill -${sig%:*} \$(cat '$D/pid')" 'exec sleep 20'
+    done
+done
+after ld plain 1 "leaves the build ID out" 'shift; exec "$REAL" "$@"'
+after ld plain 1 "makes half a program" '"$REAL" "$@"; for f; do [ "$last" = -o ] && truncate -s 100 "$f"; last=$f; done'
+rm -rf "$D/fake"
 # a path that has a space, a \ and a line end is one line
 odd='a b\n
 c'
