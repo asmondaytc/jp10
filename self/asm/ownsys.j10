@@ -1,0 +1,17 @@
+# A program with a file of system calls of its own, ownsys.syscalls, and a
+# library of JP10: that one is in lib/, not beside the declarations.
+program ownsys
+use strings
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov str_length("three"), n
+    call print(n, "\n")
+    call exit(0)
+}

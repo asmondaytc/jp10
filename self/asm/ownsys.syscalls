@@ -1,0 +1,9 @@
+syscall 1 write(rdi fd: i32, rsi buf: reads *u8, rdx len: i64 = buf.len)
+    returns rax i64
+    changes rcx, r11
+
+syscall 60 exit(rdi status: i32)
+    returns never
+
+# System calls that take only numbers.  File numbers and process ids are
+# i32 (chapter 5); a user id is u32.

@@ -925,7 +925,7 @@ functions
         returns rax path: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ask_mine
-        uses    top_dir, syscall_file, check_on
+        uses    top_dir, check_on
     take_lib(rdi from: *u8, rsi nm: *u8, rdx line: i64, rcx topu: i64, r8 by: reads *u8)
         returns rax p: *Prog
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -3938,7 +3938,6 @@ function cycle_text {
 function choose_path {
     regs rbx mine : *u8
           r12 built : *u8
-          r13 dir : *u8
           r14 inm : i64
           r15 inb : i64
           rbp y : i64
@@ -3958,9 +3957,7 @@ function choose_path {
         mov from, src
         mov line, at
         mov join_lib(top_dir, spell), mine
-        mov dir_prefix(syscall_file), dir
-        mov dir as reads *u8, rd
-        mov join_lib(rd, spell), built
+        mov join_lib(lib_dir, spell), built
         mov mine as reads *u8, rd
         mov exists_file(rd), inm
         mov built as reads *u8, rd
@@ -3998,7 +3995,7 @@ function choose_path {
             call strbuf_init(b)
             call buf_add(b, spell)
             call buf_add(b, "_check")
-            mov join_lib(dir, b.p), mine
+            mov join_lib(lib_dir, b.p), mine
             mov exists_file(mine), y
             if y != 0 { mov mine, built }
         }
