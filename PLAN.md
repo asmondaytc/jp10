@@ -1791,6 +1791,8 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - New (jpterm, Dec 24, 2026): long lines flow to the new width when the window gets another size, on the screen and above it. What is marked stays on its text, and scrolled back the first character in view stays in the first row. The line the cursor is in is cut, for bash and fish to draw again.
 
+- Fixed (tests, Dec 24, 2026): the editor's test of `.lite_project.lua` counted built programs with the project's files, and could pass its limit of 1,500 in a folder with many of them. It now leaves out what git ignores.
+
 **A question for Ted, not a task: unions.** A union (with enums and function types, "a C type JP10 has no match for") stops 36 parameters, 20 results and 3 variables on the source. JP10 has no union; whether learn should write one as a struct of bytes, as one of its fields, or keep refusing is Ted's to decide.
 
 **Stage 10: where it stands** (kept up to date during the stage; enough to carry on from).

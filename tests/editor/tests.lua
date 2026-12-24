@@ -666,14 +666,30 @@ dofile(ROOT .. "/tests/editor/debug.lua")(T)
 -- ---- the project's own settings, .lite_project.lua ----------------------------------------------------
 -- (Lite XL's own list of the files of a folder, with and without them)
 do
+  -- Of these files, those git ignores, as programs that were built: how many
+  -- there are says nothing about the settings.  A copy with no .git of its own
+  -- has none, as git would answer for the project around it.
+  local function ignored(names)
+    local set = {}
+    if not system.get_file_info(ROOT .. "/.git") then return set end
+    local out, _, rc = J.capture({ "git", "check-ignore", "-z", "--stdin" },
+                                 table.concat(names, "\0") .. "\0", ROOT)
+    if rc ~= 0 then return set end                -- 1: none; more: no answer
+    for name in out:gmatch("[^%z]+") do set[name] = true end
+    return set
+  end
   local dirwatch = require "core.dirwatch"
   local before = config.ignore_files
   local function listed()
-    local n, seen = 0, {}
+    local n, seen, names = 0, {}, {}
     local all = dirwatch.get_directory_files({}, ROOT, "", 0, function() return true end)
     for _, info in ipairs(all) do
-      if info.type == "file" then n = n + 1 end
+      if info.type == "file" then table.insert(names, info.filename) end
       seen[info.filename] = true
+    end
+    local skip = ignored(names)
+    for _, name in ipairs(names) do
+      if skip[name] then seen[name] = nil else n = n + 1 end
     end
     return n, seen
   end
