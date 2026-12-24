@@ -29835,12 +29835,13 @@ function regs_run {
         call place_funcs(prog, 0)
         call place_libs(prog)
         call reach_from(prog)
-        call stack_limit(prog)
-        call libs_limit(prog)
         lea set, sp
         mov sp as *u8, raw
         call zero_bytes(raw, sizeof(NameSet))
         call emit_uses(prog, prog, sp)
+        # After the use lines: ./jp10 prints those before it lowers.
+        call stack_limit(prog)
+        call libs_limit(prog)
         call regs_places(prog)
         call regs_report(prog)
         call exit(0)

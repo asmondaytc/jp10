@@ -21,7 +21,7 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  The TEST drive is self/dtest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -386,6 +386,9 @@ rows() {
     row mem walk_leave 'call copy_state(ls.cont_at, edge)' ''
     row mem note_keep 'mov heap_resize(noted as *u8, nbytes), raw' 'mov heap_alloc(nbytes), raw'
     row mem pool_back 'mov n, pool_used' ''
+    # regs of a program it refuses for its stack: the use lines come first
+    row regs:big regs_run 'call emit_uses(prog, prog, sp)' ''
+    row regs:big regs_run 'call libs_limit(prog)' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -415,10 +418,13 @@ agree() {
     JP10_TEST_BUILD=0
     case $2 in test:* | both:*) JP10_TEST_BUILD=1 ;; esac
     export JP10_TEST_BUILD
-    ./jp10 asm $flag "self/asm/$name.j10" > "$3/c.out" 2>&1
+    verb=asm
+    case $2 in regs:*) verb=regs ;; esac
+    ./jp10 $verb $flag "self/asm/$name.j10" > "$3/c.out" 2> "$3/c.err"
     cs=$?
-    timeout 20 "$1" asm $flag "self/asm/$name.j10" > "$3/j.out" 2>&1
-    [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" || return 1
+    timeout 20 "$1" $verb $flag "self/asm/$name.j10" > "$3/j.out" 2> "$3/j.err"
+    [ $? -eq "$cs" ] && cmp -s "$3/c.out" "$3/j.out" && cmp -s "$3/c.err" "$3/j.err" || return 1
+    [ $verb = asm ] || return 0
     # Some tests are for what ./jp10 refuses.
     [ "$cs" -eq 0 ] || return 0
     grep -q '^program ' "self/asm/$name.j10" || return 0

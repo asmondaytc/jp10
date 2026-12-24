@@ -279,6 +279,10 @@ In: `jp10 header NAME HEADER [PKG]` and `jp10 header --again FILE`. `self/header
 
 `self/mtest.sh` runs the three, and `check` of a function of 30,000 lines, with 1 GB of addresses. It is part of the gate. Once, by hand: a build that fills each state with junk as it goes back, on 1,048 files with `check`, `regs`, `asm` and `asm --check`: nothing reads one afterwards. `sh self/broken.sh`: 347 of 347 caught.
 
+## regs of a program with too large a stack
+
+`./jp10 regs` prints its `use` lines and then works out the stack, so a program refused for its stack still has them. `self/check` tested the stack first, and printed none. `regs_run` has the C order now. `self/broken.sh` has `regs:NAME` for `regs` on a test.
+
 ## What self/check does not do yet
 
 | Command | What it is in C | Size |
@@ -290,4 +294,3 @@ It says "the JP10 translator has no learn yet", with status 2. It is not in the 
 Also open:
 
 - Messages with very long paths are cut in C, at 2,047 bytes for the text and 600 or less for some paths. Only the messages about `as` are cut here.
-- `regs` on a program whose stack is too large: both refuse it with the same message, but `./jp10` prints the `use` lines first, and `self/check` nothing.
