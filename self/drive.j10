@@ -39,16 +39,16 @@ struct  Action {                       # what the kernel takes
             restorer: u64
             mask:     u64
         }
-        Ehdr {                         # the parts of an ELF file read here
+        public Ehdr {                  # the parts of an ELF file read here
             magic:   u32
             class:   u8
             rest:    u8[35]
             shoff:   u64
             more:    u8[12]
             shnum:   u16
-            last:    u16
+            names:   u16               # the number of the section with their names
         }
-        Shdr {
+        public Shdr {
             name:    u32
             kind:    u32
             flags:   u64
@@ -60,7 +60,7 @@ struct  Action {                       # what the kernel takes
             align:   u64
             entry:   u64
         }
-        Sym {
+        public Sym {
             name:    u32
             info:    u8
             other:   u8
@@ -73,6 +73,8 @@ data    stops   : i32[NSTOPS] = { 1, 2, 3, 13, SIGTERM }   # HUP INT QUIT PIPE T
         stop_set : u64 = STOP_MASK
         running : i32 = 0              # the tool's process, or 0
         half    : reads *u8 = 0        # what the linker is writing, or 0
+        map     : reads *u8 = 0        # the line map beside it, and the name it is
+        map_new : reads *u8 = 0        # written under; or 0
         pool    : **u8 = 0             # the pieces of pool_take
         pool_room : i64 = 0
         pool_made : i64 = 0            # how many there are
@@ -138,7 +140,7 @@ functions
         uses    work, work_s, work_o, work_check, work_files
     callback stopped(rdi sig: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    running, half, work, work_s, work_o, work_check, work_files
+        uses    running, half, map, map_new, work, work_s, work_o, work_check, work_files
     callback at_end()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
         uses    work_s, work_o, work_check, work_files
@@ -147,7 +149,7 @@ functions
         uses    work_s, work_o, work_check, work_files
     public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
-        uses    stops, running, half, work, work_s, work_o, work_check, work_files
+        uses    stops, running, half, map, map_new, work, work_s, work_o, work_check, work_files
     # A folder of its own for a command, in TMPDIR, with the signals held.
     own_folder(rdi kind: reads *u8)
         returns rax path: *u8
@@ -156,27 +158,35 @@ functions
     keep_clean(rdi path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, act
-        uses    stops, stop_set, running, half, work_s, work_o, work_check, work_files
+        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, work_check, work_files
     # The folder of jp10 users: work_s, work_o and work_check are list, err
     # and out in it.
     public users_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half, work_files
+        uses    stops, stop_set, running, half, map, map_new, work_files
     public header_work()
         returns rax made: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_files
         changes work, work_check, act
-        uses    stops, stop_set, running, half, work_s, work_o, header_files
+        uses    stops, stop_set, running, half, map, map_new, work_s, work_o, header_files
     public keep_work()                 # it stays, for a person to look at
         changes work
     public make_work(rdi base: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         changes work, work_s, work_o, work_check, act
-        uses    stops, stop_set, running, half, work_files
+        uses    stops, stop_set, running, half, map, map_new, work_files
     public half_written(rdi path: reads *u8)
         changes half
+    # The map that goes with it: from here on, what stops the build removes both.
+    public half_map(rdi path: reads *u8, rsi fresh: reads *u8)
+        changes map, map_new
+    # The map, whole, into its place.  0, or -errno.
+    public put_map(rdi p: reads *u8, rsi n: i64)
+        returns rax status: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    map, map_new
     made_by_jp10(rdi path: reads *u8)
         returns rax made: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -598,7 +608,13 @@ function stopped {
     preserve rbx {
         mov sig, sig0
         call stop_tool()               # first, or it could write there again
-        if half != 0 { call unlink(half) }
+        if half != 0 {
+            call unlink(half)
+            if map != 0 {
+                call unlink(map)
+                call unlink(map_new)
+            }
+        }
         if work != 0 { call remove_work() }
         call signal(sig0, 0)
         mov getpid(), me
@@ -736,6 +752,22 @@ function users_work {
 
 function half_written {
     mov path, half
+}
+
+function half_map {
+    mov path, map
+    mov fresh, map_new
+}
+
+function put_map {
+    regs rbx st : i64
+
+    preserve rbx {
+        mov file_write_all(map_new, p, n), st
+        if st = 0 { mov rename(map_new, map), st }
+        if st != 0 { call unlink(map_new) }
+        mov st, status
+    }
 }
 
 function check_tool {

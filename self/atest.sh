@@ -125,6 +125,13 @@ exec /usr/bin/as "$@"
 EOF
 chmod +x "$tmp/bin/as"
 
+# a_map [--check]: the line map of $src, against tools that know nothing of it.
+# The switch is off, so this alone looks at it.
+a_map() {
+    JP10_SYSCALLS=$sys sh self/mapcheck.sh ./self/check "$@" "$src" || return 1
+    maps=$((maps + 1))
+}
+
 # modes PATH: the file in the three other ways.  $run and $tmp/closure are its
 # own, and so is $sys, its declarations file or nothing.
 modes() {
@@ -161,6 +168,9 @@ modes() {
             if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" \
                 && cmp -s "$tmp/c.err" "$tmp/j.err" && cmp -s "$tmp/c.s" "$tmp/j.s"; then
                 checked=$((checked + 1))
+                if [ "$cmd" = build ] && [ "$cs" -eq 0 ]; then
+                    JP10_TEST_BUILD=$junk a_map $flag || bad=1
+                fi
             else
                 bad=1
                 echo "FAIL $cmd, $mode: $path"
@@ -175,6 +185,7 @@ modes() {
 }
 
 checked=0
+maps=0
 match=0
 fail=0
 n=0
@@ -255,7 +266,12 @@ while IFS= read -r path; do
         fi
         if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
             && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
-            [ "$cbs" -ne 0 ] || built=$((built + 1))
+            if [ "$cbs" -eq 0 ]; then
+                built=$((built + 1))
+                sys=
+                [ ! -f "$base.syscalls" ] || sys=$base.syscalls
+                a_map || ok=0
+            fi
         else
             ok=0
             echo "FAIL .s $path"
@@ -281,5 +297,6 @@ echo "match $match"
 echo "refused $refused"
 echo "built $built"
 echo "checked $checked"
+echo "maps $maps"
 echo "fail $fail"
 [ "$fail" -eq 0 ]

@@ -12,6 +12,7 @@
 # on standard output.  The line copies read.c keeps for "jp10 asm", and
 # the hooks that feed it text from the editor, are later slices.
 library scan
+use hash
 use print
 use heap
 use files
@@ -241,6 +242,11 @@ functions
         returns rax yes: i64
         changes rcx, rdx, rdi, r8, r9
         uses    stdin_path
+    # The size and the XXH64 of the file scan_file read last.
+    public source_sum(rdx size: *i64)
+        returns rax sum: u64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    src, src_n
     public scan_file(rdi given: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, stdin_text, stdin_n
         changes path, src, src_n, line_no, scratch, brace, asm_on, got
@@ -1455,6 +1461,11 @@ function scan_file {
     mov heap_alloc(m), scratch
     if scratch = 0 { call oom() }
     call scan_tokens()
+}
+
+function source_sum {
+    mov src_n, size[0] via rax
+    mov hash_bytes(src, src_n), sum
 }
 
 # Line n (from 1) without its newline, as source_load keeps it.  The same

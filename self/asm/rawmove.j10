@@ -1,0 +1,108 @@
+######################################################################
+##  rawmove.j10: asm blocks that change section, for the line map
+######################################################################
+# A label in another section cannot be subtracted from one in .text, so a
+# block with such a directive counts as its first line.  One that stays has
+# each of its lines.
+program rawmove
+use print
+
+functions
+    away()
+        returns rax r: i64
+    cold()
+        returns rax r: i64
+    late()
+        returns rax r: i64
+    next()
+        returns rax r: i64
+    same()
+        returns rax r: i64
+    twice()
+        returns rax r: i64
+    start()
+
+code
+# There and back.  as warns when the lines between are lines of their own.
+function away {
+    asm returns rax {
+        nop
+        .section .rodata ; away_n: .quad 7 ; .text
+        movq away_n(%rip), %rax
+    }
+}
+
+# Code in another section: it is in no entry.
+function cold {
+    asm returns rax {
+        jmp cold_there
+        .pushsection .text.cold, "ax"
+        cold_there: movl $5, %eax
+        jmp cold_back
+        .popsection
+        cold_back: nop
+    }
+}
+
+# The directive is after a label.
+function late {
+    asm returns rax {
+        nop
+        late_n: .text
+        movl $9, %eax
+    }
+}
+
+# Each is after a ;.
+function next {
+    asm returns rax {
+        nop
+        nop ; .data ; .quad 1 ; .text
+        movl $4, %eax
+    }
+}
+
+# These stay, whatever is in the text and the comment.
+function same {
+    asm returns rax {
+        .balign 16
+        jmp same_on             # ; .data
+        same_n: .ascii "; .data\";.text"
+        .cfi_remember_state
+        same_on: movl $3, %eax
+        .cfi_restore_state
+        nop; nop
+    }
+}
+
+# A label inside would be there twice.
+function twice {
+    asm returns rax {
+        xorl %eax, %eax
+        .rept 3
+        incl %eax
+        .endr
+    }
+    loop {
+        inc r
+        cmp 5, r
+    } jl
+}
+
+function start {
+    regs rbx n : i64
+
+    mov away(), n
+    call print(n, "\n")
+    mov cold(), n
+    call print(n, "\n")
+    mov late(), n
+    call print(n, "\n")
+    mov next(), n
+    call print(n, "\n")
+    mov same(), n
+    call print(n, "\n")
+    mov twice(), n
+    call print(n, "\n")
+    call exit(0)
+}

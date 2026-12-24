@@ -21,7 +21,7 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, and map self/ltest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -220,7 +220,7 @@ rows() {
     row drive stop_tool 'call prctl(SUBREAPER, 1, 0, 0, 0)' ''
     row drive stop_tool 'call kill(group, SIGTERM)' ''
     row drive stop_tool 'if waited = PATIENCE { call kill(group, SIGKILL) }' ''
-    row drive stopped 'if half != 0 { call unlink(half) }' ''
+    row drive stopped 'call unlink(half)' ''
     row drive stopped 'if work != 0 { call remove_work() }' ''
     row drive stopped 'call signal(sig0, 0)' ''
     row drive remove_work 'call unlink(work_check)' ''
@@ -389,6 +389,46 @@ rows() {
     # regs of a program it refuses for its stack: the use lines come first
     row regs:big regs_run 'call emit_uses(prog, prog, sp)' ''
     row regs:big regs_run 'call libs_limit(prog)' ''
+    # The line map
+    row map map_write 'mov offs[i + 1], d' 'mov offs[i], d'
+    row map map_write 'mov offs[d - 1], d' 'mov offs[d - 2], d'
+    row map map_write 'add 2, k' 'inc k'
+    row map map_write 'if l.own != 0 {' 'if i < 0 {'
+    row map map_write 'sub d as u64, top' ''
+    row map map_write 'call put_num(b0, entries)' 'call put_num(b0, i)'
+    row map map_begin 'mov at[i + ID_AT], v' 'mov at[i], v'
+    row map map_begin 'call put_hex(b0, v, 2)' 'call put_hex(b0, v, 1)'
+    row map map_begin 'call buf_add(b0, "plain")' 'call buf_add(b0, "check")'
+    row map map_begin 'if at = 0 {' 'if check0 = 99 {'
+    row map map_file 'if y < 0 {' 'if y < -9 {'
+    row map map_file 'call buf_add(b0, "\\\\")' 'call buf_add(b0, "\\")'
+    row map put_range 'if from = to { return }' ''
+    row map map_table 'call buf_add(b0, "_end-")' 'call buf_add(b0, "-")'
+    row map map_plain 'mov begins(w, ".cfi_"), y' 'mov 0, y'
+    row map map_plain "if c = ':' || c = ';' {" "if c = ':' {"
+    row map map_plain "if c = ':' || c = ';' {" "if c = ';' {"
+    row map map_plain "if c = '\"' { mov 1, quote }" ''
+    row map map_plain "if c = '\\\\' && at[1] != 0 { add 1, at }" ''
+    row map map_check 'if st = 7 {' 'if st = 99 {'
+    row map map_check 'if ours = 0 {' 'if ours = 99 {'
+    row map map_check 'if st = 0 && info.kind = KIND_FILE {' 'if st = 0 {'
+    row map map_clear 'mov unlink(path0), r' 'mov 0, r'
+    row map broken 'call unlink(base0)' ''
+    row map put_map 'if st != 0 { call unlink(map_new) }' ''
+    row map stopped 'call unlink(map_new)' ''
+    row map stopped 'call unlink(map)' ''
+    row map source_sum 'mov hash_bytes(src, src_n), sum' 'mov hash_bytes(src, 9), sum'
+    row map lower_asm 'if y = 0 { mov 1, whole }' ''
+    row map lower_asm 'mov 0, lo0.map_off' ''
+    row map lower_op 'call map_back(labels)' ''
+    row map drop_jump 'call map_back(lo0.drop_map)' ''
+    row map lower_return 'mov labels, lo0.drop_map via rax' 'mov 0, lo0.drop_map'
+    row map lower_all 'call map_reset()' ''
+    row map lower_func 'call map_func_end(y)' ''
+    row map lower_loop 'call map_around(lo0, s0, n)' ''
+    row map map_open 'if y != 0 { mov f0.name, as_said }' ''
+    row map gas_build 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 0, 0, 0)' 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 1, 0, 0)'
+    row map gas_build 'if p0.is_c != 0 { call buf_add(b, "-Wl,") }' ''
 }
 
 # The .s that TRANSLATOR builds, or nothing.
@@ -401,11 +441,12 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
         [ "$2" != mem ] || t=self/mtest.sh
+        [ "$2" != map ] || t=self/ltest.sh
         DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
@@ -436,7 +477,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10"
+files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -456,7 +497,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

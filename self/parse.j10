@@ -15,6 +15,7 @@ use files
 use strbuf
 use strings
 use scan
+use hash
 
 functions
     start(r14 argc: i64, r15 argv: **u8)

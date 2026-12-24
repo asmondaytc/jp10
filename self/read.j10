@@ -26,6 +26,7 @@ use heap
 use files
 use strbuf
 use scan
+use hash
 
 buffers out : StrBuf
 
