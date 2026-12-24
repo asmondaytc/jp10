@@ -129,6 +129,7 @@ struct  public Expr {
             cols: *Expr
             name_plus: i64
             format: i64
+            label: i64                   # filled by the lowerer: a string's number
         }
         public Field {
             name: reads *u8

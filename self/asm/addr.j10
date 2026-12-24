@@ -1,0 +1,92 @@
+# Addresses that need scratch registers, for self/atest.sh: a pointer in
+# memory, a small index, an odd-sized item, and compares of two sizes.
+program addr
+
+struct  Node { next: *Node, val: i32, pad: i32 }
+        Odd { a: u8, b: u8, c: u8 }
+
+data    head  : *Node = 0
+        wide  : i64 = 4
+        low   : i16 = 4
+        table : i32[4] = { 4, 3, 2, 1 }
+
+buffers odds  : Odd[9]
+
+functions
+    a1(rdi i: i32)
+        returns rax i32
+        changes r11
+        uses    head
+    a2(rdi i: i32)
+        returns rax n: i32
+        changes r11, table
+    a3(rdi i: i32)
+        returns rax n: i32
+        changes r11
+        uses    head
+    a4(rdi i: i64)
+        returns rax n: u8
+        changes odds, r11
+    a6(rdi i: i64, rsi b: i8, rdx p: *Node)
+        changes rcx, r11, table, wide
+        uses    head, low
+    a5(rdi i: i64)
+        returns rax n: i32
+        changes rcx, r11
+        uses    head
+    start()
+
+code
+function a1 {
+    return head.val
+}
+
+function a2 {
+    mov 0, n
+    add table[i], n
+    inc table[i]
+    cmp 5, table[i]
+    shl 1, table[i]
+}
+
+function a3 {
+    mov 0, n
+    if head.val = 5 { mov 1, n }
+    add head.val, n
+    cmp 0, head.next
+    mov head.val, n
+}
+
+function a4 {
+    mov 0, n
+    add odds[i].b, n
+    mov n, odds[i].c
+    not odds[i].a
+}
+
+function a6 {
+    cmp i, b
+    cmp b, i
+    cmp low, i
+    cmp i, low
+    cmp wide, low
+    cmp low, wide via rcx
+    test table[1], table[2]
+    cmp 0x7000000000, wide
+    cmp 0x7000000000, i
+    mov head.val, table[i] via rcx
+    mov 5, table[b]
+    add b, p.next.pad via rcx
+    sub b, wide
+    add 1, p.next.val
+    neg p.next.val
+}
+
+function a5 {
+    mov 0, n
+    mov head[i].val, n via rcx
+}
+
+function start {
+    call exit(0)
+}

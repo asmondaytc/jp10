@@ -52,3 +52,19 @@ Growth of `self/check.j10` since `1143b7a` is 2,860 lines, 10,433 words, 82,132 
 Of those 495, the first construct that leaves the file later: `call` of something other than a system call 88, `return` 85, `loop` 47, `mov` of a call 36, `if` 35, `je` 29, `preserve` 29, `idiv` 29, `asm` 24, `imul` 14, `fit` 11, a library rather than a program 11, `jg` 8, `addsd` 7, `ucomisd` 5, `mulsd` 4, `div` 3, `jl` 3, `jo` 3, `cvtsi2sd` 3, no system call in the body 3, `jge` 2, `jne` 2, `jb` 2, `restore` 2, and one each of `break`, `jmp`, `jp`, `cvtss2sd`, `cvttsd2si`, `getpid()`, `hello`, `print("Hello\n")`, `5`, and `}`.
 
 `return`: in. A bare return at the end of a function is the `ret` under the closing brace. A return that is not last is `jmp .Lname_exit`, and the label and `ret` are on the closing brace. A `return` of a value moves that value into the result register first. A named stack slot is given back with `addq` before the `ret`. Fifty-three files whose code was straight except for `return`, and which call a system call, now match. A file with no system call stays later. Growth of `self/check.j10` since `1143b7a` is 3,047 lines, 11,136 words, 88,114 characters. With `self/sh.j10` that is 11,159 words, under the stop by 26,801. `sh self/test.sh`: reader 1019 files, parser 968, checker 974 matched, none failed, later-accept 0, where and public none later, regs none later. The listing: 974 files, 532 matched, 442 later, 28 built, none failed.
+
+The harness compares every file `./jp10` refuses, whatever is in it, since nothing of it is lowered, and a library whose code is in the piece. That took later from 442 to 186 with no change to the translator: 250 refused files and 6 libraries. Each build starts with no `.s` left from the file before, and a program's own libraries are copied beside it.
+
+## Piece 3
+
+`if` with `&&` and `||`, `else`, loops, named loops, the conditional jumps, `break` and `continue`: in. `preserve` and `restore` are the rest of the piece, and stay later. So does a function with decimals, whose tests are piece 4.
+
+The steps of a function are no longer found again for each line of the listing. `lower_func` walks the function once, in the order the steps run, and writes them into `gasb`; `step_line` notes the source line of each piece and where it starts. The `.s` is `gasb` as it is. The listing puts each piece under its line. A return's jump to the way out is taken back by `drop_jump` when only labels follow it, as `drop_jump_to` does in C. Each string argument gets its number once, in `number_texts`.
+
+Faults of piece 2 are fixed. No file the comparison had reached them. A place reached through a pointer in memory, as in `head.val`, was written as nothing. `add`, `inc`, `cmp` and the others did not extend a small index, or multiply an odd-sized one. An odd-sized item indexed by a 64-bit register was multiplied from the scratch register, not from the index. `cmp` with a larger first operand was extended the wrong way round. A private name of a library is `library.name` where it is used, not only where it is defined.
+
+`self/asm/` has three programs for `self/atest.sh`: every form of control flow, the same as a library, and addresses that need scratch registers.
+
+No language change was needed.
+
+Growth of `self/check.j10` since the harness commit `b431843` is 661 lines, 2,399 words, 17,362 characters, and `self/ptree.j10` has one field more, 2 words. The piece stop is 6,700 words. `sh self/test.sh`: reader 1022 files, parser 971, checker 977 files, 977 matched, none failed, later-accept 0, where and public none later, regs none later. The listing: 977 files, 803 matched, 174 later, 40 built, none failed.

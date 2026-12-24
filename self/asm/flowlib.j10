@@ -1,0 +1,141 @@
+# The same functions in a library, where a private name is flowlib.NAME.
+library flowlib
+
+struct  Row { id: i32, tag: u8, more: u64 }
+        Odd { a: u8, b: u8, c: u8 }
+
+data    public small  : i8 = -3
+        count  : i64 = 5
+        word   : u32 = 9
+        table  : i32[4] = { 4, 3, 2, 1 }
+
+buffers rows   : Row[8]
+        odds   : Odd[9]
+        bytes  : u8[64]
+
+functions
+    pick(rdi a: i64, rsi b: u8, rdx p: *Row)
+        returns rax i64
+        changes rcx, r11
+        uses    small, count, word, table, rows, odds
+    named(rdi a: i64)
+        returns rax n: i64
+        changes rcx, rdi
+        uses    count
+    public both(rdi a: i64)
+        returns rax i64
+    nothing(rdi a: i64)
+    bare(rdi a: i64)
+    tail(r8 a: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8, r11
+    wide(rdi a: u64, rsi b: i32, rdx c: i16)
+        returns rax u32
+        changes r11
+        uses    small, word
+    one(rdi a: i64)
+        returns rax i64
+    quit(rdi a: i64)
+        returns never
+
+code
+function pick {
+    regs  rcx i : i32
+          rax r : i64
+    stack spare : i64[3]
+
+    mov 0, i
+    mov a, spare[1]
+    if (a > 5 && b != 'x') || (a = -1 && (b = 0 || p.tag >= 7)) {
+        mov 1, r
+    } else {
+        if a <= 0x123456789A || a > -0x123456789A { mov 2, r } else { return 3 }
+    }
+    if (a = 1 || a = 2) && (b = 1 || b = 2) { return 4 }
+    if small < a { return 5 }
+    if a < small { return 6 }
+    if count >= small { return 7 }
+    if 7 < word { return 8 }
+    if table[i] != 3 { return 9 }
+    if table[1] != rows[2].id { return 9 }
+    if b < odds[i].a { return 9 }
+    if odds[a].b > 3 { return 10 }
+    if odds[i].c <= 3 { return 11 }
+    if spare[1] = 0 { return 12 }
+    if p != 0 && p.more > 0xFFFFFFFFFF { return 13 }
+    if a = 3 && b = 4 {
+        return 14
+    }
+    if p = 0 { return a } else { return 0 }
+}
+
+function named {
+    regs  rcx i : i64
+
+    mov 0, n
+    cmp 0, a
+    jle loop outer {
+        mov 0, i
+        loop inner {
+            inc i
+            cmp 3, i
+            je continue outer
+            add i, n
+            jo break outer
+            cmp count, n
+            jg { break }
+            if n = 77 { continue }
+            if n = 78 { break outer } else { continue inner }
+        }
+        dec a
+    } jne
+    loop {
+        loop { break }
+        test 1, n
+        jz { inc n } else { dec n }
+        test 1, n
+        jnz { return } else { break }
+    }
+}
+
+function both {
+    if a > 0 {
+        return 1
+    } else {
+        if a < -9 { return 2 }
+        return 3
+    }
+}
+
+function nothing {
+    cmp 4, a
+    je { return }
+    if a = 5 { return }
+}
+
+function tail {
+    loop {
+        if a = 9 { call write(1, "nine\n") } else { call write(1, "other\n") }
+        dec a
+        cmp 0, a
+    } jge
+    if a = 1 { return }
+    call write(1, "end\n")
+    return
+}
+
+function wide {
+    if a > 4 && b < c && c != small { return 1 }
+    if b >= small || a < word { return word }
+    if a = word { return word }
+    return 0
+}
+
+function one { if a = 0 { return 5 } else { return 6 } }
+
+function bare { return }
+
+function quit {
+    loop {
+        if a = 0 { call exit(1) } else { call exit(2) }
+    }
+}

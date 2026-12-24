@@ -4,9 +4,9 @@
 #   sh self/atest.sh
 #
 # The same files as self/ctest.sh.  A file that ./jp10 refuses is compared
-# whatever is in it: nothing of it is lowered.  A straight-line file is
-# compared, the listing, and for a program the .s a build writes too.  Any
-# other function body is later.  A file with no function body is compared on
+# whatever is in it: nothing of it is lowered.  A file whose code this piece
+# lowers is compared, the listing, and for a program the .s a build writes
+# too.  Any other function body is later.  A file with no function body is compared on
 # the listing only.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -99,10 +99,11 @@ has_body() {
     awk '{ sub(/#.*/, "") } $1 == "function" { found = 1 } END { exit found ? 0 : 1 }' "$1"
 }
 
-# Straight-line code: system calls, and the instructions this piece
-# lowers.  A regs or stack line may continue on the next line.  A mov of
-# a call stays later.
-is_straight() {
+# Code this piece lowers: system calls, the straight-line instructions,
+# if, loops and jumps.  A block may be written on one line, so a line is cut
+# at its braces.  A regs or stack line may continue on the next line.  A mov
+# of a call stays later, and so does a function with decimals.
+is_lowered() {
     awk '
         BEGIN {
             while ((getline line < "lib/syscalls.j10") > 0) {
@@ -113,33 +114,49 @@ is_straight() {
                 }
             }
         }
+        function one(s,    name) {
+            gsub(/^[ \t]+|[ \t]+$/, "", s)
+            if (s == "") return
+            if (s ~ /^call /) {
+                name = s
+                sub(/^call[ ]+/, "", name)
+                sub(/\(.*/, "", name)
+                if (!sy[name]) other = 1
+                return
+            }
+            if (s ~ /^(mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) {
+                if (s ~ /^mov[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/ && s !~ /^mov[ \t]+(sizeof|offsetof)[ \t]*\(/) other = 1
+                return
+            }
+            if (s ~ /^return[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/ && s !~ /^return[ \t]+(sizeof|offsetof)[ \t]*\(/) { other = 1; return }
+            if (s ~ /^(return|if|else|loop|break|continue)([ \t]|$)/) return
+            if (s ~ /^j(e|ne|z|nz|l|le|g|ge|b|be|a|ae|o|no|p|np)([ \t]+(loop|break|continue)([ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?$/) return
+            other = 1
+        }
         {
             line = $0
+            # What is in a text or a character is not code.
+            gsub(/\\./, "", line)
+            gsub(/"[^"]*"/, "\"\"", line)
+            gsub(/\047[^\047]*\047/, "0", line)
             sub(/#.*/, "", line)
             gsub(/^[ \t]+|[ \t]+$/, "", line)
             if (line == "") next
             if (line ~ /^code$/) { incode = 1; next }
             if (!incode) next
-            if (line ~ /^function /) next
-            if (line == "}") next
-            if (line ~ /^call /) {
-                name = line
-                sub(/^call[ ]+/, "", name)
-                sub(/\(.*/, "", name)
-                if (!sy[name]) bad = 1
-                next
-            }
-            if (line ~ /^(mov|add|sub|and|or|xor|cmp|test|inc|dec|neg|not|lea|shl|shr|sar|rol|ror)([ \t]|$)/) {
-                if (line ~ /^mov[ \t][A-Za-z_][A-Za-z0-9_]*[ \t]*\(/) { other = 1; next }
-                simple = 1
-                next
-            }
-            if (line ~ /^return([ \t]|$)/) next
+            if (line ~ /:[ \t]*f(32|64)/) other = 1
+            sub(/^function [A-Za-z0-9_]+/, "", line)
             if (line ~ /^(regs|stack)[ \t]/) next
             if (line ~ /:/) next
-            other = 1
+            # A call that goes over lines is one statement.
+            whole = whole " " line
+            opened = gsub(/\(/, "(", whole)
+            if (opened > gsub(/\)/, ")", whole)) next
+            n = split(whole, part, /[{}]/)
+            whole = ""
+            for (i = 1; i <= n; i++) one(part[i])
         }
-        END { exit (!other && !bad) ? 0 : 1 }
+        END { exit other ? 1 : 0 }
     ' "$1"
 }
 
@@ -176,7 +193,7 @@ while IFS= read -r path; do
     body=0
     if has_body "$path"; then
         body=1
-        if [ "$cs" -eq 0 ] && ! is_straight "$path"; then
+        if [ "$cs" -eq 0 ] && ! is_lowered "$path"; then
             later=$((later + 1))
             continue
         fi
