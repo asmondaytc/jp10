@@ -155,9 +155,11 @@ A test build's own code counts for the line it stands at, as in the debug inform
 ## Writing it
 
 - **It never writes over a file it did not make**, as the program does not. A `sum.jplmap` that does not start with `jplmap ` stops the build before anything is written. So does a folder, a pipe, or a link to nothing. A link to a map is replaced by the new map.
-- A source that `jp10` refuses leaves the old program and its map alone. The old map is removed just before `ld` starts, so when `as` refuses a line of an `asm` block the old program keeps its map. When `ld` fails, or a signal stops it, there is no map.
+- **A program is never left without its map,** nor a map beside another program.
+  - A source that `jp10` or `as` refuses leaves the old program and its map as they were. So does a signal while `as` works.
+  - The old program and its map are removed together, just before `ld` starts, or `gcc` for a program that uses C. The program goes first, as a map alone does no harm.
+  - From there until the new map is in its place, whatever stops the build leaves neither, also when `ld` had already written the program: it fails, is missing or is killed, a signal stops `jp10`, or the map cannot be made.
 - The new one is written beside it under another name, `sum.jplmap.XXXXXX`, and then renamed. Its permissions are those of any new file.
-- If the map cannot be written, the build fails, and leaves neither.
 - There is no option to leave it out. `self/check`'s is 1 MB, for a program of 0.7 MB and 1 MB of source. `sum`'s is 3 KB.
 
 ## The messages

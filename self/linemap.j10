@@ -152,9 +152,10 @@ functions
     # The map may go to path: nothing is there, or a map.
     public map_check(rdi path: reads *u8, rsi beside: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info, word
-    # The old map goes, before the linker starts.
-    public map_clear(rdi path: reads *u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+    # The old program and its map go together, before the linker starts.  From
+    # here until half_written(0), a build that stops leaves neither.
+    public map_clear(rdi base: reads *u8, rsi path: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, info
     # The top of the map, up to the files.
     public map_begin(rdi b: *StrBuf, rsi base: reads *u8, rdx check: i64, rcx junk: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, entries, digits
@@ -181,7 +182,7 @@ functions
     put_lines(rdi b: *StrBuf, rsi file: i64, rdx first: i64, rcx last: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     # A whole file as and ld wrote, or the build fails.
-    take(rdi path: reads *u8, rsi base: reads *u8)
+    take(rdi path: reads *u8)
         returns rax whole: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
     is_whole(rdi text0: *u8, rsi size: u64)
@@ -194,9 +195,9 @@ functions
     symbol_value(rdi whole: *u8, rsi name: reads *u8)
         returns rax value: u64         # or 0
         changes rcx, rdx, rsi, rdi, r8-r11
-    # Neither the program nor a map is left.  What went wrong is not in the
+    # The build stops, and no program is left.  What went wrong is not in the
     # program's text: as or ld is another than jp10 knows, or jp10 is wrong.
-    broken(rdi base: reads *u8, rsi path: reads *u8, rdx why: reads *u8)
+    broken(rdi path: reads *u8, rsi why: reads *u8)
         returns never
 code
 function map_switch {
@@ -726,18 +727,37 @@ function map_check {
 
 function map_clear {
     regs rbx path0 : reads *u8
+          r12 base0 : reads *u8
+          r13 bad : i64
           rax r : i32
+          rax st : i64
+          rsi ip : *FileInfo
           rax s : reads *u8
 
-    preserve rbx {
+    preserve rbx, r12, r13 {
         mov path, path0
-        call half_map(path0)
-        mov unlink(path0), r
+        mov base, base0
+        call hold_stops(1)
+        mov 0, bad
+        mov unlink(base0), r
         if r != 0 && r != -ENOENT {
+            # It stays, and so does its map, if there is one.
+            lea info, ip
+            mov file_info(path0, ip), st
+            if st = 0 { mov 1, bad }
+        }
+        if bad = 0 {
+            call half_written(base0)
+            call half_map(path0)
+            mov unlink(path0), r
+            if r != 0 && r != -ENOENT { mov 1, bad }
+        }
+        if bad != 0 {
             mov show_path(path0), s
             call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder.\n")
             call exit(1)
         }
+        call hold_stops(0)
     }
 }
 
@@ -827,7 +847,6 @@ function broken {
 
     mov path, path0
     mov why, why0
-    call unlink(base)
     mov show_path(path0), path0
     call eprint("jp10: error: cannot make the line map: ", path0, " ", why0, "\n    The program needs as and ld from binutils; if they are, this is a bug in jp10.\n")
     call exit(1)
@@ -868,8 +887,7 @@ function is_whole {
 }
 
 function take {
-    regs rbx base0 : reads *u8
-          r12 path0 : reads *u8
+    regs rbx path0 : reads *u8
           rsi op : **u8
           rdx np : *i64
           rax st : i64
@@ -879,20 +897,19 @@ function take {
     stack got : *u8
           size : i64
 
-    preserve rbx, r12 {
-        mov base, base0
+    preserve rbx {
         mov path, path0
         lea got, op
         lea size, np
         mov file_read_all(path0, op, np), st
-        if st != 0 { call broken(base0, path0, "is not there") }
-        if size < sizeof(Ehdr) { call broken(base0, path0, "is not a 64-bit ELF file") }
+        if st != 0 { call broken(path0, "is not there") }
+        if size < sizeof(Ehdr) { call broken(path0, "is not a 64-bit ELF file") }
         mov got, q
         mov q as *Ehdr, e
-        if e.magic != 0x464C457F || e.class != 2 { call broken(base0, path0, "is not a 64-bit ELF file") }
+        if e.magic != 0x464C457F || e.class != 2 { call broken(path0, "is not a 64-bit ELF file") }
         mov size as u64, room
         mov is_whole(got, room), st
-        if st = 0 { call broken(base0, path0, "is cut short") }
+        if st = 0 { call broken(path0, "is cut short") }
         mov got, whole
     }
 }
@@ -1006,11 +1023,11 @@ function map_begin {
         mov check, check0
         mov junk, test0
         mov 0, entries
-        mov take(base0, base0), got
+        mov take(base0), got
         lea head, hp
         mov section_at(got, ".note.gnu.build-id", hp), at
-        if at = 0 { call broken(base0, base0, "has no build ID") }
-        if head.size != ID_AT + ID_SIZE { call broken(base0, base0, "has no build ID") }
+        if at = 0 { call broken(base0, "has no build ID") }
+        if head.size != ID_AT + ID_SIZE { call broken(base0, "has no build ID") }
         call buf_add(b0, "jplmap 1\nid ")
         mov 0, i
         loop {
@@ -1104,7 +1121,6 @@ function map_write {
           rdx hp : **Shdr
           rsi q : reads *u8
           rdx size : i64
-          rdi base1 : reads *u8
           rax y : i64
           rax s : reads *u8
     stack base0 : reads *u8
@@ -1118,10 +1134,10 @@ function map_write {
         mov base, base0
         mov entry, entry0
         mov object, object0
-        mov take(object, base0), got
+        mov take(object), got
         lea head, hp
         mov section_at(got, ".jplmap", hp), got
-        if got = 0 { call broken(base0, object0, "has not the table of its lines") }
+        if got = 0 { call broken(object0, "has not the table of its lines") }
         mov got as *i32, offs
         # Two numbers for each function and loop, and one for a line's label.
         mov nfuncs, k
@@ -1145,10 +1161,10 @@ function map_write {
             inc i
         }
         shl 2, k
-        if head.size as i64 != k { call broken(base0, object0, "has not the table of its lines") }
-        mov take(base0, base0), got
+        if head.size as i64 != k { call broken(object0, "has not the table of its lines") }
+        mov take(base0), got
         mov symbol_value(got, entry0), top
-        if top = 0 { call broken(base0, base0, "has no symbol for start") }
+        if top = 0 { call broken(base0, "has no symbol for start") }
         mov funcs, f
         mov 0, i
         loop {
@@ -1251,8 +1267,6 @@ function map_write {
         mov b0.length, size
         mov put_map(q, size), y
         if y != 0 {
-            mov base0, base1
-            call unlink(base1)
             mov map_name(base0), s
             mov show_path(s), s
             call eprint("jp10: error: cannot write ", s, "\n    Check that you can write to that folder, and that the disk is not full.\n")

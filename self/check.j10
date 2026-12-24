@@ -36574,10 +36574,11 @@ function gas_build {
         call strbuf_free(b)
         mov strbuf_init(b), y
         if y != 0 { call stop() }
-        call half_written(base0)       # while the linker writes it
         if map_on != 0 {
             mov map_name(base0), sp
-            call map_clear(sp)
+            call map_clear(base0, sp)
+        } else {
+            call half_written(base0)   # while the linker writes it
         }
         if p0.is_c = 0 {
             call buf_add(b, "ld -e start -o '")

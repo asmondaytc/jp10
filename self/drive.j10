@@ -123,7 +123,7 @@ functions
     public program_name(rdi path: reads *u8)
         returns rax name: *u8
         changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-    hold_stops(rdi on: i64)
+    public hold_stops(rdi on: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    stop_set
     # Runs a shell command, and gives its status, or 128 and the signal.
@@ -137,16 +137,16 @@ functions
         uses    running
     remove_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
-        uses    work, work_s, work_o, work_check, work_files
+        uses    half, map, map_new, work, work_s, work_o, work_check, work_files
     callback stopped(rdi sig: i32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    running, half, map, map_new, work, work_s, work_o, work_check, work_files
     callback at_end()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    work_s, work_o, work_check, work_files
+        uses    half, map, map_new, work_s, work_o, work_check, work_files
     public clear_work()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work
-        uses    work_s, work_o, work_check, work_files
+        uses    half, map, map_new, work_s, work_o, work_check, work_files
     public catch_stops()
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, act
         uses    stops, running, half, map, map_new, work, work_s, work_o, work_check, work_files
@@ -586,6 +586,13 @@ function remove_work {
           rdi p : *u8
 
     preserve rbx {
+        # A program whose map is not there yet goes too, however the build stops.
+        # It goes first: a map alone does no harm.
+        if half != 0 && map != 0 {
+            call unlink(half)
+            call unlink(map)
+            if map_new != 0 { call unlink(map_new) }
+        }
         call unlink(work_s)
         call unlink(work_o)
         call unlink(work_check)
@@ -608,13 +615,7 @@ function stopped {
     preserve rbx {
         mov sig, sig0
         call stop_tool()               # first, or it could write there again
-        if half != 0 {
-            call unlink(half)
-            if map != 0 {
-                call unlink(map)
-                if map_new != 0 { call unlink(map_new) }
-            }
-        }
+        if half != 0 { call unlink(half) }
         if work != 0 { call remove_work() }
         call signal(sig0, 0)
         mov getpid(), me
@@ -794,7 +795,6 @@ function put_map {
                 mov rename(one, map), r
                 mov r, st
             }
-            if st != 0 { call unlink(one) }
         }
         mov st, status
     }

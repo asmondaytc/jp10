@@ -348,6 +348,65 @@ is "a \\ in a path" 's u\\m.j10' "$(sed -n 's/^file 1 [0-9]* [0-9a-f]* //p' "$od
 is "a library beside the program" near.j10 "$(sed -n 's/^file [0-9]* [0-9]* [0-9a-f]* \(near.*\)/\1/p' "$odd/far.jplmap")"
 is "the loop's own name" "start_loop1 rounds" "$(sed -n 's/^loop .* \(start_loop1.*\)/\1/p' "$odd/far.jplmap")"
 
+# Wherever a build stops, a program is never without its map, and a map is never
+# another program's.  Each starts with the program and the map of an older source.
+# When as stops it both are as they were; from ld or gcc on, both are gone.
+calm="env --default-signal=HUP,INT,QUIT,PIPE,TERM"      # a job in the background ignores some
+for p in sum csort; do
+    new "old$p"
+    { cat "tests/$p.j10"; echo '# older'; } > "$t/old$p/sum.j10"
+    try "old$p"
+    is "the older $p" "0 sum sum.j10 sum.jplmap " "$status $(there "old$p")"
+done
+# after TOOL PROGRAM STATUS WHAT LINE...: the tool that these lines make
+after() {
+    of=$1 old=$t/old$2 want=$3 what="$1 $4"
+    shift 4
+    rm -rf "$t/after"
+    mkdir -p "$t/after/bin"
+    cp "$old/sum" "$old/sum.jplmap" "$t/after/"
+    cp "tests/${old##*/old}.j10" "$t/after/sum.j10"
+    { echo '#!/bin/sh'; echo "PATH='$PATH'"; echo "REAL='$(command -v "$of")'"; printf '%s\n' "$@"; } | tool after "$of"
+    (cd "$t/after" && PATH="$t/after/bin:$PATH" exec $calm sh -c 'ulimit -c 0; echo $$ > pid; exec "$1" build sum.j10' sh "$tr") > "$t/said" 2>&1
+    status=$?
+    left="sum.j10 "
+    [ "$of" != as ] || left="sum sum.j10 sum.jplmap the older"
+    got=$(there after)
+    [ ! -e "$t/after/sum" ] || ! cmp -s "$t/after/sum" "$old/sum" || ! cmp -s "$t/after/sum.jplmap" "$old/sum.jplmap" || got="${got}the older"
+    is "$what" "$want $left" "$status $got"
+}
+for pair in "as sum" "ld sum" "gcc csort"; do
+    a=${pair% *} p=${pair#* }
+    after "$a" "$p" 1 "fails before it writes" 'exit 1'
+    after "$a" "$p" 1 "fails after its work" '"$REAL" "$@"' 'exit 1'
+    after "$a" "$p" 1 "is not there" 'exit 127'
+    after "$a" "$p" 1 "is killed" 'kill -KILL $$'
+    for sig in HUP:129 INT:130 QUIT:131 PIPE:141 TERM:143; do
+        after "$a" "$p" "${sig#*:}" "is stopped by ${sig%:*} before it writes" "kill -${sig%:*} \$(cat pid)" 'exec sleep 20'
+        after "$a" "$p" "${sig#*:}" "is stopped by ${sig%:*} after its work" '"$REAL" "$@"' "kill -${sig%:*} \$(cat pid)" 'exec sleep 20'
+    done
+done
+after ld sum 1 "leaves the build ID out" 'for a; do shift; case $a in --build-id=*) ;; *) set -- "$@" "$a" ;; esac; done' 'exec "$REAL" "$@"'
+after ld sum 1 "makes half a program" '"$REAL" "$@"' 'truncate -s 100 sum'
+
+# Both are gone before ld starts, and not before as does.
+after as sum 1 "sees both" 'ls sum* > seen' 'exit 1'
+is "what as sees" "sum sum.j10 sum.jplmap " "$(tr '\n' ' ' < "$t/after/seen")"
+after ld sum 1 "sees neither" 'ls sum* > seen' 'exit 1'
+is "what ld sees" "sum.j10 " "$(tr '\n' ' ' < "$t/after/seen")"
+# One of them cannot be removed: a folder took its place.
+for what in sum sum.jplmap; do
+    rm -rf "$t/after"
+    new after
+    cp "$t/oldsum/sum" "$t/oldsum/sum.jplmap" "$t/after/"
+    printf '#!/bin/sh\n/usr/bin/as "$@" && rm %s && mkdir %s\n' "$what" "$what" | tool after as
+    try after
+    left="sum sum.j10 sum.jplmap"
+    [ $what = sum ] || left="sum.j10 sum.jplmap"
+    is "$what cannot be removed" "1 $left jp10: error: cannot write sum.jplmap
+    Check that you can write to that folder." "$status $(there after)$said"
+done
+
 echo "checks $n"
 echo "fail $failed"
 [ "$failed" -eq 0 ]
