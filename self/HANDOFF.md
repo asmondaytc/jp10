@@ -38,6 +38,8 @@ A call inside a test, `if f(n) = 1 { ... }`, is there behind `JP10_CALLTEST=1`, 
 
 `asks` is a list of its own in `Decl`, `asked`, read by `ask_list` for a contract and for an `asm` block. `check_asks` holds it to what the function asks for, after `check_vars` and before the registers. It walks the body by itself, as it needs only the calls and the `asm` blocks. What a function of `lib/` asks for stops at `ask_apply`, by where its file is. To test that, `ktest.sh` builds a checker of its own for a `lib/` with the lines in it, as main has none yet.
 
+A result that nothing checks: each register's note, `RegInfo`, has the set of asks whose result it may hold, `asks`. `merge_reg` joins the sets of two paths, and `same_reg` compares them, so a loop goes round until they are whole. `read_name` marks every ask of a set as read, and `check_results` says which were never marked. A call of a system call by `call` is kept in `old_list`. `old_calls` makes one warning of them for each file, after the last thing that can be a mistake. `asm_asks` looks for a `syscall` in the lines of an `asm` block. A `Stmt` has its yes and no in one byte each, as one of over 1,000 bytes takes twice the room in the heap.
+
 `self/check` has the command line of `./jp10`, and `self/drive.j10` runs the tools, keeps the work folder and handles the signals.
 
 ## What blocks the most files

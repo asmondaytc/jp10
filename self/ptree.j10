@@ -207,6 +207,8 @@ struct  public Expr {
             used: i64                    # filled by the lowerer: something has its address
         }
         public Listed { name: reads *u8, line: i64 }
+        # The asks whose result a register may hold.
+        public AskSet { ask: *Stmt, rest: *AskSet }
         public Param {
             reg: i64
             name: reads *u8
@@ -266,6 +268,7 @@ struct  public Expr {
             line: i64
             callee: reads *u8
             result_as: *Type
+            ask_set: *AskSet             # and the set with it alone
             args: *Arg
             nargs: i64
             has_dest: i64
@@ -311,10 +314,12 @@ struct  public Expr {
             # the room in the heap.
             is_ask: u8                   # ask NAME(...), so NAME is a system call
             dropped: u8                  # mov ask NAME(...), _
+            ask_read: u8                 # an ask, filled by the checker: 1 when it was
+                                         # seen, 2 when something reads its result
             overflow_used: u8            # a jo or jno reads this one's flags
             flags_used: u8               # a jump does
             in_chain: u8                 # an if alone in the else of an if
-            _pad: u8[3]
+            _pad: u8[2]
         }
         public RegEntry {
             reg: i64

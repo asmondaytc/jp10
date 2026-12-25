@@ -60,9 +60,9 @@ same() {
         flag=${mode#*:}
         rm -f "$t/a.s" "$t/b.s" "$t/a/p" "$t/b/p"
         (cd "$t/a" && JP10_TEST_BUILD=${mode%%:*} AS_SAVE="$t/a.s" PATH="$t/bin:$PATH" on "$tr" build $flag p.j10) > "$t/a.out" 2>&1
-        is "$1, $mode: builds" 0 "$?$(grep error "$t/a.out")"
+        is "$1, $mode: builds" 0 "$?$(grep ': error:' "$t/a.out")"
         (cd "$t/b" && JP10_TEST_BUILD=${mode%%:*} AS_SAVE="$t/b.s" PATH="$t/bin:$PATH" "$root/jp10" build $flag p.j10) > "$t/b.out" 2>&1
-        is "$1, $mode: ./jp10 builds" 0 "$?$(grep error "$t/b.out")"
+        is "$1, $mode: ./jp10 builds" 0 "$?$(grep ': error:' "$t/b.out")"
         n=$((n + 1))
         cmp -s "$t/a.s" "$t/b.s" || { echo "FAIL $1, $mode: the .s"; diff "$t/a.s" "$t/b.s" | head -n 6; fail "$1"; }
     done
@@ -85,7 +85,7 @@ for p in tests/hello apps/jpterm/jpterm apps/mdedit/mdedit games/lightwall/light
         awk -v SYS=lib/syscalls.j10 -v EXIT=$exit -f self/asktest/toask.awk "$file" > "$t/a/${file##*/}"
     done
     (cd "$t/a" && on "$tr" asm "${p##*/}.j10") > "$t/a.out" 2> "$t/a.err"
-    is "$p: status" 0 "$?$(grep error "$t/a.err")"
+    is "$p: status" 0 "$?$(grep ': error:' "$t/a.err")"
     ./jp10 asm "$p.j10" > "$t/b.out" 2> /dev/null
     is "$p" "$(machine "$t/b.out" | cksum)" "$(machine "$t/a.out" | cksum)"
 done
@@ -188,7 +188,7 @@ passes() {
 runs() {
     for mode in $modes; do
         JP10_TEST_BUILD=${mode%%:*} on "$tr" build ${mode#*:} p.j10 > out 2> err
-        is "$1, $mode: builds" "0" "$?$(grep error err)"
+        is "$1, $mode: builds" "0" "$?$(grep ': error:' err)"
         is "$1, $mode" "$2" "$(timeout 10 ./p 2>&1; echo "status $?")"
     done
 }
@@ -199,9 +199,9 @@ program 1 "call exit(1)" "if ask getpid() > 1 && a = 1 { inc a }" "if 0 > ask cl
     "call print(a)" > p.j10
 cp p.j10 with_ask
 runs "in a test" "yes 3status 0"
-on "$tr" asm p.j10 > out
+on "$tr" asm p.j10 > out 2> /dev/null
 sed 's/ask //' with_ask > p.j10
-on "$tr" asm p.j10 > out2
+on "$tr" asm p.j10 > out2 2> /dev/null
 is "in a test, as a call" "$(grep '^ \{12\}' out2 | cksum)" "$(grep '^ \{12\}' out | cksum)"
 
 # ---- ask and asks are no words of JP10's: names as before
@@ -356,7 +356,7 @@ mv q.j10 p.j10
 lost="ask exit would lose what C has not written out yet
     This program uses C.  Write: call exit(...), which is C's exit and flushes C's output first."
 on "$tr" check p.j10 2> err
-is "ask exit in a library, reached from a program with C" "1 ends.j10:11: error: $lost" "$? $(cat err)"
+is "ask exit in a library, reached from a program with C" "1 ends.j10:11: error: $lost" "$? $(sed 1,2d err)"
 printf 'program q\nuse ends\n\nfunctions\n    start()\n\ncode\nfunction start { call spare() }\n' > q.j10
 on "$tr" build q.j10 2> err
 is "and from one without" "0 7" "$?$(cat err) $(./q; echo $?)"
@@ -421,7 +421,7 @@ function both {
 function start {
     call both()
     call f(3)
-    ask close(3)
+    mov ask close(3), _
     ask exit(0)
 }
 END
@@ -449,14 +449,14 @@ function outer { return private_one() }
 END
 all_regs="        changes rcx, rdx, rsi, rdi, r8-r11"
 # lists ASKS BODY WANT: what the checker says about f, but for registers, with that
-# list, or with none
+# list, or with none.  The other warnings about system calls have tests of their own.
 lists() {
     contract=$all_regs
     [ -z "$1" ] || contract="$all_regs
         asks    $1"
     C=$contract B=$2 awk '$0 == "CONTRACT" { print ENVIRON["C"]; next } $0 == "BODY" { print ENVIRON["B"]; next } { print }' top > p.j10
     on "$tr" check p.j10 > out 2> err
-    is "asks $1: $2" "$3" "$(awk '/is in the changes of/ { getline; next } { print }' err | sed 's/^p\.j10:[0-9]*:/p.j10:/')"
+    is "asks $1: $2" "$3" "$(awk '/is in the changes of|nothing checks the result|call is for functions/ { getline; next } { print }' err | sed 's/^p\.j10:[0-9]*:/p.j10:/')"
 }
 first="p.j10: error: f asks for close, which is not in its asks"
 through="p.j10: error: f calls g, which asks for close, but close is not in the asks of f"
@@ -651,7 +651,8 @@ function asks {
     return ask
 }
 END
-on "$tr" public p.j10 > out 2> err
+on "$tr" public p.j10 > out 2> /dev/null
+: > err
 is "public" "function asks(rdi: i64) returns rax: i32 changes rcx, rdx, rsi, rdi, r11 asks close, connect, dup, dup2, getppid, read, write" "$(cat out err)"
 
 # What lib/ asks for stays there: from one library to the next, and to a program.  A
@@ -710,10 +711,461 @@ function further { call print("b\n") }
 END
 for flag in "" --check; do
     (cd run && on ../made/self/check build $flag p.j10) > out 2> err
-    is "a lib/ that asks$flag" "0 ab" "$?$(grep error err) $(./run/p)"
+    is "a lib/ that asks$flag" "0 ab" "$?$(grep ': error:' err) $(./run/p)"
 done
 on made/self/check public made/lib/heap.j10 > out 2> err
 is "public of it" "$(grep -c ' asks clock_gettime, close, ' out)" "$(grep -c '^function' out)"
+
+# ---- The warnings
+
+rm -rf ./*
+# marked NAME MARK WORDS: the warnings with WORDS are on the lines of p.j10 that end
+# in # MARK, and only there
+marked() {
+    is "$1" "$(grep -n "# $2\$" p.j10 | cut -d: -f1)" "$(sed -n "s/^p\.j10:\([0-9]*\): warning: .*$3.*/\1/p" err)"
+}
+cat > p.j10 << 'END'
+program p
+use print
+
+data    kept : i32 = 0
+        cells : i32[4] = { 0, 0, 0, 0 }
+
+functions
+    start()
+    f(rbx fd: i32)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, r13, xmm0, kept, cells
+        asks    close, dup, getpid
+    named()
+        returns rax r: i32
+        changes rcx, r11
+        asks    getpid
+    given()
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+    small()
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+    gone()
+        returns never
+
+code
+function f {
+    regs rax r : i32
+         r12 k : i64
+         r13 c : i32
+         rax other : i32
+    stack here : i32
+
+    # Each way to read it
+    mov ask close(fd), r
+    if r < 0 { return }
+    mov ask close(fd), r
+    if fd = 1 || r < 0 { return }
+    mov ask close(fd), r
+    call print(r)
+    mov ask close(fd), r
+    mov r, c
+    mov ask close(fd), r
+    add r, c
+    mov ask close(fd), r
+    inc r
+    mov ask close(fd), kept
+    mov ask close(fd), here
+    mov ask close(fd), cells[1]
+    mov ask close(fd), _
+    if ask close(fd) = 1 { return }
+    if fd = 1 && ask close(fd) = 1 && 2 = ask dup(fd) { return }
+    mov ask close(fd), r
+    asm reads rax {
+        nop
+    }
+    call close(fd)
+    mov ask close(fd), r
+    mov ask dup(r), _
+
+    # Each way to lose it
+    ask close(fd)                       # lost
+    mov ask close(fd), r                # lost
+    mov 5, r
+    mov ask close(fd), r                # lost
+    call print("a")
+    mov ask close(fd), r                # lost
+    mov ask dup(fd), r                  # lost
+    mov 1, other
+    mov ask dup(fd), r                  # lost
+    asm changes rax {
+        nop
+    }
+
+    # On one path, and from two
+    if fd = 1 { mov ask close(fd), r } else { mov ask dup(fd), r }
+    if r < 0 { return }
+    if fd = 1 { mov ask close(fd), r } else {
+        mov ask dup(fd), r              # lost
+        mov 3, r
+    }
+    if r < 0 { return }
+    mov ask close(fd), r
+    if fd = 1 { mov r, c }
+    if fd = 1 { mov ask close(fd), r } else { mov 2, r }
+    if fd = 2 { mov r, c }
+    if fd = 1 {
+        mov ask close(fd), r
+        if r = 3 { return }
+    } else {
+        mov ask dup(fd), r              # lost
+    }
+    if fd = 1 {
+        mov ask close(fd), r            # lost
+    } else {
+        mov ask dup(fd), r              # lost
+    }
+    if fd = 3 {
+        mov ask close(fd), r            # lost
+        return
+    }
+
+    # Read in the next round, or in the round after that, or in none
+    preserve r12 {
+        mov 9, k
+        mov ask close(fd), r
+        loop {
+            if r = 1 { inc k }
+            mov ask getpid(), r
+            dec k
+        } jg
+        mov 9, k
+        mov ask close(fd), r            # lost
+        loop {
+            mov ask getpid(), r         # lost
+            dec k
+        } jg
+        mov 9, k
+        mov 1, r
+        mov 1, c
+        loop {
+            if k = 1 { mov c, kept }
+            if k = 2 { mov r, c }
+            mov ask getpid(), r
+            dec k
+            jz break
+        }
+        mov 9, k
+        loop {
+            mov ask dup(fd), r
+            if k = 3 { break }
+            if k = 5 { continue }
+            dec k
+        } jg
+        if r = 1 { inc k }
+    }
+    if fd = 9 {
+        mov ask close(fd), r
+        preserve rax { mov 5, rax }
+        if r = 1 { return }
+    }
+    if fd = 8 { ask close(fd) }         # lost
+    mov ask close(fd), r                # lost
+}
+function named {
+    if 1 = 1 {
+        mov ask getpid(), r
+        return
+    }
+    mov ask getpid(), r                 # lost
+    mov 1, r
+}
+function given { return ask getpid() }
+function small {
+    regs rax r : i32
+    mov ask getpid(), r
+    return r
+}
+function gone {
+    ask dup(3)                          # lost
+    ask exit(1)
+}
+function start {
+    call f(77)
+    call named()
+    call given()
+    call small()
+    ask dup(1)                          # lost
+    ask exit(0)
+}
+END
+sed -i '/preserve rax { mov 5, rax }/d; s/^    if 1 = 1 {$/    mov 1, r\n    if r = 1 {/' p.j10
+on "$tr" check p.j10 > out 2> err
+is "a result: no mistake" "0" "$?$(grep ': error:' err)"
+marked "a result that nothing checks" lost "nothing checks the result"
+is "a result: the words" "p.j10: warning: nothing checks the result of close
+    Below 0 is an error.  Test it, or drop it on purpose: mov ask close(...), _" "$(sed 's/^p\.j10:[0-9]*:/p.j10:/' err | grep -A1 nothing | head -n 2)"
+
+# A function with a system call's name: every call says so, and an ask does not
+cat > far.j10 << 'END'
+library far
+
+functions
+    public getppid()
+        returns rax i32
+    getuid()
+        returns rax i32
+    public c close(fd: i32) returns i32
+
+code
+function getppid { return 1 }
+function getuid { return 2 }
+END
+cat > p.j10 << 'END'
+program p
+use far
+
+functions
+    start()
+    dup()
+        returns rax i32
+    exit()
+    gives()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
+
+code
+function dup {
+    asm changes rax {
+        nop
+    }
+    return 3
+}
+function exit { return }
+function gives { return dup() }         # both
+function start {
+    regs rbx n : i32
+    call dup()                          # both
+    mov dup(), n                        # both
+    mov ask dup(3), n
+    if dup() = n { inc n }              # both
+    if n = 1 && n = dup() { inc n }     # both
+    mov getppid(), n                    # both
+    mov ask getppid(), n
+    mov close(77), n                    # both
+    mov ask close(77), n
+    call gives()
+    call getuid()                       # old
+    call exit()                         # c exit
+    if n = 3 { ask exit_group(0) }
+    ask exit_group(1)
+}
+END
+on "$tr" check p.j10 > out 2> err
+is "a name that is both: no mistake" "0" "$?$(grep ': error:' err)"
+marked "a name that is both" both "is a function and a system call, and this calls the function"
+marked "exit is both, with C" "c exit" "exit is a function here and C's exit too, and this calls the function"
+marked "no function of another library's" old "call is for functions"
+is "both: the words" "    For the system call write: ask dup(...).  For the function, give it a name of its own.
+    To reach C's exit, give the function another name." "$(grep '^    .*\(name of its own\|another name\)' err | sort -u | grep 'dup\|exit')"
+
+# call, for a system call: one warning for a file, after the others
+cat > old.j10 << 'END'
+library old
+
+functions
+    public tell()
+        changes rax, rcx, rdx, rsi, rdi, r11
+    public spare()
+        changes rax, rcx, rdx, rsi, rdi, r11
+
+code
+function spare { call getuid() }
+function tell {
+    call getpid()
+    if 1 = write(1, "a") { call exit(3) }
+}
+END
+cat > one.j10 << 'END'
+library one
+
+functions
+    public single()
+        changes rax, rcx, r11
+    dup()
+
+code
+function dup { return }
+function single {
+    call dup()
+    call getpid()
+}
+END
+cat > p.j10 << 'END'
+program p
+use old
+use one
+use print
+
+functions
+    start()
+    f()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11, r12
+
+code
+function f { return write(1, "a") }
+function start {
+    regs rbx n : i64
+    call tell()
+    call single()
+    call f()
+    if write(1, "a") = 1 && 1 = write(1, "b") { inc n }
+    mov write(1, "a"), n
+    if n = 5 { call exit_group(4) }
+    call exit(0)
+}
+END
+sed -i 's/^    call tell()$/    mov 1, n\n&/' p.j10
+on "$tr" check p.j10 > out 2> err
+is "call: the warnings, in their order" "0
+p.j10:10: warning: r12 is in the changes of f, but f never changes it
+    Remove it from the list.
+one.j10:11: warning: dup is a function and a system call, and this calls the function
+    For the system call write: ask dup(...).  For the function, give it a name of its own.
+p.j10:13: warning: write is a system call, and call is for functions
+    Write: ask write(...).  jp10 upgrade p.j10 changes the 6 in this file, and jp10 notes p.j10 lists them.
+old.j10:12: warning: getpid is a system call, and call is for functions
+    Write: ask getpid(...).  jp10 upgrade old.j10 changes the 2 in this file, and jp10 notes old.j10 lists them.
+one.j10:12: warning: getpid is a system call, and call is for functions
+    Write: ask getpid(...).  jp10 upgrade one.j10 changes it for you." "$?
+$(cat err)"
+JP10_NOTES=1 on "$tr" notes p.j10 > out 2> err
+is "call: the notes" "p.j10:4: library unneeded: print
+p.j10:10: changes never written: r12
+p.j10:13: system call without ask: write
+p.j10:20: system call without ask: write
+p.j10:21: system call without ask: write
+p.j10:22: system call without ask: exit_group
+p.j10:23: system call without ask: exit
+old.j10:6: library function unreached: spare
+old.j10:12: system call without ask: getpid
+old.j10:13: system call without ask: write
+one.j10:12: system call without ask: getpid" "$(cat out err)"
+JP10_NOTES=1 on "$tr" build p.j10 > out 2> err
+is "call: the count" "11 notes" "$(tail -n 1 err)"
+JP10_NOTES=1 on "$tr" notes old.j10 > out 2> err
+is "call: the notes of a library alone" "old.j10:10: system call without ask: getuid
+old.j10:12: system call without ask: getpid
+old.j10:13: system call without ask: write" "$(cat out err)"
+{ sed '$d' p.j10; printf '    call f(1)\n}\n'; } | sed '/call exit(0)/d' > q.j10
+on "$tr" check q.j10 > out 2> err
+is "call: a mistake alone" "q.j10:10: warning: r12 is in the changes of f, but f never changes it
+q.j10:23: error: f takes no arguments, but 1 was given" "$(grep -v '^    ' err)"
+printf 'program p\nuse cstd\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(0)\n}\n' > p.j10
+on "$tr" check p.j10 > out 2> err
+is "call exit, with C" "0" "$?$(cat err)"
+# an old call in lib/ is not the program's
+printf 'program p\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call print("a")\n    ask exit(0)\n}\n' > p.j10
+on "$tr" check p.j10 > out 2> err
+is "an old call in lib/" "0" "$?$(cat err)"
+
+# Two kinds on a line, in the order of the kinds; and a name in asks that is too many
+cat > p.j10 << 'END'
+program p
+
+functions
+    start()
+    f() changes rax, rcx, r11, rdx asks dup, getpid
+
+code
+function f { call getpid() }
+function start {
+    call f()
+    if close(3) = dup(3) { ask exit(1) }
+    ask exit(0)
+}
+END
+sed -i 's/^    f() changes \(.*\) asks \(.*\)$/    f()\n        changes \1\n        asks    \2/; s/ = dup(3)/ = 3 || 4 = dup(3)/' p.j10
+JP10_NOTES=1 on "$tr" notes p.j10 > out 2> err
+is "a name in asks that is too many: the note" "p.j10:6: changes never written: rdx
+p.j10:7: asks never asked: dup
+p.j10:10: system call without ask: getpid
+p.j10:13: system call without ask: close
+p.j10:13: system call without ask: dup" "$(cat out err)"
+
+# An asm block with a system call of its own
+cat > p.j10 << 'END'
+program p
+
+functions
+    start()
+    f()
+        changes rax, rcx, r11
+        asks    getpid
+    gone()
+        returns never
+
+code
+function f {
+    asm changes rax, rcx, r11 {         # asm
+        movl $39, %eax
+        syscall
+    }
+    asm changes rax, rcx, r11 asks getpid {
+        movl $39, %eax
+        syscall
+    }
+    asm changes rax {                   # asm
+        nop; int $0x80
+    }
+    asm changes rax {                   # asm
+        nop /* a
+        b */ sysenter
+    }
+    asm changes rax {                   # asm
+    1:  here: int	$0x80 # it
+    }
+    asm {
+        # syscall
+        nop # syscall
+        nop /* syscall
+        syscall
+        sysenter */ ; nop
+        .pushsection .rodata
+        .ascii "a; syscall", "\"; syscall"
+        .popsection
+        jmp syscall
+    syscall:
+        int3
+        nop syscall
+        syscalls
+        int8
+        .set int, 5
+    syscalls: sysenter_not: nop
+        int $0x8
+        int $0x800
+    }
+}
+function gone {
+    asm {
+        syscall
+    }
+    ask exit(1)
+}
+function start {
+    asm {
+        syscall
+    }
+    call f()
+    ask exit(0)
+}
+END
+on "$tr" check p.j10 > out 2> err
+is "asm: no mistake" "0" "$?$(grep ': error:' err)"
+is "asm: the lines" "$(grep -n '# asm$' p.j10 | cut -d: -f1)" "$(sed -n 's/^p\.j10:\([0-9]*\): warning: this asm block has a syscall, but no asks$/\1/p' err)"
+is "asm: the words" "    Say what it asks for, after changes: asks write" "$(grep -A1 'no asks$' err | sed -n 2p)"
+
+# lib/ has no public function with a system call's name
+is "names in lib/" "" "$(cat "$root"/lib/*.j10 | sed -n 's/^    public \([a-z_0-9]*\)(.*/\1/p' | sort -u | grep -Fx "$(echo "$known" | sed 's/, */\n/g')")"
 
 # ---- With the switch off
 
@@ -782,6 +1234,11 @@ for want in tests/errors/*.expected; do
     [ ! -f "${file%.j10}.syscalls" ] || JP10_SYSCALLS=${file%.j10}.syscalls
     if [ -n "$JP10_SYSCALLS" ]; then export JP10_SYSCALLS; else unset JP10_SYSCALLS; fi
     JP10_ASK=1 "$tr" check "$file" > /dev/null 2> "$t/err"
+    if [ $? -eq 0 ]; then
+        # The one warning about call comes last, and only without a mistake.
+        awk '/call is for functions$/ { getline; next } { print }' "$t/err" > "$t/err2"
+        mv "$t/err2" "$t/err"
+    fi
     n=$((n + 1))
     cmp -s "$t/want" "$t/err" || { echo "FAIL $file"; diff "$t/want" "$t/err" | head -n 6; fail "$file"; }
 done
