@@ -1531,6 +1531,11 @@ functions
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
+    only_moves(rdi path: *u8, rsi line: i64, rdx pl: *Place)
+        changes rax, rdi
+        uses    word_names, word_kinds
+    whole_only(rdi path: *u8, rsi line: i64, rdx op: reads *u8, rcx pl: *Place)
+        returns never
     check_decimal_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -15848,6 +15853,61 @@ function same_place {
     }
 }
 
+# A decimal register read as bits with as: only mov moves bits.
+function only_moves {
+    regs rbx at : *Place
+          r12 path0 : *u8
+          r13 line0 : i64
+          r14 nm : reads *u8
+          rax regn : reads *u8
+          rax y : i64
+          rdi ty : *Type
+
+    preserve rbx, r12-r14 {
+        mov pl, at
+        mov path, path0
+        mov line, line0
+        mov in_xmm(at), y
+        if y = 0 { return }
+        mov at.ty, ty
+        mov is_decimal(ty), y
+        if y != 0 { return }
+        mov name_of(at), nm
+        mov reg_name(at.reg), regn
+        call eprint(path0, ":", line0, ": error: ", nm, " is in ", regn, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", nm, " as u64, n.\n")
+        call exit(1)
+    }
+}
+
+# The instruction is for whole numbers, and this is a decimal.
+function whole_only {
+    regs rbx at : *Place
+          r12 path0 : *u8
+          r13 line0 : i64
+          r14 op0 : reads *u8
+          r15 nm : reads *u8
+          rbp spell : reads *u8
+          rax hint : reads *u8
+          rdi ty : *Type
+    stack bits : i64
+
+    mov pl, at
+    mov path, path0
+    mov line, line0
+    mov op, op0
+    mov shown(at), nm
+    lea t_adec, spell
+    mov 64, bits
+    if at.kind != P_CONST {
+        mov at.ty, ty
+        mov ty.bits, bits via rax
+        mov type_text(ty), spell
+    }
+    mov decimal_hint(op0, bits), hint
+    call eprint(path0, ":", line0, ": error: ", op0, " works on whole numbers, and ", nm, " is ", spell, "\n    ", hint, "\n")
+    call exit(1)
+}
+
 function check_div {
     regs rbx prog : *Prog
           r12 d0 : *Decl
@@ -15917,6 +15977,17 @@ function check_div {
         mov s0.op, onm
         if onm = 0 { lea t_empty, onm }
         mov eq(onm, "idiv"), signed0
+        mov 0, i
+        loop {
+            cmp 2, i
+            jge break
+            mov a0, cur
+            if i = 1 { mov b0, cur }
+            call only_moves(path0, line, cur)
+            mov place_is_decimal(cur), y
+            if y != 0 { call whole_only(path0, line, onm, cur) }
+            inc i
+        }
         mov 0, i
         loop {
             cmp 2, i
@@ -16045,6 +16116,7 @@ function check_div {
                 mov ap0, cur
                 if i = 1 { mov ap1, cur }
                 call resolve(prog, d0, f0, argp, line, 0, cur)
+                call only_moves(path0, line, cur)
                 lea t_quot, what
                 if i = 1 { lea t_rem, what }
                 mov tq, aty
@@ -16495,18 +16567,7 @@ function check_decimal_op {
                 jge break
                 mov a0, cur
                 if i = 1 { mov b0, cur }
-                mov in_xmm(cur), y
-                if y != 0 {
-                    mov cur.ty, ty via rax
-                    mov is_decimal(ty), k
-                    if k = 0 {
-                        mov name_of(cur), pn
-                        mov cur.reg, regn via rax
-                        mov reg_name(regn), rnm
-                        call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", pn, " as u64, n.\n")
-                        call exit(1)
-                    }
-                }
+                call only_moves(path0, line, cur)
                 inc i
             }
         }
@@ -16518,18 +16579,7 @@ function check_decimal_op {
                         mov place_is_decimal(a0), y
                         mov buse, dp
                         if y != 0 { mov a0, dp }
-                        mov shown(dp), sn
-                        mov dp.kind, k via rax
-                        lea t_adec, spell
-                        mov 64, bits
-                        if k != P_CONST {
-                            mov dp.ty, ty via rax
-                            mov type_text(ty), spell
-                            mov ty.bits, bits via rax
-                        }
-                        mov decimal_hint(onm, bits), hint
-                        call eprint(path0, ":", line, ": error: ", onm, " works on whole numbers, and ", sn, " is ", spell, "\n    ", hint, "\n")
-                        call exit(1)
+                        call whole_only(path0, line, onm, dp)
                     }
                 }
             }
@@ -16577,18 +16627,7 @@ function check_decimal_op {
                 jge break
                 mov a0, cur
                 if i = 1 { mov b0, cur }
-                mov in_xmm(cur), y
-                if y != 0 {
-                    mov cur.ty, ty via rax
-                    mov is_decimal(ty), k
-                    if k = 0 {
-                        mov name_of(cur), pn
-                        mov cur.reg, regn via rax
-                        mov reg_name(regn), rnm
-                        call eprint(path0, ":", line, ": error: ", pn, " is in ", rnm, ", which holds decimals\n    Its bits read as a whole number can only be moved: mov ", pn, " as u64, n.\n")
-                        call exit(1)
-                    }
-                }
+                call only_moves(path0, line, cur)
                 mov cur.kind, k via rax
                 if k = P_REG {
                     mov in_xmm(cur), y
