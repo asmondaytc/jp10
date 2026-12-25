@@ -1,0 +1,7 @@
+# Nothing is too deep: jp10 runs out of stack.
+file parse.c
+old
+    if (depth > MAX_DEPTH)
+new
+    if (depth < 0)
+end

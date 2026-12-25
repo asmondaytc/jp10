@@ -1,0 +1,7 @@
+# A result that came into a loop has the age it had the time before.
+file regcheck.c
+old
+        top->r[i].result_stamp = entry->r[i].result_stamp;
+new
+        (void)entry;
+end

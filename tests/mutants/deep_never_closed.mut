@@ -1,0 +1,8 @@
+# A block that has ended still counts as open.
+file parse.c
+old
+    parse_block(p, b, owner, t->line);
+    p->depth--;
+new
+    parse_block(p, b, owner, t->line);
+end

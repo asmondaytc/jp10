@@ -1,0 +1,2 @@
+tests/errors/check_div_decimal_constant.j10:19: error: div works on whole numbers, and 2.5 is a decimal
+    For decimals, use divsd.

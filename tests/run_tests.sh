@@ -76,8 +76,20 @@ case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a te
 # jp10 regs comparison): every core, or JP10_JOBS.  1 runs them one after
 # another, as before.  A timed test never runs beside them: each of those
 # steps waits for all its jobs before the next test starts.
-JOBS=${JP10_JOBS:-$(nproc 2> /dev/null || echo 1)}
+# And never more than the memory there is now has room for, at 2 GB for each,
+# which is what a translator may take (limited, below): the kernel ended a
+# whole desktop once, when two runs had 24 of them at work.
+CORES=${JP10_JOBS:-$(nproc 2> /dev/null || echo 1)}
+case $CORES in ''|*[!0-9]*|0) CORES=1 ;; esac
+JP10_MEMORY=2097152         # KB
+memory_jobs() {     # CORES MEMINFO: how many at once
+    awk -v most="$1" -v each=$JP10_MEMORY '
+        /^MemAvailable:/ { n = int($2 / each); seen = 1 }
+        END { if (!seen || n > most) n = most; if (n < 1) n = 1; print n }' "$2"
+}
+JOBS=$(memory_jobs "$CORES" /proc/meminfo 2> /dev/null)
 case $JOBS in ''|*[!0-9]*|0) JOBS=1 ;; esac
+echo "jobs: $JOBS at once (at most $CORES; $(awk '/^MemAvailable:/ { printf "%.1f GB of memory is available", $2 / 1048576 }' /proc/meminfo 2> /dev/null), 2 GB for each)"
 
 # The quick run (make check, JP10_QUICK=1), for everyday work: every
 # program and failing program once, the random tests with small counts,
@@ -127,6 +139,21 @@ if ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$JP10"; then
     echo "    Run make here, which builds it again for this folder."
     exit 1
 fi
+
+# Every translator a test starts has a limit: one that runs away says "out of
+# memory" and fails its test, and nothing else on the computer is ended.
+# (Sanitizers reserve terabytes, so make sanitize has none.)
+limited() {     # FILE PROGRAM: FILE runs PROGRAM with the limit
+    printf '#!/bin/sh\nulimit -v %s\nexec "%s" "$@"\n' "$JP10_MEMORY" "$2" > "$1"
+    chmod +x "$1"
+}
+case $JP10 in
+    *sanitize*) ;;
+    *)  mkdir -p "$OUT/bin"
+        limited "$OUT/bin/jp10" "$JP10_ABS"
+        JP10=./$OUT/bin/jp10
+        JP10_ABS=$PWD/$OUT/bin/jp10 ;;
+esac
 
 # The tests never write into lib/: its files now, checked at the end.
 ls -la --time-style=+%s lib > "$OUT/lib.before"
@@ -1017,6 +1044,113 @@ for kind in normal junk check; do
 done
 fi      # section 5
 
+# Things deep in each other: 1,000 are an ordinary program, 5,000 the most there
+# may be, and more gets its message, with the 8 MB of stack Linux gives.  And
+# 6,000 beside each other are not deep.
+deep_program() {    # KIND N: its exit status says what it worked out
+    awk -v k="$1" -v n="$2" '
+        function many(text,    i) { for (i = 0; i < n; i++) printf "%s", text }
+        BEGIN {
+            print "program deep\n\nfunctions\n    start()\n\ncode\nfunction start {"
+            print "    regs  rbx n : i32\n\n    mov 1, n"
+            if (k == "if")       { many("if n > 0 {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "else")     { many("if n = 9 {\nmov 8, n\n} else {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "jump")     { many("cmp 0, n\njle {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "preserve") { many("preserve r12 {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "(")        { printf "mov "; many("("); printf "2"; many(")"); print ", n" }
+            if (k == "-")        { printf "mov "; many("- "); print "2, n" }
+            if (k == "+")        { printf "mov 2"; many(" + 0"); print ", n" }
+            if (k == "test")     { printf "if "; many("("); printf "n = 1"; many(")"); print " { mov 2, n }" }
+            if (k == "&&")       { printf "if "; many("(n = 1 && "); printf "n = 1"; many(")"); print " { mov 2, n }" }
+            if (k == "beside")   { many("if n > 0 { mov (2), n }\n"); printf "if n = 2"; many(" && (n = 2)"); print " { mov (2) + (0), n }" }
+            print "    call exit(n)\n}"
+        }'
+}
+# Constants and structs, each above the one it needs: 5,000 may be, counted with
+# the operators between them.  Each below it, as many as wanted.
+deep_entries() {    # KIND N up|down
+    awk -v k="$1" -v n="$2" -v to="$3" '
+        BEGIN {
+            print "program deep\n\n" (k == "struct" ? "struct" : "const")
+            for (i = 0; i <= n; i++) {
+                at = to == "up" ? n - i : i
+                if (k == "struct")       print "    C" at " { a: " (at == n ? "u64" : "C" (at + 1)) " }"
+                else if (at == n)        print "    C" at " = 1"
+                else if (k == "name")    print "    C" at " = C" (at + 1)
+                else if (k == "sum")     print "    C" at " = C" (at + 1) " + 1"
+                else if (k == "sizeof")  print "    C" at " = sizeof(u8[C" (at + 1) "])"
+            }
+            print "\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(0)\n}"
+        }'
+}
+check_deep_entries() {
+    src="$OUT/deep/entries.j10"
+    for how in "name 4999 5000 C5000" "sum 2499 2500 C2500" "sizeof 2499 2500 C2500" "struct 4999 5000 C5000"; do
+        set -- "$1" $how
+        for n in $3 $4 100000; do
+            deep_entries $2 $n down > "$src"
+            (ulimit -S -s 8192; $1 check "$src") > "$OUT/deep/out" 2> "$OUT/deep/err"
+            status=$?
+            if [ $n = $3 ]; then
+                [ $status = 0 ] || { why="$n of $2: jp10 check gave $status"; return 1; }
+            else
+                sed 's/^[^:]*:[0-9]*: //' "$OUT/deep/err" > "$OUT/deep/said"
+                [ $status = 1 ] && cmp -s "$OUT/deep/said" - << END || { why="$n of $2: jp10 check gave $status and another message"; return 1; }
+error: $5 is nested more than 5000 deep
+    Constants, structs and the operators of a sum count together, when each needs one further down.  Write each above the ones that need it.
+END
+            fi
+        done
+        deep_entries $2 20000 up > "$src"
+        $1 check "$src" 2> "$OUT/deep/err" || { why="20000 of $2, each below the one it needs, are refused"; return 1; }
+    done
+    return 0
+}
+
+# 18 loops in each other took minutes, as each doubled the time: now 0.03 s.  The
+# time is the processor's, so a busy computer does not matter.
+check_loops18() {
+    for how in check asm "build --check"; do
+        (ulimit -t 2; $1 $how tests/loops18.j10) > /dev/null 2> "$OUT/deep/err" \
+            || { why="18 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+    done
+    [ "$(tests/loops18)" = 262144 ] || { why="18 loops in each other do not go round 262144 times"; return 1; }
+    return 0
+}
+
+check_deep() {
+    rm -rf "$OUT/deep"
+    mkdir -p "$OUT/deep"
+    for kind in if else jump preserve "(" - + test "&&" beside; do
+        for n in 1000 5000 5001 100000; do
+            [ "$kind" != beside ] || n=6000
+            src="$OUT/deep/deep.j10"
+            deep_program "$kind" $n > "$src"
+            for how in check asm "build --check"; do
+                [ "$n $how" != "5000 build --check" ] || continue       # as asm, and slow
+                (ulimit -S -s 8192; $1 $how "$src") > "$OUT/deep/out" 2> "$OUT/deep/err"
+                status=$?
+                if [ $n -le 5000 ] || [ "$kind" = beside ]; then
+                    [ $status = 0 ] || { why="$n of $kind: jp10 $how gave $status"; return 1; }
+                else
+                    sed 's/^[^:]*:[0-9]*: //' "$OUT/deep/err" > "$OUT/deep/said"
+                    [ $status = 1 ] && cmp -s "$OUT/deep/said" - << 'END' || { why="$n of $kind: jp10 $how gave $status and another message"; return 1; }
+error: this is nested more than 5000 deep
+    Blocks, parentheses, signs and the operators of a sum count together.  Move some of it to a function or a constant of its own.
+END
+                fi
+            done
+            if [ $n = 1000 ] || [ "$kind" = beside ]; then
+                "$OUT/deep/deep"
+                status=$?
+                [ $status = 2 ] || { why="$n of $kind: the program gave $status, not 2"; return 1; }
+            fi
+            [ "$kind" != beside ] || break
+        done
+    done
+    check_deep_entries "$1" && check_loops18 "$1"
+}
+
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
@@ -1058,6 +1192,9 @@ if [ -e tests/errors/check_no_exit ] || [ -e tests/errors/check_no_exit.s ] \
 else
     ok "a failed build writes no files"
 fi
+
+what="5,000 blocks, sums, tests, constants or structs in each other, a message for more, and 18 loops in no time"
+if check_deep "$JP10"; then ok "$what"; else bad "$what" "$why"; fi
 fi      # section 6
 
 # ------------------------------------------------------------------
@@ -1665,7 +1802,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -1675,6 +1812,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -1692,14 +1830,15 @@ run_mutant() {   # MUT ROOT
     dir="$2/$OUT/mutants/$short"
     mkdir -p "$dir"
     cp src/*.c src/*.h "$dir/"
-    mkdir -p "$dir/lib"
+    mkdir -p "$dir/lib" "$dir/broken"
+    limited "$dir/jp10" "$dir/broken/jp10"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
     if [ $mut = unbroken ]; then unset JP10_BROKEN; else export JP10_BROKEN=1; fi
     if [ $mut != unbroken ] && ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
     fi
-    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/broken/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
         bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
         return
     fi
@@ -1808,6 +1947,18 @@ fi      # section 12
 # 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
 if section 13; then
+
+# The two limits on memory, above: how many at once, and each translator's.
+printf 'MemTotal: 32000000 kB\nMemAvailable: 9000000 kB\n' > "$OUT/meminfo"
+echo 'MemAvailable: 1000 kB' > "$OUT/meminfo.little"
+echo 'MemTotal: 32000000 kB' > "$OUT/meminfo.old"
+limited "$OUT/bin/limit" /bin/sh
+got="$(memory_jobs 12 "$OUT/meminfo") $(memory_jobs 3 "$OUT/meminfo") $(memory_jobs 12 "$OUT/meminfo.little") $(memory_jobs 12 "$OUT/meminfo.old") $("$OUT/bin/limit" -c 'ulimit -v')"
+if [ "$got" = "4 3 1 12 $JP10_MEMORY" ]; then
+    ok "as many jobs as cores and memory allow, and 2 GB for each translator"
+else
+    bad "as many jobs as cores and memory allow, and 2 GB for each translator" "$got"
+fi
 
 # Every broken copy can still be made: the text it changes is where it was.  None
 # is built, so a change that moves those lines shows here, and not only in a
@@ -6542,11 +6693,25 @@ map_programs=
 sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map" > "$OUT/map.out" 2>&1
 [ -z "$map_programs" ] || sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-more" $map_programs > "$OUT/map-more.out" 2>&1
 [ $QUICK = 1 ] || cat "$OUT/map-more.out" >> "$OUT/map.out"
+# A name with a space and a \ in it.
+mkdir -p "$OUT/map-odd"
+cp tests/sum.j10 "$OUT/map-odd/s u\\m.j10"
+sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-name" "$OUT/map-odd/s u\\m.j10" >> "$OUT/map.out" 2>&1
+# The checker with mawk, Ubuntu's awk: it crashed on these two.
+if have mawk; then
+    mkdir -p "$OUT/mawk"
+    ln -sf "$(command -v mawk)" "$OUT/mawk/awk"
+    PATH="$PWD/$OUT/mawk:$PATH" sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-mawk" tests/map/sections.j10 tests/map/moves.j10 \
+        | sed '/^pass\|^FAIL/s/$/, read with mawk/' >> "$OUT/map.out"
+else
+    skip "the line maps read with mawk" "mawk (Debian and Ubuntu: apt install mawk; Fedora: dnf install mawk)" 2
+fi
 maps=0
 while IFS= read -r line; do
     case $line in
         "pass "*) ok "${line#pass }"; maps=$((maps + 1)) ;;
         "FAIL "*) bad "${line#FAIL }"; maps=$((maps + 1)) ;;
+        "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; maps=$((maps + 1)) ;;
         *) echo "$line" ;;
     esac
 done < "$OUT/map.out"

@@ -93,13 +93,16 @@ function plain(text,   out, c, i, n) {
 
 # What a line leaves: in another section (away), or in lines that as skips or
 # repeats.
-function follow(text,   n, i, k, part, word, now) {
+function follow(text,   n, i, k, arg, part, now) {
     n = split(text, part, ";")
     for (i = 1; i <= n; i++) {
         sub(/^[ \t]*([A-Za-z_.0-9]+:[ \t]*)*/, "", part[i])
-        word[1] = word[2] = ""
-        split(part[i], word, /[ \t,]+/)
-        k = word[1]
+        # (not with split: an array here, its elements set and then split's,
+        # made mawk 1.3.4 crash)
+        k = arg = part[i]
+        sub(/[ \t,].*/, "", k)
+        sub(/^[^ \t,]*[ \t,]*/, "", arg)
+        sub(/[ \t,].*/, "", arg)
         if (k ~ /^\.(macro|rept|irp|irpc)$/) repeats++
         else if (k ~ /^\.(endm|endr)$/) repeats--
         else if (k ~ /^\.if/) skips++
@@ -115,8 +118,8 @@ function follow(text,   n, i, k, part, word, now) {
             }
             now = 1
             if (k == ".previous") now = was_away
-            else if (k ~ /section$/ && k != ".subsection") now = word[2] != ".text"
-            else if (k == ".text" || k == ".subsection") now = word[2] + 0 != 0
+            else if (k ~ /section$/ && k != ".subsection") now = arg != ".text"
+            else if (k == ".text" || k == ".subsection") now = arg + 0 != 0
             was_away = away
             away = now
         }
@@ -236,6 +239,7 @@ $1 == "file" {
     if ($2 != ++nfiles || length($4) != 16)
         wrong("a file: " $0)
     file_name[nfiles] = base(rest($0, 5))
+    gsub(/\\\\/, "\\", file_name[nfiles])     # written twice in the map
     next
 }
 {

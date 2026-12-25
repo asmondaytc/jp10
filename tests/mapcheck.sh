@@ -18,7 +18,8 @@
 #
 # and the program is byte for byte the one without the table and its labels.
 # Without a FILE it takes those named below.  Prints "pass WHAT", or "FAIL
-# WHAT" and the details, for each program; the status is 1 if one failed.
+# WHAT" and the details, for each program; the status is 1 if one failed.  One
+# that uses SDL or GTK is "skip WHAT -- NEEDS" where that is not installed.
 export SHELL=/bin/sh LC_ALL=C    # a test never runs the shell of whoever started it
 case $1 in /*) JP10=$1 ;; *) JP10=$PWD/$1 ;; esac
 D=$2
@@ -94,8 +95,24 @@ one() {
     fi
 }
 
+# needs SOURCE: what is not installed that the program is linked with
+needs() {
+    for lib in "sdl2 sdl2 SDL2 libsdl2-dev SDL2-devel" "gtk3 gtk+-3.0 GTK_3 libgtk-3-dev gtk3-devel"; do
+        (
+            set -- "$1" $lib
+            grep -q "^use $2\$" "$1" || exit 0
+            pkg-config --exists "$3" 2> /dev/null \
+                || echo "pkg-config, and $(echo "$4" | tr _ ' ')'s development package (Debian and Ubuntu: apt install pkg-config $5; Fedora: dnf install pkgconf $6)"
+        )
+    done
+}
+
 n=0
 for f; do
+    if [ -n "$(needs "$f")" ]; then
+        n=$((n + 4))
+        continue
+    fi
     for kind in plain check test checktest; do
         n=$((n + 1))
         (one "$f" $kind $n) > "$D/$n.out" 2>&1 &
@@ -106,6 +123,12 @@ wait
 n=0
 status=0
 for f; do
+    need=$(needs "$f")
+    if [ -n "$need" ]; then
+        n=$((n + 4))
+        echo "skip the line map of $f, in four builds -- $need"
+        continue
+    fi
     wrong=
     for kind in plain check test checktest; do
         n=$((n + 1))

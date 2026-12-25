@@ -1,0 +1,7 @@
+# A loop inside another starts from nothing in each pass.
+file regcheck.c
+old
+    known = idx > 0 && start_settled(w, s, fall, top);
+new
+    known = 0;
+end

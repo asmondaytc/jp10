@@ -1,0 +1,10 @@
+# A struct that is laid out still counts as being worked on.
+file check.c
+old
+    s->align = align;
+    s->state = 2;
+    working--;
+new
+    s->align = align;
+    s->state = 2;
+end

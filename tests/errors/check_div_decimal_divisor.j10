@@ -1,0 +1,21 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  xmm1 a : f64
+          xmm2 b : f64
+          xmm3 h : f32
+          rbx  n : u64
+          rcx  q : u64
+          xmm4 x : f64
+
+    mov 1.0, a
+    mov 7.5, b
+    mov 1.0, h
+    mov 9, n
+    div a, n -> q, _
+    call exit(0)
+}

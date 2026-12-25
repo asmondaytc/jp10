@@ -336,6 +336,15 @@ static void op2(Lower *L, StepKind kind, int line, int bits, LOperand src, LOper
     add_step(L, s);
 }
 
+/* A step's third operand. */
+static LOperand *kept_op(LOperand o)
+{
+    LOperand *kept = xmalloc(sizeof *kept);
+
+    *kept = o;
+    return kept;
+}
+
 static void op1(Lower *L, StepKind kind, int line, int bits, LOperand dst)
 {
     Step s = new_step(kind, line, bits);
@@ -606,7 +615,7 @@ static void prepare_place(Lower *L, int line, Place *p, const Reg *pool, int npo
 
                 check_index(L, line, p, idx->reg);
                 st.src = imm_op(0, (unsigned long long)a->scale, 64);
-                st.src2 = reg_op(idx->reg, 64);
+                st.src2 = kept_op(reg_op(idx->reg, 64));
                 st.dst = reg_op(B, 64);
                 add_step(L, st);
                 p->index_reg = B;
@@ -622,7 +631,7 @@ static void prepare_place(Lower *L, int line, Place *p, const Reg *pool, int npo
                 Step st = new_step(L_IMUL3, line, 64);
 
                 st.src = imm_op(0, (unsigned long long)a->scale, 64);
-                st.src2 = reg_op(B, 64);
+                st.src2 = kept_op(reg_op(B, 64));
                 st.dst = reg_op(B, 64);
                 add_step(L, st);
                 p->index_scale = 1;
@@ -863,7 +872,7 @@ static void lower_imul8(Lower *L, const Stmt *s)
         Step st = new_step(L_IMUL3, line, 32);
 
         st.src = place_op(a, 32);
-        st.src2 = acc;
+        st.src2 = kept_op(acc);
         st.dst = acc;
         add_step(L, st);
     } else if (a->kind == P_REG) {
@@ -922,7 +931,7 @@ static void lower_imul(Lower *L, const Stmt *s)
                 Step st = new_step(L_IMUL3, line, bits);
 
                 st.src = place_op(a, bits);
-                st.src2 = place_op(b, bits);
+                st.src2 = kept_op(place_op(b, bits));
                 st.dst = place_op(b, bits);
                 add_step(L, st);
             }
@@ -946,7 +955,7 @@ static void lower_imul(Lower *L, const Stmt *s)
             Step st = new_step(L_IMUL3, line, bits);
 
             st.src = place_op(a, bits);
-            st.src2 = place_op(b, bits);
+            st.src2 = kept_op(place_op(b, bits));
             st.dst = reg_op(r, bits);
             add_step(L, st);
         } else {
@@ -1606,12 +1615,9 @@ static int move_reads(const ArgMove *m, Reg r)
 }
 
 /* After xchg a, b: whatever read one register now finds it in the other. */
-static void rename_reg(Reg *r, Reg a, Reg b)
+static Reg after_swap(Reg r, Reg a, Reg b)
 {
-    if (*r == a)
-        *r = b;
-    else if (*r == b)
-        *r = a;
+    return r == a ? b : r == b ? a : r;
 }
 
 static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
@@ -1620,10 +1626,10 @@ static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
 
     for (i = 0; i < n; i++) {
         if (moves[i].kind == M_REG)
-            rename_reg(&moves[i].src, a, b);
+            moves[i].src = after_swap(moves[i].src, a, b);
         if (moves[i].kind == M_MEM || moves[i].kind == M_ADDR) {
-            rename_reg(&moves[i].mem.base, a, b);
-            rename_reg(&moves[i].mem.index, a, b);
+            moves[i].mem.base = after_swap(moves[i].mem.base, a, b);
+            moves[i].mem.index = after_swap(moves[i].mem.index, a, b);
         }
     }
 }
@@ -2433,7 +2439,8 @@ static const char *opposite_jump(const char *j, int line)
     return NULL;
 }
 
-static void lower_stmt(Lower *L, Stmt *s)
+/* A statement without a block in it. */
+static OWN_FRAME void lower_simple(Lower *L, Stmt *s)
 {
     switch (s->kind) {
     case S_CALL:
@@ -2444,6 +2451,99 @@ static void lower_stmt(Lower *L, Stmt *s)
         lower_op(L, s);
         break;
 
+    case S_BREAK:
+    case S_CONTINUE: {
+        char *to = label_name(L, "loop", s->target->number,
+                              s->kind == S_BREAK ? "_end" : "");
+        int from = blocks_inside(L, s->target);
+
+        if (from == L->nblocks) {
+            jump(L, s->line, s->jump != NULL ? s->jump : "jmp", to);
+        } else {
+            /* Leaving preserve blocks: put their registers back first.
+             * With a jump, the putting back happens only if it is taken. */
+            char *stay = NULL;
+
+            if (s->jump != NULL) {
+                stay = label_name(L, "skip", ++L->jumps, "");
+                jump(L, s->line, opposite_jump(s->jump, s->line), stay);
+            }
+            restore_blocks(L, s->line, from);
+            jump(L, s->line, "jmp", to);
+            if (stay != NULL) {
+                label(L, s->line, stay);
+                free(stay);
+            }
+        }
+        free(to);
+        break;
+    }
+
+    case S_ASM: {
+        int i;
+
+        for (i = 0; i < s->nraw; i++) {
+            Step st = new_step(L_RAW, s->raw_line[i], 0);
+
+            st.text = s->raw[i];
+            st.amount = s->line;
+            add_step(L, st);
+        }
+        /* Test build: junk in what the block changes, but its result. */
+        for (i = 0; i < s->asm_decl->nchanges; i++)
+            if (!(s->asm_decl->has_result && s->asm_decl->changes[i] == s->asm_decl->result_reg))
+                junk(L, s->body.close_line, s->asm_decl->changes[i]);
+        break;
+    }
+
+    case S_RETURN: {
+        char *out = exit_label(L);
+
+        if (s->has_value) {
+            int next = 0;
+
+            prepare_place(L, s->line, &s->dest_place, s->scratch, s->nscratch, &next);
+            move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
+        }
+        restore_blocks(L, s->line, 0);
+        jump(L, s->line, "jmp", out);
+        free(out);
+        break;
+    }
+
+    case S_RESTORE: {
+        int r;
+
+        for (r = 0; r < REG_COUNT; r++) {
+            const Stmt *from = s->from[r];
+            int i;
+
+            if (from == NULL)
+                continue;
+            for (i = 0; i < from->nsaved; i++)
+                if (from->saved[i] == (Reg)r)
+                    op2(L, L_MOV, s->line, 64, stack_op(from->slot + i, 64),
+                        reg_op((Reg)r, 64));
+        }
+        break;
+    }
+
+    default:
+        break;                          /* lower_stmt's */
+    }
+}
+
+static OWN_FRAME void save_regs(Lower *L, const Stmt *s)
+{
+    int i;
+
+    for (i = 0; i < s->nsaved; i++)
+        op2(L, L_MOV, s->line, 64, reg_op(s->saved[i], 64), stack_op(s->slot + i, 64));
+}
+
+static void lower_stmt(Lower *L, Stmt *s)
+{
+    switch (s->kind) {
     case S_JUMP: {
         /* J { body }: the jump goes past the body.
          * J { body } else { other }: the jump goes to the else block. */
@@ -2505,75 +2605,12 @@ static void lower_stmt(Lower *L, Stmt *s)
         break;
     }
 
-    case S_BREAK:
-    case S_CONTINUE: {
-        char *to = label_name(L, "loop", s->target->number,
-                              s->kind == S_BREAK ? "_end" : "");
-        int from = blocks_inside(L, s->target);
-
-        if (from == L->nblocks) {
-            jump(L, s->line, s->jump != NULL ? s->jump : "jmp", to);
-        } else {
-            /* Leaving preserve blocks: put their registers back first.
-             * With a jump, the putting back happens only if it is taken. */
-            char *stay = NULL;
-
-            if (s->jump != NULL) {
-                stay = label_name(L, "skip", ++L->jumps, "");
-                jump(L, s->line, opposite_jump(s->jump, s->line), stay);
-            }
-            restore_blocks(L, s->line, from);
-            jump(L, s->line, "jmp", to);
-            if (stay != NULL) {
-                label(L, s->line, stay);
-                free(stay);
-            }
-        }
-        free(to);
-        break;
-    }
-
     case S_PRINT:
         lower_block(L, &s->body);
         break;
 
-    case S_ASM: {
-        int i;
-
-        for (i = 0; i < s->nraw; i++) {
-            Step st = new_step(L_RAW, s->raw_line[i], 0);
-
-            st.text = s->raw[i];
-            st.amount = s->line;
-            add_step(L, st);
-        }
-        /* Test build: junk in what the block changes, but its result. */
-        for (i = 0; i < s->asm_decl->nchanges; i++)
-            if (!(s->asm_decl->has_result && s->asm_decl->changes[i] == s->asm_decl->result_reg))
-                junk(L, s->body.close_line, s->asm_decl->changes[i]);
-        break;
-    }
-
-    case S_RETURN: {
-        char *out = exit_label(L);
-
-        if (s->has_value) {
-            int next = 0;
-
-            prepare_place(L, s->line, &s->dest_place, s->scratch, s->nscratch, &next);
-            move_value(L, s->line, &s->dest_place, &s->result_place, REG_NONE);
-        }
-        restore_blocks(L, s->line, 0);
-        jump(L, s->line, "jmp", out);
-        free(out);
-        break;
-    }
-
-    case S_PRESERVE: {
-        int i;
-
-        for (i = 0; i < s->nsaved; i++)
-            op2(L, L_MOV, s->line, 64, reg_op(s->saved[i], 64), stack_op(s->slot + i, 64));
+    case S_PRESERVE:
+        save_regs(L, s);
         if (s->has_block) {
             L->blocks = xrealloc(L->blocks, (L->nblocks + 1) * sizeof *L->blocks);
             L->blocks[L->nblocks].stmt = s;
@@ -2585,24 +2622,6 @@ static void lower_stmt(Lower *L, Stmt *s)
                 restore_one(L, s->body.close_line, s);
         }
         break;
-    }
-
-    case S_RESTORE: {
-        int r;
-
-        for (r = 0; r < REG_COUNT; r++) {
-            const Stmt *from = s->from[r];
-            int i;
-
-            if (from == NULL)
-                continue;
-            for (i = 0; i < from->nsaved; i++)
-                if (from->saved[i] == (Reg)r)
-                    op2(L, L_MOV, s->line, 64, stack_op(from->slot + i, 64),
-                        reg_op((Reg)r, 64));
-        }
-        break;
-    }
 
     case S_IF: {
         IfState st;
@@ -2631,6 +2650,10 @@ static void lower_stmt(Lower *L, Stmt *s)
         free(end);
         break;
     }
+
+    default:
+        lower_simple(L, s);
+        break;
     }
 }
 
@@ -3056,7 +3079,8 @@ static void leave_out_texts(Lowered *low, int is_library)
                     if (low->data[k].unused && line_names(s->text, low->data[k].name))
                         use_text(low, low->data[k].name);
             use_text(low, s->src.name);
-            use_text(low, s->src2.name);
+            if (s->src2 != NULL)
+                use_text(low, s->src2->name);
             use_text(low, s->dst.name);
         }
     for (i = 0; i < low->nvars; i++)

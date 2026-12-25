@@ -46,7 +46,34 @@ typedef struct {
 typedef struct {
     OutLine *lines;
     int count;
+    int passing;    /* only the last line is kept: each is written to TO, or left
+                       out if that is NULL, when the next one comes */
+    FILE *to;
 } Output;
+
+static OutLine *newest(const Output *out)
+{
+    return &out->lines[out->passing ? 0 : out->count - 1];
+}
+
+/* When only the last line is kept: it is done. */
+static void pass_line(Output *out)
+{
+    OutLine *l = out->lines;
+
+    if (out->count == 0)
+        return;
+    if (out->to != NULL) {
+        if (l->is_label)
+            fprintf(out->to, "%s:\n", l->op);
+        else if (l->args[0] == '\0')
+            fprintf(out->to, "\t%s\n", l->op);
+        else
+            fprintf(out->to, "\t%s\t%s\n", l->op, l->args);
+    }
+    free(l->op);
+    free(l->args);
+}
 
 /* The source file the lines emitted now belong to. */
 static int cur_file = 1;
@@ -67,8 +94,12 @@ static void emit(Output *out, int tag, int hidden, const char *op, const char *f
     vsnprintf(args, (size_t)n + 1, fmt, ap);
     va_end(ap);
 
-    out->lines = grow_one(out->lines, (size_t)out->count, sizeof *out->lines);
-    l = &out->lines[out->count++];
+    if (out->passing)
+        pass_line(out);
+    if (!out->passing || out->count == 0)
+        out->lines = grow_one(out->lines, (size_t)out->count, sizeof *out->lines);
+    out->count++;
+    l = newest(out);
     l->tag = tag;
     l->file = cur_file;
     l->hidden = hidden;
@@ -81,7 +112,7 @@ static void emit(Output *out, int tag, int hidden, const char *op, const char *f
 static void emit_label(Output *out, int tag, const char *name)
 {
     emit(out, tag, 0, name, "");
-    out->lines[out->count - 1].is_label = 1;
+    newest(out)->is_label = 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -327,7 +358,7 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         break;
     case L_IMUL3:
         emit(out, s->line, 0, sized("imul", s->bits), "%s, %s, %s",
-             operand(&s->src), operand(&s->src2), operand(&s->dst));
+             operand(&s->src), operand(s->src2), operand(&s->dst));
         break;
     case L_INC: case L_DEC: case L_NEG: case L_NOT:
         emit(out, s->line, 0, sized(names[s->kind], s->bits), "%s", operand(&s->dst));
@@ -402,7 +433,7 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
         while (*text == ' ' || *text == '\t')
             text++;
         emit(out, s->line, 0, text, "");
-        out->lines[out->count - 1].asm_line = s->amount;
+        newest(out)->asm_line = s->amount;
         break;
     }
     case L_PUSHF:
@@ -794,7 +825,7 @@ static const char *map_label(int number)
 static int emit_map_label(Output *out, int tag)
 {
     emit(out, tag, 1, map_label(++nmap_labels), "");
-    out->lines[out->count - 1].is_label = 1;
+    newest(out)->is_label = 1;
     return nmap_labels;
 }
 
@@ -834,16 +865,21 @@ static void emit_map_table(Output *out, const Lowered *low, const int *func_end,
         emit_distance(out, low, map_label(mark_label[i]));
 }
 
-/* Build the whole output as a list of lines. */
-static Output build_output(const Lowered *low)
+/* Build the whole output: a list of lines or, when PASSING, each written to TO
+ * and let go. */
+static Output build_output(const Lowered *low, int passing, FILE *to)
 {
     int *func_end = xmalloc((size_t)(low->nfuncs + 1) * sizeof *func_end);
     int *mark_label = NULL;
-    Output out = { NULL, 0 };
+    Output out;
     char *path = quote_bytes(low->path, (int)strlen(low->path));
     char *done = xmalloc((size_t)low->ndata + 1);   /* strings already written */
     int i, j, first;
 
+    out.lines = NULL;
+    out.count = 0;
+    out.passing = passing;
+    out.to = to;
     memset(done, 0, (size_t)low->ndata + 1);
     marks.mark = NULL;
     marks.count = 0;
@@ -1004,6 +1040,8 @@ static Output build_output(const Lowered *low)
      * source line, so "jp10 asm" shows it at the end. */
     emit(&out, 0, 0, ".section", ".note.GNU-stack,\"\",@progbits");
     free(done);
+    if (out.passing)
+        pass_line(&out);
     return out;
 }
 
@@ -1013,30 +1051,18 @@ static Output build_output(const Lowered *low)
 
 void write_gas(FILE *f, const Lowered *low)
 {
-    Output out = build_output(low);
-    int i;
-
-    for (i = 0; i < out.count; i++) {
-        const OutLine *l = &out.lines[i];
-
-        if (l->is_label)
-            fprintf(f, "%s:\n", l->op);
-        else if (l->args[0] == '\0')
-            fprintf(f, "\t%s\n", l->op);
-        else
-            fprintf(f, "\t%s\t%s\n", l->op, l->args);
-    }
+    free(build_output(low, 1, f).lines);
 }
 
 MapMarks map_marks(const Lowered *low)
 {
-    build_output(low);
+    free(build_output(low, 1, NULL).lines);
     return marks;
 }
 
 GasPlace gas_place(const Lowered *low, int n)
 {
-    Output out = build_output(low);     /* each of its lines is one of the file */
+    Output out = build_output(low, 0, NULL);     /* each of its lines is one of the file */
     GasPlace at = { NULL, 0, 0, NULL };
     int first = n - 1, last = n - 1, i, k;
     size_t size;
@@ -1084,7 +1110,7 @@ GasPlace gas_place(const Lowered *low, int n)
 
 void write_listing(FILE *f, const Lowered *low, const Source *src)
 {
-    Output out = build_output(low);
+    Output out = build_output(low, 0, NULL);
     int line, i;
 
     for (line = 1; line <= src->nlines; line++) {

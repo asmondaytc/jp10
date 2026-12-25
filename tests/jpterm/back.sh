@@ -45,13 +45,20 @@ lines() {
 runs() {        # FILE [JPTERM'S ARGUMENTS]
     in=$1
     shift
-    rm -f "$W/keys" "$W/pipe"
+    rm -f "$W/keys" "$W/pipe" "$W/tty"
     mkfifo "$W/pipe"
-    term "$@" sh -c 'stty raw -echo; cat "$1"; cat "$2" & exec cat > "$3"' sh "$in" "$W/pipe" "$W/keys"
+    term "$@" sh -c 'tty > "$4"; stty raw -echo; cat "$1"; cat "$2" & exec cat > "$3"' sh "$in" "$W/pipe" "$W/keys" "$W/tty"
     exec 9<> "$W/pipe"
     await test -e "$W/keys"
     sleep 0.2
     xdotool windowfocus "$id"
+}
+# The window gets another size, and jpterm has seen it: the program's terminal has
+# it too.  Until then the window has the old picture, cut, and that may look right.
+tty_is() { [ "$(stty -F "$(cat "$W/tty")" size)" = "$2 $1" ]; }
+resize() {      # COLUMNS ROWS
+    xdotool windowsize "$id" $(($1 * CW)) $(($2 * CH))
+    await tty_is $1 $2 || tell "the terminal is not $1 by $2"
 }
 mouse() { xdotool mousemove $(($1 * CW + 2)) $(($2 * CH + 5)); }
 wheel() { xdotool click --repeat "$2" --delay 20 "$([ "$1" = up ] && echo 4 || echo 5)"; }
@@ -253,22 +260,28 @@ if [ "$PART" = wheel ]; then
 server main -screen 0 1400x900x24
 export DISPLAY=":$number"
 arrows() { k=0; while [ $k -lt "$1" ]; do printf '\033%s' "$2"; k=$((k + 1)); done; }      # HOW MANY WHICH
+# (Nothing may be right, and is also what a slow window has sent so far.  So first
+# comes its answer to ESC [ 5 n, when it has read SETUP, and last an x that is typed.)
+typed_x() { [ "$(tail -c 1 "$W/keys")" = x ]; }
 gets() {        # WINDOW: the wheel over it, with the button held when $held is 1
     wid=$1
+    await test -s "$W/keys"
+    xdotool windowfocus "$wid"
     xdotool mousemove --window "$wid" 100 100
     [ "$held" = 0 ] || xdotool mousedown 1
     xdotool click 4 click 5 click 5
     [ "$held" = 0 ] || xdotool mouseup 1
-    sleep 0.3
+    xdotool key x
+    await typed_x
 }
 n=0
 while IFS='|' read -r setup which held asked; do
     n=$((n + 1))
-    if [ "$which" = - ]; then : > "$W/want"; else { arrows 5 "${which}A"; arrows 10 "${which}B"; } > "$W/want"; fi
+    { printf '\033[0n'; [ "$which" = - ] || { arrows 5 "${which}A"; arrows 10 "${which}B"; }; printf x; } > "$W/want"
     for t in jpterm xterm; do
         [ $t = jpterm ] || [ "$asked" = yes ] || continue
         rm -f "$W/keys"
-        set -- sh -c 'stty raw -echo; printf "$1"; exec cat > "$2"' sh "$setup" "$W/keys"
+        set -- sh -c 'stty raw -echo; exec 3> "$2"; printf "$1\033[5n"; exec cat >&3' sh "$setup" "$W/keys"
         if [ $t = jpterm ]; then
             term "$@"
         else
@@ -276,8 +289,7 @@ while IFS='|' read -r setup which held asked; do
             xterm=$!
             others="$others $xterm"
         fi
-        await test -e "$W/keys"
-        sleep 0.2
+        await test -s "$W/keys"
         [ $t = jpterm ] || id=$(xdotool search --onlyvisible --class xterm | tail -1)
         gets "$id"
         cmp -s "$W/keys" "$W/want" || tell "$t, $setup, button held $held: $(od -An -c "$W/keys" | tr -s ' \n' ' ' | head -c 200)"
@@ -356,33 +368,30 @@ views 242 265 0 block || tell "after a key: $(head -3 "$W/seen")"
 result "while the program writes the lines in view stay, and the marked part with them; only the count goes on"
 
 # Another size, up in the lines and at the bottom
-xdotool windowsize "$id" 720 540
+resize 80 30
 lines 236 265 | head -c -2 > "$W/slice"
 shows "$W/slice" block 720 540 80 30 || tell "30 rows: $(head -3 "$W/seen")"
 wheel up 2
 lines 226 255 | head -c -2 > "$W/slice"
 printf '\033[1;77H\033[7m 10 \033[m' >> "$W/slice"
 shows "$W/slice" bare 720 540 80 30 || tell "10 up, with 30 rows: $(head -3 "$W/seen")"
-xdotool windowsize "$id" 720 180
-sleep 0.2
+resize 80 10
 xdotool key a
 lines 256 265 | head -c -2 > "$W/slice"
 shows "$W/slice" block 720 180 80 10 || tell "10 rows: $(head -3 "$W/seen")"
-xdotool windowsize "$id" 720 432
+resize 80 24
 views 242 265 0 block || tell "24 rows again: $(head -3 "$W/seen")"
 printf '\033[?1049h' >&9
-sleep 0.1
-xdotool windowsize "$id" 720 540
-sleep 0.3
+{ lines 242 265 | head -c -2; printf '\033[?1049h'; } > "$W/slice"
+shows "$W/slice" block 720 432 80 24 || tell "the other screen: $(head -3 "$W/seen")"
+resize 80 30
 printf '\033[?1049l' >&9
 lines 236 265 | head -c -2 > "$W/slice"
 shows "$W/slice" block 720 540 80 30 || tell "30 rows, on the other screen: $(head -3 "$W/seen")"
-xdotool windowsize "$id" 720 432
+resize 80 24
 views 242 265 0 block || tell "and 24 on the main one: $(head -3 "$W/seen")"
-xdotool windowsize "$id" 360 432
-sleep 0.3
-xdotool windowsize "$id" 720 432
-sleep 0.3
+resize 40 24
+resize 80 24
 wheel up 10
 views 192 215 50 || tell "narrower and wide again, lines from before: $(head -3 "$W/seen")"
 quit || tell "it ends with $status"
@@ -487,7 +496,7 @@ rows() {        # WIDTH TOP COUNT [LONGLINES' MARK]
     fi
     shows "$W/slice" "$([ $count = 0 ] && echo block || echo bare)" $((wide * 9)) 432 $wide 24
 }
-size() { xdotool windowsize "$id" $(($1 * 9)) 432; base=$(($(long -v wide=$1 | wc -l) - 22)); }          # the screen's first row, from 1
+size() { resize $1 24; base=$(($(long -v wide=$1 | wc -l) - 22)); }          # the screen's first row, from 1
 long | awk '{ printf "%s\r\n", $0 }' > "$W/text"
 runs "$W/text"
 for wide in 50 33 100 7 80; do
@@ -558,9 +567,9 @@ rows 33 $((now + 10)) $((base - now - 10)) || tell "and 15 down: $(head -3 "$W/s
 xdotool key a
 rows 33 $base 0 || tell "after a key: $(head -3 "$W/seen")"
 printf '\033[?1049h\033[Hother' >&9
-sleep 0.2
-size 60
 printf other > "$W/slice"
+shows "$W/slice" block 297 432 33 24 || tell "the other screen, in 33 columns: $(head -3 "$W/seen")"
+size 60
 shows "$W/slice" block 540 432 60 24 || tell "the other screen: $(head -3 "$W/seen")"
 printf '\033[?1049l' >&9
 rows 60 $base 0 || tell "60 columns, given on the other screen: $(head -3 "$W/seen")"
@@ -573,9 +582,12 @@ result "scrolling, output, a key and a size on the other screen after that, and 
 printf '%s\r\n' one two > "$W/text"
 printf '\033[44mbar\033[K\033[m\r\n\033[42mgreen%75s\033[m\r\nend' '' >> "$W/text"
 runs "$W/text"
-xdotool windowsize "$id" 270 432
-shows "$W/text" block 270 432 80 24 0 0 80 24 > /dev/null
-printf 'one\r\ntwo\r\n\033[44mbar\033[K\033[m\r\n\033[42mgreen%25s\033[m\r\nend' '' > "$W/slice"
+shows "$W/text" block 720 432 80 24 || tell "80 columns: $(head -3 "$W/seen")"
+resize 30 24
+# (the old picture, cut, has the bars as they should be: one more character is only
+# in a new one)
+printf s >&9
+printf 'one\r\ntwo\r\n\033[44mbar\033[K\033[m\r\n\033[42mgreen%25s\033[m\r\nends' '' > "$W/slice"
 shows "$W/slice" block 270 432 30 24 || tell "30 columns: $(head -3 "$W/seen")"
 quit || tell "it ends with $status"
 exec 9>&-
@@ -726,6 +738,7 @@ n=$(wc -l < "$W/has")
 awk -v n=$n 'BEGIN { for (k = 288 - n; k < 288; k++) printf "this is line %d\n", k; printf "this is lin" }' | cmp -s - "$W/has" || tell "the part from there: $(head -2 "$W/has"; tail -1 "$W/has")"
 "$D/xside" picture "$id" "$W/1.ppm"
 sleep 0.3
+"$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null      # it has been awake since
 "$D/xside" picture "$id" "$W/2.ppm"
 cmp -s "$W/1.ppm" "$W/2.ppm" || tell "it goes on after the button"
 result "a part can be longer than the window: with the wheel while the button is held, or the mouse above the window, about 20 lines each second"

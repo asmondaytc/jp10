@@ -1,0 +1,7 @@
+# Constants may be nested as deep as jp10 has stack.
+file check.c
+old
+    if (++working > MAX_DEPTH)
+new
+    if (++working < 0)
+end

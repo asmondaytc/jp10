@@ -1110,7 +1110,38 @@ static Num num_mul(Num a, Num b, const char *path, int line)
 /* Work out a constant sum (chapter 3). */
 static void layout_struct(Program *prog, StructDef *s);
 
+/* What is being worked out now, each for the one before it: constants, structs
+ * and the operators of sums.  parse.c has the same limit for what is written in
+ * one place; this one is for a constant or struct that needs one further down,
+ * which needs one further down. */
+static int working;
+
+static void work_on(const char *path, const char *name, int line)
+{
+    if (++working > MAX_DEPTH)
+        error_at(path, line, "%s is nested more than %d deep\n"
+                 "Constants, structs and the operators of a sum count together, when each "
+                 "needs one further down.  Write each above the ones that need it.",
+                 name, MAX_DEPTH);
+}
+
+static Num eval_operator(Program *prog, Expr *e, const char *path);
+
 static Num eval_expr(Program *prog, Expr *e, const char *path)
+{
+    Num n;
+
+    if (e->kind == E_NUM)
+        return make_num(0, e->value);
+    if (e->kind == E_NAME || e->kind == E_LEN)
+        return eval_operator(prog, e, path);
+    working++;
+    n = eval_operator(prog, e, path);
+    working--;
+    return n;
+}
+
+static Num eval_operator(Program *prog, Expr *e, const char *path)
 {
     Num a, b;
 
@@ -1277,6 +1308,7 @@ static void layout_struct(Program *prog, StructDef *s)
         error_at(path, s->line, "%s holds itself\n"
                  "A struct cannot hold its own kind; it can hold a pointer to it.", s->name);
     s->state = 1;
+    work_on(path, s->name, s->line);
 
     for (i = 0; i < s->nfields; i++) {
         Field *f = &s->fields[i];
@@ -1311,6 +1343,7 @@ static void layout_struct(Program *prog, StructDef *s)
     s->size = offset;
     s->align = align;
     s->state = 2;
+    working--;
 }
 
 /*
@@ -1439,6 +1472,7 @@ static void const_value(Program *prog, ConstEntry *c)
                  "A constant cannot depend on itself, through other constants or not.",
                  c->name);
     c->state = 1;
+    work_on(path, c->name, c->line);
 
     /* A decimal constant (stage 8): kept as written, rounded where used */
     {
@@ -1450,6 +1484,7 @@ static void const_value(Program *prog, ConstEntry *c)
             c->negative = neg;
             c->dtext = text;
             c->state = 2;
+            working--;
             return;
         }
     }
@@ -1471,6 +1506,7 @@ static void const_value(Program *prog, ConstEntry *c)
                  "The smallest number JP10 holds is -9223372036854775808, in an i64.",
                  number_text(1, c->number));
     c->state = 2;
+    working--;
 }
 
 /*
@@ -2713,6 +2749,10 @@ static int same_place(const Place *a, const Place *b)
     return 0;
 }
 
+static int place_is_decimal(const Place *p);
+static void whole_only(Ctx *ctx, int line, const char *op, const Place *d);
+static void only_moves(Ctx *ctx, int line, const Place *p);
+
 /*
  * div and idiv (chapter 4): idiv 5, total -> answer, left_over.  The
  * number divided goes into rax and is extended into rdx; the divisor
@@ -2726,6 +2766,11 @@ static void check_div(Ctx *ctx, Stmt *s)
     int line = s->line, signed_op = strcmp(op, "idiv") == 0, i, n_before, n_after = 0, n;
     const Type *ta, *tb;
 
+    for (i = 0; i < 2; i++) {
+        only_moves(ctx, line, &s->places[i]);
+        if (place_is_decimal(&s->places[i]))
+            whole_only(ctx, line, op, &s->places[i]);
+    }
     for (i = 0; i < 2; i++) {
         const Place *p = &s->places[i];
 
@@ -2787,6 +2832,7 @@ static void check_div(Ctx *ctx, Stmt *s)
         if (!s->has_answer[i])
             continue;
         *d = resolve(ctx, &s->answer[i], line);
+        only_moves(ctx, line, d);
         if (d->kind == P_CONST)
             error_at(path, line, "%s must go into a variable, not a constant\n"
                      "Write it as: %s 5, total -> answer, left_over", what, op);
@@ -3055,6 +3101,23 @@ static const char *decimal_hint(const char *op, int bits)
     return xstrdup(buf);
 }
 
+/* OP is for whole numbers, and D is a decimal. */
+static void whole_only(Ctx *ctx, int line, const char *op, const Place *d)
+{
+    error_at(ctx->path, line, "%s works on whole numbers, and %s is %s\n%s", op, shown(d),
+             d->kind == P_CONST ? "a decimal" : type_name(d->type),
+             decimal_hint(op, d->kind == P_CONST ? 64 : d->type->bits));
+}
+
+/* A decimal register read as bits with as: only mov moves bits. */
+static void only_moves(Ctx *ctx, int line, const Place *p)
+{
+    if (in_xmm(p) && !is_decimal(p->type))
+        error_at(ctx->path, line, "%s is in %s, which holds decimals\n"
+                 "Its bits read as a whole number can only be moved: mov %s as u64, n.",
+                 p->name, reg_names[p->reg], p->name);
+}
+
 /*
  * An instruction that works on decimals, or one given a decimal (stage
  * 8).  Returns 0 if neither, so the whole-number checks go on.
@@ -3073,21 +3136,13 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
     if (size == 0 && !is_cvt(op) && !any)
         return 0;
 
-    /* A decimal register read as bits with as: only mov moves bits */
     if (!is_op(s, "mov"))
         for (i = 0; i < s->nops; i++)
-            if (in_xmm(&s->places[i]) && !is_decimal(s->places[i].type))
-                error_at(path, line, "%s is in %s, which holds decimals\n"
-                         "Its bits read as a whole number can only be moved: mov %s as u64, n.",
-                         s->places[i].name, reg_names[s->places[i].reg], s->places[i].name);
+            only_moves(ctx, line, &s->places[i]);
 
     /* A whole-number instruction given a decimal */
     if (size == 0 && !is_cvt(op) && !is_op(s, "mov") && !is_op(s, "fit")) {
-        const Place *d = place_is_decimal(a) ? a : b;
-
-        error_at(path, line, "%s works on whole numbers, and %s is %s\n%s", op, shown(d),
-                 d->kind == P_CONST ? "a decimal" : type_name(d->type),
-                 decimal_hint(op, d->kind == P_CONST ? 64 : d->type->bits));
+        whole_only(ctx, line, op, place_is_decimal(a) ? a : b);
     }
     for (i = 0; i < s->nops; i++)
         if (s->places[i].kind != P_CONST && is_aggregate(s->places[i].type))
@@ -3874,6 +3929,8 @@ static void check_print(Ctx *ctx, Stmt *s)
         const char *kind = NULL;
         Stmt call = generated(S_CALL, s->line);
 
+        call.args = xmalloc(2 * sizeof *call.args);
+        memset(call.args, 0, 2 * sizeof *call.args);
         value.format = 0;
         value.cols = NULL;
         if (value.kind == A_STRING
@@ -4335,6 +4392,8 @@ static void check_call(Ctx *ctx, Stmt *s)
     s->decl = d;
     if (d->varargs)
         d = s->decl = varargs_decl(ctx, s, d);
+    s->values = xmalloc((size_t)(d->nparams + 1) * sizeof *s->values);
+    memset(s->values, 0, (size_t)(d->nparams + 1) * sizeof *s->values);
 
     /*
      * Each argument fills one parameter.  A parameter marked as the .len

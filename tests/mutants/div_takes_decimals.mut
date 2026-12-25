@@ -1,0 +1,9 @@
+# div divides the bits of a decimal.
+file check.c
+old
+        if (place_is_decimal(&s->places[i]))
+            whole_only(ctx, line, op, &s->places[i]);
+new
+        if (place_is_decimal(&s->places[i]) && signed_op)
+            whole_only(ctx, line, op, &s->places[i]);
+end

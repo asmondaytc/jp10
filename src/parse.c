@@ -71,7 +71,23 @@ typedef struct {
     int public_entry;   /* the entry being read was marked public (stage 7) */
     const Source *src;  /* the file's lines, for a link line; NULL for the
                            declarations file */
+    int depth;          /* blocks, parentheses and signs that are open here */
 } Parser;
+
+/* Something is depth deep here: is that too much? */
+static void check_depth(const Parser *p, int line, int depth)
+{
+    if (depth > MAX_DEPTH)
+        error_at(p->path, line, "this is nested more than %d deep\n"
+                 "Blocks, parentheses, signs and the operators of a sum count together.  Move "
+                 "some of it to a function or a constant of its own.", MAX_DEPTH);
+}
+
+/* One more is open, until p->depth goes down again. */
+static void deeper(Parser *p, int line)
+{
+    check_depth(p, line, ++p->depth);
+}
 
 /* ------------------------------------------------------------------ */
 /* Looking at tokens                                                  */
@@ -294,6 +310,18 @@ static Expr *new_expr(ExprKind kind, int line)
 
 static Expr *parse_sum(Parser *p);
 
+/* An operator or a sign, now that what it works on is read. */
+static Expr *join(Parser *p, Expr *op, Expr *a, Expr *b)
+{
+    op->a = a;
+    op->b = b;
+    op->depth = a->depth + 1;
+    if (b != NULL && b->depth >= op->depth)
+        op->depth = b->depth + 1;
+    check_depth(p, op->line, p->depth + op->depth);
+    return op;
+}
+
 /* A number, a constant, name.len, sizeof(T), offsetof(S, f), -x, or ( sum ) */
 static Expr *parse_term_expr(Parser *p)
 {
@@ -301,12 +329,15 @@ static Expr *parse_term_expr(Parser *p)
     Expr *e;
 
     if (is_punct(t, '-')) {
-        e = new_expr(E_NEG, t->line);
-        e->a = parse_term_expr(p);
-        return e;
+        deeper(p, t->line);
+        e = parse_term_expr(p);
+        p->depth--;
+        return join(p, new_expr(E_NEG, t->line), e, NULL);
     }
     if (is_punct(t, '(')) {
+        deeper(p, t->line);
         e = parse_sum(p);
+        p->depth--;
         t = next(p);
         if (!is_punct(t, ')'))
             error_at(p->path, t->line, "expected ) to close the sum, found %s\n"
@@ -330,7 +361,11 @@ static Expr *parse_term_expr(Parser *p)
             error_at(p->path, u->line, "expected ( after sizeof, found %s\n"
                      "Write it as: sizeof(Item)", describe(u));
         e = new_expr(E_SIZEOF, t->line);
+        deeper(p, t->line);
         e->type = parse_type(p, 0);
+        p->depth--;
+        if (e->type->count_expr != NULL)
+            e->depth = e->type->count_expr->depth + 1;
         u = next(p);
         if (!is_punct(u, ')'))
             error_at(p->path, u->line, "expected ) after the type, found %s\n"
@@ -394,9 +429,7 @@ static Expr *parse_product(Parser *p)
         Token *t = next(p);
         Expr *op = new_expr(t->text[0] == '*' ? E_MUL : E_DIV, t->line);
 
-        op->a = e;
-        op->b = parse_term_expr(p);
-        e = op;
+        e = join(p, op, e, parse_term_expr(p));
     }
     return e;
 }
@@ -409,9 +442,7 @@ static Expr *parse_sum(Parser *p)
         Token *t = next(p);
         Expr *op = new_expr(t->text[0] == '+' ? E_ADD : E_SUB, t->line);
 
-        op->a = e;
-        op->b = parse_product(p);
-        e = op;
+        e = join(p, op, e, parse_product(p));
     }
     return e;
 }
@@ -554,7 +585,9 @@ static void parse_operand(Parser *p, Arg *a, const char *what)
                                    && (k->kind == T_NUMBER || k->kind == T_WORD)
                                    && is_punct(peek_at(p, 3), ']');
 
+                        deeper(p, u->line);
                         parse_operand(p, acc.index, "an index");
+                        p->depth--;
                         acc.index->name_plus = plus;
                     }
                     if (acc.index->kind == A_STRING || acc.index->npath > 0
@@ -1373,21 +1406,23 @@ static void parse_functions_section(Parser *p, Program *prog)
 
 static void parse_block(Parser *p, Block *b, const char *owner, int open_line);
 
-static void add_stmt(Block *b, Stmt s)
+static void add_stmt(Block *b, const Stmt *s)
 {
     b->stmts = grow_one(b->stmts, (size_t)b->n, sizeof *b->stmts);   /* as check.c's append */
-    b->stmts[b->n++] = s;
+    b->stmts[b->n++] = *s;
 }
 
-static Stmt new_stmt(StmtKind kind, int line)
+/* (A Stmt is 10 KB, and blocks may be deep in each other: so it is not on
+ * jp10's own stack while what is in it is read.) */
+static Stmt *new_stmt(StmtKind kind, int line)
 {
-    Stmt s;
+    Stmt *s = xmalloc(sizeof *s);
 
-    memset(&s, 0, sizeof s);
-    s.kind = kind;
-    s.line = line;
-    s.via = REG_NONE;
-    s.xscratch = REG_NONE;
+    memset(s, 0, sizeof *s);
+    s->kind = kind;
+    s->line = line;
+    s->via = REG_NONE;
+    s->xscratch = REG_NONE;
     return s;
 }
 
@@ -1409,7 +1444,9 @@ static void open_block(Parser *p, Block *b, const char *owner, const char *examp
     if (!is_punct(t, '{'))
         error_at(p->path, t->line, "expected { after %s, found %s\n"
                  "Write it as: %s", owner, describe(t), example);
+    deeper(p, t->line);
     parse_block(p, b, owner, t->line);
+    p->depth--;
 }
 
 static void parse_call(Parser *p, Stmt *s)
@@ -1446,6 +1483,8 @@ static void parse_call(Parser *p, Stmt *s)
                      "%s", MAX_ARGS, is_print ? "print takes at most 32.  Split it into "
                      "two prints." : "No function takes that many.  Check its declaration.");
         snprintf(what, sizeof what, "argument %d", s->nargs + 1);
+        s->args = xrealloc(s->args, (size_t)(s->nargs + 1) * sizeof *s->args);
+        memset(&s->args[s->nargs], 0, sizeof *s->args);
 
         /* Inside print: char(c), width(n, cols) and hex(n) (chapter 5). */
         if (is_print && w->kind == T_WORD && is_punct(peek_at(p, 1), '(')
@@ -1717,8 +1756,9 @@ static Cond *parse_term(Parser *p)
         Cond *c;
         Token *t;
 
-        next(p);
+        deeper(p, next(p)->line);
         c = parse_cond(p);
+        p->depth--;
         t = next(p);
         if (!is_punct(t, ')'))
             error_at(p->path, t->line, "expected ) to close the group, found %s\n"
@@ -1776,20 +1816,21 @@ static void parse_return(Parser *p, Block *b, Stmt *s)
     s->kind = S_RETURN;
     if (t->kind == T_WORD && !is_word(t, "sizeof") && !is_word(t, "offsetof")
         && is_punct(peek_at(p, 1), '(')) {
-        Stmt call = new_stmt(S_CALL, s->line);
+        Stmt *call = new_stmt(S_CALL, s->line);
 
-        parse_call(p, &call);
+        parse_call(p, call);
         if (is_word(peek(p), "as")) {
             next(p);
-            call.result_as = parse_type(p, 1);
+            call->result_as = parse_type(p, 1);
         }
-        call.has_dest = 1;
-        call.dest.kind = A_RESULT;
-        call.dest.line = s->line;
+        call->has_dest = 1;
+        call->dest.kind = A_RESULT;
+        call->dest.line = s->line;
         s->has_value = 1;
-        s->value = call.dest;
+        s->value = call->dest;
         expect_stmt_end(p, "the call");
         add_stmt(b, call);
+        free(call);
         return;
     }
     if (!at_line_end(p) && !is_punct(peek(p), '}')) {
@@ -2050,32 +2091,32 @@ static void parse_if(Parser *p, Stmt *s)
 static void parse_statement(Parser *p, Block *b)
 {
     Token *t = peek(p);
-    Stmt s = new_stmt(S_CALL, t->line);
+    Stmt *s = new_stmt(S_CALL, t->line);
 
     if (is_word(t, "call")) {
         next(p);
-        parse_call(p, &s);
+        parse_call(p, s);
         expect_stmt_end(p, "the call");
     } else if (t->kind == T_WORD && (in_list(one_operand_ops, t->text)
                                      || in_list(two_operand_ops, t->text))) {
-        s.kind = S_OP;
-        parse_op(p, &s);
+        s->kind = S_OP;
+        parse_op(p, s);
     } else if (is_jump_word(t)) {
-        parse_jump(p, &s);
+        parse_jump(p, s);
     } else if (is_word(t, "loop")) {
-        parse_loop(p, &s);
+        parse_loop(p, s);
     } else if (is_word(t, "break") || is_word(t, "continue")) {
-        parse_break(p, &s);
+        parse_break(p, s);
     } else if (is_word(t, "if")) {
-        parse_if(p, &s);
+        parse_if(p, s);
     } else if (is_word(t, "return")) {
-        parse_return(p, b, &s);
+        parse_return(p, b, s);
     } else if (is_word(t, "asm")) {
-        parse_asm(p, &s);
+        parse_asm(p, s);
     } else if (is_word(t, "preserve")) {
-        parse_preserve(p, &s);
+        parse_preserve(p, s);
     } else if (is_word(t, "restore")) {
-        parse_restore(p, &s);
+        parse_restore(p, s);
     } else if (is_word(t, "else")) {
         error_at(p->path, t->line, "else must follow the } of a jump block or an if\n"
                  "Write it on the same line: } else {");
@@ -2102,6 +2143,7 @@ static void parse_statement(Parser *p, Block *b)
                  "preserve or restore.", describe(t));
     }
     add_stmt(b, s);
+    free(s);
 }
 
 /* The statements of a block, up to and including its closing }. */
@@ -2264,6 +2306,7 @@ Program *parse_program(const Source *src, const TokenList *toks)
     p.pos = 0;
     p.path = toks->path;
     p.public_entry = 0;
+    p.depth = 0;
     p.src = src;
 
     /* program NAME, or library NAME (chapter 5) */
@@ -2431,7 +2474,9 @@ static Type *parse_base_type(Parser *p, int allow_reads)
         ty->reads = reads;
         /* what it points to may be a reads pointer: *reads *u8, a list of
          * texts that cannot be changed (after 1.0.1) */
+        deeper(p, t->line);
         ty->to = parse_base_type(p, 1);
+        p->depth--;
         ty->line = t->line;
         return ty;
     }
@@ -2669,6 +2714,7 @@ void parse_syscalls(Program *prog, const TokenList *toks)
     p.pos = 0;
     p.path = toks->path;
     p.public_entry = 0;
+    p.depth = 0;
     p.src = NULL;
 
     for (;;) {
