@@ -1017,6 +1017,61 @@ for kind in normal junk check; do
 done
 fi      # section 5
 
+# Things deep in each other: 1,000 are an ordinary program, 5,000 the most there
+# may be, and more gets its message, with the 8 MB of stack Linux gives.  And
+# 6,000 beside each other are not deep.
+deep_program() {    # KIND N: its exit status says what it worked out
+    awk -v k="$1" -v n="$2" '
+        function many(text,    i) { for (i = 0; i < n; i++) printf "%s", text }
+        BEGIN {
+            print "program deep\n\nfunctions\n    start()\n\ncode\nfunction start {"
+            print "    regs  rbx n : i32\n\n    mov 1, n"
+            if (k == "if")       { many("if n > 0 {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "else")     { many("if n = 9 {\nmov 8, n\n} else {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "jump")     { many("cmp 0, n\njle {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "preserve") { many("preserve r12 {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "(")        { printf "mov "; many("("); printf "2"; many(")"); print ", n" }
+            if (k == "-")        { printf "mov "; many("- "); print "2, n" }
+            if (k == "+")        { printf "mov 2"; many(" + 0"); print ", n" }
+            if (k == "test")     { printf "if "; many("("); printf "n = 1"; many(")"); print " { mov 2, n }" }
+            if (k == "&&")       { printf "if "; many("(n = 1 && "); printf "n = 1"; many(")"); print " { mov 2, n }" }
+            if (k == "beside")   { many("if n > 0 { mov (2), n }\n"); printf "if n = 2"; many(" && (n = 2)"); print " { mov (2) + (0), n }" }
+            print "    call exit(n)\n}"
+        }'
+}
+check_deep() {
+    rm -rf "$OUT/deep"
+    mkdir -p "$OUT/deep"
+    for kind in if else jump preserve "(" - + test "&&" beside; do
+        for n in 1000 5000 5001 100000; do
+            [ "$kind" != beside ] || n=6000
+            src="$OUT/deep/deep.j10"
+            deep_program "$kind" $n > "$src"
+            for how in check asm "build --check"; do
+                [ "$n $how" != "5000 build --check" ] || continue       # as asm, and slow
+                (ulimit -S -s 8192; $1 $how "$src") > "$OUT/deep/out" 2> "$OUT/deep/err"
+                status=$?
+                if [ $n -le 5000 ] || [ "$kind" = beside ]; then
+                    [ $status = 0 ] || { why="$n of $kind: jp10 $how gave $status"; return 1; }
+                else
+                    sed 's/^[^:]*:[0-9]*: //' "$OUT/deep/err" > "$OUT/deep/said"
+                    [ $status = 1 ] && cmp -s "$OUT/deep/said" - << 'END' || { why="$n of $kind: jp10 $how gave $status and another message"; return 1; }
+error: this is nested more than 5000 deep
+    Blocks, parentheses, signs and the operators of a sum count together.  Move some of it to a function or a constant of its own.
+END
+                fi
+            done
+            if [ $n = 1000 ] || [ "$kind" = beside ]; then
+                "$OUT/deep/deep"
+                status=$?
+                [ $status = 2 ] || { why="$n of $kind: the program gave $status, not 2"; return 1; }
+            fi
+            [ "$kind" != beside ] || break
+        done
+    done
+    return 0
+}
+
 # ------------------------------------------------------------------
 # 6. One failing program per error
 # ------------------------------------------------------------------
@@ -1057,6 +1112,12 @@ if [ -e tests/errors/check_no_exit ] || [ -e tests/errors/check_no_exit.s ] \
     bad "a failed build writes no files"
 else
     ok "a failed build writes no files"
+fi
+
+if check_deep "$JP10"; then
+    ok "5,000 blocks, parentheses, signs or tests in each other, and a message for more"
+else
+    bad "5,000 blocks, parentheses, signs or tests in each other, and a message for more" "$why"
 fi
 fi      # section 6
 
@@ -1665,7 +1726,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -1675,6 +1736,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
+    case $1 in */deep_*) first=deep ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac

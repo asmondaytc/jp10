@@ -1,0 +1,19 @@
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rcx a : i64
+          rdx b : i64
+
+    mov 1, n
+    if n = 1 {
+        mov a, n
+    } else {
+        mov b, n
+    }
+    call exit(0)
+}

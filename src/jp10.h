@@ -206,6 +206,7 @@ typedef struct Expr {
     Type *type;                 /* E_SIZEOF */
     const char *field;          /* E_OFFSETOF */
     struct Expr *a, *b;
+    int depth;                  /* how many of a and b are in each other below it */
 } Expr;
 
 /* A field of a struct, and its place, worked out by check.c. */
@@ -253,6 +254,14 @@ typedef struct {
     int stack_slot;     /* a C function's argument that C passes on the stack
                            (reg is REG_NONE): its 8-byte slot, 0 first */
 } Param;
+
+/* How deep blocks, parentheses, signs and the like may be in each other.  Each
+ * level takes a little of jp10's own stack, less than 1 KB in every step, and
+ * Linux gives 8 MB. */
+#define MAX_DEPTH 5000
+/* For a function with much on the stack that is called from one that calls
+ * itself: gcc would put it all into that one. */
+#define OWN_FRAME __attribute__((noinline))
 
 #define MAX_SYSCALL_PARAMS 6    /* Linux passes at most six system call arguments */
 #define MAX_PARAMS 15           /* a function: one in each register but rsp */

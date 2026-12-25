@@ -500,12 +500,9 @@ static void carry_stack_addr(Walk *w, State *st, const Place *dst, int made, int
 /* Where paths meet                                                   */
 /* ------------------------------------------------------------------ */
 
-static State unreachable(void)
+static void unreachable(State *st)
 {
-    State s;
-
-    memset(&s, 0, sizeof s);
-    return s;
+    memset(st, 0, sizeof *st);
 }
 
 static RegInfo merge_reg(RegInfo a, RegInfo b)
@@ -570,35 +567,50 @@ static Flags merge_flags(Flags a, Flags b)
     return a;
 }
 
-static State merge(State a, State b)
+/* A copy of st, or one no path reaches.  What a block holds while the blocks
+ * in it are walked is not on jp10's own stack: a State is 12 KB, and blocks may
+ * be deep in each other. */
+static State *new_state(const State *st)
+{
+    State *copy = xmalloc(sizeof *copy);
+
+    if (st != NULL)
+        *copy = *st;
+    else
+        unreachable(copy);
+    return copy;
+}
+
+static void merge(State *a, const State *b)
 {
     int i;
 
-    if (!a.reachable)
-        return b;
-    if (!b.reachable)
-        return a;
+    if (!b->reachable)
+        return;
+    if (!a->reachable) {
+        *a = *b;
+        return;
+    }
     /* A copy that one path lacks is no copy at all (NULL); copies from
      * different preserve lines are MIXED. */
     for (i = 0; i < SLOTS; i++)
-        a.r[i] = merge_reg(a.r[i], b.r[i]);
+        a->r[i] = merge_reg(a->r[i], b->r[i]);
     for (i = 0; i < REG_COUNT; i++) {
-        if (a.saved_by[i] == NULL || b.saved_by[i] == NULL)
-            a.saved_by[i] = NULL;
-        else if (a.saved_by[i] != b.saved_by[i])
-            a.saved_by[i] = MIXED;
-        else if (a.saved_by[i] != MIXED) {
-            a.saved[i] = merge_reg(a.saved[i], b.saved[i]);
-            if (b.saved_stamp[i] > a.saved_stamp[i])
-                a.saved_stamp[i] = b.saved_stamp[i];
+        if (a->saved_by[i] == NULL || b->saved_by[i] == NULL)
+            a->saved_by[i] = NULL;
+        else if (a->saved_by[i] != b->saved_by[i])
+            a->saved_by[i] = MIXED;
+        else if (a->saved_by[i] != MIXED) {
+            a->saved[i] = merge_reg(a->saved[i], b->saved[i]);
+            if (b->saved_stamp[i] > a->saved_stamp[i])
+                a->saved_stamp[i] = b->saved_stamp[i];
         }
     }
-    if (a.last_plain == NULL || b.last_plain == NULL)
-        a.last_plain = NULL;
-    else if (a.last_plain != b.last_plain)
-        a.last_plain = MIXED;
-    a.flags = merge_flags(a.flags, b.flags);
-    return a;
+    if (a->last_plain == NULL || b->last_plain == NULL)
+        a->last_plain = NULL;
+    else if (a->last_plain != b->last_plain)
+        a->last_plain = MIXED;
+    a->flags = merge_flags(a->flags, b->flags);
 }
 
 static int same_reg(RegInfo a, RegInfo b)
@@ -982,7 +994,7 @@ static void check_exit(Walk *w, State *st, int line, const char *where)
 /* Lines                                                              */
 /* ------------------------------------------------------------------ */
 
-static State walk_block(Walk *w, Block *b, State in);
+static void walk_block(Walk *w, Block *b, State *st);
 
 /* ------------------------------------------------------------------ */
 /* jp10 regs: the state just before a line runs (stage 6)             */
@@ -1382,13 +1394,11 @@ static void note_never(Walk *w, const Stmt *s)
 }
 
 /* A block, and the state at its closing }. */
-static State walk_body(Walk *w, Block *b, State in)
+static void walk_body(Walk *w, Block *b, State *st)
 {
-    State out = walk_block(w, b, in);
-
+    walk_block(w, b, st);
     if (b->close_line > 0)
-        note_state(w, b->close_line, &out);
-    return out;
+        note_state(w, b->close_line, st);
 }
 
 static void lose_scratch(Walk *w, State *st, const Stmt *s)
@@ -1640,7 +1650,7 @@ static void walk_call(Walk *w, State *st, Stmt *s)
         lose_reg(w, st, RAX, line, BY_CALL, d, counts);    /* the number, last */
 
     if (d->never_returns) {
-        *st = unreachable();
+        unreachable(st);
         return;
     }
 
@@ -1684,32 +1694,35 @@ static LoopState *loop_state(Walk *w, const Stmt *loop)
  * straight after fit the path where the value fitted has the destination
  * written and the other does not.
  */
-static void jump_sides(Walk *w, const char *jump, State in, State *taken, State *fall)
+static void jump_sides(Walk *w, const char *jump, State *fall, State *taken)
 {
-    *taken = in;
-    *fall = in;
+    const Stmt *setter = fall->flags.setter;
+
+    *taken = *fall;
     /* After a decimal compare, the side where both values are numbers may
      * use je, jne, jb and jbe too (stage 8). */
-    if (in.flags.setter != NULL && is_ucomi(in.flags.setter)) {
+    if (setter != NULL && is_ucomi(setter)) {
         if (strcmp(jump, "jp") == 0)
             fall->flags.allowed |= J_ORDERED;
         else if (strcmp(jump, "jnp") == 0)
             taken->flags.allowed |= J_ORDERED;
     }
     if (w->fit_pending) {
+        Flags flags = fall->flags;
+
         w->fit_pending = 0;
         if (strcmp(jump, "je") == 0)
             *fall = w->fit_old;         /* je is taken when it fitted */
         else
             *taken = w->fit_old;        /* jne is taken when it did not */
-        fall->flags = in.flags;
-        taken->flags = in.flags;
+        fall->flags = flags;
+        taken->flags = flags;
     }
 }
 
-static State walk_loop(Walk *w, Stmt *s, State in)
+static void walk_loop(Walk *w, Stmt *s, State *st)
 {
-    State top, end, out, taken, fall;
+    State *taken = new_state(NULL), *fall = new_state(st), *end = new_state(NULL), *top;
     int idx;
 
     if (s->jump != NULL) {
@@ -1717,12 +1730,9 @@ static State walk_loop(Walk *w, Stmt *s, State in)
 
         block_lines(&s->body, s->line, lines, sizeof lines);
         snprintf(where, sizeof where, "skips the loop, %s,", lines);
-        note_jump(w, s->line, &in, s->jump, where);
-        check_jump(w, s->jump, s->line, &in);
-        jump_sides(w, s->jump, in, &taken, &fall);
-    } else {
-        taken = unreachable();
-        fall = in;
+        note_jump(w, s->line, st, s->jump, where);
+        check_jump(w, s->jump, s->line, st);
+        jump_sides(w, s->jump, fall, taken);
     }
 
     w->loops = xrealloc(w->loops, (w->nloops + 1) * sizeof *w->loops);
@@ -1731,66 +1741,86 @@ static State walk_loop(Walk *w, Stmt *s, State in)
     w->loops[idx].nblocks = w->nblocks;
 
     /* Walk the loop until the notes at its first line stop changing. */
-    top = fall;
+    top = new_state(fall);
     w->quiet++;
     for (;;) {
-        State next_top;
-
-        w->loops[idx].breaks = unreachable();
-        w->loops[idx].continues = unreachable();
-        end = walk_block(w, &s->body, top);
-        next_top = merge(fall, merge(end, w->loops[idx].continues));
-        if (same_state(&next_top, &top))
+        unreachable(&w->loops[idx].breaks);
+        unreachable(&w->loops[idx].continues);
+        *st = *top;
+        walk_block(w, &s->body, st);
+        merge(st, &w->loops[idx].continues);
+        *end = *st;
+        *st = *fall;
+        merge(st, end);
+        if (same_state(st, top))
             break;
-        top = next_top;
+        *top = *st;
     }
     w->quiet--;
 
     /* Once more, reporting what it finds. */
-    w->loops[idx].breaks = unreachable();
-    w->loops[idx].continues = unreachable();
-    end = walk_body(w, &s->body, top);
+    unreachable(&w->loops[idx].breaks);
+    unreachable(&w->loops[idx].continues);
+    *st = *top;
+    walk_body(w, &s->body, st);
     if (s->bottom != NULL) {
         char where[100];
 
         snprintf(where, sizeof where, "goes back to line %d",
                  s->body.n > 0 ? s->body.stmts[0].line : s->line);
-        note_jump(w, s->body.close_line, &end, s->bottom, where);
-        check_jump(w, s->bottom, s->body.close_line, &end);
+        note_jump(w, s->body.close_line, st, s->bottom, where);
+        check_jump(w, s->bottom, s->body.close_line, st);
     }
 
-    out = w->loops[idx].breaks;
-    out = merge(out, taken);                /* the jump at the top skipped it */
+    *end = *st;
+    *st = w->loops[idx].breaks;
+    merge(st, taken);                   /* the jump at the top skipped it */
     if (s->bottom != NULL)
-        out = merge(out, end);              /* the jump at the bottom was not taken */
+        merge(st, end);                 /* the jump at the bottom was not taken */
     w->nloops--;
-    return out;
+    free(taken);
+    free(fall);
+    free(end);
+    free(top);
 }
 
-static State walk_stmt(Walk *w, Stmt *s, State in)
+/* The body of a jump or an if, and its else, or what goes past: from taken,
+ * which it frees.  The else goes first: of two mistakes, its is the one shown,
+ * and self/check does the same. */
+static void walk_sides(Walk *w, Stmt *s, State *st, State *taken)
 {
-    State st = in, taken, fall;
+    if (s->has_else)
+        walk_body(w, &s->other, taken);
+    walk_body(w, &s->body, st);
+    merge(st, taken);
+    free(taken);
+}
+
+static void walk_stmt(Walk *w, Stmt *s, State *st)
+{
     int i;
 
-    note_state(w, s->line, &in);
+    note_state(w, s->line, st);
 
     switch (s->kind) {
     case S_CALL:
-        walk_call(w, &st, s);
-        return st;
+        walk_call(w, st, s);
+        return;
 
     case S_OP:
-        walk_op(w, &st, s);
-        return st;
+        walk_op(w, st, s);
+        return;
 
     case S_ASM:
-        walk_asm(w, &st, s);
-        return st;
+        walk_asm(w, st, s);
+        return;
 
     case S_PRINT:
-        return walk_block(w, &s->body, st);
+        walk_block(w, &s->body, st);
+        return;
 
     case S_JUMP: {
+        State *taken = new_state(NULL);
         char where[200], lines[100];
 
         if (s->has_else) {
@@ -1801,21 +1831,21 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
             block_lines(&s->body, s->line, lines, sizeof lines);
             snprintf(where, sizeof where, "skips %s", lines);
         }
-        note_jump(w, s->line, &in, s->jump, where);
+        note_jump(w, s->line, st, s->jump, where);
+        check_jump(w, s->jump, s->line, st);
+        jump_sides(w, s->jump, st, taken);
+        walk_sides(w, s, st, taken);
+        return;
     }
-        check_jump(w, s->jump, s->line, &in);
-        jump_sides(w, s->jump, in, &taken, &fall);
-        if (s->has_else)
-            return merge(walk_body(w, &s->body, fall), walk_body(w, &s->other, taken));
-        return merge(walk_body(w, &s->body, fall), taken);
 
     case S_LOOP:
-        return walk_loop(w, s, in);
+        walk_loop(w, s, st);
+        return;
 
     case S_BREAK:
     case S_CONTINUE: {
         LoopState *ls = loop_state(w, s->target);
-        State edge;
+        State *edge = new_state(st);
 
         if (s->jump != NULL) {
             const Stmt *lp = s->target;
@@ -1826,39 +1856,33 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
             else
                 snprintf(where, sizeof where, "goes back to line %d",
                          lp != NULL && lp->body.n > 0 ? lp->body.stmts[0].line : s->line);
-            note_jump(w, s->line, &in, s->jump, where);
-            check_jump(w, s->jump, s->line, &in);
-            jump_sides(w, s->jump, in, &taken, &fall);
+            note_jump(w, s->line, st, s->jump, where);
+            check_jump(w, s->jump, s->line, st);
+            jump_sides(w, s->jump, st, edge);
         } else {
-            taken = in;
-            fall = unreachable();
+            unreachable(st);
         }
         /* Leaving preserve blocks inside the loop puts their registers back. */
-        edge = taken;
-        if (ls != NULL && edge.reachable) {
-            close_blocks(w, &edge, ls->nblocks, s->line);
+        if (ls != NULL && edge->reachable) {
+            close_blocks(w, edge, ls->nblocks, s->line);
             if (s->kind == S_BREAK)
-                ls->breaks = merge(ls->breaks, edge);
+                merge(&ls->breaks, edge);
             else
-                ls->continues = merge(ls->continues, edge);
+                merge(&ls->continues, edge);
         }
-        return fall;
+        free(edge);
+        return;
     }
 
-    case S_IF: {
-        State lost;
-
-        walk_test(w, &st, s->cond);
+    case S_IF:
+        walk_test(w, st, s->cond);
         if (s->nscratch)
-            lose_reg(w, &st, R11, s->line, BY_SCRATCH, NULL, 1);
+            lose_reg(w, st, R11, s->line, BY_SCRATCH, NULL, 1);
         if (s->xscratch != REG_NONE)
-            lose_reg(w, &st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
-        st.flags = no_flags(s->line, "the if");
-        lost = st;
-        if (s->has_else)
-            return merge(walk_body(w, &s->body, lost), walk_body(w, &s->other, lost));
-        return merge(walk_body(w, &s->body, lost), lost);
-    }
+            lose_reg(w, st, s->xscratch, s->line, BY_SCRATCH, NULL, 1);
+        st->flags = no_flags(s->line, "the if");
+        walk_sides(w, s, st, new_state(st));
+        return;
 
     case S_RETURN: {
         Decl *d = w->decl;
@@ -1866,12 +1890,12 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
         if (s->has_value) {
             int made;
 
-            read_place(w, &st, &s->dest_place, s->line);
-            made = s->dest_place.kind == P_CONST ? 0 : stack_addr_of(w, &st, &s->dest_place);
-            lose_scratch(w, &st, s);
+            read_place(w, st, &s->dest_place, s->line);
+            made = s->dest_place.kind == P_CONST ? 0 : stack_addr_of(w, st, &s->dest_place);
+            lose_scratch(w, st, s);
             /* Moving the value into the result register. */
-            write_reg(w, &st, d->result_reg, "the value being returned", s->line, 1);
-            st.r[d->result_reg].stack_addr = made;
+            write_reg(w, st, d->result_reg, "the value being returned", s->line, 1);
+            st->r[d->result_reg].stack_addr = made;
         }
         for (i = 0; i < w->nblocks && w->quiet == 0; i++) {
             const Stmt *b = w->blocks[i].stmt;
@@ -1886,12 +1910,13 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
                              b->line, reg_names[d->result_reg], d->name,
                              reg_names[d->result_reg]);
         }
-        close_blocks(w, &st, 0, s->line);
+        close_blocks(w, st, 0, s->line);
         if (s->has_value)
-            st.r[d->result_reg].name = d->result_name != NULL ? d->result_name
+            st->r[d->result_reg].name = d->result_name != NULL ? d->result_name
                                                                : "the value being returned";
-        check_exit(w, &st, s->line, "the return");
-        return unreachable();
+        check_exit(w, st, s->line, "the return");
+        unreachable(st);
+        return;
     }
 
     case S_PRESERVE:
@@ -1899,43 +1924,41 @@ static State walk_stmt(Walk *w, Stmt *s, State in)
             long stamp = ++w->stamp;
 
             for (i = 0; i < s->nsaved; i++) {
-                st.saved_by[s->saved[i]] = s;
-                st.saved[s->saved[i]] = st.r[s->saved[i]];
-                st.saved_stamp[s->saved[i]] = stamp;
+                st->saved_by[s->saved[i]] = s;
+                st->saved[s->saved[i]] = st->r[s->saved[i]];
+                st->saved_stamp[s->saved[i]] = stamp;
             }
-            st.last_plain = s;
-            return st;
+            st->last_plain = s;
+            return;
         } else {
-            OpenBlock ob;
-            int idx;
+            OpenBlock *ob;
+            int idx = w->nblocks++;
 
-            ob.stmt = s;
-            ob.stamp = ++w->stamp;
+            w->blocks = xrealloc(w->blocks, w->nblocks * sizeof *w->blocks);
+            ob = &w->blocks[idx];
+            ob->stmt = s;
+            ob->stamp = ++w->stamp;
             for (i = 0; i < REG_COUNT; i++)
-                ob.copy[i] = st.r[i];
-            w->blocks = xrealloc(w->blocks, (w->nblocks + 1) * sizeof *w->blocks);
-            idx = w->nblocks++;
-            w->blocks[idx] = ob;
-            st = walk_body(w, &s->body, st);
-            if (st.reachable)
-                close_block(w, &st, &w->blocks[idx], s->body.close_line);
+                ob->copy[i] = st->r[i];
+            walk_body(w, &s->body, st);
+            if (st->reachable)
+                close_block(w, st, &w->blocks[idx], s->body.close_line);
             w->nblocks--;
-            return st;
+            return;
         }
 
     case S_RESTORE:
-        do_restore(w, &st, s);
-        return st;
+        do_restore(w, st, s);
+        return;
     }
-    return st;
 }
 
-static State walk_block(Walk *w, Block *b, State in)
+static void walk_block(Walk *w, Block *b, State *st)
 {
     int i, warned = 0;
 
     for (i = 0; i < b->n; i++) {
-        if (!in.reachable) {
+        if (!st->reachable) {
             note_never(w, &b->stmts[i]);
             if (!warned && w->quiet == 0)
                 warning_at(w->path, b->stmts[i].line, "this line can never run\n"
@@ -1944,12 +1967,11 @@ static State walk_block(Walk *w, Block *b, State in)
             warned = 1;
             continue;
         }
-        in = walk_stmt(w, &b->stmts[i], in);
+        walk_stmt(w, &b->stmts[i], st);
         /* fit's two sides only matter to the jump straight after it. */
         if (b->stmts[i].kind != S_OP || !is_op(&b->stmts[i], "fit"))
             w->fit_pending = 0;
     }
-    return in;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2068,7 +2090,7 @@ void regcheck_function(Program *prog, FuncDef *f)
 
     /* On entry: every register holds its starting value; the parameters
      * hold their names, and everything else is empty. */
-    st = unreachable();
+    unreachable(&st);
     st.reachable = 1;
     for (i = 0; i < REG_COUNT; i++) {
         st.r[i].kind = R_EMPTY;
@@ -2099,7 +2121,7 @@ void regcheck_function(Program *prog, FuncDef *f)
     st.flags = no_flags(0, NULL);
 
     note_state(&w, f->line, &st);
-    st = walk_block(&w, &f->body, st);
+    walk_block(&w, &f->body, &st);
     note_state(&w, f->end_line, &st);
 
     /* Reaching the closing }. */

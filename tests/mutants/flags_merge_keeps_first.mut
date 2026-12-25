@@ -1,6 +1,6 @@
 # Where two paths meet, the flags of the first path are kept.
 file regcheck.c
 old
-    a.flags = merge_flags(a.flags, b.flags);
+    a->flags = merge_flags(a->flags, b->flags);
 new
 end

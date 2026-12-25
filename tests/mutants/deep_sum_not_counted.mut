@@ -1,0 +1,7 @@
+# The operators of a sum are not counted.
+file parse.c
+old
+    op->depth = a->depth + 1;
+new
+    op->depth = a->depth;
+end

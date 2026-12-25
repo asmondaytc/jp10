@@ -1,11 +1,11 @@
 # The check ignores the second path where two meet.
 file regcheck.c
 old
-    if (!a.reachable)
-        return b;
-    if (!b.reachable)
+    if (!b->reachable)
+        return;
+    if (!a->reachable) {
 new
-    if (a.reachable)
-        return a;
-    if (!b.reachable)
+    if (a->reachable || !b->reachable)
+        return;
+    if (!a->reachable) {
 end
