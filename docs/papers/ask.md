@@ -157,7 +157,7 @@ One `.j10` file in the project has such a block: `now` in `bench/dupes/hashspeed
 - **`ask exit(0)` there is refused.** `ask` is always the kernel, and the kernel's exit would lose what C still holds. `call exit(0)` is C's exit, which writes that out first. It is `call exit` in the `.s`, as today, and gets no warning, as `exit` is a C function there. `upgrade` leaves it.
 - **`ask exit_group(0)`** is taken there, and ends at once. A child after `ask fork()` needs it, or what C holds would be written twice.
 - **In a library, `call exit(...)` ends the program, whichever it is:** by C's exit when the program uses C, and by the kernel's when not. The library cannot know, so there it gets no warning, and `upgrade` leaves it. `heap`, `arena` and `term` have it for this reason.
-- **`self/check` is a program that uses C** today: `self/sh.j10` declares 15 C functions, such as `system`, `mkdtemp` and `execl`. While it does, its `call exit` stays everywhere. It is to do without C before 2.0, which has a paper of its own.
+- **`self/check` is a program that uses C** today: `self/sh.j10` declares 15 C functions, such as `system`, `mkdtemp` and `execl`. While it does, its `call exit` stays everywhere. It is to do without C before 2.0, which has a paper of its own. Then `call exit` becomes `ask exit` throughout `self/`.
 - **`ask exit(...)` in a library** is taken, but refused when a program that uses C reaches it. The message is on the library's line, and `call exit(...)` is right in both. A library that has a `c` line itself, or uses one that has, is refused by itself.
 - **What `--check` and the test build write by themselves,** the message and the end of the program, is in no list.
 
@@ -348,10 +348,10 @@ jp10: error: count.j10 would not pass the check any more, so it was not changed
 
 - it cannot be written, or `fsync` fails: `jp10: error: cannot write count.j10` and `Check that you can write to that folder.`
 
-`--check` before FILE gives the message of today, with status 1, in the words the paper on `jp10 notes` has:
+`--check` before FILE gives the message of today, with status 1. `asks` takes `--check`, so it is now among the commands named, for every command that does not:
 
 ```
-jp10: error: --check works with build, run and asm, not upgrade
+jp10: error: --check works with build, run, asm and asks, not upgrade
     Write it as: jp10 build --check FILE
 ```
 
@@ -386,7 +386,7 @@ not seen: what C asks for before start and in exit
 not seen: the asm block in now.j10:30, which has a syscall and no asks
 ```
 
-- **`jp10 asks --check FILE`** is taken, as `jp10 users --check` is today. The message above names neither, and stays as it is. It shows the program as `--check` builds it: with `heap_check` in the place of `heap`, and with what the tests ask for when they fail, `write` and `exit`, as `2 in --check` and `1 in --check`, the last on their lines.
+- **`jp10 asks --check FILE`** shows the program as `--check` builds it: with `heap_check` in the place of `heap`, and with what the tests ask for when they fail, `write` and `exit`, as `2 in --check` and `1 in --check`, the last on their lines.
 - **`jp10 asks LIBRARY`** shows every function of the library, and what those reach.
 - **A program the kernel starts from it,** by `execve`, is another program and not in it. A filter stays on across `execve`, so it would have to allow what that program asks for too.
 - **On standard output,** with status 0, `not seen` or not. A program that asks for nothing at all, such as an empty library, prints nothing.
@@ -414,7 +414,7 @@ Counted in `0cc997d` by a trial script outside the project, which follows calls 
 - **82 public functions of `lib/`** get a line, those of `heap_check`, `arena_check` and `print_c` among them.
 - **The failing programs:** 647 of the 719 in `tests/errors/` call `exit`. But for the 14 above their messages do not change, as the mistake stops the translator before the warning.
 - **The docs:** 54 lines with a `call`, `mov` or `return` on a system call, 27 of them in `getting-started.md`.
-- **809 of the 1,375 places** become `ask`, 499 of them `ask exit`. `call exit` stays in 566: 502 in programs that use C, and 64 in libraries, 7 of them in `lib/`. 516 of the 566 are in `self/`. When `self/check` does without C, 462 of these become `ask exit` too, and the 54 in its libraries stay.
+- **809 of the 1,375 places** become `ask`, 499 of them `ask exit`. `call exit` stays in 566: 502 in files that use C, themselves or through a library, and 64 in other libraries, 7 of them in `lib/`. 516 of the 566 are in `self/`. When `self/check` does without C, all 516 become `ask exit`: the 440 in `check.j10` by `upgrade`, and the 76 in its libraries by hand, as no program with C uses these.
 - **No function in the project** has the name of a system call today, so no call gets the warning for a name that is both.
 - **Different system calls in a whole program,** as `jp10 asks` would show them: 27 in `jpterm`; 22 in `self/check.j10` and 17 in `mdedit`, and with these what C asks for.
 - **`self/check` can only be upgraded** once main, with the C side, is merged.
@@ -441,7 +441,7 @@ Counted in `0cc997d` by a trial script outside the project, which follows calls 
 
 ### Two more kinds in jp10 notes
 
-`jp10 notes` has the six kinds of its own paper before `ask` is built, as the warning for `call` points to it. `ask` adds two:
+`jp10 notes` has the seven kinds of its own paper before `ask` is built, as the warning for `call` points to it. `ask` adds two, which makes nine:
 
 | Kind | Name | Line |
 |---|---|---|
@@ -501,7 +501,7 @@ The wrong example there stays. The two lines more come out of the wrong example 
 14. **`public`, `users`, `names`, `regs`** on these, and the editor's list of words.
 15. **`exit` and C:** `ask exit` refused in a program with C, as a statement, with `mov` and in a test; `call exit` there, with no warning, writing out what `printf` holds; `ask exit_group`, which does not. A library with `call exit` in both sorts of program, no warning in either; one with `ask exit`, taken in one and refused in the other, and taken when not reached; one that uses C, refused alone. `upgrade` leaves `call exit` in all of these.
 16. **`jp10 asks`:** each way to ask, in `start`, in a function that never returns, in one that no one calls, in a library's function reached and not reached; an old `call`; an `asm` clause; each `not seen` line; `--check`; a library alone; a mistake; no file. For every program that the tests run, `strace` shows no system call that is not in the list, for those without C. For every program without C, the `syscall`s in the `.s` with their numbers are those of the list, by a script.
-17. **`jp10 notes`:** `system call without ask`, each form, two of a kind on a line and two different ones, in a library reached and not, `exit` with and without C. `asks never asked`: the programs of point 7, each with its warning and its note on the same line. The order of all eight kinds on one line and over a file, and the count after a build.
+17. **`jp10 notes`:** `system call without ask`, each form, two of a kind on a line and two different ones, in a library reached and not, `exit` with and without C. `asks never asked`: the programs of point 7, each with its warning and its note on the same line. The order of all nine kinds on one line and over a file, and the count after a build.
 18. **Random programs:** those of `tests/tools/` with `ask` in them, and right and wrong lists.
 19. **Broken copies,** each caught: `call connect` taken for the kernel's; `ask connect` for the function's; `call exit` bound to a function `exit` in a program with C; a list not looked at through a library, or a callback; `lib/` passed on; one that never returns passed on; `exit` asked for in a list; a result counted as read when it is written over, or only when every path reads it; `_` with a warning; the warning for each call, not for each file; the warning before a mistake; `rax` not destroyed with `_`; a call of a name that is both without a warning; `ask exit` taken in a program with C, or refused in one without; `call exit` in a library with a warning, or changed by `upgrade`; `jp10 asks` without `lib/`, without `start`, without an old `call`, or with a library function that is not reached; an `asm` block it cannot see left out; one call missing from `jp10 notes`, or listed twice for a line; a name nothing asks for with a warning and no note; an `ask` before a `trap` or an `exit` that need not be listed; a change that `upgrade` does not print, or one with the old line number; no `fsync`; `upgrade` changing a comment, an `asm` block or the call of a function; an `asks` line one function too high; names listed twice; the file written when the check fails.
 20. **Once, by hand:** the `.s`, the program and the map of every program, before and after the C side is changed, are the same.
@@ -515,7 +515,7 @@ The wrong example there stays. The two lines more come out of the wrong example 
 5. `fuzz.sh`: `ask` in every place it may stand, results read or not, lists with a name too many or too few, functions named as system calls.
 6. `mtest.sh`: the memory and time of `upgrade` on `check.j10`. `make bench`: no number moves by more than its limit.
 7. `broken.sh`: a row for each broken copy of point 19.
-8. Then, in a commit of its own, `jp10 upgrade` on the files of `self/`, and each dropped result looked at by hand.
+8. Then, in a commit of its own, `jp10 upgrade` on the files of `self/`, and each dropped result looked at by hand. In the libraries of `self/` `call exit` becomes `ask exit` by hand, as `upgrade` leaves it there.
 
 The C side goes first, into main. It comes after `jp10 notes`, which comes after `trap`, `else if`, a call in a test and the starting values of a struct. `lib/` is upgraded in the same change, as its own warnings would show in every program.
 
@@ -528,7 +528,6 @@ The C side goes first, into main. It comes after `jp10 notes`, which comes after
 5. **`ask exit(0)` as well,** but not in a program that uses C. `ask` is always the kernel, so it is refused there, and the message says that `call exit` is C's exit and flushes C's output.
 6. **`upgrade` changes the file in place,** by `file_replace` with `fsync`.
 7. **A call of a name that is a function and a system call gets a warning,** so that a new function never takes over a call unseen.
-
 8. **`jp10 notes` is built before `ask`,** and gets `system call without ask` from it. A name in `asks` that nothing asks for is a note as well as a warning.
 9. **An `ask` on a path that ends in `trap` or `exit` is listed** in `asks`.
 
