@@ -3,6 +3,7 @@
 #   make                    build the jp10 command, and self/check, the same
 #                           translator written in JP10
 #   make test               build it and run every test
+#   make bench              what translating costs, against bench/translate/BASELINE
 #   make install DIR=FOLDER put jp10, its libraries, the editor plugin and
 #                           self/check in FOLDER (FOLDER/jp10, FOLDER/lib,
 #                           FOLDER/editor, FOLDER/self)
@@ -76,6 +77,11 @@ tests/tools/learnagree: tests/tools/learnagree.c learn/*.c tests/learn/*.c
 test: jp10 $(TOOLS)
 	sh tests/run_tests.sh
 
+# Memory, time and size of both translators.  Not part of make test: it wants a
+# computer with nothing else to do.
+bench:
+	sh bench/translate/run.sh
+
 # The quick run, for everyday work: small counts, and only the broken
 # copies of what changed (tests/run_tests.sh, JP10_QUICK).  make test is
 # the test before a push.
@@ -129,7 +135,7 @@ install: $(SOURCES) src/jp10.h src/learn.h $(SELF)
 	"$(DIR)/jp10" build "$(DIR)/self/check.j10"
 	@echo "Installed in $(abspath $(DIR)).  Add it to PATH, such as: export PATH=\"$(abspath $(DIR)):\$$PATH\""
 
-.PHONY: all test check sabotage clean sanitize install FORCE
+.PHONY: all test check bench sabotage clean sanitize install FORCE
 
 # A copy of jp10 built with the address and undefined-behaviour
 # sanitizers, and every test run with it.  Leak reports are turned off:
