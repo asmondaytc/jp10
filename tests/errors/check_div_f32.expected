@@ -1,0 +1,2 @@
+tests/errors/check_div_f32.j10:19: error: div works on whole numbers, and h is f32
+    For decimals, use divss.

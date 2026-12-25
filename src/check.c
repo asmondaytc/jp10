@@ -2713,6 +2713,10 @@ static int same_place(const Place *a, const Place *b)
     return 0;
 }
 
+static int place_is_decimal(const Place *p);
+static void whole_only(Ctx *ctx, int line, const char *op, const Place *d);
+static void only_moves(Ctx *ctx, int line, const Place *p);
+
 /*
  * div and idiv (chapter 4): idiv 5, total -> answer, left_over.  The
  * number divided goes into rax and is extended into rdx; the divisor
@@ -2726,6 +2730,11 @@ static void check_div(Ctx *ctx, Stmt *s)
     int line = s->line, signed_op = strcmp(op, "idiv") == 0, i, n_before, n_after = 0, n;
     const Type *ta, *tb;
 
+    for (i = 0; i < 2; i++) {
+        only_moves(ctx, line, &s->places[i]);
+        if (place_is_decimal(&s->places[i]))
+            whole_only(ctx, line, op, &s->places[i]);
+    }
     for (i = 0; i < 2; i++) {
         const Place *p = &s->places[i];
 
@@ -2787,6 +2796,7 @@ static void check_div(Ctx *ctx, Stmt *s)
         if (!s->has_answer[i])
             continue;
         *d = resolve(ctx, &s->answer[i], line);
+        only_moves(ctx, line, d);
         if (d->kind == P_CONST)
             error_at(path, line, "%s must go into a variable, not a constant\n"
                      "Write it as: %s 5, total -> answer, left_over", what, op);
@@ -3055,6 +3065,23 @@ static const char *decimal_hint(const char *op, int bits)
     return xstrdup(buf);
 }
 
+/* OP is for whole numbers, and D is a decimal. */
+static void whole_only(Ctx *ctx, int line, const char *op, const Place *d)
+{
+    error_at(ctx->path, line, "%s works on whole numbers, and %s is %s\n%s", op, shown(d),
+             d->kind == P_CONST ? "a decimal" : type_name(d->type),
+             decimal_hint(op, d->kind == P_CONST ? 64 : d->type->bits));
+}
+
+/* A decimal register read as bits with as: only mov moves bits. */
+static void only_moves(Ctx *ctx, int line, const Place *p)
+{
+    if (in_xmm(p) && !is_decimal(p->type))
+        error_at(ctx->path, line, "%s is in %s, which holds decimals\n"
+                 "Its bits read as a whole number can only be moved: mov %s as u64, n.",
+                 p->name, reg_names[p->reg], p->name);
+}
+
 /*
  * An instruction that works on decimals, or one given a decimal (stage
  * 8).  Returns 0 if neither, so the whole-number checks go on.
@@ -3073,21 +3100,13 @@ static int check_decimal_op(Ctx *ctx, Stmt *s)
     if (size == 0 && !is_cvt(op) && !any)
         return 0;
 
-    /* A decimal register read as bits with as: only mov moves bits */
     if (!is_op(s, "mov"))
         for (i = 0; i < s->nops; i++)
-            if (in_xmm(&s->places[i]) && !is_decimal(s->places[i].type))
-                error_at(path, line, "%s is in %s, which holds decimals\n"
-                         "Its bits read as a whole number can only be moved: mov %s as u64, n.",
-                         s->places[i].name, reg_names[s->places[i].reg], s->places[i].name);
+            only_moves(ctx, line, &s->places[i]);
 
     /* A whole-number instruction given a decimal */
     if (size == 0 && !is_cvt(op) && !is_op(s, "mov") && !is_op(s, "fit")) {
-        const Place *d = place_is_decimal(a) ? a : b;
-
-        error_at(path, line, "%s works on whole numbers, and %s is %s\n%s", op, shown(d),
-                 d->kind == P_CONST ? "a decimal" : type_name(d->type),
-                 decimal_hint(op, d->kind == P_CONST ? 64 : d->type->bits));
+        whole_only(ctx, line, op, place_is_decimal(a) ? a : b);
     }
     for (i = 0; i < s->nops; i++)
         if (s->places[i].kind != P_CONST && is_aggregate(s->places[i].type))

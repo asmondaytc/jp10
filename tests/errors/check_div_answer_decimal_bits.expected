@@ -1,0 +1,2 @@
+tests/errors/check_div_answer_decimal_bits.j10:19: error: x is in xmm4, which holds decimals
+    Its bits read as a whole number can only be moved: mov x as u64, n.

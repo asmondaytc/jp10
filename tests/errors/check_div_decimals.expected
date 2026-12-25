@@ -1,0 +1,2 @@
+tests/errors/check_div_decimals.j10:19: error: div works on whole numbers, and a is f64
+    For decimals, use divsd.
