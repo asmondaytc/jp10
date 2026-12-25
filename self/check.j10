@@ -496,7 +496,23 @@ struct  Spot {
             marks: i64                   # for jp10 notes: mark what is read, no more
         }
         # A call of a system call: main's word for it is ask.
-        OldCall { file: *Prog, by: *Decl, line: i64, name: reads *u8 }
+        OldCall { file: *Prog, by: *Decl, line: i64, name: reads *u8, at: i64 }
+        # A change jp10 upgrade makes: ask, for the call whose name is at at, or a new
+        # line there.
+        Change {
+            at: i64
+            name: reads *u8              # 0 for a line
+            row: *u8                     # the line, as far in as it goes
+            tail: i64                    # 1 when it ends in a return and a new line
+        }
+        # What jp10 asks has counted of one system call.
+        AskCount {
+            name: reads *u8
+            number: u64
+            counts: *i64                 # one for each file
+            by_check: i64                # and by the tests of --check
+        }
+        BlindAsm { file: *Prog, line: i64 }
         # One line of jp10 notes.
         Note {
             file: *Prog
@@ -741,6 +757,23 @@ data    syscall_file : *u8 = 0
         nheld : i64 = 0
         held_room : i64 = 0
         # ask exit in a library: wrong when a program that uses C reaches it.
+        # jp10 upgrade: while growing is set, a name that is missing in an asks line
+        # of the file is added to it, and grown says that one was.
+        growing : *Prog = 0
+        grown : i64 = 0
+        changes_list : **u8 = 0
+        nchanged : i64 = 0
+        changed_room : i64 = 0
+        # jp10 asks: the files, and what was counted
+        ask_files : **u8 = 0
+        naskfiles : i64 = 0
+        askfile_room : i64 = 0
+        count_list : **u8 = 0
+        ncounts : i64 = 0
+        count_room : i64 = 0
+        blind_list : **u8 = 0                 # the asm blocks no list speaks for
+        nblind : i64 = 0
+        blind_room : i64 = 0
         # The calls of system calls, but for exit where it is no ask.
         old_list : **u8 = 0
         nold : i64 = 0
@@ -810,6 +843,7 @@ text    t_dotj = ".j10"
         t_cword = "c"
         t_cbword = "callback"
         t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n"
+        t_usage_asks = "       jp10 upgrade FILE                       write ask for the system calls in it\n       jp10 asks [--check] FILE                all a program may ask the kernel for\n"
         t_usage_notes = "       jp10 notes FILE                         what the program has and does not need\n"
         t_usage_rest = "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
@@ -1544,8 +1578,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on
+        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on, growing
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1553,8 +1587,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on
+        changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on, growing
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11, hold_buf, r10
         uses    word_names, word_kinds, askcall_on, hold_on
@@ -1769,18 +1803,23 @@ functions
     check_ask_list(rdi p: *Prog, rsi d: *Decl, rdx in_asm: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
     ask_for(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64, rcx need: i64)
-        changes rax, rcx, rdx, rsi, rdi, r11
+        changes rax, rcx, rdx, rsi, rdi, r11, grown, r8, r9, r10
+        uses    growing
     ask_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
-        changes rcx, rax, rsi, rdi, r11, rdx
+        changes rcx, rax, rsi, rdi, r11, rdx, grown, r8, r9, r10
+        uses    growing
     ask_call(rdi w: *UsesWalk, rsi s: *Stmt)
-        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11
+        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11, grown, r8, r9, r10
+        uses    growing
     ask_cond(rdi w: *UsesWalk, rsi c: *Cond)
-        changes hit_lib, rax, rsi, rdi, rcx, rdx, r11
+        changes hit_lib, rax, rsi, rdi, rcx, rdx, r11, grown, r8, r9, r10
+        uses    growing
     ask_block(rdi w: *UsesWalk, rsi b: *Block)
-        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11
+        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11, grown, r8, r9, r10
+        uses    growing
     check_asks(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
-        changes hit_lib, hold_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, nnotes, note_room, note_list
-        uses    hold_on, notes_on
+        changes hit_lib, hold_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, nnotes, note_room, note_list, grown
+        uses    hold_on, notes_on, growing
     text_order(rdi a: reads *u8, rsi b: reads *u8)
         returns rax d: i64
         changes rcx, rsi, rdi, r11
@@ -1820,6 +1859,69 @@ functions
     asm_kernel(rdi begin: *u8, rsi end: *u8)
         returns rax i64
         changes rcx, rsi, rdi, r11
+    grow_asks(rdi d: *Decl, rsi nm: reads *u8)
+        changes grown, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    add_change(rdi at: i64, rsi name: reads *u8, rdx row: *u8, rcx tail: i64)
+        changes nchanged, changed_room, changes_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    text_line(rdi src: *u8, rsi line: i64)
+        returns rax at: i64
+        changes rcx, rsi
+    asks_lines(rdi d: *Decl, rsi src: *u8)
+        returns rax i64
+        changes nchanged, changed_room, changes_list, rcx, r11, rdx, rsi, rdi, r8, r9, r10
+    word_before(rdi src: *u8, rsi end: i64, rdx word: reads *u8)
+        returns rax i64
+        changes rcx, rsi, rdi, r8, r9, r10
+    copy_part(rdi b: *StrBuf, rsi src: *u8, rdx from: i64, rcx to: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    changed_text(rdi b: *StrBuf, rsi said: *StrBuf, rdx src: *u8, rcx n: i64, r8 path: *u8)
+        returns rax i64
+        uses    nchanged, changes_list
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    said_change(rdi b: *StrBuf, rsi path: *u8, rdx line: i64, rcx name: reads *u8, r8 word: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    pipe_text(rdi fd: i32, rsi p: *u8, rdx n: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    upgrade_stuck()
+        returns never
+    start_checker(rdi path: *u8, rsi pid: *i32)
+        returns rax fd: i32
+        changes rcx, rsi, rdi, r11, stdin_path
+    upgrade_report(rdi path: *u8)
+        returns never
+    ask_file_list(rdi p: *Prog)
+        changes naskfiles, askfile_room, ask_files, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    count_ask(rdi sc: *Decl, rsi nth: i64)
+        returns rax one: *AskCount
+        changes rcx, rdx, rsi, rdi, r8-r11, ncounts, count_room, count_list
+        uses    naskfiles
+    count_call(rdi p: *Prog, rsi s: *Stmt, rdx nth: i64)
+        changes hit_lib, ncounts, count_room, count_list, rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
+        uses    naskfiles
+    count_cond(rdi p: *Prog, rsi c: *Cond, rdx nth: i64)
+        uses    naskfiles
+        changes hit_lib, ncounts, count_room, count_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    count_block(rdi p: *Prog, rsi b: *Block, rdx nth: i64)
+        uses    naskfiles
+        changes hit_lib, ncounts, count_room, count_list, nblind, blind_room, blind_list, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    put_file(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    put_counts()
+        uses    ncounts, count_list, naskfiles, ask_files
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    has_c(rdi p: *Prog)
+        returns rax i64
+        changes rcx, rdx, r11
+    put_blind(rdi p: *Prog)
+        uses    naskfiles, ask_files, nblind, blind_list
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    checks_of(rdi p: *Prog)
+        returns rax i64
+        changes gasb, gas_on, hit_lib, low_now, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
+    asks_report(rdi path: *u8)
+        returns never
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -20904,11 +21006,16 @@ function ask_for {
             lea rows[i], one
             mov eq(one.name, name), y
             if y != 0 {
+                if w0.prog = growing { return }
                 mov w0.read_at, flags
                 mov 1, flags[i]
                 return
             }
             inc i
+        }
+        if w0.prog = growing {
+            call grow_asks(d0, name)
+            return
         }
         if must0 = 0 { return }
         mov w0.by, by0
@@ -21253,6 +21360,7 @@ function old_call {
         mov d0, one.by
         mov s0.line, one.line via rcx
         mov s0.callee, one.name via rcx
+        mov s0.at, one.at via rcx
         mov one as *u8, raw
         lea nold, np
         lea old_room, rp
@@ -21504,6 +21612,7 @@ function check_asks {
         mov f0, fp
         lea fp.body, bp
         call ask_block(wp, bp)
+        if p0 = growing { return }
         mov 0, i
         loop {
             cmp d0.nasked, i
@@ -38425,6 +38534,1094 @@ function lower_funcs {
     }
 }
 
+# ---- jp10 upgrade: ask for the calls of system calls, and the asks lines
+
+# A name that is missing in the asks of d.  It gets line 0: it is not in the text.
+function grow_asks {
+    regs rbx d0 : *Decl
+          r12 name : reads *u8
+          r13 to : *Listed
+          r14 i : i64
+          rax raw : *u8
+          rax from : *Listed
+          rdi n : i64
+          rcx nm0 : reads *u8
+          rcx line : i64
+
+    preserve rbx, r12-r14 {
+        mov d, d0
+        mov nm, name
+        mov d0.nasked, n
+        inc n
+        imul sizeof(Listed), n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        mov raw as *Listed, to
+        mov 0, i
+        loop {
+            cmp d0.nasked, i
+            jge break
+            mov d0.asked, from
+            mov from[i].name, nm0 via rdx
+            mov nm0, to[i].name via rdx
+            mov d0.asked, from
+            mov from[i].line, line via rdx
+            mov line, to[i].line via rdx
+            inc i
+        }
+        mov name, to[i].name via rdx
+        mov 0, to[i].line via rdx
+        inc i
+        mov i, d0.nasked
+        mov to, d0.asked
+        mov 1, grown
+    }
+}
+
+# The changes are kept in the order of the text.
+function add_change {
+    regs rbx at0 : i64
+          r12 name0 : reads *u8
+          r13 text0 : *u8
+          r14 i : i64
+          r15 one : *Change
+          rbp tail0 : i64
+          rax list : **u8
+          rcx prev : *Change
+          rsi np : *i64
+          rdx rp : *i64
+          rcx raw : *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov at, at0
+        mov name, name0
+        mov row, text0
+        mov tail, tail0
+        mov heap_alloc(sizeof(Change)) as *Change, one
+        if one = 0 { call stop() }
+        mov at0, one.at
+        mov name0, one.name
+        mov text0, one.row
+        mov tail0, one.tail
+        mov nchanged, i
+        mov one as *u8, raw
+        lea nchanged, np
+        lea changed_room, rp
+        mov push_ptr(changes_list, np, rp, raw), changes_list
+        loop {
+            cmp 0, i
+            jle break
+            mov changes_list, list
+            mov list[i - 1] as *Change, prev
+            if prev.at <= at0 { break }
+            mov prev as *u8, list[i]
+            dec i
+        }
+        mov changes_list, list
+        mov one as *u8, list[i]
+    }
+}
+
+# Where a line starts in a text.  The first line is 1.
+function text_line {
+    regs rcx c : u8
+
+    mov 0, at
+    loop {
+        if line <= 1 { return }
+        mov src[at], c
+        if c = 0 { return }
+        inc at
+        if c = '\n' { dec line }
+    }
+}
+
+# The new asks lines of a function: below its last one, or below its contract, and as
+# far in.  It returns 1 when it gets one.
+function asks_lines {
+    regs rbx d0 : *Decl
+          r12 src0 : *u8
+          r13 bs : *StrBuf
+          r14 best : reads *u8
+          r15 last : reads *u8
+          rbp i : i64
+          rax rows : *Listed
+          rcx one : *Listed
+          rax y : i64
+          rcx c : u8
+          rsi from : *u8
+    stack sb : StrBuf
+          above : i64
+          at : i64                     # where they go
+          pad : *u8                    # how far in
+          tail : i64
+          nm0 : reads *u8
+          names : i64                  # in the line
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        mov src, src0
+        mov 0, i
+        loop {
+            if i >= d0.nasked { return 0 }
+            mov d0.asked, rows
+            lea rows[i], one
+            if one.line = 0 { break }
+            inc i
+        }
+        mov d0.under, y
+        if y = 0 { mov d0.last_line, y }
+        mov y, above
+        inc y
+        mov text_line(src0, y), y
+        mov y, at
+        mov 0, tail
+        if y >= 2 && src0[y - 2] = '\r' { mov 1, tail }
+        # As far in as the line above, or as the function and four spaces more.
+        mov above, y
+        mov text_line(src0, y), i
+        lea sb, bs
+        mov strbuf_init(bs), y
+        if y != 0 { call stop() }
+        lea src0[i], from
+        mov 0, i
+        loop {
+            mov from[i], c
+            if c != ' ' && c != '\t' { break }
+            inc i
+        }
+        mov strbuf_add_bytes(bs, from, i), y
+        if y != 0 { call stop() }
+        if d0.clauses = 0 { call buf_add(bs, "    ") }
+        call buf_add(bs, "asks    ")
+        mov copy_name(sb.p), pad
+        mov 0, names
+        lea t_empty, last
+        loop {
+            # the next in the order of the alphabet
+            mov 0, best
+            mov 0, i
+            loop {
+                cmp d0.nasked, i
+                jge break
+                mov d0.asked, rows
+                lea rows[i], one
+                inc i
+                if one.line != 0 { continue }
+                mov one.name, nm0 via rax
+                mov text_order(nm0, last), y
+                if y <= 0 { continue }
+                if best != 0 {
+                    mov text_order(nm0, best), y
+                    if y >= 0 { continue }
+                }
+                mov nm0, best
+            }
+            if best = 0 { break }
+            mov best, last
+            if names > 0 {
+                mov str_length(best), y
+                add 2, y
+                add sb.length, y
+                if y > 100 {
+                    call add_change(at, 0, sb.p, tail)
+                    mov strbuf_init(bs), y
+                    if y != 0 { call stop() }
+                    call buf_add(bs, pad)
+                    mov 0, names
+                } else {
+                    call buf_add(bs, ", ")
+                }
+            }
+            call buf_add(bs, best)
+            inc names
+        }
+        call add_change(at, 0, sb.p, tail)
+        return 1
+    }
+}
+
+# Does the text before end stop with this word?
+function word_before {
+    regs r8 from : *u8
+          rcx i : i64
+          r9 n : i64
+          r10 c : u8
+          rax y : i64
+
+    mov 0, n
+    loop {
+        if word[n] = 0 { break }
+        inc n
+    }
+    if end < n { return 0 }
+    sub n, end
+    lea src[end], from
+    mov 0, i
+    loop {
+        if i = n { break }
+        mov from[i], c
+        if c != word[i] { return 0 }
+        inc i
+    }
+    if end > 0 {
+        sub 1, from
+        mov asm_letter(from[0]), y
+        xor 1, y
+        return y
+    }
+    return 1
+}
+
+# A part of the text goes over as it is.  It returns the lines that ended in it.
+function copy_part {
+    regs rbx i : i64
+          r12 upto : i64
+          rsi p : *u8
+          rdx n : i64
+          r13 count : i64
+
+    preserve rbx, r12, r13 {
+        mov from, i
+        mov to, upto
+        mov 0, count
+        loop {
+            if i >= upto { break }
+            if src[i] = '\n' { inc count }
+            inc i
+        }
+        mov from, i
+        lea src[i], p
+        mov upto, n
+        sub i, n
+        if n > 0 {
+            mov strbuf_add_bytes(b, p, n), i
+            if i != 0 { call stop() }
+        }
+        return count
+    }
+}
+
+# The new text goes to b, and to said a line for each change, with its line in the new
+# text.  It returns how many calls are ask now.
+function changed_text {
+    regs rbx bs : *StrBuf
+          r12 out : *StrBuf
+          r13 src0 : *u8
+          r14 i : i64
+          r15 one : *Change
+          rbp line : i64
+          rax list : **u8
+          rax y : i64
+          rcx c : u8
+          rsi p : *u8
+          rcx k : i64
+    stack size : i64
+          path0 : *u8
+          pos : i64                      # what is before it is done
+          calls : i64
+          end : i64                      # where the word before the name ends
+
+    preserve rbx, rbp, r12-r15 {
+        mov b, bs
+        mov said, out
+        mov src, src0
+        mov n, size
+        mov path, path0
+        mov 0, pos
+        mov 0, calls
+        mov 1, line
+        mov 0, i
+        loop {
+            cmp nchanged, i
+            jge break
+            mov changes_list, list
+            mov list[i] as *Change, one
+            inc i
+            if one.name = 0 {
+                mov copy_part(bs, src0, pos, one.at), y
+                add y, line
+                mov one.at, pos via rax
+                call buf_add(bs, one.row)
+                if one.tail != 0 { call buf_add(bs, "\r") }
+                call buf_add(bs, "\n")
+                call buf_add(out, path0)
+                call buf_add(out, ":")
+                call buf_add_i64(out, line)
+                call buf_add(out, ": new line: ")
+                mov one.row, p
+                loop {
+                    mov p[0], c
+                    if c != ' ' && c != '\t' { break }
+                    add 1, p
+                }
+                call buf_add(out, p)
+                call buf_add(out, "\n")
+                inc line
+                continue
+            }
+            inc calls
+            mov one.at, k
+            loop {
+                if k = 0 { break }
+                if src0[k - 1] != ' ' && src0[k - 1] != '\t' { break }
+                dec k
+            }
+            mov k, end
+            mov word_before(src0, end, "call"), y
+            if y != 0 {
+                # the word itself is another one
+                mov end, k
+                sub 4, k
+                mov copy_part(bs, src0, pos, k), y
+                add y, line
+                call buf_add(bs, "ask")
+                mov end, pos via rax
+                mov copy_part(bs, src0, pos, one.at), y
+                call said_change(out, path0, line, one.name, "")
+            } else {
+                mov copy_part(bs, src0, pos, one.at), y
+                add y, line
+                call buf_add(bs, "ask ")
+                mov word_before(src0, end, "mov"), y
+                if y != 0 {
+                    call said_change(out, path0, line, one.name, "mov ")
+                } else {
+                    mov word_before(src0, end, "return"), y
+                    if y != 0 {
+                        call said_change(out, path0, line, one.name, "return ")
+                    } else {
+                        call said_change(out, path0, line, one.name, "if ")
+                    }
+                }
+            }
+            mov one.at, pos via rax
+        }
+        call copy_part(bs, src0, pos, size)
+        return calls
+    }
+}
+
+# One line of what was done: word is what stands before both, or "" for call and ask.
+function said_change {
+    regs rbx bs : *StrBuf
+          r12 nm : reads *u8
+          r13 word0 : reads *u8
+          r14 line0 : i64
+
+    preserve rbx, r12-r14 {
+        mov b, bs
+        mov name, nm
+        mov word, word0
+        mov line, line0
+        call buf_add(bs, path)
+        call buf_add(bs, ":")
+        call buf_add_i64(bs, line0)
+        call buf_add(bs, ": ")
+        if word0[0] = 0 { call buf_add(bs, "call ") } else { call buf_add(bs, word0) }
+        call buf_add(bs, nm)
+        call buf_add(bs, "(...) is now ")
+        call buf_add(bs, word0)
+        call buf_add(bs, "ask ")
+        call buf_add(bs, nm)
+        call buf_add(bs, "(...)\n")
+    }
+}
+
+# The new text is checked by a copy of jp10 that has read nothing yet.  It waits for
+# the text on a pipe, and ends with 0 when that passes.
+function start_checker {
+    regs rbx path0 : *u8
+          r13 fd0 : i32
+          rax r : i32
+          rax w : i64
+          rdi f : *i32
+          rdi b : *StrBuf
+          rsi at : *u8
+          rsi pidp : *i32
+    stack ends : i32[2]
+          fresh : StrBuf
+          out : *i32
+          room : u8[4096]
+
+    preserve rbx, r12, r13 {
+        mov path, path0
+        mov pid, out
+        lea ends, f
+        mov pipe2(f, 0), r
+        if r < 0 { call upgrade_stuck() }
+        mov fork(), r
+        if r < 0 { call upgrade_stuck() }
+        if r > 0 {
+            mov out, pidp
+            mov r, pidp[0]
+            call close(ends[0])
+            mov ends[1], fd
+            return
+        }
+        call close(ends[1])
+        lea fresh, b
+        mov strbuf_init(b), w
+        if w != 0 { call stop() }
+        loop {
+            lea room, at
+            mov read(ends[0], at, 4096), w
+            cmp 0, w
+            jle break
+            lea fresh, b
+            lea room, at
+            mov strbuf_add_bytes(b, at, w), w
+            if w != 0 { call stop() }
+        }
+        if fresh.length = 0 { call exit(0) }
+        # What it says is about lines that no file has.
+        mov open("/dev/null", 1), fd0
+        if fd0 >= 0 {
+            call dup2(fd0, 1)
+            call dup2(fd0, 2)
+        }
+        call use_text(path0, fresh.p, fresh.length)
+        call check_file(path0)
+    }
+}
+
+function pipe_text {
+    regs rbx at : *u8
+          r12 left : i64
+          r13 to : i32
+          rax w : i64
+
+    preserve rbx, r12, r13 {
+        mov fd, to
+        mov p, at
+        mov n, left
+        loop {
+            cmp 0, left
+            jle break
+            mov write(to, at, left), w
+            if w = -4 { continue }                 # EINTR
+            if w <= 0 { call upgrade_stuck() }
+            add w, at
+            sub w, left
+        }
+    }
+}
+
+function upgrade_stuck {
+    call eprint("jp10: error: jp10 upgrade: cannot start the check of the new text\n")
+    call exit(1)
+}
+
+function upgrade_report {
+    regs rbx path0 : *u8
+          r12 p0 : *Prog
+          r13 i : i64
+          r14 one : *OldCall
+          r15 d : *Decl
+          rax list : **u8
+          rax bodies : **FuncDef
+          rax fd : *FuncDef
+          rax y : i64
+          rcx y32 : i32
+          rdi b : *StrBuf
+          rsi b2 : *StrBuf
+          rsi pidp : *i32
+          rsi hp : **u8
+          rdx np : *i64
+    stack pid : i32
+          pipe : i32
+          src : *u8
+          size : i64
+          fresh : StrBuf
+          said : StrBuf
+          calls : i64
+          lines : i64                    # functions with a new line
+          told : i64                     # a public one of a library
+
+    preserve rbx, r12-r15 {
+        mov path, path0
+        call program_name(path0)
+        call declarations()
+        lea pid, pidp
+        mov start_checker(path0, pidp), pipe
+        # The bytes that are read are the bytes that are changed.
+        lea src, hp
+        lea size, np
+        mov file_read_all(path0, hp, np), y
+        if y = 0 { call use_text(path0, src, size) }
+        mov HOLD_NONE, hold_on
+        mov read_one(path0), p0
+        call check_tree(p0)
+        mov p0, growing
+        call place_funcs(p0, 0)
+        # A list that got longer may make a caller's longer.
+        loop {
+            mov 0, grown
+            mov 0, i
+            loop {
+                cmp p0.n_body, i
+                jge break
+                mov p0.body, bodies
+                mov bodies[i], fd
+                mov find_decl(p0, fd.name), d
+                mov p0.body, bodies
+                mov bodies[i], fd
+                call check_asks(p0, d, fd)
+                inc i
+            }
+            cmp 0, grown
+        } jne
+        mov 0, growing
+        call place_libs(p0)
+        call reach_from(p0)
+        call stack_limit(p0)
+        call libs_limit(p0)
+        mov 0, i
+        loop {
+            cmp nold, i
+            jge break
+            mov old_list, list
+            mov list[i] as *OldCall, one
+            inc i
+            if one.file = p0 { call add_change(one.at, one.name, 0, 0) }
+        }
+        mov 0, lines
+        mov 0, told
+        mov 0, i
+        loop {
+            cmp p0.n_declaration, i
+            jge break
+            mov p0.declaration, d
+            lea d[i], d
+            inc i
+            if d.is_c != 0 { continue }
+            mov asks_lines(d, src), y
+            if y != 0 {
+                inc lines
+                if p0.is_lib != 0 && d.is_public != 0 { mov 1, told }
+            }
+        }
+        if nchanged = 0 {
+            call close(pipe)
+            call print(path0, ": nothing to change\n")
+            call exit(0)
+        }
+        lea fresh, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        lea said, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        lea fresh, b
+        lea said, b2
+        mov changed_text(b, b2, src, size, path0), calls
+        call pipe_text(pipe, fresh.p, fresh.length)
+        call close(pipe)
+        mov wait_child(pid), y32
+        if y32 != 0 {
+            call eprint("jp10: error: ", path0, " would not pass the check any more, so it was not changed\n    This is a bug in jp10.\n")
+            call exit(1)
+        }
+        mov file_replace(path0, fresh.p, fresh.length), y
+        if y != 0 {
+            call eprint("jp10: error: cannot write ", path0, "\n    Check that you can write to that folder.\n")
+            call exit(1)
+        }
+        call print_text(said.p)
+        call print_text(path0)
+        call print_text(": ")
+        if calls = 1 { call print_text("1 call is ask now") }
+        if calls > 1 {
+            call print_i64(calls)
+            call print_text(" calls are ask now")
+        }
+        if calls > 0 && lines > 0 { call print_text(", and ") }
+        if lines = 1 { call print_text("1 function has a new asks line") }
+        if lines > 1 {
+            call print_i64(lines)
+            call print_text(" functions have a new asks line")
+        }
+        call print_text("\n")
+        if told != 0 { call print_text("    Programs that use it may need asks lines too: run jp10 upgrade on them.\n") }
+        call print_end()
+        call exit(0)
+    }
+}
+
+# ---- jp10 asks: all a program may ask the kernel for
+
+# The files of a program: itself, and then its libraries, a library after those it
+# uses.  Those of lib/ are here too.
+function ask_file_list {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          rax kids : **Prog
+          rcx raw : *u8
+          rsi np : *i64
+          rdx rp : *i64
+
+    if p = 0 || p.seen_for != 0 { return }
+    preserve rbx, r12 {
+        mov p, p0
+        mov 1, p0.seen_for
+        if naskfiles = 0 {
+            mov p0 as *u8, raw
+            lea naskfiles, np
+            lea askfile_room, rp
+            mov push_ptr(ask_files, np, rp, raw), ask_files
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_child, i
+            jge break
+            mov p0.child, kids
+            call ask_file_list(kids[i])
+            inc i
+        }
+        mov ask_files, kids as **u8
+        if kids[0] = p0 { return }
+        mov p0 as *u8, raw
+        lea naskfiles, np
+        lea askfile_room, rp
+        mov push_ptr(ask_files, np, rp, raw), ask_files
+    }
+}
+
+# One ask for sc in a file, or in none for file -1.  The list stays in the order of the
+# alphabet.
+function count_ask {
+    regs rbx sc0 : *Decl
+          r12 file0 : i64
+          r13 i : i64
+          r14 at : *AskCount
+          rax list : **u8
+          rax y : i64
+          rax raw : *u8
+          rcx raw2 : *u8
+          rsi np : *i64
+          rdx rp : *i64
+          rcx cnt : *i64
+          rsi n : i64
+          rcx before : *AskCount
+
+    preserve rbx, r12-r14 {
+        mov sc, sc0
+        mov nth, file0
+        mov 0, at
+        mov 0, i
+        loop {
+            cmp ncounts, i
+            jge break
+            mov count_list, list
+            mov list[i] as *AskCount, at
+            mov eq(at.name, sc0.name), y
+            if y != 0 { break }
+            inc i
+        }
+        if i = ncounts {
+            mov heap_alloc(sizeof(AskCount)) as *AskCount, at
+            if at = 0 { call stop() }
+            mov sc0.name, at.name via rcx
+            mov sc0.number, at.number via rcx
+            mov naskfiles, n
+            imul 8, n
+            mov heap_alloc(n), raw
+            if raw = 0 { call stop() }
+            mov raw as *i64, at.counts
+            mov naskfiles, n
+            imul 8, n
+            call zero_bytes(raw, n)
+            mov 0, at.by_check
+            mov at as *u8, raw2
+            lea ncounts, np
+            lea count_room, rp
+            mov push_ptr(count_list, np, rp, raw2), count_list
+            loop {
+                cmp 0, i
+                jle break
+                mov count_list, list
+                mov list[i - 1] as *AskCount, before
+                mov text_order(before.name, at.name), y
+                if y <= 0 { break }
+                mov count_list, list
+                mov list[i - 1], raw2
+                mov raw2, list[i]
+                mov at as *u8, list[i - 1]
+                dec i
+            }
+        }
+        mov at, one
+        if file0 >= 0 {
+            mov at.counts, cnt
+            inc cnt[file0]
+        }
+    }
+}
+
+function count_call {
+    regs rbx p0 : *Prog
+          r12 s0 : *Stmt
+          r13 file0 : i64
+          rax y : i64
+          rax cal : *Decl
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov s, s0
+        mov nth, file0
+        mov is_print_call(s0), y
+        if y != 0 { return }
+        mov callee_of(p0, s0), cal
+        if cal = 0 { return }
+        if cal.is_syscall = 0 { return }
+        # call exit is C's own where C is.
+        if p0.is_c != 0 && s0.is_ask = 0 && cal.never_returns != 0 {
+            mov eq(s0.callee, "exit"), y
+            if y != 0 { return }
+        }
+        mov callee_of(p0, s0), cal
+        call count_ask(cal, file0)
+    }
+}
+
+function count_cond {
+    regs rbx p0 : *Prog
+          r12 c0 : *Cond
+          r13 file0 : i64
+          r14 i : i64
+          rax inner : *Stmt
+          rax kids : **Cond
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov c, c0
+        mov nth, file0
+        if c0 = 0 { return }
+        if c0.kind = C_TEST {
+            mov test_call_in(c0), inner
+            if inner != 0 { call count_call(p0, inner, file0) }
+            return
+        }
+        mov 0, i
+        loop {
+            cmp c0.nkids, i
+            jge break
+            mov c0.kids, kids
+            call count_cond(p0, kids[i], file0)
+            inc i
+        }
+    }
+}
+
+function count_block {
+    regs rbx p0 : *Prog
+          r12 b0 : *Block
+          r13 file0 : i64
+          r14 i : i64
+          r15 s0 : *Stmt
+          rbp j : i64
+          rax stmts : **Stmt
+          rax ad : *Decl
+          rax rows : *Listed
+          rax sc : *Decl
+          rax y : i64
+          rax one : *BlindAsm
+          rcx raw : *u8
+          rsi np : *i64
+          rdx rp : *i64
+          rcx nm : reads *u8
+          rsi bp : *Block
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov b, b0
+        mov nth, file0
+        mov 0, i
+        loop {
+            cmp b0.n, i
+            jge break
+            mov b0.stmts, stmts
+            mov stmts[i], s0
+            inc i
+            if s0.kind = S_IF { call count_cond(p0, s0.cond, file0) }
+            if s0.kind = S_CALL { call count_call(p0, s0, file0) }
+            if s0.kind = S_ASM {
+                mov 0, j
+                loop {
+                    mov s0.asm_decl, ad
+                    cmp ad.nasked, j
+                    jge break
+                    mov ad.asked, rows
+                    mov rows[j].name, nm via rdx
+                    mov find_syscall(p0, nm), sc
+                    call count_ask(sc, file0)
+                    inc j
+                }
+                if j = 0 {
+                    mov asm_asks(s0), y
+                    if y != 0 {
+                        mov heap_alloc(sizeof(BlindAsm)) as *BlindAsm, one
+                        if one = 0 { call stop() }
+                        mov p0, one.file
+                        mov s0.line, one.line via rcx
+                        mov one as *u8, raw
+                        lea nblind, np
+                        lea blind_room, rp
+                        mov push_ptr(blind_list, np, rp, raw), blind_list
+                    }
+                }
+            }
+            lea s0.body, bp
+            call count_block(p0, bp, file0)
+            lea s0.other, bp
+            call count_block(p0, bp, file0)
+        }
+    }
+}
+
+# A file as a warning has it, but lib/print.j10 for one of lib/.
+function put_file {
+    regs rbx path0 : *u8
+          rax y : i64
+          rcx i : i64
+          rdx at : i64
+          r8 c : u8
+
+    preserve rbx {
+        mov p.path, path0
+        mov begins(path0, lib_dir), y
+        if y = 0 {
+            call print_text(path0)
+            return
+        }
+        mov 0, i
+        mov 0, at
+        loop {
+            mov path0[i], c
+            if c = 0 { break }
+            inc i
+            if c = '/' { mov i, at }
+        }
+        lea path0[at], path0
+        call print_text("lib/")
+        call print_text(path0)
+    }
+}
+
+function put_counts {
+    regs rbx i : i64
+          r12 one : *AskCount
+          r13 k : i64
+          r14 some : i64
+          rax list : **u8
+          rax files : **u8
+          rcx cnt : *i64
+
+    preserve rbx, r12-r14 {
+        mov 0, i
+        loop {
+            cmp ncounts, i
+            jge break
+            mov count_list, list
+            mov list[i] as *AskCount, one
+            inc i
+            call print_text(one.name)
+            call print_text(" ")
+            call print_i64(one.number as i64)
+            call print_text(": ")
+            mov 0, some
+            mov 0, k
+            loop {
+                cmp naskfiles, k
+                jge break
+                mov one.counts, cnt
+                if cnt[k] != 0 {
+                    if some != 0 { call print_text(", ") }
+                    mov 1, some
+                    mov one.counts, cnt
+                    call print_i64(cnt[k])
+                    call print_text(" in ")
+                    mov ask_files, files
+                    call put_file(files[k] as *Prog)
+                }
+                inc k
+            }
+            if one.by_check != 0 {
+                if some != 0 { call print_text(", ") }
+                call print_i64(one.by_check)
+                call print_text(" in --check")
+            }
+            call print_text("\n")
+        }
+    }
+}
+
+# Has the file a function of C?
+function has_c {
+    regs rcx i : i64
+          rdx d : *Decl
+
+    mov 0, i
+    loop {
+        if i >= p.n_declaration { return 0 }
+        mov p.declaration, d
+        lea d[i], d
+        if d.is_c != 0 { return 1 }
+        inc i
+    }
+}
+
+# What the list cannot know: the libraries with functions of C, and asm blocks.
+function put_blind {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 left : i64
+          r14 some : i64
+          r15 pf : *Prog
+          rax files : **u8
+          rax list : **u8
+          rax y : i64
+          r15 one : *BlindAsm
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        if p0.any_c != 0 {
+            mov 0, left
+            mov 0, i
+            loop {
+                cmp naskfiles, i
+                jge break
+                mov ask_files, files
+                mov has_c(files[i] as *Prog), y
+                add y, left
+                inc i
+            }
+            mov 0, some
+            mov 0, i
+            loop {
+                cmp naskfiles, i
+                jge break
+                mov ask_files, files
+                mov files[i] as *Prog, pf
+                inc i
+                mov has_c(pf), y
+                if y = 0 { continue }
+                dec left
+                if some = 0 {
+                    call print_text("not seen: what C asks for, in ")
+                } else {
+                    if left = 0 { call print_text(" and ") } else { call print_text(", ") }
+                }
+                mov 1, some
+                call print_text(pf.unit)
+            }
+            if some != 0 { call print_text("\n") }
+            call print_text("not seen: what C asks for before start and in exit\n")
+        }
+        mov 0, i
+        loop {
+            cmp nblind, i
+            jge break
+            mov blind_list, list
+            mov list[i] as *BlindAsm, one
+            inc i
+            call print_text("not seen: the asm block in ")
+            call put_file(one.file)
+            call print_text(":")
+            call print_i64(one.line)
+            call print_text(", which has a syscall and no asks\n")
+        }
+    }
+}
+
+# Does the program have tests of --check?  Its assembly is made for that, and dropped.
+function checks_of {
+    regs rbx p0 : *Prog
+          rax y : i64
+          rdi b : *StrBuf
+          rdi lop : *Low
+    stack lo : Low
+
+    preserve rbx {
+        mov p, p0
+        lea gasb, b
+        mov strbuf_init(b), y
+        if y != 0 { call stop() }
+        mov 1, gas_on
+        lea lo, lop
+        call lower_all(lop, p0)
+        mov 0, gas_on
+        return lo.checked
+    }
+}
+
+function asks_report {
+    regs rbx path0 : *u8
+          rbx p0 : *Prog
+          r12 i : i64
+          r13 pf : *Prog
+          r14 k : i64
+          r15 fd : *FuncDef
+          rax files : **u8
+          rax bodies : **FuncDef
+          rax d : *Decl
+          rax y : i64
+          rax one : *AskCount
+          rsi bp : *Block
+
+    preserve rbx, r12-r15 {
+        mov path, path0
+        call program_name(path0)
+        call declarations()
+        mov HOLD_NONE, hold_on
+        mov read_one(path0), p0
+        call check_tree(p0)
+        call place_funcs(p0, 0)
+        call place_libs(p0)
+        call reach_from(p0)
+        call stack_limit(p0)
+        call libs_limit(p0)
+        call ask_file_list(p0)
+        mov 0, k
+        loop {
+            cmp naskfiles, k
+            jge break
+            mov ask_files, files
+            mov files[k] as *Prog, pf
+            mov 0, i
+            loop {
+                cmp pf.n_body, i
+                jge break
+                mov pf.body, bodies
+                mov bodies[i], fd
+                inc i
+                mov find_decl(pf, fd.name), d
+                mov saw_reach(d), y
+                if y = 0 { continue }
+                lea fd.body, bp
+                call count_block(pf, bp, k)
+            }
+            inc k
+        }
+        if check_on != 0 {
+            mov checks_of(p0), y
+            if y != 0 {
+                # the message, in two parts, and the end
+                mov find_syscall(p0, "write"), d
+                mov count_ask(d, -1), one
+                mov 2, one.by_check
+                mov find_syscall(p0, "exit"), d
+                mov count_ask(d, -1), one
+                mov 1, one.by_check
+            }
+        }
+        call put_counts()
+        call put_blind(p0)
+        call print_end()
+        call exit(0)
+    }
+}
+
 # ---- jp10 notes: what a program has and does not need.  The count of them comes
 # after a build.
 
@@ -39969,11 +41166,10 @@ function asm_list {
 }
 
 function usage {
-    if notes_on = 1 {
-        call eprint(t_cmd_usage, t_usage_notes, t_usage_rest)
-    } else {
-        call eprint(t_cmd_usage, t_usage_rest)
-    }
+    call eprint(t_cmd_usage)
+    if notes_on = 1 { call eprint(t_usage_notes) }
+    if askcall_on = 1 { call eprint(t_usage_asks) }
+    call eprint(t_usage_rest)
     call exit(2)
 }
 
@@ -40145,6 +41341,21 @@ function start {
         call notes_report(prog)
         call exit(0)
     }
+    if askcall_on = 1 {
+        mov eq(cmd, "upgrade"), y
+        if y != 0 && argc = 3 { call upgrade_report(argv[2]) }
+        mov eq(cmd, "asks"), y
+        if y != 0 && argc != 3 && argc != 4 { call usage() }
+        if y != 0 && argc = 3 { call asks_report(argv[2]) }
+        if y != 0 && argc = 4 {
+            mov eq(argv[2], "--check"), y
+            if y != 0 {
+                mov 1, check_on
+                call asks_report(argv[3])
+            }
+            call usage()
+        }
+    }
     mov eq(cmd, "where"), y
     if y != 0 {
         mov 2, first
@@ -40176,6 +41387,10 @@ function start {
             mov eq(cmd, "build"), y
             if y = 0 { mov eq(cmd, "run"), y }
             if y = 0 { mov eq(cmd, "asm"), y }
+            if y = 0 && askcall_on = 1 {
+                call eprint("jp10: error: --check works with build, run, asm and asks, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
+                call exit(1)
+            }
             if y = 0 {
                 call eprint("jp10: error: --check works with build, run and asm, not ", cmd, "\n    Write it as: jp10 build --check FILE\n")
                 call exit(1)

@@ -243,6 +243,9 @@ struct  public Expr {
             nreads: i64
             read_regs: i64[REG_COUNT]
             called: i64                  # for jp10 notes: start reaches it
+            last_line: i64               # where its contract ends
+            under: i64                   # and the line that a new asks line goes below
+            clauses: i64                 # lines of its contract
             nasked: i64                  # its asks line
             asked: *Listed
         }
@@ -320,6 +323,7 @@ struct  public Expr {
             flags_used: u8               # a jump does
             in_chain: u8                 # an if alone in the else of an if
             _pad: u8[2]
+            at: i64                      # a call: where the name is in the text
         }
         public RegEntry {
             reg: i64
@@ -4883,6 +4887,7 @@ function parse_contract {
           go : i64
           sy : i64
           aroom : i64
+          ln : i64
 
     preserve rbx, r12 {
         mov decl, d
@@ -4891,6 +4896,7 @@ function parse_contract {
         mov 0, aroom
         loop {
             call skip_nl()
+            mov cur_line(), ln
             mov is_word("returns"), flag
             if flag = 1 {
                 call contract_returns(d)
@@ -4913,12 +4919,17 @@ function parse_contract {
                         lea aroom, rp
                         call ask_list(d, rp)
                         call expect_end("the list", "Separate them with commas, as in: asks read, write")
+                        mov ln, d.last_line via rax
+                        inc d.clauses
+                        mov ln, d.under via rax
                         continue
                     }
                     lea uroom, rp
                     call contract_uses(d, rp)
                 }
             }
+            mov ln, d.last_line via rax
+            inc d.clauses
         }
     }
 }
@@ -5420,6 +5431,8 @@ function parse_functions {
                 }
             } else {
                 call take_params(d, MAX_PARAMS, "Write each argument as a register, a name and a type: rdi price: i64", 0)
+                mov cur_line(), ln
+                mov ln, d.last_line
                 call expect_end("the arguments", "Put returns, uses and changes on lines of their own.")
                 call parse_contract(d)
             }
@@ -5991,6 +6004,8 @@ function parse_call {
             if askcall_on = 1 { call error_name(ln, "", name, " is not a function\n    Write it as: call print(\"Hello\\n\")\n") }
             call error_name(ln, "", name, " is not a function\n    Write it as: call exit(0)\n")
         }
+        mov pos, n
+        mov tok_value(n) as i64, slot.at
         call bump()
         mov name, slot.callee
         mov is_punct('('), flag

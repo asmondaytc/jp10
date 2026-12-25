@@ -24,7 +24,7 @@ export TMPDIR=self/scratch
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
-# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, and ask self/ktest.sh.  FUNCTION is
+# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, and upgrade self/gtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -157,6 +157,40 @@ rows() {
     row ask asm_asks 'mov 0, first' ''
     row ask asm_kernel 'size = 7' 'size > 6'
     row ask asm_kernel 'if yes = 0 { return 0 }' ''
+    # jp10 upgrade and jp10 asks
+    row upgrade parse_contract 'mov ln, d.under via rax' ''
+    row upgrade grow_asks 'mov 1, grown' ''
+    row upgrade upgrade_report 'mov p0, growing' ''
+    row upgrade upgrade_report 'if one.file = p0 { call add_change' 'if one.file != 0 { call add_change'
+    row upgrade upgrade_report 'if y32 != 0 {' 'if y32 = 1 {'
+    row upgrade upgrade_report 'if p0.is_lib != 0 && d.is_public != 0 { mov 1, told }' 'if p0.is_lib != 0 { mov 1, told }'
+    row upgrade upgrade_report 'mov HOLD_NONE, hold_on' ''
+    row upgrade upgrade_report 'mov file_replace(path0, fresh.p, fresh.length), y' 'mov file_write_all(path0, fresh.p, fresh.length), y'
+    row upgrade add_change 'if prev.at <= at0 { break }' 'break'
+    row upgrade asks_lines "if y >= 2 && src0[y - 2] = '\r' { mov 1, tail }" ''
+    row upgrade asks_lines 'if d0.clauses = 0 { call buf_add(bs, "    ") }' ''
+    row upgrade asks_lines 'if y > 100 {' 'if y > 101 {'
+    row upgrade asks_lines 'if y > 100 {' 'if y > 99 {'
+    row upgrade asks_lines 'if one.line != 0 { continue }' ''
+    row upgrade asks_lines 'if y >= 0 { continue }' 'if y < 0 { continue }'
+    row upgrade changed_text 'inc line' ''
+    row upgrade changed_text "if src0[k - 1] != ' ' && src0[k - 1] != '\t' { break }" "if src0[k - 1] != ' ' { break }"
+    row upgrade changed_text 'mov word_before(src0, end, "return"), y' 'mov 0, y'
+    row upgrade old_call 'mov s0.at, one.at via rcx' ''
+    row upgrade count_block 'if s0.kind = S_IF { call count_cond' 'if s0.kind = 99 { call count_cond'
+    row upgrade count_block 'if j = 0 {' 'if j = 99 {'
+    row upgrade count_block 'call count_ask(sc, file0)' ''
+    row upgrade count_block 'if y != 0 {' 'if y = 9 {'
+    row upgrade count_call 'if p0.is_c != 0 && s0.is_ask = 0 && cal.never_returns != 0 {' 'if p0.is_c = 9 {'
+    row upgrade asks_report 'if y = 0 { continue }' ''
+    row upgrade asks_report 'mov saw_reach(d), y' 'if k != 0 { mov 0, y } else { mov 1, y }'
+    row upgrade asks_report 'mov 2, one.by_check' 'mov 1, one.by_check'
+    row upgrade checks_of 'return lo.checked' 'return 1'
+    row upgrade ask_file_list 'if kids[0] = p0 { return }' ''
+    row upgrade count_ask 'if y <= 0 { break }' 'break'
+    row upgrade put_file 'if y = 0 {' 'if path0 != 0 {'
+    row upgrade put_blind 'if left = 0 { call print_text(" and ") } else { call print_text(", ") }' 'call print_text(", ")'
+    row upgrade put_blind 'add y, left' 'inc left'
     # jp10 notes, behind its switch
     row notes mark_called 'if d.called != 0 && to.called = 0 {' 'if to.called = 0 {'
     row notes mark_called 'mov d.is_public, d.called via rcx' 'mov 1, d.called'
@@ -661,7 +695,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -673,7 +707,8 @@ agree() {
         [ "$2" != calltest ] || t=self/qtest.sh
         [ "$2" != notes ] || t=self/ntest.sh
         [ "$2" != ask ] || t=self/ktest.sh
-        # Only self/ttest.sh reads JP10_PART here.
+        [ "$2" != upgrade ] || t=self/gtest.sh
+        # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
@@ -724,7 +759,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

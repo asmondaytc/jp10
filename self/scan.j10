@@ -37,7 +37,7 @@ struct  public Tok {
             kind:  i64
             line:  i64
             spelling: reads *u8          # the word as written, with a zero byte
-            value: u64                   # T_NUMBER
+            value: u64                   # T_NUMBER; T_WORD: where it is in the text
             bytes: *u8                   # T_STRING: the bytes, after escapes
             len:   i64                   # T_STRING: how many
         }
@@ -586,12 +586,14 @@ function add_word {
     regs  r12 f : i64
           r13 n : i64
           r14 tx : *u8
+          rdx at : u64
 
     preserve r12-r14 {
         mov from, f
         mov len, n
         mov copy_src(f, n), tx
-        call put_tok(T_WORD, tx, 0, 0, 0)
+        mov f as u64, at
+        call put_tok(T_WORD, tx, at, 0, 0)
         mov 0, brace
     }
 }
