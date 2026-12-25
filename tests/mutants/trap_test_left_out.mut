@@ -1,0 +1,8 @@
+# The test before a trap is left out.
+file lower.c
+old
+        lower_cond(L, &st, s->cond, NULL, s->has_else ? other : end);
+new
+        if (s->body.n != 1 || s->body.stmts[0].kind != S_TRAP)
+            lower_cond(L, &st, s->cond, NULL, s->has_else ? other : end);
+end

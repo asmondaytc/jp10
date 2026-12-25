@@ -1,0 +1,14 @@
+# A variable on the path of a trap is not looked at.
+file check.c
+old
+static void var_block(VarWalk *vw, const Block *b)
+{
+    int i, j;
+new
+static void var_block(VarWalk *vw, const Block *b)
+{
+    int i, j;
+
+    if (b->n > 0 && b->stmts[b->n - 1].kind == S_TRAP)
+        return;
+end

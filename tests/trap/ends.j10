@@ -1,0 +1,77 @@
+# What a path that ends in a trap asks for, all taken without a word: a
+# variable in uses or changes, a register changed only there in nothing.
+program ends
+
+data    seen : i64 = 0
+        wrote : i64 = 0
+
+functions
+    read_there(rdi n: i64)
+        uses    seen
+    write_there(rdi n: i64)
+        changes wrote
+    change_there(rdi n: i64)
+    kept_there(rdi n: i64)
+    result(rdi n: i64)
+        returns rax r: i64
+    all_ways(rdi n: i64)
+        returns never
+    start()
+
+code
+function read_there {
+    if n > 9 {
+        if seen = 1 { trap }
+        trap
+    }
+}
+
+function write_there {
+    if n > 9 {
+        inc wrote
+        trap
+    }
+}
+
+function change_there {
+    regs  rbx k : i64
+          rcx c : i64
+
+    if n > 9 {
+        mov 1, k
+        mov 2, c
+        trap
+    }
+}
+
+function kept_there {
+    regs  rbx k : i64
+
+    preserve rbx {
+        mov n, k
+        if k > 9 { trap }
+    }
+}
+
+function result {
+    if n > 9 { trap }
+    mov n, r
+}
+
+function all_ways {
+    if n > 9 {
+        trap
+    } else {
+        if n < 0 { trap }
+    }
+    call exit(0)
+}
+
+function start {
+    call read_there(1)
+    call write_there(1)
+    call change_there(1)
+    call kept_there(1)
+    call result(1)
+    trap
+}

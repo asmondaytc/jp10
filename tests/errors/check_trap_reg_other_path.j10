@@ -1,0 +1,22 @@
+# A register changed beside the trap has to be listed.
+program bad
+
+functions
+    f(rdi n: i64)
+    start()
+
+code
+function f {
+    regs  rcx k : i64
+
+    if n > 9 {
+        trap
+    } else {
+        mov 1, k
+    }
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

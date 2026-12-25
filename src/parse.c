@@ -231,6 +231,7 @@ static const char *const instead_of[][2] = {
                    "or jne must follow.  Not a number never fits." },
     { "cvtsd2si", "fit x, n, which drops the fraction and checks the result." },
     { "cvtss2si", "fit x, n, which drops the fraction and checks the result." },
+    { "ud2", "trap, which is that instruction." },
     { NULL, NULL }
 };
 
@@ -262,8 +263,8 @@ static const char *const keywords[] = {
     "function", "regs", "call", "loop", "if", "else", "break", "continue", "via",
     "use", "returns", "uses", "changes", "never", "reads", "syscall", "except", "_",
     "sizeof", "as", "return", "preserve", "restore", "stack", "asm", "library", "public",
-    "callback", "offsetof",
-    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", NULL
+    "callback", "offsetof", "trap",
+    "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2", NULL
 };
 
 int is_reserved_word(const char *word)
@@ -2169,6 +2170,10 @@ static void parse_statement(Parser *p, Block *b)
         parse_preserve(p, s);
     } else if (is_word(t, "restore")) {
         parse_restore(p, s);
+    } else if (is_word(t, "trap")) {
+        next(p);
+        s->kind = S_TRAP;
+        expect_stmt_end(p, "trap");
     } else if (is_word(t, "else")) {
         error_at(p->path, t->line, "else must follow the } of a jump block or an if\n"
                  "Write it on the same line: } else {");

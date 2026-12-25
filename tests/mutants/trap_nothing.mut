@@ -1,0 +1,7 @@
+# A trap is written as nothing.
+file write.c
+old
+        emit(out, s->line, 0, "ud2", "");
+new
+        ;
+end

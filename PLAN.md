@@ -407,7 +407,9 @@ A loop name is only for `break` and `continue`; the labels are always numbered. 
 - A jump can do either: `jle break`, `je continue`.
 - To leave an outer loop, name it: `loop outer { … }`, then `je break outer`. `continue outer` works the same way.
 - Any jump can be used in every form: `J { }`, `J { } else { }`, `J loop { } J2`, `J break` and `J continue`.
-- Lines after `break`, `continue` or a call declared `returns never`, in the same block, can never run. The translator gives a warning and still builds the program.
+- Lines after `break`, `continue`, `trap` or a call declared `returns never`, in the same block, can never run. The translator gives a warning and still builds the program.
+
+**`trap`** (2.0; the paper is `docs/papers/trap.md`) says that a case cannot happen, and stops the program there if it does, as in `je { trap }` after a `fit` that always fits. It is a statement, alone, and always one `ud2`, in every build: status 132 (`SIGILL`), and no message. The path ends at it, as after a call declared `returns never`, but nothing is ever concluded from it: the test before it is always written, and a value it tested is still any value of its type. `ud2` itself is refused outside `asm` blocks, with a message that says to use `trap`.
 
 **The jumps** are `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `je`, `jne`, `jz`, `jnz`, `jo` and `jno`. `jmp`, `js`, `jc` and the rest are not part of JP10: use `break` and `continue`. `jp` comes in stage 8.
 
@@ -1797,6 +1799,11 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 **Notes for the next version** (after 1.4).
 
+*Every program 1.4 built that it refuses, so far:* one that has `trap` or `ud2` as a name. None in the project did. Rename it.
+
+- New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
+- New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
+
 - Fixed (tests, Dec 24, 2026): two tests failed on a busy computer. The declare key's (section 20) gave the view 0.4 s to scroll, and Lite XL scrolls a step with each picture: they now wait until the view stands where it is going, 20 s at most. mdedit's and gtkshow's (sections 29 and 27) typed `é` with xdotool, which lends it a key and takes it back at once; a program that looks the key up later finds nothing on it, so the letter was lost before mdedit had it. `é` now has a key of its own (`xmodmap`, which those sections need now). Counted on two cores with 30 and 60 busy programs beside: the view was wrong 32 times of 36, and 0 of 72 since; the key was empty in 1 of 10 runs, and with mdedit stopped while it is pressed always, and since then not.
 
 - Fixed (tests, Dec 24, 2026, Ted's choice): two tests of speed measured the computer's other work too. "The editor does not freeze while a program prints without end" still allows 0.25 s, but takes off the time the editor stood in line for a core (`/proc/self/schedstat`): with 60 busy programs a turn was 0.46 to 0.84 s by the clock, and is 0.02 to 0.13 s so; a freeze of 0.3 s, whether it works or only waits, is still caught on a quiet and on a busy computer. The megabyte of marks (section 26) still has 10 s, but of the processor, and 2 minutes by the clock for one that hangs: `rows` had been stopped after 10 s in which it had 0.6 s of the processor.
@@ -2070,7 +2077,7 @@ functions
   | What callers pass, what `data` or a struct holds, or how a loop runs | 38 | pixels from columns, a request's length, what is left of a second |
 
   So yes, it could, and it would be sure of 4 of the 45, or 7. The 38 are true by reasoning that no line near them shows. The next item is for those.
-- **A way to state that a case cannot happen, trapped by `--check` (Ted, Dec 23, 2026; undecided, as everything here).** 38 `fit`s in stage 12 need it. Today each has a way out that never runs and does something harmless, such as `je { mov 0, x }`, so a mistake in the reasoning would go on with a wrong value and say nothing. Stated, a normal build would cost no more than now, and `--check` would stop on the line. Open: how it is written; whether it is for `fit` only or for any place; what a normal build does if it happens after all.
+- **A way to state that a case cannot happen (Ted, Dec 23, 2026): decided and built, as `trap`, the same in every build (chapter 4, and `docs/papers/trap.md`).** The question as it was: 38 `fit`s in stage 12 need it. Today each has a way out that never runs and does something harmless, such as `je { mov 0, x }`, so a mistake in the reasoning would go on with a wrong value and say nothing. Stated, a normal build would cost no more than now, and `--check` would stop on the line. Open: how it is written; whether it is for `fit` only or for any place; what a normal build does if it happens after all.
 - **A `*u8` read as a struct,** which takes two lines and a second name: 19 times.
 - **Long `uses` lists:** 2 with more than 10 names, the longest 14, both in the demo; 9 with more than 5; 37 in all. Part 3 passes one struct along instead, and has none with more than 5. Part 4: 22 lists, 4 with more than 10, the longest 14; and one `changes` of 28 names, as what `data` holds goes up through every caller.
 - **Many tests of one value** (`switch` in C): 76 in part 3, a line and a block each (single tests, not chains; they stand in 9 functions). Ted asked which a table could replace; each was read:

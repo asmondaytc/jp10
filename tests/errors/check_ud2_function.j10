@@ -1,0 +1,14 @@
+# ud2 is a word JP10 keeps for itself: a function.
+program bad
+
+functions
+    ud2()
+    start()
+
+code
+function ud2 {
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,17 @@
+# The trap is on the side where the value fit: after it s holds nothing.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rbp s : i32
+
+    mov 1, n
+    fit n, s
+    jne { trap }
+    mov s, n
+    call exit(0)
+}

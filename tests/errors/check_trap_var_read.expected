@@ -1,0 +1,2 @@
+tests/errors/check_trap_var_read.j10:13: error: f reads seen, which is not in its uses or changes
+    Add seen to the uses of f, or to its changes if it also writes seen.

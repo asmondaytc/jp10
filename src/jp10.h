@@ -600,6 +600,7 @@ typedef enum {
     S_PRESERVE,     /* preserve [regs]  or  preserve [regs] { ... } */
     S_RESTORE,      /* restore [regs]  or  restore except regs */
     S_ASM,          /* asm reads ... returns ... changes ... { raw lines } */
+    S_TRAP,         /* trap: a ud2, where the program stops */
     S_PRINT         /* print(...) or eprint(...): check.c fills body with its
                        copies and calls (chapter 5) */
 } StmtKind;
@@ -861,6 +862,7 @@ typedef enum {
     L_SYSCALL,      /* make the system call */
     L_CALL,         /* call the function named by label */
     L_RET,          /* return to the caller */
+    L_UD2,          /* trap: the instruction the processor always refuses */
     L_XCHG,         /* swap two registers (a true swap of arguments) */
     L_STACK,        /* reserve stack space (amount > 0) or give it back (< 0) */
     L_JUMP,         /* jump to label if cond, or always if cond is "jmp" */

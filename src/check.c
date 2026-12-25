@@ -4874,6 +4874,7 @@ static void check_stmt(Ctx *ctx, Stmt *s)
             check_block(ctx, &s->body);
         break;
     case S_RESTORE:
+    case S_TRAP:
         break;
     }
 }

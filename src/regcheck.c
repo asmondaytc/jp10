@@ -2055,6 +2055,10 @@ static void walk_stmt(Walk *w, Stmt *s, State *st)
     case S_RESTORE:
         do_restore(w, st, s);
         return;
+
+    case S_TRAP:
+        unreachable(st);        /* the ud2 is always there */
+        return;
     }
 }
 
@@ -2068,7 +2072,7 @@ static void walk_block(Walk *w, Block *b, State *st)
             if (!warned && w->quiet == 0)
                 warning_at(w->path, b->stmts[i].line, "this line can never run\n"
                            "The lines before it always leave the block: a break, a "
-                           "continue, a return, an exit or a loop that never ends.");
+                           "continue, a return, an exit, a trap or a loop that never ends.");
             warned = 1;
             continue;
         }
@@ -2233,12 +2237,12 @@ void regcheck_function(Program *prog, FuncDef *f)
     if (st.reachable) {
         if (is_start)
             error_at(w.path, f->end_line, "start can reach its closing }\n"
-                     "start never returns: every path must end in a call declared "
-                     "returns never, such as: call exit(0)");
+                     "start never returns: every path must end in trap, or in a call "
+                     "declared returns never, such as: call exit(0)");
         if (never)
             error_at(w.path, f->end_line, "%s can reach its closing }\n"
-                     "%s is declared returns never: every path must end in a call declared "
-                     "returns never, such as: call exit(1)", d->name, d->name);
+                     "%s is declared returns never: every path must end in trap, or in a "
+                     "call declared returns never, such as: call exit(1)", d->name, d->name);
         if (d->has_result && d->result_name == NULL)
             error_at(w.path, f->end_line, "%s can reach its closing } without a return\n"
                      "%s has an unnamed result, so every way out needs return VALUE.",

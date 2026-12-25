@@ -1,0 +1,16 @@
+library traplib
+
+functions
+    public half(rdi n: i64)
+        returns rax i64
+
+code
+function half {
+    regs  rax h : i64
+
+    mov n, h
+    test 1, h
+    je { trap }                 # n is even
+    sar 1, h
+    return h
+}

@@ -1,0 +1,15 @@
+# A jump has no trap form: the block after jno is one.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    add 1, n
+    jo trap
+    call exit(0)
+}

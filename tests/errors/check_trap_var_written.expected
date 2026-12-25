@@ -1,0 +1,2 @@
+tests/errors/check_trap_var_written.j10:13: error: f writes seen, which is not in its changes
+    Add seen to the changes of f.

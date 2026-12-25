@@ -1,0 +1,14 @@
+# trap has no result.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    mov trap(), n
+    call exit(0)
+}

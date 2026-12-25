@@ -36,6 +36,8 @@ function start {
 
     fit big, small
     je { call exit(1) }          # it fit: skip
+    fit big, small
+    je { trap }                 # it always fits: big is a digit
 
     mov 255, bits
     asm reads rdi returns rax changes rcx {

@@ -1,0 +1,2 @@
+tests/errors/parse_trap_parens.j10:12: error: expected the end of the line after trap, found '('
+    Put each statement on a line of its own.

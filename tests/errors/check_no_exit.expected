@@ -1,2 +1,2 @@
 tests/errors/check_no_exit.j10:9: error: start can reach its closing }
-    start never returns: every path must end in a call declared returns never, such as: call exit(0)
+    start never returns: every path must end in trap, or in a call declared returns never, such as: call exit(0)

@@ -1,0 +1,17 @@
+# Only one path of a returns never function ends in the trap.
+program bad
+
+functions
+    f(rdi n: i64)
+        returns never
+    start()
+
+code
+function f {
+    if n > 9 { trap }
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

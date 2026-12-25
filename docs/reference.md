@@ -231,6 +231,21 @@ The wrong kind for the type is an error. So is a jump whose flags were destroyed
 
 With decimals, `if` works as in C: every test is false when a value is not a number, except `!=`, which is true. Both sides must be the same decimal type.
 
+### trap
+
+`trap` says that a case cannot happen, and stops the program there if it does (2.0). It stands alone, wherever a statement does:
+
+```
+fit big, small
+je { trap }                 # it always fits: big is a digit
+```
+
+- It is the processor's `ud2`, in every build, with `--check` and in a test build. The program ends with `SIGILL`, status 132 in a shell and from `jp10 run`. JP10 writes no message; a debugger stops on the line, with every register as it was.
+- No path goes on past it, as after `call exit(1)`: a function with a result needs no `return` there, and a register changed only on the way to it need not be in `changes`. Variables have to be listed as always.
+- jp10 never takes it as proof. After `if n > 9 { trap }`, `n` is still any `i64`, and the test and the `ud2` are always written.
+- Nothing is cleaned up: what `print_text` still holds is not written, and C's `exit` does not run. For a mistake of the user, a full disk or a missing file, write a message and `call exit(1)`. `trap` is for a mistake in the program.
+- `trap` and `ud2` are words JP10 keeps for itself. In an `asm` block `ud2` is an instruction like any other.
+
 ## 8. Functions
 
 ```
@@ -245,7 +260,7 @@ functions
 | --- | --- |
 | Arguments | Any registers except `rsp`, each a different one |
 | `returns` | One result. With a name, fill it and use a bare `return`. Without one, use `return VALUE`, or `return f(a)`, on every way out |
-| `returns never` | The function ends the program. No path may reach its closing brace |
+| `returns never` | The function ends the program. No path may reach its closing brace: each ends in `trap`, or in a call of such a function |
 | `uses` | Variables it reads, including through functions it calls |
 | `changes` | Registers and variables it changes, including through functions it calls |
 
@@ -910,7 +925,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 - The translator trusts declarations of system calls and `asm` blocks.
 - It cannot follow a stack pointer that leaves through `as`, an `asm` block, or a function that keeps it.
 - Pointers cannot be subtracted from each other. Keep positions as numbers, as `tac` does.
-- A crash or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
+- A crash, a `trap` or `kill` can leave a `term` program's terminal in a bad state. Typing `reset` repairs it.
 - `cvtsi2sd` from a `u64` and `fit` from a decimal into a `u64` are not supported yet, and neither are sums of decimal constants.
 - The translator trusts description files, as it trusts system calls: `reads` and the types are your word.
 - A callback C keeps and runs later, as GTK does, can change variables while some other C call runs; only the function that hands it to C lists them ([gtk.md](gtk.md), section 3).

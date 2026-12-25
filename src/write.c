@@ -400,6 +400,9 @@ static void emit_step(Output *out, const Lowered *low, const Step *s)
     case L_RET:
         emit(out, s->line, 0, "ret", "");
         break;
+    case L_UD2:
+        emit(out, s->line, 0, "ud2", "");
+        break;
     case L_STACK:
         /* gdb follows the stack pointer through .cfi_adjust_cfa_offset. */
         if (s->amount > 0) {

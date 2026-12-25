@@ -1,0 +1,2 @@
+tests/errors/parse_trap_ud2.j10:12: error: ud2 is not part of JP10
+    Use trap, which is that instruction.

@@ -1,0 +1,53 @@
+# trap (2.0) is a ud2, alone and in each kind of block.  Nothing is written
+# after it that could not run: no jump over an else, no putting back.
+program trap_forms
+
+functions
+    kept(rdi n: i64)
+    start()
+
+code
+function kept {
+    regs  rbx k : i64
+
+    preserve rbx {
+        mov n, k                 #= movq %rdi, %rbx
+        cmp 5, k                 #= cmpq $5, %rbx
+        je { trap }              #= je .Lkept_skip1 ; ud2 ; .Lkept_skip1:
+    }                            #= movq 0(%rsp), %rbx
+    preserve rbx {
+        mov n, k                 #= movq %rdi, %rbx
+        trap                     #= ud2
+    }
+}
+
+function start {
+    regs  r12 n : i64
+          r13 u : u64
+          r14 s : i32
+
+    mov 0, n
+    mov 0, u
+    if n > 9 { trap }            #= cmpq $9, %r12 ; jle .Lstart_if1_end ; ud2 ; .Lstart_if1_end:
+    if u < 0 { trap }            #= cmpq $0, %r13 ; jae .Lstart_if2_end ; ud2 ; .Lstart_if2_end:
+    if n = 0 {                   #= cmpq $0, %r12 ; jne .Lstart_if3_else
+        inc n                    #= incq %r12
+    } else {                     #= jmp .Lstart_if3_end ; .Lstart_if3_else:
+        trap                     #= ud2
+    }                            #= .Lstart_if3_end:
+    if n = 0 {                   #= cmpq $0, %r12 ; jne .Lstart_if4_else
+        trap                     #= ud2
+    } else {                     #= .Lstart_if4_else:
+        inc n                    #= incq %r12
+    }                            #= .Lstart_if4_end:
+    fit n, s                     #= movslq %r12d, %r11 ; cmpq %r11, %r12 ; jne .Lstart_fit1 ; movl %r11d, %r14d ; .Lstart_fit1:
+    je { trap }                  #= je .Lstart_skip1 ; ud2 ; .Lstart_skip1:
+    add 1, n                     #= addq $1, %r12
+    jno { trap }                 #= jno .Lstart_skip2 ; ud2 ; .Lstart_skip2:
+    cmp 9, n                     #= cmpq $9, %r12
+    jg {                         #= jg .Lstart_else3
+        trap                     #= ud2
+    } else {                     #= .Lstart_else3:
+        trap                     #= ud2
+    }                            #= .Lstart_skip3:
+}

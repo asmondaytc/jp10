@@ -58,6 +58,8 @@ fit big, small                       # large into small, if it fits
 je { call exit(1) }                  # it fit: skip
 ```
 
+`je { trap }` instead says that it always fits: `trap` stops the program there (`SIGILL`, status 132) if it does not.
+
 ## Decimals
 
 `f64` and `f32`, in `xmm0`-`xmm15`. `xmm15` is their scratch register.

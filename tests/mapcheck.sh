@@ -28,7 +28,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -gt 0 ] || set -- tests/map/loops.j10 tests/map/sections.j10 tests/map/away.j10 tests/map/moves.j10 \
     tests/map/cold.j10 tests/sum.j10 tests/calls.j10 \
     tests/asm_block.j10 tests/csort.j10 tests/cexit.j10 tests/tac.j10 tests/stats.j10 tests/heapdrive.j10 \
-    tests/checks/div_overflow8.j10 tests/libs7/texts/texts.j10 apps/jpterm/jpterm.j10
+    tests/checks/div_overflow8.j10 tests/trap/trap.j10 tests/libs7/texts/texts.j10 apps/jpterm/jpterm.j10
 rm -rf "$D"
 mkdir -p "$D/bin" || exit 2
 D=$(cd "$D" && pwd)

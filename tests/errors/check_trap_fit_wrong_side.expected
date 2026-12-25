@@ -1,0 +1,2 @@
+tests/errors/check_trap_fit_wrong_side.j10:15: error: s has no value here
+    Nothing writes s before this line on at least one path to it.

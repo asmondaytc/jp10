@@ -1,0 +1,17 @@
+# Nothing is concluded from a trap: n is still any i64.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rbp s : i32
+
+    mov 1, n
+    if n > 9 { trap }
+    if n < 0 { trap }
+    mov n, s
+    call exit(0)
+}

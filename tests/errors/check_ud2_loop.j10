@@ -1,0 +1,16 @@
+# ud2 is a word JP10 keeps for itself: a loop.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    loop ud2 {
+        dec n
+    } jg
+    call exit(0)
+}

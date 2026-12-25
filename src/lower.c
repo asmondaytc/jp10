@@ -2369,8 +2369,8 @@ static void lower_cond(Lower *L, IfState *st, const Cond *c, const char *t, cons
 
 static void lower_block(Lower *L, const Block *b);
 
-/* Does the block always leave by break, continue, return or a call that
- * never returns?  Then no jump is needed after it. */
+/* Does the block always leave by break, continue, return, trap or a call
+ * that never returns?  Then no jump is needed after it. */
 static int always_leaves(const Block *b)
 {
     const Stmt *last;
@@ -2380,7 +2380,7 @@ static int always_leaves(const Block *b)
     last = &b->stmts[b->n - 1];
     if ((last->kind == S_BREAK || last->kind == S_CONTINUE) && last->jump == NULL)
         return 1;
-    if (last->kind == S_RETURN)
+    if (last->kind == S_RETURN || last->kind == S_TRAP)
         return 1;
     return last->kind == S_CALL && last->decl->never_returns;
 }
@@ -2510,6 +2510,10 @@ static OWN_FRAME void lower_simple(Lower *L, Stmt *s)
         free(out);
         break;
     }
+
+    case S_TRAP:
+        add_step(L, new_step(L_UD2, s->line, 0));
+        break;
 
     case S_RESTORE: {
         int r;

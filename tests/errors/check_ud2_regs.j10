@@ -1,0 +1,12 @@
+# ud2 is a word JP10 keeps for itself: a register's name.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx ud2 : i64
+
+    call exit(0)
+}

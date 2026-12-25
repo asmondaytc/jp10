@@ -1,0 +1,11 @@
+# ud2 is refused in an asm block.
+file parse.c
+old
+        Token *raw = next(p);
+new
+        Token *raw = next(p);
+
+        if (strstr(raw->text, "ud2") != NULL)
+            error_at(p->path, raw->line, "ud2 is not part of JP10\n"
+                     "Use trap, which is that instruction.");
+end

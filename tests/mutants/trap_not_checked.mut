@@ -1,0 +1,10 @@
+# With --check a trap is left out.
+file lower.c
+old
+    case S_TRAP:
+        add_step(L, new_step(L_UD2, s->line, 0));
+new
+    case S_TRAP:
+        if (!check_build)
+            add_step(L, new_step(L_UD2, s->line, 0));
+end
