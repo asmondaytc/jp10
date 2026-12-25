@@ -23,6 +23,7 @@ fail() {
     echo "FAIL sdlshow: $1 ($KIND build)"
     shift
     printf '%s\n' "$@" | sed 's/^/      /'
+    [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
 }
 
 . "$(dirname "$0")/../gone.sh"

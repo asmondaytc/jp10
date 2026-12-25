@@ -1803,6 +1803,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
+- Tests (Dec 25, 2026, Ted's choice): a broken copy in a window waits 10 seconds, as the others do, and no longer 2 to 4: one that is only slow is not caught for that. It stops at the first thing that is wrong, also within a check of many parts (`tell`), so the first failure says what caught it. Tried with each of the 134: the same check catches it as before. A program that may be gone before its window is seen has 2 seconds for that, and it is no failure.
 
 - Fixed (tests, Dec 24, 2026): two tests failed on a busy computer. The declare key's (section 20) gave the view 0.4 s to scroll, and Lite XL scrolls a step with each picture: they now wait until the view stands where it is going, 20 s at most. mdedit's and gtkshow's (sections 29 and 27) typed `é` with xdotool, which lends it a key and takes it back at once; a program that looks the key up later finds nothing on it, so the letter was lost before mdedit had it. `é` now has a key of its own (`xmodmap`, which those sections need now). Counted on two cores with 30 and 60 busy programs beside: the view was wrong 32 times of 36, and 0 of 72 since; the key was empty in 1 of 10 runs, and with mdedit stopped while it is pressed always, and since then not.
 

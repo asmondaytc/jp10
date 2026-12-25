@@ -5550,7 +5550,7 @@ wall_broken() { # MUT
         bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
         return
     fi
-    X11_TRIES=80 sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
+    sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
     if untested "broken copy of lightwall: ${what#\# }" "$D" "$D/x11.out"; then :
     elif grep -q '^FAIL ' "$D/x11.out"; then
         ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"

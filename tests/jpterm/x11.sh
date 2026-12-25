@@ -84,6 +84,7 @@ end, 0 pieces of the heap in use" ]; then
         return 0
     fi
     echo "$1: status $status: $(cat "$W/out")" >> "$W/refusals"
+    [ "$JP10_BROKEN" != 1 ] || fail "$1: status $status: $(head -1 "$W/out")"
 }
 all_refused() { # WHAT
     if [ -s "$W/refusals" ]; then fail "$1" "$(head -6 "$W/refusals")"; else pass "$1"; fi
@@ -439,7 +440,7 @@ refuses "a screen of 256 colours" "the screen has a table of colours, and jpterm
 all_refused "a first answer that is cut short, or has what jpterm cannot use: it says what"
 
 # Any bytes there: an end with words, or none, but never a fault or a wait
-odd=
+wrong=
 n=0
 while [ $n -lt ${ODD:-60} ]; do
     n=$((n + 1))
@@ -447,12 +448,12 @@ while [ $n -lt ${ODD:-60} ]; do
     fake change $1 $2 "$N"
     DISPLAY=":$fake" timeout 15 "$D/xdemo" error > "$W/out" 2>&1
     status=$?
-    [ $status = 1 ] && grep -q '^xdemo: ' "$W/out" && [ "$(tail -1 "$W/out")" = "$END" ] || odd="$odd, $1 $2: status $status $(tail -1 "$W/out")"
+    [ $status = 1 ] && grep -q '^xdemo: ' "$W/out" && [ "$(tail -1 "$W/out")" = "$END" ] || tell "$1 $2: status $status $(tail -1 "$W/out")"
 done
-if [ -z "$odd" ]; then
+if [ -z "$wrong" ]; then
     pass "$n first answers with other bytes in them: each ends with words or a window, and nothing left on the heap"
 else
-    fail "first answers with other bytes in them" "${odd#, }"
+    fail "first answers with other bytes in them" "${wrong#|}"
 fi
 
 
@@ -471,7 +472,7 @@ if [ "$PART" = gone ]; then
 server main -screen 0 640x480x24
 N=$number
 # A server that goes away: after N bytes of all it sends, at any moment
-odd=
+wrong=
 n=0
 opened=0
 for at in 0 1 7 8 9 40 41 100 ${CUTS:-500 1000 1500 2000 2032 2033 2064 2096 2100 2128 2160 2500 5000 9000}; do
@@ -481,23 +482,23 @@ for at in 0 1 7 8 9 40 41 100 ${CUTS:-500 1000 1500 2000 2032 2033 2064 2096 210
     n=$((n + 1))
     grep -q '^open$' "$W/out" && opened=$((opened + 1))
     [ $status = 1 ] && [ "$(tail -2 "$W/out")" = "xdemo: $gone ($BROKEN)
-$END" ] || odd="$odd, $at: status $status $(tail -2 "$W/out")"
+$END" ] || tell "$at: status $status $(tail -2 "$W/out")"
 done
-if [ -z "$odd" ]; then
+if [ -z "$wrong" ]; then
     pass "a server that goes after any number of bytes, $n of them: it says so, and ends with status 1"
 else
-    fail "a server that goes after any number of bytes" "${odd#, }"
+    fail "a server that goes after any number of bytes" "${wrong#|}"
 fi
 # and while a program draws as fast as it can, so that it goes in the middle
 # of what is being sent: words, and no signal (141 would be SIGPIPE)
-odd=
+wrong=
 for at in 5000 100000 2000000; do
     fake stall $at "$N"
     DISPLAY=":$fake" timeout 15 "$D/xdemo" flood > "$W/out" 2>&1
     status=$?
     [ $status = 1 ] && [ "$(cat "$W/out")" = "open
 xdemo: $gone ($BROKEN)
-$END" ] || odd="$odd, after $at bytes: status $status $(tail -2 "$W/out")"
+$END" ] || tell "after $at bytes: status $status $(tail -2 "$W/out")"
 done
 server doomed "$(own_number)" -screen 0 640x480x24
 DISPLAY=":$number" "$D/xdemo" flood > "$W/out" 2>&1 &
@@ -508,12 +509,12 @@ kill -9 $xvfb
 ended 1
 [ "$status" = 1 ] && [ "$(cat "$W/out")" = "open
 xdemo: $gone ($BROKEN)
-$END" ] || odd="$odd, Xvfb killed: status $status $(tail -2 "$W/out")"
+$END" ] || tell "Xvfb killed: status $status $(tail -2 "$W/out")"
 rm -f "/tmp/.X$number-lock" "/tmp/.X11-unix/X$number"      # which it could not remove
-if [ -z "$odd" ]; then
+if [ -z "$wrong" ]; then
     pass "a server killed while the program sends to it: -EPIPE and words, not a signal"
 else
-    fail "a server killed while the program sends to it" "${odd#, }"
+    fail "a server killed while the program sends to it" "${wrong#|}"
 fi
 
 # All that comes and goes in pieces of 1 and of 7 bytes

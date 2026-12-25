@@ -28,7 +28,6 @@ editor=
 trap 'kill $xvfb $editor 2> /dev/null' EXIT
 trap 'exit 1' HUP INT TERM
 TRIES=200                               # of 0.05 s
-[ "$JP10_BROKEN" = 1 ] && TRIES=40
 await() {
     waited=0
     until "$@" > /dev/null 2>&1; do
