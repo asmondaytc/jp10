@@ -260,28 +260,63 @@ fi
 over
 
 # The server takes nothing for a while, and then goes on: 10 seconds is no end.
-# A large window with a colour for each character is more than its buffer holds
+# jpterm waits for it only in a picture that is more than its own buffer (512 KB)
+# and the socket's (208 KB) hold: this one is 900 KB, and must be drawn all at once,
+# with no part of it before the server stops.  So it is on the screen first, and
+# then the other screen comes and goes: that draws every row again.
+# The 12 seconds begin when jpterm waits: the program has more to write and cannot,
+# and neither of the two is awake once in a second (one that only waits for its
+# turn on a busy computer is not asleep)
+asleep() {      # PROCESS...: is each asleep, and how often did it wake so far?
+    for p; do
+        grep -q '^State:[^A-Z]*S' "/proc/$p/status" || return 1
+        sed -n 's/^\(non\)*voluntary_ctxt_switches://p' "/proc/$p/status"
+    done
+}
+stuck() {
+    until=$(($(date +%s) + 20))
+    while [ $(date +%s) -lt $until ]; do
+        # (this changes nothing, and does not end by itself when the pipe is full)
+        timeout 0.5 cat "$W/nothing" >&9 && continue
+        before=$(asleep $show $writer) || continue
+        sleep 1
+        [ "$before" != "$(asleep $show $writer)" ] || return 0
+    done
+    return 1
+}
+sized() { [ "$(stty -F "$(cat "$W/tty")" size)" = "50 155" ]; }
 fake freeze "$W/frozen" "$number"
 DISPLAY=":$fake"
 rm -f "$W/pipe" "$W/keys"
 mkfifo "$W/pipe"
-env --default-signal=HUP,TERM "$D/jpterm" sh -c 'stty raw -echo; cat "$1" & exec cat > "$2"' sh "$W/pipe" "$W/keys" 2> "$W/err" &
+env --default-signal=HUP,TERM "$D/jpterm" sh -c 'tty > "$3"; stty raw -echo; cat "$1" & echo $! > "$4"; exec cat > "$2"' \
+    sh "$W/pipe" "$W/keys" "$W/tty" "$W/writer" 2> "$W/err" &
 show=$!
 exec 9<> "$W/pipe"
 DISPLAY=$real
 await window
+await test -s "$W/writer"
+writer=$(cat "$W/writer")
 xdotool windowsize --sync "$id" 1395 900 2> /dev/null
-sleep 0.5
+await sized
 colours 155 50
-: > "$W/frozen"
+awk 'BEGIN { for (i = 0; i < 30000; i++) printf "\033[m" }' > "$W/nothing"
 timeout 10 cat "$W/colours" >&9
-# (a broken copy is not given the time)
-[ "$JP10_BROKEN" = 1 ] || sleep 12
+why=
+shows "$W/colours" outline 1395 900 155 50 || why="it is not right before that"
+: > "$W/frozen"
+sleep 0.2       # (the server may be in its last look for more: 50 ms)
+printf '\033[?1049h\033[?1049l' >&9
+# (a broken copy is not given the time, but for the one this is for)
+if [ "$JP10_BROKEN" != 1 ]; then
+    stuck || why="$why it never waited; a socket holds $(cat /proc/sys/net/core/wmem_default) bytes"
+    sleep 12
+fi
 rm -f "$W/frozen"
-if shows "$W/colours" outline 1395 900 155 50 && quit; then
+if [ -z "$why" ] && shows "$W/colours" outline 1395 900 155 50 && quit; then
     pass "a server that takes nothing for 12 seconds: it waits, and then shows what there is"
 else
-    fail "a server that takes nothing for 12 seconds" "status $status" "$(cat "$W/seen" "$W/err")"
+    fail "a server that takes nothing for 12 seconds" "$why" "status $status" "$(cat "$W/seen" "$W/err")"
 fi
 over
 exec 9>&-

@@ -110,6 +110,7 @@
 /tests/process/withc
 /tests/tools/proctell
 /tests/tools/noreap
+/tests/tools/bothwait
 /tests/hash/hashcheck
 /tests/dupes
 /bench/primes/primes

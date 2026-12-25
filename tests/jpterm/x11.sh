@@ -16,6 +16,7 @@
 WHO=xwin
 T=$(cd "$(dirname "$0")" && pwd)
 . "$T/display.sh"
+. "$T/../gone.sh"
 only_one() {    # is there one window of xdemo's, in $id?  The last one's may be on its way out
     id=$(timeout 5 xdotool search --name '^xdemo')
     [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]
@@ -28,7 +29,7 @@ demo() {        # xdemo's arguments: starts it, and waits for its window, in $id
     [ "$1" = error ] || find_window     # that one ends by itself
 }
 ended() {       # STATUS: did xdemo end, so?  What it said is in out
-    if await sh -c "! kill -0 $show 2> /dev/null"; then
+    if gone $show; then
         wait $show
         status=$?
     else
@@ -62,7 +63,22 @@ said() {        # WHAT STATUS LINES: xdemo ended so, and wrote these lines and n
     fi
 }
 refuses() {     # WHAT WORDS NUMBER, xdemo's environment before it: cannot open, and says so
-    if ( ulimit -t 20; timeout 15 env $4 "$D/xdemo" ) > "$W/out" 2>&1; then status=0; else status=$?; fi
+    ( ulimit -t 20; exec env $4 "$D/xdemo" ) > "$W/out" 2>&1 &
+    show=$!
+    tries=0
+    while kill -0 $show 2> /dev/null; do
+        # (one that draws was let in: that is what is wrong, and it would go on)
+        if grep -q '^draw ' "$W/out"; then kill -9 $show; break; fi
+        tries=$((tries + 1))
+        if [ $tries -ge 1500 ]; then
+            kill -9 $show
+            [ -z "$JP10_STOPPED" ] || echo "stopped in x11.sh: 15 seconds without an answer: $1" >> "$JP10_STOPPED"
+        fi
+        sleep 0.01
+    done
+    wait $show 2> /dev/null
+    status=$?
+    show=
     if [ $status = 1 ] && [ "$(cat "$W/out")" = "xdemo: $2 ($3)
 end, 0 pieces of the heap in use" ]; then
         return 0
@@ -135,8 +151,16 @@ if [ $used -le 2 ] && [ "$files" = 4 ]; then
 else
     fail "with nothing to do it takes no time, and one connection is open" "$used ticks of 10 ms in 1 s; $files files open"
 fi
-"$D/xside" quit "$id"
-ended 0
+# (with a window left of a connection that was closed, the button could be that one's)
+if only_one; then
+    "$D/xside" quit "$id"
+    ended 0
+else
+    fail "of three connections one window is left" "$(echo "$id" | wc -l) windows"
+    kill -9 $show
+    wait $show 2> /dev/null
+    show=
+fi
 
 DISPLAY=":$number.1"
 demo

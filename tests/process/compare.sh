@@ -17,6 +17,7 @@ if [ -z "$COMPARE_AGAIN" ] && env --default-signal=INT,QUIT true 2> /dev/null; t
 fi
 full() { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 SELF=$(full "$0"); DRIVE=$(full "$1"); TELL=$(full "$2"); WITHC=$(full "$3")
+BOTHWAIT=$(dirname "$TELL")/bothwait
 D=${4:?a folder}
 rm -rf "$D"
 mkdir -p "$D"
@@ -41,8 +42,12 @@ limit() {
     timeout 30 "$@"
 }
 # drive MODE INPUT COMMAND...: processdrive's output in got, "same" in err
+# (with 3 MB to write, the two can wait for each other for ever: bothwait sees that)
 drive() {
-    limit "$DRIVE" "$@" > got 2> err
+    case $2 in
+        big) limit "$BOTHWAIT" "$DRIVE" "$@" > got 2> err ;;
+        *)   limit "$DRIVE" "$@" > got 2> err ;;
+    esac
     ended=$?
 }
 # check WHAT: want and got are the same, and so is processdrive

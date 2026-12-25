@@ -18,6 +18,8 @@ fail() {
     [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
 }
 
+. "$(dirname "$0")/../gone.sh"
+
 # -noreset: Xvfb starts afresh when its last client leaves, and one that comes
 # just then, such as mdedit while xdotool looks for its window, is refused.
 Xvfb -noreset -displayfd 3 -screen 0 1000x700x24 -nolisten tcp 3> "$W/display" > "$W/xvfb.log" 2>&1 &
@@ -35,7 +37,9 @@ await() {
         sleep 0.05
     done
 }
-await test -s "$W/display"
+# (20 seconds, for a broken copy too: a late Xvfb is no fault of the program's)
+waited=0
+until [ -s "$W/display" ] || [ $waited -ge 400 ] || ! kill -0 $xvfb 2> /dev/null; do waited=$((waited + 1)); sleep 0.05; done
 number=$(cat "$W/display")
 case "$number" in
     ''|*[!0-9]*)
@@ -154,7 +158,7 @@ open_editor() {     # FILE...
 # ended WHAT [KIND]: by itself, with status 0, GTK had no complaint, and
 # everything was given back; of KIND there may have been none
 ended() {
-    if await sh -c "! kill -0 $editor 2> /dev/null"; then
+    if gone $editor; then
         wait $editor
         status=$?
     else
