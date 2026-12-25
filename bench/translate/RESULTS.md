@@ -12,6 +12,25 @@
 
 **Only the translator is measured.** `as`, `ld` and `gcc` run once before, and stand-ins then copy what they made. The test files are one run of `jp10 asm` over all of them, those with mistakes too.
 
+## The baseline of December 25, 2026
+
+A new one after main was merged into `selfhost`: the programs and both translators of `3823895`, on the same computer. There are three reasons:
+
+- **`jp10` takes much less memory.** What only a call needs is no longer in every statement, a step of the assembly is packed, and a line is read into a buffer of its own size. The old limits would let most of that be lost again without a word.
+- **Loops in loops.** `tests/loops18.j10`, 18 loops in each other, is among the test files now. Before the fix of that day it took a translator minutes.
+- **`self/check.j10` grew,** from 36,972 lines to 41,865: struct values, `trap`, `else if`, calls in tests, notes and `ask`, all behind switches, and the limits on nesting.
+
+| Translated | Memory in MB, C | JP10 | Time in ms, C | JP10 | Assembly, bytes | Code and data | Line map |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `self/check.j10` | 323 | 577 | 872 | 2,321 | 5,302,201 | 619,101 | 1,150,952 |
+| jpterm | 86 | 160 | 113 | 296 | 1,378,606 | 149,463 | 228,939 |
+| mdedit | 274 | 219 | 593 | 7,271 | 972,302 | 94,253 | 233,532 |
+| 931 test files | 89 | 105 | 1,814 | 5,187 | 1,074,791 |  |  |
+
+- **`jp10` now takes less memory than `self/check`,** but for mdedit. For `self/check.j10` it went from 1,035 MB to 323, though the file is 13% longer.
+- **`self/check` is as it was** on jpterm, mdedit and the test files, to 1% in memory and 4% in time. On itself it takes 8% more memory and 17% more time, as there is more of it.
+- **The sizes for jpterm and mdedit are the same,** to the byte, as in the baseline before.
+
 ## The baseline of December 24, 2026
 
 Before any language work for 2.0: the programs and both translators of `1ccc5ae`, on an AMD Ryzen 5 5600X, Linux 7.3.9, gcc 16.2.0.
