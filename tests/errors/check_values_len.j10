@@ -1,0 +1,22 @@
+program bad
+
+const   NIL  = 0
+        HALF = 0.5
+
+struct  Pair { x: i16, y: i16 }
+        Item { name: reads *u8, kind: u8, nums: u8[3], at: Pair, scale: f32,
+               flags: u32, words: reads *u8[2], next: *Item, all: *u8[2] }
+        Line { from: Item, id: i64 }
+
+data    count : i64 = 5
+        p : Pair = { x = count.len }
+
+text    help  = "help"
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

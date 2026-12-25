@@ -1,0 +1,2 @@
+tests/errors/check_values_named_array.j10:12: error: p.nums is an array, so its values have no names
+    Write one for each item, in order, as in: { 1, 2, ... }

@@ -1,0 +1,8 @@
+# A struct in data is aligned as its first field is.
+file check.c
+old
+        d->align = type_align(d->type);
+new
+        d->align = d->type->letter == 's' ? type_align(d->type->sdef->fields[0].type)
+                                          : type_align(d->type);
+end

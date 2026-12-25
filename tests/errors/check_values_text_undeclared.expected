@@ -1,0 +1,2 @@
+tests/errors/check_values_text_undeclared.j10:12: error: nope is not declared
+    Check the spelling, or add it to the text section.

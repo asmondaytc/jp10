@@ -1,0 +1,14 @@
+# refused: each value needs the name of its field
+program struct_values
+
+struct  Point { x: i32, y: i32 }
+
+data    here : Point = { 3, 4 }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

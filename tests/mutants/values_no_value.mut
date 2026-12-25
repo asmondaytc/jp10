@@ -1,0 +1,7 @@
+# Where no value starts, the message is about a missing name.
+file parse.c
+old
+            && !is_punct(t, '}') && !is_punct(t, ',') && t->kind != T_EOF)
+new
+            && t->kind != T_EOF)
+end

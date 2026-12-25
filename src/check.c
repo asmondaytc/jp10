@@ -60,6 +60,12 @@ static int is_text_pointer(const Type *t)
     return t->letter == '*' && t->to->letter == 'u' && t->to->bits == 8;
 }
 
+/* reads *u8: the one pointer that data can start as something else than 0 */
+int is_reads_text(const Type *t)
+{
+    return is_text_pointer(t) && t->reads;
+}
+
 static int is_pointer(const Type *t)
 {
     return t->letter == '*';
@@ -1327,7 +1333,8 @@ static void layout_struct(Program *prog, StructDef *s)
                        "Add a padding field before it, such as: _pad%d: u8[%lld]",
                        f->name, offset, s->name, a, i, a - offset % a);
         f->offset = offset;
-        offset += type_size(f->type);
+        f->size = type_size(f->type);
+        offset += f->size;
         if (a > align)
             align = a;
     }
@@ -1509,100 +1516,237 @@ static void const_value(Program *prog, ConstEntry *c)
     working--;
 }
 
+/* Where a starting value goes: a variable, or a field or an item of another. */
+typedef struct Spot {
+    const struct Spot *up;      /* NULL: the variable */
+    const char *name;           /* its name, or the field's; NULL: an item */
+    int index;
+} Spot;
+
+/* It as it would be written in code: options[1].kind */
+static const char *spot_name(const Spot *at)
+{
+    const char *up;
+    char *s;
+
+    if (at->up == NULL)
+        return at->name;
+    up = spot_name(at->up);
+    s = xmalloc(strlen(up) + (at->name != NULL ? strlen(at->name) : 12) + 3);
+    if (at->name != NULL)
+        sprintf(s, "%s.%s", up, at->name);
+    else
+        sprintf(s, "%s[%d]", up, at->index);
+    return s;
+}
+
+/* A string or a name from text, whose address is stored: is v one? */
+static int text_value(Program *prog, DataValue *v)
+{
+    const Arg *a = &v->arg;
+
+    if (a->kind == A_STRING) {
+        v->text = xmalloc(sizeof *v->text);
+        memset(v->text, 0, sizeof *v->text);
+        v->text->line = a->line;
+        v->text->bytes = a->bytes;
+        v->text->len = a->len;
+        return 1;                       /* no name: a string written here */
+    }
+    if (a->kind != A_NAME || a->negative || a->npath > 0 || a->as_type != NULL)
+        return 0;
+    v->text = find_text(prog, a->name);
+    return v->text != NULL;
+}
+
 /*
- * An array in data with its starting values in braces (stage 7): numbers
- * for an array of numbers; strings and text names, whose address is
- * stored, for an array of reads *u8.  One value for each item.
+ * One number or pointer: a variable, a field of a struct or, with in_array, an
+ * item of the array at.  Its messages name the array, which may be long, and
+ * not the item.
  */
-static void check_data_array(Program *prog, DataEntry *d)
+static void check_one_value(Program *prog, DataValue *v, const Type *type, const Spot *at,
+                            int in_array, long long count)
 {
     const char *path = prog->src->path;
-    Type *item = d->type->to;
+    const Arg *a = &v->arg;
+    char low[32], high[32];
+
+    if (is_pointer(type)) {
+        if (!in_array && a->kind == A_NUMBER && a->value == 0)
+            return;
+        if (!is_reads_text(type)) {
+            if (at->up == NULL)
+                error_at(path, v->line, "a pointer in data starts as 0\n"
+                         "Write it as: %s : %s = 0", at->name, type_name(type));
+            error_at(path, v->line, "%s is %s, and a pointer in data starts as 0\n"
+                     "Write 0, or leave the field out.", spot_name(at), type_name(type));
+        }
+        if (text_value(prog, v))
+            return;
+        if (a->kind == A_NAME && !(in_array && a->negative) && global_line(prog, a->name) == 0)
+            error_at(path, v->line, "%s is not declared\n"
+                     "Check the spelling, or add it to the text section.", a->name);
+        if (in_array)
+            error_at(path, v->line, "a starting value of %s must be a string or a name from "
+                     "text\n"
+                     "%s holds reads pointers to text.", spot_name(at), spot_name(at));
+        error_at(path, v->line, "%s must start as a string, a name from text, or 0\n"
+                 "It is reads *u8, a pointer to text.", spot_name(at));
+    }
+
+    if (is_decimal(type)) {
+        /* its bits, rounded once (stage 8) */
+        int neg;
+        const char *text;
+
+        if (!decimal_constant_of(prog, a, &neg, &text))
+            error_at(path, v->line, "%s starting value of %s must be a decimal, such as 0.0\n"
+                     "%s %s %s.", in_array ? "a" : "the", spot_name(at), spot_name(at),
+                     in_array ? "holds" : "is", type_name(type));
+        v->number = decimal_bits(path, v->line, neg, text, type->bits);
+        return;
+    }
+
+    if (a->kind == A_STRING && in_array)
+        error_at(path, v->line, "%s holds numbers, so a string cannot go in it\n"
+                 "For strings, declare it as reads *u8[%lld].", spot_name(at), count);
+    if (a->kind == A_STRING)
+        error_at(path, v->line, "%s must start as a number, not a string\n"
+                 "It is %s.  A field that holds a string is reads *u8.", spot_name(at),
+                 type_name(type));
+    if (a->kind == A_LEN && find_text(prog, a->name) == NULL)
+        error_at(path, v->line, "%s is not a text string, so it has no .len\n"
+                 "Only names from the text section have a length.", a->name);
+    if (!constant_of(prog, a, &v->negative, &v->number)) {
+        if (global_line(prog, a->name) != 0)
+            error_at(path, v->line, "%s starting value of %s must be a constant, but %s is not "
+                     "one\n"
+                     "Write a number, a character or the name of a const.",
+                     in_array ? "a" : "the", spot_name(at), a->name);
+        error_at(path, v->line, "%s is not declared\n"
+                 "Check the spelling, or declare it in the const section.", a->name);
+    }
+    if (!fits(v->negative, v->number, type)) {
+        type_range(type, low, high, sizeof low);
+        error_at(path, v->line, "%s does not fit in %s%s, which is %s\n"
+                 "%s holds %s to %s.", number_text(v->negative, v->number),
+                 in_array ? "an item of " : "", spot_name(at), type_name(type),
+                 type_name(type), low, high);
+    }
+}
+
+static void check_start(Program *prog, DataValue *v, const Type *type, const Spot *at);
+
+/* A struct: { x = 1, y = 2 }.  A field that is not given is zero. */
+static void check_struct_values(Program *prog, DataValue *v, const Type *type, const Spot *at)
+{
+    const char *path = prog->src->path;
+    const StructDef *def = type->sdef;
+    int i, j;
+
+    if (!v->in_braces)
+        error_at(path, v->line, "%s is a struct, so its starting values go in braces\n"
+                 "Name its fields, as in: { %s = ... }.  A field left out is zero.",
+                 spot_name(at), def->fields[0].name);
+    if (v->nvalues > 0 && v->values[0].field == NULL)
+        error_at(path, v->line, "%s is a struct, so each value needs the name of its field\n"
+                 "Name its fields, as in: { %s = ... }.  A field left out is zero.",
+                 spot_name(at), def->fields[0].name);
+    for (i = 0; i < v->nvalues; i++) {
+        DataValue *one = &v->values[i];
+        Spot here;
+
+        here.up = at;
+        here.name = one->field;
+        here.index = 0;
+        one->place = 0;
+        while (one->place < def->nfields
+               && strcmp(def->fields[one->place].name, one->field) != 0)
+            one->place++;
+        if (one->place == def->nfields)
+            error_at(path, one->line, "%s has no field named %s\n"
+                     "Check the spelling in struct %s.", def->name, one->field, def->name);
+        for (j = 0; j < i; j++)
+            if (v->values[j].place == one->place)
+                error_at(path, one->line, "%s already has a starting value, on line %d\n"
+                         "Give each field one value.", spot_name(&here), v->values[j].line);
+        check_start(prog, one, def->fields[one->place].type, &here);
+    }
+}
+
+/* An array: { 1, 2, 3 }, one value for each item (stage 7). */
+static void check_array_values(Program *prog, DataValue *v, const Type *type, const Spot *at)
+{
+    const char *path = prog->src->path;
+    const Type *item = type->to;
     int i;
 
-    if (d->type->letter != 'a')
-        error_at(path, d->line, "%s is %s, so it has one starting value, not braces\n"
-                 "Only an array takes its values in braces.  Write it as: %s : %s = 0",
-                 d->name, type_name(d->type), d->name, type_name(d->type));
-    if (!d->has_items)
-        error_at(path, d->line, "%s is an array, so its starting values go in braces\n"
+    if (!v->in_braces && at->up == NULL)
+        error_at(path, v->line, "%s is an array, so its starting values go in braces\n"
                  "Write one for each item, as in: %s : %s = { 1, 2, ... }.  An array that "
-                 "starts as zeros goes in buffers.", d->name, d->name, type_name(d->type));
-    if (item->letter == 's' || item->letter == 'a')
-        error_at(path, d->line, "%s is an array of structs, which cannot have starting "
-                 "values yet\n"
-                 "Put it in buffers, where it starts as zeros, and fill it in start.", d->name);
-    if (is_pointer(item) && !(item->reads && item->to->letter == 'u' && item->to->bits == 8))
-        error_at(path, d->line, "an array of %s in data can only start as zeros\n"
-                 "Put %s in buffers.  Only an array of reads *u8 takes strings and text "
-                 "names.", type_name(item), d->name);
-    if (d->nitems != d->type->count)
-        error_at(path, d->items[d->nitems < d->type->count ? d->nitems - 1 : d->type->count]
-                 .line, "%s has %lld items but %d starting values\n"
-                 "Give exactly one value for each item.", d->name, d->type->count, d->nitems);
-
-    d->item_negative = xmalloc((size_t)d->nitems * sizeof *d->item_negative);
-    d->item_number = xmalloc((size_t)d->nitems * sizeof *d->item_number);
-    d->item_text = xmalloc((size_t)d->nitems * sizeof *d->item_text);
-    for (i = 0; i < d->nitems; i++) {
-        Arg *a = &d->items[i];
-        char low[32], high[32];
-
-        d->item_negative[i] = 0;
-        d->item_number[i] = 0;
-        d->item_text[i] = NULL;
-        if (is_pointer(item)) {
-            /* a string, or a name from text: its address */
-            if (a->kind == A_STRING) {
-                TextEntry *e = xmalloc(sizeof *e);
-
-                memset(e, 0, sizeof *e);
-                e->line = a->line;
-                e->bytes = a->bytes;
-                e->len = a->len;
-                d->item_text[i] = e;     /* no name: a string written here */
-                continue;
-            }
-            if (a->kind == A_NAME && !a->negative && find_text(prog, a->name) != NULL) {
-                d->item_text[i] = find_text(prog, a->name);
-                continue;
-            }
-            if (a->kind == A_NAME && !a->negative && global_line(prog, a->name) == 0)
-                error_at(path, a->line, "%s is not declared\n"
-                         "Check the spelling, or add it to the text section.", a->name);
-            error_at(path, a->line, "a starting value of %s must be a string or a name from "
-                     "text\n"
-                     "%s holds reads pointers to text.", d->name, d->name);
-        }
-        if (is_decimal(item)) {
-            int neg;
-            const char *text;
-
-            if (!decimal_constant_of(prog, a, &neg, &text))
-                error_at(path, a->line, "a starting value of %s must be a decimal, such as 0.0\n"
-                         "%s holds %s.", d->name, d->name, type_name(item));
-            d->item_number[i] = decimal_bits(path, a->line, neg, text, item->bits);
-            continue;
-        }
-        if (a->kind == A_STRING)
-            error_at(path, a->line, "%s holds numbers, so a string cannot go in it\n"
-                     "For strings, declare it as reads *u8[%lld].", d->name, d->type->count);
-        if (!constant_of(prog, a, &d->item_negative[i], &d->item_number[i])) {
-            if (a->kind == A_NAME && global_line(prog, a->name) != 0)
-                error_at(path, a->line, "a starting value of %s must be a constant, but %s is "
-                         "not one\n"
-                         "Write a number, a character or the name of a const.", d->name,
-                         a->name);
-            error_at(path, a->line, "%s is not declared\n"
-                     "Check the spelling, or declare it in the const section.", a->name);
-        }
-        if (!fits(d->item_negative[i], d->item_number[i], item)) {
-            type_range(item, low, high, sizeof low);
-            error_at(path, a->line, "%s does not fit in an item of %s, which is %s\n"
-                     "%s holds %s to %s.", number_text(d->item_negative[i], d->item_number[i]),
-                     d->name, type_name(item), type_name(item), low, high);
-        }
+                 "starts as zeros goes in buffers.", at->name, at->name, type_name(type));
+    if (!v->in_braces)
+        error_at(path, v->line, "%s is an array, so its starting values go in braces\n"
+                 "Write one for each item, as in: { 1, 2, ... }.  Leave the field out if all "
+                 "are zero.", spot_name(at));
+    if (v->nvalues == 0)
+        error_at(path, v->line, "%s has no values between the braces\n"
+                 "Give one value for each item, or leave the field out if all are zero.",
+                 spot_name(at));
+    if (v->values[0].field != NULL)
+        error_at(path, v->line, "%s is an array, so its values have no names\n"
+                 "Write one for each item, in order, as in: { 1, 2, ... }", spot_name(at));
+    if (is_pointer(item) && !is_reads_text(item)) {
+        if (at->up == NULL)
+            error_at(path, v->line, "an array of %s in data can only start as zeros\n"
+                     "Put %s in buffers.  Only an array of reads *u8 takes strings and text "
+                     "names.", type_name(item), at->name);
+        error_at(path, v->line, "an array of %s in data can only start as zeros\n"
+                 "Leave %s out.  Only an array of reads *u8 takes strings and text names.",
+                 type_name(item), spot_name(at));
     }
+    if (v->nvalues != type->count)
+        error_at(path, v->values[v->nvalues < type->count ? v->nvalues - 1 : type->count].line,
+                 "%s has %lld items but %d starting values\n"
+                 "Give exactly one value for each item.", spot_name(at), type->count,
+                 v->nvalues);
+    for (i = 0; i < v->nvalues; i++) {
+        Spot here;
+
+        here.up = at;
+        here.name = NULL;
+        here.index = i;
+        if (item->letter == 's' || v->values[i].in_braces)
+            check_start(prog, &v->values[i], item, &here);
+        else
+            check_one_value(prog, &v->values[i], item, at, 1, type->count);
+    }
+}
+
+/* A starting value against the type of its place.  The first mistake is, for
+ * each pair of braces, that they are of the wrong kind, then how many values
+ * they have, and then each value as written. */
+static void check_start(Program *prog, DataValue *v, const Type *type, const Spot *at)
+{
+    if (type->letter == 's') {
+        check_struct_values(prog, v, type, at);
+        return;
+    }
+    if (type->letter == 'a') {
+        check_array_values(prog, v, type, at);
+        return;
+    }
+    if (v->in_braces && at->up == NULL)
+        error_at(prog->src->path, v->line, "%s is %s, so it has one starting value, not "
+                 "braces\n"
+                 "Only an array or a struct takes its values in braces.  Write it as: "
+                 "%s : %s = 0", at->name, type_name(type), at->name, type_name(type));
+    if (v->in_braces)
+        error_at(prog->src->path, v->line, "%s is %s, so it has one starting value, not "
+                 "braces\n"
+                 "Only an array or a struct takes its values in braces.",
+                 spot_name(at), type_name(type));
+    check_one_value(prog, v, type, at, 0, 0);
 }
 
 static void check_consts_and_data(Program *prog)
@@ -1641,61 +1785,24 @@ static void check_consts_and_data(Program *prog)
 
     for (i = 0; i < prog->ndatas; i++) {
         DataEntry *d = &prog->datas[i];
-        char low[32], high[32];
+        Spot at;
 
         if (d->lib != NULL)
             continue;
         resolve_type(prog, d->type, 1, path);
-        if (d->type->letter == 's')
-            error_at(path, d->line, "%s is a struct, and data holds numbers, pointers and "
-                     "arrays of them\n"
-                     "Put %s in buffers, where everything starts as zero.", d->name, d->name);
-        if (d->type->letter == 'a' || d->has_items) {
-            check_data_array(prog, d);
-            total += type_size(d->type) + type_align(d->type);
-            if (total > MAX_OBJECT)
-                error_at(path, d->line, "data and buffers come to more than 1 GiB with %s\n"
-                         "Together they may be at most %lld bytes, so that named variables "
-                         "stay at their fixed low addresses.", d->name, MAX_OBJECT);
-            continue;
-        }
-        if (is_decimal(d->type)) {
-            /* a decimal: its bits, rounded once (stage 8) */
-            int neg;
-            const char *text;
-
-            if (!decimal_constant_of(prog, &d->init, &neg, &text))
-                error_at(path, d->line, "the starting value of %s must be a decimal, such as "
-                         "0.0\n"
-                         "%s is %s.", d->name, d->name, type_name(d->type));
-            d->number = decimal_bits(path, d->line, neg, text, d->type->bits);
-            d->negative = 0;
-            continue;
-        }
-        /* a reads pointer in data starts as 0, like any pointer (after 1.0.1) */
-        if (is_pointer(d->type) && !(d->init.kind == A_NUMBER && d->init.value == 0))
-            error_at(path, d->line, "a pointer in data starts as 0\n"
-                     "Write it as: %s : %s = 0", d->name, type_name(d->type));
-
-        if (d->init.kind == A_LEN && find_text(prog, d->init.name) == NULL)
-            error_at(path, d->line, "%s is not a text string, so it has no .len\n"
-                     "Only names from the text section have a length.", d->init.name);
-        if (!constant_of(prog, &d->init, &d->negative, &d->number)) {
-            if (global_line(prog, d->init.name) != 0)
-                error_at(path, d->line, "the starting value of %s must be a constant, "
-                         "but %s is not one\n"
-                         "Write a number, a character or the name of a const.",
-                         d->name, d->init.name);
-            error_at(path, d->line, "%s is not declared\n"
-                     "Check the spelling, or declare it in the const section.",
-                     d->init.name);
-        }
-        if (!fits(d->negative, d->number, d->type)) {
-            type_range(d->type, low, high, sizeof low);
-            error_at(path, d->line, "%s does not fit in %s, which is %s\n"
-                     "%s holds %s to %s.", number_text(d->negative, d->number),
-                     d->name, type_name(d->type), type_name(d->type), low, high);
-        }
+        at.up = NULL;
+        at.name = d->name;
+        at.index = 0;
+        check_start(prog, &d->value, d->type, &at);
+        d->size = type_size(d->type);
+        d->align = type_align(d->type);
+        if (!d->value.in_braces)
+            continue;                   /* counted above */
+        total += d->size + d->align;
+        if (total > MAX_OBJECT)
+            error_at(path, d->line, "data and buffers come to more than 1 GiB with %s\n"
+                     "Together they may be at most %lld bytes, so that named variables "
+                     "stay at their fixed low addresses.", d->name, MAX_OBJECT);
     }
 }
 
@@ -5510,6 +5617,17 @@ static void names_in_arg(Names *n, const Arg *a, int line)
     names_in_expr(n, a->cols, line);
 }
 
+/* The starting values of a variable, and never the name of a field. */
+static void names_in_value(Names *n, const DataValue *v)
+{
+    int i;
+
+    if (!v->in_braces)
+        names_in_arg(n, &v->arg, v->line);
+    for (i = 0; i < v->nvalues; i++)
+        names_in_value(n, &v->values[i]);
+}
+
 static void names_in_cond(Names *n, const Cond *c)
 {
     int i;
@@ -5588,7 +5706,7 @@ void names_report(const Program *prog, FILE *out)
             names_in_type(&n, prog->structs[i].fields[j].type, prog->structs[i].fields[j].line);
     for (i = 0; i < prog->ndatas; i++) {
         names_in_type(&n, prog->datas[i].type, prog->datas[i].line);
-        names_in_arg(&n, &prog->datas[i].init, prog->datas[i].line);
+        names_in_value(&n, &prog->datas[i].value);
     }
     for (i = 0; i < prog->nbufs; i++)
         names_in_type(&n, prog->bufs[i].type, prog->bufs[i].line);

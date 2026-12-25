@@ -1,2 +1,2 @@
 tests/errors/check_data_braces_not_array.j10:2: error: one is i32, so it has one starting value, not braces
-    Only an array takes its values in braces.  Write it as: one : i32 = 0
+    Only an array or a struct takes its values in braces.  Write it as: one : i32 = 0

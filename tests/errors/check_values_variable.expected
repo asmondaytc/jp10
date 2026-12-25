@@ -1,0 +1,2 @@
+tests/errors/check_values_variable.j10:12: error: the starting value of p.x must be a constant, but count is not one
+    Write a number, a character or the name of a const.

@@ -1,0 +1,2 @@
+tests/errors/parse_values_separator.j10:12: error: expected , or } after a value of p, found 'y'
+    Separate the values with commas, and end them with }.

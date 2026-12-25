@@ -1,0 +1,2 @@
+tests/errors/parse_values_len_in_array.j10:12: error: a starting value of p must be a number, a constant, a string or a name from text
+    The translator stores it as it is.

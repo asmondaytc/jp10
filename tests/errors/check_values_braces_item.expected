@@ -1,0 +1,2 @@
+tests/errors/check_values_braces_item.j10:12: error: p[1] is i64, so it has one starting value, not braces
+    Only an array or a struct takes its values in braces.

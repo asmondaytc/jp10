@@ -264,7 +264,7 @@ call print("\e[1mbold\n")
 call print(char(27), "[1mbold\n")
 ```
 
-**18. A text goes straight to a call only.** To keep its address, name it in `text` and use `lea`.
+**18. In code, a text goes straight to a call only.** To keep its address, name it in `text` and use `lea`, or start a `reads *u8` in `data` with it.
 
 ```j10 wrong text_value
 mov "no memory", why
@@ -276,6 +276,16 @@ text    no_memory = "no memory"
 
 ```j10
 lea no_memory, why
+```
+
+**19. A struct's starting values have names,** with `=`. No `.x`, no bare list as in C, and no `,` before the `}`. A field left out is zero.
+
+```j10 wrong struct_values
+data    here : Point = { 3, 4 }
+```
+
+```j10
+        here   : Point = { x = 3, y = 4 }
 ```
 
 ## Tripped on something new?

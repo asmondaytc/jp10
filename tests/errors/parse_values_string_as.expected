@@ -1,0 +1,2 @@
+tests/errors/parse_values_string_as.j10:12: error: expected the end of the line after the value, found 'as'
+    Put each entry on a line of its own.

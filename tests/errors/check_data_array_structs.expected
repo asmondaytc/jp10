@@ -1,2 +1,2 @@
-tests/errors/check_data_array_structs.j10:3: error: pairs is an array of structs, which cannot have starting values yet
-    Put it in buffers, where it starts as zeros, and fill it in start.
+tests/errors/check_data_array_structs.j10:3: error: pairs[0] is a struct, so its starting values go in braces
+    Name its fields, as in: { a = ... }.  A field left out is zero.

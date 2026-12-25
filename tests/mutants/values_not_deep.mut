@@ -1,0 +1,10 @@
+# Braces in data do not count as nesting.
+file parse.c
+old
+    deeper(p, next(p)->line);
+    v->in_braces = 1;
+new
+    next(p);
+    p->depth++;
+    v->in_braces = 1;
+end

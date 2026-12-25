@@ -1,7 +1,16 @@
 # The pieces of docs/reference.md, in a program that builds.
 program reference
 
-data    big : i64 = 300
+struct  Corner { x: i16, y: i16 }
+        Option { name: reads *u8, kind: u32, most: i32, near: Corner, sizes: u8[4] }
+
+data    options : Option[2] = {
+            { name = "size", most = 100, near = { x = 3, y = -1 } },
+            { name = help_name, sizes = { 1, 2, 4, 8 } } }
+        origin  : Corner = { }
+        big : i64 = 300
+
+text    help_name = "help"
 
 functions
     f()

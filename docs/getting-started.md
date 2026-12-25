@@ -486,7 +486,7 @@ Put both in one folder, as `tally.j10` and `count.j10`, and `jp10 run count.j10`
 
 **A function that touches a public variable lists it.** `tally_add` changes `seen`, so a function of yours that calls `tally_add` lists `seen` in its `changes`, beside `rax`. `start` needs no lists.
 
-**Starting values in braces.** `names` is an array in `data` with one value for each item. Strings and text names give an array of `reads *u8`, since text cannot be changed.
+**Starting values in braces.** `names` is an array in `data` with one value for each item. Strings and text names give an array of `reads *u8`, since text cannot be changed. A struct names its fields: `{ name = "Ada", age = 36 }`, and a field left out is zero. An array of structs has such braces for each item.
 
 **A shared declarations file** is a library with public entries and no code: constants, structs and variables that every part of a program uses.
 

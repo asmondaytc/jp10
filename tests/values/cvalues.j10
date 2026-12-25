@@ -1,0 +1,21 @@
+# Variables and texts with names C has too, in a program that uses C.
+program cvalues
+use cstd
+use print
+
+struct  Pair { name: reads *u8, x: i64 }
+
+data    optarg : Pair = { name = index, x = 4 }
+        stdout : reads *u8 = index
+        environ : Pair[1] = { { x = 5, name = "mine" } }
+
+text    index = "my own"
+
+functions
+    start()
+
+code
+function start {
+    call print(optarg.name, " ", optarg.x, " ", stdout, " ", environ[0].name, " ", environ[0].x, "\n")
+    call exit(0)
+}

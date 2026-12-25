@@ -1,0 +1,2 @@
+tests/errors/parse_values_last_comma.j10:12: error: expected a value, found '}'
+    It can be a number, a constant sum, a variable, a string in a call, or a text name's .len.

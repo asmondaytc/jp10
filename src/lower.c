@@ -2890,6 +2890,66 @@ static void lower_function(Lower *L, const FuncDef *fd)
 /* The whole program                                                  */
 /* ------------------------------------------------------------------ */
 
+static DataLine *add_line(DataVar *v, int size)
+{
+    DataLine *l;
+
+    v->lines = grow_one(v->lines, (size_t)v->nlines, sizeof *v->lines);
+    l = &v->lines[v->nlines++];
+    memset(l, 0, sizeof *l);
+    l->size = size;
+    return l;
+}
+
+/* The lines of one starting value, in the order of its type and not of the
+ * values: a field that is not given is zeros, on a line of its own.  A string
+ * written in data is stored in .rodata with the text, under the next number. */
+static void lower_value(Lowered *low, DataVar *v, const DataValue *val, const Type *type)
+{
+    DataLine *l;
+    int i, j;
+
+    if (type->letter == 's') {
+        for (i = 0; i < type->sdef->nfields; i++) {
+            const Field *f = &type->sdef->fields[i];
+
+            for (j = 0; j < val->nvalues && val->values[j].place != i; j++)
+                ;
+            if (j < val->nvalues)
+                lower_value(low, v, &val->values[j], f->type);
+            else
+                add_line(v, 0)->value = (unsigned long long)f->size;
+        }
+        return;
+    }
+    if (type->letter == 'a') {
+        for (i = 0; i < val->nvalues; i++)
+            lower_value(low, v, &val->values[i], type->to);
+        return;
+    }
+
+    l = add_line(v, type->letter == '*' ? 8 : type->bits / 8);
+    l->negative = val->negative;
+    l->value = val->number;
+    if (val->text != NULL && val->text->name != NULL) {
+        l->label = (char *)symbol(val->text->name);
+        l->is_text = 1;
+    } else if (val->text != NULL) {
+        DataItem item;
+
+        memset(&item, 0, sizeof item);
+        item.number = ++low->nstrings;
+        item.line = v->line;
+        item.bytes = val->text->bytes;
+        item.len = val->text->len;
+        item.file = v->file;
+        item.in_data = 1;
+        add_data(low, item);
+        l->label = xmalloc(32);
+        sprintf(l->label, ".Lstr%d", item.number);
+    }
+}
+
 /* One program or library: its text, data, buffers and functions.  A
  * library gives only the functions a program reaches; leave_out_texts
  * then drops the text entries nothing uses. */
@@ -2921,50 +2981,16 @@ static void lower_one(Lowered *low, const Program *prog, int file)
     for (i = 0; i < prog->ndatas; i++) {
         const DataEntry *d = &prog->datas[i];
         DataVar v;
-        int k;
 
         if (d->lib != NULL)
             continue;   /* another library's: written out there */
         memset(&v, 0, sizeof v);
         v.name = (char *)symbol(d->name);
         v.line = d->line;
-        v.bits = d->type->letter == 'a' ? d->type->to->bits : d->type->bits;
-        v.negative = d->negative;
-        v.value = d->number;
         v.file = file;
-        /* An array: each value, a number or the label of a string */
-        v.count = d->has_items ? d->nitems : 0;
-        if (v.count > 0) {
-            v.item_negative = d->item_negative;
-            v.item_value = d->item_number;
-            v.item_label = xmalloc((size_t)v.count * sizeof *v.item_label);
-            for (k = 0; k < v.count; k++) {
-                const TextEntry *e = d->item_text[k];
-
-                v.item_label[k] = NULL;
-                if (e == NULL)
-                    continue;
-                if (e->name != NULL) {
-                    v.item_label[k] = (char *)symbol(e->name);
-                } else {
-                    /* a string written in the braces: stored in .rodata
-                     * with the text, under a numbered label */
-                    DataItem item;
-                    char *label = xmalloc(32);
-
-                    memset(&item, 0, sizeof item);
-                    item.number = ++low->nstrings;
-                    item.line = d->line;
-                    item.bytes = e->bytes;
-                    item.len = e->len;
-                    item.file = file;
-                    item.in_data = 1;
-                    add_data(low, item);
-                    sprintf(label, ".Lstr%d", item.number);
-                    v.item_label[k] = label;
-                }
-            }
-        }
+        v.align = d->align;
+        v.size = d->size;
+        lower_value(low, &v, &d->value, d->type);
         low->vars = xrealloc(low->vars, (low->nvars + 1) * sizeof *low->vars);
         low->vars[low->nvars++] = v;
     }
@@ -3044,7 +3070,7 @@ static void use_text(Lowered *low, const char *name)
 /*
  * Only the text entries a program uses go into it, as only the functions
  * it reaches do: a description file such as sdl2 has hundreds.  An entry
- * is used when the code that goes out has its address, when an array in
+ * is used when the code that goes out has its address, when a variable in
  * data holds it, or when an asm block names it; NAME.len is a number by
  * now and needs no text.  An asm block may also make names no line of it
  * has: a macro (its arguments are written \n) or a file it includes; then
@@ -3084,8 +3110,9 @@ static void leave_out_texts(Lowered *low, int is_library)
             use_text(low, s->dst.name);
         }
     for (i = 0; i < low->nvars; i++)
-        for (j = 0; j < low->vars[i].count; j++)
-            use_text(low, low->vars[i].item_label[j]);
+        for (j = 0; j < low->vars[i].nlines; j++)
+            if (low->vars[i].lines[j].is_text)
+                use_text(low, low->vars[i].lines[j].label);
 }
 
 Lowered *lower_program(const Program *prog)

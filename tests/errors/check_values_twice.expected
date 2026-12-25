@@ -1,0 +1,2 @@
+tests/errors/check_values_twice.j10:14: error: p.from.at.x already has a starting value, on line 12
+    Give each field one value.

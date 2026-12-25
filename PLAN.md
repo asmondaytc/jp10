@@ -73,7 +73,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - A declaration marks a pointer it only reads through with `reads`
 - Decimal arithmetic uses the real instruction names, such as `addsd`. Decimals live in the `xmm` registers, and `xmm15` is the published scratch register for decimals, as `r11` is for whole numbers
 - In a `term` program, Ctrl+C arrives as an ordinary key
-- An array in `data` may take its starting values in braces (stage 7)
+- An array in `data` may take its starting values in braces (stage 7), and so may a struct, which names its fields (2.0)
 - A library function that gives a pointer gives 0 when it fails; every other function that can fail gives a negative number
 
 **The one exception to "a large value never goes into a smaller place unless `fit` has checked it"** is `cvtsd2ss`, from `f64` to `f32`. It rounds to the nearest `f32`, and gives infinity when the value is too large, as the processor does. Rounding is what decimals do on every step anyway, an `f32` holds no exact count that could be lost, and `cvtsd2ss` is its own instruction that says what it does, not a `mov` (stage 8).
@@ -177,7 +177,7 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 
 - An array passed where a pointer to its item type is expected gives its address, as in `read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
 
-**Variables in `data`** hold numbers, pointers and arrays of them; a pointer starts as `0`. Structs, and arrays that start as zero, go in `buffers`, where everything starts as zero, or on a function's `stack`.
+**Variables in `data`** hold numbers, pointers, and arrays and structs of them; a pointer starts as `0`, but a `reads *u8` may start as a string or a name from `text` (2.0). What starts as zero goes in `buffers`, where everything starts as zero, or on a function's `stack`.
 
 **An array in `data`** gives its starting values in braces, one for each item (stage 7):
 
@@ -206,6 +206,18 @@ text    grape  = "Grape"
 **`as`** may follow any source: an operand, an argument, a returned value or a call's result: `mov q as *Item, p`. The sizes must be the same. `as` cannot drop `reads`: a `reads` pointer read as another pointer type is still `reads`.
 
 **`sizeof`** takes any type: a number, a pointer, an array or a struct. It does not take a variable.
+
+**A struct in `data`** gives its starting values in braces, each after its field's name (2.0; the paper is `docs/papers/struct-values.md`):
+
+```
+struct  Option { name: reads *u8, kind: u32, most: i32 }
+data    options : Option[2] = { { name = "size", most = 100 }, { } }
+```
+
+- `=` and not `:`, as in the rest of `data`. The fields come in any order, each at most once, and one left out is zero. An array still needs all its items.
+- A word before a `=` in braces is a field's name, whatever the type is, and no word became a keyword: every program that built before builds the same.
+- The values go into the program in the order of the struct, a line for each field, and `.zero` for one left out. `jp10` adds no padding, as everywhere.
+- `jp10 names` looks in the braces, of arrays too, and `jp10 users` does not take a field before a `=` for a use.
 
 **`offsetof(STRUCT, field)`** (1.1) is where a field starts in a struct, in bytes: a constant, like `sizeof`, so it goes in sums and anywhere a number goes. It takes a struct written with its fields and the name of one of them; a struct with no braces (only C knows its fields), any other type, or a field the struct does not have, is an error. `offsetof` is a word JP10 keeps for itself. `dupes` showed the need: its 13 sort keys each went through `as reads *u8`, which hides the field's type.
 
@@ -1469,7 +1481,7 @@ Stage 5 is the decision point: if `wc` is not clearly nicer to write than the na
 - **Signals.** `term` turns Ctrl+C into a key, and a program that needs to clean up does so on its own way out. When a program needs signals, Linux's `signalfd` delivers them through a file to read, which needs no new syntax.
 - **Threads, and callback sound** (moved here from stage 10, Ted, Dec 21, 2026). SDL runs an audio callback on a thread of its own; `SDL_QueueAudio` needs none of the program's code there, and lightwall uses only that. They come when a program needs sound worked out as it plays.
 - **A struct passed whole to C** (moved here from stage 10, Ted, Dec 21, 2026). SDL needs it for 10 functions, for joystick ids and controller bindings, and lightwall uses none of them. It comes when a program needs one.
-- **Starting values for structs in `data`, and for arrays of them** (after stage 10, Ted, Dec 21, 2026). Two programs asked: `dupes`, whose lists of sort keys (`by_key` and the others) are pairs of numbers in an `i64` array, as `sort_records` could not take a list of structs; and lightwall's `tests/lightwall/wallpos.j10`, whose 21 positions are six arrays side by side.
+- **A faster `jp10 asm` for very large programs** (Ted, Dec 25, 2026): a job for the profiler. It takes 45 s on a table of 100,000 structs in `data`, which `jp10 build` builds in 0.65 s. The listing looks through all of the output again for each line of the source.
 - **The window library in `lib/`** (decided after stage 12: not yet). `xwin` and what it uses stay in `apps/jpterm/` until a second program uses them, not counting the demo and the example in the docs. With one user it cannot be told what belongs in a library and what is only jpterm's own need.
 - **An options library** (decided in stage 9: not yet). `dupes` reads its options in about 400 lines: three tables (long names, short letters, what each takes), a size and a number reader, unique starts of long names with the ambiguous ones listed, clusters such as `-qs` and `-m10k`, `--NAME=VALUE` and `--NAME VALUE`, `--` and options mixed with operands, and messages that name the option as typed (`--pref`, not `-K`). A library would take a table of option descriptions and fill a struct; the kinds dupes needed were flag, size, number, word, choice, help, and a word that may be given up to N times. Wait for a second program that needs it. (lightwall's `wallopts` was the second to read options, in stage 10: 10 of them in about 130 lines, with none of the harder kinds.)
 - **A growing-list library** (decided in stage 9: not yet). `dupes` keeps its files in one heap piece that doubles when full: about ten lines in `add_file`, with `heap_resize` and one `as *File`. A library would need the item size and would hand back `*u8`, so every use would need `as`; for one list that costs more than it saves.

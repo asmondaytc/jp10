@@ -897,29 +897,28 @@ static Output build_output(const Lowered *low, int passing, FILE *to)
         free(q);
     }
 
-    /* The data section, each variable aligned to its size. */
+    /* The data section, each variable aligned as its type is. */
     for (i = 0; i < low->nvars; i++) {
         const DataVar *v = &low->vars[i];
-        static const char *const sizes[] = { ".byte", ".short", ".long", ".quad" };
-        int k = v->bits == 8 ? 0 : v->bits == 16 ? 1 : v->bits == 32 ? 2 : 3;
 
         cur_file = v->file;
         if (i == 0)
             emit(&out, v->line, 0, ".data", "");
-        emit(&out, v->line, 0, ".balign", "%d", v->bits / 8);
+        emit(&out, v->line, 0, ".balign", "%d", v->align);
         emit(&out, v->line, 0, ".type", "%s, @object", v->name);
-        emit(&out, v->line, 0, ".size", "%s, %d", v->name,
-             v->bits / 8 * (v->count > 0 ? v->count : 1));
+        emit(&out, v->line, 0, ".size", "%s, %lld", v->name, v->size);
         emit_label(&out, v->line, v->name);
-        if (v->count == 0)
-            emit(&out, v->line, 0, sizes[k], "%s%llu", v->negative ? "-" : "", v->value);
-        /* An array: one line for each item, a number or an address */
-        for (j = 0; j < v->count; j++) {
-            if (v->item_label[j] != NULL)
-                emit(&out, v->line, 0, ".quad", "%s", v->item_label[j]);
+        /* One line for each number, address or field that is not given */
+        for (j = 0; j < v->nlines; j++) {
+            const DataLine *l = &v->lines[j];
+
+            if (l->label != NULL)
+                emit(&out, v->line, 0, ".quad", "%s", l->label);
             else
-                emit(&out, v->line, 0, sizes[k], "%s%llu", v->item_negative[j] ? "-" : "",
-                     v->item_value[j]);
+                emit(&out, v->line, 0,
+                     l->size == 0 ? ".zero" : l->size == 1 ? ".byte" : l->size == 2 ? ".short"
+                     : l->size == 4 ? ".long" : ".quad",
+                     "%s%llu", l->negative ? "-" : "", l->value);
         }
     }
 

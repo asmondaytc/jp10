@@ -1,0 +1,7 @@
+# jp10 names does not look in braces.
+file check.c
+old
+        names_in_value(n, &v->values[i]);
+new
+        (void)i;
+end

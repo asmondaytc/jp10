@@ -1,0 +1,7 @@
+# A text only a single reads *u8 starts with is left out.
+file lower.c
+old
+            if (low->vars[i].lines[j].is_text)
+new
+            if (low->vars[i].lines[j].is_text && low->vars[i].nlines > 1)
+end

@@ -1,0 +1,2 @@
+tests/errors/check_values_pointer.j10:12: error: p.next is *Item, and a pointer in data starts as 0
+    Write 0, or leave the field out.

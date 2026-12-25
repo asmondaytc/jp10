@@ -1,0 +1,2 @@
+tests/errors/parse_values_colon_second.j10:12: error: expected = after the field y of p, found ':'
+    Write it as: y = 1.  The type is in the struct already.

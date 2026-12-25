@@ -1,0 +1,2 @@
+tests/errors/check_values_no_braces.j10:13: error: p.at is a struct, so its starting values go in braces
+    Name its fields, as in: { x = ... }.  A field left out is zero.

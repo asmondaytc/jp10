@@ -16,7 +16,8 @@
 #      layouts by tests/tools/layout, memory by tests/tools/memagree,
 #      lea and pointer compares by tests/tools/ptragree, division by
 #      tests/tools/divagree, decimals by tests/tools/decagree, and calls
-#      between JP10 and C by tests/tools/cagree
+#      between JP10 and C by tests/tools/cagree; and starting values for
+#      structs, against C and lines written by hand (tests/values)
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -718,6 +719,124 @@ for src in tests/forms/*.j10; do
 done
 fi      # section 4
 
+# Starting values for structs, and for one reads *u8 (tests/values).
+# The assembly of FILE.j10 there: what as is given, and nothing left out.
+values_assembly() {     # JP10 NAME
+    mkdir -p "$OUT/values/bin"
+    rm -f "$OUT/values/$2.s"        # (the one written by hand, in a copy of tests/values)
+    printf '#!/bin/sh\nfor a; do case $a in *.s) cp "$a" "$VALUES_S" ;; esac; done\nexec %s "$@"\n' \
+        "$(command -v as)" > "$OUT/values/bin/as"
+    chmod +x "$OUT/values/bin/as"
+    VALUES_S="$OUT/values/$2.s" PATH="$(pwd)/$OUT/values/bin:$PATH" $1 build "$OUT/values/$2.j10" \
+        2> "$OUT/values/err" || { why="tests/values/$2.j10 does not build: $(head -1 "$OUT/values/err")"; return 1; }
+}
+
+values_start() { rm -rf "$OUT/values"; mkdir -p "$OUT/values"; cp tests/values/* "$OUT/values/"; }
+
+# Two programs whose data was written by hand: the example of the paper
+# docs/papers/struct-values.md, and one with everything out of order.
+check_values_lines() {      # JP10
+    values_start
+    values_assembly "$1" paper && values_assembly "$1" order || return 1
+    awk '$1 == ".data" { on = 1; next } $1 == ".section" { exit } on' "$OUT/values/paper.s" \
+        | cmp -s - tests/values/paper.s || { why="the data of tests/values/paper.j10 is not that of paper.s"; return 1; }
+    awk '$1 == ".data" { on = 1; next } $1 == ".section" { next } $1 == ".text" { exit } on' "$OUT/values/order.s" \
+        | cmp -s - tests/values/order.s || { why="the data of tests/values/order.j10 is not that of order.s"; return 1; }
+}
+
+# Every sort of value, read back, with a library and in a program that uses C.
+check_values_runs() {       # JP10
+    values_start
+    for how in build "build --check" test "test --check"; do
+        for name in values cvalues; do
+            case $how in
+                build*) $1 $how "$OUT/values/$name.j10" ;;
+                *)      JP10_TEST_BUILD=1 $1 build ${how#test} "$OUT/values/$name.j10" ;;
+            esac 2> "$OUT/values/err" || { why="tests/values/$name.j10 does not build ($how)"; return 1; }
+            "$OUT/values/$name" > "$OUT/values/out" 2>&1 && cmp -s "$OUT/values/out" "tests/values/$name.expected" \
+                || { why="tests/values/$name.j10 prints something else ($how)"; return 1; }
+        done
+    done
+    # A text a value holds is in the program, and one with only its length used is not.
+    values_assembly "$1" values || return 1
+    [ "$(grep -c '^lone:$\|^valueslib.mine:$' "$OUT/values/values.s")" = 2 ] && ! grep -q '^length:$' "$OUT/values/values.s" \
+        || { why="tests/values/values.j10 has other texts in it"; return 1; }
+}
+
+# Random structs in each other, not lined up, with some fields left out and the
+# rest in any order, against the same values in C.
+check_values_random() {     # JP10 [SEEDS]
+    values_start
+    compared=0
+    for seed in $(seq 1 "${2:-5}"); do
+        awk -v seed="$seed" -v jp="$OUT/values/rnd.j10" -v c="$OUT/values/rnd.c" -f tests/values/random.awk
+        values_assembly "$1" rnd || { why="random structs $seed do not build"; return 1; }
+        as "$OUT/values/rnd.s" -o "$OUT/values/rnd.o" 2> "$OUT/values/err" \
+            && objcopy --wildcard --globalize-symbol 'v[0-9]*' "$OUT/values/rnd.o" \
+            && gcc -w -no-pie "$OUT/values/rnd.c" "$OUT/values/rnd.o" -o "$OUT/values/rndc" 2> "$OUT/values/err" \
+            && "$OUT/values/rndc" > "$OUT/values/out" || { why="random structs $seed are not as in C"; return 1; }
+        compared=$((compared + $(sed -n '$s/ .*//p' "$OUT/values/out")))
+    done
+    [ $compared -ge $((20 * ${2:-5})) ] || { why="only $compared values of random structs were compared"; return 1; }
+}
+
+# jp10 names lists the names in braces, never those of fields; for jp10 users a
+# field is no use of a name, but its value and its type are.
+check_values_names() {      # JP10
+    values_start
+    cat > "$OUT/values/names.j10" << 'END'
+program names
+use sizes
+
+struct  Own { size: i64, more: i64 }
+
+data    a : Own = { size = 1,
+                    more = size }
+        b : Item = { size = 2 }
+        c : *Item = 0
+        d : i64[2] = { 1, gone }
+        e : Own = { more = nope }
+        f : reads *u8 = lost
+END
+    printf '\nfunctions\n    start()\n\ncode\nfunction start {\n    if a.size = size { call exit(0) }\n    call exit(1)\n}\n' \
+        >> "$OUT/values/names.j10"
+    printf 'library sizes\n\nconst   public size = 3\n\nstruct  public Item { size: i64, more: i64 }\n\ndata    public top : Item = { size = 1 }\n' \
+        > "$OUT/values/sizes.j10"
+    got=$($1 names "$OUT/values/names.j10" | sed 's/.*:\([0-9]*\): /\1 /' | grep 'gone\|nope\|lost\|more' | tr '\n' ' ')
+    [ "$got" = "10 gone 11 nope 12 lost " ] || { why="jp10 names of values in braces: $got"; return 1; }
+    got=$($1 users size "$OUT/values" | grep -o 'names\.j10:[0-9]*' | sort -u | tr '\n' ' ')
+    [ "$got" = "names.j10:19 names.j10:7 " ] || { why="jp10 users of a constant and fields of its name: $got"; return 1; }
+    got=$($1 users Item "$OUT/values" | grep -o 'names\.j10:[0-9]*' | sort -u | tr '\n' ' ')
+    [ "$got" = "names.j10:8 names.j10:9 " ] || { why="jp10 users of a struct with starting values: $got"; return 1; }
+    sed -i 's/struct  public/struct /' "$OUT/values/sizes.j10"
+    $1 check "$OUT/values/names.j10" 2>&1 | grep -q 'uses the struct Item, which is private' \
+        || { why="a public variable of a private struct is taken"; return 1; }
+}
+
+# Braces count with blocks and sums.
+check_values_deep() {       # JP10
+    values_start
+    for n in 1000 5000 5001 100000; do
+        awk -v n=$n 'BEGIN {
+            printf "program deep\ndata    d : i64[1] = "
+            for (i = 0; i < n; i++) printf "{ "
+            printf "9"
+            for (i = 0; i < n; i++) printf " }"
+            print "\nfunctions\n    start()\ncode\nfunction start {\n    call exit(0)\n}" }' > "$OUT/values/deep.j10"
+        want="d[0] is i64, so it has one starting value, not braces"
+        [ $n -le 5000 ] || want="this is nested more than 5000 deep"
+        got=$( (ulimit -S -s 8192; $1 check "$OUT/values/deep.j10") 2>&1)
+        status=$?
+        [ $status = 1 ] && [ "$(echo "$got" | sed -n '1s/.*: error: //p')" = "$want" ] \
+            || { why="$n braces in each other: status $status, $(echo "$got" | head -1 | cut -c1-100)"; return 1; }
+    done
+}
+
+check_values() {            # JP10
+    check_values_lines "$1" && check_values_runs "$1" && check_values_random "$1" \
+        && check_values_names "$1" && check_values_deep "$1"
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1040,6 +1159,19 @@ for kind in normal junk check; do
     done
     if [ "$div_fail" -eq 0 ]; then
         ok "division agrees with C: $cases cases in $count programs ($kind build)"
+    fi
+done
+
+# Starting values for structs, and for one reads *u8
+for each in "lines:starting values: the assembly of two programs is as written by hand" \
+            "runs:starting values: every sort is read back, in all four builds, with a library and with C" \
+            "random:starting values: random structs in each other are as in C" \
+            "names:starting values: jp10 names and jp10 users know fields from names" \
+            "deep:starting values: 5,000 braces in each other, and a message for more"; do
+    if check_values_${each%%:*} "$JP10" $([ ${each%%:*} != random ] || echo 25); then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$why"
     fi
 done
 fi      # section 5
@@ -1802,7 +1934,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -1812,7 +1944,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac

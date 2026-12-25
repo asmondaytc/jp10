@@ -844,6 +844,83 @@ static void parse_struct_entry(Parser *p, Program *prog)
     prog->structs[prog->nstructs++] = s;
 }
 
+/*
+ * The starting values of variable name in braces, from the {: { 1, 2, 3 } for
+ * an array, { x = 1, y = 2 } for a struct, and braces inside braces.  They may
+ * run over several lines after a { or a comma.  Which of the two the type
+ * wants is for check.c: a word before a = is a field's name here, whatever it
+ * is a value of.
+ */
+static void parse_braces(Parser *p, DataValue *v, const char *name, int may_be_empty)
+{
+    deeper(p, next(p)->line);
+    v->in_braces = 1;
+    for (;;) {
+        DataValue *one;
+        Token *t;
+
+        skip_newlines(p);
+        t = peek(p);
+        if (is_punct(t, '}') && v->nvalues == 0) {
+            if (!may_be_empty)
+                error_at(p->path, t->line, "%s has no values between the braces\n"
+                         "Give one value for each item, or put %s in buffers, where it "
+                         "starts as zero.", name, name);
+            next(p);
+            break;
+        }
+        if (t->kind == T_WORD && is_punct(peek_at(p, 1), ':'))
+            error_at(p->path, t->line, "expected = after the field %s of %s, found ':'\n"
+                     "Write it as: %s = 1.  The type is in the struct already.",
+                     t->text, name, t->text);
+
+        v->values = grow_one(v->values, (size_t)v->nvalues, sizeof *v->values);
+        one = &v->values[v->nvalues++];
+        memset(one, 0, sizeof *one);
+        one->line = t->line;
+        if (t->kind == T_WORD && is_punct(peek_at(p, 1), '='))
+            one->field = t->text;
+        if (v->nvalues > 1 && one->field != NULL && one[-1].field == NULL)
+            error_at(p->path, t->line, "a value of %s has a field name, but the one before it "
+                     "has none\n"
+                     "Name every field of a struct, as in: { x = 1, y = 2 }.  The values of "
+                     "an array have no names.", name);
+        /* (Where no value starts, that is what is wrong.) */
+        if (v->nvalues > 1 && one->field == NULL && one[-1].field != NULL
+            && !is_punct(t, '}') && !is_punct(t, ',') && t->kind != T_EOF)
+            error_at(p->path, t->line, "a value of %s has no field name, but the one before it "
+                     "has\n"
+                     "Name every field of a struct, as in: { x = 1, y = 2 }.  The values of "
+                     "an array have no names.", name);
+        if (one->field != NULL) {
+            next(p);
+            next(p);
+        }
+
+        if (is_punct(peek(p), '{')) {
+            parse_braces(p, one, name, 1);
+        } else {
+            const Arg *a = &one->arg;
+
+            parse_operand(p, &one->arg, "a value");
+            if (a->npath > 0 || a->as_type != NULL || a->kind == A_BYTES
+                || (a->kind == A_LEN && one->field == NULL))
+                error_at(p->path, a->line, "a starting value of %s must be a number, a "
+                         "constant, a string or a name from text\n"
+                         "The translator stores it as it is.", name);
+        }
+
+        t = next(p);
+        if (is_punct(t, '}'))
+            break;
+        if (!is_punct(t, ','))
+            error_at(p->path, t->line, "expected , or } after a value of %s, found %s\n"
+                     "Separate the values with commas, and end them with }.",
+                     name, describe(t));
+    }
+    p->depth--;
+}
+
 static void parse_data_entry(Parser *p, Program *prog)
 {
     Token *name = entry_name(p, "total : i64 = 0");
@@ -859,8 +936,6 @@ static void parse_data_entry(Parser *p, Program *prog)
     d.line = name->line;
     d.is_public = p->public_entry;
     d.file = p->path;
-    /* reads is allowed here for an array of strings; check.c refuses it
-     * anywhere else in data */
     d.type = parse_type(p, 1);
 
     t = next(p);
@@ -868,36 +943,13 @@ static void parse_data_entry(Parser *p, Program *prog)
         error_at(p->path, t->line, "%s has no starting value\n"
                  "Write it as: %s : TYPE = 0.  Space without a starting value goes in "
                  "buffers.", name->text, name->text);
-    if (is_punct(peek(p), '{')) {
-        /* An array's starting values (stage 7): { 1, 2, 3 }, on one line or
-         * running over several after the { */
-        next(p);
-        d.has_items = 1;
-        for (;;) {
-            Arg a;
-
-            skip_newlines(p);
-            if (is_punct(peek(p), '}') && d.nitems == 0)
-                error_at(p->path, peek(p)->line, "%s has no values between the braces\n"
-                         "Give one value for each item, or put %s in buffers, where it "
-                         "starts as zero.", name->text, name->text);
-            parse_operand(p, &a, "a value");
-            if (a.npath > 0 || a.as_type != NULL || a.kind == A_BYTES || a.kind == A_LEN)
-                error_at(p->path, a.line, "a starting value of %s must be a number, a "
-                         "constant, a string or a name from text\n"
-                         "The translator stores it as it is.", name->text);
-            d.items = grow_one(d.items, (size_t)d.nitems, sizeof *d.items);
-            d.items[d.nitems++] = a;
-            t = next(p);
-            if (is_punct(t, '}'))
-                break;
-            if (!is_punct(t, ','))
-                error_at(p->path, t->line, "expected , or } after a value of %s, found %s\n"
-                         "Separate the values with commas, and end them with }.",
-                         name->text, describe(t));
-        }
-    } else
-        parse_value(p, &d.init, name->text);
+    d.value.line = peek(p)->line;
+    if (is_punct(peek(p), '{'))
+        parse_braces(p, &d.value, name->text, d.type->letter == 's');
+    else if (is_reads_text(d.type))
+        parse_operand(p, &d.value.arg, "a value");
+    else
+        parse_value(p, &d.value.arg, name->text);
     expect_value_end(p, name->text);
 
     prog->datas = xrealloc(prog->datas, (prog->ndatas + 1) * sizeof *prog->datas);

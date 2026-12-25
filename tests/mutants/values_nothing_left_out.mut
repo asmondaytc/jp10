@@ -1,0 +1,7 @@
+# A field that is not given takes no room.
+file lower.c
+old
+                add_line(v, 0)->value = (unsigned long long)f->size;
+new
+                ;
+end

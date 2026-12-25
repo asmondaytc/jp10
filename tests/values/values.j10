@@ -1,0 +1,130 @@
+######################################################################
+##  values.j10: starting values of every sort, written out as they are
+######################################################################
+program values
+use print
+use valueslib
+
+const   ONE  = 1
+        HALF = 0.5
+        shared_x = 31
+        size = 7                       # a field has this name too
+
+struct  Nums {
+            a: i8,  b: u8,  c: i16
+            d: u16, e: i16, f: i32
+            g: u32, h: i32
+            _pad: u32
+            i: i64, j: u64
+        }
+        Pair { x: i16, y: i16 }
+        Deep { near: Pair, far: Pair, list: u8[4], pairs: Pair[2] }
+        Row  { name: reads *u8, size: i64 }                      # 16 bytes
+        Wide { name: reads *u8, low: f32, _pad: u32, high: f64 } # 24 bytes
+        Both { first: reads *u8, second: reads *u8 }
+        Text { p: reads *u8, count: i64, two: reads *u8[2], next: *Text }
+
+data    low     : Nums = {
+            a = -128, b = 0, c = -32768, d = 0, e = -1, f = -2147483648,
+            g = 0, h = -ONE, i = -9223372036854775808, j = 0 }
+        high    : Nums = {
+            j = 18446744073709551615, i = 9223372036854775807, h = 2 * (3 + 4),
+            g = 4294967295, f = 2147483647, e = sizeof(Nums), d = 65535,
+            c = 32767, b = 255, a = 127 }
+        middle  : Nums = { c = 'c', g = offsetof(Nums, i) }
+        nothing : Nums = { }
+        deep    : Deep = { pairs = { { y = 4 }, { } }, list = { 1, ONE, 3, 'a' },
+                           far = { y = 2, x = 1 } }
+        rows    : Row[3] = {
+            { size = size, name = "first" },
+            { name = help },
+            { size = help.len } }
+        wides   : Wide[2] = {
+            { name = "half", low = HALF, high = -0.25 },
+            { name = 0, high = 1.5e3 } }
+        page    : Text = { p = help, count = help.len, two = { "in", help }, next = 0 }
+        title   : reads *u8 = "untitled"
+        shown   : reads *u8 = help
+        none    : reads *u8 = 0
+        only    : reads *u8 = lone     # nothing else has it
+        both    : Both = { second = "b", first = "a" }
+        plain   : i64[2] = { 5, 6 }
+        here    : Spot = { x = shared_x }              # a struct of the library
+        there   : Row = { name = lib_text, size = 1 }  # and its text
+
+text    help   = "help"
+        lone   = "alone"
+        length = "only its length is used"
+
+functions
+    nums(rbx n: *Nums)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    raw_add()
+        changes rax, rows
+    start()
+
+code
+function nums {
+    call print(n.a, " ", n.b, " ", n.c, " ", n.d, " ", n.e, " ", n.f, " ", n.g, " ", n.h, " ", n.i, " ", n.j, "\n")
+}
+
+# rows[1].size becomes that of rows[0], and one more, by the offsets.
+function raw_add {
+    asm changes rax, rows {
+        movq    rows+8(%rip), %rax
+        incq    %rax
+        movq    %rax, rows+24(%rip)
+    }
+}
+
+function start {
+    regs  rbx n : *Nums
+          r12 i : i64
+          r13 r : *Row
+          r14 w : *Wide
+          rdx t : reads *u8
+
+    lea low, n
+    call nums(n)
+    lea high, n
+    call nums(n)
+    lea middle, n
+    call nums(n)
+    lea nothing, n
+    call nums(n)
+    call print(deep.near.x, deep.near.y, deep.far.x, deep.far.y, " ", deep.list[0], deep.list[1], deep.list[2], " ", deep.list[3])
+    call print(" ", deep.pairs[0].x, deep.pairs[0].y, deep.pairs[1].x, deep.pairs[1].y, "\n")
+    call raw_add()
+    mov 0, i
+    loop {
+        lea rows[i], r
+        if r.name = 0 {
+            call print("no name ", r.size, "\n")
+        } else {
+            call print(r.name, " ", r.size, "\n")
+        }
+        inc i
+        cmp 3, i
+    } jl
+    mov 9, rows[0].size
+    call print(rows[0].size, "\n")
+    mov 0, i
+    loop {
+        lea wides[i], w
+        if w.name = 0 { call print("no name") } else { call print(w.name) }
+        call print(" ", w.low, " ", w.high, "\n")
+        inc i
+        cmp 2, i
+    } jl
+    call print(page.p, " ", page.count, " ", page.two[0], " ", page.two[1], " ", length.len, "\n")
+    call print(title, " ", shown, " ", plain[1], "\n")
+    if none = 0 && page.next = 0 { call print("both 0\n") }
+    mov shown, t
+    mov t, title
+    call print(title, "\n")
+    call print(only, " ", both.first, both.second, "\n")
+    call print(shared.x, " ", shared.y, " ", said, "\n")
+    call print(here.x, " ", here.y, " ", there.name, " ", there.size, "\n")
+    call lib_say()
+    call exit(0)
+}

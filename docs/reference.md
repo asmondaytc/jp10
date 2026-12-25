@@ -14,7 +14,7 @@ A program is a file ending in `.j10`, together with the libraries it uses (secti
 | `use NAME` | One library to a line | The library functions you call |
 | `const` | Named numbers | Nothing, they are written into the code |
 | `struct` | Struct types | Nothing |
-| `data` | Numbers and pointers with a starting value, and arrays of them with values in braces | `.data` |
+| `data` | Numbers and pointers with a starting value, and arrays and structs of them with values in braces | `.data` |
 | `buffers` | Anything that starts as zeros, such as arrays and structs | `.bss` |
 | `text` | Named strings | `.rodata`, those the program uses |
 | `functions` | The declaration of every function | Nothing |
@@ -72,9 +72,10 @@ An array in `data` gives one value for each item, in braces: `primes : i32[4] = 
 
 - An array of numbers takes numbers, characters and constants, each of which must fit the item type.
 - An array of `reads *u8` takes strings and text names, whose addresses are stored: `names : reads *u8[2] = { "one", two }`.
-- A `reads` pointer may also be a variable in `data` (starting at 0), a `stack` entry, or a struct field. Writing through it, or copying it into a pointer without `reads`, is refused as everywhere else.
+- A `reads` pointer may also be a variable in `data`, a `stack` entry, or a struct field. In `data`, a `reads *u8` starts as a string, a name from `text` or `0`: `title : reads *u8 = "untitled"`. Every other pointer starts as `0`. Writing through it, or copying it into a pointer without `reads`, is refused as everywhere else.
 - The address of something that holds `reads` pointers is a `*reads *u8`: `lea names, list` needs `list : *reads *u8`, and so does a function that takes `names`. The list's items may be moved and replaced, but the texts they point to cannot be changed through it.
-- Arrays of structs, and of other pointers, cannot have starting values yet: put them in `buffers` and fill them in code.
+- An array of structs takes a struct's values for each item, and `{ }` for one of zeros (section 5).
+- Arrays of other pointers cannot have starting values: put them in `buffers` and fill them in code.
 
 ## 5. Structs
 
@@ -82,7 +83,27 @@ An array in `data` gives one value for each item, in braces: `primes : i32[4] = 
 - Each field should start at a multiple of its alignment: its own size for a number, 8 for a pointer, its item’s alignment for an array, and its largest field’s for a struct. If one does not, you get a warning, and you add the padding: `_pad: u32`.
 - The whole size should be a multiple of the largest alignment among its fields. That gives a warning too.
 - A struct with no warning has the same layout as in C.
-- There is no way yet to give a struct starting values. Fill it in code. Arrays of numbers and of text can have them (section 4).
+
+### Structs with starting values
+
+In `data`, a struct's values go in braces, each after the name of its field and a `=`:
+
+```
+struct  Corner { x: i16, y: i16 }
+        Option { name: reads *u8, kind: u32, most: i32, near: Corner, sizes: u8[4] }
+
+data    options : Option[2] = {
+            { name = "size", most = 100, near = { x = 3, y = -1 } },
+            { name = help_name, sizes = { 1, 2, 4, 8 } } }
+        origin  : Corner = { }
+```
+
+- The fields come in any order, each at most once. One left out is zero, and `{ }` is a struct of zeros.
+- An array needs a value for each item, also inside a struct. Its values have no names.
+- A field takes what a variable of its type takes. A `reads *u8` takes a string, a name from `text` or `0`, and any other pointer only `0`. `NAME.len` may stand alone in a field, and not in the braces of an array.
+- A new line may start after a `{` or a `,`, so the last `}` stands on the line of the last value. There is no `,` before a `}`.
+- `as` is refused in a field, and the address of a variable or function is not a starting value. `stack` and `buffers` take no values.
+- Afterwards it is a struct as in `buffers`: `options[i].most` reads and writes it.
 
 ## 6. Instructions
 
@@ -406,7 +427,7 @@ A library is a file that starts with `library NAME` instead of `program NAME`. I
 - The program names every library it ends up with, including those its libraries use. A missing one is an error that says which library needs it. Libraries that use each other are an error.
 - A shared declarations file is a library with public entries and no code.
 - Every function of every library is checked. Only those the program reaches go into it, and only those give warnings. `jp10 check` and `jp10 asm` take a library on its own, and then check and list all of it.
-- Only the texts a program uses go into it, once each, its own as well as a library's: `lib/sdl2.j10` has 212, and a program that names one hint carries one. A text is used when code that goes into the program has its address, when an array in `data` holds it, or when an `asm` block names it. A block with a `\` or an `.include` in it may make names of its own, so then every text goes in. `NAME.len` alone is only a number and brings no text.
+- Only the texts a program uses go into it, once each, its own as well as a library's: `lib/sdl2.j10` has 212, and a program that names one hint carries one. A text is used when code that goes into the program has its address, when a variable in `data` holds it, or when an `asm` block names it. A block with a `\` or an `.include` in it may make names of its own, so then every text goes in. `NAME.len` alone is only a number and brings no text.
 - In the output a public name keeps its own name; a private one gets the library's name in front, such as `print.buf`.
 
 ## 16. Memory: use arena, use heap

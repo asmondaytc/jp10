@@ -1,0 +1,2 @@
+tests/errors/check_values_array_empty.j10:12: error: p.nums has no values between the braces
+    Give one value for each item, or leave the field out if all are zero.
