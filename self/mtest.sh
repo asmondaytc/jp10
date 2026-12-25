@@ -4,7 +4,7 @@
 #   sh self/mtest.sh [TRANSLATOR]
 #
 # check, asm and regs of self/check.j10, with 1 GB of addresses and no more, which
-# is what ./jp10 takes.  What is printed has to be ./jp10's.  regs once took 11 GB:
+# is what ./jp10 took once (0.4 GB now).  What is printed has to be ./jp10's.  regs once took 11 GB:
 # a list copied for each line of it, and no state of the register walk ever given
 # back.  notes has to do with the same.  Then check of one function of 30,000
 # lines, since what a statement takes has to come back before its function ends.

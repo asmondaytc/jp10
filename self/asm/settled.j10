@@ -1,0 +1,96 @@
+# Loops in a loop, where what an inner one settled on before must be taken as it was:
+# from the same loop, and with the age that a copy has now.
+program settled
+
+functions
+    start()
+    f(rdi x: i64)
+        returns rax y: i64
+    g()
+        changes rcx
+    before(rdi times: i64)
+        returns rax sum: i64
+        changes rdi
+    sides(rdi times: i64)
+        returns rax sum: i64
+        changes rcx
+
+code
+function start {
+    regs  rbx total : i64
+          rax one : i64
+          rdi status : i32
+
+    mov before(3), total
+    mov sides(4), one
+    add one, total
+    fit total, status
+    je { call exit(1) }
+    call exit(status)
+}
+
+function f {
+    mov x, y
+    inc y
+}
+
+function g {
+    regs  rcx z : i64
+
+    mov 1, z
+}
+
+# The result in r12 is older than its copy, so the restore gives it back.
+function before {
+    regs  r12 c : i64
+          rbx n : i64
+          rbp m : i64
+          r13 all : i64
+
+    preserve rbx, rbp, r12, r13 {
+        mov times, m
+        mov 0, all
+        loop {
+            mov f(m), c
+            preserve r12
+            mov 3, n
+            loop {
+                dec n
+            } jne
+            restore r12
+            add c, all
+            dec m
+        } jne
+        mov all, sum
+    }
+}
+
+# Both loops are entered with the same notes.  Only the second one destroys b.
+function sides {
+    regs  rcx b : i64
+          rbx n : i64
+          rbp m : i64
+          r13 all : i64
+
+    preserve rbx, rbp, r13 {
+        mov times, m
+        mov 0, all
+        loop {
+            mov 5, b
+            mov 2, n
+            if m > 2 {
+                loop {
+                    add b, all
+                    dec n
+                } jne
+            } else {
+                loop {
+                    call g()
+                    dec n
+                } jne
+            }
+            dec m
+        } jne
+        mov all, sum
+    }
+}

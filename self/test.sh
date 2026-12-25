@@ -8,10 +8,10 @@
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/etest.sh, self/qtest.sh, self/ntest.sh, self/ktest.sh,
-# self/gtest.sh, self/ttest.sh, self/ctest.sh and self/atest.sh.  The last four take
-# their files in parts, and JP10_JOBS parts run at once: 4 if not set, and fewer when
-# there is little memory (self/jobs.sh).  The parts are the same for any number of
-# jobs, and their counts are added up, so the totals are those of one run after
+# self/xtest.sh, self/gtest.sh, self/ttest.sh, self/ctest.sh and self/atest.sh.  The
+# last four take their files in parts, and JP10_JOBS parts run at once: 4 if not set,
+# and fewer when there is little memory (self/jobs.sh).  The parts are the same for
+# any number of jobs, and their counts are added up, so the totals are those of one run after
 # another.  The times of the readers and the parsers are only a rough guide:
 # other parts run too.
 
@@ -63,6 +63,7 @@ export parts
     echo "qtest 0 1"
     echo "ntest 0 1"
     echo "ktest 0 1"
+    echo "xtest 0 1"
     k=0
     while [ "$k" -lt "$GPARTS" ]; do
         echo "gtest $((GPARTS - 1 - k)) $GPARTS"
@@ -151,6 +152,8 @@ echo "a call in a test, with its switch on"
 report qtest 1
 report ntest 1
 report ktest 1
+echo "loops in loops, 5,000 deep, and div with decimals"
+report xtest 1
 echo "jp10 upgrade and jp10 asks"
 report gtest "$GPARTS"
 echo "trap, with its switch on"

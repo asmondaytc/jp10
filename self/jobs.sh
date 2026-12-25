@@ -3,9 +3,10 @@
 #
 #   sh self/jobs.sh [FILE]
 #
-# 4, or JP10_JOBS, but no more than the memory has room for: 2 GB each, since
-# ./jp10 takes up to 1.9 GB for self/check.j10.  Four at once were part of what
-# filled the memory on December 25, 2026.  Always 1 at least.  The memory is what
+# 4, or JP10_JOBS, but no more than the memory has room for: 2 GB each, as in
+# tests/run_tests.sh.  ./jp10 took 1.9 GB for self/check.j10 when four at once were
+# part of what filled the memory on December 25, 2026; since then 0.8 GB, in the test
+# build.  Always 1 at least.  The memory is what
 # /proc/meminfo has available now, or FILE, for a test.  The number goes to
 # stdout, and a line that says why to stderr.
 

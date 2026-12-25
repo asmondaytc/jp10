@@ -24,10 +24,43 @@ export TMPDIR=self/scratch
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
-# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, and upgrade self/gtest.sh.  FUNCTION is
+# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade self/gtest.sh, and deep self/xtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
+    # A loop inside others, 5,000 deep, and div with decimals
+    row deep walk_loop 'if at > 0 { mov start_settled(w0, s0, fall, top), known }' ''
+    row deep walk_loop 'if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }' ''
+    row deep walk_loop 'if quiet = 0 {' 'if quiet >= 0 {'
+    row deep start_settled 'lea entry0.notes, base' 'lea top0.notes, base'
+    row deep start_settled 'if y = st1.saved_stamp[i] {' 'if y != st1.saved_stamp[i] {'
+    row settled start_settled 'mov y, top0.saved_stamp[i]' ''
+    row settled start_settled 'if was.head = s0 {' 'if was.head != 0 {'
+    row deep check_depth 'if depth > MAX_DEPTH {' 'if depth >= MAX_DEPTH {'
+    row deep join 'if b != 0 && b.depth > depth { mov b.depth, depth }' ''
+    row deep join 'add nesting, depth' ''
+    row deep join 'mov depth, e.depth' ''
+    row deep join 'inc depth' 'if b != 0 { inc depth }'
+    row deep parse_sizeof_expr 'mov eln, ee.depth' ''
+    row deep parse_base 'call deeper(ln)' ''
+    row deep parse_place 'call deeper(brline)' ''
+    row deep cond_term 'call deeper(ln)' 'cmp 0, ln'
+    row deep cond_term 'dec nesting' ''
+    row deep open_block 'call deeper(ln)' ''
+    row deep open_block 'dec nesting' ''
+    row deep parse_else 'call deeper(ln)' ''
+    row deep parse_braces 'call deeper(eln)' ''
+    row deep work_on 'if working > MAX_DEPTH {' 'if working >= MAX_DEPTH {'
+    row deep eval_expr 'inc working' ''
+    row deep eval_expr 'dec working' ''
+    row deep eval_expr 'if k = E_NUM || k = E_NAME || k = E_LEN {' 'if k = E_NUM || k = E_LEN {'
+    row deep layout_struct 'call work_on(path0, sname, line)' ''
+    row deep layout_struct 'dec working' ''
+    row deep const_value 'call work_on(path0, nm, line)' ''
+    row deep check_div 'if y != 0 { call whole_only(path0, line, onm, cur) }' ''
+    row deep only_moves 'if y != 0 { return }' 'if y != 9 { return }'
+    row deep whole_only 'mov 64, bits' 'mov 32, bits'
+    row deep whole_only 'mov ty.bits, bits via rax' ''
     # A system call's arguments, in an order that loses none
     row args next_move 'if reads_it = circle0 {' 'if circle0 = 0 || reads_it = 1 {'
     row args next_move 'if isr = pass {' 'if pass = 0 {'
@@ -695,7 +728,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -708,6 +741,7 @@ agree() {
         [ "$2" != notes ] || t=self/ntest.sh
         [ "$2" != ask ] || t=self/ktest.sh
         [ "$2" != upgrade ] || t=self/gtest.sh
+        [ "$2" != deep ] || t=self/xtest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -759,7 +793,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"
