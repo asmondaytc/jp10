@@ -427,7 +427,8 @@ It compares with `=`, `!=`, `<`, `<=`, `>` and `>=`, can use parentheses, and ca
 - Mixing `&&` and `||` needs parentheses, so nobody has to remember which binds tighter.
 - A constant may be on either side of a test, but two constants is an error. Sizes and signs follow the rules for `cmp`.
 - The flags count as destroyed inside and after an `if`.
-- There is no `else if`. Write `else { if … }`.
+- `} else if TEST {` (2.0) is exactly `} else { if TEST {`, with one `}` at the end: the same assembly to the byte, on the same lines. It also follows a jump's block. Each counts as one level of nesting.
+- A chain of 5 or more branches that all compare one register with constants, by `=`, only to set one place to a constant, gets a warning that suggests a table. So does one written by hand with `else { if }`. Nothing else about chains is said (`docs/papers/else-if.md`).
 
 **Flags** are tracked like a register. A jump must follow something that set them, with nothing in between that changes them.
 
@@ -1803,6 +1804,7 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
+- New: `else if`, and the warning that suggests a table for a long chain (chapter 4). The message for what may follow `else` changed: `expected { or if after else`. No program stops building.
 - Tests (Dec 25, 2026, Ted's choice): a broken copy in a window waits 10 seconds, as the others do, and no longer 2 to 4: one that is only slow is not caught for that. It stops at the first thing that is wrong, also within a check of many parts (`tell`), so the first failure says what caught it. Tried with each of the 134: the same check catches it as before. A program that may be gone before its window is seen has 2 seconds for that, and it is no failure.
 
 - Fixed (tests, Dec 24, 2026): two tests failed on a busy computer. The declare key's (section 20) gave the view 0.4 s to scroll, and Lite XL scrolls a step with each picture: they now wait until the view stands where it is going, 20 s at most. mdedit's and gtkshow's (sections 29 and 27) typed `é` with xdotool, which lends it a key and takes it back at once; a program that looks the key up later finds nothing on it, so the letter was lost before mdedit had it. `é` now has a key of its own (`xmodmap`, which those sections need now). Counted on two cores with 30 and 60 busy programs beside: the view was wrong 32 times of 36, and 0 of 72 since; the key was empty in 1 of 10 runs, and with mdedit stopped while it is pressed always, and since then not.
@@ -2061,7 +2063,7 @@ functions
 
 *Questions for the language, while it is frozen* (nothing is added until Ted decides; each is counted where a program needed it):
 
-- `else if`: 23 times (4 in stage 10, 12 in stage 11, 7 in stage 12).
+- `else if`: 23 times (4 in stage 10, 12 in stage 11, 7 in stage 12); 26 with the 3 of a later part. **Decided and built for 2.0** (chapter 4, and `docs/papers/else-if.md`).
 - `0` in a list of texts in `data`, for a list that must end in 0: 1 so far, the `args` of the `process` library. It takes a place left for it, `""`, and a line `mov 0, args[n]` in the code.
 
 *For 2.0* (Ted decides; the counts are from stage 12's parts 2 to 4, about 6,500 lines):

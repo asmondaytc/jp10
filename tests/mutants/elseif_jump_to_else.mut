@@ -1,0 +1,7 @@
+# That jump goes to the else of its own if.
+file lower.c
+old
+                jump(L, s->else_line, "jmp", end);
+new
+                jump(L, s->else_line, "jmp", other);
+end

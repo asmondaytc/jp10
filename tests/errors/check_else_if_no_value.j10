@@ -1,0 +1,24 @@
+# Without a last else there is a way on which no branch is taken.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+        changes rcx
+    start()
+
+code
+function f {
+    regs rcx r : i64
+
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    }
+    return r
+}
+
+function start {
+    call exit(0)
+}

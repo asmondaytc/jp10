@@ -1,0 +1,2 @@
+tests/errors/parse_else_loop.j10:14: error: expected { or if after else, found 'loop'
+    Write it as: } else { ... }, or: } else if a = 1 { ... }

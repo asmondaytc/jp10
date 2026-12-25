@@ -1,0 +1,2 @@
+tests/errors/parse_else_if_next_line.j10:14: error: expected { or if after else, found the end of the line
+    Write it as: } else { ... }, or: } else if a = 1 { ... }

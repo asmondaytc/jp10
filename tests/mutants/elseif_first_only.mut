@@ -1,0 +1,10 @@
+# A chain ends at its first else if.
+file parse.c
+old
+        parse_if(p, inner);
+        p->depth--;
+new
+        parse_if(p, inner);
+        p->depth--;
+        inner->has_else = 0;
+end

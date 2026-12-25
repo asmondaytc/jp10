@@ -110,6 +110,7 @@ After `test`: `jz` `jnz`. After signed arithmetic: `jo` `jno` (overflow).
 | `je break`, `jg continue` | Leaves, or starts the next round |
 | `loop outer { ... }`, `je break outer` | Leaves a named loop |
 | `if a = 1 && b < 2 { ... }` | Runs when **true**: the opposite of a jump. One test or more |
+| `if a = 1 { ... } else if a = 2 { ... } else { ... }` | Runs the first whose test is true, or the last |
 
 **The check you will write most:**
 

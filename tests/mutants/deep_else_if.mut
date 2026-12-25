@@ -1,0 +1,9 @@
+# An else if does not count as a level.
+file parse.c
+old
+        deeper(p, t->line);
+        parse_if(p, inner);
+        p->depth--;
+new
+        parse_if(p, inner);
+end

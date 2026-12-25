@@ -1,0 +1,7 @@
+# The name is compared, and not the register.
+file check.c
+old
+    return v->reg == (*reg)->reg;
+new
+    return strcmp(v->name, (*reg)->name) == 0;
+end

@@ -1,0 +1,7 @@
+# A variable in memory counts as a register.
+file check.c
+old
+    if (v->kind != P_REG || k->kind != P_CONST || is_pointer(v->type) || is_decimal(v->type))
+new
+    if (k->kind != P_CONST || is_pointer(v->type) || is_decimal(v->type))
+end

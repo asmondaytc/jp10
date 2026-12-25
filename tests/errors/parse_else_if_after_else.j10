@@ -1,0 +1,23 @@
+# Nothing follows the last else.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function f {
+    mov 0, r
+    if n = 1 {
+        mov 1, r
+    } else {
+        mov 2, r
+    } else if n = 2 {
+        mov 3, r
+    }
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/parse_elif.j10:14: error: expected the end of the line after }, found 'elif'
+    Put each statement on a line of its own.

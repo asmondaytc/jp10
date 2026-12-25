@@ -1,0 +1,2 @@
+tests/errors/parse_else_if_no_close.j10:10: error: the { of function f on this line has no closing }
+    Add a } after its last statement.

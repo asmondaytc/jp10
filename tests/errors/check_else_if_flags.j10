@@ -1,0 +1,23 @@
+# The flags are gone after the tests of a chain.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function f {
+    mov 0, r
+    cmp 5, n
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    }
+    jg { mov 3, r }
+}
+
+function start {
+    call exit(0)
+}

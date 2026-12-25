@@ -1,0 +1,22 @@
+# Only if may follow else without a brace: not a jump.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function f {
+    mov 0, r
+    cmp 1, n
+    je {
+        mov 1, r
+    } else jg {
+        inc r
+    }
+}
+
+function start {
+    call exit(0)
+}

@@ -1,0 +1,2 @@
+tests/errors/check_else_if_test.j10:14: error: nope is not declared
+    Check the spelling, or declare it in regs, data, buffers, stack or const.

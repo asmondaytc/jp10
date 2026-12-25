@@ -1,0 +1,7 @@
+# The places the branches set are not compared.
+file check.c
+old
+    return same_place(*to, &s->places[1]) && same_sums(*to, &s->places[1]);
+new
+    return 1;
+end

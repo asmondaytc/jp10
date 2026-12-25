@@ -1,0 +1,2 @@
+tests/errors/parse_else_if_own_line.j10:15: error: else must follow the } of a jump block or an if
+    Write it on the same line: } else {
