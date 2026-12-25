@@ -6542,11 +6542,21 @@ map_programs=
 sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map" > "$OUT/map.out" 2>&1
 [ -z "$map_programs" ] || sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-more" $map_programs > "$OUT/map-more.out" 2>&1
 [ $QUICK = 1 ] || cat "$OUT/map-more.out" >> "$OUT/map.out"
+# The checker with mawk, Ubuntu's awk: it crashed on these two.
+if have mawk; then
+    mkdir -p "$OUT/mawk"
+    ln -sf "$(command -v mawk)" "$OUT/mawk/awk"
+    PATH="$PWD/$OUT/mawk:$PATH" sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-mawk" tests/map/sections.j10 tests/map/moves.j10 \
+        | sed '/^pass\|^FAIL/s/$/, read with mawk/' >> "$OUT/map.out"
+else
+    skip "the line maps read with mawk" "mawk (Debian and Ubuntu: apt install mawk; Fedora: dnf install mawk)" 2
+fi
 maps=0
 while IFS= read -r line; do
     case $line in
         "pass "*) ok "${line#pass }"; maps=$((maps + 1)) ;;
         "FAIL "*) bad "${line#FAIL }"; maps=$((maps + 1)) ;;
+        "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; maps=$((maps + 1)) ;;
         *) echo "$line" ;;
     esac
 done < "$OUT/map.out"
