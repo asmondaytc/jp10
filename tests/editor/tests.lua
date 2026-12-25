@@ -682,7 +682,11 @@ do
   local before = config.ignore_files
   local function listed()
     local n, seen, names = 0, {}, {}
-    local all = dirwatch.get_directory_files({}, ROOT, "", 0, function() return true end)
+    -- Not into self/scratch, nor through a link: git answers for no file
+    -- behind one, and then for none at all.
+    local all = dirwatch.get_directory_files({}, ROOT, "", 0, function(_, folder)
+      return folder ~= "self/scratch" and not system.get_file_info(ROOT .. "/" .. folder).symlink
+    end)
     for _, info in ipairs(all) do
       if info.type == "file" then table.insert(names, info.filename) end
       seen[info.filename] = true
