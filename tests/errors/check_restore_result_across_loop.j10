@@ -1,0 +1,30 @@
+program bad
+
+functions
+    start()
+    f()
+        returns rax i64
+
+code
+function start {
+    regs  r12 c : i64
+          rbx n : i64
+          rbp m : i64
+
+    mov 1, c
+    mov 3, m
+    loop {
+        preserve r12
+        mov f(), c
+        mov 3, n
+        loop {
+            dec n
+        } jne
+        restore r12
+        dec m
+    } jne
+    call exit(0)
+}
+function f {
+    return 1
+}

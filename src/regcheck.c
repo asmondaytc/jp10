@@ -121,6 +121,16 @@ typedef struct {
     int nblocks;            /* preserve blocks already open when it began */
 } LoopState;
 
+/* A loop inside another: what it was entered with once, and the notes at its
+ * first line that came of that.  One takes 24 KB, and 18 loops in each other need
+ * 17 to 170 of them; past the most there may be, the oldest makes room. */
+#define MAX_SETTLED 4096
+typedef struct {
+    const Stmt *loop;
+    State entry;
+    State top;
+} Settled;
+
 /* A preserve block the walk is inside, with its copies. */
 typedef struct {
     const Stmt *stmt;
@@ -139,6 +149,9 @@ typedef struct {
     OpenBlock *blocks;
     int nblocks;
     int quiet;              /* above 0 while finding a loop's notes */
+    Settled **settled;      /* loops inside others, as they were entered */
+    int nsettled;
+    int oldest;             /* the one to go next, when there are MAX_SETTLED */
 
     int touched[REG_COUNT]; /* changed somewhere, not counting calls to itself */
     int exits;              /* ways out seen */
@@ -1720,10 +1733,93 @@ static void jump_sides(Walk *w, const char *jump, State *fall, State *taken)
     }
 }
 
+/*
+ * A loop inside another is walked again for each pass over the outer one, and a
+ * loop inside that one for each of those: every level would double the work.  So
+ * a loop entered as it was before starts from the notes it ended with then, and
+ * one pass is enough.  Everything a message can say has to be equal.
+ */
+static int same_text(const char *a, const char *b)
+{
+    return a == b || (a != NULL && b != NULL && strcmp(a, b) == 0);
+}
+
+static int equal_reg(const RegInfo *a, const RegInfo *b)
+{
+    return a->kind == b->kind && same_text(a->name, b->name) && same_text(a->name2, b->name2)
+        && a->line == b->line && a->line2 == b->line2 && a->by == b->by
+        && a->callee == b->callee && a->original == b->original
+        && a->changed_line == b->changed_line && a->result_line == b->result_line
+        && same_text(a->result_of, b->result_of) && a->stack_addr == b->stack_addr
+        && a->valued == b->valued;      /* (the stamps: see start_settled) */
+}
+
+static int equal_state(const State *a, const State *b)
+{
+    int i;
+
+    if (a->reachable != b->reachable || a->last_plain != b->last_plain
+        || a->flags.setter != b->flags.setter || a->flags.allowed != b->flags.allowed
+        || a->flags.is_signed != b->flags.is_signed || a->flags.mixed != b->flags.mixed
+        || a->flags.lost_line != b->flags.lost_line
+        || !same_text(a->flags.lost_by, b->flags.lost_by))
+        return 0;
+    for (i = 0; i < SLOTS; i++)
+        if (!equal_reg(&a->r[i], &b->r[i]))
+            return 0;
+    for (i = 0; i < REG_COUNT; i++)
+        if (a->saved_by[i] != b->saved_by[i] || !equal_reg(&a->saved[i], &b->saved[i]))
+            return 0;
+    return 1;
+}
+
+/* The notes S ended with when it was entered as ENTRY says, into TOP.  0 if it
+ * was not.  The stamps are of that time: a result or copy that came in with
+ * ENTRY has the stamp it came with now, and a copy made in the loop a new one. */
+static int start_settled(Walk *w, const Stmt *s, const State *entry, State *top)
+{
+    const Settled *was = NULL;
+    int i;
+
+    for (i = 0; i < w->nsettled && was == NULL; i++)
+        if (w->settled[i]->loop == s && equal_state(&w->settled[i]->entry, entry))
+            was = w->settled[i];
+    if (was == NULL)
+        return 0;
+    *top = was->top;
+    for (i = 0; i < SLOTS; i++)
+        top->r[i].result_stamp = entry->r[i].result_stamp;
+    for (i = 0; i < REG_COUNT; i++) {
+        top->saved[i].result_stamp = entry->saved[i].result_stamp;
+        if (was->top.saved_stamp[i] == was->entry.saved_stamp[i])
+            top->saved_stamp[i] = entry->saved_stamp[i];
+        else
+            top->saved_stamp[i] = ++w->stamp;
+    }
+    return 1;
+}
+
+static void keep_settled(Walk *w, const Stmt *s, const State *entry, const State *top)
+{
+    Settled *one;
+
+    if (w->nsettled < MAX_SETTLED) {
+        w->settled = grow_one(w->settled, (size_t)w->nsettled, sizeof *w->settled);
+        one = w->settled[w->nsettled++] = xmalloc(sizeof *one);
+    } else {
+        one = w->settled[w->oldest];
+        w->oldest = (w->oldest + 1) % MAX_SETTLED;
+    }
+    one->loop = s;
+    one->entry = *entry;
+    one->top = *top;
+}
+
 static void walk_loop(Walk *w, Stmt *s, State *st)
 {
-    State *taken = new_state(NULL), *fall = new_state(st), *end = new_state(NULL), *top;
-    int idx;
+    State *taken = new_state(NULL), *fall = new_state(st), *end = new_state(NULL);
+    State *last = new_state(NULL), *top;
+    int idx, known;
 
     if (s->jump != NULL) {
         char where[200], lines[100];
@@ -1742,12 +1838,14 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
 
     /* Walk the loop until the notes at its first line stop changing. */
     top = new_state(fall);
+    known = idx > 0 && start_settled(w, s, fall, top);
     w->quiet++;
     for (;;) {
         unreachable(&w->loops[idx].breaks);
         unreachable(&w->loops[idx].continues);
         *st = *top;
         walk_block(w, &s->body, st);
+        *last = *st;
         merge(st, &w->loops[idx].continues);
         *end = *st;
         *st = *fall;
@@ -1757,12 +1855,18 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
         *top = *st;
     }
     w->quiet--;
+    if (idx > 0 && !known)
+        keep_settled(w, s, fall, top);
 
-    /* Once more, reporting what it finds. */
-    unreachable(&w->loops[idx].breaks);
-    unreachable(&w->loops[idx].continues);
-    *st = *top;
-    walk_body(w, &s->body, st);
+    /* Once more, reporting what it finds.  In the notes of a loop around this
+     * one there is nothing to report, and the last pass had the same answer. */
+    *st = *last;
+    if (w->quiet == 0) {
+        unreachable(&w->loops[idx].breaks);
+        unreachable(&w->loops[idx].continues);
+        *st = *top;
+        walk_body(w, &s->body, st);
+    }
     if (s->bottom != NULL) {
         char where[100];
 
@@ -1781,6 +1885,7 @@ static void walk_loop(Walk *w, Stmt *s, State *st)
     free(taken);
     free(fall);
     free(end);
+    free(last);
     free(top);
 }
 
@@ -2158,6 +2263,9 @@ void regcheck_function(Program *prog, FuncDef *f)
         }
     }
 
+    for (i = 0; i < w.nsettled; i++)
+        free(w.settled[i]);
+    free(w.settled);
     free(w.loops);
     free(w.blocks);
     free(w.slot_of);

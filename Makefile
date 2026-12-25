@@ -78,7 +78,7 @@ clean:
 	rm -f tests/hello tests/text tests/escapes tests/sum tests/flow tests/names tests/steps \
 	      tests/calls tests/system tests/preserve tests/tac tests/menu tests/heapdrive \
 	      tests/arrays tests/shiftindex tests/printbytes tests/readslists tests/stats tests/csort tests/cexit tests/cprint \
-	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus tests/returncall tests/divvia
+	      tests/fitedge tests/stackkeep tests/ifmem tests/indexplus tests/loops18 tests/returncall tests/divvia
 	rm -f tests/files/walkprint tests/files/infoprint tests/files/fileops tests/files/globcheck \
 	      tests/files/paths tests/sort/sortcheck tests/sort/sortbad tests/strbuf/strbufdrive \
 	      tests/process/processdrive tests/process/withc \

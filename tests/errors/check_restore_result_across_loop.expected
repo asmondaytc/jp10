@@ -1,0 +1,2 @@
+tests/errors/check_restore_result_across_loop.j10:23: error: restoring r12 here would throw away the result of f from line 18, which nothing has read
+    Read the result first, or keep it in a register this restore leaves alone.

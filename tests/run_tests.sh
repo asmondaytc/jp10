@@ -1107,6 +1107,17 @@ END
     return 0
 }
 
+# 18 loops in each other took minutes, as each doubled the time: now 0.03 s.  The
+# time is the processor's, so a busy computer does not matter.
+check_loops18() {
+    for how in check asm "build --check"; do
+        (ulimit -t 2; $1 $how tests/loops18.j10) > /dev/null 2> "$OUT/deep/err" \
+            || { why="18 loops in each other: jp10 $how failed, or took more than 2 s of the processor"; return 1; }
+    done
+    [ "$(tests/loops18)" = 262144 ] || { why="18 loops in each other do not go round 262144 times"; return 1; }
+    return 0
+}
+
 check_deep() {
     rm -rf "$OUT/deep"
     mkdir -p "$OUT/deep"
@@ -1137,7 +1148,7 @@ END
             [ "$kind" != beside ] || break
         done
     done
-    check_deep_entries "$1"
+    check_deep_entries "$1" && check_loops18 "$1"
 }
 
 # ------------------------------------------------------------------
@@ -1182,7 +1193,7 @@ else
     ok "a failed build writes no files"
 fi
 
-what="5,000 blocks, sums, tests, constants or structs in each other, and a message for more"
+what="5,000 blocks, sums, tests, constants or structs in each other, a message for more, and 18 loops in no time"
 if check_deep "$JP10"; then ok "$what"; else bad "$what" "$why"; fi
 fi      # section 6
 
@@ -1801,7 +1812,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*) first=deep ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac

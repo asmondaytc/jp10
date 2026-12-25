@@ -15,6 +15,7 @@
 /tests/names
 /tests/ifmem
 /tests/indexplus
+/tests/loops18
 /tests/steps
 /tests/tools/formcheck
 /tests/tools/agree

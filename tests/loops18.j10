@@ -1,0 +1,186 @@
+# 18 loops in each other, two times round each: 262,144 in all.  Each loop
+# inside another once doubled the time of jp10's check, or worse: what a loop does
+# to a register is news to the loops in it.  So each level here gives r12 and r13
+# to other names.  ./jp10 and self/check are timed with it.
+program loops18
+
+use print
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          r12 a : i64
+          r12 b : i64
+          r13 c : i64
+          r13 d : i64
+    stack k1  : i64
+          k2  : i64
+          k3  : i64
+          k4  : i64
+          k5  : i64
+          k6  : i64
+          k7  : i64
+          k8  : i64
+          k9  : i64
+          k10 : i64
+          k11 : i64
+          k12 : i64
+          k13 : i64
+          k14 : i64
+          k15 : i64
+          k16 : i64
+          k17 : i64
+          k18 : i64
+
+    mov 0, n
+    mov 2, k1
+    mov 1, a
+    mov 2, d
+    loop {
+        mov 2, k2
+        mov 1, b
+        mov 2, c
+        loop {
+            mov 2, k3
+            mov 1, a
+            mov 2, d
+            loop {
+                mov 2, k4
+                mov 1, b
+                mov 2, c
+                loop {
+                    mov 2, k5
+                    mov 1, a
+                    mov 2, d
+                    loop {
+                        mov 2, k6
+                        mov 1, b
+                        mov 2, c
+                        loop {
+                            mov 2, k7
+                            mov 1, a
+                            mov 2, d
+                            loop {
+                                mov 2, k8
+                                mov 1, b
+                                mov 2, c
+                                loop {
+                                    mov 2, k9
+                                    mov 1, a
+                                    mov 2, d
+                                    loop {
+                                        mov 2, k10
+                                        mov 1, b
+                                        mov 2, c
+                                        loop {
+                                            mov 2, k11
+                                            mov 1, a
+                                            mov 2, d
+                                            loop {
+                                                mov 2, k12
+                                                mov 1, b
+                                                mov 2, c
+                                                loop {
+                                                    mov 2, k13
+                                                    mov 1, a
+                                                    mov 2, d
+                                                    loop {
+                                                        mov 2, k14
+                                                        mov 1, b
+                                                        mov 2, c
+                                                        loop {
+                                                            mov 2, k15
+                                                            mov 1, a
+                                                            mov 2, d
+                                                            loop {
+                                                                mov 2, k16
+                                                                mov 1, b
+                                                                mov 2, c
+                                                                loop {
+                                                                    mov 2, k17
+                                                                    mov 1, a
+                                                                    mov 2, d
+                                                                    loop {
+                                                                        mov 2, k18
+                                                                        mov 1, b
+                                                                        mov 2, c
+                                                                        loop {
+                                                                            inc n
+                                                                            mov 1, a
+                                                                            mov 3, d
+                                                                            dec k18
+                                                                        } jne
+                                                                        mov 1, b
+                                                                        mov 3, c
+                                                                        dec k17
+                                                                    } jne
+                                                                    mov 1, a
+                                                                    mov 3, d
+                                                                    dec k16
+                                                                } jne
+                                                                mov 1, b
+                                                                mov 3, c
+                                                                dec k15
+                                                            } jne
+                                                            mov 1, a
+                                                            mov 3, d
+                                                            dec k14
+                                                        } jne
+                                                        mov 1, b
+                                                        mov 3, c
+                                                        dec k13
+                                                    } jne
+                                                    mov 1, a
+                                                    mov 3, d
+                                                    dec k12
+                                                } jne
+                                                mov 1, b
+                                                mov 3, c
+                                                dec k11
+                                            } jne
+                                            mov 1, a
+                                            mov 3, d
+                                            dec k10
+                                        } jne
+                                        mov 1, b
+                                        mov 3, c
+                                        dec k9
+                                    } jne
+                                    mov 1, a
+                                    mov 3, d
+                                    dec k8
+                                } jne
+                                mov 1, b
+                                mov 3, c
+                                dec k7
+                            } jne
+                            mov 1, a
+                            mov 3, d
+                            dec k6
+                        } jne
+                        mov 1, b
+                        mov 3, c
+                        dec k5
+                    } jne
+                    mov 1, a
+                    mov 3, d
+                    dec k4
+                } jne
+                mov 1, b
+                mov 3, c
+                dec k3
+            } jne
+            mov 1, a
+            mov 3, d
+            dec k2
+        } jne
+        mov 1, b
+        mov 3, c
+        dec k1
+    } jne
+    call print(n, "\n")
+    call exit(0)
+}
