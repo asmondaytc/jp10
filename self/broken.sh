@@ -22,7 +22,7 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, and vals self/vtest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, and trap self/ttest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -73,6 +73,21 @@ rows() {
     row vals parse_start "if ty.letter = 's' { mov 1, empty }" 'mov 1, empty'
     row vals parse_start 'if top.arg.kind = A_STRING && words = 0 {' 'if top.arg.kind = 99 {'
     row vals parse_data 'if vals_on = 1 {' 'if vals_on >= 0 {'
+    # trap, behind its switch
+    row trap lower_block 'call gop0("ud2")' ''
+    row trap lower_block 'call gop0("ud2")' 'call gop0("int3")'
+    row trap lower_block 'if k = S_TRAP {' 'if k = S_TRAP && lo0.tests = 0 {'
+    row trap lower_branch 'call lower_cond(lo0, atp, s0.cond, 0, to)' 'if s0.body.n != 1 { call lower_cond(lo0, atp, s0.cond, 0, to) }'
+    row trap leaves 'if k = S_RETURN || k = S_TRAP {' 'if k = S_RETURN {'
+    row trap walk_stmt 'mov unreachable(), out' 'mov st0, out'
+    row trap walk_block 'if trap_on = 1 { call' 'if trap_on = 9 { call'
+    row trap regcheck_function 'if trap_on = 1 {' 'if trap_on = 9 {'
+    row trap var_block 'if k = S_OP { call var_op(w0, s0) }' 'if k = S_OP && b0.n != 2 { call var_op(w0, s0) }'
+    row trap trap_words 'mov w, word_names[W_TRAP]' ''
+    row trap trap_words 'mov w, word_names[W_UD2]' ''
+    row trap trap_words 'mov w, instead_names[NINSTEAD - 1]' ''
+    row trap parse_statement 'if done = 0 && trap_on = 1 {' 'if done = 0 {'
+    row trap parse_statement 'call expect_stmt_end("trap")' ''
     # The arguments of start
     row entry emit_open 'mov d.nparams, n' 'mov 0, n'
     row entry emit_open 'if n > 1 {' 'if n > 2 {'
@@ -503,14 +518,16 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
         [ "$2" != mem ] || t=self/mtest.sh
         [ "$2" != map ] || t=self/ltest.sh
         [ "$2" != vals ] || t=self/vtest.sh
-        DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
+        [ "$2" != trap ] || t=self/ttest.sh
+        # Only self/ttest.sh reads JP10_PART here.
+        DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
         pkill -KILL -f "^$PWD/$1 "
@@ -560,7 +577,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

@@ -1,0 +1,5 @@
+# C's signal, for cforms.j10.
+library csignal
+
+functions
+    public c signal(number: i32, how: u64) returns u64

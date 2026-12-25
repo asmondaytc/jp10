@@ -18,9 +18,9 @@ use scan
 use hash
 
 functions
-    # JP10_STRUCTVALS=1 is among the names after the arguments.
+    # JP10_STRUCTVALS=1 and JP10_TRAP=1 are among the names after the arguments.
     switches(rdi env: **u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, vals_on
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, vals_on, trap_on, word_names
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -37,6 +37,9 @@ function switches {
             if one = 0 { break }
             mov str_compare(one, "JP10_STRUCTVALS=1"), ord
             if ord = 0 { mov 1, vals_on }
+            mov at[0], one
+            mov str_compare(one, "JP10_TRAP=1"), ord
+            if ord = 0 { call trap_words() }
             add sizeof(*u8), at
         }
     }

@@ -77,6 +77,12 @@ if ! cmp -s "$tmp/j.out" self/vals/paper.dump; then
     fail=1
 fi
 
+# trap, the same way.
+if [ "$(JP10_TRAP=1 ./self/parse self/trap/formlib.j10 | sed -n 's/^ *\(stmt .* trap\)$/\1/p' | tr '\n' ' ')" != "stmt 13 trap stmt 17 trap stmt 20 trap " ]; then
+    echo "differ: self/trap/formlib.j10, with JP10_TRAP=1"
+    fail=1
+fi
+
 # The time to parse every file, with the printing thrown away.
 seconds() {
     prog=$1

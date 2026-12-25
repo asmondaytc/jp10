@@ -1,0 +1,207 @@
+######################################################################
+##  forms.j10: trap in every kind of block
+######################################################################
+# self/ttest.sh compares this with what ./jp10 makes of a call that never
+# returns in the place of each trap.
+program forms
+use print
+use formlib
+
+data    seen  : i64 = 0
+        cells : i64[4] = { 1, 2, 3, 4 }
+
+functions
+    small(rdi n: i64)
+        returns rax i32
+        changes r11
+    fits(rdi n: i64)
+        returns rax s: i32
+        changes r11
+    after(rdi n: i64)
+        returns rax r: i64
+    sides(rdi n: i64, rsi m: i64)
+        returns rax r: i64
+        changes rdi
+    kept(rdi n: i64)
+        returns rax r: i64
+        changes rcx
+    looped(rdi n: i64)
+        returns rax r: i64
+        changes rdi
+    unsigned(rdi n: u64)
+        returns rax r: u64
+    only_there(rdi n: i64)
+        returns rax r: i64
+        uses    seen
+    writes_there(rdi n: i64)
+        changes seen
+    item(rdi n: i64)
+        returns rax r: i64
+        uses    cells
+    open_block(rdi n: i64)
+        returns rax r: i64
+    ends(rdi n: i64)
+        returns never
+    start(r14 argc: i64)
+
+code
+function small {
+    regs rax s : i32
+
+    fit n, s
+    je { trap }
+    return s
+}
+
+function fits {
+    fit n, s
+    jne { return }
+    trap
+}
+
+# A block after each jump.
+function after {
+    mov n, r
+    cmp 100, n
+    je { trap }
+    jne { trap }
+    jl { trap }
+    jge { trap }
+    add 1, r
+    jno { trap }
+    add 1, r
+    jo { trap } else { add 1, r }
+    sub 1, r
+    jo { add 1, r } else { trap }
+    sub 1, r
+    jno {
+        trap
+    }
+}
+
+# Both sides of an else, and one in the other.
+function sides {
+    mov 0, r
+    if n > 9 { trap } else { mov 1, r }
+    if n > 8 { mov 2, r } else { trap }
+    if (n > 7 && m < 3) || m = 0 { trap }
+    if m = 5 {
+        if n = 5 { trap } else { trap }
+    } else {
+        mov 3, n
+    }
+    if m = 6 {
+        trap
+    } else {
+        trap
+    }
+}
+
+# Nothing is put back on the way to a trap, and rbx is not in changes.
+function kept {
+    regs rbx a : i64
+          rcx c : i64
+
+    mov n, r
+    preserve rbx {
+        mov n, a
+        if a > 9 { trap }
+        mov a, r
+    }
+    if n = 3 {
+        preserve rbx, rcx {
+            mov 4, a
+            trap
+        }
+    }
+    if n = 4 {
+        mov 5, a
+        trap
+    }
+    mov 1, c
+}
+
+function looped {
+    mov 0, r
+    loop outer {
+        dec n
+        jl break
+        loop {
+            inc r
+            if r > 50 { trap }
+            cmp 5, r
+        } jl
+        cmp 7, n
+        je { trap }
+        jne continue
+        trap
+    }
+}
+
+# Never true, and written all the same.
+function unsigned {
+    mov n, r
+    if n < 0 { trap }
+}
+
+function only_there {
+    mov n, r
+    if n > 9 {
+        mov seen, r
+        trap
+    }
+}
+
+function writes_there {
+    if n > 9 {
+        mov n, seen
+        trap
+    }
+}
+
+# Nothing is concluded: with --check the index has its test.
+function item {
+    mov 0, r
+    if n > 3 { trap }
+    mov cells[n], r
+}
+
+# After a block that leaves a section open, and beside a ud2 of GAS.
+function open_block {
+    mov n, r
+    if n = 77 {
+        asm {
+            ud2
+        }
+        trap
+    }
+    if n = 78 {
+        asm {
+            .pushsection .text.away, "ax"
+            nop
+        }
+        trap
+    }
+    asm {
+        .popsection
+    }
+}
+
+function ends {
+    if n = 1 { call lib_stop(n) }
+    trap
+}
+
+function start {
+    regs rbx x : i64
+          rcx s : i32
+
+    mov small(5), s
+    mov lib_digit(7), x
+    if argc > 100 { call ends(argc) }
+    call print("before\n")
+    if argc = 2 { mov small(4294967301), s }
+    if argc = 3 { mov lib_digit(12), x }
+    if argc < 2 { call exit(3) }
+    trap
+}

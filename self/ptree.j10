@@ -22,7 +22,9 @@ use strbuf
 use strings
 use scan
 
-const   public NWORDS = 145
+const   public NWORDS = 147
+        W_TRAP = 37                      # their places in word_names
+        W_UD2 = 42
         NTYPES = 11
         # word_kinds: 1 keyword, 2 one operand, 3 two operands,
         # 4 a jump, 5 a jump JP10 does not use, 100 + register number
@@ -79,10 +81,11 @@ const   public NWORDS = 145
         S_PRESERVE = 8
         S_RESTORE = 9
         S_ASM = 10
+        S_TRAP = 11
         C_TEST = 0
         C_AND = 1
         C_OR = 2
-        NINSTEAD = 4
+        NINSTEAD = 5
 
 struct  public Expr {
             kind: i64
@@ -326,6 +329,9 @@ data    public file : *u8 = 0
         public_entry : i64 = 0
         # Starting values for structs: off until ./jp10 has them.
         public vals_on : i64 = 0
+        # trap: off until ./jp10 has it.  In word_names and instead_names it and ud2
+        # have a space in front until trap_words, so that no word is one of them.
+        public trap_on : i64 = 0
         seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
         last_sec : i64 = -1
         public functions_line : i64 = 0
@@ -374,12 +380,13 @@ data    public file : *u8 = 0
         public nfuncs : i64 = 0
         func_room : i64 = 0
         instead_names : reads *u8[NINSTEAD] = {
-            "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si" }
+            "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", " ud2" }
         instead_hints : reads *u8[NINSTEAD] = {
             "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.",
             "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.",
             "fit x, n, which drops the fraction and checks the result.",
-            "fit x, n, which drops the fraction and checks the result." }
+            "fit x, n, which drops the fraction and checks the result.",
+            "trap, which is that instruction." }
         # 1 keyword, 2 one operand, 3 two, 4 jump, 5 foreign jump,
         # 100 + n a register.  One load says which.
         public word_names : reads *u8[NWORDS] = {
@@ -387,32 +394,32 @@ data    public file : *u8 = 0
             "function", "regs", "call", "loop", "if", "else", "break", "continue",
             "via", "use", "returns", "uses", "changes", "never", "reads", "syscall",
             "except", "_", "sizeof", "as", "return", "preserve", "restore", "stack",
-            "asm", "library", "public", "callback", "offsetof", "cvttsd2si", "cvttss2si", "cvtsd2si",
-            "cvtss2si", "inc", "dec", "neg", "not", "mov", "add", "sub",
-            "and", "or", "xor", "cmp", "test", "shl", "shr", "sar",
-            "rol", "ror", "imul", "fit", "lea", "div", "idiv", "addsd",
-            "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd", "addss", "subss", "mulss",
-            "divss", "sqrtss", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvtss2sd", "cvtsd2ss", "je",
-            "jne", "jz", "jnz", "jl", "jle", "jg", "jge", "jb",
-            "jbe", "ja", "jae", "jo", "jno", "jp", "jnp", "jmp",
-            "js", "jns", "jc", "jnc", "jpe", "jpo", "jna", "jnae",
-            "jnb", "jnbe", "jnl", "jnle", "jng", "jnge", "jecxz", "jrcxz",
-            "jcxz", "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp",
-            "rsp", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
-            "r15", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
-            "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
-            "xmm15" }
+            "asm", "library", "public", "callback", "offsetof", " trap", "cvttsd2si", "cvttss2si",
+            "cvtsd2si", "cvtss2si", " ud2", "inc", "dec", "neg", "not", "mov",
+            "add", "sub", "and", "or", "xor", "cmp", "test", "shl",
+            "shr", "sar", "rol", "ror", "imul", "fit", "lea", "div",
+            "idiv", "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd", "addss",
+            "subss", "mulss", "divss", "sqrtss", "ucomiss", "cvtsi2sd", "cvtsi2ss", "cvtss2sd",
+            "cvtsd2ss", "je", "jne", "jz", "jnz", "jl", "jle", "jg",
+            "jge", "jb", "jbe", "ja", "jae", "jo", "jno", "jp",
+            "jnp", "jmp", "js", "jns", "jc", "jnc", "jpe", "jpo",
+            "jna", "jnae", "jnb", "jnbe", "jnl", "jnle", "jng", "jnge",
+            "jecxz", "jrcxz", "jcxz", "rax", "rbx", "rcx", "rdx", "rsi",
+            "rdi", "rbp", "rsp", "r8", "r9", "r10", "r11", "r12",
+            "r13", "r14", "r15", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4",
+            "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12",
+            "xmm13", "xmm14", "xmm15" }
         public word_kinds : u8[NWORDS] = {
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-            1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3,
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3,
             3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4,
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5,
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
-            5, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-            115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
-            131 }
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+            3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+            4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+            5, 5, 5, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
+            113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128,
+            129, 130, 131 }
         # High nibble: 1 i, 2 u, 3 f, 4 callback.  Low nibble times 8 is the width.
         type_names : reads *u8[NTYPES] = {
             "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
@@ -427,6 +434,8 @@ buffers out : StrBuf
         op_buf : u8[80]
 
 text    t_nl = "the end of the line"
+        t_trap = "trap"
+        t_ud2 = "ud2"
         t_eof = "the end of the file"
         t_gas = "a line of GAS"
         t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
@@ -1075,47 +1084,47 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1124,6 +1133,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, link_names, link_lines, nlinks, link_room, link_line_room
         uses    ntoks, toks, is_library
+    # trap and ud2 are words from here on.
+    public trap_words()
+        changes rax
+        changes trap_on, word_names, instead_names
     public parse_program()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -1138,7 +1151,7 @@ functions
         changes funcs, nfuncs, func_room, arg_buf, op_buf
         uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints
+        uses    instead_names, instead_hints, trap_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -6438,6 +6451,17 @@ function parse_return_stmt {
     }
 }
 
+function trap_words {
+    regs rax w : reads *u8
+
+    lea t_trap, w
+    mov w, word_names[W_TRAP]
+    lea t_ud2, w
+    mov w, word_names[W_UD2]
+    mov w, instead_names[NINSTEAD - 1]
+    mov 1, trap_on
+}
+
 function parse_restore {
     regs rbx slot : *Stmt
           r12 y : i64
@@ -7055,6 +7079,15 @@ function parse_statement {
             mov is_word("return"), y
             if y = 1 {
                 call parse_return_stmt(st, bb)
+                mov 1, done
+            }
+        }
+        if done = 0 && trap_on = 1 {
+            mov is_word("trap"), y
+            if y = 1 {
+                call bump()
+                mov S_TRAP, st.kind
+                call expect_stmt_end("trap")
                 mov 1, done
             }
         }
@@ -8509,6 +8542,10 @@ function dump_stmt {
                 call put("\n")
                 inc i
             }
+        }
+        if k = S_TRAP {
+            mov 1, known
+            call put("trap\n")
         }
         if k = S_ASM {
             mov 1, known

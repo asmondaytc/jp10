@@ -92,6 +92,7 @@ const   REG_NONE = -1
         S_RETURN = 7
         S_PRESERVE = 8
         S_ASM = 10
+        S_TRAP = 11
         C_TEST = 0
         C_AND = 1
         C_OR = 2
@@ -838,6 +839,9 @@ text    t_dotj = ".j10"
         t_retv = "the value being returned"
         t_theret = "the return"
         t_never = "this line can never run\n    The lines before it always leave the block: a break, a continue, a return, an exit or a loop that never ends.\n"
+        t_never_trap = "this line can never run\n    The lines before it always leave the block: a break, a continue, a return, an exit, a trap or a loop that never ends.\n"
+        t_must = "every path must end in a call declared returns never, such as: "
+        t_must_trap = "every path must end in trap, or in a call declared returns never, such as: "
         t_jl = "jl"
         t_jle = "jle"
         t_jg = "jg"
@@ -935,7 +939,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -969,7 +973,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, vals_on
+        uses    allow_lib, vals_on, trap_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1425,7 +1429,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1434,7 +1438,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
@@ -1991,7 +1995,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2001,7 +2005,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2014,42 +2018,42 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_loop(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -2327,7 +2331,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -28959,6 +28963,10 @@ function walk_stmt {
             mov walk_preserve(w0, s0, st0), out
             return
         }
+        if k = S_TRAP {
+            mov unreachable(), out
+            return
+        }
         if k = S_RESTORE {
             call do_restore(w0, st0, s0)
             mov st0, out
@@ -29009,7 +29017,7 @@ function walk_block {
                     if q = 0 {
                         mov w0.path, path0
                         mov s0.line, line0
-                        call note_warn(path0, line0, t_never)
+                        if trap_on = 1 { call note_warn(path0, line0, t_never_trap) } else { call note_warn(path0, line0, t_never) }
                     }
                 }
                 mov 1, warned
@@ -29072,6 +29080,7 @@ function regcheck_function {
           regn : i64
           nbase : *RegInfo
           pa : *Param
+          need_end : reads *u8
           ent : *BufEntry
           ty : *Type
           letter : i64
@@ -29273,15 +29282,17 @@ function regcheck_function {
         if y != 0 { mov 1, no_ret }
         mov w0.path, path0 via rax
         mov st0.reachable, reach via rax
+        lea t_must, need_end via rax
+        if trap_on = 1 { lea t_must_trap, need_end via rax }
         if reach != 0 {
             if is_start != 0 {
-                call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: every path must end in a call declared returns never, such as: call exit(0)\n")
+                call eprint(path0, ":", endln, ": error: start can reach its closing }\n    start never returns: ", need_end, "call exit(0)\n")
                 call exit(1)
             }
             mov d0.name, dnm via rax
             if dnm = 0 { lea t_empty, dnm }
             if no_ret != 0 {
-                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: every path must end in a call declared returns never, such as: call exit(1)\n")
+                call eprint(path0, ":", endln, ": error: ", dnm, " can reach its closing }\n    ", dnm, " is declared returns never: ", need_end, "call exit(1)\n")
                 call exit(1)
             }
             mov d0.has_result, has via rax
@@ -33974,7 +33985,7 @@ function leaves {
         if d != 0 { mov d.never_returns, yes }
         return
     }
-    if k = S_RETURN {
+    if k = S_RETURN || k = S_TRAP {
         mov 1, yes
         return
     }
@@ -35776,6 +35787,10 @@ function lower_block {
             if k = S_RETURN { call lower_return(lo0, s, up0) }
             if k = S_PRESERVE { call lower_preserve(lo0, s, up0) }
             if k = S_ASM { call lower_asm(lo0, s) }
+            if k = S_TRAP {
+                call op_line(lo0, s.line)
+                call gop0("ud2")
+            }
             if k = S_RESTORE && s.from != 0 {
                 # In the order of the registers, not as written.
                 mov 0, k
@@ -37470,6 +37485,11 @@ function start {
     if spell != 0 {
         mov eq(spell, "1"), y
         if y != 0 { mov 1, vals_on }
+    }
+    mov env_text("JP10_TRAP"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { call trap_words() }
     }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {

@@ -1,0 +1,23 @@
+######################################################################
+##  cforms.j10: trap in a program that uses C, and SIGILL ignored
+######################################################################
+program cforms
+use cstd
+use csignal
+
+functions
+    start(r14 argc: i64)
+
+code
+function start {
+    regs rbx n : i64
+
+    mov argc, n
+    if argc = 2 { call signal(4, 1) }
+    call puts("before")
+    if argc = 3 { call exit(3) }
+    add 9223372036854775807, n
+    jno { trap }
+    if argc = 1 { trap }
+    call exit(4)
+}

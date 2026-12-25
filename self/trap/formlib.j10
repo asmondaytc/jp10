@@ -1,0 +1,22 @@
+# A library whose functions trap.
+library formlib
+
+functions
+    public lib_digit(rdi n: i64)
+        returns rax r: i64
+    public lib_stop(rdi n: i64)
+        returns never
+
+code
+function lib_digit {
+    mov n, r
+    if n > 9 { trap }
+}
+
+function lib_stop {
+    if n = 0 { trap }
+    loop {
+        dec n
+        jle { trap }
+    }
+}
