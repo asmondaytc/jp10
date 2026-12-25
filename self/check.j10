@@ -192,6 +192,7 @@ const   REG_NONE = -1
         J_ABOVE = 3072
         J_ORDERED = 783
         SLOT_N = 96
+        SETTLED_N = 4096                # one takes 28 KB, and 18 loops need up to 170
         NKEEP = 15
         START_COUNT = 0                 # start_walk: its strings get their numbers
         START_WRITE = 1
@@ -601,6 +602,13 @@ struct  Spot {
             cont_at: *State
             nblocks: i64
         }
+        # A loop inside another: the notes it was entered with once, and those at
+        # its first line that came of that.
+        Settled {
+            head: *Stmt
+            entry: *State
+            top: *State
+        }
         # A preserve block the walk is inside, with the notes it copied.
         # saved is filled when the block opens.  The parser does not keep it.
         OpenBlock {
@@ -645,6 +653,10 @@ struct  Spot {
             slot_of: *i64
             nslots: i64
             mixed: *Stmt
+            settled: **u8                # loops inside others, as they were entered
+            nsettled: i64
+            settled_room: i64
+            oldest: i64                  # the one to go next, when there are SETTLED_N
             if_calls: i64                # the if at hand has a call in a test
             local_regs: *i64
             nlocals: i64
@@ -2323,6 +2335,25 @@ functions
         changes hit_lib, hold_buf
         changes noted, nnoted
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
+    equal_text(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx
+    equal_reg(rdi a: *RegInfo, rsi b: *RegInfo)
+        returns rax yes: i64
+        changes r11, rcx, rdx, rsi, rdi
+    equal_state(rdi a: *State, rsi b: *State)
+        returns rax yes: i64
+        changes r11, rcx, rdx, rsi, rdi
+    start_settled(rdi w: *RegWalk, rsi s: *Stmt, rdx entry: *State, rcx top: *State)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r11
+    kept_copy(rdi st: *State)
+        returns rax kept: *State
+        changes rcx, rdx, rsi, rdi, r8-r11
+    keep_settled(rdi w: *RegWalk, rsi s: *Stmt, rdx entry: *State, rcx top: *State)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    free_settled(rdi w: *RegWalk)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     walk_loop(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -30751,6 +30782,246 @@ function walk_preserve {
     }
 }
 
+function equal_text {
+    mov 1, yes
+    if a = b { return }
+    mov 0, yes
+    if a = 0 || b = 0 { return }
+    mov eq(a, b), yes
+}
+
+# Is everything the same that a message can say?  The stamps are left out: see
+# start_settled.
+function equal_reg {
+    regs rbx a0 : *RegInfo
+          r12 b0 : *RegInfo
+
+    preserve rbx, r12 {
+        mov a, a0
+        mov b, b0
+        mov 0, yes
+        if a0.kind != b0.kind || a0.line != b0.line || a0.line2 != b0.line2 { return }
+        if a0.by != b0.by || a0.callee != b0.callee || a0.original != b0.original { return }
+        if a0.changed_line != b0.changed_line || a0.result_line != b0.result_line { return }
+        if a0.stack_addr != b0.stack_addr || a0.valued != b0.valued { return }
+        mov equal_text(a0.name, b0.name), yes
+        if yes = 0 { return }
+        mov equal_text(a0.name2, b0.name2), yes
+        if yes = 0 { return }
+        mov equal_text(a0.result_of, b0.result_of), yes
+        if yes = 0 || a0.asks = b0.asks { return }
+        mov ask_within(a0.asks, b0.asks), yes
+        if yes = 0 { return }
+        mov ask_within(b0.asks, a0.asks), yes
+    }
+}
+
+function equal_state {
+    regs rbx a0 : *State
+          r12 b0 : *State
+          r13 i : i64
+          r14 aa : *RegInfo
+          r15 bb : *RegInfo
+          rdi base : *RegInfo
+
+    preserve rbx, r12-r15 {
+        mov a, a0
+        mov b, b0
+        mov 0, yes
+        if a0.reachable != b0.reachable || a0.last_plain != b0.last_plain { return }
+        if a0.flags.setter != b0.flags.setter || a0.flags.allowed != b0.flags.allowed { return }
+        if a0.flags.signed_set != b0.flags.signed_set || a0.flags.mixed != b0.flags.mixed { return }
+        if a0.flags.lost_line != b0.flags.lost_line { return }
+        mov equal_text(a0.flags.lost_by, b0.flags.lost_by), yes
+        if yes = 0 { return }
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea a0.notes, base
+            mov reg_at(base, i), aa
+            lea b0.notes, base
+            mov reg_at(base, i), bb
+            mov equal_reg(aa, bb), yes
+            if yes = 0 { return }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov 0, yes
+            if a0.saved_by[i] != b0.saved_by[i] { return }
+            lea a0.saved, base
+            mov reg_at(base, i), aa
+            lea b0.saved, base
+            mov reg_at(base, i), bb
+            mov equal_reg(aa, bb), yes
+            if yes = 0 { return }
+            inc i
+        }
+        mov 1, yes
+    }
+}
+
+# A loop inside another is walked again for each pass over the outer one, and a loop
+# inside that one for each of those: every level would double the work.  So a loop
+# entered as it was before starts from the notes it ended with then, and one pass is
+# enough.  known is 0 when it was not.  The stamps are of that time: a result or copy
+# that came in with entry has the stamp it came with now, and a copy made in the loop
+# a new one.
+function start_settled {
+    regs rbx w0 : *RegWalk
+          r12 entry0 : *State
+          r13 top0 : *State
+          r14 was : *Settled
+          r15 i : i64
+          rbp s0 : *Stmt
+          rax list : **u8
+          rax y : i64
+          rax to : *RegInfo
+          rdi base : *RegInfo
+          rcx st0 : *State
+          rdx st1 : *State
+          rcx n : i64
+    stack from : *RegInfo
+
+    preserve rbx, rbp, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov entry, entry0
+        mov top, top0
+        mov 0, i
+        loop {
+            if i >= w0.nsettled { return 0 }
+            mov w0.settled, list
+            mov list[i] as *Settled, was
+            inc i
+            if was.head = s0 {
+                mov equal_state(was.entry, entry0), y
+                if y != 0 { break }
+            }
+        }
+        call copy_state(top0, was.top)
+        mov 0, i
+        loop {
+            cmp SLOT_N, i
+            jge break
+            lea entry0.notes, base
+            mov reg_at(base, i), from
+            lea top0.notes, base
+            mov reg_at(base, i), to
+            mov from, base
+            mov base.result_stamp, n
+            mov n, to.result_stamp
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            lea entry0.saved, base
+            mov reg_at(base, i), from
+            lea top0.saved, base
+            mov reg_at(base, i), to
+            mov from, base
+            mov base.result_stamp, n
+            mov n, to.result_stamp
+            mov was.top, st0
+            mov was.entry, st1
+            mov st0.saved_stamp[i], y
+            if y = st1.saved_stamp[i] {
+                mov entry0.saved_stamp[i], y
+            } else {
+                inc w0.stamp
+                mov w0.stamp, y
+            }
+            mov y, top0.saved_stamp[i]
+            inc i
+        }
+        return 1
+    }
+}
+
+# A copy that stays when the pool goes back.
+function kept_copy {
+    regs rbx st0 : *State
+          rax raw : *u8
+          r12 to : *State
+
+    preserve rbx, r12 {
+        mov st, st0
+        mov heap_alloc(sizeof(State)), raw
+        if raw = 0 { call stop() }
+        mov raw as *State, to
+        call copy_state(to, st0)
+        mov to, kept
+    }
+}
+
+function keep_settled {
+    regs rbx w0 : *RegWalk
+          r12 s0 : *Stmt
+          r13 entry0 : *State
+          r14 top0 : *State
+          r15 one : *Settled
+          rax list : **u8
+          rcx raw : *u8
+          rsi np : *i64
+          rdx rp : *i64
+          rcx n : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov entry, entry0
+        mov top, top0
+        if w0.nsettled < SETTLED_N {
+            mov heap_alloc(sizeof(Settled)) as *Settled, one
+            if one = 0 { call stop() }
+            mov one as *u8, raw
+            lea w0.nsettled, np
+            lea w0.settled_room, rp
+            mov push_ptr(w0.settled, np, rp, raw), w0.settled
+        } else {
+            mov w0.oldest, n
+            mov w0.settled, list
+            mov list[n] as *Settled, one
+            inc n
+            if n = SETTLED_N { mov 0, n }
+            mov n, w0.oldest
+            call heap_free(one.entry as *u8)
+            call heap_free(one.top as *u8)
+        }
+        mov s0, one.head
+        mov kept_copy(entry0), one.entry
+        mov kept_copy(top0), one.top
+    }
+}
+
+function free_settled {
+    regs rbx w0 : *RegWalk
+          r12 i : i64
+          r13 one : *Settled
+          rax list : **u8
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov 0, i
+        loop {
+            cmp w0.nsettled, i
+            jge break
+            mov w0.settled, list
+            mov list[i] as *Settled, one
+            call heap_free(one.entry as *u8)
+            call heap_free(one.top as *u8)
+            call heap_free(one as *u8)
+            inc i
+        }
+        if w0.settled != 0 { call heap_free(w0.settled as *u8) }
+    }
+}
+
 # Walk the body until the notes at its first line stop changing, quietly,
 # then once more so the errors are reported.  break and continue merge
 # into this loop's states.  The words of the jumps wait for piece 11.
@@ -30781,6 +31052,7 @@ function walk_loop {
           mark : *Stmt
           where0 : reads *u8
           base : i64
+          known : i64
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -30822,6 +31094,8 @@ function walk_loop {
         add 1, t0
         mov t0, w0.nloops
         mov state_copy(fall), top
+        mov 0, known
+        if at > 0 { mov start_settled(w0, s0, fall, top), known }
         mov pool_mark(), base
         mov w0.quiet, quiet
         add 1, quiet
@@ -30846,18 +31120,23 @@ function walk_loop {
             call copy_state(top, nxt)
             call pool_back(base)
         }
-        call pool_back(base)
         mov w0.quiet, quiet
         sub 1, quiet
         mov quiet, w0.quiet
-        mov w0.loops, loops
-        mov loop_at(loops, at), cur
-        mov unreachable(), nxt
-        mov nxt, cur.breaks
-        mov unreachable(), nxt
-        mov nxt, cur.cont_at
-        lea s0.body, bp
-        mov walk_body(w0, bp, top), endst
+        if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }
+        # Once more, reporting what it finds.  In the notes of a loop around this one
+        # there is nothing to report, and the last pass had the same answer.
+        if quiet = 0 {
+            call pool_back(base)
+            mov w0.loops, loops
+            mov loop_at(loops, at), cur
+            mov unreachable(), nxt
+            mov nxt, cur.breaks
+            mov unreachable(), nxt
+            mov nxt, cur.cont_at
+            lea s0.body, bp
+            mov walk_body(w0, bp, top), endst
+        }
         mov s0.bottom, jump0
         if jump0 != 0 {
             lea s0.body, bp
@@ -31352,6 +31631,7 @@ function regcheck_function {
                 inc i
             }
         }
+        call free_settled(w0)
         mov w0.loops as *u8, raw via rax
         if raw != 0 { call heap_free(raw) }
         mov w0.blocks as *u8, raw via rax
