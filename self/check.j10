@@ -82,6 +82,7 @@ const   REG_NONE = -1
         A_DECIMAL = 7
         A_BYTES = 5
         A_RESULT = 6
+        A_CALL = 8
         UMAX = 0xFFFFFFFFFFFFFFFF
         IMIN = 0x8000000000000000
         S_CALL = 0
@@ -600,6 +601,7 @@ struct  Spot {
             slot_of: *i64
             nslots: i64
             mixed: *Stmt
+            if_calls: i64                # the if at hand has a call in a test
             local_regs: *i64
             nlocals: i64
         }
@@ -950,7 +952,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on, calltest_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -984,7 +986,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, vals_on, trap_on, elseif_on
+        uses    allow_lib, vals_on, trap_on, elseif_on, calltest_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1285,8 +1287,14 @@ functions
         uses    word_names, word_kinds
     sum_has_no_variables(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx ex: *Expr, r8 line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-    result_of(rdi d: *Decl, rsi out: *Place)
+    result_of(rdi d: *Decl, rsi nm: reads *u8, rdx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+    test_callee(rdi p: *Prog, rsi s: *Stmt)
+        returns rax cal: *Decl
+        changes rcx, rdx, rsi, rdi, r11
+        changes hit_lib
+    test_call_in(rdi c: *Cond)
+        returns rax s: *Stmt
     resolve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1395,11 +1403,15 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     wrong_count(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl)
         returns never
+    place_test_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
+    result_clash(rdi path: *u8, rsi c: *Cond, rdx a: *Place, rcx b: *Place, r8 reg: i64)
     check_test(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
-        uses    word_names, word_kinds
+        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1410,8 +1422,8 @@ functions
         uses    word_names, word_kinds
     check_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
-        uses    word_names, word_kinds
+        changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
@@ -1645,7 +1657,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     var_cond(rdi w: *UsesWalk, rsi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, edge_list, nedge, edge_room
         uses    word_names, word_kinds
     home_named(rdi p: *Prog, rsi nm: reads *u8)
         returns rax found: *Prog
@@ -1733,6 +1745,10 @@ functions
         changes seen_list, nseen, seen_room
         uses    name_prog, name_fn, word_names
     names_in_arg(rdi a: *Arg, rsi line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes seen_list, nseen, seen_room
+        uses    name_prog, name_fn, word_names
+    names_in_call(rdi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
         uses    name_prog, name_fn, word_names
@@ -1984,10 +2000,16 @@ functions
     walk_asm(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
+    walk_test_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib, hold_buf, noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
+    lose_if_scratch(rdi w: *RegWalk, rsi st: *State, rdx bits: i64, rcx line: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r10
     walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        changes hit_lib, hold_buf, noted, nnoted
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     val_at(rdi base: *Val, rsi i: i64)
         returns rax out: *Val
     walk_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
@@ -2185,6 +2207,16 @@ functions
     c_stack_n(rdi d: *Decl)
         returns rax n: i64
         changes r11
+    call_slots_n(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx f: *FuncDef)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
+    cond_slots_n(rdi p: *Prog, rsi c: *Cond, rdx d: *Decl, rcx f: *FuncDef)
+        returns rax n: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes hit_lib
+        uses    word_names, word_kinds
     out_slots_n(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2359,7 +2391,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on, calltest_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -2947,11 +2979,11 @@ functions
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -10848,22 +10880,22 @@ function sum_has_no_variables {
 function result_of {
     regs rbx d0 : *Decl
           r12 out0 : *Place
+          r15 nm0 : reads *u8
           r13 bp : *StrBuf
-          r14 nm : reads *u8
     stack b : StrBuf
           y : i64
           raw : *u8
 
-    preserve rbx, r12-r14 {
+    preserve rbx, r12, r13, r15 {
         mov d, d0
+        mov nm, nm0
         mov out, out0
         call clear_place(out0)
         lea b, bp
         mov strbuf_init(bp), y
         if y != 0 { call stop() }
         call buf_add(bp, "the result of ")
-        mov d0.name, nm
-        call buf_add(bp, nm)
+        call buf_add(bp, nm0)
         mov P_REG, out0.kind
         mov d0.result_reg, out0.reg
         mov d0.result_type, out0.ty
@@ -10871,6 +10903,26 @@ function result_of {
         mov raw as reads *u8, out0.name
         mov d0.result_line, out0.decl_line
     }
+}
+
+# What a call in a test calls.  print has its result from the last call it became.
+function test_callee {
+    regs rax stmts : **Stmt
+          rcx last : i64
+
+    if s.body.n > 0 {
+        mov s.body.stmts, stmts
+        mov s.body.n, last
+        mov stmts[last - 1], s
+    }
+    mov callee_of(p, s.callee), cal
+}
+
+# The call on one side of a test, or 0
+function test_call_in {
+    mov 0, s
+    if c.left.kind = A_CALL { mov c.left.called, s }
+    if c.right.kind = A_CALL { mov c.right.called, s }
 }
 
 function resolve {
@@ -10881,6 +10933,8 @@ function resolve {
           r15 out0 : *Place
           rbp path0 : *u8
           r10 acc : *Access
+          r10 cal : *Decl
+          rbp st : *Stmt
     stack line0 : i64
           lea0 : i64
           k : i64
@@ -10907,7 +10961,14 @@ function resolve {
         mov 0, ty
         mov a0.kind, k
         if k = A_RESULT {
-            call result_of(d0, out0)
+            call result_of(d0, d0.name, out0)
+            return
+        }
+        if k = A_CALL {
+            mov a0.called, st
+            mov test_callee(prog, st), cal
+            call result_of(cal, st.callee, out0)
+            if st.result_as != 0 { call apply_as(prog, out0, st.result_as, line0) }
             return
         }
         if k = A_BYTES {
@@ -16610,6 +16671,56 @@ function wrong_count {
     }
 }
 
+# The call in a test, before anything is looked at on the other side.
+function place_test_call {
+    regs rbx prog : *Prog
+          r12 s0 : *Stmt
+          r13 cal : *Decl
+
+    preserve rbx, r12, r13 {
+        mov p, prog
+        mov s, s0
+        call place_call(p, d, f, s)
+        mov test_callee(prog, s0), cal
+        if cal.never_returns != 0 {
+            call eprint(prog.path, ":", s0.line, ": error: ", s0.callee, " never returns, so it has no result to compare\n    Write: call ", s0.callee, "(...)\n")
+            call exit(1)
+        }
+        if cal.has_result = 0 {
+            call eprint(prog.path, ":", s0.line, ": error: ", s0.callee, " has no result to compare\n    Write: call ", s0.callee, "(...)\n")
+            call exit(1)
+        }
+    }
+}
+
+# A result that comes back in the register the if needs itself.  a and b are the
+# two sides of the test.
+function result_clash {
+    regs rbx c0 : *Cond
+          r12 reg0 : i64
+          r13 path0 : *u8
+          r14 st : *Stmt
+
+    preserve rbx, r12-r14 {
+        mov c, c0
+        mov reg, reg0
+        mov path, path0
+        if c0.left.kind = A_CALL {
+            if a.reg != reg0 { return }
+            mov c0.left.called, st
+        } else {
+            if c0.right.kind != A_CALL || b.reg != reg0 { return }
+            mov c0.right.called, st
+        }
+        if reg0 = R11 {
+            call eprint(path0, ":", c0.line, ": error: this if needs r11 as its scratch register, but the result of ", st.callee, " is in r11\n    Keep the result in another register first: mov ", st.callee, "(...), x\n")
+        } else {
+            call eprint(path0, ":", c0.line, ": error: this if uses xmm15 as its scratch register, but the result of ", st.callee, " is in xmm15\n    Keep the result in another register first: mov ", st.callee, "(...), x\n")
+        }
+        call exit(1)
+    }
+}
+
 # Bit 0: the test needs r11.  Bit 1: the test needs xmm15.  if has no via,
 # and the two places are not stored on the condition.
 function check_test {
@@ -16663,6 +16774,7 @@ function check_test {
           lined : *u8
           pa : Place
           pb : Place
+          inner : *Stmt
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -16704,6 +16816,8 @@ function check_test {
             mov acc, n
             return
         }
+        mov test_call_in(c0), inner
+        if inner != 0 { call place_test_call(prog, d0, f0, inner) }
         lea pa, pap
         lea pb, pbp
         call clear_place(pap)
@@ -16898,6 +17012,12 @@ function check_test {
             if k = 0 {
                 mov name_of(pap), sl
                 mov name_of(pbp), sr
+                if inner != 0 {
+                    mov type_text(lty), sn
+                    mov type_text(rty), rn
+                    call eprint(path0, ":", line0, ": error: ", sl, " (", sn, ") and ", sr, " (", rn, ") cannot be compared\n    Neither type holds every value of the other.  Keep the result with mov, and use fit to put one into a type that holds both.\n")
+                    call exit(1)
+                }
                 mov two_declarations(prog, d0, f0, pap, pbp, line0), pair
                 mov indent_pair(pair), lined
                 call eprint(path0, ":", line0, ": error: ", sl, " and ", sr, " cannot be compared\n", lined, "\n    Neither type holds every value of the other.  Use fit to put one into a type that holds both.\n")
@@ -16960,6 +17080,7 @@ function check_test_xclash {
         call resolve(prog, d0, f0, ap, line0, 0, pap)
         lea c0.right, ap
         call resolve(prog, d0, f0, ap, line0, 0, pbp)
+        call result_clash(path0, c0, pap, pbp, XMM15)
         mov 0, y
         mov pap.kind, k
         if k = P_REG {
@@ -17028,6 +17149,7 @@ function check_test_clash {
         call resolve(prog, d0, f0, ap, line0, 0, pap)
         lea c0.right, ap
         call resolve(prog, d0, f0, ap, line0, 0, pbp)
+        call result_clash(path0, c0, pap, pbp, R11)
         call scratch_clash(path0, line0, R11, pap, t_ifw)
         call scratch_clash(path0, line0, R11, pbp, t_ifw)
     }
@@ -17816,7 +17938,7 @@ function chain_test {
     preserve rbx, r12, r13 {
         mov ch, ch0
         mov c, c0
-        if c0.kind = C_AND {
+        if c0.kind = C_AND || c0.has_call != 0 {
             mov 0, yes
             return
         }
@@ -19568,6 +19690,8 @@ function var_cond {
           outp : *Place
           raw : *u8
           pa : Place
+          inner : *Stmt
+          bp : *Block
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -19587,6 +19711,13 @@ function var_cond {
             }
             return
         }
+        mov test_call_in(c0), inner
+        if inner != 0 {
+            call var_call(w0, inner)
+            lea inner.body, bp via rax
+            call var_block(w0, bp)
+        }
+        if w0.quiet != 0 { return }
         mov w0.prog, prog
         mov w0.dcl, d0
         mov w0.fn, f0
@@ -20239,10 +20370,10 @@ function var_block {
                 mov w0.quiet, y
                 if y = 0 {
                     if k = S_OP { call var_op(w0, s0) }
-                    if k = S_IF {
-                        mov s0.cond, c0
-                        call var_cond(w0, c0)
-                    }
+                }
+                if k = S_IF {
+                    mov s0.cond, c0
+                    call var_cond(w0, c0)
                 }
                 if k = S_CALL { call var_call(w0, s0) }
                 if y = 0 {
@@ -21100,6 +21231,49 @@ function names_in_arg {
     }
 }
 
+# What a call names: the function, its arguments, and where its result goes
+function names_in_call {
+    regs rbx s0 : *Stmt
+    stack line0 : i64
+          j : i64
+          m : i64
+          y : i64
+          skip : i64
+          nm : reads *u8
+          base : *Arg
+          ap : *Arg
+          ty : *Type
+
+    preserve rbx {
+        mov s, s0
+        mov s0.line, line0 via rax
+        mov s0.callee, nm via rax
+        mov 0, skip
+        mov eq(nm, "print"), y
+        if y = 1 { mov 1, skip }
+        mov eq(nm, "eprint"), y
+        if y = 1 { mov 1, skip }
+        if skip = 0 { call name_used(nm, line0) }
+        mov s0.nargs, m via rax
+        mov s0.args, base via rax
+        mov 0, j
+        loop {
+            cmp m, j
+            jge break
+            mov at_arg(base, j), ap
+            call names_in_arg(ap, line0)
+            inc j
+        }
+        mov s0.has_dest, y via rax
+        if y != 0 {
+            lea s0.dest, ap
+            call names_in_arg(ap, line0)
+        }
+        mov s0.result_as, ty via rax
+        call names_in_type(ty, line0)
+    }
+}
+
 function names_in_cond {
     regs rbx c0 : *Cond
           r12 i : i64
@@ -21109,6 +21283,7 @@ function names_in_cond {
           rbp ap : *Arg
     stack k : i64
           line0 : i64
+          inner : *Stmt
 
     preserve rbx, rbp, r12-r15 {
         mov c, c0
@@ -21116,6 +21291,8 @@ function names_in_cond {
         mov c0.kind, k
         if k = C_TEST {
             mov c0.line, line0
+            mov test_call_in(c0), inner
+            if inner != 0 { call names_in_call(inner) }
             lea c0.left, ap
             call names_in_arg(ap, line0)
             lea c0.right, ap
@@ -21168,32 +21345,7 @@ function names_in_block {
             mov arr[i], s0
             mov s0.kind, k via rax
             mov s0.line, line0 via rax
-            if k = S_CALL {
-                mov s0.callee, nm via rax
-                mov 0, skip
-                mov eq(nm, "print"), y
-                if y = 1 { mov 1, skip }
-                mov eq(nm, "eprint"), y
-                if y = 1 { mov 1, skip }
-                if skip = 0 { call name_used(nm, line0) }
-                mov s0.nargs, m via rax
-                mov s0.args, base via rax
-                mov 0, j
-                loop {
-                    cmp m, j
-                    jge break
-                    mov at_arg(base, j), ap
-                    call names_in_arg(ap, line0)
-                    inc j
-                }
-                mov s0.has_dest, y via rax
-                if y != 0 {
-                    lea s0.dest, ap
-                    call names_in_arg(ap, line0)
-                }
-                mov s0.result_as, ty via rax
-                call names_in_type(ty, line0)
-            }
+            if k = S_CALL { call names_in_call(s0) }
             if k = S_OP {
                 mov s0.nops, m via rax
                 mov s0.ops, base via rax
@@ -27855,6 +28007,47 @@ function walk_asm {
     }
 }
 
+# A call in a test: what a call does, and print is the calls it became.
+function walk_test_call {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 s0 : *Stmt
+          rsi bp : *Block
+          rax after : *State
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov st, st0
+        mov s, s0
+        if s0.body.n > 0 {
+            lea s0.body, bp
+            mov walk_block(w0, bp, st0), after
+            if after != st0 { call copy_state(st0, after) }
+            return
+        }
+        call walk_call(w0, st0, s0)
+    }
+}
+
+# The registers an if takes for itself: 1 is r11 and 2 is xmm15.
+function lose_if_scratch {
+    regs rbx w0 : *RegWalk
+          r12 st0 : *State
+          r13 bits0 : i64
+          r14 line0 : i64
+
+    preserve rbx, r12-r14 {
+        mov w, w0
+        mov st, st0
+        mov bits, bits0
+        mov line, line0
+        test 1, bits0
+        jz { call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1) }
+        test 2, bits0
+        jz { call lose_reg(w0, st0, XMM15, line0, BY_SCRATCH, 0, 1) }
+    }
+}
+
 # A test reads both sides.  Tests joined with && or || read each part.
 # The places are worked out again: a condition keeps the arguments.
 function walk_test {
@@ -27873,6 +28066,8 @@ function walk_test {
           rawp : *u8
           pa : Place
           pb : Place
+          inner : *Stmt
+          bits : i64
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -27895,6 +28090,8 @@ function walk_test {
         }
         mov c0.line, t0
         mov t0, line0
+        mov test_call_in(c0), inner
+        if inner != 0 { call walk_test_call(w0, st0, inner) }
         lea pa, pap
         mov pap as *u8, rawp
         call zero_bytes(rawp, sizeof(Place))
@@ -27907,8 +28104,15 @@ function walk_test {
         call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pap)
         lea c0.right, ap
         call resolve(w0.prog, w0.decl, w0.func, ap, line0, 0, pbp)
-        call read_place(w0, st0, pap, line0)
-        call read_place(w0, st0, pbp, line0)
+        # The result is there, in a register the call destroyed for all others.
+        if c0.left.kind != A_CALL { call read_place(w0, st0, pap, line0) }
+        lea pb, pbp
+        if c0.right.kind != A_CALL { call read_place(w0, st0, pbp, line0) }
+        # A call further on may read what this test took for itself.
+        if w0.if_calls != 0 {
+            mov if_scratch(w0, c0), bits
+            call lose_if_scratch(w0, st0, bits, line0)
+        }
     }
 }
 
@@ -28707,19 +28911,14 @@ function walk_if {
         mov st, st0
         mov s0.line, line0
         mov s0.cond, cond
+        mov cond.has_call, y via rax
+        mov y, w0.if_calls
         call walk_test(w0, st0, cond)
         mov if_scratch(w0, cond), bits
-        mov bits, y
-        and 1, y
-        if y != 0 {
-            call lose_reg(w0, st0, R11, line0, BY_SCRATCH, 0, 1)
-        }
+        call lose_if_scratch(w0, st0, bits, line0)
         mov bits, y
         and 2, y
-        if y != 0 {
-            mov XMM15, s0.x_scratch
-            call lose_reg(w0, st0, XMM15, line0, BY_SCRATCH, 0, 1)
-        }
+        if y != 0 { mov XMM15, s0.x_scratch }
         lea st0.flags, fp
         call no_flags(fp, line0, t_the_if)
         # The other side runs first.  gcc evaluates merge's second
@@ -29774,6 +29973,69 @@ function c_stack_n {
     }
 }
 
+# How many stack slots a call's arguments take, for C.
+function call_slots_n {
+    regs rbx p0 : *Prog
+          r12 s0 : *Stmt
+          r13 d0 : *Decl
+          r14 f0 : *FuncDef
+          rax cal : *Decl
+
+    mov 0, n
+    if s.callee = 0 { return }
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov s, s0
+        mov d, d0
+        mov f, f0
+        mov find_decl(p0, s0.callee), cal
+        # The arguments after a ... take slots too.
+        if cal != 0 {
+            if cal.varargs != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }
+        }
+        mov c_stack_n(cal), n
+    }
+}
+
+# The most that a call in one of these tests takes.
+function cond_slots_n {
+    regs rbx p0 : *Prog
+          r12 c0 : *Cond
+          r13 d0 : *Decl
+          r14 f0 : *FuncDef
+          r15 i : i64
+          rbp most : i64
+          rax kids : **Cond
+          rsi kid : *Cond
+          rsi inner : *Stmt
+
+    mov 0, n
+    if c.has_call = 0 { return }
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov c, c0
+        mov d, d0
+        mov f, f0
+        if c0.kind = C_TEST {
+            mov test_call_in(c0), inner
+            mov call_slots_n(p0, inner, d0, f0), n
+            return
+        }
+        mov 0, most
+        mov 0, i
+        loop {
+            cmp c0.nkids, i
+            jge break
+            mov c0.kids, kids
+            mov kids[i], kid
+            mov cond_slots_n(p0, kid, d0, f0), n
+            if n > most { mov n, most }
+            inc i
+        }
+        mov most, n
+    }
+}
+
 # The most stack slots a c call in this block takes.
 function out_slots_n {
     regs rbx p0 : *Prog
@@ -29786,8 +30048,6 @@ function out_slots_n {
           k : i64
           bp : *Block
           part : i64
-          nm : reads *u8
-          cal : *Decl
           d0 : *Decl
           f0 : *FuncDef
 
@@ -29810,19 +30070,10 @@ function out_slots_n {
             mov stmts[i], s0
             if s0 != 0 {
                 mov s0.kind, k
-                if k = S_CALL {
-                    mov s0.callee, nm
-                    if nm != 0 {
-                        mov find_decl(p0, nm), cal
-                        # The arguments after a ... take slots too.
-                        if cal != 0 {
-                            mov cal.varargs, k via rax
-                            if k != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }
-                        }
-                        mov c_stack_n(cal), part
-                        if part > most { mov part, most }
-                    }
-                }
+                mov 0, part
+                if k = S_CALL { mov call_slots_n(p0, s0, d0, f0), part }
+                if k = S_IF { mov cond_slots_n(p0, s0.cond, d0, f0), part }
+                if part > most { mov part, most }
                 lea s0.body, bp
                 mov out_slots_n(p0, bp, d0, f0), part
                 if part > most { mov part, most }
@@ -34273,6 +34524,8 @@ function lower_test {
           rax ty : *Type
           rax fd : *FuncDef
           rsi jcc : reads *u8
+          rdx inner : *Stmt
+          rsi bp : *Block
     stack sa : Place
           sb : Place
           at0 : *IfAt
@@ -34295,6 +34548,15 @@ function lower_test {
         mov f, f0
         mov c0.line, line via rax
         call op_line(lo0, line)
+        mov test_call_in(c0), inner
+        if inner != 0 {
+            if inner.body.n > 0 {
+                lea inner.body, bp
+                call lower_block(lo0, bp, 0)
+            } else {
+                call emit_call(lo0.p, lo0.fd, inner)
+            }
+        }
         mov lo0.p, p0 via rax
         mov lo0.fd, fd0 via rax
         lea sa, x
@@ -37758,6 +38020,11 @@ function start {
     if spell != 0 {
         mov eq(spell, "1"), y
         if y != 0 { mov 1, elseif_on }
+    }
+    mov env_text("JP10_CALLTEST"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { mov 1, calltest_on }
     }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {

@@ -39,6 +39,7 @@ const   public NWORDS = 147
         A_BYTES = 5
         A_RESULT = 6
         A_DECIMAL = 7
+        A_CALL = 8
         E_NUM = 0
         E_NAME = 1
         E_LEN = 2
@@ -133,6 +134,7 @@ struct  public Expr {
             name_plus: i64
             format: i64
             label: i64                   # filled by the lowerer: a string's number
+            called: *Stmt                # A_CALL, in a test
         }
         public Field {
             name: reads *u8
@@ -246,6 +248,7 @@ struct  public Expr {
             left: Arg
             right: Arg
             rel: reads *u8
+            has_call: i64                # a call in this test, or in one of the kids
         }
         public Block {
             stmts: **Stmt
@@ -335,6 +338,8 @@ data    public file : *u8 = 0
         public trap_on : i64 = 0
         # else if, and the warning about a long one: off until ./jp10 has them.
         public elseif_on : i64 = 0
+        # A call in a test: off until ./jp10 has it.
+        public calltest_on : i64 = 0
         seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
         last_sec : i64 = -1
         public functions_line : i64 = 0
@@ -1042,21 +1047,29 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    toks, word_names, word_kinds
+    at_call()
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    pos, ntoks, toks, calltest_on
+    parse_test_call(rdi into: *Arg)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, arg_buf
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
     parse_test()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, arg_buf
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
     cond_term()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, arg_buf
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
     parse_cond()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, arg_buf
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
     parse_break(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -1089,52 +1102,52 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_else(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1161,7 +1174,7 @@ functions
         changes funcs, nfuncs, func_room, arg_buf, op_buf
         uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints, trap_on, elseif_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -1223,6 +1236,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
         uses    word_names, word_kinds
+    dump_given(rdi s: *Stmt, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_call(rdi s: *Stmt, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
     dump_cond(rdi c: *Cond, rsi depth: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
@@ -5689,6 +5708,7 @@ function add_kid {
         mov kidp, cc.kids[n]
         inc n
         mov n, cc.nkids
+        if kidp.has_call != 0 { mov 1, cc.has_call }
     }
 }
 
@@ -6257,6 +6277,54 @@ function asm_vars {
     }
 }
 
+# In a test, does a call begin here?
+function at_call {
+    regs rbx y : i64
+
+    preserve rbx {
+        mov 0, yes
+        if calltest_on = 0 { return }
+        mov cur_kind(), y
+        if y != T_WORD {
+            mov 0, yes
+            return
+        }
+        mov is_word("sizeof"), y
+        if y = 0 { mov is_word("offsetof"), y }
+        if y = 1 {
+            mov 0, yes
+            return
+        }
+        mov punct_at(1, '('), yes
+    }
+}
+
+# f(a, b), or f(a, b) as T, as one side of a test
+function parse_test_call {
+    regs rbx a0 : *Arg
+          r12 st : *Stmt
+          r13 ln : i64
+          rax y : i64
+          rax ty : *Type
+
+    preserve rbx, r12, r13 {
+        mov into, a0
+        call zero(a0 as *u8, sizeof(Arg))
+        mov cur_line(), ln
+        mov ln, a0.line
+        mov A_CALL, a0.kind
+        mov new_stmt(S_CALL, ln), st
+        mov st, a0.called
+        call parse_call(st)
+        mov is_word("as"), y
+        if y = 1 {
+            call bump()
+            mov parse_type(1), ty
+            mov ty, st.result_as
+        }
+    }
+}
+
 function parse_test {
     regs rbx c : *Cond
           r12 ap : *Arg
@@ -6266,6 +6334,9 @@ function parse_test {
     stack y : i64
           el : i64
           bad : i64
+          first : *Stmt
+          second : reads *u8
+          one : reads *u8
 
     preserve rbx, r12-r15 {
         mov sizeof(Cond), el
@@ -6274,7 +6345,13 @@ function parse_test {
         mov cur_line(), ln
         mov ln, c.line
         lea c.left, ap
-        call parse_operand("a value to compare", ap)
+        mov at_call(), y
+        if y = 1 {
+            call parse_test_call(ap)
+            mov 1, c.has_call
+        } else {
+            call parse_operand("a value to compare", ap)
+        }
         mov is_rel(), y
         if y = 0 {
             mov cur_line(), ln
@@ -6284,7 +6361,20 @@ function parse_test {
         call bump()
         mov rel, c.rel
         lea c.right, ap
-        call parse_operand("a value to compare", ap)
+        mov at_call(), y
+        if y = 1 {
+            if c.has_call = 1 {
+                mov c.left.called, first
+                mov first.callee, one via rax
+                mov cur_spell(), second
+                call eprint(file, ":", ln, ": error: a test can have a call on one side only, not ", one, "(...) and ", second, "(...)\n    The first result would need a hidden place to wait.  Keep it: mov ", one, "(...), x\n")
+                call exit(1)
+            }
+            call parse_test_call(ap)
+            mov 1, c.has_call
+        } else {
+            call parse_operand("a value to compare", ap)
+        }
         lea c.left, ap
         mov ap.kind, k
         mov 0, bad
@@ -7679,12 +7769,15 @@ function dump_arg {
     preserve rbx, r12-r15 {
         mov a, aa
         mov depth, d
+        mov aa.kind, k
+        if k = A_CALL {
+            call dump_call(aa.called, d)
+            return
+        }
         call put_indent(d)
         call put("arg ")
-        mov aa.line, k
-        call put_i64(k)
+        call put_i64(aa.line)
         call put(" ")
-        mov aa.kind, k
         mov 0, known
         if k = A_NUMBER {
             mov 1, known
@@ -8241,6 +8334,56 @@ function dump_decl_body {
     }
 }
 
+# The rest of the line of a call, its as, and its arguments
+function dump_given {
+    regs rbx s0 : *Stmt
+          r12 dep : i64
+          r13 i : i64
+          rax base : *Arg
+          rdi ap : *Arg
+          rsi d2 : i64
+
+    preserve rbx, r12, r13 {
+        mov s, s0
+        mov depth, dep
+        call put("\n")
+        if s0.result_as != 0 {
+            call put_indent(dep)
+            call put("as\n")
+            mov dep, d2
+            inc d2
+            call dump_type(s0.result_as, d2)
+        }
+        mov 0, i
+        loop {
+            cmp s0.nargs, i
+            jge break
+            mov s0.args, base
+            lea base[i], ap via rdx
+            call dump_arg(ap, dep)
+            inc i
+        }
+    }
+}
+
+# A call in a test
+function dump_call {
+    regs rbx s0 : *Stmt
+          r12 dep : i64
+
+    preserve rbx, r12 {
+        mov s, s0
+        mov depth, dep
+        call put_indent(dep)
+        call put("call ")
+        call put_i64(s0.line)
+        call put(" ")
+        call put(s0.callee)
+        inc dep
+        call dump_given(s0, dep)
+    }
+}
+
 function dump_cond {
     regs rbx cc : *Cond
           r12 ap : *Arg
@@ -8373,23 +8516,7 @@ function dump_stmt {
             call put("call ")
             mov slot.callee, nm
             call put(nm)
-            call put("\n")
-            mov slot.result_as, ty
-            if ty != 0 {
-                call put_indent(d2)
-                call put("as\n")
-                call dump_type(ty, d3)
-            }
-            mov slot.args, base
-            mov slot.nargs, n
-            mov 0, i
-            loop {
-                cmp n, i
-                jge break
-                lea base[i], ap via rdx
-                call dump_arg(ap, d2)
-                inc i
-            }
+            call dump_given(slot, d2)
             mov slot.has_dest, f
             if f != 0 {
                 call put_indent(d2)

@@ -83,6 +83,42 @@ if [ "$(JP10_TRAP=1 ./self/parse self/trap/formlib.j10 | sed -n 's/^ *\(stmt .* 
     fail=1
 fi
 
+# A call in a test: its lines are those of call f(...) in the C parser, one step
+# further in, and the rest is as with a name in its place.
+cat > "$tmp/by.j10" << 'END'
+program p
+functions
+    start()
+code
+function start {
+    if f(n, cells[k].x, "text", -4 * 2) as *P != 0 { }
+    if a < 5 && (0.5 >= g() || print("a", width(n, 4)) = b as u8) { inc a }
+}
+END
+sed 's/f(n, .* 2) as \*P/HERE as *P/; s/g()/HERE/; s/print(.*4))/HERE/' "$tmp/by.j10" > "$tmp/hand.j10"
+{ sed -n 1,5p "$tmp/by.j10"
+  printf '    call f(n, cells[k].x, "text", -4 * 2)\n\n}\n'; } > "$tmp/calls1.j10"
+{ sed -n 1,5p "$tmp/by.j10"
+  printf '\n    call g()\n}\n'; } > "$tmp/calls2.j10"
+{ sed -n 1,5p "$tmp/by.j10"
+  printf '\n    call print("a", width(n, 4))\n}\n'; } > "$tmp/calls3.j10"
+for k in 1 2 3; do
+    ./self/cparse/parse "$tmp/calls$k.j10" | sed -n '/ call /,/^ *close/p' | sed '$d; s/^ *stmt \([0-9]*\) call /call \1 /; s/^    //' > "$tmp/call$k"
+done
+./self/cparse/parse "$tmp/hand.j10" | awk -v tmp="$tmp" '
+    / name HERE$/ {
+        match($0, /^ */); pad = substr($0, 1, RLENGTH); f = tmp "/call" (++k); first = 1
+        # as comes before the arguments
+        held = ""; while ((getline line < f) > 0) { if (first) print pad line; else held = held pad line "\n"; first = 0 }
+        if (k == 1) { getline; print; getline; print; getline; print }
+        printf "%s", held; next }
+    { print }' > "$tmp/c.out"
+JP10_CALLTEST=1 ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
+if ! cmp -s "$tmp/j.out" "$tmp/c.out" || [ "$(grep -c '^ *call ' "$tmp/j.out")" != 3 ]; then
+    echo "differ: a call in a test, with JP10_CALLTEST=1"
+    diff "$tmp/c.out" "$tmp/j.out" | head -n 20
+    fail=1
+fi
 # else if, which the C parser reads as else { if } on the same lines.
 for seed in 1 2 3 4 5 6 7 8; do
     awk -v seed=$seed -v by="$tmp/by.j10" -v hand="$tmp/hand.j10" -f self/elseif/chains.awk > /dev/null

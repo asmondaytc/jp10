@@ -22,8 +22,8 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, and elseif
-# self/etest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
+# self/etest.sh, and calltest self/qtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -89,6 +89,29 @@ rows() {
     row trap trap_words 'mov w, instead_names[NINSTEAD - 1]' ''
     row trap parse_statement 'if done = 0 && trap_on = 1 {' 'if done = 0 {'
     row trap parse_statement 'call expect_stmt_end("trap")' ''
+    # A call in a test, behind its switch
+    row calltest at_call 'if calltest_on = 0 { return }' ''
+    row calltest parse_test 'if c.has_call = 1 {' 'if c.has_call = 9 {'
+    row calltest add_kid 'if kidp.has_call != 0 { mov 1, cc.has_call }' ''
+    row calltest test_callee 'mov stmts[last - 1], s' 'mov stmts[0], s'
+    row calltest resolve 'if st.result_as != 0 { call apply_as(prog, out0, st.result_as, line0) }' ''
+    row calltest place_test_call 'if cal.never_returns != 0 {' 'if cal.never_returns = 99 {'
+    row calltest place_test_call 'if cal.has_result = 0 {' 'if cal.has_result = 99 {'
+    row calltest check_test_clash 'call result_clash(path0, c0, pap, pbp, R11)' ''
+    row calltest check_test_xclash 'call result_clash(path0, c0, pap, pbp, XMM15)' ''
+    row calltest chain_test 'if c0.kind = C_AND || c0.has_call != 0 {' 'if c0.kind = C_AND {'
+    row calltest names_in_cond 'if inner != 0 { call names_in_call(inner) }' ''
+    row calltest var_cond 'call var_call(w0, inner)' ''
+    row calltest walk_test 'if inner != 0 { call walk_test_call(w0, st0, inner) }' ''
+    row calltest walk_test 'if c0.left.kind != A_CALL { call read_place(w0, st0, pap, line0) }' ''
+    row calltest walk_test 'if c0.left.kind != A_CALL { call read_place(w0, st0, pap, line0) }' 'if inner = 0 { call read_place(w0, st0, pap, line0) }'
+    row calltest walk_test 'if c0.right.kind != A_CALL { call read_place(w0, st0, pbp, line0) }' 'if inner = 0 { call read_place(w0, st0, pbp, line0) }'
+    row calltest walk_test 'if w0.if_calls != 0 {' 'if w0.if_calls = 99 {'
+    row calltest walk_test_call 'if after != st0 { call copy_state(st0, after) }' ''
+    row calltest out_slots_n 'if k = S_IF { mov cond_slots_n(p0, s0.cond, d0, f0), part }' ''
+    row calltest cond_slots_n 'if n > most { mov n, most }' 'mov n, most'
+    row calltest lower_test 'call lower_block(lo0, bp, 0)' ''
+    row calltest lower_test 'call emit_call(lo0.p, lo0.fd, inner)' ''
     # else if and the warning about a long one, behind their switch
     row elseif lower_branch 'if n = 0 { call put_jump(lo0, s0.else_line, "jmp", end) }' ''
     row elseif lower_branch 'call put_jump(lo0, s0.else_line, "jmp", end)' 'call put_jump(lo0, s0.else_line, "jmp", other)'
@@ -101,7 +124,7 @@ rows() {
     row elseif check_chain 'mov s0.cond, c1' 'mov cur.cond, c1'
     row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if elseif_on = 1 {'
     row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if s0.in_chain = 0 {'
-    row elseif chain_test 'if c0.kind = C_AND {' 'if c0.kind = 99 {'
+    row elseif chain_test 'if c0.kind = C_AND || c0.has_call != 0 {' 'if c0.has_call != 0 {'
     row elseif chain_test 'if reg.kind != P_REG || num.kind != P_CONST { return }' 'if num.kind != P_CONST { return }'
     row elseif chain_test "if ty.letter = '*' || ty.letter = 'f' { return }" "if ty.letter = 'f' { return }"
     row elseif chain_test 'if reg.reg != ch0.reg { return }' ''
@@ -161,7 +184,7 @@ rows() {
     row ccalls mark_c 'mov 1, p.is_c' 'mov 0, p.is_c'
     row ccalls c_owner 'if y != 0 { return kid.unit }' ''
     row ccalls call_sym 'if cal0.is_c != 0 || cal0.is_syscall != 0 { return cal0.name }' ''
-    row dots out_slots_n 'if k != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }' ''
+    row dots call_slots_n 'if cal.varargs != 0 { mov varargs_decl(p0, d0, f0, s0, cal), cal }' ''
     row cmany emit_args 'inc nall' ''
     # The bits of a decimal constant
     row round decimal_bits 'if c > 5 { inc top }' ''
@@ -539,7 +562,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -548,6 +571,7 @@ agree() {
         [ "$2" != vals ] || t=self/vtest.sh
         [ "$2" != trap ] || t=self/ttest.sh
         [ "$2" != elseif ] || t=self/etest.sh
+        [ "$2" != calltest ] || t=self/qtest.sh
         # Only self/ttest.sh reads JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -599,7 +623,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"
