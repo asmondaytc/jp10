@@ -23,6 +23,9 @@ use strings
 use scan
 
 const   public NWORDS = 147
+        # How deep blocks, parentheses, signs and the like may be in each other: each
+        # level takes a little of the stack, and Linux gives 8 MB.
+        public MAX_DEPTH = 5000
         W_TRAP = 37                      # their places in word_names
         W_UD2 = 42
         NTYPES = 11
@@ -98,6 +101,7 @@ struct  public Expr {
             field: reads *u8
             a: *Expr
             b: *Expr
+            depth: i64                   # how many of a and b are in each other below it
         }
         public Type {
             bits: i64
@@ -348,6 +352,7 @@ struct  public Expr {
 
 data    public file : *u8 = 0
         pos : i64 = 0
+        nesting : i64 = 0                # blocks, parentheses and signs that are open at pos
         public is_library : i64 = 0
         public prog_name : reads *u8 = 0
         public prog_line : i64 = 0
@@ -653,6 +658,16 @@ functions
     grow(rdi p: *u8, rsi n: i64, rdx room: *i64, rcx elem: i64)
         returns rax q: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
+    check_depth(rdi line: i64, rsi depth: i64)
+        uses    file
+    deeper(rdi line: i64)
+        changes rsi
+        changes nesting
+        uses    file
+    join(rdi op: *Expr, rsi a: *Expr, rdx b: *Expr)
+        returns rax e: *Expr
+        changes rsi, rdi
+        uses    nesting, file
     new_expr(rdi k: i64, rsi line: i64)
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -704,8 +719,8 @@ functions
     parse_sizeof_expr()
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_offsetof_expr()
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -713,42 +728,42 @@ functions
         uses    ntoks, toks
     take_as(rdi a: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_term()
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_product()
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_sum()
         returns rax e: *Expr
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     arg_from_expr(rdi e: *Expr, rsi a: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     parse_base(rdi allow: i64)
         returns rax t: *Type
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_type(rdi allow: i64)
         returns rax t: *Type
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_place(rdi a: *Arg, rsi name: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_operand(rdi what: reads *u8, rsi into: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     error_expect(rdi line: i64, rsi left: reads *u8, rdx name: reads *u8, rcx hint: reads *u8)
         returns never
@@ -852,43 +867,43 @@ functions
         uses    toks, is_library
     parse_const(rdi example: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, consts, nconsts, const_room
+        changes pos, consts, nconsts, const_room, nesting
         uses    ntoks, toks, file, public_entry
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_struct()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, structs, nstructs, struct_room
-        changes fields, nfields, field_room
+        changes fields, nfields, field_room, nesting
         uses    ntoks, toks, public_entry
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, file
     text_pointer(rdi ty: *Type)
         returns rax yes: i64
         changes rcx
     # The values after a {, up to its }.  empty: there may be none.
     parse_braces(rdi name: reads *u8, rsi v: *Value, rdx empty: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, nesting
         uses    ntoks, toks, file
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     # What starts a variable, if it is in braces, or for a struct or a text.
     parse_start(rdi name: reads *u8, rsi ent: *DataEntry)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, nesting
         uses    ntoks, toks, file
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_data()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, datas, ndatas, data_room
-        changes items, nitems, item_room
+        changes items, nitems, item_room, nesting
         uses    ntoks, toks, file, public_entry
         uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffer()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, bufs, nbufs, buf_room
+        changes pos, bufs, nbufs, buf_room, nesting
         uses    ntoks, toks, public_entry
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, file
     parse_text()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, texts, ntexts, text_room
@@ -903,27 +918,27 @@ functions
         uses    ntoks, toks, is_library
     parse_consts()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, public_entry, consts, nconsts, const_room
+        changes pos, public_entry, consts, nconsts, const_room, nesting
         uses    ntoks, toks, file, is_library
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_structs()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, structs, nstructs, struct_room
-        changes fields, nfields, field_room
+        changes fields, nfields, field_room, nesting
         uses    ntoks, toks, is_library
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, file
     parse_datas()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, datas, ndatas, data_room
-        changes items, nitems, item_room
+        changes items, nitems, item_room, nesting
         uses    ntoks, toks, file, is_library
         uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffers()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, public_entry, bufs, nbufs, buf_room
+        changes pos, public_entry, bufs, nbufs, buf_room, nesting
         uses    ntoks, toks, is_library
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, file
     parse_texts()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, texts, ntexts, text_room
@@ -984,16 +999,16 @@ functions
         uses    ndecls
     parse_param(rdi decl: *Decl, rsi number: i64, rdx hint: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg, file
     take_params(rdi decl: *Decl, rsi limit: i64, rdx hint: reads *u8, rcx starting: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg, file
     contract_returns(rdi decl: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     contract_changes(rdi decl: *Decl, rsi roomp: *i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -1011,8 +1026,8 @@ functions
         uses    ntoks, toks, word_names, word_kinds
     parse_contract(rdi decl: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on, file
     error_sys_paren(rdi decl: *Decl)
         returns never
     new_sys()
@@ -1022,26 +1037,26 @@ functions
         uses    nsys
     parse_syscall_params(rdi decl: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
+        changes pos, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, syscall_arg
     parse_syscall()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, sys, nsys, sys_room, consts, nconsts, const_room
+        changes pos, sys, nsys, sys_room, consts, nconsts, const_room, nesting
         uses    ntoks, toks, file, public_entry, word_names, word_kinds
         uses    type_names, type_kinds, syscall_arg, askcall_on
     public parse_syscalls()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, sys, nsys, sys_room, consts, nconsts, const_room
+        changes pos, sys, nsys, sys_room, consts, nconsts, const_room, nesting
         uses    ntoks, toks, file, public_entry, word_names, word_kinds
         uses    type_names, type_kinds, syscall_arg, askcall_on
     parse_c_line(rdi pub: i64, rsi cline: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, decls, ndecls, decl_room, uses_c
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, askcall_on
+        changes pos, decls, ndecls, decl_room, uses_c, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, askcall_on, file
     parse_functions()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, decls, ndecls, decl_room, uses_c
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, syscall_arg, askcall_on
+        changes pos, decls, ndecls, decl_room, uses_c, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, syscall_arg, askcall_on, file
     is_fmt()
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1061,15 +1076,15 @@ functions
         uses    toks, word_names, word_kinds
     parse_lea_bytes(rdi into: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     parse_call(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_op(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_reg_list(rdi st: *Stmt, rsi word: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1088,29 +1103,29 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     parse_ask(rdi st: *Stmt)
         uses    toks, ntoks, word_names, word_kinds, file, type_names, type_kinds, askcall_on
-        changes pos, arg_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes pos, arg_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11, nesting
     at_call()
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    pos, ntoks, toks, calltest_on, askcall_on, word_names, word_kinds
     parse_test_call(rdi into: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_test()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     cond_term()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     parse_cond()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     parse_break(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1118,7 +1133,7 @@ functions
         uses    toks, word_names, word_kinds
     parse_return_stmt(rdi st: *Stmt, rsi blk: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf
+        changes pos, arg_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_restore(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1130,64 +1145,64 @@ functions
         uses    toks, word_names, word_kinds, askcall_on, ntoks
     parse_regs(rdi f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, file
     take_slot(rdi f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds, file
     parse_stack(rdi f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos
-        uses    ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
+        changes pos, nesting
+        uses    ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds, file
     open_block(rdi b: *Block, rsi owner: reads *u8, rdx example: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_else(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf
+        changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
+        changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
+        changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_uses()
@@ -1213,7 +1228,7 @@ functions
         changes texts, ntexts, text_room, fields, nfields, field_room
         changes items, nitems, item_room
         changes decls, ndecls, decl_room, uses_c
-        changes funcs, nfuncs, func_room, arg_buf, op_buf
+        changes funcs, nfuncs, func_room, arg_buf, op_buf, nesting
         uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
@@ -1228,7 +1243,7 @@ functions
         changes texts, ntexts, text_room, fields, nfields, field_room
         changes items, nitems, item_room
         changes decls, ndecls, decl_room, sys, nsys, sys_room
-        changes funcs, nfuncs, func_room
+        changes funcs, nfuncs, func_room, nesting
     public write_dump()
         returns never
 
@@ -1718,6 +1733,40 @@ function grow {
     }
 }
 
+# Something is depth deep here: is that too much?
+function check_depth {
+    if depth > MAX_DEPTH {
+        call eprint(file, ":", line, ": error: this is nested more than ", MAX_DEPTH, " deep\n    Blocks, parentheses, signs and the operators of a sum count together.  Move some of it to a function or a constant of its own.\n")
+        call exit(1)
+    }
+}
+
+# One more is open, until nesting goes down again.
+function deeper {
+    regs rsi now : i64
+
+    inc nesting
+    mov nesting, now
+    call check_depth(line, now)
+}
+
+# An operator or a sign, now that what it works on is read.  b is 0 for a sign.
+function join {
+    regs rsi depth : i64
+          rdi ln : i64
+
+    mov op, e
+    mov a, e.a
+    mov b, e.b
+    mov a.depth, depth
+    if b != 0 && b.depth > depth { mov b.depth, depth }
+    inc depth
+    mov depth, e.depth
+    add nesting, depth
+    mov e.line, ln
+    call check_depth(ln, depth)
+}
+
 function new_expr {
     regs rbx kk : i64
           r12 ln : i64
@@ -1999,6 +2048,7 @@ function parse_sizeof_expr {
           r13 ty : *Type
           r14 flag : i64
           r15 eln : i64
+          rax of : *Expr
 
     preserve rbx, r12-r15 {
         mov cur_line(), ln
@@ -2010,8 +2060,16 @@ function parse_sizeof_expr {
         }
         call bump()
         mov new_expr(E_SIZEOF, ln), ee
+        call deeper(ln)
         mov parse_type(0), ty
+        dec nesting
         mov ty, ee.type
+        mov ty.count_expr, of
+        if of != 0 {
+            mov of.depth, eln
+            inc eln
+            mov eln, ee.depth
+        }
         mov punct_at(0, ')'), flag
         if flag = 0 {
             mov cur_line(), eln
@@ -2089,16 +2147,19 @@ function parse_term {
         mov punct_at(0, '-'), flag
         if flag = 1 {
             call bump()
-            mov new_expr(E_NEG, ln), ee
+            call deeper(ln)
             mov parse_term(), child
-            mov child, ee.a
-            mov ee, e
+            dec nesting
+            mov new_expr(E_NEG, ln), ee
+            mov join(ee, child, 0), e
             return
         }
         mov punct_at(0, '('), flag
         if flag = 1 {
             call bump()
+            call deeper(ln)
             mov parse_sum(), ee
+            dec nesting
             mov punct_at(0, ')'), flag
             if flag = 0 {
                 mov cur_line(), ln
@@ -2175,10 +2236,8 @@ function parse_product {
             mov cur_line(), ln
             call bump()
             mov new_expr(kind, ln), op
-            mov ee, op.a
             mov parse_term(), tmp
-            mov tmp, op.b
-            mov op, ee
+            mov join(op, ee, tmp), ee
         }
         mov ee, e
     }
@@ -2206,10 +2265,8 @@ function parse_sum {
             mov cur_line(), ln
             call bump()
             mov new_expr(kind, ln), op
-            mov ee, op.a
             mov parse_product(), tmp
-            mov tmp, op.b
-            mov op, ee
+            mov join(op, ee, tmp), ee
         }
         mov ee, e
     }
@@ -2325,7 +2382,9 @@ function parse_base {
             call bump()
             mov new_type('*', 64, ln), ty
             mov ro, ty.ro
+            call deeper(ln)
             mov parse_base(1), ty.to
+            dec nesting
             mov ty, t
             return
         }
@@ -2471,7 +2530,9 @@ function parse_place {
                     }
                 }
                 mov heap_new(sizeof(Arg)) as *Arg, idx
+                call deeper(brline)
                 call parse_operand("an index", idx)
+                dec nesting
                 mov plus, idx.name_plus
                 mov idx.kind, ik
                 mov idx.npath, np
@@ -3357,7 +3418,9 @@ function parse_braces {
             mov punct_at(0, '{'), flag
             if flag = 1 {
                 call bump()
+                call deeper(eln)
                 call parse_braces(nm, one, 1)
+                dec nesting
             } else {
                 lea one.arg, ap
                 call parse_operand("a value", ap)
@@ -3416,10 +3479,13 @@ function parse_start {
         if brace = 1 {
             mov 1, ent0.has_items
             call bump()
+            mov top.line, ln
+            call deeper(ln)
             mov ent0.type, ty
             mov 0, empty
             if ty.letter = 's' { mov 1, empty }
             call parse_braces(nm, top, empty)
+            dec nesting
         } else {
             lea top.arg, ap
             call parse_operand("a value", ap)
@@ -6667,8 +6733,11 @@ function cond_term {
     preserve rbx, r12, r13 {
         mov is_punct('('), y
         if y = 1 {
+            mov cur_line(), ln
             call bump()
+            call deeper(ln)
             mov parse_cond(), c
+            dec nesting
             mov is_punct(')'), y
             if y = 0 {
                 mov cur_line(), ln
@@ -7205,7 +7274,9 @@ function open_block {
         }
         mov cur_line(), ln
         call bump()
+        call deeper(ln)
         call parse_block(bb, own, ln)
+        dec nesting
     }
 }
 
@@ -7380,7 +7451,9 @@ function parse_else {
             if y = 1 {
                 mov cur_line(), ln
                 mov new_stmt(S_IF, ln), inner
+                call deeper(ln)
                 call parse_if(inner)
+                dec nesting
                 call add_stmt(bb, inner)
                 mov inner.body.close_line, ln
                 if inner.has_else != 0 { mov inner.other.close_line, ln }
@@ -9257,6 +9330,7 @@ function reset_tree {
     regs rax i : i64
 
     mov 0, pos
+    mov 0, nesting
     mov 0, is_library
     mov 0, prog_name
     mov 0, prog_line

@@ -663,6 +663,7 @@ struct  Spot {
         }
 
 data    syscall_file : *u8 = 0
+        working : i64 = 0                # constants, structs and operators being worked out now
         nload : i64 = 0
         load_room : i64 = 0
         load_names : **u8 = 0
@@ -1143,10 +1144,18 @@ functions
     field_offset(rdi p: *Prog, rsi s: *StructDef, rdx fld: reads *u8, rcx path: *u8, r8 ln: i64)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     eval_expr(rdi p: *Prog, rsi ex: *Expr, rdx path: *u8, rcx out: *Num)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
+    eval_operator(rdi p: *Prog, rsi ex: *Expr, rdx path: *u8, rcx out: *Num)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
+        uses    word_names, hold_on
+    work_on(rdi path: *u8, rsi name: reads *u8, rdx line: i64)
+        changes working
     type_align(rdi p: *Prog, rsi ty: *Type)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -1155,9 +1164,11 @@ functions
         changes rcx, rdx, rsi, rdi, r11
     layout_struct(rdi p: *Prog, rsi s: *StructDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     resolve_type(rdi p: *Prog, rsi ty: *Type, rdx need: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     mark_const_files(rdi p: *Prog)
         changes r11
@@ -1168,13 +1179,16 @@ functions
     decimal_constant_of(rdi p: *Prog, rsi a: *Arg, rdx negp: *i64, rcx textp: *reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     constant_of(rdi p: *Prog, rsi a: *Arg, rdx negp: *i64, rcx valp: *u64)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     const_value(rdi p: *Prog, rsi c: *ConstEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     number_text(rdi minus: i64, rsi val: u64)
         returns rax s: *u8
@@ -1192,6 +1206,7 @@ functions
         returns never
     check_data_array(rdi p: *Prog, rsi d: *DataEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     # Starting values in braces, for a struct or for a text.
     text_type(rdi ty: *Type)
@@ -1202,34 +1217,44 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     check_start(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_fields(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_items(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_item(rdi p: *Prog, rsi a: *Arg, rdx ty: *Type, rcx at: *Spot, r8 many: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_one_value(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     each_const(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     each_struct(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     each_buf(rdi p: *Prog, rsi sum: i64)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     each_data(rdi p: *Prog, rsi sum: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_consts_and_data(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     keep_reserved(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8)
         changes rax, rcx, rdx, rsi, rdi
@@ -1277,9 +1302,11 @@ functions
         returns rax r: i64
     c_type(rdi p: *Prog, rsi d: *Decl, rdx ty: *Type, rcx ln: i64, r8 what: reads *u8, r9 is_param: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     check_c_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on, askcall_on
     check_callback(rdi p: *Prog, rsi d: *Decl)
         changes rax, rdi, r11
@@ -1291,6 +1318,7 @@ functions
         uses    hold_on
     check_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, word_kinds, hold_on, askcall_on
     find_body(rdi p: *Prog, rsi nm: reads *u8)
         returns rax f: *FuncDef
@@ -1300,7 +1328,7 @@ functions
         changes hit_lib
     check_functions(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on, askcall_on
     note_local(rdi locs: *Local, rsi at: i64, rdx nm: reads *u8, rcx ln: i64, r8 reg: i64)
         changes r11
@@ -1313,12 +1341,15 @@ functions
     note_regs(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, word_kinds, hold_on
     note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     collect_locals(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, word_kinds, hold_on
     reg_of(rdi nm: reads *u8)
         returns rax r: i64
@@ -1361,7 +1392,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     resolve_name(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     through_pointer(rdi ptr: *Place, rsi out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1374,11 +1405,11 @@ functions
     resolve_index(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         returns rax gap: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     step(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx pl: *Place, r8 acc: *Access, r9 from_lea: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     reads_inside(rdi ty: *Type)
         returns rax yes: i64
@@ -1386,10 +1417,11 @@ functions
         returns rax yes: i64
     apply_as(rdi p: *Prog, rsi pl: *Place, rdx as_ty: *Type, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, hold_on
     resolve_bytes(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     sum_has_no_variables(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx ex: *Expr, r8 line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1403,7 +1435,7 @@ functions
         returns rax s: *Stmt
     resolve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     string_arg(rdi p: *Prog, rsi a: *Arg)
         returns rax yes: i64
@@ -1413,7 +1445,7 @@ functions
         changes r11
     place_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     verb(rdi p: *Prog, rsi s: *Stmt)
         returns rax reads *u8
@@ -1433,6 +1465,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     name_of(rdi pl: *Place)
         returns rax nm: reads *u8
@@ -1504,7 +1537,7 @@ functions
         uses    word_names, word_kinds
     check_div(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     assign_scratch(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx own: i64, r8 path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1527,61 +1560,70 @@ functions
         returns never
     place_test_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     result_clash(rdi path: *u8, rsi c: *Cond, rdx a: *Place, rcx b: *Place, r8 reg: i64)
     check_test(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     check_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     check_dest(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, shown_call, hold_on, askcall_on
     chain_place(rdi ch: *Chain, rsi a: *Arg, rdx line: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        changes working
         uses    word_names, word_kinds, hold_on
     chain_test(rdi ch: *Chain, rsi c: *Cond)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        changes working
         uses    word_names, word_kinds, hold_on
     chain_block(rdi ch: *Chain, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        changes working
         uses    word_names, word_kinds, hold_on
     chain_next(rdi s: *Stmt)
         returns rax next: *Stmt
         changes rcx
     check_chain(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, hold_buf
+        changes working
         uses    word_names, word_kinds, hold_on
     place_stmt(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     place_block(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx stmts: **Stmt, r8 n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1591,6 +1633,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        changes working
         uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on, growing
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1600,6 +1643,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
+        changes working
         uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on, askcall_on, growing
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11, hold_buf, r10
@@ -1633,6 +1677,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
+        changes working
         uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
@@ -1643,14 +1688,14 @@ functions
     varargs_decl(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         returns rax neu: *Decl
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     string_len(rdi p: *Prog, rsi a: *Arg)
         returns rax nbytes: u64
         changes rcx, rdx, rsi, rdi, r11
     fill_val(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx cal: *Decl, r8 a: *Arg, r9 idx: i64, r10 out: *Val)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     check_c_stack_args(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl, rcx vals: *Val)
         changes rax, rsi, rdi, r8, r11
@@ -1669,7 +1714,7 @@ functions
         uses    askcall_on
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on, askcall_on
     check_preserve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes r11
@@ -1691,11 +1736,11 @@ functions
         uses    askcall_on
     check_piece(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, syscall_file, hold_on, askcall_on
     check_tree(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, syscall_file, hold_on, askcall_on
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1781,7 +1826,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     var_cond(rdi w: *UsesWalk, rsi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, edge_list, nedge, edge_room
+        changes hit_lib, edge_list, nedge, edge_room, working
         uses    word_names, word_kinds, hold_on
     home_named(rdi p: *Prog, rsi nm: reads *u8)
         returns rax found: *Prog
@@ -1800,17 +1845,17 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r11
     var_op(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     var_call(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes edge_list, nedge, edge_room
+        changes edge_list, nedge, edge_room, working
         uses    word_names, word_kinds, hold_on
     var_block(rdi w: *UsesWalk, rsi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes edge_list, nedge, edge_room
+        changes edge_list, nedge, edge_room, working
         uses    word_names, word_kinds, hold_on
     check_ask_list(rdi p: *Prog, rsi d: *Decl, rdx in_asm: i64)
         changes rax, rcx, rdx, rsi, rdi, r11
@@ -1930,7 +1975,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     checks_of(rdi p: *Prog)
         returns rax i64
-        changes gasb, gas_on, hit_lib, low_now, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        changes gasb, gas_on, hit_lib, low_now, rcx, rdx, rsi, rdi, r8, r9, r10, r11, working
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
     asks_report(rdi path: *u8)
         returns never
@@ -1939,7 +1984,7 @@ functions
         changes hit_lib
         changes edge_list, nedge, edge_room
         uses    hold_on
-        changes hold_buf, nnotes, note_room, note_list
+        changes hold_buf, nnotes, note_room, note_list, working
         uses    word_names, word_kinds, notes_on
     add_note(rdi p: *Prog, rsi line: i64, rdx kind: i64, rcx nth: i64, r8 name: reads *u8, r9 by: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotes, note_room, note_list
@@ -2092,6 +2137,7 @@ functions
         uses    word_names, word_kinds
     public_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes working
         uses    word_names, word_kinds, hold_on
     fresh_state()
         returns rax st: *State
@@ -2164,11 +2210,11 @@ functions
     set_by(rdi out: *RegFlags, rsi s: *Stmt, rdx allowed: i64, rcx sig: i64)
     resolve_op(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     flags_after_op(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *RegFlags, rcx out: *RegFlags)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r11
@@ -2213,13 +2259,13 @@ functions
         uses    word_names, word_kinds, keep_order
     resolve_at(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx from: i64, r8 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     pick_pair(rdi vreg: i64, rsi need: i64, rdx sc: *Scratch)
     div_need(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     type_bits(rdi ty: *Type)
         returns rax n: i64
@@ -2232,49 +2278,49 @@ functions
         changes rcx, rdx, rsi, rdi, r9, r11
     fill_scratch(rdi w: *RegWalk, rsi s: *Stmt, rdx sc: *Scratch)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     lose_scratch(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     place_odd(rdi p: *Place)
         returns rax yes: i64
     stmt_odd(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     walk_lea(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, keep_order, hold_on
     walk_div(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, keep_order, hold_on
     walk_op(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, keep_order, hold_on
     walk_asm(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
     walk_test_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, hold_buf, noted, nnoted
+        changes hit_lib, hold_buf, noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     lose_if_scratch(rdi w: *RegWalk, rsi st: *State, rdx bits: i64, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
     walk_test(rdi w: *RegWalk, rsi st: *State, rdx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib, hold_buf, noted, nnoted
+        changes hit_lib, hold_buf, noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     val_at(rdi base: *Val, rsi i: i64)
         returns rax out: *Val
     walk_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, keep_order, hold_on
     loop_at(rdi base: *LoopState, rsi i: i64)
         returns rax out: *LoopState
@@ -2289,7 +2335,7 @@ functions
     if_scratch(rdi w: *RegWalk, rsi c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     state_copy(rdi src: *State)
         returns rax st: *State
@@ -2304,7 +2350,7 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_leave(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
@@ -2314,12 +2360,12 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_return(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, keep_order, hold_on
     walk_plain(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         changes rax, rdx, rsi, rdi, r8-r11
@@ -2327,13 +2373,13 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_preserve(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     equal_text(rdi a: reads *u8, rsi b: reads *u8)
         returns rax yes: i64
@@ -2358,30 +2404,30 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_stmt(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_block(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     walk_body(rdi w: *RegWalk, rsi b: *Block, rdx in: *State)
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
+        changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted, nnotes, note_room, note_list
+        changes noted, nnoted, nnotes, note_room, note_list, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on, notes_on, askcall_on
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
@@ -2489,17 +2535,17 @@ functions
     call_slots_n(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     cond_slots_n(rdi p: *Prog, rsi c: *Cond, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     out_slots_n(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     one_value(rdi ty: *Type)
         returns rax yes: i64
@@ -2508,11 +2554,11 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     stack_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
     libs_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
@@ -2521,7 +2567,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     regs_places(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     lib_path(rdi top: *Prog, rsi child: *Prog)
         returns rax s: *u8
@@ -2606,7 +2652,7 @@ functions
     c_out(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     emit_main(rdi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2614,7 +2660,7 @@ functions
         uses    gas_on, word_names, word_kinds
     stack_args(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
@@ -2702,7 +2748,7 @@ functions
     keep_result(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         returns rax used: i64            # 1 when it went through r11
         changes rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_open(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8)
         returns rax frame: i64
@@ -2717,7 +2763,7 @@ functions
         uses    gas_on, low_now
     emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
@@ -2756,11 +2802,11 @@ functions
         changes rax, rcx, rsi, rdi, r11
     emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     put_floats(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2802,7 +2848,7 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        changes hit_lib
+        changes hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_cvtsi(rdi op: reads *u8, rsi suffix: reads *u8, rdx a: *Place, rcx b: *Place, r8 bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -2810,7 +2856,7 @@ functions
         uses    gas_on, word_names, word_kinds
     operand(rdi lo: *Low, rsi s: *Stmt, rdx which: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes hit_lib
+        changes hit_lib, working
         uses    word_names, word_kinds, hold_on
     xmm_place(rdi s: *Stmt, rsi pl: *Place, rdx out: *Place)
         changes rax, rsi, rdi
@@ -2942,7 +2988,7 @@ functions
         uses    low_now, gas_on, word_names, word_kinds
     check_overflow(rdi lo: *Low, rsi s: *Stmt)
         changes hit_lib
-        changes gasb
+        changes gasb, working
         changes rax
         changes rcx
         changes rdx
@@ -3003,7 +3049,7 @@ functions
         uses    low_now, gas_on, word_names, word_kinds
     junk_line(rdi lo: *Low, rsi s: *Stmt)
         changes gasb
-        changes hit_lib
+        changes hit_lib, working
         changes rax
         changes rcx
         changes rdx
@@ -3134,7 +3180,7 @@ functions
     lower_op(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        changes hit_lib
+        changes hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, signed_ops, hold_on
     emit_place(rdi pl: *Place, rsi bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3154,7 +3200,7 @@ functions
         uses    gas_on, word_names, word_kinds
     emit_mov(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_two(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3185,11 +3231,11 @@ functions
         uses    gas_on, word_names, word_kinds, low_now
     emit_div(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
@@ -3209,11 +3255,11 @@ functions
         uses    gas_on, word_names, word_kinds, low_now
     emit_lea(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_shift(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     # The steps of a function, in the order they run.  Each is marked with
     # its line, so the listing can put it under that line.
@@ -3257,19 +3303,19 @@ functions
         changes hit_lib
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3285,7 +3331,7 @@ functions
         uses    jump_pairs
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3293,7 +3339,7 @@ functions
         uses    gas_on, word_names, word_kinds, jump_pairs, low_now
     lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, low_now, hold_on
     lower_asm(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3314,14 +3360,14 @@ functions
         uses    reach_list, nreach
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3344,7 +3390,7 @@ functions
         uses    gas_on
     put_item(rdi p: *Prog, rsi a: *Arg, rdx size: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, working
         uses    gas_on, word_names, hold_on
     put_number(rdi size: i64, rsi minus: i64, rdx val: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3354,15 +3400,15 @@ functions
     # number, written, or its string written.
     start_walk(rdi lo: *Low, rsi v: *Value, rdx ty: *Type, rcx what: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, working
         uses    gas_on, word_names, hold_on
     count_starts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, working
         uses    gas_on, word_names, hold_on
     put_data(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, working
         uses    gas_on, word_names, hold_on
     put_bufs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -3370,7 +3416,7 @@ functions
         uses    gas_on
     put_texts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb
+        changes gasb, working
         uses    gas_on, word_names, hold_on
     mark_line(rdi d: *Decl, rsi line: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, all_read, edge_list, nedge, edge_room
@@ -3380,6 +3426,7 @@ functions
         uses    nnotefiles, note_files
     mark_file(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, edge_list, nedge, edge_room, all_read
+        changes working
         uses    word_names, word_kinds, nnotefiles, note_files, hold_on
     list_files(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files
@@ -3410,9 +3457,11 @@ functions
         uses    note_list
     take_notes(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        changes working
         uses    notes_on, word_names, word_kinds, ngot, got_list, reach_list, nreach, hold_on
     notes_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        changes working
         uses    notes_on, word_names, word_kinds, ngot, got_list, reach_list, nreach, note_kinds, hold_on
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
@@ -3425,16 +3474,16 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     each_file(rdi lo: *Low, rsi part: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes gasb, hit_lib
+        changes gasb, hit_lib, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        changes low_now
+        changes low_now, working
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
     line_start(rdi n: i64)
         returns rax at: i64
@@ -3469,7 +3518,7 @@ functions
         uses    work_o
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
-        changes gasb, gas_on, hit_lib, low_now
+        changes gasb, gas_on, hit_lib, low_now, working
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
     usage()
         returns never
@@ -3494,7 +3543,7 @@ functions
     asm_list(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, gas_on, hit_lib
-        changes low_now
+        changes low_now, working
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
         uses    stdin_path, hold_on
     start(r14 argc: i64, r15 argv: **u8)
@@ -5655,7 +5704,31 @@ function field_offset {
     }
 }
 
+# One more constant or struct is being worked out, for the one that needs it: until
+# working goes down again.
+function work_on {
+    inc working
+    if working > MAX_DEPTH {
+        call eprint(path, ":", line, ": error: ", name, " is nested more than ", MAX_DEPTH, " deep\n    Constants, structs and the operators of a sum count together, when each needs one further down.  Write each above the ones that need it.\n")
+        call exit(1)
+    }
+}
+
+# An operator, a sign or a sizeof counts as one more in working.
 function eval_expr {
+    regs rax k : i64
+
+    mov ex.kind, k
+    if k = E_NUM || k = E_NAME || k = E_LEN {
+        call eval_operator(p, ex, path, out)
+        return
+    }
+    inc working
+    call eval_operator(p, ex, path, out)
+    dec working
+}
+
+function eval_operator {
     regs rbx prog : *Prog
           r12 ex0 : *Expr
           r13 np : *Num
@@ -5934,6 +6007,7 @@ function layout_struct {
             call exit(1)
         }
         mov 1, s0.state
+        call work_on(path0, sname, line)
         mov 0, offset
         mov 1, align
         mov s0.fields, base
@@ -5996,6 +6070,7 @@ function layout_struct {
         mov offset, s0.size
         mov align, s0.align
         mov 2, s0.state
+        dec working
     }
 }
 
@@ -6441,6 +6516,7 @@ function const_value {
             call exit(1)
         }
         mov 1, c0.state
+        call work_on(path0, nm, line)
         lea c0.value, ap
         lea minus, negp
         lea spell, textp
@@ -6450,6 +6526,7 @@ function const_value {
             mov minus, c0.negative
             mov spell, c0.dtext
             mov 2, c0.state
+            dec working
             return
         }
         lea c0.value, ap
@@ -6495,6 +6572,7 @@ function const_value {
             }
         }
         mov 2, c0.state
+        dec working
     }
 }
 
