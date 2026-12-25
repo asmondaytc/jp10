@@ -6,9 +6,9 @@
 # check, asm and regs of self/check.j10, with 1 GB of addresses and no more, which
 # is what ./jp10 takes.  What is printed has to be ./jp10's.  regs once took 11 GB:
 # a list copied for each line of it, and no state of the register walk ever given
-# back.  Then check of one function of 30,000 lines, since what a statement takes
-# has to come back before its function ends.  self/broken.sh gives a TRANSLATOR to
-# try.
+# back.  notes has to do with the same.  Then check of one function of 30,000
+# lines, since what a statement takes has to come back before its function ends.
+# self/broken.sh gives a TRANSLATOR to try.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -48,6 +48,15 @@ awk 'BEGIN {
     print "    call exit(0)\n}"
 }' > "$d/long.j10"
 same check "$d/long.j10"
+# ./jp10 has no notes yet: they only have to come, in the same 1 GB.
+cases=$((cases + 1))
+(export JP10_NOTES=1; ulimit -v 1048576; exec timeout 60 "./$J" notes self/check.j10) > "$d/j.out" 2> "$d/j.err"
+js=$?
+if [ "$js" -ne 0 ] || [ ! -s "$d/j.out" ] || [ -s "$d/j.err" ]; then
+    fail=$((fail + 1))
+    echo "FAIL notes check.j10 in 1 GB: status $js"
+    head -n 5 "$d/j.err"
+fi
 echo "memory-cases $cases"
 echo "memory-fail $fail"
 [ "$fail" -eq 0 ]

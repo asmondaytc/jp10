@@ -22,8 +22,9 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
-# self/etest.sh, and calltest self/qtest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
+# is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
+# self/etest.sh, calltest self/qtest.sh, and notes self/ntest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -89,6 +90,38 @@ rows() {
     row trap trap_words 'mov w, instead_names[NINSTEAD - 1]' ''
     row trap parse_statement 'if done = 0 && trap_on = 1 {' 'if done = 0 {'
     row trap parse_statement 'call expect_stmt_end("trap")' ''
+    # jp10 notes, behind its switch
+    row notes mark_called 'if d.called != 0 && to.called = 0 {' 'if to.called = 0 {'
+    row notes mark_called 'mov d.is_public, d.called via rcx' 'mov 1, d.called'
+    row notes list_files 'if y != 0 { return }' ''
+    row notes list_files 'if p0.is_lib != 0 { return }' ''
+    row notes var_address_taken 'if ro0 != 0 || w0.marks != 0 { call var_read(w0, nm, line0) }' 'if ro0 != 0 { call var_read(w0, nm, line0) }'
+    row notes var_op 'if w0.marks != 0 { mov s0.flags_used, k }' ''
+    row notes check_jump 'mov 1, setter.flags_used' ''
+    row notes var_block 'if w0.marks != 0 { call var_read(w0, nm, line0) }' ''
+    row notes mark_line 'if y != 0 { mov 1, all_read }' ''
+    row notes mark_line 'if y != 0 { mov 1, dv.is_read }' ''
+    row notes mark_line 'if y != 0 { mov 1, bu.is_read }' ''
+    row notes mark_line 'if y != 0 { call note_edge(d0, dc) }' ''
+    row notes mark_line 'if y != 0 { call note_edge(d0, dc) }' 'if y != 0 { mov 1, dc.called }'
+    row notes note_data 'if dv.is_read = 0 && dv.is_public = 0 {' 'if dv.is_read = 0 {'
+    row notes note_data 'if bu.is_read = 0 && bu.is_public = 0 {' 'if bu.is_read = 9 {'
+    row notes note_names 'if slot.is_read = 0 {' 'if slot.is_read = 9 {'
+    row notes name_marked 'if y != 0 { mov 1, slot.is_read }' ''
+    row notes name_marked 'if y != 0 { mov 1, ent.is_used }' ''
+    row notes note_libs 'if p0.is_lib = 0 {' 'if p0.is_lib = 9 {'
+    row notes note_libs 'if p0.is_lib = 0 {' 'if p0.is_lib != 9 {'
+    row notes note_libs 'if y = 0 { continue }' ''
+    row notes note_after 'sub b.line, d' 'mov 0, d'
+    row notes note_after 'sub b.nth, d' 'mov 0, d'
+    row notes take_notes 'if y = 0 { continue }' ''
+    row notes note_warn 'if hold_on = HOLD_NONE { return }' ''
+    row notes place_funcs 'if hold_on != HOLD_NONE { mov hold0, hold_on }' 'mov hold0, hold_on'
+    row notes place_funcs 'if hold_on != HOLD_NONE { mov 0, hold_on }' 'mov 0, hold_on'
+    row notes usage 'if notes_on = 1 {' 'if notes_on = 9 {'
+    row notes start 'if nnotes > 1 { call eprint(nnotes, " notes\n") }' 'if nnotes > 1 { call print(nnotes, " notes\n") }'
+    row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
+    row notes start 'if y = 0 && notes_on = 1 { call take_notes(prog) }' ''
     # A call in a test, behind its switch
     row calltest at_call 'if calltest_on = 0 { return }' ''
     row calltest parse_test 'if c.has_call = 1 {' 'if c.has_call = 9 {'
@@ -562,7 +595,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -572,6 +605,7 @@ agree() {
         [ "$2" != trap ] || t=self/ttest.sh
         [ "$2" != elseif ] || t=self/etest.sh
         [ "$2" != calltest ] || t=self/qtest.sh
+        [ "$2" != notes ] || t=self/ntest.sh
         # Only self/ttest.sh reads JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -623,7 +657,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

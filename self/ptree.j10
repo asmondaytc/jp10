@@ -176,6 +176,7 @@ struct  public Expr {
             is_public: i64
             negative: i64
             number: u64
+            is_read: i64                 # for jp10 notes: something reads it
             top: *Value                  # with vals_on: braces, a struct or a text
         }
         # A starting value: arg, or with braced the n values in its braces.
@@ -195,7 +196,8 @@ struct  public Expr {
             is_public: i64
             size: i64
             align: i64
-        }
+            is_read: i64                 # for jp10 notes: something reads it, or
+        }                                # for one in stack, something names it
         public TextEntry {
             name: reads *u8
             line: i64
@@ -238,6 +240,7 @@ struct  public Expr {
             used: *Listed
             nreads: i64
             read_regs: i64[REG_COUNT]
+            called: i64                  # for jp10 notes: start reaches it
         }
         public Cond {
             kind: i64
@@ -303,6 +306,7 @@ struct  public Expr {
             n_scratch: i64               # how many scratch registers the line has,
             x_scratch: i64               # and the xmm one, or REG_NONE
             overflow_used: i64           # a jo or jno reads this one's flags
+            flags_used: i64              # a jump does
             in_chain: i64                # an if alone in the else of an if
         }
         public RegEntry {
@@ -310,6 +314,7 @@ struct  public Expr {
             name: reads *u8
             type: *Type
             line: i64
+            is_used: i64                 # for jp10 notes: something names it
         }
         public FuncDef {
             name: reads *u8

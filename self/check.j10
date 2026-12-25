@@ -97,6 +97,17 @@ const   REG_NONE = -1
         C_TEST = 0
         C_AND = 1
         C_OR = 2
+        HOLD_NONE = 2
+        N_NEVER = 0
+        N_UNREACHED = 1
+        N_USES = 2
+        N_CHANGES = 3
+        N_DATA = 4
+        N_NAME = 5
+        N_LIBRARY = 6
+        NAMES_SHOWN = 0
+        NAMES_LOCAL = 1
+        NAMES_LIBRARY = 2
         CHAIN_LONG = 5                 # so many branches could be a table
         LEN_MAX = 0x7FFFFFFFFFFF
         MAX_NOTES = 64
@@ -257,6 +268,7 @@ struct  Spot {
             src_got: i64
             size: i64                    # and its bytes, for the line map
             sum: u64
+            seen_for: i64                # for jp10 notes: it has been looked at
         }
         # One library read for this program. loading is 1 while its own
         # use lines are being read. top_use is the program's use line it
@@ -479,6 +491,17 @@ struct  Spot {
             handed: *Decl
             by: *Decl
             quiet: i64
+            marks: i64                   # for jp10 notes: mark what is read, no more
+        }
+        # One line of jp10 notes.
+        Note {
+            file: *Prog
+            line: i64
+            kind: i64
+            nth: i64                     # among those of one kind on a line
+            place: i64                   # the file's, in note_files
+            name: reads *u8
+            by: *Decl                    # the function whose list or name it is, or 0
         }
         # One call, from the caller's own declaration to the callee's.
         # The callee is the library's own declaration, not a copy.
@@ -701,7 +724,7 @@ data    syscall_file : *u8 = 0
         nloops : i64 = 0
         loop_room : i64 = 0
         shown_call : reads *u8 = 0
-        hold_on : i64 = 0
+        hold_on : i64 = 0                # 1 keeps warnings, HOLD_NONE drops them
         hold_buf : *u8 = 0
         edge_list : **u8 = 0
         nedge : i64 = 0
@@ -712,6 +735,20 @@ data    syscall_file : *u8 = 0
         held_list : **u8 = 0
         nheld : i64 = 0
         held_room : i64 = 0
+        # jp10 notes: off until ./jp10 has it.  The notes, and the files that can
+        # have some, in the order they are printed.
+        notes_on : i64 = 0
+        all_read : i64 = 0               # an asm block may name anything
+        note_list : **u8 = 0
+        nnotes : i64 = 0
+        note_room : i64 = 0
+        note_files : **u8 = 0
+        nnotefiles : i64 = 0
+        file_room : i64 = 0
+        # What name_used does with a name: jp10 names prints it.
+        name_mode : i64 = NAMES_SHOWN
+        lib_hits : *i64 = 0
+        note_kinds : reads *u8[7] = { "function never called", "library function unreached", "uses never read", "changes never written", "data never read", "name never used", "library unneeded" }
         name_prog : *Prog = 0
         name_fn : *FuncDef = 0
         seen_list : **u8 = 0
@@ -759,7 +796,9 @@ text    t_dotj = ".j10"
         t_fnword = "function"
         t_cword = "c"
         t_cbword = "callback"
-        t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
+        t_cmd_usage = "usage: jp10 build FILE   translate, assemble and link\n       jp10 run FILE     build, then run; arguments after FILE go to it\n       jp10 asm FILE     show each source line with its assembly\n       jp10 check FILE   report mistakes without building\n       for the editor: jp10 regs FILE [LINE], jp10 names FILE,\n       jp10 where FILE LINE NAME\n       jp10 header NAME HEADER [PKG]   a description file for a C library\n       jp10 header --again FILE        that file again, for the version installed\n       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n       jp10 public LIBRARY                      a library's public declarations\n"
+        t_usage_notes = "       jp10 notes FILE                         what the program has and does not need\n"
+        t_usage_rest = "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n                         it, in JP10; OPTIONS go to gcc\n       jp10 --version    which JP10 this is\n       build, run and asm take --check before FILE: tests while it runs\n"
         t_result = "the result"
         t_quot = "the quotient"
         t_rem = "the remainder"
@@ -1038,10 +1077,10 @@ functions
     field_offset(rdi p: *Prog, rsi s: *StructDef, rdx fld: reads *u8, rcx path: *u8, r8 ln: i64)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     eval_expr(rdi p: *Prog, rsi ex: *Expr, rdx path: *u8, rcx out: *Num)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     type_align(rdi p: *Prog, rsi ty: *Type)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -1050,10 +1089,10 @@ functions
         changes rcx, rdx, rsi, rdi, r11
     layout_struct(rdi p: *Prog, rsi s: *StructDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     resolve_type(rdi p: *Prog, rsi ty: *Type, rdx need: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     mark_const_files(rdi p: *Prog)
         changes r11
         uses    syscall_file
@@ -1063,14 +1102,14 @@ functions
     decimal_constant_of(rdi p: *Prog, rsi a: *Arg, rdx negp: *i64, rcx textp: *reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     constant_of(rdi p: *Prog, rsi a: *Arg, rdx negp: *i64, rcx valp: *u64)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     const_value(rdi p: *Prog, rsi c: *ConstEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     number_text(rdi minus: i64, rsi val: u64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1087,7 +1126,7 @@ functions
         returns never
     check_data_array(rdi p: *Prog, rsi d: *DataEntry)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     # Starting values in braces, for a struct or for a text.
     text_type(rdi ty: *Type)
         returns rax yes: i64
@@ -1097,35 +1136,35 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
     check_start(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_fields(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_items(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_item(rdi p: *Prog, rsi a: *Arg, rdx ty: *Type, rcx at: *Spot, r8 many: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_one_value(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     each_const(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     each_struct(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     each_buf(rdi p: *Prog, rsi sum: i64)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     each_data(rdi p: *Prog, rsi sum: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_consts_and_data(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     keep_reserved(rdi path: *u8, rsi ln: i64, rdx nm: reads *u8)
         changes rax, rcx, rdx, rsi, rdi
         uses    word_names
@@ -1172,10 +1211,10 @@ functions
         returns rax r: i64
     c_type(rdi p: *Prog, rsi d: *Decl, rdx ty: *Type, rcx ln: i64, r8 what: reads *u8, r9 is_param: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_c_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     check_callback(rdi p: *Prog, rsi d: *Decl)
         changes rax, rdi, r11
         uses    word_names, word_kinds
@@ -1183,9 +1222,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r11
     warn_overlap(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    hold_on
     check_decl(rdi p: *Prog, rsi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     find_body(rdi p: *Prog, rsi nm: reads *u8)
         returns rax f: *FuncDef
         changes rcx, rdx, rsi, rdi, r11
@@ -1195,7 +1235,7 @@ functions
     check_functions(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     note_local(rdi locs: *Local, rsi at: i64, rdx nm: reads *u8, rcx ln: i64, r8 reg: i64)
         changes r11
     local_taken(rdi locs: *Local, rsi n: i64, rdx nm: reads *u8)
@@ -1207,13 +1247,13 @@ functions
     note_regs(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
         returns rax nout: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     note_slots(rdi p: *Prog, rsi f: *FuncDef, rdx locs: *Local, rcx nloc: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     collect_locals(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     reg_of(rdi nm: reads *u8)
         returns rax r: i64
         changes rcx, rdx, rsi, rdi
@@ -1256,7 +1296,7 @@ functions
     resolve_name(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     through_pointer(rdi ptr: *Place, rsi out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     is_variable(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx nm: reads *u8)
@@ -1269,22 +1309,22 @@ functions
         returns rax gap: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     step(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx pl: *Place, r8 acc: *Access, r9 from_lea: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     reads_inside(rdi ty: *Type)
         returns rax yes: i64
     drops_inner_reads(rdi from: *Type, rsi into: *Type)
         returns rax yes: i64
     apply_as(rdi p: *Prog, rsi pl: *Place, rdx as_ty: *Type, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names
+        uses    word_names, hold_on
     resolve_bytes(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     sum_has_no_variables(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx ex: *Expr, r8 line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     result_of(rdi d: *Decl, rsi nm: reads *u8, rdx out: *Place)
@@ -1298,7 +1338,7 @@ functions
     resolve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx a: *Arg, r8 line: i64, r9 from_lea: i64, r10 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     string_arg(rdi p: *Prog, rsi a: *Arg)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -1308,7 +1348,7 @@ functions
     place_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     place_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1371,8 +1411,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     check_pointer_op(rdi p: *Prog, rsi s: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    hold_on
     check_op_types(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    hold_on
     same_place(rdi a: *Place, rsi b: *Place)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -1383,13 +1425,13 @@ functions
     check_div(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     assign_scratch(rdi s: *Stmt, rsi a: *Place, rdx b: *Place, rcx own: i64, r8 path: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
     check_op(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 a: *Place, r9 b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     is_byte_ptr(rdi ty: *Type)
         returns rax yes: i64
     syscall_list(rdi p: *Prog)
@@ -1415,11 +1457,11 @@ functions
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_test_clash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_cond(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf
@@ -1429,22 +1471,22 @@ functions
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_dest(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, shown_call
+        uses    word_names, word_kinds, shown_call, hold_on
     chain_place(rdi ch: *Chain, rsi a: *Arg, rdx line: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     chain_test(rdi ch: *Chain, rsi c: *Cond)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     chain_block(rdi ch: *Chain, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     chain_next(rdi s: *Stmt)
         returns rax next: *Stmt
         changes rcx
@@ -1468,8 +1510,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on
+        changes noted, nnoted, nnotes, note_room, note_list
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1477,8 +1519,8 @@ functions
         changes hold_on, hold_buf
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
-        changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on
+        changes noted, nnoted, nnotes, note_room, note_list
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on, notes_on
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
@@ -1522,14 +1564,14 @@ functions
         returns rax neu: *Decl
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     string_len(rdi p: *Prog, rsi a: *Arg)
         returns rax nbytes: u64
         changes rcx, rdx, rsi, rdi, r11
     fill_val(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx cal: *Decl, r8 a: *Arg, r9 idx: i64, r10 out: *Val)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_c_stack_args(rdi p: *Prog, rsi s: *Stmt, rdx cal: *Decl, rcx vals: *Val)
         changes rax, rsi, rdi, r8, r11
     sim_reads(rdi m: *SimMove, rsi r: i64)
@@ -1547,7 +1589,7 @@ functions
     check_return(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_preserve(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes r11
     reg_owner(rdi d: *Decl, rsi f: *FuncDef, rdx reg: i64, rcx n: i64)
@@ -1568,11 +1610,11 @@ functions
     check_piece(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, syscall_file
+        uses    word_names, word_kinds, syscall_file, hold_on
     check_tree(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, syscall_file
+        uses    word_names, word_kinds, syscall_file, hold_on
     buf_add_i64(rdi b: *StrBuf, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     buf_add_u64(rdi b: *StrBuf, rsi n: u64)
@@ -1658,7 +1700,7 @@ functions
     var_cond(rdi w: *UsesWalk, rsi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, edge_list, nedge, edge_room
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     home_named(rdi p: *Prog, rsi nm: reads *u8)
         returns rax found: *Prog
         changes rcx, rdx, rsi, rdi, r11
@@ -1677,24 +1719,29 @@ functions
     var_op(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     var_call(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     var_block(rdi w: *UsesWalk, rsi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room
         uses    hold_on
-        changes hold_buf
-        uses    word_names, word_kinds
+        changes hold_buf, nnotes, note_room, note_list
+        uses    word_names, word_kinds, notes_on
+    add_note(rdi p: *Prog, rsi line: i64, rdx kind: i64, rcx nth: i64, r8 name: reads *u8, r9 by: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotes, note_room, note_list
+        uses    notes_on
+    mark_read(rdi p: *Prog, rsi nm: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r11
     note_edge(rdi src: *Decl, rsi dst: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes edge_list, nedge, edge_room
@@ -1735,65 +1782,74 @@ functions
     name_used(rdi nm: reads *u8, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_expr(rdi e: *Expr, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_type(rdi ty: *Type, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_arg(rdi a: *Arg, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
+    pub_row(rdi base: *u8, rsi n: i64, rdx wide: i64, rcx pub: i64, r8 nm: reads *u8, r9 line: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    names_public(rdi p: *Prog, rsi nm: reads *u8, rdx line: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+    name_marked(rdi nm: reads *u8, rsi line: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    name_mode, name_prog, lib_hits, name_fn
     names_in_call(rdi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_cond(rdi c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_block(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_consts(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_shapes(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     names_in_start(rdi v: *Value)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_vars(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_bufs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_decls(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
-        uses    name_prog, name_fn, word_names
+        uses    name_prog, name_fn, word_names, name_mode, lib_hits
     walk_funcs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes name_fn
         changes seen_list, nseen, seen_room
-        uses    name_prog, word_names
+        uses    name_prog, word_names, name_mode, lib_hits
     names_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes name_prog, name_fn
         changes seen_list, nseen, seen_room
-        uses    word_names
+        uses    word_names, name_mode, lib_hits
     arg_text(rdi n: i64)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1832,7 +1888,7 @@ functions
         uses    word_names, word_kinds
     public_report(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     fresh_state()
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1905,11 +1961,11 @@ functions
     resolve_op(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     flags_after_op(rdi w: *RegWalk, rsi s: *Stmt, rdx in: *RegFlags, rcx out: *RegFlags)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     check_jump(rdi w: *RegWalk, rsi jump: reads *u8, rdx line: i64, rcx st: *State)
         changes rax, rcx, rdx, rsi, rdi, r11
     stack_slot(rdi w: *RegWalk, rsi pl: *Place)
@@ -1954,13 +2010,13 @@ functions
     resolve_at(rdi w: *RegWalk, rsi s: *Stmt, rdx i: i64, rcx from: i64, r8 out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     pick_pair(rdi vreg: i64, rsi need: i64, rdx sc: *Scratch)
     div_need(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     type_bits(rdi ty: *Type)
         returns rax n: i64
     type_ro(rdi ty: *Type)
@@ -1973,30 +2029,30 @@ functions
     fill_scratch(rdi w: *RegWalk, rsi s: *Stmt, rdx sc: *Scratch)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     lose_scratch(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     place_odd(rdi p: *Place)
         returns rax yes: i64
     stmt_odd(rdi w: *RegWalk, rsi s: *Stmt)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     walk_lea(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        uses    word_names, word_kinds, keep_order, hold_on
     walk_div(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        uses    word_names, word_kinds, keep_order, hold_on
     walk_op(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        uses    word_names, word_kinds, keep_order, hold_on
     walk_asm(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names, word_kinds
@@ -2015,7 +2071,7 @@ functions
     walk_call(rdi w: *RegWalk, rsi st: *State, rdx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        uses    word_names, word_kinds, keep_order, hold_on
     loop_at(rdi base: *LoopState, rsi i: i64)
         returns rax out: *LoopState
     loop_state(rdi w: *RegWalk, rsi head: *Stmt)
@@ -2030,7 +2086,7 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     state_copy(rdi src: *State)
         returns rax st: *State
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2060,7 +2116,7 @@ functions
         returns rax out: *State
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds, keep_order
+        uses    word_names, word_kinds, keep_order, hold_on
     walk_plain(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
         changes rax, rdx, rsi, rdi, r8-r11
     walk_pblock(rdi w: *RegWalk, rsi s: *Stmt, rdx st: *State)
@@ -2102,8 +2158,8 @@ functions
     regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on
+        changes noted, nnoted, nnotes, note_room, note_list
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, trap_on, notes_on
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -2211,17 +2267,17 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     cond_slots_n(rdi p: *Prog, rsi c: *Cond, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     out_slots_n(rdi p: *Prog, rsi b: *Block, rdx d: *Decl, rcx f: *FuncDef)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     one_value(rdi ty: *Type)
         returns rax yes: i64
     lay_slots(rdi p: *Prog, rsi f: *FuncDef, rdx outb: *i64)
@@ -2230,11 +2286,11 @@ functions
     stack_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    reach_list, nreach, word_names, word_kinds, test_on
+        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
     libs_limit(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    reach_list, nreach, word_names, word_kinds, test_on
+        uses    reach_list, nreach, word_names, word_kinds, test_on, hold_on
     listed_has(rdi base: *Listed, rsi n: i64, rdx nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -2243,7 +2299,7 @@ functions
     regs_places(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8, r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     lib_path(rdi top: *Prog, rsi child: *Prog)
         returns rax s: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2328,7 +2384,7 @@ functions
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     emit_main(rdi d: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2336,7 +2392,7 @@ functions
     stack_args(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     check_links(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15
         uses    work_check
@@ -2424,7 +2480,7 @@ functions
         returns rax used: i64            # 1 when it went through r11
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_open(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8)
         returns rax frame: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2439,7 +2495,7 @@ functions
     emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
         changes rdx, r11
@@ -2478,11 +2534,11 @@ functions
     emit_args(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt, rcx cal: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     put_floats(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2524,7 +2580,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_cvtsi(rdi op: reads *u8, rsi suffix: reads *u8, rdx a: *Place, rcx b: *Place, r8 bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2532,7 +2588,7 @@ functions
     operand(rdi lo: *Low, rsi s: *Stmt, rdx which: i64, rcx out: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        uses    word_names, word_kinds
+        uses    word_names, word_kinds, hold_on
     xmm_place(rdi s: *Stmt, rsi pl: *Place, rdx out: *Place)
         changes rax, rsi, rdi
     emit_fit_decimal(rdi lo: *Low, rsi s: *Stmt, rdx a: *Place, rcx b: *Place, r8 r: i64)
@@ -2673,7 +2729,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    signed_ops, word_names, word_kinds, low_now, gas_on
+        uses    signed_ops, word_names, word_kinds, low_now, gas_on, hold_on
     check_division(rdi d: *Place, rsi size: i64, rdx bits: i64, rcx konst: i64, r8 sig: i64)
         changes gasb
         changes rax
@@ -2734,7 +2790,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds
+        uses    low_now, gas_on, word_names, word_kinds, hold_on
     junk_div(rdi s: *Stmt, rsi q: *Place, rdx r: *Place)
         changes gasb
         changes rax
@@ -2856,7 +2912,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, low_now, signed_ops, hold_on
     emit_place(rdi pl: *Place, rsi bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2876,7 +2932,7 @@ functions
     emit_mov(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_two(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2907,11 +2963,11 @@ functions
     emit_div(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -2931,11 +2987,11 @@ functions
     emit_lea(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     emit_shift(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     # The steps of a function, in the order they run.  Each is marked with
     # its line, so the listing can put it under that line.
     push_num(rdi l: *Lines, rsi v: i64)
@@ -2979,19 +3035,19 @@ functions
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, jump_pairs, signed_ops, hold_on
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -3007,7 +3063,7 @@ functions
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
@@ -3015,7 +3071,7 @@ functions
     lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now
+        uses    gas_on, word_names, word_kinds, low_now, hold_on
     lower_asm(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3036,14 +3092,14 @@ functions
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, hold_on
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3066,7 +3122,7 @@ functions
     put_item(rdi p: *Prog, rsi a: *Arg, rdx size: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names
+        uses    gas_on, word_names, hold_on
     put_number(rdi size: i64, rsi minus: i64, rdx val: u64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3076,15 +3132,15 @@ functions
     start_walk(rdi lo: *Low, rsi v: *Value, rdx ty: *Type, rcx what: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names
+        uses    gas_on, word_names, hold_on
     count_starts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names
+        uses    gas_on, word_names, hold_on
     put_data(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names
+        uses    gas_on, word_names, hold_on
     put_bufs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -3092,7 +3148,49 @@ functions
     put_texts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names
+        uses    gas_on, word_names, hold_on
+    mark_line(rdi d: *Decl, rsi line: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, all_read, edge_list, nedge, edge_room
+        uses    nnotefiles, note_files
+    mark_asm(rdi d: *Decl, rsi b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, all_read, edge_list, nedge, edge_room
+        uses    nnotefiles, note_files
+    mark_file(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, edge_list, nedge, edge_room, all_read
+        uses    word_names, word_kinds, nnotefiles, note_files, hold_on
+    list_files(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files
+    mark_called(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r11
+        uses    nedge, edge_list
+    note_funcs(rdi p: *Prog, rsi top: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, nnotes, note_room, note_list
+        uses    notes_on
+    note_data(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotes, note_room, note_list
+        uses    all_read, notes_on
+    note_names(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, name_mode, name_prog, hit_lib, name_fn, seen_list, nseen, seen_room, nnotes, note_room, note_list
+        uses    word_names, lib_hits, notes_on
+    note_libs(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, lib_hits, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, nnotes, note_room, note_list
+        uses    word_names, ngot, got_list, notes_on
+    note_after(rdi a: *Note, rsi b: *Note)
+        returns rax d: i64
+    lib_wanted(rdi name: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+        uses    ngot, got_list
+    find_note(rdi one: *Note, rsi n: i64)
+        returns rax i64
+        changes rsi, rdi
+        uses    note_list
+    take_notes(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        uses    notes_on, word_names, word_kinds, ngot, got_list, reach_list, nreach, hold_on
+    notes_report(rdi p: *Prog)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotefiles, file_room, note_files, hit_lib, edge_list, nedge, edge_room, all_read, nnotes, note_room, note_list, name_mode, name_prog, name_fn, seen_list, nseen, seen_room, lib_hits
+        uses    notes_on, word_names, word_kinds, ngot, got_list, reach_list, nreach, note_kinds, hold_on
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -3105,16 +3203,16 @@ functions
     each_file(rdi lo: *Low, rsi part: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops, hold_on
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         changes low_now
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
     line_start(rdi n: i64)
         returns rax at: i64
         changes rcx, rdi
@@ -3149,7 +3247,7 @@ functions
     gas_build(rdi p: *Prog, rsi base: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
         changes gasb, gas_on, hit_lib, low_now
-        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
+        uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code, hold_on
     usage()
         returns never
     # What this JP10 does not do yet.
@@ -3175,7 +3273,7 @@ functions
         changes gasb, gas_on, hit_lib
         changes low_now
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
-        uses    stdin_path
+        uses    stdin_path, hold_on
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -5650,7 +5748,7 @@ function layout_struct {
             if rem != 0 {
                 mov a, pad
                 sub rem, pad
-                call eprint(path0, ":", fline, ": warning: ", fn, " starts at byte ", offset, " of ", sname, ", which is not a multiple of its alignment, ", a, "\n    Add a padding field before it, such as: _pad", i, ": u8[", pad, "]\n")
+                if hold_on != HOLD_NONE { call eprint(path0, ":", fline, ": warning: ", fn, " starts at byte ", offset, " of ", sname, ", which is not a multiple of its alignment, ", a, "\n    Add a padding field before it, such as: _pad", i, ": u8[", pad, "]\n") }
             }
             mov offset, f.offset
             mov type_size(prog, ty), sz
@@ -5665,7 +5763,7 @@ function layout_struct {
             mov align, pad
             sub rem, pad
             mov s0.line, line
-            call eprint(path0, ":", line, ": warning: ", sname, " is ", offset, " bytes, which is not a multiple of its alignment, ", align, "\n    Add a padding field at the end, such as: _pad: u8[", pad, "], so that items in an array stay aligned.\n")
+            if hold_on != HOLD_NONE { call eprint(path0, ":", line, ": warning: ", sname, " is ", offset, " bytes, which is not a multiple of its alignment, ", align, "\n    Add a padding field at the end, such as: _pad: u8[", pad, "], so that items in an array stay aligned.\n") }
         }
         if offset > MAX_OBJECT {
             mov s0.line, line
@@ -8133,7 +8231,7 @@ function warn_overlap {
                 lea cbase[j], one
                 mov eq(one.name, nm), y
                 if y = 1 {
-                    call eprint(path0, ":", line, ": warning: ", nm, " is in both the uses and the changes of ", dname, "\n    changes is enough: remove it from uses.\n")
+                    if hold_on != HOLD_NONE { call eprint(path0, ":", line, ": warning: ", nm, " is in both the uses and the changes of ", dname, "\n    changes is enough: remove it from uses.\n") }
                 }
                 inc j
             }
@@ -14875,7 +14973,7 @@ function check_pointer_op {
                         mov number_text(0, val0), plain
                         mov type_text(inner), spell
                         mov name_of(b0), bn
-                        call eprint(path0, ":", line, ": warning: ", onm, " steps ", bn, " by ", stxt, " bytes, but it points to ", spell, ", which is ", sz, " bytes\n    add on a pointer adds bytes.  If you meant items, write ", plain, " * sizeof(", spell, ").\n")
+                        if hold_on != HOLD_NONE { call eprint(path0, ":", line, ": warning: ", onm, " steps ", bn, " by ", stxt, " bytes, but it points to ", spell, ", which is ", sz, " bytes\n    add on a pointer adds bytes.  If you meant items, write ", plain, " * sizeof(", spell, ").\n") }
                     }
                 }
             }
@@ -18346,7 +18444,7 @@ function place_funcs {
             cmp n, i
             jge break
             mov 0, hold_buf
-            mov hold0, hold_on
+            if hold_on != HOLD_NONE { mov hold0, hold_on }
             mov base[i], fn
             mov fn.name, nm
             mov find_decl(prog, nm), dc
@@ -18362,7 +18460,7 @@ function place_funcs {
                     if msg != 0 { call keep_held(dc, msg) }
                 }
             }
-            mov 0, hold_on
+            if hold_on != HOLD_NONE { mov 0, hold_on }
             inc i
         }
     }
@@ -19344,6 +19442,7 @@ function note_warn {
         mov path, path0
         mov line, line0
         mov body, body0
+        if hold_on = HOLD_NONE { return }
         mov hold_on, on
         if on = 0 {
             call eprint(path0, ":", line0, ": warning: ", body0)
@@ -19464,6 +19563,10 @@ function var_read {
         mov nm, name
         mov line, line0
         if name = 0 { lea t_empty, name }
+        if w0.marks != 0 {
+            call mark_read(w0.prog, name)
+            return
+        }
         mov w0.dcl, d0
         mov w0.path, path0
         mov d0.name, fnm
@@ -19532,6 +19635,7 @@ function var_write {
         mov nm, name
         mov line, line0
         if name = 0 { lea t_empty, name }
+        if w0.marks != 0 { return }
         mov w0.dcl, d0
         mov w0.path, path0
         mov d0.name, fnm
@@ -19666,7 +19770,7 @@ function var_address_taken {
                 mov pl0.is_text, text0
                 if text0 = 0 {
                     mov pl0.sym, nm
-                    if ro0 != 0 { call var_read(w0, nm, line0) }
+                    if ro0 != 0 || w0.marks != 0 { call var_read(w0, nm, line0) }
                     if ro0 = 0 { call var_write(w0, nm, line0) }
                 }
             }
@@ -19975,7 +20079,7 @@ function var_apply {
         mov cal, cal0
         mov line, line0
         mov home, home0
-        if cal0 = 0 { return }
+        if cal0 = 0 || w0.marks != 0 { return }
         mov cal0.nused, n
         mov cal0.used, list
         mov 0, i
@@ -20109,18 +20213,24 @@ function var_op {
             call var_write_place(w0, pbp, line0)
             return
         }
+        # For jp10 notes, what is read only to be written again is not read, unless
+        # a jump looks at the flags.
+        mov 1, k
+        if w0.marks != 0 { mov s0.flags_used, k }
         if n = 1 {
-            call var_read_place(w0, pap, line0)
+            if k != 0 { call var_read_place(w0, pap, line0) }
             call var_write_place(w0, pap, line0)
             return
         }
         call var_read_place(w0, pap, line0)
+        mov is_op(s0, "cmp"), y
+        if y = 0 { mov is_op(s0, "test"), y }
+        if y != 0 { mov 1, k }
         mov is_op(s0, "mov"), y
-        mov 0, k
-        if y != 0 { mov 1, k }
+        if y != 0 { mov 0, k }
         mov is_op(s0, "fit"), y
-        if y != 0 { mov 1, k }
-        if k = 0 { call var_read_place(w0, pbp, line0) }
+        if y != 0 { mov 0, k }
+        if k != 0 { call var_read_place(w0, pbp, line0) }
         mov is_op(s0, "cmp"), y
         mov 0, k
         if y != 0 { mov 1, k }
@@ -20182,7 +20292,7 @@ function var_call {
         mov hit_lib, libn
         if cal = 0 { mov find_syscall(prog, nm), cal }
         if cal = 0 { return }
-        call note_edge(d0, cal)
+        if w0.marks = 0 { call note_edge(d0, cal) }
         mov cal.varargs, y
         if y != 0 { mov varargs_decl(prog, d0, f0, s0, cal), cal }
         if y = 0 {
@@ -20284,7 +20394,7 @@ function var_call {
                     mov callback_of(prog, ap), cb
                     mov hit_lib, cblib
                     if cb != 0 {
-                        call note_edge(d0, cb)
+                        if w0.marks = 0 { call note_edge(d0, cb) }
                         mov w0.quiet, y
                         if y = 0 {
                             if cb != d0 {
@@ -20412,6 +20522,7 @@ function var_block {
                             jge break
                             mov at_listed(list, j), one
                             mov one.name, nm via rax
+                            if w0.marks != 0 { call var_read(w0, nm, line0) }
                             call var_write(w0, nm, line0)
                             inc j
                         }
@@ -20530,6 +20641,7 @@ function check_vars {
                     call buf_add(sb, " never reads it\n    Remove it from the list.\n")
                     mov b.p, raw
                     call note_warn(path0, line0, raw)
+                    call add_note(prog, line0, N_USES, i, nm, d0)
                 }
             }
             inc i
@@ -20559,9 +20671,68 @@ function check_vars {
                 call buf_add(sb, " only reads it.\n")
                 mov b.p, raw
                 call note_warn(path0, line0, raw)
+                mov i, y
+                add REG_N, y
+                call add_note(prog, line0, N_CHANGES, y, nm, d0)
             }
             inc i
         }
+    }
+}
+
+# One note, which take_notes puts in its place.
+function add_note {
+    regs rbx p0 : *Prog
+          r12 line0 : i64
+          r13 kind0 : i64
+          r14 nth0 : i64
+          r15 name0 : reads *u8
+          rbp by0 : *Decl
+          rax one : *Note
+          rcx raw : *u8
+          rsi np : *i64
+          rdx rp : *i64
+
+    if notes_on = 0 { return }
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov line, line0
+        mov kind, kind0
+        mov nth, nth0
+        mov name, name0
+        mov by, by0
+        mov heap_alloc(sizeof(Note)) as *Note, one
+        if one = 0 { call stop() }
+        mov p0, one.file
+        mov line0, one.line
+        mov kind0, one.kind
+        mov nth0, one.nth
+        mov name0, one.name
+        mov by0, one.by
+        mov one as *u8, raw
+        lea nnotes, np
+        lea note_room, rp
+        mov push_ptr(note_list, np, rp, raw), note_list
+    }
+}
+
+# Something reads this variable of data or buffers.
+function mark_read {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          rax dv : *DataEntry
+          rax bu : *BufEntry
+
+    preserve rbx, r12 {
+        mov p, p0
+        mov nm, nm0
+        mov find_var(p0, nm0), dv
+        if dv != 0 {
+            mov 1, dv.is_read
+            return
+        }
+        mov find_memo(p0, nm0), bu
+        if bu != 0 { mov 1, bu.is_read }
     }
 }
 
@@ -21065,6 +21236,10 @@ function name_used {
         mov nm, nm0
         mov line, line0
         if nm0 = 0 { return }
+        if name_mode != NAMES_SHOWN {
+            call name_marked(nm0, 0)
+            return
+        }
         mov is_reserved(nm0), y
         if y != 0 { return }
         mov is_local_name(nm0), y
@@ -21231,6 +21406,131 @@ function names_in_arg {
     }
 }
 
+# A public name among n rows, which begin with the name and have is_public pub bytes
+# further.  nm asks for that name, line for one that stands in it as a whole word,
+# and neither for any at all.
+function pub_row {
+    regs rbx at : *u8
+          r12 left : i64
+          r13 step0 : i64
+          r14 want : reads *u8
+          r15 text0 : reads *u8
+          rbp pub0 : i64
+          rax flag : *i64
+          rax y : i64
+          rcx one : *Listed
+
+    preserve rbx, rbp, r12-r15 {
+        mov base, at
+        mov n, left
+        mov wide, step0
+        mov pub, pub0
+        mov nm, want
+        mov line, text0
+        loop {
+            dec left
+            jl break
+            lea at[pub0], flag as *u8
+            if flag[0] != 0 {
+                if want = 0 && text0 = 0 { return 1 }
+                mov at as *Listed, one
+                if want != 0 {
+                    mov eq(one.name, want), y
+                } else {
+                    mov line_has(text0, one.name, 1), y
+                }
+                if y != 0 { return 1 }
+            }
+            add step0, at
+        }
+        return 0
+    }
+}
+
+# The same among all a library makes public
+function names_public {
+    regs rbx p0 : *Prog
+          r12 nm0 : reads *u8
+          r13 line0 : reads *u8
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov nm, nm0
+        mov line, line0
+        mov pub_row(p0.declaration as *u8, p0.n_declaration, sizeof(Decl), offsetof(Decl, is_public), nm0, line0), yes
+        if yes != 0 { return }
+        mov pub_row(p0.constant as *u8, p0.own_constant, sizeof(ConstEntry), offsetof(ConstEntry, is_public), nm0, line0), yes
+        if yes != 0 { return }
+        mov pub_row(p0.shape as *u8, p0.n_shape, sizeof(StructDef), offsetof(StructDef, is_public), nm0, line0), yes
+        if yes != 0 { return }
+        mov pub_row(p0.variable as *u8, p0.n_variable, sizeof(DataEntry), offsetof(DataEntry, is_public), nm0, line0), yes
+        if yes != 0 { return }
+        mov pub_row(p0.memo as *u8, p0.n_memo, sizeof(BufEntry), offsetof(BufEntry, is_public), nm0, line0), yes
+        if yes != 0 { return }
+        mov pub_row(p0.literal as *u8, p0.n_literal, sizeof(TextEntry), offsetof(TextEntry, is_public), nm0, line0), yes
+    }
+}
+
+# A name, or a line of an asm block, for jp10 notes: which name in regs or stack it
+# is, or which library of the file has it
+function name_marked {
+    regs rbx nm0 : reads *u8
+          r12 line0 : reads *u8
+          r13 i : i64
+          r14 fn : *FuncDef
+          r15 prog : *Prog
+          rbp ent : *RegEntry
+          rbp slot : *BufEntry
+          rax y : i64
+          rax hits : *i64
+          rdi kids : **Prog
+
+    preserve rbx, rbp, r12-r15 {
+        mov nm, nm0
+        mov line, line0
+        mov 0, i
+        if name_mode = NAMES_LIBRARY {
+            mov name_prog, prog
+            loop {
+                cmp prog.n_use, i
+                jge break
+                mov lib_hits, hits
+                if hits[i] = 0 {
+                    # print and eprint are calls of its functions by now.
+                    mov prog.child, kids
+                    mov names_public(kids[i], nm0, line0), y
+                    if y != 0 {
+                        mov lib_hits, hits
+                        mov 1, hits[i]
+                    }
+                }
+                inc i
+            }
+            return
+        }
+        mov name_fn, fn
+        loop {
+            cmp fn.nregs, i
+            jge break
+            mov fn.named, ent
+            lea ent[i], ent
+            if nm0 != 0 { mov eq(ent.name, nm0), y } else { mov line_has(line0, ent.name, 1), y }
+            if y != 0 { mov 1, ent.is_used }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp fn.nslots, i
+            jge break
+            mov fn.slots, slot
+            lea slot[i], slot
+            if nm0 != 0 { mov eq(slot.name, nm0), y } else { mov line_has(line0, slot.name, 1), y }
+            if y != 0 { mov 1, slot.is_read }
+            inc i
+        }
+    }
+}
+
 # What a call names: the function, its arguments, and where its result goes
 function names_in_call {
     regs rbx s0 : *Stmt
@@ -21318,6 +21618,8 @@ function names_in_block {
           r14 s0 : *Stmt
           r15 arr : **Stmt
           rbp blk : *Block
+          rax rows : **u8
+          rsi row : reads *u8
     stack k : i64
           line0 : i64
           j : i64
@@ -21384,6 +21686,17 @@ function names_in_block {
                 }
             }
             if k = S_ASM {
+                if name_mode != NAMES_SHOWN {
+                    mov 0, j
+                    loop {
+                        cmp s0.nraw, j
+                        jge break
+                        mov s0.raw, rows
+                        mov rows[j], row
+                        call name_marked(0, row)
+                        inc j
+                    }
+                }
                 mov s0.asm_decl, dc via rax
                 mov dc.nused, m via rax
                 mov dc.used, list via rax
@@ -21602,6 +21915,8 @@ function walk_decls {
                 mov pa.type, ty via rax
                 mov pa.line, line0 via rax
                 call names_in_type(ty, line0)
+                mov pa.name, nm via rax
+                if name_mode = NAMES_LIBRARY { call name_used(nm, line0) }
                 inc j
             }
             mov cur.has_result, y via rax
@@ -21609,6 +21924,7 @@ function walk_decls {
                 mov cur.result_type, ty via rax
                 mov cur.result_line, line0 via rax
                 call names_in_type(ty, line0)
+                if name_mode = NAMES_LIBRARY { call name_used(cur.result_name, line0) }
             }
             mov cur.nused, m
             mov cur.used, list via rax
@@ -21701,6 +22017,7 @@ function walk_funcs {
                 mov rent.type, ty via rax
                 mov rent.line, line0 via rax
                 call names_in_type(ty, line0)
+                if name_mode = NAMES_LIBRARY { call name_used(rent.name, line0) }
                 inc j
             }
             mov fn.nslots, m
@@ -21713,6 +22030,8 @@ function walk_funcs {
                 mov sent.type, ty via rax
                 mov sent.line, line0 via rax
                 call names_in_type(ty, line0)
+                mov sent.name, nm via rax
+                if name_mode = NAMES_LIBRARY { call name_used(nm, line0) }
                 inc j
             }
             lea fn.body, blk
@@ -25976,6 +26295,7 @@ function check_jump {
         mov f0.allowed, which
         and y, which
         if which != 0 {
+            mov 1, setter.flags_used
             # --check leaves out its own test then.
             and J_OVERFLOW, bitn
             if bitn != 0 { mov 1, setter.overflow_used }
@@ -29797,6 +30117,7 @@ function regcheck_function {
                     mov b.p, raw
                     mov d0.ch_lines[i], line0 via rax
                     call note_warn(path0, line0, raw)
+                    call add_note(prog0, line0, N_CHANGES, i, rnm, d0)
                 }
                 if touched0 != 0 {
                     mov w0.exits, exits0 via rax
@@ -36995,6 +37316,595 @@ function lower_funcs {
     }
 }
 
+# ---- jp10 notes: what a program has and does not need.  The count of them comes
+# after a build.
+
+# A line of an asm block in d: the functions and variables it names, as whole words
+function mark_line {
+    regs rbx d0 : *Decl
+          r12 line0 : reads *u8
+          r13 i : i64
+          r14 j : i64
+          r15 p : *Prog
+          rbp dc : *Decl
+          rbp dv : *DataEntry
+          rbp bu : *BufEntry
+          rax files : **u8
+          rax y : i64
+    stack any : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        mov line, line0
+        mov line_has(line0, "\\", 0), y
+        if y = 0 { mov line_has(line0, ".include", 0), y }
+        mov y, any
+        if y != 0 { mov 1, all_read }
+        mov 0, i
+        loop {
+            cmp nnotefiles, i
+            jge break
+            mov note_files, files
+            mov files[i] as *Prog, p
+            mov 0, j
+            loop {
+                cmp p.n_declaration, j
+                jge break
+                mov p.declaration, dc
+                lea dc[j], dc
+                inc j
+                mov any, y
+                if y = 0 { mov line_has(line0, dc.name, 1), y }
+                if y != 0 { call note_edge(d0, dc) }
+            }
+            mov 0, j
+            loop {
+                cmp p.n_variable, j
+                jge break
+                mov p.variable, dv
+                lea dv[j], dv
+                inc j
+                mov line_has(line0, dv.name, 1), y
+                if y != 0 { mov 1, dv.is_read }
+            }
+            mov 0, j
+            loop {
+                cmp p.n_memo, j
+                jge break
+                mov p.memo, bu
+                lea bu[j], bu
+                inc j
+                mov line_has(line0, bu.name, 1), y
+                if y != 0 { mov 1, bu.is_read }
+            }
+            inc i
+        }
+    }
+}
+
+# The asm blocks of a block
+function mark_asm {
+    regs rbx d0 : *Decl
+          r12 b0 : *Block
+          r13 i : i64
+          r14 s : *Stmt
+          r15 j : i64
+          rax stmts : **Stmt
+          rax rows : **u8
+          rsi bp : *Block
+
+    preserve rbx, r12-r15 {
+        mov d, d0
+        mov b, b0
+        mov 0, i
+        loop {
+            cmp b0.n, i
+            jge break
+            mov b0.stmts, stmts
+            mov stmts[i], s
+            if s.kind = S_ASM {
+                mov 0, j
+                loop {
+                    cmp s.nraw, j
+                    jge break
+                    mov s.raw, rows
+                    call mark_line(d0, rows[j])
+                    inc j
+                }
+            }
+            lea s.body, bp
+            call mark_asm(d0, bp)
+            lea s.other, bp
+            call mark_asm(d0, bp)
+            inc i
+        }
+    }
+}
+
+# What the functions of a file read, called or not, and what their asm blocks name
+function mark_file {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 fn : *FuncDef
+          r14 dc : *Decl
+          rax bodies : **FuncDef
+          rdi wp : *UsesWalk
+          rsi bp : *Block
+    stack wk : UsesWalk
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov 0, i
+        loop {
+            cmp p0.n_body, i
+            jge break
+            mov p0.body, bodies
+            mov bodies[i], fn
+            inc i
+            mov find_decl(p0, fn.name), dc
+            if dc = 0 { continue }
+            lea wk, wp
+            call zero_bytes(wp as *u8, sizeof(UsesWalk))
+            mov p0, wk.prog
+            mov dc, wk.dcl
+            mov fn, wk.fn
+            mov 1, wk.marks
+            lea wk, wp
+            lea fn.body, bp
+            call var_block(wp, bp)
+            lea fn.body, bp
+            call mark_asm(dc, bp)
+        }
+    }
+}
+
+# The files that can have notes: the one named, and then the libraries of the
+# program's folder, each after those it uses.
+function list_files {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          rax kids : **Prog
+          rax y : i64
+          rcx raw : *u8
+          rsi np : *i64
+          rdx rp : *i64
+
+    if p = 0 || p.seen_for != 0 { return }
+    preserve rbx, r12 {
+        mov p, p0
+        mov 1, p0.seen_for
+        if nnotefiles = 0 {
+            mov p0 as *u8, raw
+            lea nnotefiles, np
+            lea file_room, rp
+            mov push_ptr(note_files, np, rp, raw), note_files
+            if p0.is_lib != 0 { return }
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_child, i
+            jge break
+            mov p0.child, kids
+            call list_files(kids[i])
+            inc i
+        }
+        mov begins(p0.path, lib_dir), y
+        if y != 0 { return }
+        mov note_files, kids as **u8
+        if kids[0] = p0 { return }
+        mov p0 as *u8, raw
+        lea nnotefiles, np
+        lea file_room, rp
+        mov push_ptr(note_files, np, rp, raw), note_files
+    }
+}
+
+# What start reaches, or for a library what its public functions reach
+function mark_called {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 more : i64
+          rax d : *Decl
+          rax y : i64
+          rcx e : *Edge
+          rcx list : **u8
+          rdx to : *Decl
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov 0, i
+        loop {
+            cmp p0.n_declaration, i
+            jge break
+            mov p0.declaration, d
+            lea d[i], d
+            if p0.is_lib != 0 {
+                mov d.is_public, d.called via rcx
+            } else {
+                mov eq(d.name, "start"), y
+                if y != 0 {
+                    mov p0.declaration, d
+                    lea d[i], d
+                    mov 1, d.called
+                }
+            }
+            inc i
+        }
+        loop {
+            mov 0, more
+            mov 0, i
+            loop {
+                cmp nedge, i
+                jge break
+                mov edge_list, list
+                mov list[i] as *Edge, e
+                mov e.src, d
+                mov e.dst, to
+                if d != 0 && to != 0 {
+                    if d.called != 0 && to.called = 0 {
+                        mov 1, to.called
+                        mov 1, more
+                    }
+                }
+                inc i
+            }
+            cmp 0, more
+        } jne
+    }
+}
+
+# function never called, and library function unreached
+function note_funcs {
+    regs rbx p0 : *Prog
+          r12 kind : i64
+          r13 i : i64
+          rax fn : *FuncDef
+          rax bodies : **FuncDef
+          rax d : *Decl
+
+    preserve rbx, r12, r13 {
+        mov p, p0
+        mov N_UNREACHED, kind
+        if top != 0 { mov N_NEVER, kind }
+        mov 0, i
+        loop {
+            cmp p0.n_body, i
+            jge break
+            mov p0.body, bodies
+            mov bodies[i], fn
+            inc i
+            mov find_decl(p0, fn.name), d
+            if d = 0 { continue }
+            if d.called = 0 { call add_note(p0, d.line, kind, 0, d.name, 0) }
+        }
+    }
+}
+
+# data never read
+function note_data {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          rax dv : *DataEntry
+          rax bu : *BufEntry
+
+    if all_read != 0 { return }
+    preserve rbx, r12 {
+        mov p, p0
+        mov 0, i
+        loop {
+            cmp p0.n_variable, i
+            jge break
+            mov p0.variable, dv
+            lea dv[i], dv
+            if dv.is_read = 0 && dv.is_public = 0 { call add_note(p0, dv.line, N_DATA, i, dv.name, 0) }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp p0.n_memo, i
+            jge break
+            mov p0.memo, bu
+            lea bu[i], bu
+            if bu.is_read = 0 && bu.is_public = 0 { call add_note(p0, bu.line, N_DATA, i, bu.name, 0) }
+            inc i
+        }
+    }
+}
+
+# name never used, in regs and stack
+function note_names {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 j : i64
+          r14 fn : *FuncDef
+          r15 dc : *Decl
+          rax bodies : **FuncDef
+          rax ent : *RegEntry
+          rax slot : *BufEntry
+          rcx nth : i64
+          rdi bp : *Block
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov NAMES_LOCAL, name_mode
+        mov p0, name_prog
+        mov 0, i
+        loop {
+            cmp p0.n_body, i
+            jge break
+            mov p0.body, bodies
+            mov bodies[i], fn
+            inc i
+            mov find_decl(p0, fn.name), dc
+            if dc = 0 { continue }
+            mov fn, name_fn
+            lea fn.body, bp
+            call names_in_block(bp)
+            mov 0, j
+            loop {
+                cmp fn.nregs, j
+                jge break
+                mov fn.named, ent
+                lea ent[j], ent
+                if ent.is_used = 0 { call add_note(p0, ent.line, N_NAME, j, ent.name, dc) }
+                inc j
+            }
+            mov 0, j
+            loop {
+                cmp fn.nslots, j
+                jge break
+                mov fn.slots, slot
+                lea slot[j], slot
+                mov j, nth
+                add 1000000, nth
+                if slot.is_read = 0 { call add_note(p0, slot.line, N_NAME, nth, slot.name, dc) }
+                inc j
+            }
+        }
+        mov 0, name_fn
+        mov NAMES_SHOWN, name_mode
+    }
+}
+
+# Does another library that the program ends up with use this one?
+function lib_wanted {
+    regs rbx i : i64
+          r12 name0 : reads *u8
+          rax list : **u8
+          rax g : *LibGot
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov name, name0
+        mov 0, i
+        loop {
+            cmp ngot, i
+            jge break
+            mov got_list, list
+            mov list[i] as *LibGot, g
+            mov named_use(g.prog, name0), y
+            if y != 0 { return 1 }
+            inc i
+        }
+        return 0
+    }
+}
+
+# library unneeded
+function note_libs {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 bytes : i64
+          r14 child : *Prog
+          r15 name0 : reads *u8
+          rax kids : **Prog
+          rax names : **u8
+          rax hits : *i64
+          rax y : i64
+          rcx lines : *i64
+
+    if p.n_use = 0 { return }
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov p0.n_use, bytes
+        imul 8, bytes
+        mov heap_alloc(bytes) as *i64, lib_hits
+        if lib_hits = 0 { call stop() }
+        call zero_bytes(lib_hits as *u8, bytes)
+        mov NAMES_LIBRARY, name_mode
+        mov p0, name_prog
+        mov 0, name_fn
+        call walk_consts(p0)
+        call walk_shapes(p0)
+        call walk_vars(p0)
+        call walk_bufs(p0)
+        call walk_decls(p0)
+        call walk_funcs(p0)
+        mov NAMES_SHOWN, name_mode
+        mov -1, i
+        loop {
+            inc i
+            cmp p0.n_use, i
+            jge break
+            mov lib_hits, hits
+            if hits[i] != 0 { continue }
+            mov p0.child, kids
+            mov kids[i], child
+            mov p0.use_names, names
+            mov names[i], name0
+            # One without a public name may be there for its link line.
+            mov names_public(child, 0, 0), y
+            if y = 0 { continue }
+            # A program has to name what its libraries use.
+            if p0.is_lib = 0 {
+                mov lib_wanted(name0), y
+                if y != 0 { continue }
+            }
+            mov p0.use_at, lines
+            call add_note(p0, lines[i], N_LIBRARY, i, name0, 0)
+        }
+    }
+}
+
+# Does a come after b, by file, line, kind, and place on the line?  0 when they
+# are the same note.
+function note_after {
+    mov a.place, d
+    sub b.place, d
+    if d != 0 { return }
+    mov a.line, d
+    sub b.line, d
+    if d != 0 { return }
+    mov a.kind, d
+    sub b.kind, d
+    if d != 0 { return }
+    mov a.nth, d
+    sub b.nth, d
+}
+
+# Is this note among the first n already?
+function find_note {
+    regs rbx one0 : *Note
+          r12 i : i64
+          rax list : **u8
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov one, one0
+        mov n, i
+        loop {
+            dec i
+            jl break
+            mov note_list, list
+            mov note_after(list[i] as *Note, one0), y
+            if y = 0 { return 1 }
+        }
+        return 0
+    }
+}
+
+# All the notes, in the order they are printed, each once
+function take_notes {
+    regs rbx p0 : *Prog
+          r12 i : i64
+          r13 j : i64
+          r14 one : *Note
+          r15 kept : i64
+          rbp pf : *Prog
+          rax files : **u8
+          rax list : **u8
+          rcx prev : *Note
+          rax y : i64
+          rcx raw : *u8
+
+    if notes_on = 0 { return }
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        call list_files(p0)
+        mov 0, i
+        loop {
+            cmp nnotefiles, i
+            jge break
+            mov note_files, files
+            call mark_file(files[i] as *Prog)
+            inc i
+        }
+        call mark_called(p0)
+        mov 0, i
+        loop {
+            cmp nnotefiles, i
+            jge break
+            mov note_files, files
+            mov files[i] as *Prog, pf
+            mov 0, y
+            if i = 0 { mov 1, y }
+            call note_funcs(pf, y)
+            call note_data(pf)
+            call note_names(pf)
+            call note_libs(pf)
+            inc i
+        }
+        mov 0, kept
+        mov 0, i
+        loop {
+            cmp nnotes, i
+            jge break
+            mov note_list, list
+            mov list[i] as *Note, one
+            inc i
+            mov 0, j
+            loop {
+                cmp nnotefiles, j
+                jge break
+                mov note_files, files
+                if files[j] as *Prog = one.file { break }
+                inc j
+            }
+            if j = nnotefiles { continue }
+            mov j, one.place
+            # A list or a name of a library's function: as its warnings, only when
+            # the program has the function.
+            if j != 0 && one.by != 0 {
+                mov saw_reach(one.by), y
+                if y = 0 { continue }
+            }
+            mov find_note(one, kept), y
+            if y != 0 { continue }
+            mov kept, j
+            loop {
+                cmp 0, j
+                jle break
+                mov note_list, list
+                mov list[j - 1] as *Note, prev
+                mov note_after(prev, one), y
+                cmp 0, y
+                jle break
+                mov note_list, list
+                mov list[j - 1], raw
+                mov raw, list[j]
+                dec j
+            }
+            mov note_list, list
+            mov one as *u8, raw
+            mov raw, list[j]
+            inc kept
+        }
+        mov kept, nnotes
+    }
+}
+
+# jp10 notes FILE
+function notes_report {
+    regs rbx i : i64
+          r12 one : *Note
+          rax list : **u8
+          rax pf : *Prog
+          rax k : i64
+
+    preserve rbx, r12 {
+        call take_notes(p)
+        mov 0, i
+        loop {
+            cmp nnotes, i
+            jge break
+            mov note_list, list
+            mov list[i] as *Note, one
+            mov one.file, pf
+            call print_text(pf.path)
+            call print_text(":")
+            call print_i64(one.line)
+            call print_text(": ")
+            mov one.kind, k
+            call print_text(note_kinds[k])
+            call print_text(": ")
+            call print_text(one.name)
+            call print_text("\n")
+            inc i
+        }
+        call print_end()
+    }
+}
+
 # Every function of the file asked about, and those of a library it reaches.
 function goes_out {
     regs rax d : *Decl
@@ -37950,7 +38860,11 @@ function asm_list {
 }
 
 function usage {
-    call eprint(t_cmd_usage)
+    if notes_on = 1 {
+        call eprint(t_cmd_usage, t_usage_notes, t_usage_rest)
+    } else {
+        call eprint(t_cmd_usage, t_usage_rest)
+    }
     call exit(2)
 }
 
@@ -38026,6 +38940,11 @@ function start {
         mov eq(spell, "1"), y
         if y != 0 { mov 1, calltest_on }
     }
+    mov env_text("JP10_NOTES"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { mov 1, notes_on }
+    }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y
@@ -38093,6 +39012,22 @@ function start {
         mov 0, allow_lib
         mov read_one(path0), prog
         call names_report(prog)
+        call exit(0)
+    }
+    mov eq(cmd, "notes"), y
+    if y != 0 && argc = 3 && notes_on = 1 {
+        mov argv[2], path0
+        call program_name(path0)
+        call declarations()
+        mov HOLD_NONE, hold_on
+        mov read_one(path0), prog
+        call check_tree(prog)
+        call place_funcs(prog, 0)
+        call place_libs(prog)
+        call reach_from(prog)
+        call stack_limit(prog)
+        call libs_limit(prog)
+        call notes_report(prog)
         call exit(0)
     }
     mov eq(cmd, "where"), y
@@ -38184,9 +39119,15 @@ function start {
         }
         call exit(0)
     }
+    mov eq(cmd, "run"), y
+    if y = 0 && notes_on = 1 { call take_notes(prog) }
     call gas_build(prog, base)
     mov eq(cmd, "run"), y
-    if y = 0 { call exit(0) }
+    if y = 0 {
+        if nnotes = 1 { call eprint("1 note\n") }
+        if nnotes > 1 { call eprint(nnotes, " notes\n") }
+        call exit(0)
+    }
     mov first, k
     lea argv[k], tail
     mov argc, k
