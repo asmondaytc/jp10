@@ -1,0 +1,112 @@
+program paper 1
+functions 20
+code 23
+const NUMBER 3
+  arg 3 number 1 1
+const WORD 4
+  arg 4 number 2 2
+struct Option 6
+  field name 6
+    type 6 * reads
+      type 6 u 8
+  field letter 6
+    type 6 u 8
+  field kind 6
+    type 6 u 8
+  field _pad 6
+    type 6 u 16
+  field most 6
+    type 6 i 32
+struct Corner 7
+  field x 7
+    type 7 i 16
+  field y 7
+    type 7 i 16
+struct Screen 8
+  field near 8
+    type 8 s Corner
+  field far 8
+    type 8 s Corner
+  field scale 8
+    type 8 f 32
+  field colour 8
+    type 8 a
+      expr 8 num 4 4
+      type 8 u 8
+  field title 9
+    type 9 * reads
+      type 9 u 8
+  field next 9
+    type 9 *
+      type 9 s Screen
+data options 11
+  type 11 a
+    expr 11 num 3 3
+    type 11 s Option
+  open 12
+    field name 12
+    item
+      arg 12 string 4 73697a65
+    field letter 12
+    item
+      arg 12 number 115 's'
+    field kind 12
+    item
+      arg 12 name NUMBER
+    field most 12
+    item
+      arg 12 number 100 100
+  close
+  open 13
+    field name 13
+    item
+      arg 13 name help
+    field kind 13
+    item
+      arg 13 name WORD
+  close
+  open 14
+  close
+data first 15
+  type 15 s Screen
+  field near 15
+  open 15
+    field x 15
+    item
+      arg 15 number 3 3
+    field y 15
+    item
+      arg 15 number neg 1 1
+  close
+  field scale 15
+  item
+    arg 15 decimal 0.5
+  field colour 16
+  open 16
+    item
+      arg 16 number 1 1
+    item
+      arg 16 number 2 2
+    item
+      arg 16 number 255 0xFF
+    item
+      arg 16 number 0 0
+  close
+  field title 16
+  item
+    arg 16 string 5 6669727374
+text help 18 4 68656c70
+decl start 21
+func start 24 29
+  reg rdi n 25
+    type 25 i 32
+  block
+    stmt 27 op mov
+      arg 27 name options
+        index 27
+          arg 27 number 0 0
+        field 27 most
+      arg 27 name n
+    stmt 28 call exit
+      arg 28 name n
+    close 29

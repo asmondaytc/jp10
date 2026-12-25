@@ -4,13 +4,15 @@
 # What src/users.c does: where a library declares a public name, and every
 # line of the .j10 files below some folders that uses it.  A use is the name
 # as a word of the code: not in a comment or a string, not after a dot, not
-# before a colon, and not the field of an offsetof.  With --check each file
+# before a colon, not the field of an offsetof, and not a field that gets a
+# starting value.  With --check each file
 # is checked too, and an error on such a line has the library's notes.
 library users
 use drive
 use files
 use heap
 use print
+use ptree
 use sh
 use sort
 use strbuf
@@ -92,6 +94,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9
     uses_in(rdi f: *File, rsi name: reads *u8, rdx np: *i64)
         returns rax lines: *i64
+        uses    vals_on, sections
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     show_line(rdi s: *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -112,7 +115,7 @@ functions
         changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
         returns rax yes: i64
-        uses    sections, kinds, work_check
+        uses    sections, kinds, work_check, vals_on
         changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     uses_it(rdi f: *File, rsi lib: *File)
@@ -691,11 +694,13 @@ function uses_in {
           rcx outp : *i64
     stack nm   : reads *u8
           np0  : *i64
+          in_data : i64                 # in the data section
 
     preserve rbx, rbp, r12-r15 {
         mov f, f0
         mov name, nm
         mov np, np0
+        mov 0, in_data
         mov f0.nwords, k
         imul 8, k
         mov zero_room(k), raw
@@ -710,6 +715,18 @@ function uses_in {
             inc i
             cmp f0.nwords, i
             jge break
+            if w.before = '\n' && vals_on = 1 {
+                mov 0, k
+                loop {
+                    preserve rcx { mov is_name(f0, w, sections[k]), y }
+                    if y != 0 {
+                        mov 0, in_data
+                        if k = 2 { mov 1, in_data }
+                    }
+                    inc k
+                    cmp NSECTIONS, k
+                } jl
+            }
             if w.after = '(' {
                 mov is_name(f0, w, "offsetof"), y
                 if y != 0 {
@@ -722,6 +739,8 @@ function uses_in {
                 if field = 0 && w.before = ',' { continue }
             }
             if w.before = '.' || w.after = ':' { continue }
+            # NAME = in data is a field, but : TYPE = and *TYPE = are not.
+            if in_data = 1 && w.after = '=' && w.before != ':' && w.before != '*' { continue }
             mov is_name(f0, w, nm), y
             if y = 0 { continue }
             mov w.line, k

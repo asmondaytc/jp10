@@ -1,0 +1,23 @@
+# What vals.j10 has from another file: a struct, public variables, a private
+# one, and texts.
+library valslib
+use print
+
+struct  public Spot { x: i32, y: i32 }
+        Own { name: reads *u8, at: Spot }
+
+data    public shared : Spot = { y = 12 }
+        public said   : reads *u8 = lib_text
+        mine          : Own[2] = { { name = "one", at = { x = 1 } }, { name = lib_text, at = { y = 2 } } }
+
+text    public lib_text = "of the library"
+
+functions
+    public lib_say()
+        uses    mine
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+
+code
+function lib_say {
+    call print(mine[0].name, " ", mine[0].at.x, mine[0].at.y, " ", mine[1].name, " ", mine[1].at.x, mine[1].at.y, "\n")
+}

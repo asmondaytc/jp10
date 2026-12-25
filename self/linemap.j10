@@ -133,7 +133,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, arg
         changes away, was_away, pushed, was_pushed, skips, repeats
         uses    word
-    is_word(rdi s: reads *u8)          # is s the one in word?
+    word_is(rdi s: reads *u8)          # is s the one in word?
         returns rax yes: i64
         changes rcx, rdx, rsi
         uses    word
@@ -375,7 +375,7 @@ function gas_byte {
     mov 0, yes
 }
 
-function is_word {
+function word_is {
     regs rsi w : reads *u8
 
     lea word, w
@@ -407,16 +407,16 @@ function follow {
             cmp 15, k
         } jl
         mov 0, arg[k]
-        mov is_word(".macro"), y
-        if y = 0 { mov is_word(".rept"), y }
-        if y = 0 { mov is_word(".irp"), y }
-        if y = 0 { mov is_word(".irpc"), y }
+        mov word_is(".macro"), y
+        if y = 0 { mov word_is(".rept"), y }
+        if y = 0 { mov word_is(".irp"), y }
+        if y = 0 { mov word_is(".irpc"), y }
         if y != 0 {
             inc repeats
             return
         }
-        mov is_word(".endm"), y
-        if y = 0 { mov is_word(".endr"), y }
+        mov word_is(".endm"), y
+        if y = 0 { mov word_is(".endr"), y }
         if y != 0 {
             if repeats > 0 { dec repeats }
             return
@@ -425,14 +425,14 @@ function follow {
             inc skips
             return
         }
-        mov is_word(".endif"), y
+        mov word_is(".endif"), y
         if y != 0 {
             if skips > 0 { dec skips }
             return
         }
         # It comes and goes with what repeats it.
         if repeats > 0 { return }
-        mov is_word(".popsection"), y
+        mov word_is(".popsection"), y
         if y != 0 {
             mov pushed, v
             and 1, v
@@ -444,7 +444,7 @@ function follow {
             shr 1, was_pushed
             return
         }
-        mov is_word(".previous"), y
+        mov word_is(".previous"), y
         if y != 0 {
             mov away, k
             mov was_away, away via rax
@@ -456,9 +456,9 @@ function follow {
         mov eq(a, ".text"), y
         xor 1, y
         mov y, k                       # what follows names another
-        mov is_word(".section"), y
+        mov word_is(".section"), y
         if y != 0 { mov k, to }
-        mov is_word(".pushsection"), y
+        mov word_is(".pushsection"), y
         if y != 0 {
             mov k, to
             shl 1, pushed
@@ -468,15 +468,15 @@ function follow {
             mov was_away, y
             add y as u64, was_pushed
         }
-        mov is_word(".text"), y
-        if y = 0 { mov is_word(".subsection"), y }
+        mov word_is(".text"), y
+        if y = 0 { mov word_is(".subsection"), y }
         if y != 0 {
             # .text 1 is not where .text is.
             mov 0, to
             if arg[0] != 0 && (arg[0] != '0' || arg[1] != 0) { mov 1, to }
         }
-        mov is_word(".data"), y
-        if y = 0 { mov is_word(".bss"), y }
+        mov word_is(".data"), y
+        if y = 0 { mov word_is(".bss"), y }
         if y != 0 { mov 1, to }
         if to < 0 { return }
         mov away, was_away via rax
@@ -550,7 +550,7 @@ function map_block {
                     cmp NHARMLESS, k
                     jge break
                     mov harmless[k], s
-                    mov is_word(s), y
+                    mov word_is(s), y
                     inc k
                 }
                 if y = 0 {

@@ -177,8 +177,17 @@ const   REG_NONE = -1
         J_ORDERED = 783
         SLOT_N = 96
         NKEEP = 15
+        START_COUNT = 0                 # start_walk: its strings get their numbers
+        START_WRITE = 1
+        START_TEXTS = 2
 
-struct  Prog {
+# Where a starting value goes: a variable, or a field or an item of another.
+struct  Spot {
+            up:    *Spot               # 0 for a variable
+            name:  reads *u8           # its name, or the field's; 0 for an item
+            index: i64
+        }
+        Prog {
             path: *u8
             is_lib: i64
             unit: reads *u8
@@ -345,6 +354,7 @@ struct  Prog {
             froom: i64
             shown: i64                   # how many files go out
             strings: i64                 # the last number of .LstrN
+            start_line: i64              # of the variable whose strings are written
             saids: **u8                  # the strings of the last line
             nsaid: i64
             said_room: i64
@@ -925,7 +935,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -959,7 +969,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib
+        uses    allow_lib, vals_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1059,6 +1069,28 @@ functions
     bad_fit(rdi path: *u8, rsi ln: i64, rdx minus: i64, rcx val: u64, r8 nm: reads *u8, r9 ty: *Type, r10 item: i64)
         returns never
     check_data_array(rdi p: *Prog, rsi d: *DataEntry)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    # Starting values in braces, for a struct or for a text.
+    text_type(rdi ty: *Type)
+        returns rax yes: i64
+        changes rcx
+    path_text(rdi at: *Spot)
+        returns rax s: reads *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    check_start(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_fields(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_items(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_item(rdi p: *Prog, rsi a: *Arg, rdx ty: *Type, rcx at: *Spot, r8 many: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        uses    word_names
+    check_one_value(rdi p: *Prog, rsi v: *Value, rdx ty: *Type, rcx at: *Spot)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    word_names
     each_const(rdi p: *Prog)
@@ -1688,6 +1720,10 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
         uses    name_prog, name_fn, word_names
+    names_in_start(rdi v: *Value)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes seen_list, nseen, seen_room
+        uses    name_prog, name_fn, word_names
     walk_vars(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes seen_list, nseen, seen_room
@@ -2291,7 +2327,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -2971,6 +3007,16 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         uses    gas_on
+    # The values of a variable in the order of its type, each value given a
+    # number, written, or its string written.
+    start_walk(rdi lo: *Low, rsi v: *Value, rdx ty: *Type, rcx what: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names
+    count_starts(rdi lo: *Low)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes gasb
+        uses    gas_on, word_names
     put_data(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2982,7 +3028,7 @@ functions
     put_texts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on
+        uses    gas_on, word_names
     goes_out(rdi p: *Prog, rsi fd: *FuncDef)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -6426,6 +6472,440 @@ function check_data_array {
     }
 }
 
+# reads *u8.
+function text_type {
+    regs rcx to : *Type
+
+    mov 0, yes
+    if ty.letter != '*' || ty.ro = 0 { return }
+    mov ty.to, to
+    if to.letter = 'u' && to.bits = 8 { mov 1, yes }
+}
+
+# A value as it would be written in code: options[1].kind.
+function path_text {
+    regs rbx at0 : *Spot
+          r12 up : reads *u8
+          rax num : *u8
+
+    preserve rbx, r12 {
+        mov at, at0
+        if at0.up = 0 {
+            mov at0.name, s
+            return
+        }
+        mov path_text(at0.up), up
+        if at0.name != 0 {
+            mov say5(up, ".", at0.name, 0, 0), s
+            return
+        }
+        mov number_text(0, at0.index as u64), num
+        mov say5(up, "[", num, "]", 0), s
+    }
+}
+
+# What a value starts as, against the type of its place.  The order of the
+# mistakes is that of the paper: the kind of braces, the count, each value.
+function check_start {
+    if ty.letter = 's' {
+        call check_fields(p, v, ty, at)
+        return
+    }
+    if ty.letter = 'a' {
+        call check_items(p, v, ty, at)
+        return
+    }
+    call check_one_value(p, v, ty, at)
+}
+
+function check_fields {
+    regs rbx prog : *Prog
+          r12 v0 : *Value
+          r13 shape : *StructDef
+          r14 one : *Value
+          r15 i : i64
+          rbp path0 : *u8
+          rcx f : *Field
+          rax y : i64
+          rcx sp : *Spot
+    stack at0 : *Spot
+          here : Spot
+          whole : reads *u8
+          first : reads *u8
+          line : i64
+          j : i64
+          nm : reads *u8
+          sname : reads *u8
+          found : *Field
+          fty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov v, v0
+        mov at, at0
+        mov prog.path, path0
+        mov ty.sname, sname via rax
+        mov find_shape(prog, sname), shape
+        mov shape.fields, f
+        mov f.name, first via rax
+        mov v0.line, line via rax
+        if v0.braced = 0 {
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " is a struct, so its starting values go in braces\n    Name its fields, as in: { ", first, " = ... }.  A field left out is zero.\n")
+            call exit(1)
+        }
+        mov v0.vals, one
+        if v0.n > 0 && one.field = 0 {
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " is a struct, so each value needs the name of its field\n    Name its fields, as in: { ", first, " = ... }.  A field left out is zero.\n")
+            call exit(1)
+        }
+        mov 0, i
+        loop {
+            cmp v0.n, i
+            jge break
+            mov v0.vals, one
+            lea one[i], one
+            mov one.field, nm via rax
+            mov one.field_line, line via rax
+            mov 0, found
+            mov 0, j
+            loop {
+                cmp shape.nfields, j via rax
+                jge break
+                mov shape.fields, f
+                lea f[j], f via rax
+                mov f, found
+                mov eq(f.name, nm), y
+                if y = 1 { break }
+                mov 0, found
+                inc j
+            }
+            if found = 0 {
+                call eprint(path0, ":", line, ": error: ", sname, " has no field named ", nm, "\n    Check the spelling in struct ", sname, ".\n")
+                call exit(1)
+            }
+            mov at0, here.up via rax
+            mov nm, here.name via rax
+            mov 0, here.index
+            mov 0, j
+            loop {
+                cmp i, j
+                jge break
+                mov v0.vals, one
+                lea one[j], one via rax
+                mov eq(one.field, nm), y
+                if y = 1 {
+                    lea here, sp
+                    mov path_text(sp), whole
+                    mov one.field_line, i
+                    call eprint(path0, ":", line, ": error: ", whole, " already has a starting value, on line ", i, "\n    Give each field one value.\n")
+                    call exit(1)
+                }
+                inc j
+            }
+            mov v0.vals, one
+            lea one[i], one
+            mov found, f
+            mov f.type, fty via rax
+            lea here, sp
+            call check_start(prog, one, fty, sp)
+            inc i
+        }
+    }
+}
+
+function check_items {
+    regs rbx prog : *Prog
+          r12 v0 : *Value
+          r13 item : *Type
+          r14 one : *Value
+          r15 i : i64
+          rbp path0 : *u8
+          rax y : i64
+          rcx sp : *Spot
+          rsi ap : *Arg
+    stack at0 : *Spot
+          here : Spot
+          ty0 : *Type
+          whole : reads *u8
+          spell : reads *u8
+          line : i64
+          cnt : i64
+          deep : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov v, v0
+        mov ty, ty0
+        mov at, at0
+        mov prog.path, path0
+        mov ty.to, item
+        mov ty.count, cnt via rax
+        mov v0.line, line via rax
+        mov v0.vals, one
+        if v0.braced = 0 {
+            mov path_text(at0), whole
+            if at0.up = 0 {
+                mov type_text(ty0), spell
+                call eprint(path0, ":", line, ": error: ", whole, " is an array, so its starting values go in braces\n    Write one for each item, as in: ", whole, " : ", spell, " = { 1, 2, ... }.  An array that starts as zeros goes in buffers.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: ", whole, " is an array, so its starting values go in braces\n    Write one for each item, as in: { 1, 2, ... }.  Leave the field out if all are zero.\n")
+            call exit(1)
+        }
+        if v0.n = 0 {
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " has no values between the braces\n    Give one value for each item, or leave the field out if all are zero.\n")
+            call exit(1)
+        }
+        if one.field != 0 {
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " is an array, so its values have no names\n    Write one for each item, in order, as in: { 1, 2, ... }\n")
+            call exit(1)
+        }
+        mov text_type(item), y
+        if item.letter = '*' && y = 0 {
+            mov path_text(at0), whole
+            mov type_text(item), spell
+            if at0.up = 0 {
+                call eprint(path0, ":", line, ": error: an array of ", spell, " in data can only start as zeros\n    Put ", whole, " in buffers.  Only an array of reads *u8 takes strings and text names.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: an array of ", spell, " in data can only start as zeros\n    Leave ", whole, " out.  Only an array of reads *u8 takes strings and text names.\n")
+            call exit(1)
+        }
+        mov v0.n, i
+        if i != cnt {
+            dec i
+            if i >= cnt { mov cnt, i }
+            lea one[i], one
+            mov one.line, line via rax
+            mov v0.n, i
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " has ", cnt, " items but ", i, " starting values\n    Give exactly one value for each item.\n")
+            call exit(1)
+        }
+        mov 0, deep
+        if item.letter = 's' || item.letter = 'a' { mov 1, deep }
+        mov at0, here.up via rax
+        mov 0, here.name
+        mov 0, i
+        loop {
+            cmp v0.n, i
+            jge break
+            mov v0.vals, one
+            lea one[i], one
+            if deep = 1 || one.braced = 1 {
+                mov i, here.index
+                lea here, sp
+                call check_start(prog, one, item, sp)
+            } else {
+                lea one.arg, ap
+                call check_item(prog, ap, item, at0, cnt)
+            }
+            inc i
+        }
+    }
+}
+
+# One item of an array of numbers or texts.  at is the array.
+function check_item {
+    regs rbx prog : *Prog
+          r12 a0 : *Arg
+          r13 item : *Type
+          r14 whole : reads *u8
+          r15 spell : reads *u8
+          rbp path0 : *u8
+          rax y : i64
+          rax te : *TextEntry
+          rdx negp : *i64
+          rcx valp : *u64
+          rcx textp : *reads *u8
+    stack at0 : *Spot
+          line : i64
+          minus : i64
+          val : u64
+          cnt : i64
+          wide : i64
+          spell_at : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov a, a0
+        mov ty, item
+        mov at, at0
+        mov many, cnt
+        mov prog.path, path0
+        mov a0.line, line via rax
+        mov a0.name, spell
+        if item.letter = '*' {
+            if a0.kind = A_STRING { return }
+            if a0.kind = A_NAME && a0.negative = 0 {
+                mov find_lit(prog, spell), te
+                if te != 0 { return }
+                mov global_line(prog, spell), y
+                if y = 0 {
+                    call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or add it to the text section.\n")
+                    call exit(1)
+                }
+            }
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a string or a name from text\n    ", whole, " holds reads pointers to text.\n")
+            call exit(1)
+        }
+        mov is_decimal(item), y
+        if y = 1 {
+            lea minus, negp
+            lea spell_at, textp
+            mov decimal_constant_of(prog, a0, negp, textp), y
+            if y = 0 {
+                mov path_text(at0), whole
+                mov type_text(item), spell
+                call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a decimal, such as 0.0\n    ", whole, " holds ", spell, ".\n")
+                call exit(1)
+            }
+            mov item.bits, wide via rax
+            mov decimal_bits(path0, line, minus, spell_at, wide), val
+            return
+        }
+        if a0.kind = A_STRING {
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " holds numbers, so a string cannot go in it\n    For strings, declare it as reads *u8[", cnt, "].\n")
+            call exit(1)
+        }
+        lea minus, negp
+        lea val, valp
+        mov constant_of(prog, a0, negp, valp), y
+        if y = 0 {
+            mov global_line(prog, spell), y
+            if y != 0 {
+                mov path_text(at0), whole
+                call eprint(path0, ":", line, ": error: a starting value of ", whole, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
+            call exit(1)
+        }
+        mov fits_num(minus, val, item), y
+        if y = 0 {
+            mov path_text(at0), whole
+            call bad_fit(path0, line, minus, val, whole, item, 1)
+        }
+    }
+}
+
+# A number or a pointer: a field, or an item in braces of its own.
+function check_one_value {
+    regs rbx prog : *Prog
+          r12 a0 : *Arg
+          r13 ty0 : *Type
+          r14 whole : reads *u8
+          r15 spell : reads *u8
+          rbp path0 : *u8
+          rax y : i64
+          rax te : *TextEntry
+          rdx negp : *i64
+          rcx valp : *u64
+          rcx textp : *reads *u8
+    stack at0 : *Spot
+          line : i64
+          minus : i64
+          val : u64
+          wide : i64
+          spell_at : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov ty, ty0
+        mov at, at0
+        mov prog.path, path0
+        mov v.line, line via rax
+        lea v.arg, a0
+        if v.braced = 1 {
+            mov path_text(at0), whole
+            mov type_text(ty0), spell
+            mov at0, at
+            if at.up = 0 {
+                call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", so it has one starting value, not braces\n    Only an array or a struct takes its values in braces.  Write it as: ", whole, " : ", spell, " = 0\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", so it has one starting value, not braces\n    Only an array or a struct takes its values in braces.\n")
+            call exit(1)
+        }
+        mov a0.name, spell
+        if ty0.letter = '*' {
+            if a0.kind = A_NUMBER && a0.value = 0 { return }
+            mov text_type(ty0), y
+            if y = 0 {
+                mov path_text(at0), whole
+                mov type_text(ty0), spell
+                call eprint(path0, ":", line, ": error: ", whole, " is ", spell, ", and a pointer in data starts as 0\n    Write 0, or leave the field out.\n")
+                call exit(1)
+            }
+            if a0.kind = A_STRING { return }
+            if a0.kind = A_NAME {
+                mov find_lit(prog, spell), te
+                if te != 0 && a0.negative = 0 && a0.npath = 0 && a0.as_type = 0 { return }
+                mov global_line(prog, spell), y
+                if y = 0 {
+                    call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or add it to the text section.\n")
+                    call exit(1)
+                }
+            }
+            mov path_text(at0), whole
+            call eprint(path0, ":", line, ": error: ", whole, " must start as a string, a name from text, or 0\n    It is reads *u8, a pointer to text.\n")
+            call exit(1)
+        }
+        mov is_decimal(ty0), y
+        if y = 1 {
+            lea minus, negp
+            lea spell_at, textp
+            mov decimal_constant_of(prog, a0, negp, textp), y
+            if y = 0 {
+                mov path_text(at0), whole
+                mov type_text(ty0), spell
+                call eprint(path0, ":", line, ": error: the starting value of ", whole, " must be a decimal, such as 0.0\n    ", whole, " is ", spell, ".\n")
+                call exit(1)
+            }
+            mov ty0.bits, wide via rax
+            mov decimal_bits(path0, line, minus, spell_at, wide), val
+            return
+        }
+        if a0.kind = A_STRING {
+            mov path_text(at0), whole
+            mov type_text(ty0), spell
+            call eprint(path0, ":", line, ": error: ", whole, " must start as a number, not a string\n    It is ", spell, ".  A field that holds a string is reads *u8.\n")
+            call exit(1)
+        }
+        if a0.kind = A_LEN {
+            mov find_lit(prog, spell), te
+            if te = 0 {
+                call eprint(path0, ":", line, ": error: ", spell, " is not a text string, so it has no .len\n    Only names from the text section have a length.\n")
+                call exit(1)
+            }
+        }
+        lea minus, negp
+        lea val, valp
+        mov constant_of(prog, a0, negp, valp), y
+        if y = 0 {
+            mov global_line(prog, spell), y
+            if y != 0 {
+                mov path_text(at0), whole
+                call eprint(path0, ":", line, ": error: the starting value of ", whole, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
+                call exit(1)
+            }
+            call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
+            call exit(1)
+        }
+        mov fits_num(minus, val, ty0), y
+        if y = 0 {
+            mov path_text(at0), whole
+            call bad_fit(path0, line, minus, val, whole, ty0, 0)
+        }
+    }
+}
+
 function each_const {
     regs rbx prog : *Prog
           r12 base : *ConstEntry
@@ -6533,6 +7013,7 @@ function each_data {
           rdx negp : *i64
           r8 valp : *u64
           r9 textp : *reads *u8
+          rcx sp : *Spot
     stack path0 : *u8
           ty : *Type
           line : i64
@@ -6548,6 +7029,7 @@ function each_data {
           minus : i64
           val : u64
           tent : *TextEntry
+          here : Spot
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
@@ -6565,6 +7047,24 @@ function each_data {
             mov ent.name, nm
             call resolve_type(prog, ty, 1)
             mov ty.letter, k via rax
+            if ent.top != 0 {
+                mov 0, here.up
+                mov nm, here.name via rax
+                lea here, sp
+                call check_start(prog, ent.top, ty, sp)
+                if ent.has_items = 1 {
+                    mov type_size(prog, ty), sz
+                    mov type_align(prog, ty), al
+                    add sz, total
+                    add al, total
+                    if total > MAX_OBJECT {
+                        call eprint(path0, ":", line, ": error: data and buffers come to more than 1 GiB with ", nm, "\n    Together they may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
+                        call exit(1)
+                    }
+                }
+                inc i
+                continue
+            }
             if k = 's' {
                 call eprint(path0, ":", line, ": error: ", nm, " is a struct, and data holds numbers, pointers and arrays of them\n    Put ", nm, " in buffers, where everything starts as zero.\n")
                 call exit(1)
@@ -20565,6 +21065,32 @@ function walk_shapes {
     }
 }
 
+# The values, and never the name of a field.
+function names_in_start {
+    regs rbx v0 : *Value
+          r12 i : i64
+          rdi one : *Value
+          rdi ap : *Arg
+
+    preserve rbx, r12 {
+        mov v, v0
+        if v0.braced = 0 {
+            lea v0.arg, ap
+            call names_in_arg(ap, v0.line)
+            return
+        }
+        mov 0, i
+        loop {
+            cmp v0.n, i
+            jge break
+            mov v0.vals, one
+            lea one[i], one
+            call names_in_start(one)
+            inc i
+        }
+    }
+}
+
 function walk_vars {
     regs rbx prog : *Prog
           r12 i : i64
@@ -20589,6 +21115,7 @@ function walk_vars {
             call names_in_type(ty, line0)
             lea cur.init, ap
             call names_in_arg(ap, line0)
+            if cur.top != 0 { call names_in_start(cur.top) }
             inc i
         }
     }
@@ -35542,6 +36069,130 @@ function put_item {
     }
 }
 
+function start_walk {
+    regs rbx lo0 : *Low
+          r12 v0 : *Value
+          r13 ty0 : *Type
+          r14 what0 : i64
+          r15 i : i64
+          rbp shape : *StructDef
+          rcx f : *Field
+          rax y : i64
+          rax n : i64
+          rsi one : *Value
+          rsi a : *Arg
+          rdx to : *Type
+          rax te : *TextEntry
+          rdi p0 : *Prog
+    stack j : i64
+          nm : reads *u8
+          fty : *Type
+
+    preserve rbx, rbp, r12-r15 {
+        mov lo, lo0
+        mov v, v0
+        mov ty, ty0
+        mov what, what0
+        mov lo0.p, p0
+        if v0 = 0 {                      # a field that is not given
+            if what0 = START_WRITE {
+                mov type_size(p0, ty0), n
+                mov n, i
+                call ginst(".zero")
+                call gout_u64(i as u64)
+                call gout("\n")
+            }
+            return
+        }
+        if ty0.letter = 's' {
+            mov find_shape(p0, ty0.sname), shape
+            mov 0, i
+            loop {
+                cmp shape.nfields, i
+                jge break
+                mov shape.fields, f
+                lea f[i], f
+                mov f.name, nm via rax
+                mov f.type, fty via rax
+                mov 0, j
+                loop {
+                    mov 0, one
+                    cmp v0.n, j via rax
+                    jge break
+                    mov v0.vals, one
+                    lea one[j], one via rax
+                    preserve rsi { mov eq(one.field, nm), y }
+                    if y = 1 { break }
+                    inc j
+                }
+                call start_walk(lo0, one, fty, what0)
+                inc i
+            }
+            return
+        }
+        if v0.braced = 1 {
+            mov 0, i
+            loop {
+                cmp v0.n, i
+                jge break
+                mov v0.vals, one
+                lea one[i], one
+                mov ty0.to, to
+                call start_walk(lo0, one, to, what0)
+                inc i
+            }
+            return
+        }
+        lea v0.arg, a
+        if what0 = START_WRITE {
+            mov type_size(p0, ty0), i
+            mov lo0.p, p0
+            lea v0.arg, a
+            call put_item(p0, a, i)
+            return
+        }
+        if what0 = START_COUNT {
+            if a.kind = A_STRING {
+                inc lo0.strings
+                mov lo0.strings, a.label via rax
+            }
+            if a.kind = A_NAME {
+                mov find_lit(p0, a.name), te
+                if te != 0 { mov 1, te.used }
+            }
+            return
+        }
+        if a.kind = A_STRING {
+            call note_line(lo0, lo0.start_line)
+            if lo0.begun = 0 { call put_rodata() }
+            mov 1, lo0.begun
+            lea v0.arg, a
+            call put_string(a.label, a.bytes, a[0].len)
+        }
+    }
+}
+
+function count_starts {
+    regs rbx lo0 : *Low
+          r12 i : i64
+          rdi p0 : *Prog
+          rax ent : *DataEntry
+
+    preserve rbx, r12 {
+        mov lo, lo0
+        mov 0, i
+        loop {
+            mov lo0.p, p0
+            cmp p0.n_variable, i
+            jge break
+            mov p0.variable, ent
+            lea ent[i], ent
+            if ent.top != 0 { call start_walk(lo0, ent.top, ent.type, START_COUNT) }
+            inc i
+        }
+    }
+}
+
 function put_data {
     regs rbx lo0 : *Low
           r12 p0 : *Prog
@@ -35570,8 +36221,14 @@ function put_data {
             mov ent.type, ty
             if ty.letter = 'a' { mov ty.to, ty }
             mov type_size(p0, ty), size
+            if ent.top != 0 { mov type_align(p0, ent.type), size }
             mov sym_name(p0, ent.name, ent.is_public), nm
             call put_head(nm, whole, size)
+            if ent.top != 0 {
+                call start_walk(lo0, ent.top, ent.type, START_WRITE)
+                inc i
+                continue
+            }
             if ent.has_items = 0 {
                 call put_number(size, ent.negative, ent.number)
             } else {
@@ -35657,6 +36314,12 @@ function put_texts {
         loop {
             cmp p0.n_variable, i
             jge break
+            mov p0.variable, dat
+            lea dat[i], dat
+            if dat.top != 0 {
+                mov dat.line, lo0.start_line via rax
+                call start_walk(lo0, dat.top, dat.type, START_TEXTS)
+            }
             mov 0, j
             loop {
                 mov p0.variable, dat
@@ -35778,6 +36441,7 @@ function lower_funcs {
         mov lo, lo0
         mov lo0.p, p0
         mov number_data(p0, lo0.strings), lo0.strings
+        call count_starts(lo0)
         mov 0, i
         loop {
             cmp p0.n_body, i
@@ -36802,6 +37466,11 @@ function start {
           built : i64
           shown0 : reads *u8
 
+    mov env_text("JP10_STRUCTVALS"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { mov 1, vals_on }
+    }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y

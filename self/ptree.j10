@@ -171,6 +171,17 @@ struct  public Expr {
             is_public: i64
             negative: i64
             number: u64
+            top: *Value                  # with vals_on: braces, a struct or a text
+        }
+        # A starting value: arg, or with braced the n values in its braces.
+        public Value {
+            arg: Arg
+            line: i64
+            field: reads *u8             # the name before its =, or 0
+            field_line: i64
+            braced: i64
+            vals: *Value
+            n: i64
         }
         public BufEntry {
             name: reads *u8
@@ -313,6 +324,8 @@ data    public file : *u8 = 0
         public prog_name : reads *u8 = 0
         public prog_line : i64 = 0
         public_entry : i64 = 0
+        # Starting values for structs: off until ./jp10 has them.
+        public vals_on : i64 = 0
         seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
         last_sec : i64 = -1
         public functions_line : i64 = 0
@@ -804,11 +817,28 @@ functions
         changes fields, nfields, field_room
         uses    ntoks, toks, public_entry
         uses    word_names, word_kinds, type_names, type_kinds
+    text_pointer(rdi ty: *Type)
+        returns rax yes: i64
+        changes rcx
+    # The values after a {, up to its }.  empty: there may be none.
+    parse_braces(rdi name: reads *u8, rsi v: *Value, rdx empty: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, file
+        uses    word_names, word_kinds, type_names, type_kinds
+    # What starts a variable, if it is in braces, or for a struct or a text.
+    parse_start(rdi name: reads *u8, rsi ent: *DataEntry)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        changes pos
+        uses    ntoks, toks, file
+        uses    word_names, word_kinds, type_names, type_kinds
     parse_data()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, datas, ndatas, data_room
         changes items, nitems, item_room
         uses    ntoks, toks, file, public_entry
+        uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds
     parse_buffer()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -843,6 +873,7 @@ functions
         changes pos, public_entry, datas, ndatas, data_room
         changes items, nitems, item_room
         uses    ntoks, toks, file, is_library
+        uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds
     parse_buffers()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1105,6 +1136,7 @@ functions
         changes items, nitems, item_room
         changes decls, ndecls, decl_room, uses_c
         changes funcs, nfuncs, func_room, arg_buf, op_buf
+        uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
         uses    instead_names, instead_hints
     public reset_tree()
@@ -1123,6 +1155,9 @@ functions
         returns never
 
     dump_expr(rdi e: *Expr, rsi depth: i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes out
+    dump_value(rdi v: *Value, rsi depth: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes out
     dump_type(rdi t: *Type, rsi depth: i64)
@@ -3136,6 +3171,174 @@ function parse_struct {
     }
 }
 
+# reads *u8, the one pointer that data can start with something else than 0.
+function text_pointer {
+    regs rcx to : *Type
+
+    mov 0, yes
+    if ty.letter != '*' || ty.ro = 0 { return }
+    mov ty.to, to
+    if to.letter = 'u' && to.bits = 8 { mov 1, yes }
+}
+
+function parse_braces {
+    regs rbx nm : reads *u8
+          r12 v0 : *Value
+          r13 one : *Value
+          r14 i : i64
+          r15 vals : *Value
+          rbp named : i64
+          rsi ap : *Arg
+          rax k : i64
+          rax sp : reads *u8
+    stack room : i64
+          raw : *u8
+          rp : *i64
+          el : i64
+          eln : i64
+          flag : i64
+          was : i64
+          empty0 : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov name, nm
+        mov v, v0
+        mov empty, empty0
+        mov 0, vals
+        mov 0, room
+        mov 0, i
+        mov 0, was
+        mov 1, v0.braced
+        loop {
+            call skip_nl()
+            mov cur_line(), eln
+            mov punct_at(0, '}'), flag
+            if flag = 1 && i = 0 {
+                if empty0 = 0 {
+                    call error_name2(eln, "", nm, " has no values between the braces\n    Give one value for each item, or put ", nm, " in buffers, where it starts as zero.\n")
+                }
+                call bump()
+                break
+            }
+            mov vals as *u8, raw
+            lea room, rp
+            mov sizeof(Value), el
+            mov grow(raw, i, rp, el), raw
+            mov raw as *Value, vals
+            lea vals[i], one via rdx
+            mov one as *u8, raw
+            call zero(raw, el)
+            # A word before a = is a field's name, whatever the type is.
+            mov 0, named
+            mov cur_kind(), k
+            if k = T_WORD {
+                mov punct_at(1, ':'), k
+                if k = 1 {
+                    mov cur_spell(), sp
+                    call eprint(file, ":", eln, ": error: expected = after the field ", sp, " of ", nm, ", found ':'\n    Write it as: ", sp, " = 1.  The type is in the struct already.\n")
+                    call exit(1)
+                }
+                mov punct_at(1, '='), named
+            }
+            if i > 0 && named != was {
+                if named = 1 {
+                    call error_name(eln, "a value of ", nm, " has a field name, but the one before it has none\n    Name every field of a struct, as in: { x = 1, y = 2 }.  The values of an array have no names.\n")
+                }
+                # Where no value starts, that is what is wrong.
+                mov punct_at(0, ','), k
+                or k, flag
+                mov cur_kind(), k
+                if flag = 0 && k != T_EOF {
+                    call error_name(eln, "a value of ", nm, " has no field name, but the one before it has\n    Name every field of a struct, as in: { x = 1, y = 2 }.  The values of an array have no names.\n")
+                }
+            }
+            mov named, was
+            if named = 1 {
+                mov cur_spell(), sp
+                mov sp, one.field
+                mov eln, one.field_line via rax
+                call bump()
+                call bump()
+            }
+            mov eln, one.line via rax
+            mov punct_at(0, '{'), flag
+            if flag = 1 {
+                call bump()
+                call parse_braces(nm, one, 1)
+            } else {
+                lea one.arg, ap
+                call parse_operand("a value", ap)
+                lea one.arg, ap
+                mov 0, flag
+                if ap.npath > 0 || ap.as_type != 0 || ap.kind = A_BYTES { mov 1, flag }
+                if ap.kind = A_LEN && named = 0 { mov 1, flag }
+                if flag = 1 {
+                    mov ap.line, eln via rax
+                    call error_name(eln, "a starting value of ", nm, " must be a number, a constant, a string or a name from text\n    The translator stores it as it is.\n")
+                }
+            }
+            inc i
+            mov punct_at(0, '}'), flag
+            if flag = 1 {
+                call bump()
+                break
+            }
+            mov punct_at(0, ','), flag
+            if flag = 0 {
+                mov cur_line(), eln
+                call error_expect(eln, ", or } after a value of ", nm, "Separate the values with commas, and end them with }.")
+            }
+            call bump()
+        }
+        mov vals, v0.vals
+        mov i, v0.n
+    }
+}
+
+function parse_start {
+    regs rbx nm : reads *u8
+          r12 ent0 : *DataEntry
+          r13 top : *Value
+          r14 words : i64
+          r15 brace : i64
+          rdi ty : *Type
+          rsi ap : *Arg
+          rax ln : i64
+          rdx empty : i64
+
+    preserve rbx, r12-r15 {
+        mov name, nm
+        mov ent, ent0
+        mov punct_at(0, '{'), brace
+        mov text_pointer(ent0.type), words
+        mov ent0.type, ty
+        if brace = 0 && words = 0 && ty.letter != 's' {
+            mov 0, yes
+            return
+        }
+        mov heap_new(sizeof(Value)) as *Value, top
+        mov top, ent0.top
+        mov cur_line(), ln
+        mov ln, top.line
+        if brace = 1 {
+            mov 1, ent0.has_items
+            call bump()
+            mov ent0.type, ty
+            mov 0, empty
+            if ty.letter = 's' { mov 1, empty }
+            call parse_braces(nm, top, empty)
+        } else {
+            lea top.arg, ap
+            call parse_operand("a value", ap)
+            if top.arg.kind = A_STRING && words = 0 {
+                mov top.arg.line, ln
+                call error_name(ln, "the value of ", nm, " must be a number, not a string\n    Strings go in the text section.\n")
+            }
+        }
+        mov 1, yes
+    }
+}
+
 function parse_data {
     regs rbx nm : reads *u8
           r12 ent : *DataEntry
@@ -3182,6 +3385,14 @@ function parse_data {
             call error_name2(eln, "", nm, " has no starting value\n    Write it as: ", nm, " : TYPE = 0.  Space without a starting value goes in buffers.\n")
         }
         call bump()
+        if vals_on = 1 {
+            mov parse_start(nm, ent), flag
+            if flag = 1 {
+                call expect_end("the value", "Put each entry on a line of its own.")
+                inc ndatas
+                return
+            }
+        }
         mov punct_at(0, '{'), flag
         if flag = 1 {
             call bump()
@@ -7603,6 +7814,61 @@ function dump_structs {
     }
 }
 
+# The values in braces, each after its field's name, or one value.
+function dump_value {
+    regs rbx v0 : *Value
+          r12 d : i64
+          r13 i : i64
+          r14 one : *Value
+          rdi ap : *Arg
+          rsi d2 : i64
+          rax ln : i64
+
+    preserve rbx, r12-r14 {
+        mov v, v0
+        mov depth, d
+        if v0.braced = 0 {
+            lea v0.arg, ap
+            mov d, d2
+            inc d2
+            call dump_arg(ap, d2)
+            return
+        }
+        mov 0, i
+        loop {
+            cmp v0.n, i
+            jge break
+            mov v0.vals, one
+            lea one[i], one
+            inc i
+            if one.field != 0 {
+                call put_indent(d)
+                call put("field ")
+                call put(one.field)
+                call put(" ")
+                mov one.field_line, ln
+                call put_i64(ln)
+                call put("\n")
+            }
+            call put_indent(d)
+            if one.braced = 0 {
+                call put("item\n")
+                call dump_value(one, d)
+                continue
+            }
+            call put("open ")
+            mov one.line, ln
+            call put_i64(ln)
+            call put("\n")
+            mov d, d2
+            inc d2
+            call dump_value(one, d2)
+            call put_indent(d)
+            call put("close\n")
+        }
+    }
+}
+
 function dump_datas {
     regs rbx i : i64
           r12 k : i64
@@ -7614,6 +7880,7 @@ function dump_datas {
           nm : reads *u8
           n : i64
           ty : *Type
+          one : *Value
 
     preserve rbx, rbp, r12-r15 {
         mov 0, i
@@ -7633,6 +7900,13 @@ function dump_datas {
             mov de.type, ty
             call dump_type(ty, 1)
             mov de.has_items, f
+            mov de.top, one
+            if one != 0 {
+                if f = 0 { call put("  init\n") }
+                call dump_value(one, 1)
+                inc i
+                continue
+            }
             if f != 0 {
                 mov de.items, vals
                 mov de.nitems, n

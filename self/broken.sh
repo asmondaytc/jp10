@@ -21,7 +21,7 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, and map self/ltest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, and vals self/vtest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -47,6 +47,31 @@ rows() {
     row argslib put_texts 'if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {' 'if ent.used != 0 {'
     row argslib put_data 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
     row argslib put_bufs 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
+    # Starting values for structs, behind their switch
+    row vals start_walk 'if y = 1 { break }' 'if j = i { break }'
+    row vals start_walk 'if y = 1 { break }' 'if (y = 1 && what0 != START_COUNT) || (j = i && what0 = START_COUNT) { break }'
+    row vals start_walk 'call start_walk(lo0, one, fty, what0)' 'if one != 0 { call start_walk(lo0, one, fty, what0) }'
+    row vals start_walk 'call ginst(".zero")' 'call ginst(".zero -1 +")'
+    row vals start_walk 'if te != 0 { mov 1, te.used }' ''
+    row vals count_starts 'if ent.top != 0 {' 'if ent.top != 0 && ent.has_items = 1 {'
+    row vals put_data 'mov type_align(p0, ent.type), size' 'mov 1, size'
+    row vals check_fields 'mov eq(one.field, nm), y' 'mov 0, y'
+    row vals check_fields 'if v0.n > 0 && one.field = 0 {' 'if v0.n < 0 {'
+    row vals check_items 'if one.field != 0 {' 'if cnt < 0 {'
+    row vals check_one_value 'if te != 0 && a0.negative = 0 && a0.npath = 0 && a0.as_type = 0 { return }' 'if te != 0 { return }'
+    row vals each_data 'if ent.has_items = 1 {' 'if ent.has_items = 2 {'
+    row vals path_text 'mov say5(up, ".", at0.name, 0, 0), s' 'mov say5(up, "", at0.name, 0, 0), s'
+    row vals names_in_start 'if v0.braced = 0 {' 'if v0.braced = 0 && v0.field = 0 {'
+    row vals walk_vars 'if cur.top != 0 { call names_in_start(cur.top) }' ''
+    row vals uses_in 'if in_data = 1 && w.after' 'if in_data = 9 && w.after'
+    row vals uses_in " && w.before != ':'" ''
+    row vals uses_in " && w.before != '*'" ''
+    row vals parse_braces 'mov eln, one.line via rax' 'mov v0.line, one.line via rax'
+    row vals parse_braces 'if ap.kind = A_LEN && named = 0 { mov 1, flag }' ''
+    row vals parse_braces 'if flag = 0 && k != T_EOF {' 'if k != T_EOF {'
+    row vals parse_start "if ty.letter = 's' { mov 1, empty }" 'mov 1, empty'
+    row vals parse_start 'if top.arg.kind = A_STRING && words = 0 {' 'if top.arg.kind = 99 {'
+    row vals parse_data 'if vals_on = 1 {' 'if vals_on >= 0 {'
     # The arguments of start
     row entry emit_open 'mov d.nparams, n' 'mov 0, n'
     row entry emit_open 'if n > 1 {' 'if n > 2 {'
@@ -435,7 +460,7 @@ rows() {
     row map map_block "if c = '\\'' && p[1] != 0 && p[1] != '\\n' {" 'if n < 0 {'
     row map map_block "if c = '\\\\' && p[1] != 0 { add 1, p }" ''
     row map map_block "if p[0] = '\\n' { mov 0, yes0 }" ''
-    row map is_word 'mov eq(s, w), yes' 'mov 0, yes'
+    row map word_is 'mov eq(s, w), yes' 'mov 0, yes'
     row map follow 'inc repeats' ''
     row map follow 'if repeats > 0 { return }' ''
     row map follow 'inc skips' ''
@@ -477,12 +502,13 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
         [ "$2" != mem ] || t=self/mtest.sh
         [ "$2" != map ] || t=self/ltest.sh
+        [ "$2" != vals ] || t=self/vtest.sh
         DTEST_FIRST=1 timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
         # A broken one may be deaf to the signal that ends it.
@@ -513,7 +539,7 @@ agree() {
     cmp -s "$3/c.s" "$3/j.s"
 }
 
-files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10"
+files="self/check.j10 self/drive.j10 self/scan.j10 self/users.j10 self/header.j10 self/linemap.j10 self/ptree.j10"
 
 if [ "${1:-}" = fit ]; then
     if [ -n "${2:-}" ]; then
@@ -533,7 +559,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"
