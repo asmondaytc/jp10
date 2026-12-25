@@ -473,27 +473,38 @@ typedef struct {
     unsigned long long number;
 } ConstEntry;
 
-/* data total : i64 = 0, or an array with its starting values in braces:
- * data fruit : reads *u8[2] = { "Apple", pear } (stage 7) */
+/* A starting value in data: one value, or those between a pair of braces, of
+ * an array or a struct.  A struct names the field before each: { x = 1 } */
+typedef struct DataValue {
+    int line;                   /* of the value, or of its { */
+    char *field;                /* the name before its =, or NULL */
+    int in_braces;
+    struct DataValue *values;   /* the values in braces */
+    int nvalues;
+    Arg arg;                    /* or the one value */
+
+    /* Filled in by check.c: */
+    int place;                  /* which field of the struct it is */
+    int negative;
+    unsigned long long number;
+    TextEntry *text;            /* a string (which has no name) or a text name */
+} DataValue;
+
+/* data total : i64 = 0, or an array or a struct with its starting values in
+ * braces: data fruit : reads *u8[2] = { "Apple", pear } */
 typedef struct {
     char *name;
     int line;
     Type *type;
-    Arg init;
-    Arg *items;                 /* the values in braces */
-    int nitems;
-    int has_items;              /* written with braces */
+    DataValue value;
     int is_public;              /* in a library: marked public (stage 7) */
     const char *lib;            /* a copy of another library's public entry:
                                    that library's name; else NULL */
     const char *file;           /* the file it is written in */
 
     /* Filled in by check.c: */
-    int negative;
-    unsigned long long number;
-    int *item_negative;         /* each value in braces, if a number */
-    unsigned long long *item_number;
-    TextEntry **item_text;      /* each value, if a string or a text name */
+    long long size;
+    int align;
 } DataEntry;
 
 /* regs r12 n : i64 */

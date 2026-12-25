@@ -69,11 +69,10 @@ while IFS= read -r line; do
     n=$((n + 1))
 done < "$tmp/work"
 
-# Starting values for structs, which the C parser does not have yet: the dump of
-# the example in the paper, as it was read by hand.
-JP10_STRUCTVALS=1 ./self/parse self/vals/paper.j10 > "$tmp/j.out" 2>&1
+# The dump of the example in the paper on starting values, as it was read by hand.
+./self/parse self/vals/paper.j10 > "$tmp/j.out" 2>&1
 if ! cmp -s "$tmp/j.out" self/vals/paper.dump; then
-    echo "differ: self/vals/paper.j10, with JP10_STRUCTVALS=1"
+    echo "differ: self/vals/paper.j10, and its dump written by hand"
     fail=1
 fi
 

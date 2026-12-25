@@ -213,6 +213,35 @@ static void dump_arg(const Arg *a, int d)
     dump_arg_tail(a, d + 1);
 }
 
+/* A starting value in data, or those in its braces. */
+static void dump_value(const DataValue *v, int d)
+{
+    int i;
+
+    if (!v->in_braces) {
+        dump_arg(&v->arg, d + 1);
+        return;
+    }
+    for (i = 0; i < v->nvalues; i++) {
+        const DataValue *one = &v->values[i];
+
+        if (one->field != NULL) {
+            indent(d);
+            printf("field %s %d\n", one->field, one->line);
+        }
+        indent(d);
+        if (!one->in_braces) {
+            printf("item\n");
+            dump_value(one, d);
+            continue;
+        }
+        printf("open %d\n", one->line);
+        dump_value(one, d + 1);
+        indent(d);
+        printf("close\n");
+    }
+}
+
 static void dump_cond(const Cond *c, int d)
 {
     int i;
@@ -488,22 +517,15 @@ static void dump_program(const Program *prog)
     }
     for (i = 0; i < prog->ndatas; i++) {
         const DataEntry *e = &prog->datas[i];
-        int k;
 
         printf("data %s %d", e->name, e->line);
         if (e->is_public)
             printf(" public");
         putchar('\n');
         dump_type(e->type, 1);
-        if (e->has_items) {
-            for (k = 0; k < e->nitems; k++) {
-                printf("  item\n");
-                dump_arg(&e->items[k], 2);
-            }
-        } else {
+        if (!e->value.in_braces)
             printf("  init\n");
-            dump_arg(&e->init, 2);
-        }
+        dump_value(&e->value, 1);
     }
     for (i = 0; i < prog->nbufs; i++)
         dump_buf("buffer", &prog->bufs[i]);

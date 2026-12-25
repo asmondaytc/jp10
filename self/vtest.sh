@@ -1,24 +1,24 @@
 #!/bin/sh
-# self/vtest.sh - starting values for structs, behind their switch.
+# self/vtest.sh - starting values for structs.
 #
 #   sh self/vtest.sh [TRANSLATOR]
 #
-# JP10_STRUCTVALS=1 turns them on in self/check and self/parse.  ./jp10 does not
-# have them yet, so there is nothing to compare with: what is wanted is written
-# down here and in self/vals/, from the paper on starting values, and random
-# structs are compared with what gcc makes of the same values.  When main has the
-# C side the switch goes, and self/atest.sh and self/ctest.sh compare the two.
+# What is wanted is written down here and in self/vals/, from the paper on
+# starting values, and random structs are compared with what gcc makes of the same
+# values.  The messages, and the .s, have to be those of ./jp10 too.  self/fuzz.sh
+# vals compares the two on random values, right and wrong.
 # DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="$PWD/self/scratch"
 tr=$PWD/${1:-self/check}
+c=$PWD/jp10
 if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_STRUCTVALS
+unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/v.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -32,7 +32,6 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-on() { JP10_STRUCTVALS=1 "$@"; }
 
 mkdir "$t/bin"
 cat > "$t/bin/as" << 'END'
@@ -46,12 +45,19 @@ exec /usr/bin/as "$@"
 END
 chmod +x "$t/bin/as"
 # assembly FILE OUT: the .s of a build, and what the build says
-assembly() { AS_SAVE=$2 PATH="$t/bin:$PATH" on "$tr" build "$1" 2>&1; }
+assembly() { AS_SAVE=$2 PATH="$t/bin:$PATH" "$tr" build "$1" 2>&1; }
+# as_c NAME FILE: ./jp10 writes the same .s, which is OUT of the last assembly
+as_c() {
+    AS_SAVE=$t/c.s PATH="$t/bin:$PATH" "$c" build "$2" > "$t/c.said" 2>&1
+    is "$1, as ./jp10" "same" "$(cmp "$t/c.s" "$3" > /dev/null 2>&1 && cmp -s "$t/c.said" "$t/said" && echo same)"
+    rm -f "$t/c.s"
+}
 
 # The example of the paper, to the byte, and a program with values of every sort.
 cp self/vals/*.j10 "$t/"
 assembly "$t/paper.j10" "$t/paper.out" > "$t/said"
 is "the paper's example builds" "0 " "$? $(cat "$t/said")"
+as_c "the paper's example" "$t/paper.j10" "$t/paper.out"
 is "its data is that of the paper" "$(cat self/vals/paper.s)" \
     "$(awk '$1 == ".data" { on = 1; next } $1 == ".section" || $1 == ".text" { on = 0 } on' "$t/paper.out")"
 "$t/paper"
@@ -61,11 +67,12 @@ for mode in plain check test both; do
     junk=0
     case $mode in check | both) flag=--check ;; esac
     case $mode in test | both) junk=1 ;; esac
-    JP10_TEST_BUILD=$junk on "$tr" build $flag "$t/vals.j10" > "$t/said" 2>&1
+    JP10_TEST_BUILD=$junk "$tr" build $flag "$t/vals.j10" > "$t/said" 2>&1
     "$t/vals" > "$t/out" 2>&1
     is "every sort of value, $mode" "0 $(cat self/vals/vals.expected)" "$? $(cat "$t/out")"
 done
-assembly "$t/vals.j10" "$t/vals.out" > /dev/null
+assembly "$t/vals.j10" "$t/vals.out" > "$t/said"
+as_c "every sort of value" "$t/vals.j10" "$t/vals.out"
 is "a text only a field holds is written" 1 "$(grep -c '^valslib.mine:$' "$t/vals.out")"
 is "a text only used for its length is not" 0 "$(grep -c '^length:$' "$t/vals.out")"
 # The strings have their numbers in the order of the fields, not of the values.
@@ -83,6 +90,7 @@ for seed in $(seq 1 "${VTEST_SEEDS:-25}"); do
     as "$t/rnd.s" -o "$t/rnd.o" && objcopy --wildcard --globalize-symbol 'v[0-9]*' "$t/rnd.o" \
         && gcc -w -no-pie "$t/rnd.c" "$t/rnd.o" -o "$t/rnd" && "$t/rnd" > "$t/out"
     is "random structs $seed" "0 " "$? $(grep differ "$t/out")$(grep error "$t/said")"
+    as_c "random structs $seed" "$t/rnd.j10" "$t/rnd.s"
     compared=$((compared + $(tail -n 1 "$t/out" | cut -d ' ' -f 1)))
 done
 is "the random structs had values" yes "$([ "$compared" -ge $((${VTEST_SEEDS:-25} * 20)) ] && echo yes)"
@@ -126,13 +134,15 @@ END
 # wrong NAME DATA LINE MESSAGE: both lines of the message, after "error: ".
 wrong() {
     program "$2" > "$t/w.j10"
-    got=$(cd "$t" && on "$tr" check w.j10 2>&1)
+    got=$(cd "$t" && "$tr" check w.j10 2>&1)
     is "$1" "1 w.j10:$3: error: $4" "$? $got"
+    is "$1, as ./jp10" "$(cd "$t" && "$c" check w.j10 2>&1)" "$got"
 }
 right() {
     program "$2" > "$t/w.j10"
-    got=$(cd "$t" && on "$tr" build w.j10 2>&1)
-    is "$1" "0 " "$? $got"
+    assembly "$t/w.j10" "$t/w.s" > "$t/said"
+    is "$1" "0 " "$? $(cat "$t/said")"
+    as_c "$1" "$t/w.j10" "$t/w.s"
 }
 
 names='    Name every field of a struct, as in: { x = 1, y = 2 }.  The values of an array have no names.'
@@ -306,7 +316,7 @@ wrong '1,000 deep' "k : i64[1] = $deep" 21 "k[0] is i64, so it has one starting 
 # the field.
 program 'p : Pair = { x = nope, y = ONE }
         a : i64[2] = { 1, gone }' > "$t/w.j10"
-is "names" "21 nope 22 gone" "$(cd "$t" && on "$tr" names w.j10 | awk '{ gsub(/[^A-Za-z0-9]+/, " "); print }' | grep -o '[0-9]* *\(nope\|gone\)\|\(nope\|gone\) *[0-9]*' | awk '{ if ($1 ~ /^[0-9]+$/) print $1, $2; else print $2, $1 }' | tr '\n' ' ' | sed 's/ $//')"
+is "names" "21 nope 22 gone" "$(cd "$t" && "$tr" names w.j10 | awk '{ gsub(/[^A-Za-z0-9]+/, " "); print }' | grep -o '[0-9]* *\(nope\|gone\)\|\(nope\|gone\) *[0-9]*' | awk '{ if ($1 ~ /^[0-9]+$/) print $1, $2; else print $2, $1 }' | tr '\n' ' ' | sed 's/ $//')"
 
 # users: a field is no use of a constant with its name.  Its value is one, and so
 # is the type before the =.
@@ -343,7 +353,11 @@ function start {
     call exit(1)
 }
 END
-lines() { (cd "$t/u" && on "$tr" users "$1" . 2>&1) | grep -o 'uses\.j10:[0-9]*' | cut -d : -f 2 | sort -nu | tr '\n' ' '; }
+lines() { (cd "$t/u" && "$tr" users "$1" . 2>&1) | grep -o 'uses\.j10:[0-9]*' | cut -d : -f 2 | sort -nu | tr '\n' ' '; }
+for name in size Item more top; do
+    is "users $name, as ./jp10" "$(cd "$t/u" && "$c" users $name . 2>&1; echo $?)" "$(cd "$t/u" && "$tr" users $name . 2>&1; echo $?)"
+done
+is "names, as ./jp10" "$(cd "$t" && "$c" names w.j10 2>&1; echo $?)" "$(cd "$t" && "$tr" names w.j10 2>&1; echo $?)"
 is "users of a constant" "7 18 19 " "$(lines size)"
 is "users of a struct" "8 9 " "$(lines Item)"
 
@@ -361,18 +375,7 @@ function start {
 END
 is "more than 1 GiB" "w.j10:3: error: data and buffers come to more than 1 GiB with k
     Together they may be at most 1073741824 bytes, so that named variables stay at their fixed low addresses.
-1" "$(cd "$t" && on "$tr" check w.j10 2>&1; echo $?)"
-awk 'BEGIN {
-    print "program big\nstruct  Row { name: reads *u8, a: i32, b: i32 }\ndata    rows : Row[100000] = {"
-    for (i = 0; i < 100000; i++) printf "    { b = %d, name = \"n%d\" }%s\n", i, i, i < 99999 ? "," : " }"
-    print "functions\n    start()\ncode\nfunction start {\n    call exit(0)\n}"
-}' > "$t/big.j10"
-is "100,000 structs in 1 GB" "0 100000" \
-    "$( (ulimit -v 1048576 && JP10_STRUCTVALS=1 exec timeout 60 "$tr" asm "$t/big.j10") > "$t/out" 2>&1; echo $? $(grep -c '\.quad  *\.Lstr' "$t/out"))"
-
-# With the switch off nothing of it is there.
-program 'p : Pair = { x = 1 }' > "$t/w.j10"
-is "the switch is off" "$(cd "$t" && "$OLDPWD/jp10" check w.j10 2>&1)" "$(cd "$t" && "$tr" check w.j10 2>&1)"
+1" "$(cd "$t" && "$tr" check w.j10 2>&1; echo $?)"
 
 echo "vals $n"
 echo "vals-compared $compared"

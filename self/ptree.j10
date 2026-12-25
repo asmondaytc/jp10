@@ -174,14 +174,12 @@ struct  public Expr {
             line: i64
             type: *Type
             init: Arg
-            items: *Arg
-            nitems: i64
             has_items: i64
             is_public: i64
             negative: i64
             number: u64
             is_read: i64                 # for jp10 notes: something reads it
-            top: *Value                  # with vals_on: braces, a struct or a text
+            top: *Value                  # braces, a struct, an array or a text
         }
         # A starting value: arg, or with braced the n values in its braces.
         public Value {
@@ -357,8 +355,6 @@ data    public file : *u8 = 0
         public prog_name : reads *u8 = 0
         public prog_line : i64 = 0
         public_entry : i64 = 0
-        # Starting values for structs: off until ./jp10 has them.
-        public vals_on : i64 = 0
         # trap: off until ./jp10 has it.  In word_names and instead_names it and ud2
         # have a space in front until trap_words, so that no word is one of them.
         public trap_on : i64 = 0
@@ -401,9 +397,6 @@ data    public file : *u8 = 0
         fields : *Field = 0
         nfields : i64 = 0
         field_room : i64 = 0
-        items : *Arg = 0
-        nitems : i64 = 0
-        item_room : i64 = 0
         public decls : *Decl = 0
         public ndecls : i64 = 0
         decl_room : i64 = 0
@@ -895,9 +888,8 @@ functions
     parse_data()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, datas, ndatas, data_room
-        changes items, nitems, item_room, nesting
+        changes nesting
         uses    ntoks, toks, file, public_entry
-        uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffer()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -930,9 +922,8 @@ functions
     parse_datas()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, datas, ndatas, data_room
-        changes items, nitems, item_room, nesting
+        changes nesting
         uses    ntoks, toks, file, is_library
-        uses    vals_on
         uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffers()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
@@ -1226,10 +1217,8 @@ functions
         changes consts, nconsts, const_room, structs, nstructs, struct_room
         changes datas, ndatas, data_room, bufs, nbufs, buf_room
         changes texts, ntexts, text_room, fields, nfields, field_room
-        changes items, nitems, item_room
         changes decls, ndecls, decl_room, uses_c
         changes funcs, nfuncs, func_room, arg_buf, op_buf, nesting
-        uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
         uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     public reset_tree()
@@ -1241,7 +1230,6 @@ functions
         changes consts, nconsts, const_room, structs, nstructs, struct_room
         changes datas, ndatas, data_room, bufs, nbufs, buf_room
         changes texts, ntexts, text_room, fields, nfields, field_room
-        changes items, nitems, item_room
         changes decls, ndecls, decl_room, sys, nsys, sys_room
         changes funcs, nfuncs, func_room, nesting
     public write_dump()
@@ -3468,7 +3456,7 @@ function parse_start {
         mov punct_at(0, '{'), brace
         mov text_pointer(ent0.type), words
         mov ent0.type, ty
-        if brace = 0 && words = 0 && ty.letter != 's' {
+        if brace = 0 && words = 0 && ty.letter != 's' && ty.letter != 'a' {
             mov 0, yes
             return
         }
@@ -3511,8 +3499,6 @@ function parse_data {
           k : i64
           flag : i64
           eln : i64
-          np : i64
-          aty : *Type
 
     preserve rbx, r12-r15 {
         lea slot, rp
@@ -3544,69 +3530,8 @@ function parse_data {
             call error_name2(eln, "", nm, " has no starting value\n    Write it as: ", nm, " : TYPE = 0.  Space without a starting value goes in buffers.\n")
         }
         call bump()
-        if vals_on = 1 {
-            mov parse_start(nm, ent), flag
-            if flag = 1 {
-                call expect_end("the value", "Put each entry on a line of its own.")
-                inc ndatas
-                return
-            }
-        }
-        mov punct_at(0, '{'), flag
-        if flag = 1 {
-            call bump()
-            mov 1, ent.has_items
-            mov 0, items
-            mov 0, nitems
-            mov 0, item_room
-            loop {
-                call skip_nl()
-                mov punct_at(0, '}'), flag
-                if flag = 1 {
-                    if nitems = 0 {
-                        mov cur_line(), eln
-                        call error_name2(eln, "", nm, " has no values between the braces\n    Give one value for each item, or put ", nm, " in buffers, where it starts as zero.\n")
-                    }
-                }
-                mov nitems, i
-                mov items as *u8, raw
-                lea item_room, rp
-                mov sizeof(Arg), el
-                mov grow(raw, i, rp, el), raw
-                mov raw as *Arg, items
-                lea items[i], ap via rdx
-                call parse_operand("a value", ap)
-                mov ap.npath, np
-                mov ap.as_type, aty
-                mov ap.kind, k
-                mov 0, flag
-                if np > 0 { mov 1, flag }
-                if aty != 0 { mov 1, flag }
-                if k = A_BYTES { mov 1, flag }
-                if k = A_LEN { mov 1, flag }
-                if flag = 1 {
-                    mov ap.line, eln
-                    call error_name(eln, "a starting value of ", nm, " must be a number, a constant, a string or a name from text\n    The translator stores it as it is.\n")
-                }
-                inc nitems
-                mov punct_at(0, '}'), flag
-                if flag = 1 {
-                    call bump()
-                    break
-                }
-                mov punct_at(0, ','), flag
-                if flag = 0 {
-                    mov cur_line(), eln
-                    call error_expect(eln, ", or } after a value of ", nm, "Separate the values with commas, and end them with }.")
-                }
-                call bump()
-            }
-            mov items, ent.items
-            mov nitems, ent.nitems
-            mov 0, items
-            mov 0, nitems
-            mov 0, item_room
-        } else {
+        mov parse_start(nm, ent), flag
+        if flag = 0 {
             lea ent.init, ap
             call parse_operand("a value", ap)
             mov ap.kind, k
@@ -8395,18 +8320,15 @@ function dump_value {
 
 function dump_datas {
     regs rbx i : i64
-          r12 k : i64
-          r13 de : *DataEntry
-          r14 ap : *Arg
-          r15 vals : *Arg
-          rbp f : i64
+          r12 de : *DataEntry
+          r13 ap : *Arg
+          r14 f : i64
     stack ln : i64
           nm : reads *u8
-          n : i64
           ty : *Type
           one : *Value
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, r12-r14 {
         mov 0, i
         loop {
             cmp ndatas, i
@@ -8431,23 +8353,9 @@ function dump_datas {
                 inc i
                 continue
             }
-            if f != 0 {
-                mov de.items, vals
-                mov de.nitems, n
-                mov 0, k
-                loop {
-                    cmp n, k
-                    jge break
-                    call put("  item\n")
-                    lea vals[k], ap via rdx
-                    call dump_arg(ap, 2)
-                    inc k
-                }
-            } else {
-                call put("  init\n")
-                lea de.init, ap
-                call dump_arg(ap, 2)
-            }
+            call put("  init\n")
+            lea de.init, ap
+            call dump_arg(ap, 2)
             inc i
         }
     }
@@ -9374,9 +9282,6 @@ function reset_tree {
     mov 0, fields
     mov 0, nfields
     mov 0, field_room
-    mov 0, items
-    mov 0, nitems
-    mov 0, item_room
     mov 0, decls
     mov 0, ndecls
     mov 0, decl_room

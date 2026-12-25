@@ -33,7 +33,7 @@ is() {
     failed=$((failed + 1))
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-on() { JP10_NOTES=1 JP10_STRUCTVALS=1 "$@"; }
+on() { JP10_NOTES=1 "$@"; }
 
 mkdir "$t/w"
 cd "$t/w" || exit 2

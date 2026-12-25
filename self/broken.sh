@@ -76,8 +76,8 @@ rows() {
     # The data, buffers and text sections
     row data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
     row data put_item 'if te != 0 {' 'if size0 = 99 {'
-    row data number_data 'inc n0' ''
-    row data number_data 'if te != 0 { mov 1, te.used }' ''
+    row data start_walk 'inc lo0.strings' ''
+    row data start_walk 'if te != 0 { mov 1, te.used }' ''
     row data take_move 'mov 1, te.used' ''
     row data stack_as_reg 'mov 1, te.used' ''
     row data put_texts 'if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {' 'if i >= 0 {'
@@ -85,7 +85,7 @@ rows() {
     row argslib put_texts 'if ent.used != 0 || lo0.alone != 0 || lo0.all != 0 {' 'if ent.used != 0 {'
     row argslib put_data 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
     row argslib put_bufs 'mov sym_name(p0, ent.name, ent.is_public), nm' 'mov ent.name, nm'
-    # Starting values for structs, behind their switch
+    # Starting values for structs
     row vals start_walk 'if y = 1 { break }' 'if j = i { break }'
     row vals start_walk 'if y = 1 { break }' 'if (y = 1 && what0 != START_COUNT) || (j = i && what0 = START_COUNT) { break }'
     row vals start_walk 'call start_walk(lo0, one, fty, what0)' 'if one != 0 { call start_walk(lo0, one, fty, what0) }'
@@ -109,7 +109,9 @@ rows() {
     row vals parse_braces 'if flag = 0 && k != T_EOF {' 'if k != T_EOF {'
     row vals parse_start "if ty.letter = 's' { mov 1, empty }" 'mov 1, empty'
     row vals parse_start 'if top.arg.kind = A_STRING && words = 0 {' 'if top.arg.kind = 99 {'
-    row vals parse_data 'if vals_on = 1 {' 'if vals_on >= 0 {'
+    row vals parse_start " && ty.letter != 'a'" ''
+    row vals parse_start " && ty.letter != 's'" ''
+    row vals parse_start ' && words = 0 && ty' ' && words >= 0 && ty'
     # trap, behind its switch
     row trap lower_block 'call gop0("ud2")' ''
     row trap lower_block 'call gop0("ud2")' 'call gop0("int3")'

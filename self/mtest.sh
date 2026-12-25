@@ -7,7 +7,8 @@
 # is what ./jp10 took once (0.4 GB now).  What is printed has to be ./jp10's.  regs once took 11 GB:
 # a list copied for each line of it, and no state of the register walk ever given
 # back.  notes has to do with the same.  Then check of one function of 30,000
-# lines, since what a statement takes has to come back before its function ends.
+# lines, since what a statement takes has to come back before its function ends, and
+# build of 100,000 structs with starting values.
 # self/broken.sh gives a TRANSLATOR to try.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -48,6 +49,21 @@ awk 'BEGIN {
     print "    call exit(0)\n}"
 }' > "$d/long.j10"
 same check "$d/long.j10"
+# 100,000 structs with starting values
+awk 'BEGIN {
+    print "program big\nstruct  Row { name: reads *u8, a: i32, b: i32 }\ndata    rows : Row[100000] = {"
+    for (i = 0; i < 100000; i++) printf "    { b = %d, name = \"n%d\" }%s\n", i, i, i < 99999 ? "," : " }"
+    print "functions\n    start()\ncode\nfunction start {\n    call exit(0)\n}"
+}' > "$d/big.j10"
+# (Not asm: ./jp10 takes 45 seconds to list them.)
+cases=$((cases + 1))
+./jp10 build "$d/big.j10" > "$d/c.out" 2>&1 && mv "$d/big" "$d/big.c"
+(ulimit -v 1048576; exec timeout 60 "./$J" build "$d/big.j10") > "$d/j.out" 2>&1
+if [ ! -s "$d/big.c" ] || ! cmp -s "$d/big.c" "$d/big" || ! cmp -s "$d/c.out" "$d/j.out"; then
+    fail=$((fail + 1))
+    echo "FAIL build of 100,000 structs in 1 GB"
+    head -n 5 "$d/j.out"
+fi
 # ./jp10 has no notes yet: they only have to come, in the same 1 GB.
 cases=$((cases + 1))
 (export JP10_NOTES=1; ulimit -v 1048576; exec timeout 60 "./$J" notes self/check.j10) > "$d/j.out" 2> "$d/j.err"

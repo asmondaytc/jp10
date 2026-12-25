@@ -94,7 +94,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9
     uses_in(rdi f: *File, rsi name: reads *u8, rdx np: *i64)
         returns rax lines: *i64
-        uses    vals_on, sections, askcall_on
+        uses    sections, askcall_on
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     show_line(rdi s: *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -115,7 +115,7 @@ functions
         changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
         returns rax yes: i64
-        uses    sections, kinds, work_check, vals_on, askcall_on
+        uses    sections, kinds, work_check, askcall_on
         changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     uses_it(rdi f: *File, rsi lib: *File)
@@ -715,7 +715,7 @@ function uses_in {
             inc i
             cmp f0.nwords, i
             jge break
-            if w.before = '\n' && vals_on = 1 {
+            if w.before = '\n' {
                 mov 0, k
                 loop {
                     preserve rcx { mov is_name(f0, w, sections[k]), y }

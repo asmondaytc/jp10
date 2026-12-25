@@ -144,7 +144,7 @@ echo "memory"
 report mtest 1
 echo "the line map"
 report ltest 1
-echo "starting values for structs, with their switch on"
+echo "starting values for structs"
 report vtest 1
 echo "else if, with its switch on"
 report etest 1

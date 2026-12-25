@@ -4,8 +4,9 @@
 #   sh self/fuzz.sh KIND [COUNT] [SEED]
 #
 # KIND is c, calls of C with arguments of every size and from every place,
-# math, the instructions on whole numbers, or dec, all that takes decimals:
-# instructions, tests, preserve, and calls of C and of our own.  COUNT is 500
+# math, the instructions on whole numbers, dec, all that takes decimals:
+# instructions, tests, preserve, and calls of C and of our own, or vals, the
+# starting values of data, in braces and out of them (self/vals/fuzz.awk).  COUNT is 500
 # unless it is given, and SEED is 1: the same seed makes the same programs.
 # FUZZ_MODE=check is with --check, FUZZ_MODE=test is the test build, and
 # FUZZ_MODE=both is the two together.  Each is given
@@ -44,8 +45,8 @@ kind=${1:-}
 count=${2:-500}
 seed=${3:-1}
 case $kind in
-    c | math | dec) ;;
-    *) echo "usage: sh self/fuzz.sh c|math|dec [COUNT] [SEED]" >&2; exit 2 ;;
+    c | math | dec | vals) ;;
+    *) echo "usage: sh self/fuzz.sh c|math|dec|vals [COUNT] [SEED]" >&2; exit 2 ;;
 esac
 case ${FUZZ_MODE:-} in
     '' | check | test | both) ;;
@@ -62,6 +63,9 @@ while [ "$i" -lt "$count" ]; do
     i=$((i + 1))
 done
 
+if [ "$kind" = vals ]; then
+    awk -v count="$count" -v seed="$seed" -v top="$tmp" -f self/vals/fuzz.awk
+else
 awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
     # 0 to n - 1.  Not rand(), which differs from one awk to another.
     function r(n) { state = (state * 16807) % 2147483647; return int(state / 7) % n }
@@ -388,6 +392,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         for (at = 0; at < count; at++) program(at)
     }
 '
+fi
 
 i=0
 while [ "$i" -lt "$count" ]; do

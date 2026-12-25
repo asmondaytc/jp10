@@ -1058,7 +1058,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on, calltest_on, askcall_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, trap_on, elseif_on, calltest_on, askcall_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -1092,7 +1092,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, vals_on, trap_on, elseif_on, calltest_on, askcall_on
+        uses    allow_lib, trap_on, elseif_on, calltest_on, askcall_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1204,10 +1204,6 @@ functions
         changes rcx, rdx, rdi
     bad_fit(rdi path: *u8, rsi ln: i64, rdx minus: i64, rcx val: u64, r8 nm: reads *u8, r9 ty: *Type, r10 item: i64)
         returns never
-    check_data_array(rdi p: *Prog, rsi d: *DataEntry)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11
-        changes working
-        uses    word_names, hold_on
     # Starting values in braces, for a struct or for a text.
     text_type(rdi ty: *Type)
         returns rax yes: i64
@@ -2721,7 +2717,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on, calltest_on, askcall_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, trap_on, elseif_on, calltest_on, askcall_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -3386,9 +3382,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         uses    gas_on
-    number_data(rdi p: *Prog, rsi n: i64)
-        returns rax next: i64
-        changes rcx, rdx, rsi, rdi, r11
     put_head(rdi name: reads *u8, rsi size: i64, rdx align: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -6766,180 +6759,6 @@ function bad_fit {
     }
 }
 
-function check_data_array {
-    regs rbx prog : *Prog
-          r12 d0 : *DataEntry
-          r13 items : *Arg
-          r14 ap : *Arg
-          r15 i : i64
-          rbp path0 : *u8
-          r8 negp : *i64
-          r9 textp : *reads *u8
-          r10 valp : *u64
-    stack nm : reads *u8
-          spell : reads *u8
-          dtxt : reads *u8
-          ty : *Type
-          item : *Type
-          inner : *Type
-          line : i64
-          cnt : i64
-          ni : i64
-          idx : i64
-          y : i64
-          k : i64
-          skip : i64
-          ro : i64
-          bits : i64
-          letter : i64
-          minus : i64
-          val : u64
-          drop : u64
-          tent : *TextEntry
-
-    preserve rbx, rbp, r12-r15 {
-        mov p, prog
-        mov d, d0
-        mov prog.path, path0
-        mov d0.name, nm
-        mov d0.line, line
-        mov d0.type, ty
-        mov type_text(ty), spell
-        mov ty.letter, k via rax
-        if k != 'a' {
-            call eprint(path0, ":", line, ": error: ", nm, " is ", spell, ", so it has one starting value, not braces\n    Only an array takes its values in braces.  Write it as: ", nm, " : ", spell, " = 0\n")
-            call exit(1)
-        }
-        mov d0.has_items, y
-        if y = 0 {
-            call eprint(path0, ":", line, ": error: ", nm, " is an array, so its starting values go in braces\n    Write one for each item, as in: ", nm, " : ", spell, " = { 1, 2, ... }.  An array that starts as zeros goes in buffers.\n")
-            call exit(1)
-        }
-        mov ty.to, item via rax
-        mov item.letter, letter via rax
-        mov 0, y
-        if letter = 's' { mov 1, y }
-        if letter = 'a' { mov 1, y }
-        if y = 1 {
-            call eprint(path0, ":", line, ": error: ", nm, " is an array of structs, which cannot have starting values yet\n    Put it in buffers, where it starts as zeros, and fill it in start.\n")
-            call exit(1)
-        }
-        mov is_pointer(item), y
-        if y = 1 {
-            mov item.ro, ro via rax
-            mov item.to, inner via rax
-            mov inner.letter, letter via rax
-            mov inner.bits, bits via rax
-            mov 0, y
-            if ro != 0 {
-                if letter = 'u' {
-                    if bits = 8 { mov 1, y }
-                }
-            }
-            if y = 0 {
-                mov type_text(item), spell
-                call eprint(path0, ":", line, ": error: an array of ", spell, " in data can only start as zeros\n    Put ", nm, " in buffers.  Only an array of reads *u8 takes strings and text names.\n")
-                call exit(1)
-            }
-        }
-        mov d0.nitems, ni
-        mov ty.count, cnt via rax
-        if ni != cnt {
-            mov ni, idx
-            dec idx
-            if ni >= cnt { mov cnt, idx }
-            mov d0.items, items
-            lea items[idx], ap
-            mov ap.line, line
-            call eprint(path0, ":", line, ": error: ", nm, " has ", cnt, " items but ", ni, " starting values\n    Give exactly one value for each item.\n")
-            call exit(1)
-        }
-        mov d0.items, items
-        mov 0, i
-        loop {
-            cmp ni, i
-            jge break
-            lea items[i], ap
-            mov 0, skip
-            mov is_pointer(item), y
-            if y = 1 {
-                mov ap.kind, k
-                if k = A_STRING { mov 1, skip }
-                if skip = 0 {
-                    mov ap.negative, minus
-                    if k = A_NAME {
-                        if minus = 0 {
-                            mov ap.name, spell
-                            mov find_lit(prog, spell), tent
-                            if tent != 0 { mov 1, skip }
-                            if skip = 0 {
-                                mov global_line(prog, spell), y
-                                if y = 0 {
-                                    mov ap.line, line
-                                    call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or add it to the text section.\n")
-                                    call exit(1)
-                                }
-                            }
-                        }
-                    }
-                }
-                if skip = 0 {
-                    mov ap.line, line
-                    call eprint(path0, ":", line, ": error: a starting value of ", nm, " must be a string or a name from text\n    ", nm, " holds reads pointers to text.\n")
-                    call exit(1)
-                }
-            }
-            if skip = 0 {
-                mov is_decimal(item), y
-                if y = 1 {
-                    lea minus, negp
-                    lea dtxt, textp
-                    mov decimal_constant_of(prog, ap, negp, textp), y
-                    if y = 0 {
-                        mov ap.line, line
-                        mov type_text(item), spell
-                        call eprint(path0, ":", line, ": error: a starting value of ", nm, " must be a decimal, such as 0.0\n    ", nm, " holds ", spell, ".\n")
-                        call exit(1)
-                    }
-                    mov item.bits, bits via rax
-                    mov ap.line, line
-                    mov decimal_bits(path0, line, minus, dtxt, bits), drop
-                    mov 1, skip
-                }
-            }
-            if skip = 0 {
-                mov ap.kind, k
-                if k = A_STRING {
-                    mov ap.line, line
-                    mov ty.count, cnt via rax
-                    call eprint(path0, ":", line, ": error: ", nm, " holds numbers, so a string cannot go in it\n    For strings, declare it as reads *u8[", cnt, "].\n")
-                    call exit(1)
-                }
-                lea minus, negp
-                lea val, valp
-                mov constant_of(prog, ap, negp, valp), y
-                if y = 0 {
-                    mov ap.name, spell
-                    mov ap.line, line
-                    mov global_line(prog, spell), y
-                    if y != 0 {
-                        call eprint(path0, ":", line, ": error: a starting value of ", nm, " must be a constant, but ", spell, " is not one\n    Write a number, a character or the name of a const.\n")
-                        call exit(1)
-                    }
-                    call eprint(path0, ":", line, ": error: ", spell, " is not declared\n    Check the spelling, or declare it in the const section.\n")
-                    call exit(1)
-                }
-                mov fits_num(minus, val, item), y
-                if y = 0 {
-                    mov ap.line, line
-                    call bad_fit(path0, line, minus, val, nm, item, 1)
-                }
-            }
-            inc i
-        }
-    }
-}
-
 # reads *u8.
 function text_type {
     regs rcx to : *Type
@@ -7514,7 +7333,6 @@ function each_data {
             mov ent.line, line
             mov ent.name, nm
             call resolve_type(prog, ty, 1)
-            mov ty.letter, k via rax
             if ent.top != 0 {
                 mov 0, here.up
                 mov nm, here.name via rax
@@ -7533,42 +7351,22 @@ function each_data {
                 inc i
                 continue
             }
-            if k = 's' {
-                call eprint(path0, ":", line, ": error: ", nm, " is a struct, and data holds numbers, pointers and arrays of them\n    Put ", nm, " in buffers, where everything starts as zero.\n")
-                call exit(1)
-            }
-            mov ent.has_items, y
             mov 0, done
-            if k = 'a' { mov 1, done }
-            if y != 0 { mov 1, done }
-            if done = 1 {
-                call check_data_array(prog, ent)
-                mov type_size(prog, ty), sz
-                mov type_align(prog, ty), al
-                add sz, total
-                add al, total
-                if total > MAX_OBJECT {
-                    call eprint(path0, ":", line, ": error: data and buffers come to more than 1 GiB with ", nm, "\n    Together they may be at most ", MAX_OBJECT, " bytes, so that named variables stay at their fixed low addresses.\n")
+            mov is_decimal(ty), y
+            if y = 1 {
+                lea ent.init, ap
+                lea minus, negp
+                lea dtxt, textp
+                mov decimal_constant_of(prog, ap, negp, textp), y
+                if y = 0 {
+                    mov type_text(ty), spell
+                    call eprint(path0, ":", line, ": error: the starting value of ", nm, " must be a decimal, such as 0.0\n    ", nm, " is ", spell, ".\n")
                     call exit(1)
                 }
-            }
-            if done = 0 {
-                mov is_decimal(ty), y
-                if y = 1 {
-                    lea ent.init, ap
-                    lea minus, negp
-                    lea dtxt, textp
-                    mov decimal_constant_of(prog, ap, negp, textp), y
-                    if y = 0 {
-                        mov type_text(ty), spell
-                        call eprint(path0, ":", line, ": error: the starting value of ", nm, " must be a decimal, such as 0.0\n    ", nm, " is ", spell, ".\n")
-                        call exit(1)
-                    }
-                    mov ty.bits, bits via rax
-                    mov decimal_bits(path0, line, minus, dtxt, bits), ent.number
-                    mov 0, ent.negative
-                    mov 1, done
-                }
+                mov ty.bits, bits via rax
+                mov decimal_bits(path0, line, minus, dtxt, bits), ent.number
+                mov 0, ent.negative
+                mov 1, done
             }
             if done = 0 {
                 mov is_pointer(ty), y
@@ -38402,48 +38200,6 @@ function lower_func {
     }
 }
 
-# The strings in the braces of data get the first numbers.  A text that an
-# array holds is used.
-function number_data {
-    regs rbx p0 : *Prog
-          r12 n0 : i64
-          r13 i : i64
-          r14 ent : *DataEntry
-          r15 j : i64
-          rbp a : *Arg
-          rax te : *TextEntry
-
-    preserve rbx, rbp, r12-r15 {
-        mov p, p0
-        mov n, n0
-        mov 0, i
-        loop {
-            cmp p0.n_variable, i
-            jge break
-            mov p0.variable, ent
-            lea ent[i], ent
-            mov 0, j
-            loop {
-                cmp ent.nitems, j
-                jge break
-                mov ent.items, a
-                lea a[j], a
-                if a.kind = A_STRING {
-                    inc n0
-                    mov n0, a.label
-                }
-                if a.kind = A_NAME {
-                    mov find_lit(p0, a.name), te
-                    if te != 0 { mov 1, te.used }
-                }
-                inc j
-            }
-            inc i
-        }
-        mov n0, next
-    }
-}
-
 function put_head {
     regs rbx nm : reads *u8
           r12 n : i64
@@ -38675,13 +38431,10 @@ function put_data {
           r13 i : i64
           r14 ent : *DataEntry
           r15 size : i64
-          rbp j : i64
-          rax ty : *Type
-          rax a : *Arg
           rax nm : reads *u8
     stack whole : i64
 
-    preserve rbx, rbp, r12-r15 {
+    preserve rbx, r12-r15 {
         mov lo, lo0
         mov lo0.p, p0
         mov 0, i
@@ -38694,9 +38447,7 @@ function put_data {
             if lo0.begun = 0 { call gop0(".data") }
             mov 1, lo0.begun
             mov type_size(p0, ent.type), whole
-            mov ent.type, ty
-            if ty.letter = 'a' { mov ty.to, ty }
-            mov type_size(p0, ty), size
+            mov whole, size
             if ent.top != 0 { mov type_align(p0, ent.type), size }
             mov sym_name(p0, ent.name, ent.is_public), nm
             call put_head(nm, whole, size)
@@ -38705,19 +38456,7 @@ function put_data {
                 inc i
                 continue
             }
-            if ent.has_items = 0 {
-                call put_number(size, ent.negative, ent.number)
-            } else {
-                mov 0, j
-                loop {
-                    cmp ent.nitems, j
-                    jge break
-                    mov ent.items, a
-                    lea a[j], a
-                    call put_item(p0, a, size)
-                    inc j
-                }
-            }
+            call put_number(size, ent.negative, ent.number)
             inc i
         }
     }
@@ -38759,13 +38498,11 @@ function put_texts {
           r12 p0 : *Prog
           r13 i : i64
           r14 ent : *TextEntry
-          rbp j : i64
           r14 dat : *DataEntry
-          rax a : *Arg
           rax nm : reads *u8
     stack n : i64
 
-    preserve rbx, rbp, r12-r14 {
+    preserve rbx, r12-r14 {
         mov lo, lo0
         mov lo0.p, p0
         mov 0, i
@@ -38795,24 +38532,6 @@ function put_texts {
             if dat.top != 0 {
                 mov dat.line, lo0.start_line via rax
                 call start_walk(lo0, dat.top, dat.type, START_TEXTS)
-            }
-            mov 0, j
-            loop {
-                mov p0.variable, dat
-                lea dat[i], dat
-                cmp dat.nitems, j
-                jge break
-                mov dat.items, a
-                lea a[j], a
-                if a.kind = A_STRING {
-                    preserve rax {
-                        call note_line(lo0, dat.line)
-                        if lo0.begun = 0 { call put_rodata() }
-                        mov 1, lo0.begun
-                    }
-                    call put_string(a.label, a.bytes, a[0].len)
-                }
-                inc j
             }
             inc i
         }
@@ -38916,7 +38635,6 @@ function lower_funcs {
     preserve rbx, r12, r13 {
         mov lo, lo0
         mov lo0.p, p0
-        mov number_data(p0, lo0.strings), lo0.strings
         call count_starts(lo0)
         mov 0, i
         loop {
@@ -41622,11 +41340,6 @@ function start {
           built : i64
           shown0 : reads *u8
 
-    mov env_text("JP10_STRUCTVALS"), spell
-    if spell != 0 {
-        mov eq(spell, "1"), y
-        if y != 0 { mov 1, vals_on }
-    }
     mov env_text("JP10_TRAP"), spell
     if spell != 0 {
         mov eq(spell, "1"), y
