@@ -8,7 +8,7 @@
 # It runs self/rtest.sh, self/ptest.sh, self/dtest.sh, self/itest.sh,
 # self/utest.sh, self/htest.sh, self/ftest.sh, self/mtest.sh, self/ltest.sh,
 # self/vtest.sh, self/ctest.sh and self/atest.sh.  The last two take their files in parts, and JP10_JOBS parts
-# run at once (4 if not set).  The parts are the same for any number of jobs,
+# run at once: 4 if not set, and fewer when there is little memory (self/jobs.sh).  The parts are the same for any number of jobs,
 # and their counts are added up, so the totals are those of one run after
 # another.  The times of the readers and the parsers are only a rough guide:
 # other parts run too.
@@ -19,10 +19,7 @@ cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
 export TMPDIR="${TMPDIR:-self/scratch}"
 
-JOBS=${JP10_JOBS:-4}
-case $JOBS in
-    ''|0|*[!0-9]*) echo "self/test.sh: JP10_JOBS is a number from 1" >&2; exit 2 ;;
-esac
+JOBS=$(sh self/jobs.sh) || exit 2
 CPARTS=24
 APARTS=24
 

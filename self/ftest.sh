@@ -5,7 +5,7 @@
 #
 # Nothing is built, so a change that moves a line named there shows here, and not
 # only in a full run of self/broken.sh.  First the check itself, on rows that do
-# not fit and one that does.
+# not fit and one that does.  Last, the number of jobs of self/jobs.sh.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -49,4 +49,14 @@ else
     cat "$work/said"
     fail=1
 fi
+
+# How many jobs self/jobs.sh gives for a number of kB available.
+for row in '0 1' '2097151 1' '4194304 2' '6291455 2' '8388608 4' '30000000 4' 'x 1'; do
+    echo "MemAvailable: ${row% *} kB" > "$work/meminfo"
+    got=$(unset JP10_JOBS; sh self/jobs.sh "$work/meminfo" 2> "$work/said")
+    if [ "$got" != "${row#* }" ] || [ ! -s "$work/said" ]; then
+        echo "FAIL ${row% *} kB available gives $got jobs, not ${row#* }"
+        fail=1
+    fi
+done
 exit "$fail"

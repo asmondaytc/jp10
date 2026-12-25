@@ -9,7 +9,8 @@
 # program.  The two have to differ.  The copy as it is has to agree on every
 # test first, or a difference would say nothing.  It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
-# JP10_JOBS is how many run at once, 4 unless it is set.
+# JP10_JOBS is how many run at once: 4 unless it is set, and fewer when there is
+# little memory (self/jobs.sh).
 #
 # fit builds nothing: it says which rows can no longer be applied, and why, or how
 # many there are.  self/ftest.sh runs it in the gate.  The rows are those below, or
@@ -624,6 +625,7 @@ row() {
 }
 rows
 
+jobs=$(sh self/jobs.sh) || exit 2
 make -s self/where.j10 || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10 build "$top/whole/check.j10" || exit 2
@@ -634,7 +636,7 @@ for test in $(sort -u "$top/tests"); do
     fi
 done
 
-seq 1 "$n" | xargs -P "${JP10_JOBS:-4}" -I{} sh self/broken.sh one "$top" {} > "$top/said"
+seq 1 "$n" | xargs -P "$jobs" -I{} sh self/broken.sh one "$top" {} > "$top/said"
 sort "$top/said"
 caught=$(grep -c '^caught' "$top/said")
 echo "broken $n"
