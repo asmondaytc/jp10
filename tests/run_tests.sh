@@ -76,8 +76,20 @@ case $JP10 in /*) JP10_ABS=$JP10 ;; *) JP10_ABS=$PWD/$JP10 ;; esac    # for a te
 # jp10 regs comparison): every core, or JP10_JOBS.  1 runs them one after
 # another, as before.  A timed test never runs beside them: each of those
 # steps waits for all its jobs before the next test starts.
-JOBS=${JP10_JOBS:-$(nproc 2> /dev/null || echo 1)}
+# And never more than the memory there is now has room for, at 2 GB for each,
+# which is what a translator may take (limited, below): the kernel ended a
+# whole desktop once, when two runs had 24 of them at work.
+CORES=${JP10_JOBS:-$(nproc 2> /dev/null || echo 1)}
+case $CORES in ''|*[!0-9]*|0) CORES=1 ;; esac
+JP10_MEMORY=2097152         # KB
+memory_jobs() {     # CORES MEMINFO: how many at once
+    awk -v most="$1" -v each=$JP10_MEMORY '
+        /^MemAvailable:/ { n = int($2 / each); seen = 1 }
+        END { if (!seen || n > most) n = most; if (n < 1) n = 1; print n }' "$2"
+}
+JOBS=$(memory_jobs "$CORES" /proc/meminfo 2> /dev/null)
 case $JOBS in ''|*[!0-9]*|0) JOBS=1 ;; esac
+echo "jobs: $JOBS at once (at most $CORES; $(awk '/^MemAvailable:/ { printf "%.1f GB of memory is available", $2 / 1048576 }' /proc/meminfo 2> /dev/null), 2 GB for each)"
 
 # The quick run (make check, JP10_QUICK=1), for everyday work: every
 # program and failing program once, the random tests with small counts,
@@ -127,6 +139,21 @@ if ! grep -qaF "$(pwd -P)/lib/syscalls.j10" "$JP10"; then
     echo "    Run make here, which builds it again for this folder."
     exit 1
 fi
+
+# Every translator a test starts has a limit: one that runs away says "out of
+# memory" and fails its test, and nothing else on the computer is ended.
+# (Sanitizers reserve terabytes, so make sanitize has none.)
+limited() {     # FILE PROGRAM: FILE runs PROGRAM with the limit
+    printf '#!/bin/sh\nulimit -v %s\nexec "%s" "$@"\n' "$JP10_MEMORY" "$2" > "$1"
+    chmod +x "$1"
+}
+case $JP10 in
+    *sanitize*) ;;
+    *)  mkdir -p "$OUT/bin"
+        limited "$OUT/bin/jp10" "$JP10_ABS"
+        JP10=./$OUT/bin/jp10
+        JP10_ABS=$PWD/$OUT/bin/jp10 ;;
+esac
 
 # The tests never write into lib/: its files now, checked at the end.
 ls -la --time-style=+%s lib > "$OUT/lib.before"
@@ -1754,14 +1781,15 @@ run_mutant() {   # MUT ROOT
     dir="$2/$OUT/mutants/$short"
     mkdir -p "$dir"
     cp src/*.c src/*.h "$dir/"
-    mkdir -p "$dir/lib"
+    mkdir -p "$dir/lib" "$dir/broken"
+    limited "$dir/jp10" "$dir/broken/jp10"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
     if [ $mut = unbroken ]; then unset JP10_BROKEN; else export JP10_BROKEN=1; fi
     if [ $mut != unbroken ] && ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
     fi
-    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
+    if ! gcc -std=c99 -O1 -DJP10_SYSCALLS="\"$dir/lib/syscalls.j10\"" -o "$dir/broken/jp10" "$dir"/*.c 2> "$dir/gcc.err"; then
         bad "broken copy $short builds" "$(cat "$dir/gcc.err")"
         return
     fi
@@ -1870,6 +1898,18 @@ fi      # section 12
 # 13. Errors from the jp10 command itself
 # ------------------------------------------------------------------
 if section 13; then
+
+# The two limits on memory, above: how many at once, and each translator's.
+printf 'MemTotal: 32000000 kB\nMemAvailable: 9000000 kB\n' > "$OUT/meminfo"
+echo 'MemAvailable: 1000 kB' > "$OUT/meminfo.little"
+echo 'MemTotal: 32000000 kB' > "$OUT/meminfo.old"
+limited "$OUT/bin/limit" /bin/sh
+got="$(memory_jobs 12 "$OUT/meminfo") $(memory_jobs 3 "$OUT/meminfo") $(memory_jobs 12 "$OUT/meminfo.little") $(memory_jobs 12 "$OUT/meminfo.old") $("$OUT/bin/limit" -c 'ulimit -v')"
+if [ "$got" = "4 3 1 12 $JP10_MEMORY" ]; then
+    ok "as many jobs as cores and memory allow, and 2 GB for each translator"
+else
+    bad "as many jobs as cores and memory allow, and 2 GB for each translator" "$got"
+fi
 
 # Every broken copy can still be made: the text it changes is where it was.  None
 # is built, so a change that moves those lines shows here, and not only in a

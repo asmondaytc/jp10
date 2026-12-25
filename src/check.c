@@ -3874,6 +3874,8 @@ static void check_print(Ctx *ctx, Stmt *s)
         const char *kind = NULL;
         Stmt call = generated(S_CALL, s->line);
 
+        call.args = xmalloc(2 * sizeof *call.args);
+        memset(call.args, 0, 2 * sizeof *call.args);
         value.format = 0;
         value.cols = NULL;
         if (value.kind == A_STRING
@@ -4335,6 +4337,8 @@ static void check_call(Ctx *ctx, Stmt *s)
     s->decl = d;
     if (d->varargs)
         d = s->decl = varargs_decl(ctx, s, d);
+    s->values = xmalloc((size_t)(d->nparams + 1) * sizeof *s->values);
+    memset(s->values, 0, (size_t)(d->nparams + 1) * sizeof *s->values);
 
     /*
      * Each argument fills one parameter.  A parameter marked as the .len

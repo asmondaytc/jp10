@@ -1,7 +1,7 @@
 # A mistake in an asm block is called a bug in jp10.
 file write.c
 old
-        out->lines[out->count - 1].asm_line = s->amount;
+        newest(out)->asm_line = s->amount;
 new
         (void)s->amount;
 end

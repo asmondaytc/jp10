@@ -606,7 +606,8 @@ typedef struct Stmt {
     char *callee;
     Type *result_as;            /* mov f(...) as T, place: the result read as T */
     const char *shown_as;       /* a call print made: the name in messages */
-    Arg args[MAX_ARGS];
+    Arg *args;                  /* nargs of them.  (Every statement has a Stmt, so
+                                   what only a call needs is not in it.) */
     int nargs;
     int has_dest;
     Arg dest;
@@ -648,7 +649,7 @@ typedef struct Stmt {
 
     /* Filled in by check.c: */
     Decl *decl;                 /* S_CALL */
-    Value values[MAX_ARGS];     /* S_CALL: one for each parameter */
+    Value *values;              /* S_CALL: one for each parameter */
     Place dest_place;           /* S_CALL with has_dest; S_RETURN: the value */
     Place result_place;         /* S_CALL, S_RETURN: the result register */
     Reg saved[REG_COUNT];       /* S_PRESERVE: the registers it saves */
@@ -815,20 +816,21 @@ int decl_changes_reg(const Decl *d, Reg r);
 /* lower.c - step 4                                                   */
 /* ------------------------------------------------------------------ */
 
-/* One operand of a step. */
+/* One operand of a step.  A test build of a long program has millions of
+ * steps: so what is small (a kind, a register, a size) has a byte here. */
 typedef enum { LO_NONE, LO_IMM, LO_REG, LO_MEM, LO_STACK } LOperandKind;
 
 typedef struct {
-    LOperandKind kind;
-    int bits;                   /* the size it is used at */
-    Reg reg;                    /* LO_REG */
     const char *name;           /* LO_MEM: the variable, or NULL */
-    Reg base, index;            /* LO_MEM: registers of the address, or REG_NONE */
-    int scale;                  /* LO_MEM: 1, 2, 4 or 8 */
     long long disp;             /* LO_MEM: bytes added */
-    int offset;                 /* LO_STACK: bytes above the stack pointer */
-    int negative;               /* LO_IMM */
     unsigned long long value;   /* LO_IMM, without its sign */
+    int offset;                 /* LO_STACK: bytes above the stack pointer */
+    unsigned char kind;         /* a LOperandKind */
+    unsigned char bits;         /* the size it is used at */
+    signed char reg;            /* LO_REG: a Reg */
+    signed char base, index;    /* LO_MEM: registers of the address, or REG_NONE */
+    unsigned char scale;        /* LO_MEM: 1, 2, 4 or 8 */
+    unsigned char negative;     /* LO_IMM */
 } LOperand;
 
 typedef enum {
@@ -864,11 +866,12 @@ typedef enum {
 } StepKind;
 
 typedef struct {
-    StepKind kind;
+    unsigned char kind;         /* a StepKind */
+    unsigned char bits;         /* the size of the operation */
+    unsigned char from_bits;    /* L_MOVSX, L_MOVZX: the size of src */
     int line;                   /* the source line it came from */
-    int bits;                   /* the size of the operation */
-    int from_bits;              /* L_MOVSX, L_MOVZX: the size of src */
-    LOperand src, src2, dst;
+    LOperand src, dst;
+    LOperand *src2;             /* L_IMUL3 only, else NULL */
     int data;                   /* L_LOAD_ADDRESS: index into Lowered.data */
     const char *cond;           /* L_JUMP: je, jl ... or jmp */
     char *label;                /* L_JUMP, L_LABEL: such as start_loop1;

@@ -336,6 +336,15 @@ static void op2(Lower *L, StepKind kind, int line, int bits, LOperand src, LOper
     add_step(L, s);
 }
 
+/* A step's third operand. */
+static LOperand *kept_op(LOperand o)
+{
+    LOperand *kept = xmalloc(sizeof *kept);
+
+    *kept = o;
+    return kept;
+}
+
 static void op1(Lower *L, StepKind kind, int line, int bits, LOperand dst)
 {
     Step s = new_step(kind, line, bits);
@@ -606,7 +615,7 @@ static void prepare_place(Lower *L, int line, Place *p, const Reg *pool, int npo
 
                 check_index(L, line, p, idx->reg);
                 st.src = imm_op(0, (unsigned long long)a->scale, 64);
-                st.src2 = reg_op(idx->reg, 64);
+                st.src2 = kept_op(reg_op(idx->reg, 64));
                 st.dst = reg_op(B, 64);
                 add_step(L, st);
                 p->index_reg = B;
@@ -622,7 +631,7 @@ static void prepare_place(Lower *L, int line, Place *p, const Reg *pool, int npo
                 Step st = new_step(L_IMUL3, line, 64);
 
                 st.src = imm_op(0, (unsigned long long)a->scale, 64);
-                st.src2 = reg_op(B, 64);
+                st.src2 = kept_op(reg_op(B, 64));
                 st.dst = reg_op(B, 64);
                 add_step(L, st);
                 p->index_scale = 1;
@@ -863,7 +872,7 @@ static void lower_imul8(Lower *L, const Stmt *s)
         Step st = new_step(L_IMUL3, line, 32);
 
         st.src = place_op(a, 32);
-        st.src2 = acc;
+        st.src2 = kept_op(acc);
         st.dst = acc;
         add_step(L, st);
     } else if (a->kind == P_REG) {
@@ -922,7 +931,7 @@ static void lower_imul(Lower *L, const Stmt *s)
                 Step st = new_step(L_IMUL3, line, bits);
 
                 st.src = place_op(a, bits);
-                st.src2 = place_op(b, bits);
+                st.src2 = kept_op(place_op(b, bits));
                 st.dst = place_op(b, bits);
                 add_step(L, st);
             }
@@ -946,7 +955,7 @@ static void lower_imul(Lower *L, const Stmt *s)
             Step st = new_step(L_IMUL3, line, bits);
 
             st.src = place_op(a, bits);
-            st.src2 = place_op(b, bits);
+            st.src2 = kept_op(place_op(b, bits));
             st.dst = reg_op(r, bits);
             add_step(L, st);
         } else {
@@ -1606,12 +1615,9 @@ static int move_reads(const ArgMove *m, Reg r)
 }
 
 /* After xchg a, b: whatever read one register now finds it in the other. */
-static void rename_reg(Reg *r, Reg a, Reg b)
+static Reg after_swap(Reg r, Reg a, Reg b)
 {
-    if (*r == a)
-        *r = b;
-    else if (*r == b)
-        *r = a;
+    return r == a ? b : r == b ? a : r;
 }
 
 static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
@@ -1620,10 +1626,10 @@ static void swap_in_moves(ArgMove *moves, int n, Reg a, Reg b)
 
     for (i = 0; i < n; i++) {
         if (moves[i].kind == M_REG)
-            rename_reg(&moves[i].src, a, b);
+            moves[i].src = after_swap(moves[i].src, a, b);
         if (moves[i].kind == M_MEM || moves[i].kind == M_ADDR) {
-            rename_reg(&moves[i].mem.base, a, b);
-            rename_reg(&moves[i].mem.index, a, b);
+            moves[i].mem.base = after_swap(moves[i].mem.base, a, b);
+            moves[i].mem.index = after_swap(moves[i].mem.index, a, b);
         }
     }
 }
@@ -3073,7 +3079,8 @@ static void leave_out_texts(Lowered *low, int is_library)
                     if (low->data[k].unused && line_names(s->text, low->data[k].name))
                         use_text(low, low->data[k].name);
             use_text(low, s->src.name);
-            use_text(low, s->src2.name);
+            if (s->src2 != NULL)
+                use_text(low, s->src2->name);
             use_text(low, s->dst.name);
         }
     for (i = 0; i < low->nvars; i++)

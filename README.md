@@ -180,9 +180,10 @@ export PATH="$HOME/jp10:$PATH"
 `jp10` finds its libraries in the `lib` folder beside where it was built
 or installed; nothing else needs to be in a particular place.
 
-Both use every core (`nproc`) where tests can run side by side;
-`JP10_JOBS=2 make test` uses two, and `JP10_JOBS=1` runs everything one
-after another.
+Both use every core (`nproc`) where tests can run side by side, but no more
+than one for each 2 GB of memory that is available, and say how many at the
+start; `JP10_JOBS=2 make test` uses at most two, and `JP10_JOBS=1` runs
+everything one after another. Each translator a test starts may take 2 GB.
 
 ## What is optional, and what each gives you
 

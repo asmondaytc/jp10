@@ -167,7 +167,7 @@ static Token read_string(const char *path, const char **pp, int line)
 {
     const char *p = *pp + 1;      /* skip the opening quote */
     Token t = new_token(T_STRING, line);
-    char *bytes = xmalloc(strlen(p) + 1);
+    char *bytes = xmalloc(strcspn(p, "\n") + 1);    /* a string ends on its line */
     int len = 0;
 
     for (;;) {

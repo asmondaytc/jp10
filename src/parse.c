@@ -1483,6 +1483,8 @@ static void parse_call(Parser *p, Stmt *s)
                      "%s", MAX_ARGS, is_print ? "print takes at most 32.  Split it into "
                      "two prints." : "No function takes that many.  Check its declaration.");
         snprintf(what, sizeof what, "argument %d", s->nargs + 1);
+        s->args = xrealloc(s->args, (size_t)(s->nargs + 1) * sizeof *s->args);
+        memset(&s->args[s->nargs], 0, sizeof *s->args);
 
         /* Inside print: char(c), width(n, cols) and hex(n) (chapter 5). */
         if (is_print && w->kind == T_WORD && is_punct(peek_at(p, 1), '(')
