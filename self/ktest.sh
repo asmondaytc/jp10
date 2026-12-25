@@ -20,7 +20,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_ASK JP10_CALLTEST JP10_ELSEIF JP10_TRAP
+unset JP10_TEST_BUILD JP10_ASK JP10_CALLTEST JP10_ELSEIF
 
 t=$(mktemp -d "$TMPDIR/k.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -1216,10 +1216,10 @@ for want in tests/errors/*.expected; do
     file=${want%.expected}.j10
     [ -f "$file" ] || continue
     case ${want##*/} in
-        check_no_exit.* | check_empty_start.* | check_never_reaches_end.*)
-            change='s/every path must end in a call declared/every path must end in a call or an ask declared/; s/call exit/ask exit/' ;;
+        check_no_exit.* | check_empty_start.* | check_never_reaches_end.* | check_trap_asm.* | check_trap_one_path*)
+            change='s/end in trap, or in a call declared/end in trap, or in a call or an ask declared/; s/call exit/ask exit/' ;;
         check_never_return.*) change='s/end it with a call that/end it with a call or an ask that/; s/call exit/ask exit/' ;;
-        parse_call_no_name.* | parse_call_register.*) change='s/call exit(0)/call print("Hello\\n")/' ;;
+        parse_call_no_name.* | parse_call_register.* | check_trap_call.* | check_trap_mov.*) change='s/call exit(0)/call print("Hello\\n")/' ;;
         parse_call_no_paren.*) change= ;;
         parse_asm_no_brace.*) change='s/uses or changes/uses, changes or asks/' ;;
         parse_asm_order.*) change='s/changes\.$/changes, asks./' ;;

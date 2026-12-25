@@ -1,8 +1,7 @@
 ######################################################################
 ##  forms.j10: trap in every kind of block
 ######################################################################
-# self/ttest.sh compares this with what ./jp10 makes of a call that never
-# returns in the place of each trap.
+# self/ttest.sh runs it.
 program forms
 use print
 use formlib

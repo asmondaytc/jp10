@@ -562,6 +562,7 @@ typedef enum {
     S_RETURN,       /* return  or  return VALUE */
     S_PRESERVE,     /* preserve [regs]  or  preserve [regs] { ... } */
     S_RESTORE,      /* restore [regs]  or  restore except regs */
+    S_TRAP,         /* trap: a ud2, where the program stops */
     S_ASM,          /* asm reads ... returns ... changes ... { raw lines } */
     S_PRINT         /* print(...) or eprint(...): check.c fills body with its
                        copies and calls (chapter 5) */

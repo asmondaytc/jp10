@@ -196,7 +196,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         else if (k < 6) {
             d = place(t, 1)
             s = place(pick(types), 0)
-            body = body ind "fit " s ", " d (r(8) ? "" : " via " pick("r10 r11 rax rcx r15")) "\n" ind pick("je jne") " { mov 1, d_u8 }\n"
+            body = body ind "fit " s ", " d (r(8) ? "" : " via " pick("r10 r11 rax rcx r15")) "\n" ind pick("je jne") (r(4) ? " { mov 1, d_u8 }\n" : " { trap }\n")
             chg["d_u8"] = 1
         } else if (k < 10) {
             s = value(t)
@@ -232,13 +232,13 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         else if (k < 11) { u = pick("i8 u8 i16 u16 i32 u32 i64"); line = "cvtsi2" s " " (r(5) ? place(u, 0) : number(u)) ", " place(t, 1) }
         else if (k < 13) {
             line = "fit " place(t, 0) ", " place(pick(r(10) ? "i8 u8 i16 u16 i32 u32 i64" : types), 1)
-            chg["d_u8"] = 1; more = ind pick("je jne") " { mov 1, d_u8 }\n"
+            chg["d_u8"] = 1; more = ind pick("je jne") (r(4) ? " { mov 1, d_u8 }\n" : " { trap }\n")
         } else if (k < 14) {
             line = "ucomi" s " " value(t) ", " place(t, 0)
             chg["d_u8"] = 1; more = ind pick("ja jb jp jae") " { mov 1, d_u8 }\n"
         } else {
             line = "if " test() (r(3) ? "" : pick("&& ||") == "&&" ? " && " test() : " || " test()) " {"
-            chg["d_u8"] = 1; more = ind "    mov 2, d_u8\n" ind (r(2) ? "} else {\n" ind "    mov 3, d_u8\n" ind "}\n" : "}\n")
+            chg["d_u8"] = 1; more = ind (r(5) ? "    mov 2, d_u8\n" : "    trap\n") ind (r(2) ? "} else {\n" ind (r(5) ? "    mov 3, d_u8\n" : "    trap\n") ind "}\n" : "}\n")
         }
         if (k < 14 && r(10) == 0) line = line " via " pick("r10 xmm14 xmm3 rax")
         settle(ind)

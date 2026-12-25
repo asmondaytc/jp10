@@ -1,17 +1,13 @@
 #!/bin/sh
-# self/ttest.sh - trap, behind its switch.
+# self/ttest.sh - trap, against ./jp10 and the paper on it.
 #
 #   sh self/ttest.sh [TRANSLATOR]
 #
-# JP10_TRAP=1 turns it on in self/check and self/parse
-# (self/ptest.sh has the tree).  ./jp10 does not have it
-# yet.  But a trap is to the translator what a call that never returns is, so what
-# ./jp10 makes with such a call in the place of each trap is what self/check has to
-# make, but for the one line: ud2 for the call.  That is done with
-# self/trap/forms.j10, and with every program of the project, where each
-# call exit(...) becomes one.  The rest is written down here, from the paper on
-# trap.  When main has the C side the switch goes, and self/atest.sh and
-# self/ctest.sh compare the two.
+# Every program of the project is given to both with a trap for each call exit(...),
+# as it is, with --check and in the test build.  How a program ends with a trap, and
+# the messages, are written down here, from docs/papers/trap.md, and held against
+# ./jp10 too.  self/atest.sh has self/asm/forms.j10 and self/asm/cforms.j10, the .s,
+# the program and the line map.
 #
 # JP10_PART="K N" takes every Nth of the project's files from the Kth, and part 0
 # has the rest.  DTEST_FIRST=1 stops at the first failure.
@@ -25,7 +21,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_TRAP
+unset JP10_TEST_BUILD
 part=${JP10_PART:-0 1}
 
 t=$(mktemp -d "$TMPDIR/tr.XXXXXX") || exit 2
@@ -42,62 +38,40 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-on() { JP10_TRAP=1 "$@"; }
 
-# ---- ./jp10 with a call for each trap
+# ---- The programs of the project, with traps
 
-# two FILE FROM: c/FILE has a call where FILE has FROM, a regular expression, and
-# j/FILE has trap.  Both use zzlib, so that their lines have the same numbers.
-two() {
-    for s in c j; do
-        d=$t/$s/$(dirname "$1")
-        word='call zz_stop()'
-        [ "$s" = c ] || word=trap
-        if [ ! -f "$d/zzlib.j10" ]; then
-            mkdir -p "$d"
-            printf 'library zzlib\n\nfunctions\n    public zz_stop()\n        returns never\n\ncode\nfunction zz_stop {\n    call exit(1)\n}\n' > "$d/zzlib.j10"
-        fi
-        awk -v word="$word" -v from="$2" '
-            /^(program|library) / && !used { print; print "use zzlib"; used = 1; next }
-            { out = ""
-              while (match($0, from)) {
-                  out = out substr($0, 1, RSTART - 1) word
-                  $0 = substr($0, RSTART + RLENGTH)
-              }
-              print out $0 }' "$1" > "$t/$s/$1"
-    done
+# trapped FILE: j/FILE has trap where FILE has call exit(...)
+trapped() {
+    mkdir -p "$t/j/$(dirname "$1")"
+    sed 's/call exit[(][^()"]*[)]/trap/g' "$1" > "$t/j/$1"
 }
 # agree FILE HOW JUNK: the listing of both, and what they say
 agree() {
     ln=
     [ -f "$root/${1%.j10}.syscalls" ] && ln=$root/${1%.j10}.syscalls
-    (cd "$t/c" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$root/jp10" $2 "$1") > "$t/c.out" 2> "$t/c.err"
+    (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$root/jp10" $2 "$1") > "$t/c.out" 2> "$t/c.err"
     cs=$?
-    (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 JP10_TRAP=1 "$tr" $2 "$1") > "$t/j.out" 2> "$t/j.err"
+    (cd "$t/j" && JP10_SYSCALLS=$ln JP10_TEST_BUILD=$3 "$tr" $2 "$1") > "$t/j.out" 2> "$t/j.err"
     js=$?
-    awk -v junk="$3" -f self/trap/norm.awk "$t/c.out" > "$t/c.txt"
-    sed 's/ *$//' "$t/j.out" > "$t/j.txt"
-    # The messages that name trap, as they are without it
-    sed 's/an exit, a trap or a loop/an exit or a loop/; s/must end in trap, or in a call/must end in a call/
-        s/the line after trap,/the line after the call,/; s/found .trap.$/found '"'call'/" "$t/j.err" > "$t/j.said"
     n=$((n + 1))
-    if [ "$cs" -ne "$js" ] || ! cmp -s "$t/c.txt" "$t/j.txt" || ! cmp -s "$t/c.err" "$t/j.said"; then
+    if [ "$cs" -ne "$js" ] || ! cmp -s "$t/c.out" "$t/j.out" || ! cmp -s "$t/c.err" "$t/j.err"; then
         failed=$((failed + 1))
-        echo "FAIL $1, $2, junk $3: status $js, and $cs with a call"
-        diff "$t/c.err" "$t/j.said" | head -n 4
-        diff "$t/c.txt" "$t/j.txt" | head -n 6
+        echo "FAIL $1, $2, junk $3: status $js, and ./jp10's is $cs"
+        diff "$t/c.err" "$t/j.err" | head -n 4
+        diff "$t/c.out" "$t/j.out" | head -n 6
         [ -z "${DTEST_FIRST:-}" ] || exit 1
     elif [ "$cs" -eq 0 ]; then
         accepted=$((accepted + 1))
-        traps=$((traps + $(grep -c '^ *ud2$' "$t/j.txt")))
+        traps=$((traps + $(grep -c '^ *ud2 *$' "$t/j.out")))
         return 0
     fi
     return 1
 }
 
-find tests apps games self docs/examples -path tests/out -prune -o -path self/scratch -prune -o -path self/trap -prune \
+find tests apps games self docs/examples -path tests/out -prune -o -path self/scratch -prune \
     -o -name '*.j10' -print | LC_ALL=C sort > "$t/all"
-while IFS= read -r f; do two "$f" 'call exit[(][^()"]*[)]'; done < "$t/all"
+while IFS= read -r f; do trapped "$f"; done < "$t/all"
 xargs grep -l 'call exit(' < "$t/all" \
     | awk -v part="$part" 'BEGIN { split(part, p, " ") } (NR - 1) % p[2] == p[1]' > "$t/files"
 while IFS= read -r f; do
@@ -115,20 +89,9 @@ if [ "${part% *}" != 0 ]; then
     exit
 fi
 
-mkdir -p "$t/c/self/trap" "$t/j/self/trap"
-for f in csignal; do cp "self/trap/$f.j10" "$t/c/self/trap/"; cp "self/trap/$f.j10" "$t/j/self/trap/"; done
-two self/trap/formlib.j10 trap
-for f in forms cforms; do
-    two "self/trap/$f.j10" trap
-    for junk in 0 1; do
-        for how in asm "asm --check"; do
-            agree "self/trap/$f.j10" "$how" "$junk" || is "$f is accepted, $how, junk $junk" yes "no: $(cat "$t/j.err")"
-        done
-    done
-done
 # One ud2 for each trap, and for the ud2 of the asm block.
-is "each trap is one ud2" "$(sed 's/ #.*//; /^#/d' self/trap/forms.j10 | grep -ow 'trap\|ud2' | wc -l)" \
-    "$(on "$tr" asm self/trap/forms.j10 | sed '/^ *[0-9]/d' | grep -c '^ *ud2 *$')"
+is "each trap is one ud2" "$(sed 's/ #.*//; /^#/d' self/asm/forms.j10 | grep -ow 'trap\|ud2' | wc -l)" \
+    "$("$tr" asm self/asm/forms.j10 | sed '/^ *[0-9]/d' | grep -c '^ *ud2 *$')"
 
 # ---- What it is in the .s: the example of the paper
 
@@ -168,7 +131,7 @@ function start {
     call exit(x)
 }
 END
-got=$(AS_SAVE=$t/small.s PATH="$t/bin:$PATH" on "$tr" build "$t/small.j10" 2>&1; echo $?)
+got=$(AS_SAVE=$t/small.s PATH="$t/bin:$PATH" "$tr" build "$t/small.j10" 2>&1; echo $?)
 is "the paper's example builds" 0 "$got"
 is "it is as in the paper" '	.cfi_startproc
 	movslq	%edi, %r11
@@ -185,19 +148,19 @@ is "it is as in the paper" '	.cfi_startproc
 ends() { "$@" > "$t/out" 2> "$t/err"; echo $?; }
 is "with 5 it returns" 5 "$(ends sh -c '"$1"; exit $?' - "$t/small")"
 is "with more than fits it traps" 132 "$(ends sh -c '"$1" 1; exit $?' - "$t/small")"
-is "jp10 run gives its status" 132 "$(ends env JP10_TRAP=1 "$tr" run "$t/small.j10" 1)"
-is "jp10 run gives the other" 5 "$(ends env JP10_TRAP=1 "$tr" run "$t/small.j10")"
+is "jp10 run gives its status" 132 "$(ends "$tr" run "$t/small.j10" 1)"
+is "jp10 run gives the other" 5 "$(ends "$tr" run "$t/small.j10")"
 
 # ---- Programs that trap, and do not
 
-cp self/trap/*.j10 "$t/"
+cp self/asm/forms.j10 self/asm/formlib.j10 self/asm/cforms.j10 self/asm/csignal.j10 "$t/"
 for mode in plain check test both; do
     flag=
     junk=0
     case $mode in check | both) flag=--check ;; esac
     case $mode in test | both) junk=1 ;; esac
     for f in forms cforms; do
-        got=$(JP10_TEST_BUILD=$junk on "$tr" build $flag "$t/$f.j10" 2>&1 | grep -v 'JP10_TEST_BUILD is set')
+        got=$(JP10_TEST_BUILD=$junk "$tr" build $flag "$t/$f.j10" 2>&1 | grep -v 'JP10_TEST_BUILD is set')
         is "$f builds, $mode" "" "$got"
     done
     # In a function called, in a library, and none
@@ -217,9 +180,9 @@ done
 
 # ---- The line map, and the debugger's line
 
-got=$(JP10_TRAP=1 sh tests/mapcheck.sh "$tr" "$t/mc" "$PWD/self/trap/forms.j10" "$PWD/self/trap/cforms.j10" 2>&1)
+got=$(sh tests/mapcheck.sh "$tr" "$t/mc" "$PWD/self/asm/forms.j10" "$PWD/self/asm/cforms.j10" 2>&1)
 is "the line maps are right" "0 0" "$? $(printf '%s\n' "$got" | grep -c '^FAIL')"
-on "$tr" build "$t/small.j10"
+"$tr" build "$t/small.j10"
 is "a trap has a line of two bytes" 2 \
     "$(awk '$1 == "line" && $5 == 14 { print $2, $3 }' "$t/small.jplmap" | { read -r a b; objdump -d --start-address="0x$a" --stop-address="0x$b" "$t/small" | grep -c 'ud2\|j[a-z]* '; })"
 if command -v gdb > /dev/null; then
@@ -234,7 +197,12 @@ in_start() {
       printf '    %s\n' "$@"
       printf '}\nfunction f {\n    call exit(1)\n}\n'; } > "$t/p.j10"
 }
-says() { (cd "$t" && on "$tr" check p.j10 2>&1; echo $?); }
+# What check says of p.j10, and its status
+says() {
+    (cd "$t" && "$tr" check p.j10 2>&1; echo $?) > "$t/p.said"
+    (cd "$t" && "$root/jp10" check p.j10 2>&1; echo $?) | cmp -s - "$t/p.said" || echo "not as ./jp10:"
+    cat "$t/p.said"
+}
 own='    Put each statement on a line of its own.'
 kept='    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.'
 in_start trap
@@ -274,7 +242,7 @@ is "ud2 in an asm block does not end the path" "p.j10:12: error: start can reach
     start never returns: every path must end in trap, or in a call declared returns never, such as: call exit(0)
 1" "$(says)"
 in_start 'asm {' trap '}' trap
-is "trap in an asm block is for as" 1 "$( (cd "$t" && on "$tr" build p.j10 2>&1) | grep -c "no such instruction: .trap")"
+is "trap in an asm block is for as" 1 "$( (cd "$t" && "$tr" build p.j10 2>&1) | grep -c "no such instruction: .trap")"
 in_start 'if 1 = 2 { trap }'
 sed -i '9s/.*/    regs rax x : i64\n    mov 1, x\n    if x = 2 { trap }/' "$t/p.j10"
 is "a trap on one path only" "p.j10:12: error: start can reach its closing }
@@ -296,7 +264,7 @@ is "a line after it" "p.j10:10: warning: this line can never run
 0" "$(says)"
 in_start 'call exit(0)' trap
 is "a trap that can never run is written" "p.j10:10: warning: this line can never run 1" \
-    "$(says | head -n 1) $(cd "$t" && on "$tr" asm p.j10 2> /dev/null | grep -c '^ *ud2 *$')"
+    "$(says | head -n 1) $(cd "$t" && "$tr" asm p.j10 2> /dev/null | grep -c '^ *ud2 *$')"
 
 # whole NAME WANT: the program on standard input
 whole() { cat > "$t/p.j10"; is "$1" "$2" "$(says)"; }
@@ -320,7 +288,7 @@ $kept
 done
 
 # Nothing is concluded from it, and what is on its path is listed as before.
-# after PROGRAM: the same message as with call exit(1) for the trap
+# same_as_exit NAME: the program on standard input gives the same message as with call exit(1) for the trap
 same_as_exit() {
     cat > "$t/p.j10"
     got=$(says)
@@ -391,17 +359,15 @@ function start {
 }
 END
 
-# ---- The switch and the header
+# ---- The header
 
-in_start trap 'mov trap(), x'
-is "the switch is off" "$(cd "$t" && "$root/jp10" check p.j10 2>&1)" "$(cd "$t" && "$tr" check p.j10 2>&1)"
 printf 'struct s { int trap; int ud2; };\nint f(int trap);\nint trap(int a);\n' > "$t/h.h"
 printf 'Name: h\nDescription: h\nVersion: 1\nCflags: -I%s\n' "$t" > "$t/heads.pc"
 is "header: a field, an argument and a function" "               trap_: i32,
                ud2_: i32
     public c f(trap_: i32) returns i32
 #   trap: a word JP10 keeps for itself (an instruction, keyword or section name)" \
-    "$(PKG_CONFIG_PATH=$t on "$tr" header heads h.h heads 2>&1 | grep -w 'trap\|trap_\|ud2_')"
+    "$(PKG_CONFIG_PATH=$t "$tr" header heads h.h heads 2>&1 | grep -w 'trap\|trap_\|ud2_')"
 
 echo "traps-checked $n"
 echo "traps-accepted $accepted"

@@ -26,8 +26,6 @@ const   public NWORDS = 147
         # How deep blocks, parentheses, signs and the like may be in each other: each
         # level takes a little of the stack, and Linux gives 8 MB.
         public MAX_DEPTH = 5000
-        W_TRAP = 37                      # their places in word_names
-        W_UD2 = 42
         NTYPES = 11
         # word_kinds: 1 keyword, 2 one operand, 3 two operands,
         # 4 a jump, 5 a jump JP10 does not use, 100 + register number
@@ -355,9 +353,6 @@ data    public file : *u8 = 0
         public prog_name : reads *u8 = 0
         public prog_line : i64 = 0
         public_entry : i64 = 0
-        # trap: off until ./jp10 has it.  In word_names and instead_names it and ud2
-        # have a space in front until trap_words, so that no word is one of them.
-        public trap_on : i64 = 0
         # else if, and the warning about a long one: off until ./jp10 has them.
         public elseif_on : i64 = 0
         # A call in a test: off until ./jp10 has it.
@@ -409,7 +404,7 @@ data    public file : *u8 = 0
         public nfuncs : i64 = 0
         func_room : i64 = 0
         instead_names : reads *u8[NINSTEAD] = {
-            "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", " ud2" }
+            "cvttsd2si", "cvttss2si", "cvtsd2si", "cvtss2si", "ud2" }
         instead_hints : reads *u8[NINSTEAD] = {
             "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.",
             "fit x, n: it drops the fraction, stores it only if it fits, and a je or jne must follow.  Not a number never fits.",
@@ -423,8 +418,8 @@ data    public file : *u8 = 0
             "function", "regs", "call", "loop", "if", "else", "break", "continue",
             "via", "use", "returns", "uses", "changes", "never", "reads", "syscall",
             "except", "_", "sizeof", "as", "return", "preserve", "restore", "stack",
-            "asm", "library", "public", "callback", "offsetof", " trap", "cvttsd2si", "cvttss2si",
-            "cvtsd2si", "cvtss2si", " ud2", "inc", "dec", "neg", "not", "mov",
+            "asm", "library", "public", "callback", "offsetof", "trap", "cvttsd2si", "cvttss2si",
+            "cvtsd2si", "cvtss2si", "ud2", "inc", "dec", "neg", "not", "mov",
             "add", "sub", "and", "or", "xor", "cmp", "test", "shl",
             "shr", "sar", "rol", "ror", "imul", "fit", "lea", "div",
             "idiv", "addsd", "subsd", "mulsd", "divsd", "sqrtsd", "ucomisd", "addss",
@@ -463,8 +458,6 @@ buffers out : StrBuf
         op_buf : u8[80]
 
 text    t_nl = "the end of the line"
-        t_trap = "trap"
-        t_ud2 = "ud2"
         t_eof = "the end of the file"
         t_gas = "a line of GAS"
         t_oom = "jp10: error: out of memory\n    Close other programs and try again.\n"
@@ -1150,52 +1143,52 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_else(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1204,10 +1197,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, link_names, link_lines, nlinks, link_room, link_line_room
         uses    ntoks, toks, is_library
-    # trap and ud2 are words from here on.
-    public trap_words()
-        changes rax
-        changes trap_on, word_names, instead_names
     public parse_program()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -1220,7 +1209,7 @@ functions
         changes decls, ndecls, decl_room, uses_c
         changes funcs, nfuncs, func_room, arg_buf, op_buf, nesting
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -6816,17 +6805,6 @@ function parse_return_stmt {
     }
 }
 
-function trap_words {
-    regs rax w : reads *u8
-
-    lea t_trap, w
-    mov w, word_names[W_TRAP]
-    lea t_ud2, w
-    mov w, word_names[W_UD2]
-    mov w, instead_names[NINSTEAD - 1]
-    mov 1, trap_on
-}
-
 function parse_restore {
     regs rbx slot : *Stmt
           r12 y : i64
@@ -7487,7 +7465,7 @@ function parse_statement {
                 mov 1, done
             }
         }
-        if done = 0 && trap_on = 1 {
+        if done = 0 {
             mov is_word("trap"), y
             if y = 1 {
                 call bump()

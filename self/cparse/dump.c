@@ -418,6 +418,8 @@ static void dump_stmt(const Stmt *s, int d)
         }
         if (s->has_block)
             dump_block(&s->body, d + 1);
+    } else if (s->kind == S_TRAP) {
+        printf("trap\n");
     } else if (s->kind == S_RESTORE) {
         printf("restore");
         if (s->all)

@@ -156,7 +156,7 @@ echo "loops in loops, 5,000 deep, and div with decimals"
 report xtest 1
 echo "jp10 upgrade and jp10 asks"
 report gtest "$GPARTS"
-echo "trap, with its switch on"
+echo "trap"
 report ttest "$TPARTS"
 # Against ./jp10 check, where, public and regs.
 echo "the checker"

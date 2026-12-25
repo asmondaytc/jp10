@@ -231,6 +231,8 @@ sed 's/\$39,/$110,/; s/\$15,/$9,/' "$W/killed.j10" > "$W/shell.j10"
 same "run, and a signal ends its shell" run shell.j10
 write crash 'asm changes rax {' 'ud2' '}' 'call exit(0)'
 same "run, and it crashes" run crash.j10
+write traps 'call getpid()' trap
+same "run, and it traps" run traps.j10
 same "run of a program that is wrong" run ../clash.j10
 
 # ---- as and ld, and what they say
