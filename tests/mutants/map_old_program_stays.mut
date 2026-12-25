@@ -1,0 +1,10 @@
+# The program before stays when its line map goes, if the linker does not get to it.
+file main.c
+old
+    if (unlink(base) != 0 && errno != ENOENT && lstat(map, &st) == 0)
+        error_plain("cannot write %s\nCheck that you can write to that folder.", shown_path(map));
+    work_program = base;
+new
+    (void)base;
+    (void)st;
+end

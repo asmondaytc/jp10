@@ -1,0 +1,8 @@
+# A build that fails leaves the line map of the program before.
+file main.c
+old
+    clear_map(map);
+    hold_stop_signals(0);
+new
+    hold_stop_signals(0);
+end

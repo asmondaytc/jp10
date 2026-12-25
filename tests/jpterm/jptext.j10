@@ -1,7 +1,7 @@
 ######################################################################
 ##  jptext.j10: what of a screen is selected from one place to another
 ######################################################################
-#   jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]] < BYTES
+#   jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]...] < BYTES
 #
 # The bytes go to a screen of that size, and it writes the text from the one
 # place to the other: BY is 1 for characters, 2 for words, 3 for lines.  With
@@ -10,7 +10,10 @@
 #
 # With LIMIT the lines that go off the top are kept in so many bytes: Y0 and
 # Y1 are below 0 for those, and BY 0 begins with the oldest.  Then the screen
-# gets another size, if there is one.
+# gets each of the other sizes, and what was selected goes with its text
+# (status 5: it is gone); without memory for a size it stays as it is.  With BY 4 it writes every row as it is shown,
+# from the oldest line on, a row for each, and looks whether the way back up
+# has as many.
 program jptext
 use print
 use heap
@@ -32,11 +35,15 @@ buffers screen : Screen
         ring   : Ring
         part   : Range
         bytes  : u8[CHUNK]
-        given  : i64[11]
+        given  : i64[64]
+        cells  : Cell[MOST_COLS]
 
 functions
     spoil()                            # junk in screen and ring, so that what is read before
         changes rax, rcx, rdx, rsi, rdi, r8-r11, screen, ring  # it is set does not happen to be 0
+    rows(rbx s: *Screen)               # all of them, as they are shown
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, cells, bytes
+        uses    ring
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -67,10 +74,115 @@ function spoil {
     call ring_start(r_, 0)             # none are kept, until it says so
 }
 
+function rows {
+    stack at   : Spot
+          to   : Spot
+          back : Spot
+          all  : i64
+          row  : i64
+    regs  r12 k  : i64
+          r13 n  : i64
+          rdi t  : *Screen
+          rsi h  : *Spot
+          rsi h_ : reads *Spot
+          rcx u  : reads *Spot
+          rdx c  : *Cell
+          rax v  : i64
+          rdi ch : u32
+          rsi o  : *u8
+          rcx y  : i64
+          rax l  : reads *Cell
+          rcx left : i64
+          rdx i  : i64
+
+    preserve r12, r13 {
+        mov ring.first, v
+        mov v, at.y
+        mov 0, at.x
+        mov ring.next, v
+        mov v, to.y
+        mov 0, to.x
+        mov 0, all
+        mov 0, row
+        loop {
+            mov at.y, v
+            if v < to.y {
+                mov s, t
+                lea at, h_
+                lea cells, c
+                call screen_show(t, h_, c, 0)
+                mov s, t
+                lea at, h
+                lea to, u
+                mov screen_down(t, h, 1, u), v
+                if v != 1 { call exit(4) }
+                inc all
+            } else {
+                mov row, y
+                if y >= s.rows { break }
+                inc row
+                mov s.mains[y], l
+                mov 0, i
+                mov s.cols, left
+                loop {
+                    mov i, k
+                    imul sizeof(Cell), k
+                    mov l.ch, ch
+                    mov ch, cells[i].ch
+                    mov l.style, ch
+                    mov ch, cells[i].style
+                    add sizeof(Cell), l
+                    inc i
+                    dec left
+                } jne
+            }
+            mov 0, k
+            mov 0, n
+            loop {
+                test CELL_TAIL, cells[k].style
+                jnz {
+                    mov cells[k].ch, ch
+                    if ch = 0 { mov ' ', ch }
+                    lea bytes[n], o
+                    mov utf8_put(ch, o), v
+                    add v, n
+                }
+                inc k
+                cmp s.cols, k
+            } jl
+            loop {
+                if n = 0 || bytes[n - 1] != ' ' { break }
+                dec n
+            }
+            mov '\n', bytes[n]
+            inc n
+            mov write(1, bytes, n), v
+            if v < 0 { call exit(1) }
+        }
+        mov to.y, v
+        mov v, back.y
+        mov 0, back.x
+        mov 0, n
+        loop {                         # and up again, seven at a time
+            mov s, t
+            lea back, h
+            mov screen_up(t, h, 7), v
+            add v, n
+            cmp 7, v
+        } je
+        if n != all || back.y != ring.first || back.x != 0 {
+            call eprint(all, " rows down, and ", n, " up\n")
+            call exit(4)
+        }
+    }
+}
+
 function start {
     stack n  : i64
-    regs  rbx k   : i64
-          rbp s   : *Screen
+    regs  r13 k   : i64
+          rbx s   : *Screen
+          rsi c_  : i64
+          rdx r_  : i64
           rax r   : i64
           rsi out : *i64
           rdi t   : *Screen
@@ -87,8 +199,8 @@ function start {
           rsi rq   : *Ring
           rdi t_   : reads *Screen
 
-    if argc != 8 && argc != 9 && argc != 11 {
-        call eprint("usage: jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]] < BYTES\n")
+    if argc < 8 || argc > 63 {
+        call eprint("usage: jptext COLS ROWS X0 Y0 X1 Y1 BY [LIMIT [COLS ROWS]...] < BYTES\n")
         call exit(2)
     }
     mov 1, k
@@ -121,15 +233,6 @@ function start {
         lea bytes, p
         call screen_feed(t, p, r)
     }
-    if argc > 10 {
-        mov s, t
-        mov screen_size(t, given[9], given[10]), r
-        if r < 0 { call exit(2) }
-        mov given[9], v
-        mov v, given[1]
-        mov given[10], v
-        mov v, given[2]
-    }
     mov s, t_                          # rows are lines, by their number
     mov screen_base(t_), r
     add r, given[4]
@@ -142,6 +245,57 @@ function start {
     mov v, part.x1
     mov given[6], v
     mov v, part.y1
+    mov s, t
+    lea part, rg
+    if given[7] != 0 && given[7] != 4 {
+        fit given[7], by
+        je { call exit(2) }
+        call select_range(t, rg, by)
+    }
+    # it goes with its text
+    mov part.x0, v
+    mov v, s.spots[SPOT_OWN].x
+    mov part.y0, v
+    mov v, s.spots[SPOT_OWN].y
+    mov part.x1, v
+    mov v, s.spots[SPOT_OWN + 1].x
+    mov part.y1, v
+    mov v, s.spots[SPOT_OWN + 1].y
+    mov 9, k
+    loop {
+        cmp argc, k
+        jge break
+        mov s, t
+        mov given[k], c_
+        mov given[k + 1], r_
+        mov screen_size(t, c_, r_), r
+        if r = 0 {                     # else it stays as it is
+            mov given[k], v
+            mov v, given[1]
+            mov given[k + 1], v
+            mov v, given[2]
+        }
+        add 2, k
+    }
+    if given[7] = 4 {
+        call rows(s)
+        mov s, t
+        call screen_end(t)
+        lea ring, rp
+        call ring_end(rp)
+        mov heap_in_use(), r
+        if r != 0 { call exit(3) }
+        call exit(0)
+    }
+    mov s.spots[SPOT_OWN].x, v
+    mov v, part.x0
+    mov s.spots[SPOT_OWN].y, v
+    mov v, part.y0
+    mov s.spots[SPOT_OWN + 1].x, v
+    mov v, part.x1
+    mov s.spots[SPOT_OWN + 1].y, v
+    mov v, part.y1
+    if part.y0 < 0 || part.y1 < 0 { call exit(5) }
     mov s, t
     lea part, rg
     if given[7] = 0 {
@@ -157,10 +311,6 @@ function start {
         mov screen_base(t_), r
         add r, v
         mov v, part.y1
-    } else {
-        fit given[7], by
-        je { call exit(2) }
-        call select_range(t, rg, by)
     }
     lea n, np
     mov s, t

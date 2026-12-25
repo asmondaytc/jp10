@@ -44,6 +44,7 @@ count.j10:14: error: n is in rcx, which print_end on line 13 destroys
   - copy and paste, with the mouse and with Ctrl+Shift+C and Ctrl+Shift+V;
   - a double click that takes a whole web address;
   - the lines that went off the top: 32 MB of them, or what `--back MB` says;
+  - long lines that flow to the new width when the window gets another size;
   - the wheel, which goes through those lines, and in less, man or vi sends
     arrow keys.
 - `run_exec` in `process`, for a copy that `fork` made: it finds a program

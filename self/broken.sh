@@ -259,10 +259,12 @@ rows() {
     row drive lower_asm 'if y = 0 { mov 1, lo0.raws }' ''
     row drive gas_build 'call note_line(lop, 0)' ''
     row drive gas_build 'if got != 0 { call eprint(got) }           # its warnings' ''
-    row drive gas_build 'call half_written(base0)   # while the linker writes it' ''
     row drive gas_build 'call check_tool("as", st)' ''
     row drive check_links 'call check_version(p.path)' ''
     row drive is_hidden 'if yes0 = 0 { mov begins(q, "\t.loc\t"), yes0 }' ''
+    row drive is_hidden 'if yes0 = 0 { mov begins(q, ".Ljp10_map"), yes0 }' ''
+    row drive is_hidden 'if at0 >= lo0.table_at && at0 < lo0.table_end {' 'if at0 >= lo0.table_at && at0 < 0 {'
+    row drive is_hidden 'if at0 >= lo0.table_at && at0 < lo0.table_end {' 'if at0 >= lo0.table_at {'
     row drive add_s_line 'cmp 12, one.length' 'cmp 11, one.length'
     row drive add_s_line 'call add_cut(b0, s, 120)' 'call add_cut(b0, s, 121)'
     row drive add_s_line 'if m != 0 { mov -1, tab }            # as it was written' ''
@@ -417,6 +419,7 @@ rows() {
     row map map_clear 'mov unlink(base0), r' 'mov 0, r'
     row map map_clear 'if st = 0 { mov 1, bad }' ''
     row map map_clear 'call half_map(path0)' ''
+    row map map_clear 'call half_written(base0)' ''
     row map put_map 'call fchmod(fd, mode as i32)' ''
     row map put_map 'not mode' ''
     row map remove_work 'call unlink(half)' ''
@@ -460,7 +463,8 @@ rows() {
     row map lower_func 'call map_func_end(y)' ''
     row map map_open 'if y != 0 { mov f0.name, as_said }' ''
     row map gas_build 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 0, 0, 0)' 'call map_func(".Ljp10_check_fail", "jp10.check_fail", 1, 0, 0)'
-    row map gas_build 'if p0.is_c != 0 { call buf_add(b, "-Wl,") }' ''
+    row map gas_build 'gcc -no-pie -Wl,--build-id=sha1 -o' 'gcc -no-pie -Wl,--build-id=none -o'
+    row map gas_build 'ld --build-id=sha1 -e' 'ld -e'
 }
 
 # The .s that TRANSLATOR builds, or nothing.

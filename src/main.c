@@ -33,7 +33,7 @@
  * The five steps run in order: read, parse, check, lower, write.  Then
  * "as" and "ld" turn the .s file into a program.  The .s and the .o are in
  * a temporary folder, and the program never takes the place of a file that
- * jp10 did not make.
+ * jp10 did not make.  Beside the program goes its line map (map.c).
  *
  * The system calls are declared in one file that comes with JP10.  Its
  * path is built in by the Makefile (JP10_SYSCALLS), and the environment
@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -65,6 +66,7 @@ static const char *const libraries[] = { "print", "strings", "arena", "heap", "t
 /* --check (chapter 6): a library NAME is read from NAME_check.j10 when the
  * built-in folder has one, such as the heap's guard mode (chapter 8). */
 static int check_build = 0;
+static int test_build = 0;      /* JP10_TEST_BUILD (chapter 10) */
 
 /* Every library read so far, by name, so each is read once. */
 typedef struct {
@@ -79,14 +81,6 @@ static Loaded *loaded;
 static int nloaded;
 static const char **loading_chain;  /* the libraries being read, outermost first */
 static int nchain;
-
-/* The folder of a path, with its / at the end, or "" for no folder. */
-static char *folder_of(const char *path)
-{
-    const char *slash = strrchr(path, '/');
-
-    return xstrndup(path, slash != NULL ? (size_t)(slash - path + 1) : 0);
-}
 
 /* The whole of a file, or NULL if it cannot be read. */
 static char *read_file(const char *path, long *size)
@@ -375,6 +369,7 @@ static Program *read_program(const char *path, Source **src_out)
             fprintf(stderr, "jp10: note: JP10_TEST_BUILD is set: this is a test build, "
                     "with junk in registers and contract checks\n");
             lower_set_test_build(1);
+            test_build = 1;
         }
     }
 
@@ -646,6 +641,9 @@ static void check_output(const char *base, const char *path)
  * over a file beside the source.  It goes on every way out: at the end, at
  * an error (atexit), and when a signal stops jp10. */
 static char *work_folder, *work_s, *work_o, *work_check;
+/* The program, from when the linker may write it until its line map is there
+ * too: it goes as well, so that no program is left without its map. */
+static const char *volatile work_program;
 
 /* Only what a signal handler may call. */
 static void remove_work(void)
@@ -654,6 +652,9 @@ static void remove_work(void)
     unlink(work_o);
     unlink(work_check);
     rmdir(work_folder);
+    if (work_program != NULL)
+        unlink(work_program);
+    remove_half_map();
 }
 
 static void clear_work(void)
@@ -781,12 +782,34 @@ static void as_refused(const Lowered *low, char *said)
                 shown_path(place.path));
 }
 
+/* The program and its line map are both there. */
+static void all_written(void)
+{
+    work_program = NULL;
+}
+
+/* The old program and its line map go together, before the linker starts:
+ * whatever happens from here on, neither is left without the other.  The
+ * program goes first, as a map alone does no harm. */
+static void clear_old(const char *base, const char *map)
+{
+    struct stat st;
+
+    hold_stop_signals(1);
+    if (unlink(base) != 0 && errno != ENOENT && lstat(map, &st) == 0)
+        error_plain("cannot write %s\nCheck that you can write to that folder.", shown_path(map));
+    work_program = base;
+    clear_map(map);
+    hold_stop_signals(0);
+}
+
 /* Translate, assemble and link.  Returns the program's path. */
 static char *build(const char *path)
 {
     Program *prog = read_program(path, NULL);
     Lowered *low;
     char *base = output_name(path);
+    char *map = join(base, ".jplmap", "");
     size_t n = strlen(base);
     char *s_file, *o_file, *cmd;
     int status;
@@ -794,6 +817,7 @@ static char *build(const char *path)
 
     check_program(prog);                /* step 3 */
     check_output(base, path);
+    check_map(map, path);
     low = lower_program(prog);          /* step 4 */
     make_work(base);
     if (low->uses_c)
@@ -829,9 +853,9 @@ static char *build(const char *path)
         free(said);
     }
 
-    half_written(base);             /* while ld writes it */
+    clear_old(base, map);
     if (!low->uses_c) {
-        sprintf(cmd, "ld -e start -o '%s' '%s'", base, o_file);
+        sprintf(cmd, "ld --build-id=sha1 -e start -o '%s' '%s'", base, o_file);
         status = run_stoppable(cmd);
         check_tool_ran("ld", status);
         if (status != 0)
@@ -851,7 +875,7 @@ static char *build(const char *path)
         for (i = 0; i < low->nlinks; i++)
             size += strlen(low->links[i]) + 40;
         cmd = xrealloc(cmd, size);
-        sprintf(cmd, "gcc -no-pie -o '%s' '%s'", base, o_file);
+        sprintf(cmd, "gcc -no-pie -Wl,--build-id=sha1 -o '%s' '%s'", base, o_file);
         for (i = 0; i < low->nlinks; i++) {
             if (strncmp(low->links[i], "pkg-config ", 11) == 0) {
                 sprintf(cmd + strlen(cmd), " $(pkg-config --libs '%s')", low->links[i] + 11);
@@ -865,9 +889,11 @@ static char *build(const char *path)
             error_plain("gcc could not link the program\nCheck that the C libraries the link "
                         "lines name are installed.");
     }
-    half_written(NULL);
+    write_map(map, base, o_file, low, check_build ? test_build ? "check test" : "check"
+                                      : test_build ? "test" : "plain", all_written);
 
     clear_work();
+    free(map);
     free(cmd);
     return base;
 }

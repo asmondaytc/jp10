@@ -1,6 +1,6 @@
 # The line map and the build ID
 
-Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d` and `eacf0bf`, and in `self/check` behind a switch, `JP10_LINEMAP=1`, until the next merge of main. Nothing in it is open.
+Approved by Ted on December 24, 2026. It is in C on main, in `f3ac36d`, `eacf0bf` and `842317f`, and in `self/check`. Nothing in it is open.
 
 `jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line. `jp10 run` builds, so it writes one too.
 
@@ -197,8 +197,8 @@ The same message has the path of the `.o` or the program, and one of these, for 
 
 ## How the gate proves the two are the same
 
-1. **The same bytes.** `self/atest.sh` builds 183 programs with both, plain, with `--check`, in the test build, and with both. It compares the `.s`. It will also compare the program and the map, byte for byte. Both build in the same folder under the same name, so the ID is the same too, or something is wrong.
-2. **The right bytes.** Two translators can agree and both be wrong. `tests/mapcheck.sh` compares a map with tools that know nothing of it: lines with `objdump --dwarf=decodedline`, functions with `nm -S`, loops with the labels of `as --keep-locals`, the ID with `readelf -n`, and checksums with the XXH64 in C of `tests/tools/hashagree`. It also looks at the order, that no two ranges share an address, and that a function's lines cover it. It runs in `make check` for `./jp10`, and in the gate for `self/check`.
+1. **The same bytes.** `self/atest.sh` builds every program with both translators, plain, with `--check`, in the test build, and with `--check` in the test build. It compares the `.s`, the program and the map, byte for byte. Both build in the same folder under the same name, so the ID is the same too, or something is wrong.
+2. **The right bytes.** Two translators can agree and both be wrong. `tests/mapcheck.sh` compares a map with tools that know nothing of it: lines with `objdump --dwarf=decodedline`, functions with `nm -S`, loops with the labels of `as --keep-locals`, the ID with `readelf -n`, and checksums with the XXH64 in C of `tests/tools/hashagree`. It also looks at the order, that no two ranges share an address, and that a function's lines cover it. It runs in `make check` for `./jp10`, and in the gate for `self/check`, there on a few programs: point 1 has the rest.
 3. **When it goes wrong.** A map written by hand, a folder that cannot be written to, a failing `as` and `ld`, a signal, and an `asm` block that changes section: the same files left, the same message and the same status from both.
 4. **That the tests can fail.** Rows in `self/broken.sh` and `.mut` files in `tests/`: an end one too far, a loop's label for another's, a library's file number, a checksum of one byte less, the ID of the program before.
 

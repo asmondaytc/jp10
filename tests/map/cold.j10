@@ -1,0 +1,23 @@
+# cold.j10 - two asm blocks with a text of print between them, which brings the
+# code back to .text, so that .previous is then .rodata.  The lines in the other
+# section come first in what objdump says.
+program cold
+use print
+
+functions
+    start()
+
+code
+function start {
+    asm {
+        .section .text.cold, "ax"
+        nop
+    }
+    call print("one\n")
+    asm {
+        .previous
+        nop
+    }
+    call print("two\n")
+    call exit(0)
+}

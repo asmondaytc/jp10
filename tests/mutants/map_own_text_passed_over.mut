@@ -1,0 +1,7 @@
+# The .text that jp10 writes after a text of its own is not followed.
+file write.c
+old
+                follow_own_text(&open);
+new
+                (void)follow_own_text;
+end

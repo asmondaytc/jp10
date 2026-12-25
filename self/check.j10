@@ -327,6 +327,8 @@ struct  Prog {
             drop_loc: i64
             drop_map: i64                # and the labels of the line map
             map_off: i64                 # inside an asm block that has one label
+            table_at : i64             # the map's table in the .s: from here
+            table_end : i64            # to here
             lines: Lines
             bytes: Lines
             marks: Lines                 # its file's number, and at bit 32 the line
@@ -923,7 +925,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, map_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -957,7 +959,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, map_on
+        uses    allow_lib
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -2289,7 +2291,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, map_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -2302,7 +2304,7 @@ functions
     put_loc(rdi p: *Prog, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, low_now, map_on
+        uses    gas_on, low_now
     map_label(rdi line: i64, rsi num: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2310,10 +2312,10 @@ functions
     # The function and the loop that start here are in the map too.
     map_open(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    gas_on, map_on
+        uses    gas_on
     map_around(rdi lo: *Low, rsi s: *Stmt, rdx n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
-        uses    gas_on, map_on
+        uses    gas_on
     callee_of(rdi p: *Prog, rsi nm: reads *u8)
         returns rax cal: *Decl
         changes rcx, rdx, rsi, rdi, r11
@@ -2322,22 +2324,22 @@ functions
         returns rax used: i64            # 1 when it went through r11
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_open(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8)
         returns rax frame: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     stack_as_reg(rdi p: *Prog, rsi f: *FuncDef, rdx pl: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     emit_close(rdi p: *Prog, rsi fd: *FuncDef, rdx name: reads *u8, rcx loc: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, low_now, map_on
+        uses    gas_on, low_now
     emit_return(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     arg_of(rdi st: *Stmt, rsi cal: *Decl, rdx mode: i64, rcx index: i64)
         returns rax ap: *Arg
         changes rdx, r11
@@ -2380,7 +2382,7 @@ functions
     emit_call(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     put_floats(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2422,7 +2424,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_cvtsi(rdi op: reads *u8, rsi suffix: reads *u8, rdx a: *Place, rcx b: *Place, r8 bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2436,14 +2438,14 @@ functions
     emit_fit_decimal(rdi lo: *Low, rsi s: *Stmt, rdx a: *Place, rcx b: *Place, r8 r: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     fit_bound(rdi out: *Place, rsi ty: *Type, rdx size: i64, rcx upper: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    low_now
     dec_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx left: *Place, r8 right: *Place, r9 t: *Lab, r10 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     # --check and the test build
     add_said(rdi bytes: *u8, rsi len: i64)
         returns rax i64
@@ -2510,7 +2512,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, map_on
+        uses    low_now, gas_on
     emit_num(rdi op: reads *u8, rsi bits: i64, rdx val: i64, rcx pl: *Place)
         changes gasb
         changes rax
@@ -2546,7 +2548,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     check_count(rdi op: reads *u8, rsi a: *Place, rdx bty: *Type)
         changes gasb
         changes rax
@@ -2558,7 +2560,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     check_overflow(rdi lo: *Low, rsi s: *Stmt)
         changes hit_lib
         changes gasb
@@ -2571,7 +2573,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    signed_ops, word_names, word_kinds, low_now, gas_on, map_on
+        uses    signed_ops, word_names, word_kinds, low_now, gas_on
     check_division(rdi d: *Place, rsi size: i64, rdx bits: i64, rcx konst: i64, r8 sig: i64)
         changes gasb
         changes rax
@@ -2583,7 +2585,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     put_fails(rdi lo: *Low)
         changes gasb
         changes rax
@@ -2595,7 +2597,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     put_check_code(rdi lo: *Low)
         changes gasb
         changes rax
@@ -2619,7 +2621,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     junk_line(rdi lo: *Low, rsi s: *Stmt)
         changes gasb
         changes hit_lib
@@ -2632,7 +2634,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     junk_div(rdi s: *Stmt, rsi q: *Place, rdx r: *Place)
         changes gasb
         changes rax
@@ -2644,7 +2646,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     test_place(rdi pl: *Place, rsi n: i64)
         changes rax
         changes rsi
@@ -2724,7 +2726,7 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     junk_top(rdi d: *Decl)
         changes gasb
         changes rax
@@ -2749,12 +2751,12 @@ functions
         changes r9
         changes r10
         changes r11
-        uses    low_now, gas_on, word_names, word_kinds, map_on
+        uses    low_now, gas_on, word_names, word_kinds
     lower_op(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
         changes hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, low_now, signed_ops
     emit_place(rdi pl: *Place, rsi bits: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2774,7 +2776,7 @@ functions
     emit_mov(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_two(rdi op: reads *u8, rsi bits: i64, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2788,28 +2790,28 @@ functions
     emit_imul(rdi st: *Stmt, rsi a: *Place, rdx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_fit(rdi lo: *Low, rsi st: *Stmt, rdx a: *Place, rcx b: *Place)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     div_address(rdi s: *Stmt, rsi pl: *Place, rdx at: i64)
         returns rax next: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     put_answer(rdi s: *Stmt, rsi d: *Place, rdx which: i64, rcx reg: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_div(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_op(rdi lo: *Low, rsi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     scratch_pick(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx which: i64)
         returns rax id: i64
         changes rcx, rdx, rsi, rdi, r11
@@ -2821,19 +2823,19 @@ functions
     prepare_ops(rdi st: *Stmt, rsi a: *Place, rdx b: *Place, rcx own: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     prepare_mem(rdi pl: *Place, rsi reg: i64, rdx second: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_lea(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     emit_shift(rdi p: *Prog, rsi fd: *FuncDef, rdx st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     # The steps of a function, in the order they run.  Each is marked with
     # its line, so the listing can put it under that line.
     push_num(rdi l: *Lines, rsi v: i64)
@@ -2848,7 +2850,7 @@ functions
     op_line(rdi lo: *Low, rsi line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, low_now, map_on
+        uses    gas_on, low_now
     line_texts(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2861,7 +2863,7 @@ functions
     put_jump(rdi lo: *Low, rsi line: i64, rdx op: reads *u8, rcx lab: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, low_now, map_on
+        uses    gas_on, low_now
     put_label(rdi lo: *Low, rsi line: i64, rdx lab: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2877,27 +2879,27 @@ functions
     lower_test(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
     lower_cond(rdi lo: *Low, rsi at: *IfAt, rdx c: *Cond, rcx t: *Lab, r8 f: *Lab)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, low_now, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, low_now
     lower_branch(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
     lower_loop(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
     move_saved(rdi lo: *Low, rsi s: *Stmt, rdx line: i64, rcx only: i64, r8 back: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     leave_blocks(rdi lo: *Low, rsi from: *LoopAt, rdx to: *LoopAt, rcx line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     opposite(rdi jcc: reads *u8)
         returns rax reads *u8
         changes rcx, rdx, rsi, rdi
@@ -2905,19 +2907,19 @@ functions
     lower_preserve(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
     lower_leave(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, jump_pairs, low_now, map_on
+        uses    gas_on, word_names, word_kinds, jump_pairs, low_now
     lower_return(rdi lo: *Low, rsi s: *Stmt, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, low_now, map_on
+        uses    gas_on, word_names, word_kinds, low_now
     lower_asm(rdi lo: *Low, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
-        uses    gas_on, low_now, word_names, word_kinds, map_on
+        uses    gas_on, low_now, word_names, word_kinds
     line_has(rdi line: reads *u8, rsi nm: reads *u8, rdx whole: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -2934,14 +2936,14 @@ functions
     lower_block(rdi lo: *Low, rsi b: *Block, rdx up: *LoopAt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
     drop_jump(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r10
         changes gasb
     lower_func(rdi lo: *Low, rsi fd: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
-        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops, map_on
+        uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, low_now, signed_ops
     put_rodata()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb
@@ -2994,18 +2996,15 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops
-        uses    map_on
     lower_funcs(rdi lo: *Low)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, low_now, signed_ops
-        uses    map_on
     lower_all(rdi lo: *Low, rsi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes gasb, hit_lib
         changes low_now
         uses    gas_on, word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops
-        uses    map_on
     line_start(rdi n: i64)
         returns rax at: i64
         changes rcx, rdi
@@ -3041,7 +3040,6 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, work_s, work_o, work_check
         changes gasb, gas_on, hit_lib, low_now
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
-        uses    map_on
     usage()
         returns never
     # What this JP10 does not do yet.
@@ -3067,7 +3065,7 @@ functions
         changes gasb, gas_on, hit_lib
         changes low_now
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, check_code
-        uses    stdin_path, map_on
+        uses    stdin_path
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -4099,10 +4097,8 @@ function read_one {
         call scan_file(saved)
         mov 0, size
         mov 0, sum
-        if map_on != 0 {
-            lea size, sizep
-            mov source_sum(sizep), sum
-        }
+        lea size, sizep
+        mov source_sum(sizep), sum
         call parse_program()
         mov nconsts, own
         mov syscall_file, file
@@ -30397,7 +30393,7 @@ function put_loc {
         call gout_u64(line0 as u64)
         call gout(" 0\n")
         mov low_now, lo
-        if map_on != 0 && lo.map_off = 0 { call map_label(line0, p0.file_no) }
+        if lo.map_off = 0 { call map_label(line0, p0.file_no) }
     }
 }
 
@@ -33286,7 +33282,7 @@ function map_open {
           rsi as_said : reads *u8
           r10 p : *Prog
 
-    if gas_on != 1 || map_on = 0 { return }
+    if gas_on != 1 { return }
     preserve rbx, r12 {
         mov lo, lo0
         mov fd, f0
@@ -33305,7 +33301,7 @@ function map_around {
           rcx s0 : *Stmt
           r11 num : i64
 
-    if gas_on != 1 || map_on = 0 { return }
+    if gas_on != 1 { return }
     mov s, s0
     mov n, num
     mov lo.p, p
@@ -34106,7 +34102,7 @@ function lower_asm {
         # label, at its first line; and after one that left something open no line
         # has any, to the end of the block that closes it.
         mov 0, whole
-        if map_on != 0 && gas_on = 1 {
+        if gas_on = 1 {
             call line_texts(lo0)       # they come before the block
             mov map_away(), y
             mov y, lo0.map_off
@@ -35389,7 +35385,7 @@ function lower_func {
         mov f0.end_line, y
         mov y, lo0.line
         call step_line(lo0, y)
-        if gas_on = 1 && map_on != 0 {
+        if gas_on = 1 {
             call map_label(0, 0)
             mov map_count(), y
             call map_func_end(y)
@@ -36114,23 +36110,23 @@ function piece_at {
     }
 }
 
-# A .file or .loc of ours: it is not shown.
+# A .file or .loc of ours, or a label or the table of the line map: it is not shown.
 function is_hidden {
     regs rbx at0 : i64
           r12 yes0 : i64
+          r13 lo0 : *Low
           rdi q : *u8
-          rax m : i64
-          rcx marks : *i64
 
-    preserve rbx, r12 {
+    preserve rbx, r12, r13 {
         mov byte, at0
+        mov lo, lo0
         mov 0, yes0
-        mov piece_at(lo, at0), m
         mov gasb.p, q
         add at0, q
         mov begins(q, "\t.file\t"), yes0
         if yes0 = 0 { mov begins(q, "\t.loc\t"), yes0 }
         if yes0 = 0 { mov begins(q, ".Ljp10_map"), yes0 }
+        if at0 >= lo0.table_at && at0 < lo0.table_end { mov 1, yes0 }
         mov yes0, yes
     }
 }
@@ -36522,16 +36518,18 @@ function gas_build {
         if p0.is_c != 0 { call check_links(lop) }
         call note_line(lop, 0)
         call put_check_code(lop)
-        if map_on != 0 && lo.checked != 0 {
+        if lo.checked != 0 {
             call map_func(".Ljp10_check_fail", "jp10.check_fail", 0, 0, 0)
             call map_label(0, 0)
             mov map_count(), y
             call map_func_end(y)
         }
-        if map_on != 0 {
-            lea gasb, b
-            call map_table(b)
-        }
+        mov gasb.length, y
+        mov y, lo.table_at
+        lea gasb, b
+        call map_table(b)
+        mov gasb.length, y
+        mov y, lo.table_end
         call gout("\t.section\t.note.GNU-stack,\"\",@progbits\n")
         mov 0, gas_on
         mov gasb.p, src
@@ -36574,24 +36572,15 @@ function gas_build {
         call strbuf_free(b)
         mov strbuf_init(b), y
         if y != 0 { call stop() }
-        if map_on != 0 {
-            mov map_name(base0), sp
-            call map_clear(base0, sp)
-        } else {
-            call half_written(base0)   # while the linker writes it
-        }
+        mov map_name(base0), sp
+        call map_clear(base0, sp)
         if p0.is_c = 0 {
-            call buf_add(b, "ld -e start -o '")
+            call buf_add(b, "ld --build-id=sha1 -e start -o '")
         } else {
-            call buf_add(b, "gcc -no-pie -o '")
+            call buf_add(b, "gcc -no-pie -Wl,--build-id=sha1 -o '")
         }
         call buf_add(b, base0)
-        call buf_add(b, "' ")
-        if map_on != 0 {
-            if p0.is_c != 0 { call buf_add(b, "-Wl,") }
-            call buf_add(b, "--build-id=sha1 ")
-        }
-        call buf_add(b, "'")
+        call buf_add(b, "' '")
         call buf_add(b, work_o)
         call buf_add(b, "'")
         if p0.is_c != 0 { call add_links(b, lop) }
@@ -36617,7 +36606,7 @@ function gas_build {
                 call exit(1)
             }
         }
-        if map_on != 0 { call map_build(lop, p0, base0) }
+        call map_build(lop, p0, base0)
         call half_written(0)
         call clear_work()
         call strbuf_free(b)
@@ -36813,7 +36802,6 @@ function start {
           built : i64
           shown0 : reads *u8
 
-    call map_switch()
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {
         mov eq(spell, "1"), y
@@ -36959,10 +36947,8 @@ function start {
         mov spell_shown, shown0
         mov show_path(base), spell_shown
         call check_output(base, spell_shown, shown0)
-        if map_on != 0 {
-            mov map_name(base), spell_shown
-            call map_check(spell_shown, shown0)
-        }
+        mov map_name(base), spell_shown
+        call map_check(spell_shown, shown0)
     }
     call stack_limit(prog)
     call libs_limit(prog)

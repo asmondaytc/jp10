@@ -125,12 +125,12 @@ echo "the rows of self/broken.sh"
 report ftest 1
 echo "memory"
 report mtest 1
-echo "the line map, with its switch on"
+echo "the line map"
 report ltest 1
 # Against ./jp10 check, where, public and regs.
 echo "the checker"
 report ctest "$CPARTS"
-# Against ./jp10 asm, and the .s of a build.
+# Against ./jp10 asm, and the .s, the program and the line map of a build.
 echo "the assembly"
 report atest "$APARTS"
 exit "$rstatus"

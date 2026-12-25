@@ -1,0 +1,7 @@
+# A line of the line map ends one byte too far.
+file map.c
+old
+        fprintf(f, "line %llx %llx %d %d\n", (unsigned long long)from, (unsigned long long)to,
+new
+        fprintf(f, "line %llx %llx %d %d\n", (unsigned long long)from, (unsigned long long)to + 1,
+end

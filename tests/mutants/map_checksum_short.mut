@@ -1,0 +1,7 @@
+# The checksum in the line map leaves out the last byte.
+file map.c
+old
+xxh64(src->text, src->size));
+new
+xxh64(src->text, src->size - 1));
+end

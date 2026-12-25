@@ -1,0 +1,10 @@
+# The old program and line map go before as runs, so a build as refuses leaves none.
+file main.c
+old
+     * No -g for as: the .loc lines already say which source line each
+new
+     */
+    clear_old(base, map);
+    /*
+     * No -g for as: the .loc lines already say which source line each
+end

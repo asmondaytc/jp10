@@ -4,7 +4,7 @@
 #   sh tests/jpterm/back.sh DIR KIND PART
 #
 # DIR holds jpterm, jpterm-heap, jptext, jpshow and ringdrive, built already, and
-# xside, clipside, selagree, ringagree, screenagree, termscene and fontpaint
+# xside, clipside, selagree, ringagree, wrapagree, screenagree, termscene and fontpaint
 # (tests/tools).  PART is one of
 #   store   the ring of lines and how a line is packed, without a window: against
 #           the models in ringagree and selagree, and all that was kept against tmux
@@ -13,6 +13,10 @@
 #   wheel   on the other screen: the arrows the program gets, beside xterm
 #   shows   every pixel of the window: lines above the screen, how many, while a
 #           program writes, when the oldest go, after another size
+#   wraps   long lines at other widths, without a window: against the model in
+#           wrapagree and tmux, and what is marked keeps its text
+#   sizes   the same in the window: every pixel, up in the lines and at the bottom
+#   shells  the line one types on, in bash and in fish, at five widths
 #   rules   what goes to the program, what empties them, --back, memory
 # As with term.sh, nothing runs on the screen in use, and no shell of yours.
 WHO="jpterm's saved lines"
@@ -100,6 +104,7 @@ if command -v tmux > /dev/null; then
     cd "$W" || exit 1
     tm="tmux -S tmux.socket -f tmux.conf"
     printf '%b\n' 'set -g history-limit 50000\nset -g scroll-on-clear off' > "$W/tmux.conf"
+    tmux_starts "all that was written, from the first line on, is as in tmux" || exit 0
     lines 1 2000 > "$W/bytes.1"
     awk 'BEGIN { for (n = 1; n <= 700; n++) { s = ""; for (k = 0; k < n % 50; k++) s = s " word" n + k; printf "%s\r\n", s } }' > "$W/bytes.2"
     awk 'BEGIN { srand(7); for (n = 1; n <= 900; n++) { if (n % 40 == 0) printf "\033[%d;%dr", 1, 5 + n % 19; if (n % 90 == 0) printf "\033[r\033[24;1H"; printf "%d of them\r\n", n; if (n % 33 == 0) printf "\033[H\033[2J" } }' > "$W/bytes.3"
@@ -383,6 +388,247 @@ views 192 215 50 || tell "narrower and wide again, lines from before: $(head -3 
 quit || tell "it ends with $status"
 exec 9>&-
 result "with more rows lines come down from above, with fewer they go there; lines kept have their whole width again"
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = wraps ]; then
+ends() { sed 's/ *$//' | awk '{ l[NR] = $0 } END { while (NR > 0 && l[NR] == "") NR--; for (k = 1; k <= NR; k++) print l[k] }'; }     # without what is empty
+seeds=$([ "$JP10_BROKEN" = 1 ] && seq 1 12 || seq 1 60)
+for kind in wide cursor; do
+    for seed in $seeds; do
+        sizes=$("$D/wrapagree" sizes $seed)
+        "$D/wrapagree" text $seed $kind > "$W/text"
+        "$D/wrapagree" rows $seed $kind $(echo $sizes | awk '{ print $1, $3, $5 }') > "$W/rows"
+        "$D/jptext" 40 10 0 0 0 0 4 30000000 $sizes < "$W/text" > "$W/ours" 2> "$W/said" || tell "$kind $seed, $sizes: status $? $(cat "$W/said")"
+        ends < "$W/ours" | cmp -s "$W/rows" - || tell "$kind $seed, $sizes: $(ends < "$W/ours" | diff "$W/rows" - | head -4 | tr '\n' '|')"
+    done
+    [ $kind = wide ] && what="long lines flow to each new width, on the screen and above it, and none is lost" \
+        || what="but the line the cursor is in is cut, and stays in its rows"
+    result "$what"
+done
+for seed in $seeds; do
+    sizes=$("$D/wrapagree" sizes $seed)
+    "$D/wrapagree" text $seed wide > "$W/text"
+    for by in 1 2 3; do
+        part=$(awk -v s=$seed$by 'BEGIN { srand(s); print int(rand() * 41), int(rand() * 60) - 50, int(rand() * 41), int(rand() * 60) - 50 }')
+        "$D/jptext" 40 10 $part $by 30000000 < "$W/text" > "$W/before" || tell "$seed: status $?"
+        "$D/jptext" 40 10 $part $by 30000000 $sizes < "$W/text" > "$W/after" || tell "$seed, $part by $by, $sizes: status $?"
+        cmp -s "$W/before" "$W/after" || tell "$seed, $part by $by, $sizes: \"$(head -c 100 "$W/after")\", and it was \"$(head -c 100 "$W/before")\""
+    done
+done
+result "what is marked has the same text at each new width"
+# A line of 900 rows, two of them on the screen: with less and less memory it is
+# wrapped again, or all is as it was
+awk 'BEGIN { print "one\r"; for (n = 1; n <= 3600; n++) printf "%09d ", n; printf "\r\n%s", "$ " }' > "$W/text"
+"$D/jptext" 40 4 0 0 0 0 4 3000000 100 6 < "$W/text" > "$W/after"
+[ "$(sed 's/ *$//' "$W/after" | grep -c .)" = 362 ] || tell "$(wc -l < "$W/after") rows"
+old=0 new=0
+for limit in $(seq 600 100 7000); do
+    (ulimit -v $limit; exec "$D/jptext" 40 4 0 0 0 0 4 3000000) < "$W/text" > "$W/before" 2> "$W/said" || continue       # too little to begin with
+    (ulimit -v $limit; exec "$D/jptext" 40 4 0 0 0 0 4 3000000 100 6) < "$W/text" > "$W/ours" 2> "$W/said"
+    k=$?
+    if [ $k = 0 ] && cmp -s "$W/ours" "$W/before"; then old=$((old + 1))
+    elif [ $k = 0 ] && cmp -s "$W/ours" "$W/after"; then new=$((new + 1))
+    else echo "$limit $k" >> "$W/neither"; fi
+done
+[ $old -gt 2 ] && [ $new -gt 2 ] || tell "$old times as it was, and $new times wrapped"
+[ ! -s "$W/neither" ] || tell "limit and status: $(tr '\n' ',' < "$W/neither")"
+result "without memory for another size all stays as it is"
+# (tmux 3.8 breaks a line that has been wrapped before at other places when it has
+# wide characters, so it gets none)
+if command -v tmux > /dev/null; then
+    cd "$W" || exit 1
+    tm="tmux -S tmux.socket -f tmux.conf"
+    printf '%b\n' 'set -g history-limit 50000\nset -g status off' > "$W/tmux.conf"
+    tmux_starts "each row after three sizes is as in tmux" || exit 0
+    for n in 1 2 3 4 5 6; do
+        "$D/wrapagree" text $n plain > "$W/bytes.$n"
+        $tm new-session -d -x 40 -y 10 -s s$n "stty raw -echo; cat '$W/bytes.$n'; : > '$W/there.$n'; exec sleep 60"
+    done
+    for n in 1 2 3 4 5 6; do
+        await test -e "$W/there.$n"
+        sizes=$("$D/wrapagree" sizes $n)
+        "$D/jptext" 40 10 0 0 0 0 4 30000000 $sizes < "$W/bytes.$n" | ends > "$W/ours"
+        await sh -c "$tm capture-pane -p -S - -t s$n | grep -q '^60:'"
+        set -- $sizes
+        # (this makes the window's size manual too; with "set -g window-size manual"
+        # among the settings tmux 3.4 ends at once)
+        while [ $# -gt 0 ]; do $tm resize-window -t s$n -x $1 -y $2; shift 2; done
+        k=0
+        until $tm capture-pane -p -S - -t s$n 2> /dev/null | ends > "$W/tmux" && cmp -s "$W/ours" "$W/tmux"; do
+            k=$((k + 1))
+            [ $k -lt 20 ] || { tell "text $n, $sizes: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
+            sleep 0.05
+        done
+    done
+    $tm kill-server
+    result "each row after three sizes is as in tmux"
+fi
+exit 0
+fi
+
+# ----------------------------------------------------------------------
+if [ "$PART" = sizes ]; then
+server main -screen 0 1400x1400x24
+export DISPLAY=":$number"
+PROGRAM=jpterm-heap
+LAST=60
+long() { awk -v first=1 -v last=$LAST "$@" -f "$T/longlines.awk"; }
+# Are the rows from TOP on in the window, with COUNT more below (0: at the bottom,
+# where the row after the last is empty, and has the cursor)?
+rows() {        # WIDTH TOP COUNT [LONGLINES' MARK]
+    wide=$1 top=$2 count=$3
+    shift 3
+    long -v wide=$wide "$@" | sed -n "$top,$((top + 23))p" | awk '{ printf "%s%s", (NR > 1 ? "\r\n" : ""), $0 }' > "$W/slice"
+    if [ $count = 0 ]; then
+        printf '\r\n' >> "$W/slice"
+    else
+        printf '\033[1;%dH\033[7m %s \033[m' $((wide - 1 - ${#count})) $count >> "$W/slice"
+    fi
+    shows "$W/slice" "$([ $count = 0 ] && echo block || echo bare)" $((wide * 9)) 432 $wide 24
+}
+size() { xdotool windowsize "$id" $(($1 * 9)) 432; base=$(($(long -v wide=$1 | wc -l) - 22)); }          # the screen's first row, from 1
+long | awk '{ printf "%s\r\n", $0 }' > "$W/text"
+runs "$W/text"
+for wide in 50 33 100 7 80; do
+    size $wide
+    rows $wide $base 0 || tell "$wide columns: $(head -3 "$W/seen")"
+done
+result "at five widths the bottom of the text is in the window, every pixel"
+
+# Up in the lines: a part is marked, and the first character in view stays there
+size 50
+mouse 20 12
+for up in 4 5 6 7 8 9; do               # so that a row in the middle of a line is first
+    top=$((base - up * 5))
+    case $(long -v wide=50 -v row=$((top - 1)) -v col=0) in *.1) ;; *) break ;; esac
+done
+wheel up $up
+rows 50 $top $((up * 5)) || tell "$up notches up in 50 columns: $(head -3 "$W/seen")"
+# (a part of one line, as after the end of one the mark goes on to the edge)
+row=$(long -v wide=50 -v ids=1 | awk -v a=$top 'NR > a + 1 && /\.[0-9][0-9]/ { print NR - a; exit }')
+from=$(long -v wide=50 -v row=$((top + row - 2)) -v col=5)
+upto=$(long -v wide=50 -v row=$((top + row - 1)) -v col=9)
+mouse 5 $((row - 1))
+xdotool mousedown 1
+mouse 9 $row
+xdotool mouseup 1
+first=$(long -v wide=50 -v row=$((top - 1)) -v col=0)
+for wide in 50 33 100 22 50; do
+    size $wide
+    now=$(long -v wide=$wide -v seen=$first)
+    rows $wide $now $((base - now)) -v from=$from -v upto=$upto \
+        || tell "$wide columns, from $first on and $from to $upto marked: $(head -3 "$W/seen")"
+    # (from a wider window it may be another character of that row)
+    first=$(long -v wide=$wide -v row=$((now - 1)) -v col=0)
+done
+result "scrolled back the first character in view stays in the first row, what is marked stays marked, and the count is of the new rows"
+
+# the button is held while the window gets another size
+size 50
+sleep 0.3
+xdotool key shift
+mouse 5 3
+now=$(long -v wide=50 -v seen=$first)
+from=$(long -v wide=50 -v row=$((now + 2)) -v col=5)
+xdotool mousedown 1
+mouse 9 4
+sleep 0.1
+size 33
+now=$(long -v wide=33 -v seen=$first)
+rows 33 $now $((base - now)) > /dev/null
+mouse 4 20
+upto=$(long -v wide=33 -v row=$((now + 19)) -v col=4)
+xdotool mouseup 1
+long -v text=1 -v from=$from -v upto=$upto > "$W/want"
+[ -n "$upto" ] && await has || tell "from $from to $upto: \"$(head -c 300 "$W/has")\", and not \"$(head -c 300 "$W/want")\""
+result "a part that is begun at one width and ended at another is the text between"
+
+# what is written meanwhile, and the bottom again
+xdotool click 1
+sleep 0.4
+LAST=66
+long -v first=61 | awk '{ printf "%s\r\n", $0 }' >&9
+size 33
+rows 33 $now $((base - now)) || tell "6 lines more in 33 columns: $(head -3 "$W/seen")"
+wheel up 1
+rows 33 $((now - 5)) $((base - now + 5)) || tell "and 5 rows up: $(head -3 "$W/seen")"
+wheel down 3
+rows 33 $((now + 10)) $((base - now - 10)) || tell "and 15 down: $(head -3 "$W/seen")"
+xdotool key a
+rows 33 $base 0 || tell "after a key: $(head -3 "$W/seen")"
+printf '\033[?1049h\033[Hother' >&9
+sleep 0.2
+size 60
+printf other > "$W/slice"
+shows "$W/slice" block 540 432 60 24 || tell "the other screen: $(head -3 "$W/seen")"
+printf '\033[?1049l' >&9
+rows 60 $base 0 || tell "60 columns, given on the other screen: $(head -3 "$W/seen")"
+quit || tell "it ends with $status"
+exec 9>&-
+[ "$(cat "$W/err")" = "0 pieces of the heap in use" ] || tell "$(head -3 "$W/err")"
+result "scrolling, output, a key and a size on the other screen after that, and no memory is left"
+
+# a bar of colour is cut, and stays one row high; what is above the window has it whole
+printf '%s\r\n' one two > "$W/text"
+printf '\033[44mbar\033[K\033[m\r\n\033[42mgreen%75s\033[m\r\nend' '' >> "$W/text"
+runs "$W/text"
+xdotool windowsize "$id" 270 432
+shows "$W/text" block 270 432 80 24 0 0 80 24 > /dev/null
+printf 'one\r\ntwo\r\n\033[44mbar\033[K\033[m\r\n\033[42mgreen%25s\033[m\r\nend' '' > "$W/slice"
+shows "$W/slice" block 270 432 30 24 || tell "30 columns: $(head -3 "$W/seen")"
+quit || tell "it ends with $status"
+exec 9>&-
+result "a bar of colour up to the edge is cut, and stays one row high"
+fi
+
+# ----------------------------------------------------------------------
+# What is typed takes two rows, and has output above it that is wrapped too.  A
+# shell goes up as many rows as it had before, and draws it again from there.
+if [ "$PART" = shells ]; then
+server main -screen 0 1400x900x24
+export DISPLAY=":$number"
+prompt='user@host:~/dir$ '
+a=a123456789b123456789c123456789d123456789e123456789f123456789g1234
+e=e123456789f123456789g123456789h123456789i123456789
+for shell in bash fish; do
+    command -v $shell > /dev/null || continue
+    if [ $shell = bash ]; then
+        set -- bash --noprofile --norc -i
+    else
+        printf 'function fish_prompt\n echo -n "%s"\nend\nset -g fish_greeting\nset -g fish_autosuggestion_enabled 0\n' 'user@host:~/dir\$ ' > "$W/home/prompt.fish"
+        set -- fish --no-config --private -C "source '$W/home/prompt.fish'"
+    fi
+    term env -i PATH="$PATH" HOME="$HOME" TERM=xterm-256color LC_ALL=C.UTF-8 PS1="$prompt" HISTFILE= "$@"
+    xdotool windowfocus "$id"
+    xdotool windowsize "$id" 360 252
+    all() {     # is this all there is in the window?
+        mouse 0 0
+        xdotool mousedown 1
+        mouse "$1" 13
+        xdotool mouseup 1
+        "$D/clipside" ask PRIMARY UTF8_STRING "$W/has" > /dev/null
+        awk '{ l[NR] = $0 } END { while (NR > 0 && l[NR] == "") NR--; for (k = 1; k <= NR; k++) print l[k] }' "$W/has" | cmp -s - "$W/want"
+    }
+    echo "$prompt" | sed 's/ $//' > "$W/want"
+    await all 40 || tell "$shell: at first \"$(cat "$W/has")\""
+    xdotool type --delay 10 "echo $a"
+    xdotool key Return
+    printf '%secho %s\n%s\n%s\n' "$prompt" $a $a "${prompt% }" > "$W/want"
+    await all 40 || tell "$shell: after the first \"$(cat "$W/has")\""
+    typed="echo $e"
+    xdotool type --delay 10 "$typed"
+    for wide in 40 30 24 55 40; do
+        xdotool windowsize "$id" $((wide * 9)) 252
+        sleep 0.3                      # the shell has its signal
+        xdotool type Z                 # fish draws the line again at the next key
+        typed=${typed}Z
+        printf '%secho %s\n%s\n%s%s\n' "$prompt" $a $a "$prompt" "$typed" > "$W/want"
+        await all $wide || tell "$shell in $wide columns: \"$(cat "$W/has")\""
+    done
+    quit || tell "$shell: it ends with $status"
+    result "$shell draws a command of several rows again where it was, at five widths, and the output above it is all there"
+done
 fi
 
 # ----------------------------------------------------------------------

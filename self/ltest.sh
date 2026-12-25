@@ -1,11 +1,11 @@
 #!/bin/sh
-# self/ltest.sh - the line map of self/check, with its switch on (JP10_LINEMAP=1).
+# self/ltest.sh - the line map of self/check.
 #
 #   sh self/ltest.sh [TRANSLATOR]
 #
 # What is left, what is said and the status when a map cannot be made or a
-# build stops, and self/mapcheck.sh on a few programs.  self/atest.sh looks at the
-# map of every program.  DTEST_FIRST=1 stops at the first failure.
+# build stops, and tests/mapcheck.sh on a few programs.  self/atest.sh compares the
+# map of every program with that of ./jp10.  DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -15,7 +15,6 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-export JP10_LINEMAP=1
 unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/l.XXXXXX") || exit 2
@@ -49,11 +48,6 @@ echo '# more' >> "$t/plain/sum.j10"
 try plain
 is "an old map is replaced" "0 $(wc -c < "$t/plain/sum.j10")" \
     "$status $(awk '$1 == "file" { print $3; exit }' "$t/plain/sum.jplmap")"
-
-new off
-echo mine > "$t/off/sum.jplmap"
-JP10_LINEMAP=0 try off
-is "the switch is off" "0 sum sum.j10 sum.jplmap mine" "$status $(there off)$(cat "$t/off/sum.jplmap")"
 
 # What jp10 did not make stays, and nothing is built.
 other="jp10: error: cannot make the line map sum.jplmap: there is a file of that name, and jp10 did not make it
@@ -212,15 +206,21 @@ function start {
     call exit(0)
 }
 END
-for f in 's u\m' far csort rawmove rawaway gone; do
-    for flag in '' --check; do
-        got=$(sh self/mapcheck.sh "$tr" $flag "$odd/$f.j10" 2>&1)
-        is "the map of $f, $flag" "" "$got"
-    done
+[ -x tests/tools/hashagree ] || make -s tests/tools/hashagree || exit 2
+for f in far csort rawmove rawaway gone; do
+    got=$(sh tests/mapcheck.sh "$tr" "$t/mc" "$odd/$f.j10" 2>&1)
+    is "the map of $f" "pass the line map of $odd/$f.j10, in four builds" "$got"
+done
+# A name tests/mapcheck.sh cannot read in what objdump says; and the paths of the map.
+for f in 's u\m' far; do
+    ./jp10 build "$odd/$f.j10"
+    mv "$odd/$f.jplmap" "$t/c.map"
+    mv "$odd/$f" "$t/c.prog"
+    "$tr" build "$odd/$f.j10"
+    is "$f, and ./jp10's" "" "$(cmp "$t/c.prog" "$odd/$f" 2>&1; cmp "$t/c.map" "$odd/$f.jplmap" 2>&1)"
 done
 # A text between a block that leaves .text and the one that comes back: JP10
-# writes .text after it.  Then .previous is .rodata, up to the next text.  It
-# builds without a map, with warnings of as.
+# writes .text after it.  Then .previous is .rodata, up to the next text.
 new text
 cat > "$t/text/sum.j10" <<'END'
 program sum
@@ -244,8 +244,6 @@ function start {
     call exit(0)
 }
 END
-JP10_LINEMAP=0 try text
-is "a text between two blocks, no map" "0" "$status"
 try text
 is "a text between two blocks" "0" "$status"
 grep ' 1 [0-9]*$' "$t/text/sum.jplmap" > "$t/text/lines" 2> /dev/null

@@ -57,6 +57,11 @@ functions
     public line_marks(rdi from: reads *u8)         # its CELL_JOINED and CELL_SKIP
         returns rax u32
         changes rcx, rdi
+    # Where its text ends, when each character is one byte and so one cell, and
+    # without the cell of a CELL_SKIP; -1: it has others.  size: its bytes.
+    public line_short(rdi from: reads *u8, rsi size: i64)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
 
 code
 function line_pack {
@@ -234,6 +239,43 @@ function line_marks {
         jz { or CELL_SKIP, v }
     }
     return v
+}
+
+function line_short {
+    regs  rax word : reads *u32
+          rcx all  : u32
+          rdx looks : i64
+          rdx last : u8
+          rax n    : i64
+
+    mov from as reads *u32, word
+    mov word[0], all
+    mov all, n
+    and 0xFFFF, n
+    mov n, looks
+    imul sizeof(Look), looks
+    add 4, looks                       # where the characters are
+    shr 16, all
+    mov all, n
+    and LINE_CELLS, n
+    sub looks, size
+    if size != n { return -1 }
+    test LINE_JOINED, all
+    jz {
+        test LINE_SKIP, all
+        jz { dec n }
+        return n
+    }
+    add looks, from
+    loop {                             # empty cells that can be seen are no text
+        cmp 0, n
+        je break
+        mov from[n - 1], last
+        cmp ' ', last
+        jne break
+        dec n
+    }
+    return n
 }
 
 function line_unpack {

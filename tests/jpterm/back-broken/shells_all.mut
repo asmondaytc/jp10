@@ -1,0 +1,7 @@
+# The line one types on is wrapped too, and the shell draws it in the wrong place.
+file jpscreen.j10
+old
+            mov 1, pp.stays
+new
+            mov 0, pp.stays
+end

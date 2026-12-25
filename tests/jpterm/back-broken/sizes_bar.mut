@@ -1,0 +1,8 @@
+# A bar of colour is wrapped as text is.
+file jpscreen.j10
+old
+            loop {                     # without the empty cells at the end
+new
+            loop {
+                if last.back != 0 { break }
+end

@@ -2,6 +2,9 @@
 /jp10
 /jp10-sanitize
 
+# Beside each program that is built: its line map
+*.jplmap
+
 # Built by the tests
 /tests/out/
 
@@ -151,6 +154,7 @@
 /tests/tools/screenagree
 /tests/tools/selagree
 /tests/tools/ringagree
+/tests/tools/wrapagree
 /tests/tools/termscene
 /tests/jpterm/keydrive
 /tests/jpterm/jpshow

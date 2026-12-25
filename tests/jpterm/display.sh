@@ -14,6 +14,15 @@ fail() {
     shift
     printf '%s\n' "$@" | sed 's/^/      /'
 }
+# A tmux that does not start is no fault of jpterm's: does "$tm", tmux with its
+# socket and settings, run a session?  If not, WHAT is skipped, with what it said.
+tmux_starts() { # WHAT
+    if $tm new-session -d -s starts "exec sleep 60" > "$W/tmux.said" 2>&1 \
+        && $tm has-session -t starts >> "$W/tmux.said" 2>&1; then return 0; fi
+    $tm kill-server 2> /dev/null
+    echo "skip $WHO: $1 ($KIND build) -- a tmux that starts; $(tmux -V 2>&1 | head -1) said: $(head -1 "$W/tmux.said")"
+    return 1
+}
 servers=
 show=
 # (-9: a broken copy may take no notice of less)

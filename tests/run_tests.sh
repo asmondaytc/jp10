@@ -65,6 +65,7 @@
 #  31. Stage 12: jpterm's screen model, against tmux and xterm
 #  32. Stage 12: jpterm itself, on X displays of its own
 #  33. Stage 12: copy and paste in jpterm, with xclip, xsel and xterm
+#  35. The line map beside each program, against objdump, nm, readelf and as
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -1649,6 +1650,14 @@ check_files() {     # JP10
     [ -z "$why" ] && grep -q '^pass a TMPDIR' "$OUT/build-files.out"
 }
 
+# the line map (section 35)
+check_map() {       # JP10
+    sh tests/mapcheck.sh "$1" "$OUT/map-files" tests/map/loops.j10 tests/map/sections.j10 tests/map/away.j10 \
+        tests/map/moves.j10 tests/map/cold.j10 > "$OUT/map-files.out" 2>&1
+    why=$(sed -n '/^FAIL/{n;s/^ *//p;}' "$OUT/map-files.out" | head -1)
+    [ "$(grep -c '^pass ' "$OUT/map-files.out")" = 5 ]
+}
+
 # Each tests/mutants/NAME.mut is one deliberate mistake.  A copy of jp10
 # with that mistake must fail at least one of the checks above.
 
@@ -1656,9 +1665,10 @@ check_files() {     # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files learn guard"
+    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
+        map.c) first="map files" ;;
         main.c|common.c) first=files ;;     # (those that leave a folder: not in /tmp)
         lib/heap_check.j10) first=guard ;;
         lib/heap.j10) first=heap ;;
@@ -6153,7 +6163,7 @@ js_check() {        # DIR KIND
     js_says $d xterm $JT/screens.cases $JT/screens.differ $JT/screens.xterm
     say $? "each sequence by hand as xterm shows it, and answers" $2
     said=$(sh $JT/sizes.sh "$d/jpshow" 2>&1) && [ "$said" = "$(grep -vc '^#' $JT/sizes.cases) changes of size" ]
-    say $? "another size: lines cut or padded, the cursor's row kept, on both screens" $2
+    say $? "another size: lines wrapped again, the cursor's cut or padded, its row kept, on both screens" $2
     # the same bytes in pieces give the same screen
     said=""
     [ -s "$JS/many" ] || said="screenagree made no sequences."
@@ -6175,6 +6185,10 @@ js_check() {        # DIR KIND
     "$d/jpshow" 80 24 5 $sizes < "$JS/many" 2>&1 | cmp - "$d/whole" > "$d/cmp" 2>&1 || said="$said $(cat "$d/cmp")"
     [ "$said" = "status 0" ]
     say $? "90 sizes while bytes come, and no memory kept" $2
+    "$d/jpshow" 80 24 kept $sizes < "$JS/many" > "$d/whole" 2>&1
+    said="status $?: $(tail -1 "$d/whole")"
+    case $said in "status 0: row "*) true ;; *) false ;; esac
+    say $? "the same with the lines above the screen kept" $2
     awk '/ : u(32|8)\[RUNS\]/ { k++; next } k { gsub(/[,}]/, ""); for (i = 1; i <= NF; i++) v[k, ++n[k]] = $i }
         END { print "128 159 0"; for (i = 1; i <= n[1]; i++) print v[1, i], v[2, i], v[3, i] }' "$d/jpwide.j10" > "$d/widths"
     said=$("$d/jpshow" widths 2>&1 | diff "$d/widths" - | head -4)
@@ -6407,6 +6421,7 @@ else
                 case $line in
                     "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
             done < "$JC/$kind/$part.out"
@@ -6433,20 +6448,20 @@ fi      # section 33
 if section 34; then
 
 # tests/jpterm/back.sh, whose parts without a window are tests/tools/ringagree
-# against the two libraries, and with one xterm, and pictures of the window.
+# against the two libraries and wrapagree against the screen, and with one xterm, and pictures of the window.
 JB="$OUT/jpback"
 rm -rf "$JB"
 mkdir -p "$JB"
 JT=tests/jpterm
 jb_missing=""
-for tool in Xvfb xdotool xterm; do
+for tool in Xvfb xdotool xterm bash; do
     have $tool || jb_missing="$jb_missing $tool"
 done
 [ -f /usr/include/X11/Xlib.h ] || jb_missing="$jb_missing Xlib's headers"
 jb_build() {        # DIR KIND [MUT]: the program, jpterm-heap, which counts its memory, and the drivers
     mkdir -p "$1/heap"
     cp apps/jpterm/*.j10 $JT/jptext.j10 $JT/jpshow.j10 $JT/ringdrive.j10 "$JB/xside" "$JB/clipside" \
-        tests/tools/ringagree tests/tools/screenagree tests/tools/termscene tests/tools/fontpaint "$1/"
+        tests/tools/ringagree tests/tools/wrapagree tests/tools/screenagree tests/tools/termscene tests/tools/fontpaint "$1/"
     [ -z "$3" ] || tests/tools/mutate "$3" "$1" 2> "$1/build.out" || return
     cp "$1"/*.j10 "$1/heap/"
     tests/tools/mutate $JT/heap.mut "$1/heap" 2> "$1/build.out" || return
@@ -6462,8 +6477,9 @@ elif ! { gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/xside" tests/tools/xsid
          && gcc $FORTIFY -std=c99 -Wall -Wextra -O1 -o "$JB/clipside" tests/tools/clipside.c -lX11; } > "$JB/gcc.err" 2>&1; then
     bad "tests/tools/xside.c and clipside.c build" "$(head -5 "$JB/gcc.err")"
 else
-    jb_parts="store same wheel shows rules"
-    have tmux || skip "all that was kept against tmux (section 34)" "tmux (Debian and Ubuntu: apt install tmux)" 3
+    jb_parts="store same wheel shows wraps sizes shells rules"
+    have tmux || skip "all that was kept, and long lines at other widths, against tmux (section 34)" "tmux (Debian and Ubuntu: apt install tmux)" 6
+    have fish || skip "jpterm's saved lines: the line one types on in fish (section 34)" "fish (Debian and Ubuntu: apt install fish)" 3
     for kind in normal junk check; do
         jb_build "$JB/$kind" $kind || bad "jpterm and its drivers build ($kind build)" "$(head -4 "$JB/$kind/build.out")"
     done
@@ -6492,6 +6508,7 @@ else
                 case $line in
                     "pass "*) ok "${line#pass }"; nlines=$((nlines + 1)) ;;
                     "FAIL "*) bad "${line#FAIL }"; nlines=$((nlines + 1)) ;;
+                    "skip "*) line=${line#skip }; skip "${line%% -- *}" "${line#* -- }"; nlines=$((nlines + 1)) ;;
                     *) echo "$line" ;;
                 esac
             done < "$JB/$kind/$part.out"
@@ -6511,6 +6528,30 @@ else
     done
 fi
 fi      # section 34
+
+# ------------------------------------------------------------------
+# 35. The line map
+# ------------------------------------------------------------------
+if section 35; then
+
+# NAME.jplmap, beside every program, against objdump, nm, readelf, as and
+# XXH64 in C (tests/mapcheck.sh).  What a build that fails leaves is in
+# section 13.
+map_programs=
+[ $QUICK = 1 ] || map_programs=$(grep -l '^program ' tests/*.j10 docs/examples/*.j10 games/lightwall/*.j10 apps/mdedit/mdedit.j10)
+sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map" > "$OUT/map.out" 2>&1
+[ -z "$map_programs" ] || sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-more" $map_programs > "$OUT/map-more.out" 2>&1
+[ $QUICK = 1 ] || cat "$OUT/map-more.out" >> "$OUT/map.out"
+maps=0
+while IFS= read -r line; do
+    case $line in
+        "pass "*) ok "${line#pass }"; maps=$((maps + 1)) ;;
+        "FAIL "*) bad "${line#FAIL }"; maps=$((maps + 1)) ;;
+        *) echo "$line" ;;
+    esac
+done < "$OUT/map.out"
+[ $maps -gt 0 ] || bad "tests/mapcheck.sh ran" "$(tail -3 "$OUT/map.out")"
+fi      # section 35
 
 section_end
 

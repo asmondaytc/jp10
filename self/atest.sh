@@ -4,7 +4,8 @@
 #   sh self/atest.sh
 #
 # The same files as self/ctest.sh: the listing, or the messages of a file that
-# ./jp10 refuses.  For a program the .s a build writes is compared too.
+# ./jp10 refuses.  For a program the .s a build writes is compared too, and so are
+# the program and its line map.
 #
 # A file ./jp10 accepts is then compared again with --check, in the test build
 # (JP10_TEST_BUILD=1), and with both.  "checked" counts those comparisons.
@@ -125,15 +126,31 @@ exec /usr/bin/as "$@"
 EOF
 chmod +x "$tmp/bin/as"
 
-# a_map [--check]: the line map of $src, against tools that know nothing of it.
-# The switch is off, so this alone looks at it.
+# The program and its line map, NAME and NAME.jplmap, as ./jp10 left them and as
+# ./self/check did: byte for byte the same.  tests/mapcheck.sh has what is right.
+# kept: those of ./jp10 are put aside, so that self/check makes both.
+kept() {
+    rm -f "$tmp/c.prog" "$tmp/c.map"
+    [ ! -f "${src%.j10}" ] || mv "${src%.j10}" "$tmp/c.prog"
+    [ ! -f "${src%.j10}.jplmap" ] || mv "${src%.j10}.jplmap" "$tmp/c.map"
+}
+# a_map STATUS: neither is there after a build that fails.
 a_map() {
-    # self/mapcheck.sh knows nothing of an .if or a comment that a later block
-    # closes: self/ltest.sh has the lines of this one.
-    case $src in */rawopen.j10) return 0 ;; esac
-    JP10_SYSCALLS=$sys sh self/mapcheck.sh ./self/check "$@" "$src" || return 1
+    if [ "$1" -ne 0 ]; then
+        [ ! -e "$tmp/c.prog" ] && [ ! -e "$tmp/c.map" ] && [ ! -e "${src%.j10}" ] && [ ! -e "${src%.j10}.jplmap" ] && return 0
+        echo "FAIL a build that fails leaves something: $path"
+        return 1
+    fi
+    cmp "$tmp/c.prog" "${src%.j10}" && cmp "$tmp/c.map" "${src%.j10}.jplmap" || {
+        echo "FAIL the program or its line map: $path"
+        diff "$tmp/c.map" "${src%.j10}.jplmap" | head -n 20
+        return 1
+    }
     maps=$((maps + 1))
 }
+
+# The warnings of as name the folder of the build, which has another name each time.
+no_folder() { sed -i 's/jp10-build-[A-Za-z0-9]*/jp10-build/' "$@"; }
 
 # modes PATH: the file in the three other ways.  $run and $tmp/closure are its
 # own, and so is $sys, its declarations file or nothing.
@@ -162,17 +179,19 @@ modes() {
             JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/c.s PATH="$tmp/bin:$PATH" \
                 ./jp10 $cmd $flag "$src" > "$tmp/c.out" 2> "$tmp/c.err"
             cs=$?
+            [ "$cmd" = asm ] || kept
             JP10_TEST_BUILD=$junk JP10_SYSCALLS=$sys AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
                 ./self/check $cmd $flag "$src" > "$tmp/j.out" 2> "$tmp/j.err"
             js=$?
+            no_folder "$tmp/c.err" "$tmp/j.err"
             # Neither has a .s when the listing is asked for, or the build
             # stops before it.
             [ -f "$tmp/c.s" ] || [ -f "$tmp/j.s" ] || : | tee "$tmp/c.s" > "$tmp/j.s"
             if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" \
                 && cmp -s "$tmp/c.err" "$tmp/j.err" && cmp -s "$tmp/c.s" "$tmp/j.s"; then
                 checked=$((checked + 1))
-                if [ "$cmd" = build ] && [ "$cs" -eq 0 ]; then
-                    JP10_TEST_BUILD=$junk a_map $flag || bad=1
+                if [ "$cmd" = build ]; then
+                    a_map "$cs" || bad=1
                 fi
             else
                 bad=1
@@ -252,6 +271,7 @@ while IFS= read -r path; do
                 ./jp10 build "$src" > "$tmp/c.bout" 2> "$tmp/c.berr"
             cbs=$?
         fi
+        kept
         if [ -f "$base.syscalls" ]; then
             JP10_SYSCALLS="$base.syscalls" AS_SAVE=$tmp/j.s PATH="$tmp/bin:$PATH" \
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
@@ -261,6 +281,7 @@ while IFS= read -r path; do
                 ./self/check build "$src" > "$tmp/j.bout" 2> "$tmp/j.berr"
             jbs=$?
         fi
+        no_folder "$tmp/c.berr" "$tmp/j.berr"
         # A build that stops before the .s, as for a C library that is not
         # installed, has to stop so in both.
         if [ "$cbs" -ne 0 ] && [ ! -f "$tmp/c.s" ] && [ ! -f "$tmp/j.s" ]; then
@@ -269,12 +290,8 @@ while IFS= read -r path; do
         fi
         if [ "$cbs" -eq "$jbs" ] && cmp -s "$tmp/c.s" "$tmp/j.s" \
             && cmp -s "$tmp/c.bout" "$tmp/j.bout" && cmp -s "$tmp/c.berr" "$tmp/j.berr"; then
-            if [ "$cbs" -eq 0 ]; then
-                built=$((built + 1))
-                sys=
-                [ ! -f "$base.syscalls" ] || sys=$base.syscalls
-                a_map || ok=0
-            fi
+            [ "$cbs" -ne 0 ] || built=$((built + 1))
+            a_map "$cbs" || ok=0
         else
             ok=0
             echo "FAIL .s $path"

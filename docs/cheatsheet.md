@@ -211,7 +211,7 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 
 | Command | Does |
 | --- | --- |
-| `jp10 build FILE` | Makes the program beside the source |
+| `jp10 build FILE` | Makes the program beside the source, and its line map, `NAME.jplmap` |
 | `jp10 build --check FILE` | The same, and stops on bad indexes, overflow, shift and rotate counts and division; the heap in guard mode |
 | `jp10 run FILE ARGS...` | Builds and runs |
 | `jp10 asm FILE` | Shows the assembly under each line |

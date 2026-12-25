@@ -1,0 +1,8 @@
+# A line map that did not get its name is left.
+file map.c
+old
+    if (half_map != NULL)
+        unlink(half_map);
+new
+    (void)half_map;
+end

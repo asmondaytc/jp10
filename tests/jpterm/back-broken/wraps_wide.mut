@@ -1,0 +1,10 @@
+# A wide character is cut in two at the end of a row.
+file jpscreen.j10
+old
+                    jz {
+                        dec k
+                        if w.wide = 1 {            # no place for it at all: an empty one
+new
+                    jz {
+                        if w.wide = 1 {            # no place for it at all: an empty one
+end

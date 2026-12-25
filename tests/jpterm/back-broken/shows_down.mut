@@ -1,7 +1,9 @@
 # More rows are added below, and no line comes back.
 file jpscreen.j10
 old
-                        mov y, down
+        if v < row { mov v, row }
+    } else {
 new
-                        mov 0, down
+        if v < row && v >= 0 { mov v, row }
+    } else {
 end

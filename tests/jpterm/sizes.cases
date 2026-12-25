@@ -1,5 +1,6 @@
-# sizes.cases - a screen that gets another size (jpterm's own rules: lines are
-# cut or padded, not wrapped again, and go up as far as the cursor needs)
+# sizes.cases - a screen that gets another size (lines are wrapped again, but for
+# the one the cursor is in, which is cut or padded, as all are on the other
+# screen; and they go up as far as the cursor needs)
 #
 # NAME~SIZE~BYTES~NEW SIZE~BYTES AFTER~THE CURSOR'S X Y AND WHETHER THE NEXT GOES BELOW, AND THE ROWS
 wider~10x4~abcdefghijk~12x4~~1 1 0 abcdefghij|k|||
@@ -19,3 +20,11 @@ the other screen keeps what fits~10x4~\e[?1049h\e[Hother\e[4;1Hlast~8x2~~4 1 0 |
 a saved cursor goes with its row~10x4~a\r\nb\r\nc\r\nd\e7~10x2~\e[H\e8X~2 1 0 c|dX|
 one place~10x4~abc~1x1~xy~0 0 1 y|
 a tab in the new part~10x2~\r~30x2~\e[17G\tX~25 0 0                         X||
+a line above the cursor, narrower~10x4~abcdefgh\r\nx~5x4~~1 2 0 abcde|fgh|x||
+a line of two rows, wider~10x4~abcdefghijkl\r\nx~14x4~~1 1 0 abcdefghijkl|x|||
+a wide character goes below~10x4~abcd中ef\r\nx~5x4~~1 2 0 abcd|中ef|x||
+and up again~5x4~abcd中ef\r\nx~10x4~~1 1 0 abcd中ef|x|||
+a wide character in one column~10x4~a中b\r\nx~1x4~~0 3 0 a||b|x|
+an empty row after a full one~10x4~abcdefghijk\b \r\nx~5x4~~1 3 0 abcde|fghij||x|
+a saved cursor goes with its character~10x4~abcdefgh\e[1;7H\e7\r\nx~5x4~\e8X~2 1 0 abcde|fXh|x||
+the cursor's line in the middle~10x4~abcdefgh\r\nijklmnop\r\nqrstuvwx\e[2;3H~5x5~X~3 2 0 abcde|fgh|ijXlm|qrstu|vwx|

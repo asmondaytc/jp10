@@ -1,11 +1,8 @@
 # With fewer rows the last ones go, not the first, and the cursor with them.
 file jpscreen.j10
 old
-            sub high, up
-            inc up
-            if up < 0 { mov 0, up }
-            mov 0, down
+    if row < v { mov v, row }
+}
 new
-            mov 0, up
-            mov 0, down
+}
 end

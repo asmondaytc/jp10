@@ -866,7 +866,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 
 | Command | Does |
 | --- | --- |
-| `jp10 build FILE` | Makes the program beside the source, without the `.j10`. A file of that name that jp10 did not make is refused, never written over; so is a program whose symbols `strip` removed, as nothing says any more who made it |
+| `jp10 build FILE` | Makes the program beside the source, without the `.j10`. A file of that name that jp10 did not make is refused, never written over; so is a program whose symbols `strip` removed, as nothing says any more who made it. Beside the program goes its line map, `NAME.jplmap` (section 26) |
 | `jp10 build --check FILE` | Adds tests that stop the program, name the line, and exit with status 101 |
 | `jp10 run FILE ARGS...` | Builds, runs, and passes on the exit status |
 | `jp10 asm FILE` | Shows each of the program’s lines with its assembly |
@@ -895,3 +895,47 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 - Nothing checks that a callback has the arguments its GTK signal gives.
 - Nothing checks that an event's kind and the struct it is read as belong together ([sdl.md](sdl.md), section 3).
 - A library's unused `data` and `buffers` still go into the program; its unused functions and texts do not.
+
+## 26. The line map
+
+`jp10 build sum.j10` makes the program `sum`, and beside it `sum.jplmap`: a text file that says which addresses came from which line, for a profiler or a tool of your own. `jp10 run` builds, so it writes one too. There is no option to leave it out.
+
+One entry to a line, one space between the fields:
+
+```text
+jplmap 1
+id 78ba684a06f8aba6d1e30e7fc02cbe7b7dfc731f
+build plain
+file 1 394 6c0c89d3b1937034 sum.j10
+file 2 38690 97f2b79fa8a61d07 /home/me/jp10/lib/print.j10
+func 401000 40100e 1 11 17 total
+loop 401005 40100d 1 13 16 total_loop1
+loop 401013 40103b 1 24 28 start_loop1 rounds
+line 401000 401005 1 12
+end 132
+```
+
+| Entry | Fields |
+| --- | --- |
+| `jplmap` | The version of the format; always the first line |
+| `id` | The program's build ID, 40 hex digits |
+| `build` | `plain`, `check`, `test` or `check test` |
+| `file` | Its number, its size in bytes, its checksum, its path |
+| `func` | From, to, file, first line, last line, name |
+| `loop` | From, to, file, first line, last line, label, and its own name if it has one |
+| `line` | From, to, file, line |
+| `end` | How many entries there are between `build` and this one. Without it the map is cut short |
+
+- **Addresses** are hex without `0x`, as `objdump` and `nm` print them, and the ones the program runs at. The first is in the range and the last is not. All other numbers are decimal.
+- **Order:** `file` by number, then `func`, `loop` and `line`, each by its first address. A loop inside another comes after it. No two `line` ranges share an address, and no two `func` ranges. One line may have several ranges; one without code has none.
+- **The build ID** is also in the program (`readelf -n`). If the two differ, the map is of another program.
+- **The checksum** is XXH64 of the whole file, as `hash_file` gives it (section 21). It shows a source that changed since the build, also where the program did not.
+- **A path** is whole for JP10's own libraries. For the program, and any other library, it is the name alone, as they are in the folder of the map. It may have spaces, as a name may: it is the last field. A line end in it is `\n`, and a `\` is `\\`.
+- **A loop's range** begins where it is repeated from, after a jump at its top.
+- **Names** are the program's symbols, such as `print.flush`. `start` is `start`, also in a program that uses C, where the symbol is `main`. A loop has its label as `jp10 asm` shows it, so there it is `main_loop1`.
+- **`asm` blocks:** each line has its entry. But when a block has a directive that is not one of those below, all of it counts as its first line, and what it puts in another section is in no entry. These are known to be harmless: `.byte` `.2byte` `.4byte` `.8byte` `.short` `.word` `.hword` `.value` `.int` `.long` `.quad` `.octa` `.float` `.single` `.double` `.ascii` `.asciz` `.string` `.zero` `.skip` `.space` `.align` `.balign` `.p2align` `.globl` `.global` `.local` `.weak` `.hidden` `.type` `.size`, and those that begin with `.cfi_`. A `/*` in a block, or a string over two lines, counts as one that is not. What a block opens for a later one to close (a section, an `.if`, a macro, a repeat, a comment) takes the lines between them with it: all counts as the first line of the block that opens it, and a loop that begins or ends there is in no entry. A section is closed by what makes `as` go on in `.text`: also by the `.text` jp10 writes itself after a text for `print` or `--check`.
+- **With `--check`** the code of a test that fails is after the function, so its line has two ranges. The routine they all go to is a function of file 0, `jp10.check_fail`, and has no lines.
+- **C's own code** is not in it: an address in no `func` is not JP10's.
+- **A reader** passes over an entry whose first word it does not know. The version goes up only when an old reader would read something wrong.
+
+A file `sum.jplmap` that jp10 did not make stops the build before anything is written. A source that jp10 or `as` refuses leaves the old program and its map alone. The old two go together just before `ld` or `gcc` starts, so when it fails, or a signal stops it, neither is left. So a program always has its own map beside it. If the map cannot be written, the build fails, and leaves no program either.

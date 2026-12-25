@@ -1,0 +1,7 @@
+# .previous is taken for the other one of two sections, not the one before.
+file write.c
+old
+        to = o->was_away;
+new
+        to = !o->away;
+end

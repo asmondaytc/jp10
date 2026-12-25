@@ -1,0 +1,62 @@
+# loops.j10 - loops for the line map: one that starts where another does, a
+# name of its own, a jump at the top, one left by return, and none that ends.
+program loops
+use print
+
+functions
+    count(rdi n: i64)
+        returns rax r: i64
+        changes rdi, rcx
+    forever(rdi n: i64)
+        returns rax r: i64
+        changes rdi
+    start()
+
+code
+function count {
+    regs rcx k : i64
+
+    mov 0, r
+    loop outer {
+        loop inner {
+            inc r
+            dec n
+            cmp 100, n
+        } jg
+        mov 3, k
+        loop {
+            inc r
+            dec k
+        } jnz
+        dec n
+        cmp 0, n
+    } jg
+}
+
+function forever {
+    mov 0, r
+    cmp 0, n
+    jle loop {
+        add n, r
+        loop {
+            dec n
+            je {
+                return
+            }
+            inc r
+            cmp 7, r
+            jl continue
+            break
+        }
+    }
+}
+
+function start {
+    regs rbx a : i64
+         rax x : i64
+
+    mov count(120), a
+    mov forever(5), x
+    call print(a, " ", x, "\n")
+    call exit(0)
+}

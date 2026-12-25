@@ -46,8 +46,7 @@ struct  Point {                        # .Ljp10_mapN
             lost:  i64                 # an end of it stands where no label can
         }
 
-data    public map_on : i64 = 0        # JP10_LINEMAP is set
-        points  : *Point = 0
+data    points  : *Point = 0
         npoints : i64 = 0
         proom   : i64 = 0
         funcs   : *MapFunc = 0
@@ -83,9 +82,6 @@ buffers digits : u8[16]
 text    hex_digits = "0123456789abcdef"
 
 functions
-    # Is JP10_LINEMAP set?  Then this build writes a map.
-    public map_switch()
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, map_on
     # A label at line of file: its number.  Line 0 is a function's end.
     public map_point(rdi line: i64, rsi file: i64)
         returns rax n: i64
@@ -200,15 +196,6 @@ functions
     broken(rdi path: reads *u8, rsi why: reads *u8)
         returns never
 code
-function map_switch {
-    regs rax v : *u8
-
-    mov env_text("JP10_LINEMAP"), v
-    if v != 0 {
-        if v[0] != 0 && v[0] != '0' { mov 1, map_on }
-    }
-}
-
 function grown {
     regs rbx room0 : *i64
           r12 bytes : i64

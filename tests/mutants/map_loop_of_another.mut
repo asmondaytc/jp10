@@ -1,0 +1,7 @@
+# A loop of the line map has the label of its function's first loop.
+file write.c
+old
+            const char *label = low->funcs[i].loops[k].label;
+new
+            const char *label = low->funcs[i].loops[0].label;
+end

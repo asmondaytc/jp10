@@ -1,0 +1,7 @@
+# A line end in a path goes into the line map as it is.
+file map.c
+old
+        if (*path == '\n')
+new
+        if (*path == '\0')
+end

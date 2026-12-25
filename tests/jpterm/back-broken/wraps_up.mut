@@ -1,0 +1,8 @@
+# Going up, a line of several rows is one row.
+file jpscreen.j10
+old
+            if v > left {
+new
+            if v > left { mov left, v }
+            if v > left {
+end

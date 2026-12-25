@@ -16,7 +16,7 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c src/header.c src/users.c src/learn.c src/learn_read.c
+          src/lower.c src/write.c src/map.c src/header.c src/users.c src/learn.c src/learn_read.c
 
 all: jp10 self/check
 
@@ -61,7 +61,7 @@ TOOLS = tests/tools/formcheck tests/tools/agree tests/tools/pathcheck \
         tests/tools/wallcheck tests/tools/wallsee tests/tools/timelimit \
         tests/tools/mdagree tests/tools/mdref tests/tools/mdplaces \
         tests/tools/stopat tests/tools/mdpress tests/tools/mdedits tests/tools/mdacts tests/tools/mdsteps tests/tools/utf8agree \
-        tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake tests/tools/screenagree tests/tools/selagree tests/tools/ringagree tests/tools/termscene
+        tests/tools/mdlooks tests/tools/fontpaint tests/tools/xfake tests/tools/screenagree tests/tools/selagree tests/tools/ringagree tests/tools/wrapagree tests/tools/termscene
 
 # glibc stops a tool that writes past a buffer, on every system: Ubuntu's gcc
 # has this on by itself, Debian's has not (-U first, as one that has it warns)
@@ -106,6 +106,8 @@ clean:
 	      apps/mdedit/mdshow tests/gtk/gtkshow tests/mdedit/toolrun \
 	      tests/mdedit/undorun tests/mdedit/filerun tests/mdedit/lookrun apps/mdedit/mdedit \
 	      apps/jpterm/xdemo apps/jpterm/font/bdffont tests/jpterm/keydrive tests/jpterm/jpshow tests/jpterm/jptext tests/jpterm/capcheck apps/jpterm/jpterm
+	rm -f tests/*.jplmap tests/*/*.jplmap tests/libs7/*/*.jplmap docs/examples/*.jplmap docs/examples/wrong/*.jplmap \
+	      self/*.jplmap bench/*/*.jplmap games/*/*.jplmap apps/*/*.jplmap apps/jpterm/font/*.jplmap
 	rm -rf tests/out
 
 # make install DIR=FOLDER: jp10 is built again, to find its libraries in

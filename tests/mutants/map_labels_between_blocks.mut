@@ -1,0 +1,7 @@
+# A label of the line map stands before the lines between two asm blocks, in the section the first one opened.
+file write.c
+old
+                labels = !was_open;
+new
+                labels = 1;
+end

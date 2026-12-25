@@ -13,6 +13,9 @@
  *   .cfi_startproc /
  *   .cfi_endproc        so gdb can show the call stack
  *
+ * and, at each .loc, a label for the line map (map.c), with a table of them
+ * all at the end.
+ *
  * The output is first collected as a list of lines, each tagged with the
  * source line it belongs to.  write_gas prints them all, in order, as
  * the .s file.  write_listing prints each source line followed by the
@@ -33,7 +36,7 @@ typedef struct {
     int tag;        /* the source line it belongs to, or 0 */
     int file;       /* the source file of that line: 1 the program, then
                        each library */
-    int hidden;     /* left out of the listing: .file and .loc */
+    int hidden;     /* left out of the listing: .file, .loc and the line map's */
     int asm_line;   /* a line of an asm block: the block's own line, or 0 */
     int is_label;   /* "name:" rather than an instruction or directive */
     char *op;       /* the label, or the instruction or directive name */
@@ -550,8 +553,9 @@ static void emit_data(Output *out, const DataItem *d)
  * The strings written on one source line go straight after that line's
  * instructions, in the read-only section, and then the code goes on in
  * .text.  So the .s file and "jp10 asm" both show where each one lives.
+ * Returns whether there was one.
  */
-static void emit_line_strings(Output *out, const Lowered *low, int line, char *done)
+static int emit_line_strings(Output *out, const Lowered *low, int line, char *done)
 {
     int i, first = 1;
 
@@ -569,17 +573,281 @@ static void emit_line_strings(Output *out, const Lowered *low, int line, char *d
     }
     if (!first)
         emit(out, line, 0, ".text", "");
+    return !first;
+}
+
+/* ------------------------------------------------------------------ */
+/* The line map's labels                                              */
+/* ------------------------------------------------------------------ */
+
+/* Directives that put bytes where they stand, or none, and change nothing
+ * for what comes after them.  So do those that begin with .cfi_. */
+static const char *const harmless[] = {
+    ".byte", ".2byte", ".4byte", ".8byte", ".short", ".word", ".hword", ".value", ".int",
+    ".long", ".quad", ".octa", ".float", ".single", ".double", ".ascii", ".asciz", ".string",
+    ".zero", ".skip", ".space", ".align", ".balign", ".p2align", ".globl", ".global", ".local",
+    ".weak", ".hidden", ".type", ".size", NULL
+};
+
+static int is_gas_word(int c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+           || c == '_' || c == '.' || c == '$' || c == '@';
+}
+
+/* What asm blocks have opened and not closed: code after such a block may be
+ * in another section, or read by as another time or not at all. */
+typedef struct {
+    int away;                   /* in another section than .text */
+    int was_away;               /* the same of the one before, for .previous */
+    unsigned long long pushed;  /* by .pushsection: away for each, the last lowest */
+    unsigned long long was_pushed;
+    int skips;                  /* .if without its .endif */
+    int repeats;                /* .rept, .irp or .macro without its end */
+    int comment;                /* a comment that goes on */
+} AsmOpen;
+
+static int is_open(const AsmOpen *o)
+{
+    return o->away || o->skips > 0 || o->repeats > 0 || o->comment;
+}
+
+/* Is the word at p, n long, this one? */
+static int is_word(const char *p, size_t n, const char *word)
+{
+    return strlen(word) == n && strncmp(p, word, n) == 0;
+}
+
+/* One directive, and what follows it: does it change what is open? */
+static void follow_directive(AsmOpen *o, const char *word, size_t n, const char *rest)
+{
+    size_t arg = 0;
+    int text;                   /* what follows names .text itself */
+    int to = -1;                /* the section from now on: away, or not */
+
+    if (*rest == '"')
+        rest++;
+    while (is_gas_word((unsigned char)rest[arg]))
+        arg++;
+    text = is_word(rest, arg, ".text");
+    if (is_word(word, n, ".macro") || is_word(word, n, ".rept") || is_word(word, n, ".irp")
+        || is_word(word, n, ".irpc")) {
+        o->repeats++;
+    } else if (is_word(word, n, ".endm") || is_word(word, n, ".endr")) {
+        if (o->repeats > 0)
+            o->repeats--;
+    } else if (strncmp(word, ".if", 3) == 0) {
+        o->skips++;
+    } else if (is_word(word, n, ".endif")) {
+        if (o->skips > 0)
+            o->skips--;
+    } else if (o->repeats > 0) {
+        return;                 /* it comes and goes with what repeats it */
+    } else if (is_word(word, n, ".popsection")) {
+        o->away = (int)(o->pushed & 1);
+        o->was_away = (int)(o->was_pushed & 1);
+        o->pushed >>= 1;
+        o->was_pushed >>= 1;
+    } else if (is_word(word, n, ".pushsection")) {
+        o->pushed = o->pushed << 1 | (unsigned)o->away;
+        o->was_pushed = o->was_pushed << 1 | (unsigned)o->was_away;
+        to = !text;
+    } else if (is_word(word, n, ".section")) {
+        to = !text;
+    } else if (is_word(word, n, ".text") || is_word(word, n, ".subsection")) {
+        to = arg > 0 && !is_word(rest, arg, "0");   /* .text 1 is not where .text is */
+    } else if (is_word(word, n, ".previous")) {
+        to = o->was_away;
+    } else if (is_word(word, n, ".data") || is_word(word, n, ".bss")) {
+        to = 1;
+    }
+    if (to >= 0) {
+        o->was_away = o->away;
+        o->away = to;
+    }
+}
+
+/* jp10 has put a text in .rodata, and then written .text: as goes there too,
+ * but where it skips lines or keeps them for later. */
+static void follow_own_text(AsmOpen *o)
+{
+    if (o->skips > 0 || o->repeats > 0 || o->comment)
+        return;
+    o->away = 0;
+    o->was_away = 1;
+}
+
+/* May a label stand before each line of this text, from an asm block?  Not
+ * when one of its directives may change the section, or skip or repeat lines,
+ * nor when a comment or a string goes on in the next line.  o follows what it
+ * leaves open. */
+static int takes_labels(const char *p, AsmOpen *o)
+{
+    int yes = 1;
+
+    while (*p != '\0') {
+        const char *word;
+        size_t n;
+        int i;
+
+        if (o->comment) {
+            const char *end = strstr(p, "*/");
+
+            yes = 0;
+            if (end == NULL)
+                return yes;
+            o->comment = 0;
+            p = end + 2;
+        }
+        /* the start of a statement, after its labels */
+        for (;;) {
+            p += strspn(p, " \t;\n");
+            for (word = p; is_gas_word((unsigned char)*p); p++)
+                ;
+            n = (size_t)(p - word);
+            p += strspn(p, " \t");
+            if (n == 0 || *p != ':')
+                break;
+            p++;
+        }
+        if (n == 0 && *p == '"')
+            yes = 0;
+        if (n > 0 && *word == '.' && strncmp(word, ".cfi_", 5) != 0) {
+            for (i = 0; harmless[i] != NULL; i++)
+                if (is_word(word, n, harmless[i]))
+                    break;
+            if (harmless[i] == NULL) {
+                yes = 0;
+                follow_directive(o, word, n, p);
+            }
+        }
+        /* the rest of it */
+        for (; *p != '\0' && *p != ';' && *p != '\n' && !o->comment; p++) {
+            if (*p == '/' && p[1] == '*') {
+                o->comment = 1;
+                p++;
+            } else if (*p == '\'' && p[1] != '\0' && p[1] != '\n') {
+                p++;                    /* a character: '; or '\; */
+                if (*p == '\\' && p[1] != '\0' && p[1] != '\n')
+                    p++;
+            } else if (*p == '"') {
+                for (p++; *p != '"' && *p != '\0'; p++) {
+                    if (*p == '\\' && p[1] != '\0')
+                        p++;
+                    if (*p == '\n')
+                        yes = 0;
+                }
+                if (*p == '\0')
+                    return 0;
+            }
+        }
+    }
+    return yes;
+}
+
+/* The same of the asm block whose first line is step j. */
+static int block_takes_labels(const LFunc *f, int j, AsmOpen *o)
+{
+    size_t size = 1;
+    char *all;
+    int i, yes;
+
+    for (i = j; i < f->nsteps && f->steps[i].kind == L_RAW && f->steps[i].amount == f->steps[j].amount; i++)
+        size += strlen(f->steps[i].text) + 1;
+    all = xmalloc(size);
+    all[0] = '\0';
+    size = 0;
+    for (; j < i; j++)
+        size += (size_t)sprintf(all + size, "%s\n", f->steps[j].text);
+    yes = takes_labels(all, o);
+    free(all);
+    return yes;
+}
+
+/* The label of a loop's start or end stands where the table cannot say how
+ * far it is: that loop is not in the map. */
+static void leave_out_loop(const LFunc *f, const char *label)
+{
+    int k;
+
+    for (k = 0; k < f->nloops; k++) {
+        size_t n = strlen(f->loops[k].label);
+
+        if (strncmp(label, f->loops[k].label, n) == 0
+            && (label[n] == '\0' || strcmp(label + n, "_end") == 0))
+            f->loops[k].left_out = 1;
+    }
+}
+
+static MapMarks marks;          /* those of the output built last */
+static int nmap_labels;
+
+static const char *map_label(int number)
+{
+    static char buf[40];
+
+    snprintf(buf, sizeof buf, ".Ljp10_map%d", number);
+    return buf;
+}
+
+/* The next label of the line map, which jp10 asm does not show. */
+static int emit_map_label(Output *out, int tag)
+{
+    emit(out, tag, 1, map_label(++nmap_labels), "");
+    out->lines[out->count - 1].is_label = 1;
+    return nmap_labels;
+}
+
+/* How far a label is from the first function. */
+static void emit_distance(Output *out, const Lowered *low, const char *label)
+{
+    emit(out, 0, 1, ".long", "%s-%s", label, low->funcs[0].name);
+}
+
+/* The table (see MapMarks).  ld leaves out a section marked e. */
+static void emit_map_table(Output *out, const Lowered *low, const int *func_end,
+                           const int *mark_label)
+{
+    int i, k;
+
+    if (low->nfuncs == 0)
+        return;                 /* a library, for jp10 asm */
+    emit(out, 0, 1, ".section", ".jplmap,\"e\"");
+    for (i = 0; i < low->nfuncs; i++) {
+        emit_distance(out, low, low->funcs[i].name);
+        emit_distance(out, low, map_label(func_end[i]));
+    }
+    if (low->checks) {
+        emit_distance(out, low, ".Ljp10_check_fail");
+        emit_distance(out, low, map_label(func_end[i]));
+    }
+    for (i = 0; i < low->nfuncs; i++)
+        for (k = 0; k < low->funcs[i].nloops; k++) {
+            const char *label = low->funcs[i].loops[k].label;
+
+            if (low->funcs[i].loops[k].left_out)
+                continue;
+            emit_distance(out, low, label_text(label));
+            emit(out, 0, 1, ".long", "%s_end-%s", label_text(label), low->funcs[0].name);
+        }
+    for (i = 0; i < marks.count; i++)
+        emit_distance(out, low, map_label(mark_label[i]));
 }
 
 /* Build the whole output as a list of lines. */
 static Output build_output(const Lowered *low)
 {
+    int *func_end = xmalloc((size_t)(low->nfuncs + 1) * sizeof *func_end);
+    int *mark_label = NULL;
     Output out = { NULL, 0 };
     char *path = quote_bytes(low->path, (int)strlen(low->path));
     char *done = xmalloc((size_t)low->ndata + 1);   /* strings already written */
     int i, j, first;
 
     memset(done, 0, (size_t)low->ndata + 1);
+    marks.mark = NULL;
+    marks.count = 0;
+    nmap_labels = 0;
 
     cur_file = 1;
     emit(&out, 0, 1, ".file", "%s", path);
@@ -650,6 +918,11 @@ static Output build_output(const Lowered *low)
     for (i = 0; i < low->nfuncs; i++) {
         const LFunc *f = &low->funcs[i];
         int last_line = 0;
+        AsmOpen open;           /* what its asm blocks have left open */
+        int labels = 1;         /* does the code here have labels for the map? */
+
+        memset(&open, 0, sizeof open);
+        open.was_away = i == 0;         /* before the first one is the data */
 
         cur_file = f->file;
         emit(&out, f->line, 0, ".text", "");
@@ -666,12 +939,38 @@ static Output build_output(const Lowered *low)
         for (j = 0; j < f->nsteps; j++) {
             const Step *s = &f->steps[j];
 
+            /* The line map has no label where as could not give its distance
+             * from the first function: from the start of an asm block that may
+             * change the section, or skip lines, to its end, or to the end of
+             * the later one that closes what it opened.  All of that counts as
+             * the first line of it. */
+            int block = s->kind == L_RAW
+                        && (j == 0 || s[-1].kind != L_RAW || s[-1].amount != s->amount);
+            int was_open = is_open(&open), one = block && !block_takes_labels(f, j, &open);
+
+            if (block || s->kind != L_RAW)
+                labels = !was_open;
+            if (!labels && s->kind == L_LABEL)
+                leave_out_loop(f, s->label);
+
             /* .loc says which line the next instruction comes from; a
              * label is not an instruction. */
             if (s->kind != L_LABEL && s->line != last_line) {
                 emit(&out, s->line, 1, ".loc", "%d %d 0", f->file, s->line);
                 last_line = s->line;
+                if (labels) {
+                    MapMark m;
+
+                    m.func = i;
+                    m.line = s->line;
+                    marks.mark = grow_one(marks.mark, (size_t)marks.count, sizeof *marks.mark);
+                    mark_label = grow_one(mark_label, (size_t)marks.count, sizeof *mark_label);
+                    mark_label[marks.count] = emit_map_label(&out, s->line);
+                    marks.mark[marks.count++] = m;
+                }
             }
+            if (one)
+                labels = 0;             /* for the rest of the block */
             /* After the closing step gives back the stack space, code that
              * follows (the test build's failure exit) still has the frame:
              * remember the frame state before it and bring it back after. */
@@ -682,17 +981,24 @@ static Output build_output(const Lowered *low)
                 emit(&out, s->line, 0, ".cfi_restore_state", "");
 
             /* After the last step of a line, the strings it uses. */
-            if (j + 1 == f->nsteps || f->steps[j + 1].line != s->line)
-                emit_line_strings(&out, low, s->line, done);
+            if ((j + 1 == f->nsteps || f->steps[j + 1].line != s->line)
+                && emit_line_strings(&out, low, s->line, done))
+                follow_own_text(&open);
         }
 
+        func_end[i] = emit_map_label(&out, f->end_line);
         emit(&out, f->end_line, 0, ".cfi_endproc", "");
         emit(&out, f->end_line, 0, ".size", "%s, .-%s", f->name, f->name);
     }
 
     cur_file = 1;
-    if (low->checks)
+    if (low->checks) {
         emit_check_routine(&out);
+        func_end[low->nfuncs] = emit_map_label(&out, 0);
+    }
+    emit_map_table(&out, low, func_end, mark_label);
+    free(func_end);
+    free(mark_label);
 
     /* The stack does not need to be executable.  This belongs to no
      * source line, so "jp10 asm" shows it at the end. */
@@ -720,6 +1026,12 @@ void write_gas(FILE *f, const Lowered *low)
         else
             fprintf(f, "\t%s\t%s\n", l->op, l->args);
     }
+}
+
+MapMarks map_marks(const Lowered *low)
+{
+    build_output(low);
+    return marks;
 }
 
 GasPlace gas_place(const Lowered *low, int n)
