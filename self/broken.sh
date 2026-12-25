@@ -9,7 +9,9 @@
 # and compares it with ./jp10 on the test named: the listing, and the .s of a
 # program.  The two have to differ.  The copy as it is has to agree on every
 # test first, or a difference would say nothing.  A copy that does not build was
-# not tested: that is a failure, and never counts as caught.  It is not part of
+# not tested: that is a failure, and never counts as caught.  Nor was one that a
+# time limit stopped, here or in the test: that may say only that the computer was busy.
+# It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
 # JP10_JOBS is how many run at once: 4 unless it is set, and fewer when there is
 # little memory (self/jobs.sh).
@@ -23,6 +25,18 @@ mkdir -p self/scratch
 export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
+#
+# A TEST 152:NAME is NAME, for a mistake that never ends, or that is itself far too much
+# work: the copy MUST be ended by the limit on its processor time, which is status 152
+# (128 + SIGXCPU).  With any other end the row is missed, also when the test sees
+# another difference.  In a row that does not say 152, a copy that uses up its
+# processor time is not tested.
+#
+# Why that limit may decide, and one of time on the clock never does: a program is
+# charged only for its own work.  On a busy computer it waits longer for its turn, and
+# the clock counts that, so a good copy can be stopped too.  Its own work stays the same,
+# and a good copy needs far less than the limit, while one that spins reaches any limit.
+#
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
@@ -31,9 +45,12 @@ export TMPDIR=self/scratch
 # self/header.j10.
 rows() {
     # A loop inside others, 5,000 deep, and div with decimals
-    row deep walk_loop 'if at > 0 { mov start_settled(w0, s0, fall, top), known }' ''
-    row deep walk_loop 'if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }' ''
-    row deep walk_loop 'if quiet = 0 {' 'if quiet >= 0 {'
+    # These three do not spin: each loop doubles the work of the ones inside it, and that
+    # is the mistake.  So they must end with 152: tests/loops18.j10 takes them over 40 s
+    # of the processor, a good copy 0.06 s, and self/xtest.sh allows 2 s.
+    row 152:deep walk_loop 'if at > 0 { mov start_settled(w0, s0, fall, top), known }' ''
+    row 152:deep walk_loop 'if at > 0 && known = 0 { call keep_settled(w0, s0, fall, top) }' ''
+    row 152:deep walk_loop 'if quiet = 0 {' 'if quiet >= 0 {'
     row deep start_settled 'lea entry0.notes, base' 'lea top0.notes, base'
     row deep start_settled 'if y = st1.saved_stamp[i] {' 'if y != st1.saved_stamp[i] {'
     row settled start_settled 'mov y, top0.saved_stamp[i]' ''
@@ -474,7 +491,9 @@ rows() {
     row drive stop_tool 'if waited = PATIENCE { call kill(group, SIGKILL) }' ''
     row drive stopped 'call unlink(half)' ''
     row drive stopped 'if work != 0 { call remove_work() }' ''
-    row drive stopped 'call signal(sig0, 0)' ''
+    # This mistake spins without end, so it must end with 152: the signal it sends
+    # itself comes back to the same function.
+    row 152:drive stopped 'call signal(sig0, 0)' ''
     row drive remove_work 'call unlink(work_check)' ''
     row drive keep_clean 'call atexit(at_end)' ''
     row drive keep_clean 'call catch_stops()' ''
@@ -502,7 +521,9 @@ rows() {
     row drive run_program 'mov strbuf_add(b, "./"), st' 'mov strbuf_add(b, ""), st'
     row drive run_program 'if s[0] = '\''\'\'''\'' {' 'if s[0] = 1 {'
     row drive run_program 'add 128, w' ''
-    row drive is_stdin 'inc k' 'mov 0, k'
+    # This mistake spins without end, so it must end with 152: it compares the first
+    # letter again and again.
+    row 152:drive is_stdin 'inc k' 'mov 0, k'
     row drive source_bytes 'shl 1, room' ''
     row drive show_path 'if y != 0 && s0[n0] = '\''/'\'' { lea s0[n0 + 1], s0 }' 'if y != 0 { lea s0[n0 + 1], s0 }'
     row drive declarations 'if p[0] != 0 {' 'if p != 0 {'
@@ -727,8 +748,14 @@ assembly() {
     rm -rf "$3"
 }
 
-# Do ./jp10 and TRANSLATOR agree on TEST?
+# Do ./jp10 and TRANSLATOR agree on TEST?  Every timeout is the one in $top/limit,
+# which writes in the file STOPPED what it had to stop.  The tests write in SPENT what
+# used up its processor time.
 agree() {
+    STOPPED=$PWD/$3/stopped
+    SPENT=$PWD/$3/spent
+    export STOPPED SPENT
+    rm -f "$STOPPED" "$SPENT"
     if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
@@ -791,6 +818,7 @@ if [ "${1:-}" = fit ]; then
         END {
             for (i = 1; i <= n; i++) {
                 name = test[i]
+                sub(/^152:/, "", name)
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
@@ -813,7 +841,10 @@ fi
 if [ "${1:-}" = one ]; then
     top=$2
     here=$top/$3
+    PATH=$PWD/$top/limit:$PATH
     IFS='	' read -r test func old new < "$here/row"
+    ends=
+    case $test in 152:*) ends=152 test=${test#152:} ;; esac
     cp self/*.j10 "$here/"
     src=$(grep -l "^function $func {" $files)
     F=$func O=$old N=$new awk '
@@ -828,10 +859,22 @@ if [ "${1:-}" = one ]; then
         # In one piece: other jobs write to the same file.
         printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
 $(sed 's/^/    /' "$here/built" | head -n 4)"
-    elif agree "$here/check" "$test" "$here"; then
-        printf '%s\n' "MISSED   $test, $func: $old"
     else
-        printf '%s\n' "caught   $test, $func: $old"
+        agree "$here/check" "$test" "$here"
+        same=$?
+        if [ -s "$here/stopped" ]; then
+            printf '%s\n' "NOT TESTED  $test, $func: $old: a time limit stopped it
+$(sed 's/^/    timeout /' "$here/stopped" | head -n 4)"
+        elif [ -n "$ends" ] && [ ! -s "$here/spent" ]; then
+            printf '%s\n' "MISSED   $test, $func: $old: it did not end with 152"
+        elif [ -z "$ends" ] && [ -s "$here/spent" ]; then
+            printf '%s\n' "NOT TESTED  $test, $func: $old: it used up its processor time (152), and its row does not say so
+$(sed 's/^/    /' "$here/spent" | head -n 4)"
+        elif [ "$same" -eq 0 ]; then
+            printf '%s\n' "MISSED   $test, $func: $old"
+        else
+            printf '%s\n' "caught   $test, $func: $old${ends:+ (ended with 152)}"
+        fi
     fi
     rm -rf "$here"
     exit
@@ -839,7 +882,16 @@ fi
 
 top=$(mktemp -d)
 trap 'rm -rf "$top"' EXIT
-mkdir "$top/bin" "$top/whole"
+mkdir "$top/bin" "$top/limit" "$top/whole"
+cat > "$top/limit/timeout" << 'END'
+#!/bin/sh
+/usr/bin/timeout "$@"
+status=$?
+[ "$status" -ne 124 ] || echo "$*" >> "$STOPPED"
+exit "$status"
+END
+chmod +x "$top/limit/timeout"
+as_it_was=$PATH
 cat > "$top/bin/as" << 'END'
 #!/bin/sh
 for a in "$@"; do
@@ -856,7 +908,7 @@ row() {
     n=$((n + 1))
     mkdir "$top/$n"
     printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" > "$top/$n/row"
-    echo "$1" >> "$top/tests"
+    echo "${1#152:}" >> "$top/tests"
 }
 if [ "${1:-}" = run ]; then
     while IFS='	' read -r a b c d; do row "$a" "$b" "$c" "$d"; done < "$2"
@@ -868,13 +920,25 @@ jobs=$(sh self/jobs.sh) || exit 2
 make -s self/where.j10 || exit 2
 cp self/*.j10 "$top/whole/"
 ./jp10 build "$top/whole/check.j10" || exit 2
+PATH=$PWD/$top/limit:$PATH
 for test in $(sort -u "$top/tests"); do
-    if ! agree "$top/whole/check" "$test" "$top/whole"; then
+    agree "$top/whole/check" "$test" "$top/whole"
+    same=$?
+    if [ -s "$top/whole/stopped" ]; then
+        echo "FAIL $test: a time limit stopped it with nothing broken: timeout $(head -n 1 "$top/whole/stopped")"
+        exit 1
+    fi
+    if [ -s "$top/whole/spent" ]; then
+        echo "FAIL $test: it used up its processor time with nothing broken: $(head -n 1 "$top/whole/spent")"
+        exit 1
+    fi
+    if [ "$same" -ne 0 ]; then
         echo "FAIL $test: ./jp10 and self/check differ with nothing broken"
         exit 1
     fi
 done
 
+PATH=$as_it_was
 seq 1 "$n" | xargs -P "$jobs" -I{} sh self/broken.sh one "$top" {} > "$top/said"
 cat "$top/said"
 caught=$(grep -c '^caught' "$top/said")

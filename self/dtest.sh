@@ -34,13 +34,23 @@ FROM=/dev/null
 # A program it builds, to compare, or nothing.
 MADE=
 
+# A translator that goes round for ever is ended by the processor time it takes, and
+# its status is 152.  Processor time may decide that, and time on the clock may not:
+# a busy computer makes a good translator wait, which the clock counts, but gives it
+# no more work to do.  A good one needs well under a second of these 10.
+# self/broken.sh asks for the 152 in the rows that say so, and reads it in SPENT.
+bound() { ulimit -c 0; ulimit -S -t 10; }
+spent() { [ "$1" != 152 ] || [ -z "${SPENT:-}" ] || echo "$2" >> "$SPENT"; }
+
 # one NAME TRANSLATOR ARGUMENTS...
 one() {
     n=$1
     shift
     [ -z "$MADE" ] || rm -f "$MADE"
-    (cd "$IN" && exec env $E "$@") > "$D/$n.out" 2> "$D/$n.raw" < "$FROM"
-    echo "status $?" >> "$D/$n.out"
+    (cd "$IN" && bound && exec env $E "$@") > "$D/$n.out" 2> "$D/$n.raw" < "$FROM"
+    ended=$?
+    spent $ended "$what"
+    echo "status $ended" >> "$D/$n.out"
     # Its own folder has another name each time.
     sed 's/jp10-build-[A-Za-z0-9]*/jp10-build-X/g' "$D/$n.raw" > "$D/$n.err"
     rm -f "$D/$n.made"
@@ -302,17 +312,19 @@ same "as refuses the last lines" build hello.j10
 fake as 'for f; do case $f in *.s) echo "$f:$(wc -l < "$f"): Error: made up" >&2 ;; esac; done; exit 1'
 same "as refuses the last line" build hello.j10
 same "as refuses the last line, with --check" build --check hello.j10
-# Stopped: the tool is asked to end before it is killed.
+# Stopped: the tool is asked to end before it is killed, and jp10 ends by the
+# signal.  One that catches the signal it sends itself goes round for ever: 152.
 fake as "trap 'echo asked > \"$D/asked\"; exit 1' TERM" "echo > '$D/up'" 'n=0; while [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done'
 for t in "$C" "$J"; do
     rm -f "$D/up" "$D/asked"
-    (cd "$W" && exec env $E "$t" build hello.j10) 2> /dev/null &
+    (cd "$W" && bound && exec env $E "$t" build hello.j10) 2> /dev/null &
     pid=$!
     n=0
     while [ ! -f "$D/up" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
     kill -TERM $pid
     wait $pid 2> /dev/null
     status=$?
+    spent $status "a tool that is stopped"
     cases=$((cases + 1))
     if [ "$status" != 143 ] || [ ! -f "$D/asked" ]; then
         fail=$((fail + 1))

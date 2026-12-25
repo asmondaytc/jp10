@@ -69,10 +69,22 @@ ln -sf other "$t/link/sum.jplmap"
 try link
 is "a link to a map" "0 sum sum.j10 sum.jplmap no jplmap 1" \
     "$status $(there link)$([ -L "$t/link/sum.jplmap" ] && echo yes || echo no) $(cat "$t/link/other")"
+# A pipe is not opened: with nobody at its other end that would wait for ever, which
+# bothwait sees (status 99).
+[ -x tests/tools/bothwait ] || make -s tests/tools/bothwait || exit 2
+bothwait=$PWD/tests/tools/bothwait
 new pipe
 mkfifo "$t/pipe/sum.jplmap"
-try pipe
+said=$(cd "$t/pipe" && "$bothwait" "$tr" build sum.j10 2>&1)
+status=$?
 is "a pipe" "1 sum.j10 sum.jplmap $other" "$status $(there pipe)$said"
+# And one that holds the first words of a map is not taken for a map.
+exec 9<> "$t/pipe/sum.jplmap"
+echo 'jplmap 1' >&9
+try pipe
+is "a pipe with a map in it" "1 sum.j10 sum.jplmap $other" "$status $(there pipe)$said"
+is "it is still a pipe" yes "$([ -p "$t/pipe/sum.jplmap" ] && echo yes || echo no)"
+exec 9>&-
 new folder
 mkdir "$t/folder/sum.jplmap"
 try folder

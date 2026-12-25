@@ -5,8 +5,11 @@
 #
 # No row of it is built, so a change that moves a line named there shows here, and not
 # only in a full run of self/broken.sh.  First the check itself, on rows that do
-# not fit and one that does, and a run of two rows: a copy that does not build is
-# not tested, and not caught.  Last, the number of jobs of self/jobs.sh.
+# not fit and one that does, and a run of five rows: a copy that does not build is
+# not tested, and not caught, and so is one that a time limit stops, or the limit on
+# its processor time when its row does not say 152; and a row that says 152 is missed
+# when its copy ends in another way.  Last,
+# the number of jobs of self/jobs.sh.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -46,11 +49,14 @@ fi
 {
     line data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
     line data put_item 'if a0.kind = A_STRING {' 'if a0.nothing = 99 {'
-} > "$work/two"
-sh self/broken.sh run "$work/two" > "$work/said" 2>&1
-got="$? $(grep -c '^caught   data, put_item' "$work/said") $(grep -c '^NOT TESTED  data, put_item.*does not build$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
-if [ "$got" != "1 1 1 broken 2 caught 1 not tested 1 " ]; then
-    echo "FAIL a copy that does not build is not tested, and not caught: $got"
+    line data put_item 'call gout(".Lstr")' 'loop { cmp 0, a0 } jne'
+    line drive is_stdin 'inc k' 'mov 0, k'
+    line 152:data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
+} > "$work/five"
+sh self/broken.sh run "$work/five" > "$work/said" 2>&1
+got="$? $(grep -c '^caught   data, put_item' "$work/said") $(grep -c '^NOT TESTED  data, put_item.*does not build$' "$work/said") $(grep -c '^NOT TESTED  data, put_item: call gout("\.Lstr"): a time limit stopped it$' "$work/said") $(grep -c '^NOT TESTED  drive, is_stdin: inc k: it used up its processor time' "$work/said") $(grep -c '^MISSED   data, put_item: .*: it did not end with 152$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
+if [ "$got" != "1 1 1 1 1 1 broken 5 caught 1 not tested 3 " ]; then
+    echo "FAIL what broken.sh says of a copy that does not build, or that a limit stops: $got"
     cat "$work/said"
     fail=1
 fi

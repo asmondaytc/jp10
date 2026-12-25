@@ -11,7 +11,9 @@
 # so may constants and structs that need each other (self/deep/nested.awk), all with
 # the 8 MB of stack Linux gives.  What ./jp10 has not got yet, behind switches, is
 # held to the same messages, written down here.
-# DTEST_FIRST=1 stops at the first failure.
+# DTEST_FIRST=1 stops at the first failure.  A translator that takes all its processor
+# time ends with 152, and self/broken.sh reads that in SPENT (see bound in
+# self/dtest.sh).
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -34,6 +36,8 @@ bad() {
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
 
+spent() { [ "$1" != 152 ] || [ -z "${SPENT:-}" ] || echo "$2" >> "$SPENT"; }
+
 # same NAME SECONDS COMMAND... FILE: the two say the same
 same() {
     what=$1 secs=$2
@@ -41,8 +45,9 @@ same() {
     n=$((n + 1))
     ./jp10 "$@" > "$d/c.out" 2> "$d/c.err"
     cs=$?
-    (ulimit -t "$secs"; exec "./$J" "$@") > "$d/j.out" 2> "$d/j.err"
+    (ulimit -c 0; ulimit -S -t "$secs"; exec "./$J" "$@") > "$d/j.out" 2> "$d/j.err"
     js=$?
+    spent $js "$what"
     [ $cs = $js ] && cmp -s "$d/c.out" "$d/j.out" && cmp -s "$d/c.err" "$d/j.err" && return
     bad "$what, $1: status $js, and ./jp10's is $cs"
     diff "$d/c.err" "$d/j.err" | head -n 4
@@ -108,8 +113,9 @@ for kind in name sum struct; do deep $kind 6000 0 up; done
 on() {
     awk -v k="$2" -v n="$3" -f self/deep/nested.awk > "$d/p.j10"
     n=$((n + 1))
-    (export "$1=1"; ulimit -t 20; exec "./$J" check "$d/p.j10") > "$d/j.out" 2> "$d/j.err"
+    (export "$1=1"; ulimit -c 0; ulimit -S -t 20; exec "./$J" check "$d/p.j10") > "$d/j.out" 2> "$d/j.err"
     js=$?
+    spent $js "$3 of $2"
     [ $js = "$4" ] || { bad "$3 of $2: status $js, not $4"; return; }
     [ -z "$5" ] || grep -qF "$5" "$d/j.err" || bad "$3 of $2: another message"
 }
