@@ -94,7 +94,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8, r9
     uses_in(rdi f: *File, rsi name: reads *u8, rdx np: *i64)
         returns rax lines: *i64
-        uses    vals_on, sections
+        uses    vals_on, sections, askcall_on
         changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
     show_line(rdi s: *u8, rsi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
@@ -115,7 +115,7 @@ functions
         changes xmm7, xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     one_library(rdi lib: *File, rsi fs: *Found, rdx name: reads *u8, rcx check: i64, r8 me: reads *u8)
         returns rax yes: i64
-        uses    sections, kinds, work_check, vals_on
+        uses    sections, kinds, work_check, vals_on, askcall_on
         changes named, rcx, rdx, rsi, rdi, r8, r9, r10, r11, xmm0, xmm1, xmm2, xmm3, xmm4, xmm5, xmm6, xmm7
         changes xmm8, xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15
     uses_it(rdi f: *File, rsi lib: *File)
@@ -741,6 +741,13 @@ function uses_in {
             if w.before = '.' || w.after = ':' { continue }
             # NAME = in data is a field, but : TYPE = and *TYPE = are not.
             if in_data = 1 && w.after = '=' && w.before != ':' && w.before != '*' { continue }
+            # ask NAME(...) is the kernel's, whatever else has the name.
+            if askcall_on = 1 && w.after = '(' && i > 0 {
+                sub sizeof(Word), w
+                mov is_name(f0, w, "ask"), y
+                add sizeof(Word), w
+                if y != 0 { continue }
+            }
             mov is_name(f0, w, nm), y
             if y = 0 { continue }
             mov w.line, k

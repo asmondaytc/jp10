@@ -24,7 +24,7 @@ export TMPDIR=self/scratch
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
-# self/etest.sh, calltest self/qtest.sh, and notes self/ntest.sh.  FUNCTION is
+# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, and ask self/ktest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -83,13 +83,32 @@ rows() {
     row trap leaves 'if k = S_RETURN || k = S_TRAP {' 'if k = S_RETURN {'
     row trap walk_stmt 'mov unreachable(), out' 'mov st0, out'
     row trap walk_block 'if trap_on = 1 { call' 'if trap_on = 9 { call'
-    row trap regcheck_function 'if trap_on = 1 {' 'if trap_on = 9 {'
+    row trap regcheck_function 'if trap_on = 1 { lea t_must_trap, need' 'if trap_on = 9 { lea t_must_trap, need'
     row trap var_block 'if k = S_OP { call var_op(w0, s0) }' 'if k = S_OP && b0.n != 2 { call var_op(w0, s0) }'
     row trap trap_words 'mov w, word_names[W_TRAP]' ''
     row trap trap_words 'mov w, word_names[W_UD2]' ''
     row trap trap_words 'mov w, instead_names[NINSTEAD - 1]' ''
     row trap parse_statement 'if done = 0 && trap_on = 1 {' 'if done = 0 {'
     row trap parse_statement 'call expect_stmt_end("trap")' ''
+    # ask, behind its switch
+    row ask callee_of 'if s0.is_ask != 0 {' 'if s0.is_ask = 9 {'
+    row ask callee_of 'mov find_decl(p0, s0.callee), cal' 'mov 0, cal'
+    row ask c_has 'mov eq(nm0, "exit"), yes' 'mov 0, yes'
+    row ask place_call 'if y != 0 { call ask_exit(prog, d0, s0) }' ''
+    row ask place_call 'if s0.is_ask != 0 || s0.dropped != 0 { call check_asked(prog, s0, cal) }' 'if s0.is_ask != 0 { call check_asked(prog, s0, cal) }'
+    row ask ask_exit 'if p0.any_c != 0 {' 'if p0.is_lib = 0 {'
+    row ask reach_from 'if prog.any_c != 0 {' 'if nexit = 99 {'
+    row ask reach_from 'if prog.any_c != 0 {' 'if nexit > 0 {'
+    row ask exit_verb 'if askcall_on = 1 && p.is_lib = 0 && p.any_c = 0 { lea t_w_ask, w }' 'if askcall_on = 1 { lea t_w_ask, w }'
+    row ask verb 'if y != 0 { return exit_verb(p0) }' ''
+    row ask two_calls 'if y != 0 { lea t_ask_sp, keep }' ''
+    row ask check_test 'if c0.left.kind = A_CALL && c0.right.kind = A_CALL { call two_calls(prog, c0) }' ''
+    row ask names_in_call 'if dc = 0 { mov 0, skip }' ''
+    row ask uses_in 'if y != 0 { continue }' ''
+    row ask check_decl 'if sc != 0 && askcall_on = 0 {' 'if sc != 0 {'
+    row ask at_ask 'if askcall_on = 0 { return }' ''
+    row ask at_ask 'if y = 0 { mov 1, y } else { mov 0, y }' 'mov 1, y'
+    row ask parse_op 'mov 1, slot.dropped' ''
     # jp10 notes, behind its switch
     row notes mark_called 'if d.called != 0 && to.called = 0 {' 'if to.called = 0 {'
     row notes mark_called 'mov d.is_public, d.called via rcx' 'mov 1, d.called'
@@ -123,8 +142,7 @@ rows() {
     row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
     row notes start 'if y = 0 && notes_on = 1 { call take_notes(prog) }' ''
     # A call in a test, behind its switch
-    row calltest at_call 'if calltest_on = 0 { return }' ''
-    row calltest parse_test 'if c.has_call = 1 {' 'if c.has_call = 9 {'
+    row calltest at_call 'if yes = 1 || calltest_on = 0 { return }' 'if yes = 1 { return }'
     row calltest add_kid 'if kidp.has_call != 0 { mov 1, cc.has_call }' ''
     row calltest test_callee 'mov stmts[last - 1], s' 'mov stmts[0], s'
     row calltest resolve 'if st.result_as != 0 { call apply_as(prog, out0, st.result_as, line0) }' ''
@@ -595,7 +613,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -606,6 +624,7 @@ agree() {
         [ "$2" != elseif ] || t=self/etest.sh
         [ "$2" != calltest ] || t=self/qtest.sh
         [ "$2" != notes ] || t=self/ntest.sh
+        [ "$2" != ask ] || t=self/ktest.sh
         # Only self/ttest.sh reads JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -657,7 +676,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

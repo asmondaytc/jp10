@@ -264,6 +264,8 @@ struct  public Expr {
             line: i64
             callee: reads *u8
             result_as: *Type
+            is_ask: i64                  # ask NAME(...), so NAME is a system call
+            dropped: i64                 # mov ask NAME(...), _
             args: *Arg
             nargs: i64
             has_dest: i64
@@ -345,6 +347,8 @@ data    public file : *u8 = 0
         public elseif_on : i64 = 0
         # A call in a test: off until ./jp10 has it.
         public calltest_on : i64 = 0
+        # ask NAME(...), a system call: off until ./jp10 has it.
+        public askcall_on : i64 = 0
         seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
         last_sec : i64 = -1
         public functions_line : i64 = 0
@@ -725,11 +729,11 @@ functions
     parse_place(rdi a: *Arg, rsi name: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_operand(rdi what: reads *u8, rsi into: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     error_expect(rdi line: i64, rsi left: reads *u8, rdx name: reads *u8, rcx hint: reads *u8)
         returns never
     error_expect2(rdi line: i64, rsi left: reads *u8, rdx name: reads *u8, rcx hint_l: reads *u8, r8 hint_r: reads *u8)
@@ -790,7 +794,7 @@ functions
         uses    instead_names, instead_hints
     error_call_sep(rdi n: i64)
         returns never
-    error_mov_comma(rdi name: reads *u8)
+    error_mov_comma(rdi name: reads *u8, rsi asked: i64)
         returns never
     error_op_form(rdi line: i64, rsi op: reads *u8, rdx mid: reads *u8, rcx ex: reads *u8)
         returns never
@@ -834,7 +838,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, consts, nconsts, const_room
         uses    ntoks, toks, file, public_entry
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_struct()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, structs, nstructs, struct_room
@@ -849,21 +853,21 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    ntoks, toks, file
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     # What starts a variable, if it is in braces, or for a struct or a text.
     parse_start(rdi name: reads *u8, rsi ent: *DataEntry)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    ntoks, toks, file
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_data()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, datas, ndatas, data_room
         changes items, nitems, item_room
         uses    ntoks, toks, file, public_entry
         uses    vals_on
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffer()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, bufs, nbufs, buf_room
@@ -885,7 +889,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, consts, nconsts, const_room
         uses    ntoks, toks, file, is_library
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_structs()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, structs, nstructs, struct_room
@@ -898,7 +902,7 @@ functions
         changes items, nitems, item_room
         uses    ntoks, toks, file, is_library
         uses    vals_on
-        uses    word_names, word_kinds, type_names, type_kinds
+        uses    word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_buffers()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, public_entry, bufs, nbufs, buf_room
@@ -1001,12 +1005,12 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, sys, nsys, sys_room, consts, nconsts, const_room
         uses    ntoks, toks, file, public_entry, word_names, word_kinds
-        uses    type_names, type_kinds, syscall_arg
+        uses    type_names, type_kinds, syscall_arg, askcall_on
     public parse_syscalls()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, sys, nsys, sys_room, consts, nconsts, const_room
         uses    ntoks, toks, file, public_entry, word_names, word_kinds
-        uses    type_names, type_kinds, syscall_arg
+        uses    type_names, type_kinds, syscall_arg, askcall_on
     parse_c_line(rdi pub: i64, rsi cline: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, decls, ndecls, decl_room, uses_c
@@ -1039,11 +1043,11 @@ functions
     parse_call(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_op(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_reg_list(rdi st: *Stmt, rsi word: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -1052,29 +1056,39 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    toks, word_names, word_kinds
+    at_ask()
+        returns rax yes: i64
+        uses    askcall_on, pos, toks, ntoks, word_names, word_kinds
+        changes rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    ask_name()
+        uses    pos, toks, ntoks, word_names, word_kinds
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+    parse_ask(rdi st: *Stmt)
+        uses    toks, ntoks, word_names, word_kinds, file, type_names, type_kinds, askcall_on
+        changes pos, arg_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     at_call()
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
-        uses    pos, ntoks, toks, calltest_on
+        uses    pos, ntoks, toks, calltest_on, askcall_on, word_names, word_kinds
     parse_test_call(rdi into: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_test()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     cond_term()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     parse_cond()
         returns rax s: *Cond
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, calltest_on, askcall_on
     parse_break(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -1082,7 +1096,7 @@ functions
     parse_return_stmt(rdi st: *Stmt, rsi blk: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf
-        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     parse_restore(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -1107,52 +1121,52 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_else(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1179,7 +1193,7 @@ functions
         changes funcs, nfuncs, func_room, arg_buf, op_buf
         uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on
+        uses    instead_names, instead_hints, trap_on, elseif_on, calltest_on, askcall_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -2572,6 +2586,15 @@ function parse_operand {
         if flag = 1 { mov 1, k1 }
         if k = T_WORD {
             if k1 = 0 {
+                mov at_ask(), flag
+                if flag = 1 {
+                    mov spell_at(1), sp
+                    mov is_argument(wh), flag
+                    if flag = 1 {
+                        call error_name2(ln, "ask ", sp, "(...) cannot be used inside a call\n    Keep its result first: mov ask ", sp, "(...), x\n")
+                    }
+                    call error_name(ln, "only mov can keep the result of an ask\n    Write: mov ask ", sp, "(...), x, and then use x.\n")
+                }
                 mov punct_at(1, '('), flag
                 if flag = 1 {
                     mov cur_spell(), sp
@@ -5498,10 +5521,16 @@ function error_mov_comma {
     regs rbx nm : reads *u8
           r12 d : reads *u8
           r13 ln : i64
+          r14 asked0 : i64
 
     mov name, nm
+    mov asked, asked0
     mov cur_line(), ln
     mov describe(), d
+    if asked0 != 0 {
+        call eprint(file, ":", ln, ": error: expected , after the ask, found ", d, "\n    Write it as: mov ask ", nm, "(...), x\n")
+        call exit(1)
+    }
     call eprint(file, ":", ln, ": error: expected , after the call, found ", d, "\n    Write it as: mov ", nm, "(...), x\n")
     call exit(1)
 }
@@ -5823,10 +5852,19 @@ function parse_call {
         mov cur_line(), ln
         mov cur_spell(), name
         if k != T_WORD {
+            if askcall_on = 1 { call error_found(ln, "a function name after call", "Write it as: call print(\"Hello\\n\")") }
             call error_found(ln, "a function name after call", "Write it as: call exit(0)")
+        }
+        if askcall_on = 1 && slot.is_ask = 0 {
+            mov at_ask(), y
+            if y = 1 {
+                mov spell_at(1), what
+                call error_name(ln, "ask stands in the place of call\n    Write: ask ", what, "(...)\n")
+            }
         }
         mov word_kind(name), flag
         if flag != 0 {
+            if askcall_on = 1 { call error_name(ln, "", name, " is not a function\n    Write it as: call print(\"Hello\\n\")\n") }
             call error_name(ln, "", name, " is not a function\n    Write it as: call exit(0)\n")
         }
         call bump()
@@ -5834,6 +5872,7 @@ function parse_call {
         mov is_punct('('), flag
         if flag = 0 {
             mov cur_line(), ln
+            if slot.is_ask != 0 { call error_expect2(ln, "( after ", name, "Write it as: ask ", "(...), even with no arguments.") }
             call error_expect2(ln, "( after ", name, "Write it as: call ", "(...), even with no arguments.")
         }
         call bump()
@@ -5946,6 +5985,84 @@ function parse_call {
     }
 }
 
+# Is this ask NAME, and not a name ask?  A word JP10 keeps, such as as or via, is
+# no NAME.
+function at_ask {
+    regs rbx sp : reads *u8
+          r12 y : i64
+
+    preserve rbx, r12 {
+        mov 0, yes
+        if askcall_on = 0 { return }
+        mov is_word("ask"), y
+        if y = 1 {
+            mov kind_at(1), y
+            if y != T_WORD {
+                mov 0, y
+            } else {
+                mov spell_at(1), sp
+                mov word_kind(sp), y
+                if y = 0 { mov 1, y } else { mov 0, y }
+            }
+        }
+        mov y, yes
+    }
+}
+
+# After ask: is this the name of a system call, as far as it can be seen here?
+function ask_name {
+    regs rbx ln : i64
+          r12 name : reads *u8
+          rax y : i64
+
+    preserve rbx, r12 {
+        mov is_punct('('), y
+        if y = 1 {
+            mov cur_line(), ln
+            call error_found(ln, "a system call after ask", "Write it as: ask write(1, text, length), or for a function named ask: call ask(...)")
+        }
+        mov is_word("mov"), y
+        if y = 1 {
+            mov kind_at(1), y
+            if y = T_WORD {
+                mov spell_at(1), name
+                mov cur_line(), ln
+                call error_name(ln, "mov comes before ask\n    Write: mov ask ", name, "(...), n\n")
+            }
+        }
+        mov cur_wk(), y
+        if y != 0 {
+            mov cur_line(), ln
+            call error_found(ln, "a system call after ask", "Write it as: ask write(1, text, length)")
+        }
+        mov cur_kind(), y
+        if y != T_WORD {
+            mov cur_line(), ln
+            call error_found(ln, "a system call after ask", "Write it as: ask write(1, text, length)")
+        }
+        mov cur_spell(), name
+        mov same(name, "print"), y
+        if y = 0 { mov same(name, "eprint"), y }
+        if y = 1 {
+            mov cur_line(), ln
+            call error_name2(ln, "", name, " is a function, not a system call\n    Write: call ", name, "(...)\n")
+        }
+    }
+}
+
+# ask NAME(...), from the word ask
+function parse_ask {
+    regs rbx slot : *Stmt
+
+    preserve rbx {
+        mov st, slot
+        call bump()
+        call ask_name()
+        mov 1, slot.is_ask
+        call parse_call(slot)
+    }
+}
+
 function parse_op {
     regs rbx slot : *Stmt
           r12 op : reads *u8
@@ -5992,9 +6109,12 @@ function parse_op {
                 }
             }
         }
+        mov same(op, "mov"), k
+        if y = 0 && k = 1 { mov at_ask(), y }
         if y = 1 {
             mov S_CALL, slot.kind
-            call parse_call(slot)
+            mov at_ask(), f
+            if f = 1 { call parse_ask(slot) } else { call parse_call(slot) }
             mov is_word("as"), y
             if y = 1 {
                 call bump()
@@ -6003,13 +6123,26 @@ function parse_op {
             }
             mov slot.callee, name
             mov is_punct(','), y
-            if y = 0 { call error_mov_comma(name) }
+            if y = 0 { call error_mov_comma(name, slot.is_ask) }
             call bump()
+            mov 0, f
+            if askcall_on = 1 { mov is_word("_"), f }
+            if f = 1 {
+                mov cur_line(), ln
+                call bump()
+                if slot.is_ask != 0 && slot.result_as != 0 {
+                    call error_name(ln, "a result that is dropped has no type\n    Write: mov ask ", name, "(...), _\n")
+                }
+                mov 1, slot.dropped
+                call expect_stmt_end("the call")
+                return
+            }
             lea slot.dest, ap
             call parse_operand("where the result goes", ap)
             mov ap.kind, k
             if k = A_STRING {
                 mov ap.line, ln
+                if slot.is_ask != 0 { call error_name(ln, "a result cannot go into a string\n    Write it as: mov ask ", name, "(...), x\n") }
                 call error_name(ln, "a result cannot go into a string\n    Write it as: mov ", name, "(...), x\n")
             }
             mov 1, slot.has_dest
@@ -6288,7 +6421,8 @@ function at_call {
 
     preserve rbx {
         mov 0, yes
-        if calltest_on = 0 { return }
+        mov at_ask(), yes
+        if yes = 1 || calltest_on = 0 { return }
         mov cur_kind(), y
         if y != T_WORD {
             mov 0, yes
@@ -6320,7 +6454,8 @@ function parse_test_call {
         mov A_CALL, a0.kind
         mov new_stmt(S_CALL, ln), st
         mov st, a0.called
-        call parse_call(st)
+        mov at_ask(), y
+        if y = 1 { call parse_ask(st) } else { call parse_call(st) }
         mov is_word("as"), y
         if y = 1 {
             call bump()
@@ -6339,9 +6474,6 @@ function parse_test {
     stack y : i64
           el : i64
           bad : i64
-          first : *Stmt
-          second : reads *u8
-          one : reads *u8
 
     preserve rbx, r12-r15 {
         mov sizeof(Cond), el
@@ -6368,13 +6500,6 @@ function parse_test {
         lea c.right, ap
         mov at_call(), y
         if y = 1 {
-            if c.has_call = 1 {
-                mov c.left.called, first
-                mov first.callee, one via rax
-                mov cur_spell(), second
-                call eprint(file, ":", ln, ": error: a test can have a call on one side only, not ", one, "(...) and ", second, "(...)\n    The first result would need a hidden place to wait.  Keep it: mov ", one, "(...), x\n")
-                call exit(1)
-            }
             call parse_test_call(ap)
             mov 1, c.has_call
         } else {
@@ -6515,10 +6640,12 @@ function parse_return_stmt {
                 }
             }
         }
+        if flag = 0 { mov at_ask(), flag }
         if flag = 1 {
             mov slot.line, ln
             mov new_stmt(S_CALL, ln), callst
-            call parse_call(callst)
+            mov at_ask(), y
+            if y = 1 { call parse_ask(callst) } else { call parse_call(callst) }
             mov is_word("as"), y
             if y = 1 {
                 call bump()
@@ -7218,6 +7345,14 @@ function parse_statement {
                 call bump()
                 mov S_TRAP, st.kind
                 call expect_stmt_end("trap")
+                mov 1, done
+            }
+        }
+        if done = 0 && askcall_on = 1 {
+            mov is_word("ask"), y
+            if y = 1 {
+                call parse_ask(st)
+                call expect_stmt_end("the ask")
                 mov 1, done
             }
         }
@@ -8380,7 +8515,7 @@ function dump_call {
         mov s, s0
         mov depth, dep
         call put_indent(dep)
-        call put("call ")
+        if s0.is_ask != 0 { call put("ask ") } else { call put("call ") }
         call put_i64(s0.line)
         call put(" ")
         call put(s0.callee)
@@ -8518,7 +8653,7 @@ function dump_stmt {
         mov 0, known
         if k = S_CALL {
             mov 1, known
-            call put("call ")
+            if slot.is_ask != 0 { call put("ask ") } else { call put("call ") }
             mov slot.callee, nm
             call put(nm)
             call dump_given(slot, d2)
@@ -8528,6 +8663,12 @@ function dump_stmt {
                 call put("dest\n")
                 lea slot.dest, ap
                 call dump_arg(ap, d3)
+            }
+            if slot.dropped != 0 {
+                call put_indent(d2)
+                call put("dest\n")
+                call put_indent(d3)
+                call put("drop\n")
             }
         }
         if k = S_OP {

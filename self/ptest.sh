@@ -119,6 +119,30 @@ if ! cmp -s "$tmp/j.out" "$tmp/c.out" || [ "$(grep -c '^ *call ' "$tmp/j.out")" 
     diff "$tmp/c.out" "$tmp/j.out" | head -n 20
     fail=1
 fi
+# ask: the tree of the same with call, but for the word, and drop where _ stands.
+cat > "$tmp/by.j10" << 'END'
+program p
+functions
+    start()
+code
+function start {
+    mov ask close(4), _
+    ask write(1, "a", n * 2)
+    mov ask read(0, buf, 4) as u32, p.n
+    return ask close(3)
+}
+END
+sed 's/mov ask close(4), _/call close(4)/; s/^    ask /    call /; s/ask //' "$tmp/by.j10" > "$tmp/hand.j10"
+./self/cparse/parse "$tmp/hand.j10" | awk '
+    /^ *stmt 7 / { print "      dest\n        drop" }
+    /^ *stmt [0-9]* call / { sub(/ call /, " ask ") }
+    { print }' > "$tmp/c.out"
+JP10_ASK=1 ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
+if ! cmp -s "$tmp/j.out" "$tmp/c.out"; then
+    echo "differ: ask, with JP10_ASK=1"
+    diff "$tmp/c.out" "$tmp/j.out" | head -n 20
+    fail=1
+fi
 # else if, which the C parser reads as else { if } on the same lines.
 for seed in 1 2 3 4 5 6 7 8; do
     awk -v seed=$seed -v by="$tmp/by.j10" -v hand="$tmp/hand.j10" -f self/elseif/chains.awk > /dev/null

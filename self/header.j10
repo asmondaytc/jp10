@@ -582,7 +582,7 @@ functions
         changes xmm13, xmm14, xmm15
     public header_run(rdi name: *u8, rsi header: *u8, rdx pkg: *u8, rcx calls: *u8)
         changes given, file, one, is_library, prog_name, prog_line, functions_line, code_line, uses_c, uses_names
-        uses    word_names, stdin_path, word_kinds, work_s, work_o, type_words, qualifiers, number_types, macro_why
+        uses    word_names, stdin_path, word_kinds, work_s, work_o, type_words, qualifiers, number_types, macro_why, askcall_on
         changes use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs, nstructs, datas
         changes ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs, toks, ntoks, work_check
         changes folder, cflags, left, rest, own_dirs, system_dirs, place, own_files, inline_functions, func_names
@@ -595,7 +595,7 @@ functions
     public header_again(rdi path: *u8, rsi calls: *u8)
         changes one, rest, half_again, given, file, is_library, prog_name, prog_line, functions_line, code_line
         uses    work_s, work_o, word_names, stdin_path, word_kinds, type_words, qualifiers, number_types
-        uses    macro_why
+        uses    macro_why, askcall_on
         changes uses_c, uses_names, use_lines, nuses, link_names, link_lines, nlinks, consts, nconsts, structs
         changes nstructs, datas, ndatas, bufs, nbufs, texts, ntexts, decls, ndecls, sys, nsys, funcs, nfuncs
         changes toks, ntoks, work_check, folder, cflags, left, own_dirs, system_dirs, place, own_files, inline_functions

@@ -18,9 +18,9 @@ use scan
 use hash
 
 functions
-    # JP10_STRUCTVALS=1, JP10_TRAP=1, JP10_ELSEIF=1 and JP10_CALLTEST=1 are among the names after the arguments.
+    # JP10_STRUCTVALS=1, JP10_TRAP=1, JP10_ELSEIF=1, JP10_CALLTEST=1 and JP10_ASK=1 are among the names after the arguments.
     switches(rdi env: **u8)
-        changes rax, rcx, rdx, rsi, rdi, r8-r11, vals_on, trap_on, elseif_on, calltest_on, word_names
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, vals_on, trap_on, elseif_on, calltest_on, askcall_on, word_names
     start(r14 argc: i64, r15 argv: **u8)
 
 code
@@ -46,6 +46,9 @@ function switches {
             mov at[0], one
             mov str_compare(one, "JP10_CALLTEST=1"), ord
             if ord = 0 { mov 1, calltest_on }
+            mov at[0], one
+            mov str_compare(one, "JP10_ASK=1"), ord
+            if ord = 0 { mov 1, askcall_on }
             add sizeof(*u8), at
         }
     }
