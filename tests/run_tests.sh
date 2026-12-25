@@ -6542,6 +6542,10 @@ map_programs=
 sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map" > "$OUT/map.out" 2>&1
 [ -z "$map_programs" ] || sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-more" $map_programs > "$OUT/map-more.out" 2>&1
 [ $QUICK = 1 ] || cat "$OUT/map-more.out" >> "$OUT/map.out"
+# A name with a space and a \ in it.
+mkdir -p "$OUT/map-odd"
+cp tests/sum.j10 "$OUT/map-odd/s u\\m.j10"
+sh tests/mapcheck.sh "$JP10_ABS" "$OUT/map-name" "$OUT/map-odd/s u\\m.j10" >> "$OUT/map.out" 2>&1
 # The checker with mawk, Ubuntu's awk: it crashed on these two.
 if have mawk; then
     mkdir -p "$OUT/mawk"

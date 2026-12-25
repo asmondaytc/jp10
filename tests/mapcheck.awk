@@ -239,6 +239,7 @@ $1 == "file" {
     if ($2 != ++nfiles || length($4) != 16)
         wrong("a file: " $0)
     file_name[nfiles] = base(rest($0, 5))
+    gsub(/\\\\/, "\\", file_name[nfiles])     # written twice in the map
     next
 }
 {
