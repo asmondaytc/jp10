@@ -269,23 +269,24 @@ When `F` has no `asks` at all, the second line of the first two is `Add a line t
 
 **Of today, changed:** the list of system calls in `nope is not declared` goes, as `call` is not for them any more. `NAME is the name of a system call` is gone for functions, and for a `c` line. A `c` line `exit` gets `exit is C's exit already` / `Leave this line out, and write: call exit(...)`. The message for an `asm` block's clauses ends in `reads, returns, uses, changes or asks`.
 
-**Messages that show `call exit`.** 15 files in `tests/errors/` have one. None of these programs uses C or is a library, so 14 change, and one stays. `trap` comes first and changes three of them, so its words are in here:
+**Messages that show `call exit`.** 20 files in `tests/errors/` have one. None of these programs uses C or is a library, so 19 change, and one stays. `trap` came first: it changed three of them and added five, so its words are in here:
 
 | Files | The second line, then |
 |---|---|
-| `check_no_exit`, `check_empty_start` | `start never returns: every path must end in trap, or in a call or an ask declared returns never, such as: ask exit(0)` |
+| `check_no_exit`, `check_empty_start`, `check_trap_one_path`, `check_trap_asm` | `start never returns: every path must end in trap, or in a call or an ask declared returns never, such as: ask exit(0)` |
 | `check_never_reaches_end` | `fail is declared returns never: every path must end in trap, or in a call or an ask declared returns never, such as: ask exit(1)` |
+| `check_trap_one_path_never` | the same, with the function's name, `f` |
 | `check_never_return` | `It is declared returns never: end it with a call or an ask that never returns, such as ask exit(1).` |
 | `check_return_start`, `check_return_call_start` | `start never returns: end the program with ask exit(...).` |
 | `check_dest_never`, `check_return_call_never` | `Write: ask exit(...)` |
 | `check_fit_last`, `check_fit_no_jump` | `The jump decides what happens when the value does not fit, as in: je { ask exit(1) }` |
 | `check_no_code`, `check_start_no_body` | the small program shown has `ask exit(0)` |
-| `parse_call_no_name`, `parse_call_register` | `Write it as: call print("Hello\n")`, as `call` is for functions |
+| `parse_call_no_name`, `parse_call_register`, `check_trap_call`, `check_trap_mov` | `Write it as: call print("Hello\n")`, as `call` is for functions |
 | `parse_call_no_paren` | stays: `Write it as: call exit(...), even with no arguments.` It repeats the name that was written, and cannot know yet what it is |
 
 - **"Declared returns never"** still fits: `exit` is declared so in `lib/syscalls.j10`, as a function is in its contract. Only "a call" had to become "a call or an ask".
 - **In a library, or a program that uses C,** each of them says `call exit` where the table has `ask exit`. The rest is the same, so the words are right for both.
-- **`call trap()`** has the hint of `parse_call_register` in the paper on `trap`, and changes with it.
+- **`call trap()` and `mov trap(), x`** have the hint of `parse_call_register` in the paper on `trap`, and change with it.
 - **`tests/hello.asm.expected`** shows a line of `hello.j10`, and changes when that program does.
 
 **Of today, unchanged:** all about arguments, the types of a result, and registers: `n is in rcx, which write on line 12 destroys`.
@@ -494,7 +495,7 @@ The wrong example there stays. The two lines more come out of the wrong example 
 7. **`asks`, true:** the warning for one never asked for; none when an old `call`, an `asm` clause or a function in the list needs it.
 8. **A result that is checked:** each way to read it, no warning; each way to lose it, one: dropped, written over, destroyed by a call, the end of the function. Read on one path of two; only in the next round of a loop; two `ask`s and one test; only in another branch. None for `_`, `exit` and an old `call`.
 9. **The warning for `call`:** one and several in a file, the count equal to what `upgrade` changes, and to the lines of `jp10 notes` but for two of a kind on one line; a program and two libraries; one library not reached; a program with a mistake, which shows only that; the order after other warnings.
-10. **Each message** in the tables, in `tests/errors/`; the 14 changed files, and `parse_call_no_paren` as it was; each message with `call exit` in a program that uses C and in a library too. A test with a function on one side and an `ask` on the other, both ways round.
+10. **Each message** in the tables, in `tests/errors/`; the 19 changed files, and `parse_call_no_paren` as it was; each message with `call exit` in a program that uses C and in a library too. A test with a function on one side and an `ask` on the other, both ways round.
 11. **`asm`:** the clause; its name not in the function's `asks`; no clause, with `syscall`, `sysenter`, `int $0x80`, one in a comment, in a string and after a `;`; a label `write` that is called.
 12. **`upgrade`:** every program and library of the project, copied, libraries first. Each passes; a second run changes nothing; the instructions in the `.s` are the same as before; the text is the same but for the word `ask` and the new lines, by a script that takes them out again. Then by hand-made files: several calls on a line, `call write(` in a comment, a text and an `asm` block, a function `close`, tabs, no line end at the end, a link, a file that cannot be written, a mistake, a read-only file, a full disk, and a stop by a signal at each step: the old file or the new one, whole. `strace` shows both `fsync`s and the rename between them. What it prints, to the byte: each line it names has in the new file what it says, and the count is that of the lines; nothing is printed when the file was not changed.
 13. **Old and new together:** an old program with a new library and the other way; every program of 1.4 still builds, with the same `.s` and at most the new warning.
