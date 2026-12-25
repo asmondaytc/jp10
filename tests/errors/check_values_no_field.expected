@@ -1,0 +1,2 @@
+tests/errors/check_values_no_field.j10:13: error: Pair has no field named z
+    Check the spelling in struct Pair.

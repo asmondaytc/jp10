@@ -11,9 +11,9 @@
  * takes: what it waits for would be.  Nor is Xvfb, which is there for as
  * long as the test in it.
  *
- * With JP10_BROKEN set in its environment the program belongs to a broken
- * copy, which may well hang.  It is killed all the same, but its line goes to
- * FILE.broken: no test has failed.
+ * With JP10_STOPPED set in its environment the program belongs to a broken
+ * copy, and its line goes to the file named there: that copy was not tested.
+ * With only JP10_BROKEN it goes to FILE.broken.
  *
  * FILE.watched is made at the start, for the tests to see that it runs.
  *
@@ -102,13 +102,29 @@ static void joined(int pid, const char *name, char *out, size_t size)
             out[i] = ' ';
 }
 
-static int is_broken_copy(int pid)
+/* The file for what is said of process PID */
+static const char *file_for(int pid, const char *file, const char *broken)
 {
     static char env[1 << 17];
+    char path[64], *p;
+    const char *to = file;
+    size_t n = 0;
+    FILE *f;
 
-    env[0] = ' ';
-    joined(pid, "environ", env + 1, sizeof env - 1);
-    return strstr(env, " JP10_BROKEN=1") != NULL;
+    snprintf(path, sizeof path, "/proc/%d/environ", pid);
+    f = fopen(path, "r");
+    if (f != NULL) {
+        n = fread(env, 1, sizeof env - 1, f);
+        fclose(f);
+    }
+    env[n] = '\0';
+    for (p = env; p < env + n; p += strlen(p) + 1) {
+        if (strncmp(p, "JP10_STOPPED=", 13) == 0 && p[13] != '\0')
+            return p + 13;
+        if (strcmp(p, "JP10_BROKEN=1") == 0)
+            to = broken;
+    }
+    return to;
 }
 
 int main(int argc, char **argv)
@@ -191,7 +207,7 @@ int main(int argc, char **argv)
                 FILE *f;
 
                 joined(p->pid, "cmdline", cmd, sizeof cmd);
-                f = fopen(is_broken_copy(p->pid) ? broken : argv[3], "a");
+                f = fopen(file_for(p->pid, argv[3], broken), "a");
                 if (f != NULL) {
                     fprintf(f, "stopped after %d s without an end: %s\n", limit,
                             cmd[0] != '\0' ? cmd : p->comm);

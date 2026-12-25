@@ -1,0 +1,2 @@
+tests/errors/check_values_decimal.j10:12: error: the starting value of p.scale must be a decimal, such as 0.0
+    p.scale is f32.

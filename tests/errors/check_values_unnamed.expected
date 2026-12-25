@@ -1,0 +1,2 @@
+tests/errors/check_values_unnamed.j10:12: error: p[0].from.at is a struct, so each value needs the name of its field
+    Name its fields, as in: { x = ... }.  A field left out is zero.

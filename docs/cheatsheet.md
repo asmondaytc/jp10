@@ -170,6 +170,7 @@ call print(x, " ", places(n, 3), "\n")
 | `library tally` | The first line of a library |
 | `public` before a function or an entry | A program may use it; it joins the program's names |
 | `names : reads *u8[2] = { "a", b }` | An array in `data` with starting values |
+| `one : Item = { size = 4, name = "a" }` | A struct in `data`; a field left out is zero, and `{ }` is all zeros |
 | `heap_alloc(n)`, `heap_resize(p, n)`, `heap_free(p)` | Pieces that come and go; 0 means no memory |
 | `arena_init(a, size)`, `arena_alloc(a, n)`, `arena_free(a)` | Many pieces, given back at once |
 | `term_start()` ... `term_key()` ... `term_end()` | A full screen and single keys; `term_end` once, in `start` |

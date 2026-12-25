@@ -1,0 +1,7 @@
+# A mistake in a value is reported on the first line of the values.
+file parse.c
+old
+        one->line = t->line;
+new
+        one->line = v->line;
+end

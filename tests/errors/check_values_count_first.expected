@@ -1,0 +1,2 @@
+tests/errors/check_values_count_first.j10:12: error: p.nums has 3 items but 2 starting values
+    Give exactly one value for each item.

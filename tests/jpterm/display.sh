@@ -47,7 +47,9 @@ server() {      # NAME XVFB'S OPTIONS: starts one; its number in $number, its pr
     Xvfb -noreset -displayfd 3 -nolisten tcp "$@" 3> "$W/$name.display" > "$W/$name.log" 2>&1 &
     xvfb=$!
     servers="$servers $xvfb"
-    await test -s "$W/$name.display"
+    # (20 seconds, for a broken copy too: a late Xvfb is no fault of the program's)
+    k=0
+    until [ -s "$W/$name.display" ] || [ $k -ge 400 ] || ! kill -0 $xvfb 2> /dev/null; do k=$((k + 1)); sleep 0.05; done
     number=$(cat "$W/$name.display")
     case $number in
         ''|*[!0-9]*) fail "Xvfb starts a display of its own" "$(tail -3 "$W/$name.log")"; exit 0 ;;

@@ -1,0 +1,7 @@
+# A field may have two starting values.
+file check.c
+old
+            if (v->values[j].place == one->place)
+new
+            if (v->values[j].place < 0)
+end

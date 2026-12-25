@@ -7,10 +7,10 @@
  * which is the library's file in their own folder, or else the one that
  * comes with JP10.  A use is the name as a word of the code: not in a
  * comment or a string, not after a dot (a field), not the name being
- * declared before a colon, and not the field of an offsetof.  Two
- * libraries that declare the same name each get their own list.  A file
- * or folder it cannot read is reported, never left out in silence.  It
- * never edits anything.
+ * declared before a colon, not the field of an offsetof, and not a field
+ * that gets a starting value.  Two libraries that declare the same name
+ * each get their own list.  A file or folder it cannot read is reported,
+ * never left out in silence.  It never edits anything.
  *
  * With --check it also runs jp10 check on each file that uses the name,
  * and when the error is on a line that uses it, or its message names
@@ -377,12 +377,20 @@ static int declares(const File *f, const char *name, int *line, const char **kin
 /* The lines of f that use name: a list of line numbers, each once. */
 static int *uses_in(const File *f, const char *name, int *n)
 {
-    int *lines = NULL, i, in_offsetof = 0;
+    int *lines = NULL, i, k, in_offsetof = 0, in_data = 0;
 
     *n = 0;
     for (i = 0; i < f->words.n; i++) {
         const Word *w = &f->words.w[i];
 
+        if (w->before == '\n')
+            for (k = 0; sections[k] != NULL; k++)
+                if (is(w, sections[k]))
+                    in_data = strcmp(sections[k], "data") == 0;
+        /* { field = 1 }: nor is this one, but the TYPE in NAME : TYPE = is,
+         * and in NAME : *TYPE = */
+        if (in_data && w->after == '=' && w->before != ':' && w->before != '*')
+            continue;
         /* offsetof(STRUCT, field): the field is not a use */
         if (is(w, "offsetof") && w->after == '(') {
             in_offsetof = 2;

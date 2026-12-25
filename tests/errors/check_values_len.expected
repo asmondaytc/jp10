@@ -1,0 +1,2 @@
+tests/errors/check_values_len.j10:12: error: count is not a text string, so it has no .len
+    Only names from the text section have a length.

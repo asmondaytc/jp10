@@ -1,0 +1,8 @@
+# A : after a field is only seen where the values so far have names.
+file parse.c
+old
+        if (t->kind == T_WORD && is_punct(peek_at(p, 1), ':'))
+new
+        if (t->kind == T_WORD && is_punct(peek_at(p, 1), ':')
+            && (v->nvalues == 0 || v->values[v->nvalues - 1].field != NULL))
+end

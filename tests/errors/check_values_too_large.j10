@@ -1,0 +1,13 @@
+program bad
+
+struct  Huge { a: u8[1073741824] }
+
+data    k : Huge = { }
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

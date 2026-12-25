@@ -1,0 +1,2 @@
+tests/errors/check_values_text.j10:12: error: p.name must start as a string, a name from text, or 0
+    It is reads *u8, a pointer to text.

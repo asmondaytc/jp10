@@ -1,0 +1,7 @@
+# jp10 users misses the type of a variable in data.
+file users.c
+old
+        if (in_data && w->after == '=' && w->before != ':' && w->before != '*')
+new
+        if (in_data && w->after == '=')
+end

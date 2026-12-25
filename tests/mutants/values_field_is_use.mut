@@ -1,0 +1,9 @@
+# jp10 users takes a field with a starting value for a use of its name.
+file users.c
+old
+        if (in_data && w->after == '=' && w->before != ':' && w->before != '*')
+            continue;
+new
+        if (in_data && w->after == '=' && w->before == '=')
+            continue;
+end

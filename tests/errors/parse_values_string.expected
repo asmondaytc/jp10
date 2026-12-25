@@ -1,0 +1,2 @@
+tests/errors/parse_values_string.j10:12: error: the value of p must be a number, not a string
+    Strings go in the text section.

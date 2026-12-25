@@ -1,0 +1,2 @@
+tests/errors/parse_values_name_deep.j10:12: error: a value of p has a field name, but the one before it has none
+    Name every field of a struct, as in: { x = 1, y = 2 }.  The values of an array have no names.

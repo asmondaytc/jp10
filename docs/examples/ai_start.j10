@@ -2,11 +2,14 @@
 program ai_start
 use print
 
+struct  Point { x: i32, y: i32 }
+
 data    count  : i64 = 0
         total  : i64 = 0
         primes : i64[3] = { 2, 3, 5 }
         days   : i64[4] = { 31, 28, 31, 30 }
         args   : reads *u8[3] = { "sort", "-u", "" }
+        here   : Point = { x = 3, y = 4 }
 
 text    no_memory = "no memory"
 

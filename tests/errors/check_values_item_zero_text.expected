@@ -1,0 +1,2 @@
+tests/errors/check_values_item_zero_text.j10:12: error: a starting value of p.words must be a string or a name from text
+    p.words holds reads pointers to text.

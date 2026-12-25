@@ -16,7 +16,8 @@
 #      layouts by tests/tools/layout, memory by tests/tools/memagree,
 #      lea and pointer compares by tests/tools/ptragree, division by
 #      tests/tools/divagree, decimals by tests/tools/decagree, and calls
-#      between JP10 and C by tests/tools/cagree
+#      between JP10 and C by tests/tools/cagree; and starting values for
+#      structs, against C and lines written by hand (tests/values)
 #   6. One failing program per error: the line and the message
 #   7. Warnings: printed, and the program still builds
 #   8. The test-only build: the same results with junk in registers
@@ -172,7 +173,7 @@ HELPERS="$PWD/$OUT/helpers"
 # seconds, itself and not what it started, is stopped (tests/tools/
 # timelimit), and the test it was in fails, with the program's command.  The
 # longest take under a minute here.  JP10_TIME_LIMIT changes it, for a slower
-# computer.  A broken copy (JP10_BROKEN) may hang: that is a way to be caught.
+# computer.  A broken copy that is stopped was not tested (below).
 TIME_LIMIT=${JP10_TIME_LIMIT:-$(q 180 300)}
 HUNG="$PWD/$OUT/hung"
 HUNG_ENOUGH=3
@@ -246,6 +247,10 @@ section_end() {
     fi
     if [ -s "$HUNG" ]; then
         bad "section $section_now: every program in it ended"
+    fi
+    if [ -s "$HUNG.broken" ]; then
+        bad "section $section_now: every program of its broken copies ended" "$(head -8 "$HUNG.broken" | cut -c1-300)"
+        rm -f "$HUNG.broken"
     fi
     if [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ]; then
         gave_up             # it came from a subshell
@@ -333,6 +338,37 @@ bad() {
     fi
     [ -s "$HUNG.all" ] && [ "$(wc -l < "$HUNG.all")" -ge $HUNG_ENOUGH ] && gave_up
     return 0
+}
+# A broken copy is caught by what it does wrong.  One that was stopped at a time
+# limit, or had no display, may only have been slow: it was not tested, and that is
+# a failure.
+broken_copy() {     # DIR: what this shell runs from here on is the broken copy in DIR
+    case $1 in /*) JP10_STOPPED="$1/stopped" ;; *) JP10_STOPPED="$ROOT/$1/stopped" ;; esac
+    rm -f "$JP10_STOPPED"
+    JP10_BROKEN=1
+    case $PATH in "$ROOT/$OUT/stops:"*) ;; *) PATH="$ROOT/$OUT/stops:$PATH" ;; esac
+    export JP10_STOPPED JP10_BROKEN PATH
+}
+# (its timeout says so when it stopped a program: not one of ours that only waits)
+mkdir -p "$OUT/stops"
+cat > "$OUT/stops/timeout" <<EOF
+#!/bin/sh
+"$(command -v timeout)" "\$@"
+status=\$?
+case "\$status \$*" in
+    "124 -"*|"124 "*" xdotool "*|"124 "*" cat "*) ;;
+    "124 "*) echo "stopped by timeout \$*" >> "\$JP10_STOPPED" ;;
+esac
+exit \$status
+EOF
+chmod +x "$OUT/stops/timeout"
+untested() {        # WHAT DIR [ITS_OUTPUT]: says so, and is true, if the copy in DIR was not tested
+    if [ -s "$2/stopped" ]; then
+        bad "$1 was not tested: it ran past a time limit" "$(head -3 "$2/stopped" | cut -c1-300)"
+        return 0
+    fi
+    [ -n "$3" ] && grep -m1 '^FAIL ' "$3" | grep -q ': Xvfb starts a display of its own (' || return 1
+    bad "$1 was not tested: Xvfb did not start" "$(grep -m1 -A3 '^FAIL ' "$3" | tail -n +2)"
 }
 
 # After a few, whatever hangs is likely to hang every test after it: the run
@@ -718,6 +754,124 @@ for src in tests/forms/*.j10; do
 done
 fi      # section 4
 
+# Starting values for structs, and for one reads *u8 (tests/values).
+# The assembly of FILE.j10 there: what as is given, and nothing left out.
+values_assembly() {     # JP10 NAME
+    mkdir -p "$OUT/values/bin"
+    rm -f "$OUT/values/$2.s"        # (the one written by hand, in a copy of tests/values)
+    printf '#!/bin/sh\nfor a; do case $a in *.s) cp "$a" "$VALUES_S" ;; esac; done\nexec %s "$@"\n' \
+        "$(command -v as)" > "$OUT/values/bin/as"
+    chmod +x "$OUT/values/bin/as"
+    VALUES_S="$OUT/values/$2.s" PATH="$(pwd)/$OUT/values/bin:$PATH" $1 build "$OUT/values/$2.j10" \
+        2> "$OUT/values/err" || { why="tests/values/$2.j10 does not build: $(head -1 "$OUT/values/err")"; return 1; }
+}
+
+values_start() { rm -rf "$OUT/values"; mkdir -p "$OUT/values"; cp tests/values/* "$OUT/values/"; }
+
+# Two programs whose data was written by hand: the example of the paper
+# docs/papers/struct-values.md, and one with everything out of order.
+check_values_lines() {      # JP10
+    values_start
+    values_assembly "$1" paper && values_assembly "$1" order || return 1
+    awk '$1 == ".data" { on = 1; next } $1 == ".section" { exit } on' "$OUT/values/paper.s" \
+        | cmp -s - tests/values/paper.s || { why="the data of tests/values/paper.j10 is not that of paper.s"; return 1; }
+    awk '$1 == ".data" { on = 1; next } $1 == ".section" { next } $1 == ".text" { exit } on' "$OUT/values/order.s" \
+        | cmp -s - tests/values/order.s || { why="the data of tests/values/order.j10 is not that of order.s"; return 1; }
+}
+
+# Every sort of value, read back, with a library and in a program that uses C.
+check_values_runs() {       # JP10
+    values_start
+    for how in build "build --check" test "test --check"; do
+        for name in values cvalues; do
+            case $how in
+                build*) $1 $how "$OUT/values/$name.j10" ;;
+                *)      JP10_TEST_BUILD=1 $1 build ${how#test} "$OUT/values/$name.j10" ;;
+            esac 2> "$OUT/values/err" || { why="tests/values/$name.j10 does not build ($how)"; return 1; }
+            "$OUT/values/$name" > "$OUT/values/out" 2>&1 && cmp -s "$OUT/values/out" "tests/values/$name.expected" \
+                || { why="tests/values/$name.j10 prints something else ($how)"; return 1; }
+        done
+    done
+    # A text a value holds is in the program, and one with only its length used is not.
+    values_assembly "$1" values || return 1
+    [ "$(grep -c '^lone:$\|^valueslib.mine:$' "$OUT/values/values.s")" = 2 ] && ! grep -q '^length:$' "$OUT/values/values.s" \
+        || { why="tests/values/values.j10 has other texts in it"; return 1; }
+}
+
+# Random structs in each other, not lined up, with some fields left out and the
+# rest in any order, against the same values in C.
+check_values_random() {     # JP10 [SEEDS]
+    values_start
+    compared=0
+    for seed in $(seq 1 "${2:-5}"); do
+        awk -v seed="$seed" -v jp="$OUT/values/rnd.j10" -v c="$OUT/values/rnd.c" -f tests/values/random.awk
+        values_assembly "$1" rnd || { why="random structs $seed do not build"; return 1; }
+        as "$OUT/values/rnd.s" -o "$OUT/values/rnd.o" 2> "$OUT/values/err" \
+            && objcopy --wildcard --globalize-symbol 'v[0-9]*' "$OUT/values/rnd.o" \
+            && gcc -w -no-pie "$OUT/values/rnd.c" "$OUT/values/rnd.o" -o "$OUT/values/rndc" 2> "$OUT/values/err" \
+            && "$OUT/values/rndc" > "$OUT/values/out" || { why="random structs $seed are not as in C"; return 1; }
+        compared=$((compared + $(sed -n '$s/ .*//p' "$OUT/values/out")))
+    done
+    [ $compared -ge $((20 * ${2:-5})) ] || { why="only $compared values of random structs were compared"; return 1; }
+}
+
+# jp10 names lists the names in braces, never those of fields; for jp10 users a
+# field is no use of a name, but its value and its type are.
+check_values_names() {      # JP10
+    values_start
+    cat > "$OUT/values/names.j10" << 'END'
+program names
+use sizes
+
+struct  Own { size: i64, more: i64 }
+
+data    a : Own = { size = 1,
+                    more = size }
+        b : Item = { size = 2 }
+        c : *Item = 0
+        d : i64[2] = { 1, gone }
+        e : Own = { more = nope }
+        f : reads *u8 = lost
+END
+    printf '\nfunctions\n    start()\n\ncode\nfunction start {\n    if a.size = size { call exit(0) }\n    call exit(1)\n}\n' \
+        >> "$OUT/values/names.j10"
+    printf 'library sizes\n\nconst   public size = 3\n\nstruct  public Item { size: i64, more: i64 }\n\ndata    public top : Item = { size = 1 }\n' \
+        > "$OUT/values/sizes.j10"
+    got=$($1 names "$OUT/values/names.j10" | sed 's/.*:\([0-9]*\): /\1 /' | grep 'gone\|nope\|lost\|more' | tr '\n' ' ')
+    [ "$got" = "10 gone 11 nope 12 lost " ] || { why="jp10 names of values in braces: $got"; return 1; }
+    got=$($1 users size "$OUT/values" | grep -o 'names\.j10:[0-9]*' | sort -u | tr '\n' ' ')
+    [ "$got" = "names.j10:19 names.j10:7 " ] || { why="jp10 users of a constant and fields of its name: $got"; return 1; }
+    got=$($1 users Item "$OUT/values" | grep -o 'names\.j10:[0-9]*' | sort -u | tr '\n' ' ')
+    [ "$got" = "names.j10:8 names.j10:9 " ] || { why="jp10 users of a struct with starting values: $got"; return 1; }
+    sed -i 's/struct  public/struct /' "$OUT/values/sizes.j10"
+    $1 check "$OUT/values/names.j10" 2>&1 | grep -q 'uses the struct Item, which is private' \
+        || { why="a public variable of a private struct is taken"; return 1; }
+}
+
+# Braces count with blocks and sums.
+check_values_deep() {       # JP10
+    values_start
+    for n in 1000 5000 5001 100000; do
+        awk -v n=$n 'BEGIN {
+            printf "program deep\ndata    d : i64[1] = "
+            for (i = 0; i < n; i++) printf "{ "
+            printf "9"
+            for (i = 0; i < n; i++) printf " }"
+            print "\nfunctions\n    start()\ncode\nfunction start {\n    call exit(0)\n}" }' > "$OUT/values/deep.j10"
+        want="d[0] is i64, so it has one starting value, not braces"
+        [ $n -le 5000 ] || want="this is nested more than 5000 deep"
+        got=$( (ulimit -S -s 8192; $1 check "$OUT/values/deep.j10") 2>&1)
+        status=$?
+        [ $status = 1 ] && [ "$(echo "$got" | sed -n '1s/.*: error: //p')" = "$want" ] \
+            || { why="$n braces in each other: status $status, $(echo "$got" | head -1 | cut -c1-100)"; return 1; }
+    done
+}
+
+check_values() {            # JP10
+    check_values_lines "$1" && check_values_runs "$1" && check_values_random "$1" \
+        && check_values_names "$1" && check_values_deep "$1"
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1040,6 +1194,19 @@ for kind in normal junk check; do
     done
     if [ "$div_fail" -eq 0 ]; then
         ok "division agrees with C: $cases cases in $count programs ($kind build)"
+    fi
+done
+
+# Starting values for structs, and for one reads *u8
+for each in "lines:starting values: the assembly of two programs is as written by hand" \
+            "runs:starting values: every sort is read back, in all four builds, with a library and with C" \
+            "random:starting values: random structs in each other are as in C" \
+            "names:starting values: jp10 names and jp10 users know fields from names" \
+            "deep:starting values: 5,000 braces in each other, and a message for more"; do
+    if check_values_${each%%:*} "$JP10" $([ ${each%%:*} != random ] || echo 25); then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$why"
     fi
 done
 fi      # section 5
@@ -1802,7 +1969,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -1812,7 +1979,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -1833,7 +2000,7 @@ run_mutant() {   # MUT ROOT
     mkdir -p "$dir/lib" "$dir/broken"
     limited "$dir/jp10" "$dir/broken/jp10"
     cp lib/*.j10 "$dir/lib/"           # a mistake may be in a library
-    if [ $mut = unbroken ]; then unset JP10_BROKEN; else export JP10_BROKEN=1; fi
+    if [ $mut = unbroken ]; then unset JP10_BROKEN JP10_STOPPED; else broken_copy "$dir"; fi
     if [ $mut != unbroken ] && ! tests/tools/mutate "$mut" "$dir" 2> "$dir/mutate.err"; then
         bad "broken copy $short" "$(cat "$dir/mutate.err")"
         return
@@ -1855,6 +2022,7 @@ run_mutant() {   # MUT ROOT
         else
             bad "a copy of jp10 with no mistake passes every check the broken copies are caught by" "$caught"
         fi
+    elif untested "broken copy: ${what#\# }" "$dir"; then :
     elif [ -n "$caught" ]; then
         ok "broken copy caught: ${what#\# } ($caught)"
     elif [ "$(mutant_tests "$mut" | head -1)" = learn ] && [ "$GCC_MAJOR" != "$LEARN_GCC" ]; then
@@ -4787,13 +4955,16 @@ lightwall_build() {     # JP10 KIND: $LW/KIND with the game built that way
 # Games of one round with every mix of riders, every speed, and random key
 # presses for the players: the referee (tests/tools/wallcheck.c, with rules
 # of its own) must agree with every step.  One line for each game: its sum.
-lightwall_seeds() {     # FOLDER FIRST LAST STEP [SECONDS]
+lightwall_seeds() {     # FOLDER FIRST LAST STEP
     s=$2
     while [ "$s" -le "$3" ]; do
         writes wallcheck --keys "$s" 2 > "$1/$2.keys"
-        timeout "${5:-60}" "$1/walltext" --moves --points 1 --seed "$s" --players $((s % 3)) \
-            --drones $((4 - s % 3 - s % 2)) --speed $((s % 5 + 1)) --keys "$1/$2.keys" \
-            > "$1/$2.moves" 2>&1
+        # (5 seconds of the processor are many games: one that goes on for ever has them
+        # however busy the computer is, and one that is only slow has not)
+        ( ulimit -t 5
+          exec timeout 60 "$1/walltext" --moves --points 1 --seed "$s" --players $((s % 3)) \
+              --drones $((4 - s % 3 - s % 2)) --speed $((s % 5 + 1)) --keys "$1/$2.keys" \
+              > "$1/$2.moves" 2>&1 ) 2> /dev/null
         status=$?
         if [ $status != 0 ] || ! tests/tools/wallcheck "$1/$2.keys" < "$1/$2.moves" > "$1/$2.said" || [ ! -s "$1/$2.said" ]; then
             echo "seed $s: status $status, $(head -2 "$1/$2.said" 2> /dev/null | tr '\n' ' ')" > "$1/$2.wrong"
@@ -4925,10 +5096,10 @@ fi
 # Broken copies of the game: each tests/lightwall/broken/NAME.mut is one
 # mistake, which the positions or the referee must notice in a few games.
 lightwall_broken() {    # MUT
-    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     d="$LW/broken-$short"
     mkdir -p "$d"
+    broken_copy "$d"
     cp games/lightwall/*.j10 tests/lightwall/wallpos.j10 "$d/"
     read -r what < "$1"
     if ! tests/tools/mutate "$1" "$d" 2> "$d/err" \
@@ -4937,11 +5108,12 @@ lightwall_broken() {    # MUT
         return
     fi
     if ! timeout 10 "$d/wallpos" > "$d/pos.out" 2>&1; then
-        ok "broken copy of lightwall caught: ${what#\# } (positions: $(grep -m1 WRONG "$d/pos.out" | cut -c9-))"
+        untested "broken copy of lightwall: ${what#\# }" "$d" || ok "broken copy of lightwall caught: ${what#\# } (positions: $(grep -m1 WRONG "$d/pos.out" | cut -c9-))"
         return
     fi
-    lightwall_seeds "$d" 1 24 1 10 > "$d/sums"
-    if [ -s "$d/1.wrong" ]; then
+    lightwall_seeds "$d" 1 24 1 > "$d/sums"
+    if untested "broken copy of lightwall: ${what#\# }" "$d"; then :
+    elif [ -s "$d/1.wrong" ]; then
         ok "broken copy of lightwall caught: ${what#\# } (referee: $(cut -c1-90 "$d/1.wrong"))"
     else
         bad "broken copy of lightwall not caught: ${what#\# }"
@@ -5096,8 +5268,9 @@ else
                 bad "sdlshow's broken copy $short builds" "$(head -4 "$D/build.out")"
                 continue
             fi
-            JP10_BROKEN=1 sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1
-            if grep -q '^FAIL ' "$D/x11.out"; then
+            (broken_copy "$D"; sh tests/sdl/x11.sh "$D" normal > "$D/x11.out" 2>&1)
+            if untested "broken copy of sdlshow: ${what#\# }" "$D" "$D/x11.out"; then :
+            elif grep -q '^FAIL ' "$D/x11.out"; then
                 ok "broken copy of sdlshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
             else
                 bad "broken copy of sdlshow not caught: ${what#\# }"
@@ -5232,10 +5405,10 @@ wall_same() {
     done
 }
 wall_same_broken() {    # MUT: one more mistake, for the random games and real keys
-    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/same-$short"
     mkdir -p "$D"
+    broken_copy "$D"
     cp games/lightwall/*.j10 "$D/"
     read -r what < "$1"
     if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
@@ -5243,10 +5416,12 @@ wall_same_broken() {    # MUT: one more mistake, for the random games and real k
         return
     fi
     wall_same "$D" 1 12 1 > "$D/games"
-    if [ -s "$D/1.differs" ]; then
+    if untested "broken copy of lightwall: ${what#\# }" "$D"; then :
+    elif [ -s "$D/1.differs" ]; then
         ok "broken copy of lightwall caught: ${what#\# } (random games: $(cut -c1-110 "$D/1.differs"))"
     elif [ -z "$sdl_x11_missing" ] && sh tests/lightwall/play.sh "$D" normal 7 12 > "$D/play.out" 2>&1 \
-         && grep -q '^FAIL ' "$D/play.out"; then
+         && untested "broken copy of lightwall: ${what#\# }" "$D" "$D/play.out"; then :
+    elif [ -z "$sdl_x11_missing" ] && grep -q '^FAIL ' "$D/play.out"; then
         ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/play.out" | cut -c6-))"
     elif [ -n "$sdl_x11_missing" ]; then
         skip "broken copy of lightwall: ${what#\# } (only real keys may show it)" "$NEED_SDL_X11"
@@ -5255,10 +5430,10 @@ wall_same_broken() {    # MUT: one more mistake, for the random games and real k
     fi
 }
 wall_broken() { # MUT
-    export JP10_BROKEN=1
     short=$(basename "$1" .mut)
     D="$WIN/broken-$short"
     mkdir -p "$D"
+    broken_copy "$D"
     cp games/lightwall/*.j10 "$D/"
     read -r what < "$1"
     if ! tests/tools/mutate "$1" "$D" 2> "$D/build.out" || ! wall_build "$D" normal; then
@@ -5266,7 +5441,8 @@ wall_broken() { # MUT
         return
     fi
     X11_TRIES=80 sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
-    if grep -q '^FAIL ' "$D/x11.out"; then
+    if untested "broken copy of lightwall: ${what#\# }" "$D" "$D/x11.out"; then :
+    elif grep -q '^FAIL ' "$D/x11.out"; then
         ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"
     else
         bad "broken copy of lightwall not caught: ${what#\# }"
@@ -5633,11 +5809,11 @@ fi
 
 # Broken copies of the library: tests/mdedit/broken/NAME.mut is one mistake.
 md_broken() {       # MUT
-    export JP10_BROKEN=1
     JOBS=1
     short=$(basename "$1" .mut)
     D="$MD/broken-$short"
     mkdir -p "$D"
+    broken_copy "$D"
     cp apps/mdedit/markdown.j10 apps/mdedit/mdshow.j10 "$D/"
     read -r what < "$1"
     if ! tests/tools/mutate "$1" "$D" 2> "$D/err" || ! jbuild normal "$D/mdshow.j10" > "$D/err" 2>&1; then
@@ -5648,7 +5824,8 @@ md_broken() {       # MUT
     for t in mdref mdplaces; do
         [ -n "$by" ] || md_random $t "$D" 1000 500 || by="$t: $(echo "$md_said" | cut -c1-100)"
     done
-    if [ -n "$by" ]; then
+    if untested "broken copy of markdown: ${what#\# }" "$D"; then :
+    elif [ -n "$by" ]; then
         ok "broken copy of markdown caught: ${what#\# } ($by)"
     else
         bad "broken copy of markdown not caught: ${what#\# }"
@@ -5743,9 +5920,9 @@ else
             sh tests/gtk/x11.sh "$GD/$1" $2 > "$GD/$1/x11.out" 2>&1
         }
         gtk_broken() {      # MUT
-            export JP10_BROKEN=1
             short=$(basename "$1" .mut)
             mkdir -p "$GD/$short"
+            broken_copy "$GD/$short"
             cp tests/gtk/gtkshow.j10 "$GD/$short/"
             tests/tools/mutate "$1" "$GD/$short" 2> "$GD/$short/build.out" && gtk_build "$GD/$short" normal || return
             gtk_window $short normal
@@ -5780,6 +5957,7 @@ else
             read -r what < "$mut"
             if [ ! -s "$GD/$short/x11.out" ]; then
                 bad "gtkshow's broken copy $short builds and runs" "$(head -4 "$GD/$short/build.out")"
+            elif untested "broken copy of gtkshow: ${what#\# }" "$GD/$short" "$GD/$short/x11.out"; then :
             elif grep -q '^FAIL ' "$GD/$short/x11.out"; then
                 ok "broken copy of gtkshow caught: ${what#\# } ($(grep -m1 '^FAIL ' "$GD/$short/x11.out" | cut -c6-))"
             else
@@ -5983,9 +6161,9 @@ else
     bad "mdtools: ten buttons on a megabyte" "$wrong"
 fi
 md_part_broken() {  # MUT
-    export JP10_BROKEN=1
     D="$ED/$(basename "$1" .mut)"
     md_part_copy "$D"
+    broken_copy "$D"
     tests/tools/mutate "$1" "$D" 2> "$D/build.out" || return
     case $(sed -n 's/^file //p' "$1") in
         mdtools.j10)
@@ -6020,6 +6198,7 @@ for mut in tests/mdedit/broken_parts/*.mut; do
     read -r what < "$mut"
     if [ ! -f "$D/ran" ]; then
         bad "broken copy $(basename "$mut" .mut) of the editor's parts builds" "$(head -4 "$D/build.out")"
+    elif untested "broken copy of the editor's parts: ${what#\# }" "$D"; then :
     elif [ -s "$D/said" ]; then
         ok "broken copy of the editor's parts caught: ${what#\# } ($(head -1 "$D/said" | cut -c1-120))"
     else
@@ -6077,9 +6256,9 @@ else
             sh tests/mdedit/x11.sh "$EW/$1" $2 > "$EW/$1/x11.out" 2>&1
         }
         ed_broken() {       # MUT
-            export JP10_BROKEN=1
             short=$(basename "$1" .mut)
             mkdir -p "$EW/$short"
+            broken_copy "$EW/$short"
             ed_build "$EW/$short" normal "$1" && ed_window $short normal
         }
         ed_lists() {        # NAME KIND: lists of actions, by hand and random
@@ -6092,9 +6271,9 @@ else
         }
         # The same as ed_broken, by the lists; cost_...: by what typing costs
         ed_broken_lists() { # MUT
-            export JP10_BROKEN=1
             short=$(basename "$1" .mut)
             mkdir -p "$EW/$short"
+            broken_copy "$EW/$short"
             ed_build "$EW/$short" normal "$1" || return
             case $short in
                 cost_*) ed_costs $short normal; mv "$EW/$short/costs.out" "$EW/$short/x11.out" ;;
@@ -6133,6 +6312,7 @@ else
             read -r what < "$mut"
             if [ ! -s "$EW/$short/x11.out" ]; then
                 bad "mdedit's broken copy $short builds and runs" "$(head -4 "$EW/$short/build.out")"
+            elif untested "broken copy of mdedit: ${what#\# }" "$EW/$short" "$EW/$short/x11.out"; then :
             elif grep -q '^FAIL ' "$EW/$short/x11.out"; then
                 ok "broken copy of mdedit caught: ${what#\# } ($(grep -m1 '^FAIL ' "$EW/$short/x11.out" | cut -c6-))"
             else
@@ -6214,9 +6394,8 @@ else
         xw_say $? "of all characters in Unicode just the $(wc -l < "$XW/case.want") in case.txt have a capital, and that one ($kind build)" "$said"
     done
     xw_broken() {       # MUT, or unbroken: the part its name begins with
-        JP10_BROKEN=1
-        export JP10_BROKEN
         short=$(basename "$1" .mut)
+        broken_copy "$XW/$short"
         case $1 in
             unbroken) xw_build "$XW/$short" normal || return; todo=$xw_parts ;;
             *) xw_build "$XW/$short" normal "$1" || return; todo=${short%%_*} ;;
@@ -6266,6 +6445,7 @@ else
         read -r what < "$mut"
         if [ ! -s "$XW/$short/x11.out" ]; then
             bad "xwin's broken copy $short builds and runs" "$(head -4 "$XW/$short/build.out")"
+        elif untested "broken copy of xwin: ${what#\# }" "$XW/$short" "$XW/$short/x11.out"; then :
         elif grep -q '^FAIL ' "$XW/$short/x11.out"; then
             ok "broken copy of xwin caught: ${what#\# } ($(grep -m1 '^FAIL ' "$XW/$short/x11.out" | cut -c6-))"
         else
@@ -6387,6 +6567,7 @@ for mut in $js_muts; do
     short=$(basename "$mut" .mut)
     (
         case $short in tmux_*) ;; *) js_new_tmux="" ;; esac
+        broken_copy "$JS/$short"
         js_build "$JS/$short" check "$mut" && js_check "$JS/$short" check > "$JS/$short/out" 2>&1
     ) &
     n=$((n + 1))
@@ -6398,6 +6579,7 @@ for mut in $js_muts; do
     read -r what < "$mut"
     if [ ! -s "$JS/$short/out" ]; then
         bad "jpscreen's broken copy $short builds and runs" "$(head -4 "$JS/$short/build.out")"
+    elif untested "broken copy of jpscreen: ${what#\# }" "$JS/$short"; then :
     elif grep -q '^FAIL ' "$JS/$short/out"; then
         ok "broken copy of jpscreen caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JS/$short/out" | cut -c6-))"
     else
@@ -6462,7 +6644,8 @@ else
     done
     jt_broken() {       # MUT: the part its name begins with
         short=$(basename "$1" .mut)
-        case $short in load_patience) ;; *) JP10_BROKEN=1; export JP10_BROKEN ;; esac      # (that one takes its time)
+        broken_copy "$JR/$short"
+        case $short in load_patience) unset JP10_BROKEN ;; esac      # (that one takes its time)
         jt_build "$JR/$short" normal "$1" || return
         sh $(jt_script ${short%%_*}) "$JR/$short" normal ${short%%_*} > "$JR/$short/term.out" 2>&1
     }
@@ -6496,6 +6679,7 @@ else
         read -r what < "$mut"
         if [ ! -s "$JR/$short/term.out" ]; then
             bad "jpterm's broken copy $short builds and runs" "$(head -4 "$JR/$short/build.out")"
+        elif untested "broken copy of jpterm: ${what#\# }" "$JR/$short" "$JR/$short/term.out"; then :
         elif grep -q '^FAIL ' "$JR/$short/term.out"; then
             ok "broken copy of jpterm caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JR/$short/term.out" | cut -c6-))"
         else
@@ -6545,9 +6729,8 @@ else
         jc_build "$JC/$kind" $kind || bad "jpterm and jptext build ($kind build)" "$(head -4 "$JC/$kind/build.out")"
     done
     jc_broken() {       # MUT: the part its name begins with
-        JP10_BROKEN=1
-        export JP10_BROKEN
         short=$(basename "$1" .mut)
+        broken_copy "$JC/$short"
         jc_build "$JC/$short" normal "$1" || return
         sh $JT/clip.sh "$JC/$short" normal ${short%%_*} > "$JC/$short/clip.out" 2>&1
     }
@@ -6584,6 +6767,7 @@ else
         read -r what < "$mut"
         if [ ! -s "$JC/$short/clip.out" ]; then
             bad "the clipboard's broken copy $short builds and runs" "$(head -4 "$JC/$short/build.out")"
+        elif untested "broken copy of the clipboard: ${what#\# }" "$JC/$short" "$JC/$short/clip.out"; then :
         elif grep -q '^FAIL ' "$JC/$short/clip.out"; then
             ok "broken copy of the clipboard caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JC/$short/clip.out" | cut -c6-))"
         else
@@ -6635,9 +6819,8 @@ else
         jb_build "$JB/$kind" $kind || bad "jpterm and its drivers build ($kind build)" "$(head -4 "$JB/$kind/build.out")"
     done
     jb_broken() {       # MUT: the part its name begins with
-        JP10_BROKEN=1
-        export JP10_BROKEN
         short=$(basename "$1" .mut)
+        broken_copy "$JB/$short"
         jb_build "$JB/$short" normal "$1" || return
         sh $JT/back.sh "$JB/$short" normal ${short%%_*} > "$JB/$short/back.out" 2>&1
     }
@@ -6671,6 +6854,7 @@ else
         read -r what < "$mut"
         if [ ! -s "$JB/$short/back.out" ]; then
             bad "the saved lines' broken copy $short builds and runs" "$(head -4 "$JB/$short/build.out")"
+        elif untested "broken copy of the saved lines: ${what#\# }" "$JB/$short" "$JB/$short/back.out"; then :
         elif grep -q '^FAIL ' "$JB/$short/back.out"; then
             ok "broken copy of the saved lines caught: ${what#\# } ($(grep -m1 '^FAIL ' "$JB/$short/back.out" | cut -c6-))"
         else

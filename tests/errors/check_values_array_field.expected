@@ -1,0 +1,2 @@
+tests/errors/check_values_array_field.j10:12: error: p.nums is an array, so its starting values go in braces
+    Write one for each item, as in: { 1, 2, ... }.  Leave the field out if all are zero.

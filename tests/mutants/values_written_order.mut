@@ -1,0 +1,8 @@
+# The values of a struct go into the program as written, not as the struct has them.
+file lower.c
+old
+            for (j = 0; j < val->nvalues && val->values[j].place != i; j++)
+                ;
+new
+            j = i;
+end

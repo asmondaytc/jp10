@@ -1,0 +1,26 @@
+# Fields written in another order than the struct has them, and fields left out:
+# the lines and the numbers of the strings go by the struct.  order.s was
+# written by hand.
+program order
+
+struct  Small { a: u8, b: u8, c: i16 }
+        Mix   { tag: u8, _pad: u8[3], part: Small, name: reads *u8, nums: u16[2],
+                rate: f32, more: reads *u8, half: f64 }
+
+data    one   : Mix = { more = "written first", half = -0.5, part = { c = -2, a = 1 },
+                        name = "stored first", tag = 255 }
+        two   : Small[2] = { { }, { b = 'b' } }
+        three : reads *u8 = "third"
+        four  : reads *u8[2] = { word, "fourth" }
+        five  : Mix[1] = { { rate = 1.0, nums = { 1, 65535 } } }
+        six   : i64 = -7
+
+text    word = "word"
+
+functions
+    start()
+
+code
+function start {
+    call exit(0)
+}

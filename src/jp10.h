@@ -215,6 +215,7 @@ typedef struct {
     Type *type;
     int line;
     long long offset;
+    long long size;
 } Field;
 
 /* struct Item { id: u32, flags: u32 } */
@@ -507,28 +508,41 @@ typedef struct {
     unsigned long long number;
 } ConstEntry;
 
-/* data total : i64 = 0, or an array with its starting values in braces:
- * data fruit : reads *u8[2] = { "Apple", pear } (stage 7) */
+/* A starting value in data: one value, or those between a pair of braces, of
+ * an array or a struct.  A struct names the field before each: { x = 1 } */
+typedef struct DataValue {
+    int line;                   /* of the value, or of its { */
+    char *field;                /* the name before its =, or NULL */
+    int in_braces;
+    struct DataValue *values;   /* the values in braces */
+    int nvalues;
+    Arg arg;                    /* or the one value */
+
+    /* Filled in by check.c: */
+    int place;                  /* which field of the struct it is */
+    int negative;
+    unsigned long long number;
+    TextEntry *text;            /* a string (which has no name) or a text name */
+} DataValue;
+
+/* data total : i64 = 0, or an array or a struct with its starting values in
+ * braces: data fruit : reads *u8[2] = { "Apple", pear } */
 typedef struct {
     char *name;
     int line;
     Type *type;
-    Arg init;
-    Arg *items;                 /* the values in braces */
-    int nitems;
-    int has_items;              /* written with braces */
+    DataValue value;
     int is_public;              /* in a library: marked public (stage 7) */
     const char *lib;            /* a copy of another library's public entry:
                                    that library's name; else NULL */
     const char *file;           /* the file it is written in */
 
     /* Filled in by check.c: */
-    int negative;
-    unsigned long long number;
-    int *item_negative;         /* each value in braces, if a number */
-    unsigned long long *item_number;
-    TextEntry **item_text;      /* each value, if a string or a text name */
+    long long size;
+    int align;
 } DataEntry;
+
+int is_reads_text(const Type *t);      /* reads *u8 (check.c) */
 
 /* regs r12 n : i64 */
 typedef struct {
@@ -900,18 +914,25 @@ typedef struct {
                            with the text section */
 } DataItem;
 
+/* One line of a variable's values: a number, the label whose address it
+ * holds, or zeros for a field that is not given. */
+typedef struct {
+    int size;                   /* 1, 2, 4 or 8 bytes; 0: zeros */
+    int negative;
+    unsigned long long value;   /* the number, or how many zeros */
+    char *label;                /* or NULL */
+    int is_text;                /* label is a name from text, not a string */
+} DataLine;
+
 /* A variable from the data section. */
 typedef struct {
     char *name;
     int line;
-    int bits;
-    int negative;
-    unsigned long long value;
     int file;
-    int count;                  /* an array: its items, each of bits */
-    int *item_negative;         /* each item's number */
-    unsigned long long *item_value;
-    char **item_label;          /* or the label whose address it holds */
+    int align;
+    long long size;
+    DataLine *lines;
+    int nlines;
 } DataVar;
 
 /* A loop, for the line map: from its label to the label with _end. */

@@ -195,13 +195,27 @@ stopped gcc withc INT 2
 stopped gcc withc TERM 15
 # one that does not end when it is asked to: killed, after 2 seconds
 fake as "trap '' TERM" "echo \$\$ > '$D/tool'" "kill -TERM \$(cat '$D/pid')" 'n=0; while [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done'
-rm -f "$D/plain" "$D/tool" "$D/left"
-timeout 12 "$NOREAP" "$D/left" sh -c 'echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/plain.j10" > "$D/said" 2>&1
+rm -f "$D/plain" "$D/tool" "$D/left" "$D/pid"
+"$NOREAP" "$D/left" sh -c 'echo $$ > "$1"; exec "$2" build "$3"' sh "$D/pid" "$JP10" "$D/plain.j10" > "$D/said" 2>&1 &
+noreap=$!
+# (2 seconds are 400 naps of jp10's.  After 1,000 it will never do it, however busy the
+# computer is; and one that is only slow has not had them)
+naps() { sed -n 's/^voluntary_ctxt_switches:[^0-9]*//p' "/proc/$(cat "$D/pid")/status" 2> /dev/null; }
+never=
+while kill -0 $noreap 2> /dev/null; do
+    if [ -s "$D/pid" ] && [ "$(naps || echo 0)" -gt 1000 ] 2> /dev/null; then
+        never="1,000 naps, and it is not killed"
+        kill -KILL "$(cat "$D/pid")" "$(cat "$D/tool")" 2> /dev/null
+        break
+    fi
+    sleep 0.05
+done
+wait $noreap
 status=$?
-if [ $status = 143 ] && why=$(gone) && [ -z "$(ls -A "$D/tmp")" ]; then
+if [ -z "$never" ] && [ $status = 143 ] && why=$(gone) && [ -z "$(ls -A "$D/tmp")" ]; then
     pass "an as that ignores TERM is killed when jp10 is stopped"
 else
-    fail "an as that ignores TERM is killed when jp10 is stopped" "status $status" "$why" "$(ls -A "$D/tmp")"
+    fail "an as that ignores TERM is killed when jp10 is stopped" "$never" "status $status" "$why" "$(ls -A "$D/tmp")"
     kill -KILL "$(cat "$D/pid")" "$(cat "$D/tool")" 2> /dev/null
     rm -rf "$D"/tmp/jp10-*
 fi

@@ -1,6 +1,7 @@
 # window.sh - what term.sh and real.sh have in common, read after display.sh:
 # jpterm in a window, its end, and whether the window shows what it should
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
+. "$T/../gone.sh"
 window() { id=$(timeout 5 xdotool search --onlyvisible --class '^jpterm'); [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ]; }
 term() {        # COMMAND...: jpterm runs it; its process in $show, its window in $id
     : > "$W/err"
@@ -9,7 +10,7 @@ term() {        # COMMAND...: jpterm runs it; its process in $show, its window i
     await window
 }
 ended() {       # STATUS: does it end, so, by itself?
-    if await sh -c "! kill -0 $show 2> /dev/null"; then
+    if gone $show; then
         wait $show
         status=$?
     else

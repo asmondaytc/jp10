@@ -1,0 +1,2 @@
+tests/errors/check_values_array_pointers.j10:12: error: an array of *u8 in data can only start as zeros
+    Leave p.all out.  Only an array of reads *u8 takes strings and text names.

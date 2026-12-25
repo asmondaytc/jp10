@@ -28,6 +28,7 @@ fail() {
     exit 0
 }
 
+. "$(dirname "$0")/../gone.sh"
 Xvfb -noreset -displayfd 3 -screen 0 1100x800x24 -nolisten tcp 3> "$W/display" > "$W/xvfb.log" 2>&1 &
 xvfb=$!
 game=
@@ -42,7 +43,9 @@ await() {
         sleep 0.05
     done
 }
-await test -s "$W/display"
+# (20 seconds, for a broken copy too: a late Xvfb is no fault of the program's)
+waited=0
+until [ -s "$W/display" ] || [ $waited -ge 400 ] || ! kill -0 $xvfb 2> /dev/null; do waited=$((waited + 1)); sleep 0.05; done
 number=$(cat "$W/display")
 case "$number" in
     ''|*[!0-9]*) fail "Xvfb starts a display of its own" "$(tail -3 "$W/xvfb.log")" ;;
@@ -70,7 +73,7 @@ while read -r burst; do
 done < "$W/bursts"
 await sh -c "[ \$(wc -l < '$W/kept') -gt $(wc -l < "$W/sent") ]"
 xdotool key Escape
-await sh -c "! kill -0 $game 2> /dev/null" || fail "Escape ends it"
+gone $game || fail "Escape ends it"
 wait $game
 status=$?
 game=

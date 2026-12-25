@@ -1,0 +1,29 @@
+program paper
+
+const   NUMBER = 1
+        WORD   = 2
+
+struct  Option { name: reads *u8, letter: u8, kind: u8, _pad: u16, most: i32 }
+        Corner { x: i16, y: i16 }
+        Screen { near: Corner, far: Corner, scale: f32, colour: u8[4],
+                 title: reads *u8, next: *Screen }
+
+data    options : Option[3] = {
+            { name = "size", letter = 's', kind = NUMBER, most = 100 },
+            { name = help, kind = WORD },
+            { } }
+        first   : Screen = { near = { x = 3, y = -1 }, scale = 0.5,
+                             colour = { 1, 2, 0xFF, 0 }, title = "first" }
+
+text    help = "help"
+
+functions
+    start()
+
+code
+function start {
+    regs rdi n : i32
+
+    mov options[0].most, n
+    call exit(n)
+}

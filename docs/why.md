@@ -104,7 +104,6 @@ A translator bug gives a wrong program that looks right. So the tests do not tru
 
 ## What is still open
 
-- **Starting values for structs.** Arrays of numbers and of text have them now; structs wait for a program that needs them.
 - **`fit` when you already know it fits.** It still needs a block that never runs.
 
-Each is waiting for a real program to need it.
+It is waiting for a real program to need it.

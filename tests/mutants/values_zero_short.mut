@@ -1,0 +1,7 @@
+# A field that is not given is one byte too short.
+file lower.c
+old
+(unsigned long long)f->size;
+new
+(unsigned long long)f->size - 1;
+end

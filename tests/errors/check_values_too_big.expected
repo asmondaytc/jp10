@@ -1,0 +1,2 @@
+tests/errors/check_values_too_big.j10:12: error: 40000 does not fit in p.from.at.y, which is i16
+    i16 holds -32768 to 32767.

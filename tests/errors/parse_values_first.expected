@@ -1,0 +1,2 @@
+tests/errors/parse_values_first.j10:13: error: expected = after the field x of q, found ':'
+    Write it as: x = 1.  The type is in the struct already.
