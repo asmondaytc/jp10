@@ -1066,6 +1066,47 @@ deep_program() {    # KIND N: its exit status says what it worked out
             print "    call exit(n)\n}"
         }'
 }
+# Constants and structs, each above the one it needs: 5,000 may be, counted with
+# the operators between them.  Each below it, as many as wanted.
+deep_entries() {    # KIND N up|down
+    awk -v k="$1" -v n="$2" -v to="$3" '
+        BEGIN {
+            print "program deep\n\n" (k == "struct" ? "struct" : "const")
+            for (i = 0; i <= n; i++) {
+                at = to == "up" ? n - i : i
+                if (k == "struct")       print "    C" at " { a: " (at == n ? "u64" : "C" (at + 1)) " }"
+                else if (at == n)        print "    C" at " = 1"
+                else if (k == "name")    print "    C" at " = C" (at + 1)
+                else if (k == "sum")     print "    C" at " = C" (at + 1) " + 1"
+                else if (k == "sizeof")  print "    C" at " = sizeof(u8[C" (at + 1) "])"
+            }
+            print "\nfunctions\n    start()\n\ncode\nfunction start {\n    call exit(0)\n}"
+        }'
+}
+check_deep_entries() {
+    src="$OUT/deep/entries.j10"
+    for how in "name 4999 5000 C5000" "sum 2499 2500 C2500" "sizeof 2499 2500 C2500" "struct 4999 5000 C5000"; do
+        set -- "$1" $how
+        for n in $3 $4 100000; do
+            deep_entries $2 $n down > "$src"
+            (ulimit -S -s 8192; $1 check "$src") > "$OUT/deep/out" 2> "$OUT/deep/err"
+            status=$?
+            if [ $n = $3 ]; then
+                [ $status = 0 ] || { why="$n of $2: jp10 check gave $status"; return 1; }
+            else
+                sed 's/^[^:]*:[0-9]*: //' "$OUT/deep/err" > "$OUT/deep/said"
+                [ $status = 1 ] && cmp -s "$OUT/deep/said" - << END || { why="$n of $2: jp10 check gave $status and another message"; return 1; }
+error: $5 is nested more than 5000 deep
+    Constants, structs and the operators of a sum count together, when each needs one further down.  Write each above the ones that need it.
+END
+            fi
+        done
+        deep_entries $2 20000 up > "$src"
+        $1 check "$src" 2> "$OUT/deep/err" || { why="20000 of $2, each below the one it needs, are refused"; return 1; }
+    done
+    return 0
+}
+
 check_deep() {
     rm -rf "$OUT/deep"
     mkdir -p "$OUT/deep"
@@ -1096,7 +1137,7 @@ END
             [ "$kind" != beside ] || break
         done
     done
-    return 0
+    check_deep_entries "$1"
 }
 
 # ------------------------------------------------------------------
@@ -1141,11 +1182,8 @@ else
     ok "a failed build writes no files"
 fi
 
-if check_deep "$JP10"; then
-    ok "5,000 blocks, parentheses, signs or tests in each other, and a message for more"
-else
-    bad "5,000 blocks, parentheses, signs or tests in each other, and a message for more" "$why"
-fi
+what="5,000 blocks, sums, tests, constants or structs in each other, and a message for more"
+if check_deep "$JP10"; then ok "$what"; else bad "$what" "$why"; fi
 fi      # section 6
 
 # ------------------------------------------------------------------

@@ -1110,7 +1110,38 @@ static Num num_mul(Num a, Num b, const char *path, int line)
 /* Work out a constant sum (chapter 3). */
 static void layout_struct(Program *prog, StructDef *s);
 
+/* What is being worked out now, each for the one before it: constants, structs
+ * and the operators of sums.  parse.c has the same limit for what is written in
+ * one place; this one is for a constant or struct that needs one further down,
+ * which needs one further down. */
+static int working;
+
+static void work_on(const char *path, const char *name, int line)
+{
+    if (++working > MAX_DEPTH)
+        error_at(path, line, "%s is nested more than %d deep\n"
+                 "Constants, structs and the operators of a sum count together, when each "
+                 "needs one further down.  Write each above the ones that need it.",
+                 name, MAX_DEPTH);
+}
+
+static Num eval_operator(Program *prog, Expr *e, const char *path);
+
 static Num eval_expr(Program *prog, Expr *e, const char *path)
+{
+    Num n;
+
+    if (e->kind == E_NUM)
+        return make_num(0, e->value);
+    if (e->kind == E_NAME || e->kind == E_LEN)
+        return eval_operator(prog, e, path);
+    working++;
+    n = eval_operator(prog, e, path);
+    working--;
+    return n;
+}
+
+static Num eval_operator(Program *prog, Expr *e, const char *path)
 {
     Num a, b;
 
@@ -1277,6 +1308,7 @@ static void layout_struct(Program *prog, StructDef *s)
         error_at(path, s->line, "%s holds itself\n"
                  "A struct cannot hold its own kind; it can hold a pointer to it.", s->name);
     s->state = 1;
+    work_on(path, s->name, s->line);
 
     for (i = 0; i < s->nfields; i++) {
         Field *f = &s->fields[i];
@@ -1311,6 +1343,7 @@ static void layout_struct(Program *prog, StructDef *s)
     s->size = offset;
     s->align = align;
     s->state = 2;
+    working--;
 }
 
 /*
@@ -1439,6 +1472,7 @@ static void const_value(Program *prog, ConstEntry *c)
                  "A constant cannot depend on itself, through other constants or not.",
                  c->name);
     c->state = 1;
+    work_on(path, c->name, c->line);
 
     /* A decimal constant (stage 8): kept as written, rounded where used */
     {
@@ -1450,6 +1484,7 @@ static void const_value(Program *prog, ConstEntry *c)
             c->negative = neg;
             c->dtext = text;
             c->state = 2;
+            working--;
             return;
         }
     }
@@ -1471,6 +1506,7 @@ static void const_value(Program *prog, ConstEntry *c)
                  "The smallest number JP10 holds is -9223372036854775808, in an i64.",
                  number_text(1, c->number));
     c->state = 2;
+    working--;
 }
 
 /*
