@@ -1,0 +1,2 @@
+tests/errors/check_trap_one_path.j10:13: error: start can reach its closing }
+    start never returns: every path must end in trap, or in a call declared returns never, such as: call exit(0)

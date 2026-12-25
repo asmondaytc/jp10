@@ -1,0 +1,2 @@
+tests/errors/parse_trap_jump.j10:13: error: expected {, loop, break or continue after jo, found 'trap'
+    A jump goes past a block, as in: jo { ... }

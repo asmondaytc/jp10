@@ -1,0 +1,14 @@
+# trap takes no message.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    if n > 9 { trap "no" }
+    call exit(0)
+}

@@ -28,6 +28,8 @@ fit n, small                # n goes into a smaller type, if it fits
 je { call exit(1) }         # it did not fit
 ```
 
+When it always fits, write `je { trap }`: `trap` stops the program there if you were wrong. It is for a mistake in the program, never for one of the user.
+
 **2. The type picks the instruction.** Signed (`i64`): `idiv`, `sar`, `jl` `jg`. Unsigned (`u64`) and pointers: `div`, `shr`, `jb` `ja`. A shift's count goes by its name; there is no `cl`.
 
 ```j10 wrong kind_divide

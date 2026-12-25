@@ -1,0 +1,7 @@
+# ud2 may be a name.
+file parse.c
+old
+"cvtss2si", "ud2", NULL
+new
+"cvtss2si", NULL
+end

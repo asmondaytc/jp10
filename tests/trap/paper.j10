@@ -1,0 +1,22 @@
+# The function of docs/papers/trap.md, whose assembly is in paper.s.
+program paper
+
+functions
+    small(rdi n: i64)
+        returns rax i32
+        changes r11
+    start()
+
+code
+function small {
+    regs rax s : i32
+
+    fit n, s
+    je { trap }
+    return s
+}
+
+function start {
+    call small(5)
+    trap
+}

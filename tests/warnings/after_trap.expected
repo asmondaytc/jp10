@@ -1,0 +1,2 @@
+tests/warnings/after_trap.j10:14: warning: this line can never run
+    The lines before it always leave the block: a break, a continue, a return, an exit, a trap or a loop that never ends.

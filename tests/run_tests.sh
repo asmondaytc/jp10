@@ -872,6 +872,93 @@ check_values() {            # JP10
         && check_values_names "$1" && check_values_deep "$1"
 }
 
+# trap (2.0): the programs are in tests/trap.
+trap_start() { rm -rf "$OUT/trap"; mkdir -p "$OUT/trap"; cp tests/trap/*.j10 "$OUT/trap/"; }
+
+# Its lines are as written by hand in tests/forms/trap.j10, and the function of
+# docs/papers/trap.md is as in the paper.
+check_trap_lines() {        # JP10
+    trap_start
+    $1 asm tests/forms/trap.j10 > "$OUT/trap/forms.lst" 2>&1 \
+        || { why="tests/forms/trap.j10 does not build: $(head -1 "$OUT/trap/forms.lst")"; return 1; }
+    tests/tools/formcheck tests/forms/trap.j10 "$OUT/trap/forms.lst" > "$OUT/trap/out" \
+        || { why="tests/forms/trap.j10 is not as marked: $(sed -n '1,3p' "$OUT/trap/out" | tr '\n' ' ')"; return 1; }
+    $1 asm "$OUT/trap/paper.j10" 2>&1 | sed -n '/^ *[a-z.]*small:/,/cfi_endproc/p' | sed 's/^ *[0-9][0-9]*  .*//; s/^ *//; s/  */ /g; /^$/d; /^\.cfi_undefined/d' \
+        > "$OUT/trap/paper.got"
+    cmp -s "$OUT/trap/paper.got" tests/trap/paper.s \
+        || { why="the function of the paper: $(diff tests/trap/paper.s "$OUT/trap/paper.got" | head -4 | tr '\n' ' ')"; return 1; }
+}
+
+# trap_ends PROGRAM STATUS PRINTED [ARGUMENT...]: how it ends, and what it wrote
+trap_ends() {
+    trap_program=$1 trap_status=$2 trap_text=$3
+    shift 3
+    # (a shell of its own, as the shell says "Illegal instruction" itself)
+    sh -c 'ulimit -c 0; exec "$@" > "$0.out" 2> "$0.err"' "$OUT/trap/run" $trap_with "$trap_program" "$@" 2> /dev/null
+    trap_got=$?
+    printf "$trap_text" > "$OUT/trap/run.want"
+    [ $trap_got = "$trap_status" ] || { why="${trap_program##*/} $* ($how) ended with $trap_got, not $trap_status"; return 1; }
+    cmp -s "$OUT/trap/run.out" "$OUT/trap/run.want" || { why="${trap_program##*/} $* ($how) printed something else"; return 1; }
+    [ ! -s "$OUT/trap/run.err" ] || { why="${trap_program##*/} $* ($how) wrote $(head -1 "$OUT/trap/run.err")"; return 1; }
+}
+
+# Wherever it stands, the program ends there with SIGILL and says nothing, and
+# with a good value it goes past: in every build, and with SIGILL ignored.
+check_trap_runs() {         # JP10
+    trap_start
+    trap_with=
+    for how in build "build --check" test "test --check"; do
+        for name in trap ctrap unproved; do
+            case $how in
+                build*) $1 $how "$OUT/trap/$name.j10" ;;
+                *)      JP10_TEST_BUILD=1 $1 build ${how#test} "$OUT/trap/$name.j10" ;;
+            esac 2> "$OUT/trap/err" || { why="tests/trap/$name.j10 does not build ($how): $(head -1 "$OUT/trap/err")"; return 1; }
+        done
+        for one in 'f:5\n' 'o:7\n' 'i:5\n' 'e:50\n' 'p:5\n' 'w:5\n' 'l:3\n' s:; do
+            trap_ends "$OUT/trap/trap" 132 "before ${one%:*}\n" ${one%:*} || return 1
+            trap_ends "$OUT/trap/trap" 0 "before ${one%:*}\n${one#*:}" ${one%:*} good || return 1
+        done
+        trap_ends "$OUT/trap/ctrap" 132 "before\n" trap || return 1
+        trap_ends "$OUT/trap/ctrap" 0 "before\n5\n" || return 1
+        # nothing is concluded from it: the index after it has its test
+        case $how in *--check)
+            "$OUT/trap/unproved" 2> "$OUT/trap/err"
+            [ $? = 101 ] || { why="after if n > 3 { trap }, --check does not test an index of n"; return 1; } ;;
+        esac
+    done
+    how="SIGILL ignored"
+    trap_with="env --ignore-signal=ILL"
+    env --ignore-signal=ILL true 2> /dev/null || trap_with=
+    trap_ends "$OUT/trap/trap" 132 "before f\n" f || return 1
+    $1 run "$OUT/trap/trap.j10" f > "$OUT/trap/run.out" 2> "$OUT/trap/err"
+    trap_got=$?
+    [ $trap_got = 132 ] || { why="jp10 run of a trap gives $trap_got, not 132"; return 1; }
+}
+
+# The path ends at a trap.  What it touches on the way has to be listed, but
+# for registers, and nothing else is asked of it.
+check_trap_paths() {        # JP10
+    trap_start
+    $1 check "$OUT/trap/ends.j10" > "$OUT/trap/out" 2>&1 && [ ! -s "$OUT/trap/out" ] \
+        || { why="tests/trap/ends.j10: $(head -1 "$OUT/trap/out")"; return 1; }
+    for one in tests/errors/*_trap_*.j10 tests/errors/check_ud2_*.j10 tests/warnings/after_trap.j10; do
+        $1 check "$one" > /dev/null 2> "$OUT/trap/err"
+        cmp -s "$OUT/trap/err" "${one%.j10}.expected" || { why="$one gives another message"; return 1; }
+    done
+    # In an asm block ud2 is as any instruction, and a trap ends the path there.
+    printf 'program raw\n\nfunctions\n    start()\n\ncode\nfunction start {\n    asm {\n        ud2\n    }\n    trap\n}\n' > "$OUT/trap/raw.j10"
+    $1 build "$OUT/trap/raw.j10" 2> "$OUT/trap/err" || { why="ud2 in an asm block: $(head -1 "$OUT/trap/err")"; return 1; }
+    # jp10 regs: after it there is no state, and jp10 header gives the words a _
+    $1 regs tests/warnings/after_trap.j10 14 2> /dev/null | grep -qx never || { why="jp10 regs has a state after a trap"; return 1; }
+    echo 'struct S { int trap; int ud2; };' > "$OUT/trap/words.h"
+    [ "$($1 header words "$(pwd)/$OUT/trap/words.h" 2>&1 | grep -c '^ *trap_: i32,$\|^ *ud2_: i32$')" = 2 ] \
+        || { why="jp10 header writes a field named trap or ud2 as it is"; return 1; }
+}
+
+check_trap() {              # JP10
+    check_trap_lines "$1" && check_trap_runs "$1" && check_trap_paths "$1"
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1209,6 +1296,29 @@ for each in "lines:starting values: the assembly of two programs is as written b
         bad "${each#*:}" "$why"
     fi
 done
+
+# trap
+for each in "lines:trap is a ud2 in every kind of block, and as the paper says" \
+            "runs:trap ends the program with SIGILL wherever it stands, and a good value goes past it, in all four builds" \
+            "paths:the path ends at a trap, and what it touches has to be listed"; do
+    if check_trap_${each%%:*} "$JP10"; then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$why"
+    fi
+done
+if [ $HAVE_GDB = yes ]; then
+    trap_line=$(grep -n '^    je { trap }$' tests/trap/trap.j10 | head -1 | cut -d: -f1)
+    jbuild normal "$OUT/trap/trap.j10" 2> /dev/null
+    gdb -q -nx -batch -ex 'set startup-with-shell off' -ex 'run f' -ex bt "$OUT/trap/trap" > "$OUT/trap/gdb.out" 2>&1
+    if grep -q SIGILL "$OUT/trap/gdb.out" && grep -q "^#0  .*small () at .*trap\.j10:$trap_line\$" "$OUT/trap/gdb.out"; then
+        ok "gdb stops on the line of the trap"
+    else
+        bad "gdb stops on the line of the trap" "$(cat "$OUT/trap/gdb.out")"
+    fi
+else
+    skip "gdb stops on the line of the trap" "$NEED_GDB"
+fi
 fi      # section 5
 
 # Things deep in each other: 1,000 are an ordinary program, 5,000 the most there
@@ -1969,7 +2079,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -1979,7 +2089,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac

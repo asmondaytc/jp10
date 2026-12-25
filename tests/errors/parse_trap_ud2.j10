@@ -1,0 +1,14 @@
+# The processor's name for it: the message says to use trap.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    if n > 9 { ud2 }
+    call exit(0)
+}

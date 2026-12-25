@@ -1,0 +1,19 @@
+# Nothing is concluded from a trap: n is still any i64 after the if, so with
+# --check the index has its test.
+program unproved
+
+data    cells : i64[4] = { 1, 2, 3, 4 }
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+          rbp x : i64
+
+    mov -1, n
+    if n > 3 { trap }
+    mov cells[n], x
+    call exit(0)
+}

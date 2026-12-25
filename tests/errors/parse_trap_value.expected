@@ -1,0 +1,2 @@
+tests/errors/parse_trap_value.j10:12: error: expected the end of the line after trap, found the number 1
+    Put each statement on a line of its own.

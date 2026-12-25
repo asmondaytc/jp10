@@ -1,0 +1,2 @@
+tests/errors/check_trap_asm.j10:15: error: start can reach its closing }
+    start never returns: every path must end in trap, or in a call declared returns never, such as: call exit(0)

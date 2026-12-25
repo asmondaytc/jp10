@@ -1,0 +1,2 @@
+tests/errors/check_trap_reg_other_path.j10:15: error: line 15 changes rcx, which is not in the changes of f, and nothing puts rcx back before the closing } on line 17
+    List rcx in changes, or preserve it and restore it before every way out.

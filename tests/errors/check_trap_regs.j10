@@ -1,0 +1,12 @@
+# trap is a word JP10 keeps for itself: a register's name.
+program bad
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx trap : i64
+
+    call exit(0)
+}

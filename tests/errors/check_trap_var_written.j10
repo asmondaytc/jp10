@@ -1,0 +1,21 @@
+# A variable written only on the path of a trap has to be listed.
+program bad
+
+data    seen : i64 = 0
+
+functions
+    f(rdi n: i64)
+    start()
+
+code
+function f {
+    if n > 9 {
+        mov 1, seen
+        trap
+    }
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

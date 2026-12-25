@@ -1,0 +1,21 @@
+# A trap in a program that uses C.
+program ctrap
+use cstd
+
+functions
+    start(r12 argc: i64, r13 argv: **u8)
+
+code
+function start {
+    regs  rbx n : i64
+          rbp s : i32
+
+    call puts("before")
+    call fflush(0)
+    mov 5, n
+    if argc = 2 { mov 4294967301, n }
+    fit n, s
+    je { trap }
+    call printf("%d\n", s)
+    call exit(0)
+}

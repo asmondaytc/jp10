@@ -1,0 +1,4 @@
+tests/errors/check_trap_proves_nothing.j10:15: error: n does not fit in s
+    n : i64   declared on line 9, also used on lines 12, 13 and 14
+    s : i32   declared on line 10
+    Widen s, or use fit to check the value.

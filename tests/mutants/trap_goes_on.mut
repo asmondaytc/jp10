@@ -1,0 +1,8 @@
+# The path goes on after a trap.
+file regcheck.c
+old
+        unreachable(st);        /* the ud2 is always there */
+        return;
+new
+        return;
+end

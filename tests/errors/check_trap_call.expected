@@ -1,0 +1,2 @@
+tests/errors/check_trap_call.j10:12: error: trap is not a function
+    Write it as: call exit(0)

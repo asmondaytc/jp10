@@ -1,0 +1,2 @@
+tests/errors/check_trap_one_path_never.j10:12: error: f can reach its closing }
+    f is declared returns never: every path must end in trap, or in a call declared returns never, such as: call exit(1)

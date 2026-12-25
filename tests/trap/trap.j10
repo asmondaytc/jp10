@@ -1,0 +1,152 @@
+# Where a trap may stand.  Run with a letter, the value is one that cannot
+# happen, and the program ends with SIGILL.  With one word more it is a good
+# one, and the result is printed.
+program trap_runs
+use print
+use traplib
+
+functions
+    small(rdi n: i64)
+        returns rax i32
+        changes r11
+    sum(rdi a: i64, rsi b: i64)
+        returns rax i64
+    digit(rdi n: i64)
+        returns rax i64
+    either(rdi n: i64)
+        returns rax i64
+    kept(rdi n: i64)
+        returns rax i64
+    first(rdi n: i64)
+        returns rax i64
+    outer(rdi n: i64)
+        returns rax i64
+        changes r11
+    stop(rdi n: i64)
+        returns never
+    start(r12 argc: i64, r13 argv: **u8)
+
+code
+function small {
+    regs  rax s : i32
+
+    fit n, s
+    je { trap }
+    return s
+}
+
+function sum {
+    regs  rax r : i64
+
+    mov a, r
+    add b, r
+    jno { trap }                # with --check too it is this trap
+    return r
+}
+
+function digit {
+    if n > 9 || n < 0 { trap }
+    return n
+}
+
+function either {
+    if n = 5 {
+        return 50
+    } else {
+        trap
+    }
+}
+
+function kept {
+    regs  rbx k : i64
+          rax r : i64
+
+    preserve rbx {
+        mov n, k
+        cmp 5, k
+        je {
+            inc k
+            trap
+        }
+        mov k, r
+    }
+    return r
+}
+
+function first {
+    regs  rax i : i64
+
+    mov 0, i
+    loop {
+        cmp n, i
+        je break
+        inc i
+        cmp 100, i
+        jl { trap }             # n is found before that
+    }
+    return i
+}
+
+function outer {
+    regs  rax s : i32
+          rax r : i64
+
+    mov small(n), s
+    mov s, r
+    return r
+}
+
+function stop {
+    if n = 5 { call exit(0) }
+    trap
+}
+
+function start {
+    regs  rbx letter : *u8
+          rbp n      : i64
+          r14 r      : i64
+          r15 c      : u8
+
+    cmp 2, argc
+    jge { call exit(2) }
+    mov argv[1], letter
+    mov letter[0], c
+    call print("before ", char(c), "\n")
+    mov 5, n
+    mov 0, r
+    if c = 'f' {
+        if argc = 2 { mov 4294967301, n }
+        mov outer(n), r
+    }
+    if c = 'o' {
+        if argc = 2 { mov 0x7FFFFFFFFFFFFFFF, n }
+        mov sum(n, 2), r
+    }
+    if c = 'i' {
+        if argc = 2 { mov 10, n }
+        mov digit(n), r
+    }
+    if c = 'e' {
+        if argc = 2 { mov 6, n }
+        mov either(n), r
+    }
+    if c = 'p' {
+        if argc = 2 { mov 6, n }
+        mov kept(n), r
+    }
+    if c = 'w' {
+        if argc = 2 { mov -1, n }
+        mov first(n), r
+    }
+    if c = 'l' {
+        mov 6, n
+        if argc = 2 { mov 7, n }
+        mov half(n), r
+    }
+    if c = 's' {
+        if argc = 2 { mov 6, n }
+        call stop(n)
+    }
+    call print(r, "\n")
+    call exit(0)
+}

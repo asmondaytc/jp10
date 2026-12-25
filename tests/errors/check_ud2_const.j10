@@ -1,0 +1,15 @@
+# ud2 is a word JP10 keeps for itself: a constant.
+program bad
+
+const   ud2 = 1
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    call exit(0)
+}

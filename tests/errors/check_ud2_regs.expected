@@ -1,0 +1,2 @@
+tests/errors/check_ud2_regs.j10:9: error: ud2 is a word JP10 keeps for itself
+    Keywords, instruction names, jumps and registers cannot be names.  Choose another name.

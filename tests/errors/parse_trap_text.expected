@@ -1,0 +1,2 @@
+tests/errors/parse_trap_text.j10:12: error: expected the end of the line after trap, found a string
+    Put each statement on a line of its own.

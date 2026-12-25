@@ -1,0 +1,7 @@
+# A trap is an int3.
+file write.c
+old
+        emit(out, s->line, 0, "ud2", "");
+new
+        emit(out, s->line, 0, "int3", "");
+end

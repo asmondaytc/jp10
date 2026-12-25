@@ -1,0 +1,15 @@
+# trap is a word JP10 keeps for itself: a constant.
+program bad
+
+const   trap = 1
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    call exit(0)
+}

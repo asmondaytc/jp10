@@ -1,0 +1,14 @@
+# trap is a word JP10 keeps for itself: a function.
+program bad
+
+functions
+    trap()
+    start()
+
+code
+function trap {
+}
+
+function start {
+    call exit(0)
+}

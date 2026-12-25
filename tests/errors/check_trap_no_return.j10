@@ -1,0 +1,17 @@
+# The path beside the trap still needs its return.
+program bad
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function f {
+    if n > 9 { trap }
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

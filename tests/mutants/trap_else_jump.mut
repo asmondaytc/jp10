@@ -1,0 +1,7 @@
+# A jump over the else is written after a trap.
+file lower.c
+old
+    if (last->kind == S_RETURN || last->kind == S_TRAP)
+new
+    if (last->kind == S_RETURN)
+end

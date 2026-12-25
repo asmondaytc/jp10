@@ -1,0 +1,18 @@
+# The lines after a trap, in the same block, can never run: one warning.
+program after_trap
+
+functions
+    start()
+
+code
+function start {
+    regs  rbx n : i64
+
+    mov 1, n
+    if n > 9 {
+        trap
+        inc n
+        inc n
+    }
+    call exit(0)
+}
