@@ -1757,6 +1757,26 @@ functions
         changes hit_lib
         changes edge_list, nedge, edge_room
         uses    word_names, word_kinds, hold_on
+    check_ask_list(rdi p: *Prog, rsi d: *Decl, rdx in_asm: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    ask_for(rdi w: *UsesWalk, rsi nm: reads *u8, rdx line: i64, rcx need: i64)
+        changes rax, rcx, rdx, rsi, rdi, r11
+    ask_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
+        changes rcx, rax, rsi, rdi, r11, rdx
+    ask_call(rdi w: *UsesWalk, rsi s: *Stmt)
+        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11
+    ask_cond(rdi w: *UsesWalk, rsi c: *Cond)
+        changes hit_lib, rax, rsi, rdi, rcx, rdx, r11
+    ask_block(rdi w: *UsesWalk, rsi b: *Block)
+        changes hit_lib, rax, rcx, rdx, rsi, rdi, r11
+    check_asks(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
+        changes hit_lib, hold_buf, rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
+        uses    hold_on
+    text_order(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax d: i64
+        changes rcx, rsi, rdi, r11
+    public_asks(rdi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11
     check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -8375,6 +8395,12 @@ function check_decl {
                     call eprint(path0, ":", line, ": error: ", dname, " never returns, so it has no uses or changes\n    Like start, it may read and write any register and variable.  Remove the lines.\n")
                     call exit(1)
                 }
+                if d0.nasked != 0 {
+                    mov d0.asked, ulist
+                    mov ulist.line, line via rax
+                    call eprint(path0, ":", line, ": error: ", dname, " never returns, so it has no asks\n    Like start, it may ask for anything.  Remove the line.\n")
+                    call exit(1)
+                }
             }
         }
         mov eq(dname, "start"), y
@@ -8535,6 +8561,7 @@ function check_decl {
         mov d0.nch_vars, n
         mov d0.ch_vars, ulist
         call check_use_list(prog, d0, ulist, n, "changes")
+        call check_ask_list(prog, d0, 0)
         call warn_overlap(prog, d0)
         mov d0.is_callback, y
         if y != 0 { call check_callback(prog, d0) }
@@ -18664,6 +18691,7 @@ function place_funcs {
                 mov fn.body.stmts, stmts
                 call place_block(prog, dc, fn, stmts, bn)
                 call check_vars(prog, dc, fn)
+                if askcall_on = 1 { call check_asks(prog, dc, fn) }
                 call regcheck_function(prog, fn, dc)
                 if hold0 != 0 {
                     mov hold_buf, msg
@@ -18789,6 +18817,7 @@ function check_asm_decl {
         mov ad.nch_vars, n
         mov ad.ch_vars, ulist via rax
         call check_use_list(prog, ad, ulist, n, "changes")
+        call check_ask_list(prog, ad, 1)
         mov ad.has_result, y
         if y != 0 {
             mov ad.result_reg, regn
@@ -20750,6 +20779,375 @@ function var_block {
 
 # Listed variables are touched, and every touch is listed.  start, and a
 # function that never returns, may use any variable.
+# The names in an asks line are system calls that return; in an asm block's clause
+# exit may stand too.
+function check_ask_list {
+    regs rbx p0 : *Prog
+          r12 d0 : *Decl
+          r13 i : i64
+          r14 one : *Listed
+          r15 list : reads *u8
+          rax sc : *Decl
+          rax rows : *Listed
+    stack in_asm0 : i64
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov d, d0
+        mov in_asm, in_asm0
+        mov 0, i
+        loop {
+            cmp d0.nasked, i
+            jge break
+            mov d0.asked, rows
+            lea rows[i], one
+            mov find_syscall(p0, one.name), sc
+            if sc = 0 {
+                mov syscall_list(p0), list
+                call eprint(p0.path, ":", one.line, ": error: ", one.name, " is not a system call JP10 knows\n    The system calls are: ", list, ".\n")
+                call exit(1)
+            }
+            if sc.never_returns != 0 && in_asm0 = 0 {
+                call eprint(p0.path, ":", one.line, ": error: ", one.name, " never returns, so it is not listed in asks\n    Remove it.\n")
+                call exit(1)
+            }
+            inc i
+        }
+    }
+}
+
+# A system call that the function asks for, by itself or through w.by.  With need 0
+# it may be missing: it is an old call.
+function ask_for {
+    regs rbx w0 : *UsesWalk
+          r12 name : reads *u8
+          r13 i : i64
+          r14 d0 : *Decl
+          r15 by0 : *Decl
+          rax rows : *Listed
+          rax y : i64
+          rax flags : *i64
+          rcx one : *Listed
+          rcx hand : *Decl
+    stack must0 : i64
+          line0 : i64
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov nm, name
+        mov need, must0
+        mov line, line0
+        mov w0.dcl, d0
+        mov 0, i
+        loop {
+            cmp d0.nasked, i
+            jge break
+            mov d0.asked, rows
+            lea rows[i], one
+            mov eq(one.name, name), y
+            if y != 0 {
+                mov w0.read_at, flags
+                mov 1, flags[i]
+                return
+            }
+            inc i
+        }
+        if must0 = 0 { return }
+        mov w0.by, by0
+        mov w0.handed, hand
+        if hand != 0 {
+            call eprint(w0.path, ":", line0, ": error: ", d0.name, " hands ", by0.name, " to ", hand.name, ", which may call it, and ", by0.name, " asks for ", name, ", but ", name, " is not in the asks of ", d0.name, "\n    Add ", name, " to the asks of ", d0.name, ": a callback counts as called where it is handed to C.\n")
+            call exit(1)
+        }
+        if by0 != 0 {
+            call eprint(w0.path, ":", line0, ": error: ", d0.name, " calls ", by0.name, ", which asks for ", name, ", but ", name, " is not in the asks of ", d0.name, "\n")
+        } else {
+            call eprint(w0.path, ":", line0, ": error: ", d0.name, " asks for ", name, ", which is not in its asks\n")
+        }
+        if d0.nasked = 0 {
+            call eprint("    Add a line to ", d0.name, ": asks ", name, "\n")
+        } else {
+            call eprint("    Add ", name, " to the asks of ", d0.name, ".\n")
+        }
+        call exit(1)
+    }
+}
+
+# What a function that is called has in its asks.  What JP10's own libraries ask for
+# goes no further than the library.
+function ask_apply {
+    regs rbx w0 : *UsesWalk
+          r12 cal0 : *Decl
+          r13 i : i64
+          rax rows : *Listed
+          rax y : i64
+          rcx one : *Listed
+          rcx home0 : *Prog
+    stack line0 : i64
+
+    preserve rbx, r12, r13 {
+        mov w, w0
+        mov cal, cal0
+        mov line, line0
+        mov home, home0
+        if cal0 = w0.dcl { return }
+        if home0 != 0 {
+            mov begins(home0.path, lib_dir), y
+            if y != 0 { return }
+        }
+        mov cal0, w0.by
+        mov 0, i
+        loop {
+            cmp cal0.nasked, i
+            jge break
+            mov cal0.asked, rows
+            lea rows[i], one
+            call ask_for(w0, one.name, line0, 1)
+            inc i
+        }
+        mov 0, w0.by
+    }
+}
+
+function ask_call {
+    regs rbx w0 : *UsesWalk
+          r12 s0 : *Stmt
+          r13 cal : *Decl
+          r14 i : i64
+          r15 cb : *Decl
+          rax y : i64
+          rax args : *Arg
+          rcx ap : *Arg
+          rcx home : *Prog
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov s, s0
+        mov is_print_call(s0), y
+        if y != 0 { return }
+        mov callee_of(w0.prog, s0), cal
+        if cal = 0 { return }
+        if cal.is_syscall != 0 {
+            if cal.never_returns = 0 { call ask_for(w0, s0.callee, s0.line, s0.is_ask) }
+            return
+        }
+        mov home_named(w0.prog, hit_lib), home
+        call ask_apply(w0, cal, s0.line, home)
+        mov 0, i
+        loop {
+            cmp s0.nargs, i
+            jge break
+            mov s0.args, args
+            lea args[i], ap
+            mov callback_of(w0.prog, ap), cb
+            if cb != 0 {
+                mov home_named(w0.prog, hit_lib), home
+                mov cal, w0.handed
+                call ask_apply(w0, cb, s0.line, home)
+                mov 0, w0.handed
+            }
+            inc i
+        }
+    }
+}
+
+function ask_cond {
+    regs rbx w0 : *UsesWalk
+          r12 c0 : *Cond
+          r13 i : i64
+          r14 inner : *Stmt
+          rax kids : **Cond
+
+    preserve rbx, r12-r14 {
+        mov w, w0
+        mov c, c0
+        if c0 = 0 { return }
+        if c0.kind != C_TEST {
+            mov 0, i
+            loop {
+                cmp c0.nkids, i
+                jge break
+                mov c0.kids, kids
+                call ask_cond(w0, kids[i])
+                inc i
+            }
+            return
+        }
+        mov test_call_in(c0), inner
+        if inner != 0 { call ask_call(w0, inner) }
+    }
+}
+
+function ask_block {
+    regs rbx w0 : *UsesWalk
+          r12 b0 : *Block
+          r13 i : i64
+          r14 s0 : *Stmt
+          r15 j : i64
+          rax stmts : **Stmt
+          rax ad : *Decl
+          rax rows : *Listed
+          rax sc : *Decl
+          rcx one : *Listed
+          rsi bp : *Block
+
+    preserve rbx, r12-r15 {
+        mov w, w0
+        mov b, b0
+        mov 0, i
+        loop {
+            cmp b0.n, i
+            jge break
+            mov b0.stmts, stmts
+            mov stmts[i], s0
+            if s0.kind = S_IF { call ask_cond(w0, s0.cond) }
+            if s0.kind = S_CALL { call ask_call(w0, s0) }
+            if s0.kind = S_ASM {
+                mov 0, j
+                loop {
+                    mov s0.asm_decl, ad
+                    cmp ad.nasked, j
+                    jge break
+                    mov ad.asked, rows
+                    lea rows[j], one
+                    mov find_syscall(w0.prog, one.name), sc
+                    if sc.never_returns = 0 { call ask_for(w0, sc.name, s0.line, 1) }
+                    inc j
+                }
+            }
+            lea s0.body, bp
+            call ask_block(w0, bp)
+            lea s0.other, bp
+            call ask_block(w0, bp)
+            inc i
+        }
+    }
+}
+
+# asks, against what the function asks for.  start, and a function that never
+# returns, have no list.
+function check_asks {
+    regs rbx p0 : *Prog
+          r12 d0 : *Decl
+          r13 i : i64
+          r14 one : *Listed
+          rax raw : *u8
+          rax y : i64
+          rax flags : *i64
+          rax rows : *Listed
+          rdi wp : *UsesWalk
+          rsi bp : *Block
+          rsi n : i64
+          rax fp : *FuncDef
+          r15 bs : *StrBuf
+    stack f0 : *FuncDef
+          sb : StrBuf
+          wk : UsesWalk
+
+    preserve rbx, r12-r15 {
+        mov p, p0
+        mov d, d0
+        mov f, f0
+        mov eq(d0.name, "start"), y
+        if y != 0 || d0.never_returns != 0 { return }
+        lea wk, wp
+        call zero_bytes(wp as *u8, sizeof(UsesWalk))
+        mov p0, wk.prog
+        mov d0, wk.dcl
+        mov p0.path, wk.path via rax
+        mov d0.nasked, n
+        imul 8, n
+        add 8, n
+        mov heap_alloc(n), raw
+        if raw = 0 { call stop() }
+        mov raw as *i64, wk.read_at
+        mov d0.nasked, n
+        imul 8, n
+        call zero_bytes(raw, n)
+        lea wk, wp
+        mov f0, fp
+        lea fp.body, bp
+        call ask_block(wp, bp)
+        mov 0, i
+        loop {
+            cmp d0.nasked, i
+            jge break
+            mov wk.read_at, flags
+            if flags[i] = 0 {
+                mov d0.asked, rows
+                lea rows[i], one
+                lea sb, bs
+                mov strbuf_init(bs), y
+                if y != 0 { call stop() }
+                call buf_add(bs, one.name)
+                call buf_add(bs, " is in the asks of ")
+                call buf_add(bs, d0.name)
+                call buf_add(bs, ", but ")
+                call buf_add(bs, d0.name)
+                call buf_add(bs, " never asks for it\n    Remove it from the list.  What JP10's own libraries ask for is not listed.\n")
+                call note_warn(p0.path, one.line, sb.p)
+            }
+            inc i
+        }
+    }
+}
+
+# Below 0, 0 or above 0, as a comes before b, is b, or comes after it.
+function text_order {
+    regs rcx y : u8
+
+    loop {
+        mov a[0], d
+        mov b[0], y
+        sub y, d
+        if d != 0 || y = 0 { return }
+        add 1, a
+        add 1, b
+    }
+}
+
+# asks of jp10 public, in the order of the alphabet.
+function public_asks {
+    regs rbx d0 : *Decl
+          r12 i : i64
+          r13 best : reads *u8
+          r14 last : reads *u8
+          r15 done : i64
+          rbp nm : reads *u8
+          rax rows : *Listed
+          rax one : *Listed
+          rax y : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov d, d0
+        lea t_empty, last
+        mov 0, done
+        loop {
+            cmp d0.nasked, done
+            jge break
+            mov 0, best
+            mov 0, i
+            loop {
+                cmp d0.nasked, i
+                jge break
+                mov d0.asked, rows
+                lea rows[i], one
+                mov one.name, nm
+                mov text_order(nm, last), y
+                if y > 0 {
+                    if best = 0 { mov nm, best }
+                    mov text_order(nm, best), y
+                    if y < 0 { mov nm, best }
+                }
+                inc i
+            }
+            if done = 0 { call print(" asks ", best) } else { call print(", ", best) }
+            mov best, last
+            inc done
+        }
+    }
+}
+
 function check_vars {
     regs rbx prog : *Prog
           r12 d0 : *Decl
@@ -23070,6 +23468,7 @@ function public_decl {
                 inc j
             }
         }
+        if flag = 0 { call public_asks(dc) }
         call print("\n")
     }
 }

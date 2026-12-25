@@ -36,6 +36,8 @@ A call inside a test, `if f(n) = 1 { ... }`, is there behind `JP10_CALLTEST=1`, 
 
 `ask NAME(...)` is there behind `JP10_ASK=1`, from `docs/papers/ask.md`, in pieces: the statement, then `asks`, then the warnings, then `upgrade` and `jp10 asks`. The parser gives a call `is_ask`, and `dropped` for `_`; from there it is a call like any other, but for `callee_of`, which looks only among the system calls for an `ask`. Every place that wants to know what a call calls goes through `callee_of`, so a function may now have the name of a system call. What the kernel is asked is written by the same lines as for `call`. `verb` and `exit_verb` choose between `ask` and `call` in the messages. An `ask exit` in a library is kept in `exit_list` until `reach_from` knows whether a program that uses C has it. `self/ktest.sh` gives `./jp10` the same programs with `call`.
 
+`asks` is a list of its own in `Decl`, `asked`, read by `ask_list` for a contract and for an `asm` block. `check_asks` holds it to what the function asks for, after `check_vars` and before the registers. It walks the body by itself, as it needs only the calls and the `asm` blocks. What a function of `lib/` asks for stops at `ask_apply`, by where its file is. To test that, `ktest.sh` builds a checker of its own for a `lib/` with the lines in it, as main has none yet.
+
 `self/check` has the command line of `./jp10`, and `self/drive.j10` runs the tools, keeps the work folder and handles the signals.
 
 ## What blocks the most files

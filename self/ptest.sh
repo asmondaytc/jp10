@@ -143,6 +143,31 @@ if ! cmp -s "$tmp/j.out" "$tmp/c.out"; then
     diff "$tmp/c.out" "$tmp/j.out" | head -n 20
     fail=1
 fi
+# asks: the tree of the file without it, and a line for each name.
+cat > "$tmp/by.j10" << 'END'
+program p
+functions
+    start()
+    f()
+        asks read, write
+        changes rcx
+        asks close
+code
+function f {
+    asm changes rcx asks dup, exit {
+        nop
+    }
+}
+END
+sed 's/^ *asks .*//; s/ asks dup, exit//' "$tmp/by.j10" > "$tmp/hand.j10"
+./self/cparse/parse "$tmp/hand.j10" > "$tmp/c.out"
+JP10_ASK=1 ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
+if ! grep -v '^ *asks ' "$tmp/j.out" | cmp -s - "$tmp/c.out" ||
+   [ "$(sed -n 's/^ *asks //p' "$tmp/j.out" | paste -sd, -)" != "read 5,write 5,close 7,dup 10,exit 10" ]; then
+    echo "differ: asks, with JP10_ASK=1"
+    cat "$tmp/j.out"
+    fail=1
+fi
 # else if, which the C parser reads as else { if } on the same lines.
 for seed in 1 2 3 4 5 6 7 8; do
     awk -v seed=$seed -v by="$tmp/by.j10" -v hand="$tmp/hand.j10" -f self/elseif/chains.awk > /dev/null

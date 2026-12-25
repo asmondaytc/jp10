@@ -31,7 +31,7 @@ END {
     print "data    d64 : i64 = 0\n        d32 : i32 = 0\n        du32 : u32 = 0\n        du64 : u64 = 0"
     for (i = 1; i <= ntypes; i++) print "        v" i " : " types[i] " = 0"
     print "buffers box : Box\n\nfunctions\n    start()"
-    for (i = 1; i <= count; i++) if (result[i] != "") print "    r_" names[i] "()\n        returns rax " result[i] "\n        changes rcx, rdx, rsi, rdi, r8-r11" uses()
+    for (i = 1; i <= count; i++) if (result[i] != "") print "    r_" names[i] "()\n        returns rax " result[i] "\n        changes rcx, rdx, rsi, rdi, r8-r11" uses() "\n" (ASK ? "        asks    " names[i] : "")
     print "\ncode\nfunction start {\n    regs  rbx s : i32\n          rbp us : u32\n          r12 w : i64\n          rdx again : i64\n    stack here : i64\n"
     for (i = 1; i <= count; i++) {
         f = names[i] "(" given[i] ")"

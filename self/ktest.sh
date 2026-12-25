@@ -276,6 +276,7 @@ use print
 functions
     public other()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
+        asks    getppid
     getppid()
         returns rax i64
     exit()
@@ -375,6 +376,345 @@ on "$tr" check x.j10 2> err
 is "a c line exit" "x.j10:4: error: exit is C's exit already
     Leave this line out, and write: call exit(...)" "$(cat err)"
 
+# ---- asks
+
+rm -f ./*
+cat > top << 'END'
+program p
+use print
+use near
+use strings
+
+functions
+    start()
+    f(rdi n: i32)
+        returns rax i32
+CONTRACT
+    g()
+        returns rax i32
+        changes rcx, rdi, r11
+        asks    close
+    gone()
+        returns never
+    both()
+        changes rax, rcx, rdi, r11
+        asks    close, dup
+
+code
+function f {
+BODY
+    return 1
+}
+function g { return ask close(3) }
+function gone {
+    call g()
+    call ask_dup()
+    asm asks fork {
+        nop
+    }
+    ask exit(1)
+}
+function both {
+    call g()
+    call ask_dup()
+}
+function start {
+    call both()
+    call f(3)
+    ask close(3)
+    ask exit(0)
+}
+END
+cat > near.j10 << 'END'
+library near
+
+functions
+    public ask_dup()
+        returns rax i32
+        changes rcx, rdi, r11
+        asks    dup
+    private_one()
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+    public outer()
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+
+code
+function ask_dup { return ask dup(1) }
+function private_one { return ask getpid() }
+function outer { return private_one() }
+END
+all_regs="        changes rcx, rdx, rsi, rdi, r8-r11"
+# lists ASKS BODY WANT: what the checker says about f, but for registers, with that
+# list, or with none
+lists() {
+    contract=$all_regs
+    [ -z "$1" ] || contract="$all_regs
+        asks    $1"
+    C=$contract B=$2 awk '$0 == "CONTRACT" { print ENVIRON["C"]; next } $0 == "BODY" { print ENVIRON["B"]; next } { print }' top > p.j10
+    on "$tr" check p.j10 > out 2> err
+    is "asks $1: $2" "$3" "$(awk '/is in the changes of/ { getline; next } { print }' err | sed 's/^p\.j10:[0-9]*:/p.j10:/')"
+}
+first="p.j10: error: f asks for close, which is not in its asks"
+through="p.j10: error: f calls g, which asks for close, but close is not in the asks of f"
+add="    Add a line to f: asks close"
+# Complete
+lists "" "ask close(n)" "$first
+$add"
+lists "dup" "ask close(n)" "$first
+    Add close to the asks of f."
+lists "" "mov ask close(n), _" "$first
+$add"
+lists "" "if n = 1 { return ask close(n) }" "$first
+$add"
+lists "" "if n = 1 { inc n } else { ask close(n) }" "$first
+$add"
+lists "" "loop { ask close(n) }" "$first
+$add"
+lists "" "if n = 1 && ask close(n) = 1 { inc n }" "$first
+$add"
+lists "" "if n = 1 { inc n } else if n > 2 || 1 = ask close(n) { inc n }" "$first
+$add"
+lists "" "if n < 0 {
+    ask close(n)
+    ask exit(1)
+    }" "$first
+$add"
+lists "" "if n < 0 {
+    ask close(n)
+    call gone()
+    }" "$first
+$add"
+lists "" "call g()" "$through
+$add"
+lists "dup" "if g() = 3 { inc n }" "$through
+    Add close to the asks of f."
+lists "close" "call both()" "p.j10: error: f calls both, which asks for dup, but dup is not in the asks of f
+    Add dup to the asks of f."
+lists "" "call ask_dup()" "p.j10: error: f calls ask_dup, which asks for dup, but dup is not in the asks of f
+    Add a line to f: asks dup"
+lists "" "call outer()" "p.j10: error: f calls outer, which asks for getpid, but getpid is not in the asks of f
+    Add a line to f: asks getpid"
+lists "" "asm asks close {
+        nop
+    }" "$first
+$add"
+lists "close" "call g()
+    ask dup(3)" "p.j10: error: f asks for dup, which is not in its asks
+    Add dup to the asks of f."
+# Not needed
+lists "" 'call print("a", n, "\n")' ""
+lists "" 'call eprint("a")' ""
+lists "" "if n = 9 { call gone() }" ""
+lists "" "if n = 1 { ask exit(1) }" ""
+lists "" "if n = 1 { ask exit_group(1) }" ""
+lists "" "call close(n)" ""
+lists "" "mov close(n), n" ""
+lists "" "asm asks exit {
+        nop
+    }" ""
+lists "getpid" "ask getpid()
+    if n = 9 { call f(1) }" ""
+# True
+never() { printf 'p.j10: warning: %s is in the asks of f, but f never asks for it\n    Remove it from the list.  What JP10'"'"'s own libraries ask for is not listed.' "$1"; }
+lists "close" "ask close(n)" ""
+lists "close" "call close(n)" ""
+lists "close" "call g()" ""
+lists "close, dup" "call both()" ""
+lists "dup, close" "if g() = 1 { call ask_dup() }" ""
+lists "close" "asm asks close {
+        nop
+    }" ""
+lists "close" "inc n" "$(never close)"
+lists "write" 'call print("a")' "$(never write)"
+lists "close" "if n = 9 { call gone() }" "$(never close)"
+lists "dup, close" "ask close(n)" "$(never dup)"
+lists "dup
+        asks    close, getpid" "ask close(n)" "$(never dup)
+$(never getpid)"
+lists "close" "if n = 9 { call f(1) }" "$(never close)"
+# Reading a list
+what="    List what the function asks the kernel for, such as: asks read, write"
+lists 5 "inc n" "p.j10: error: expected a system call in asks, found the number 5
+$what"
+lists rax "inc n" "p.j10: error: expected a system call in asks, found 'rax'
+$what"
+lists "read," "inc n" "p.j10: error: expected a system call in asks, found the end of the line
+$what"
+lists "read write" "inc n" "p.j10: error: expected the end of the line after the list, found 'write'
+    Separate them with commas, as in: asks read, write"
+lists "read, read" "inc n" "p.j10: error: read is listed twice in the asks of f
+    Remove one of them."
+lists "read, dup
+        asks    close, read" "inc n" "p.j10: error: read is listed twice in the asks of f
+    Remove one of them."
+nope="p.j10: error: nope is not a system call JP10 knows
+    The system calls are: $known."
+lists "read, nope" "inc n" "$nope"
+lists exit "inc n" "p.j10: error: exit never returns, so it is not listed in asks
+    Remove it."
+lists close "asm asks nope {
+        nop
+    }" "$nope"
+lists close "asm asks close changes rcx {
+        nop
+    }" "p.j10: error: changes is out of place in this asm block
+    Write the parts in this order, each once: reads, returns, uses, changes, asks."
+lists close "asm changes rcx none {
+        nop
+    }" "p.j10: error: expected {, or reads, returns, uses, changes or asks, found 'none'
+    Write it as: asm reads rdi returns rax changes rcx {"
+# says WANT: what is wrong with p.j10, but for its line
+says() {
+    on "$tr" check p.j10 2> err
+    is "$1" "1 $1" "$? $(sed 's/^[a-z]*\.j10:[0-9]*: error: //' err)"
+}
+lists close "ask close(n)" ""
+cp p.j10 good
+sed 's/^    gone()$/&\n        asks close/' good > p.j10
+says "gone never returns, so it has no asks
+    Like start, it may ask for anything.  Remove the line."
+sed 's/^    start()$/&\n        asks close/' good > p.j10
+says "start has no asks line
+    start never returns, and may ask for anything.  Remove the line."
+sed 's/^    start()$/    asks close\n&/' good > p.j10
+says "an asks line must follow a function's declaration
+    Write the declaration first, as in: add_tax(rdi price: i64)"
+printf 'library p\n\nfunctions\n    c putchar(ch: i32) returns i32\n        asks write\n' > p.j10
+says "a c line has no asks line below it
+    JP10 cannot see what C asks the kernel for.  Remove the line."
+
+# A callback, handed to C
+printf 'library cq\n\nfunctions\n    public c qsort(base: *i64, n: u64, size: u64, f: callback)\n' > cq.j10
+cat > p.j10 << 'END'
+program p
+use cq
+
+data    cells : i64[2] = { 2, 1 }
+
+functions
+    start()
+    callback order(rdi a: reads *u8, rsi b: reads *u8)
+        returns rax i32
+        changes rcx, r11
+        asks    getpid
+    sorts()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, cells
+
+code
+function order { return ask getpid() }
+function sorts { call qsort(cells, 2, 8, order) }
+function start {
+    call qsort(cells, 2, 8, order)
+    call sorts()
+    call exit(0)
+}
+END
+says "sorts hands order to qsort, which may call it, and order asks for getpid, but getpid is not in the asks of sorts
+    Add getpid to the asks of sorts: a callback counts as called where it is handed to C."
+sed -i 's/xmm15, cells$/&\n        asks    getpid/' p.j10
+on "$tr" check p.j10 > out 2> err
+is "a callback in the asks" "0" "$?$(grep -v "changes of\|Remove\|List xmm" err)"
+sed -i 's/^    sorts()$/    shuts()\n        returns rax i32\n        changes rcx, rdi, r11\n        asks    close\n&/
+    s/^function sorts .*/function shuts { return ask close(3) }\nfunction sorts {\n    call qsort(cells, 2, 8, order)\n    call shuts()\n}/' p.j10
+says "sorts calls shuts, which asks for close, but close is not in the asks of sorts
+    Add close to the asks of sorts."
+
+# A function named asks, variables named asks, and what public and the parser show
+cat > p.j10 << 'END'
+library p
+
+functions
+    public asks(rdi n: i64)
+        returns rax i32
+        changes rcx, rsi, rdx, rdi, r11
+        asks    write, close, dup, getppid, dup2, connect, read
+    asks_too()
+        returns rax i32
+        changes rcx, r11
+        asks    getppid
+
+code
+function asks_too { return ask getppid() }
+function asks {
+    regs rax ask : i32
+    ask write(1, "a")
+    ask close(3)
+    ask dup(3)
+    ask dup2(3, 3)
+    ask connect(3, 0, 0)
+    ask read(3, 0, 0)
+    mov asks_too(), ask
+    return ask
+}
+END
+on "$tr" public p.j10 > out 2> err
+is "public" "function asks(rdi: i64) returns rax: i32 changes rcx, rdx, rsi, rdi, r11 asks close, connect, dup, dup2, getppid, read, write" "$(cat out err)"
+
+# What lib/ asks for stays there: from one library to the next, and to a program.  A
+# checker of its own, for a lib/ in which every library that asks has the lines.
+mkdir made made/lib made/self run
+for file in "$root"/lib/*.j10; do
+    if grep -q '^function .*{' "$file" && awk -v SYS="$root/lib/syscalls.j10" -v EXIT=0 -f "$root/self/asktest/toask.awk" "$file" | grep -v '^ *#' | grep -q '[^a-z]ask [a-z]'; then
+        awk -v SYS="$root/lib/syscalls.j10" -v EXIT=0 -f "$root/self/asktest/toask.awk" "$file" > "made/lib/${file##*/}"
+    else
+        ln -s "$file" "made/lib/${file##*/}"
+    fi
+done
+is "libraries that ask, and that do not" "yes yes" "$(grep -q '^        asks ' made/lib/heap.j10 && echo yes) $(grep -q '^        asks ' made/lib/strbuf.j10 || echo yes)"
+cp "$(dirname "$tr")"/*.j10 made/self/
+printf 'library where\n\ntext    public lib_dir  = "%s/made/lib/"\n' "$PWD" > made/self/where.j10
+grep '^        public' "$root/self/where.j10" >> made/self/where.j10
+"$root/jp10" build made/self/check.j10 > out 2> err
+is "a checker for that lib/" "0" "$?$(cat err)"
+cat > run/p.j10 << 'END'
+program p
+use print
+use heap
+use strbuf
+use files
+use far
+
+data    kept : *u8 = 0
+
+functions
+    start()
+    f()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0, kept
+
+code
+function f {
+    call print("a")
+    mov heap_alloc(8), kept
+    call heap_free(kept)
+    call further()
+}
+function start {
+    call f()
+    ask exit(0)
+}
+END
+cat > run/far.j10 << 'END'
+library far
+use print
+
+functions
+    public further()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0
+
+code
+function further { call print("b\n") }
+END
+for flag in "" --check; do
+    (cd run && on ../made/self/check build $flag p.j10) > out 2> err
+    is "a lib/ that asks$flag" "0 ab" "$?$(grep error err) $(./run/p)"
+done
+on made/self/check public made/lib/heap.j10 > out 2> err
+is "public of it" "$(grep -c ' asks clock_gettime, close, ' out)" "$(grep -c '^function' out)"
+
 # ---- With the switch off
 
 printf 'program p\n\nfunctions\n    start()\n\ncode\nfunction start {\n    ask exit(0)\n}\n' > p.j10
@@ -429,6 +769,8 @@ for want in tests/errors/*.expected; do
         check_never_return.*) change='s/end it with a call that/end it with a call or an ask that/; s/call exit/ask exit/' ;;
         parse_call_no_name.* | parse_call_register.*) change='s/call exit(0)/call print("Hello\\n")/' ;;
         parse_call_no_paren.*) change= ;;
+        parse_asm_no_brace.*) change='s/uses or changes/uses, changes or asks/' ;;
+        parse_asm_order.*) change='s/changes\.$/changes, asks./' ;;
         *) change='s/call exit/ask exit/; s/\(is not declared\)$/\1/; s/  The system calls are: .*$//' ;;
     esac
     sed "$change" "$want" > "$t/want"

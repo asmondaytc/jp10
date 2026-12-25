@@ -241,6 +241,8 @@ struct  public Expr {
             nreads: i64
             read_regs: i64[REG_COUNT]
             called: i64                  # for jp10 notes: start reaches it
+            nasked: i64                  # its asks line
+            asked: *Listed
         }
         public Cond {
             kind: i64
@@ -264,8 +266,6 @@ struct  public Expr {
             line: i64
             callee: reads *u8
             result_as: *Type
-            is_ask: i64                  # ask NAME(...), so NAME is a system call
-            dropped: i64                 # mov ask NAME(...), _
             args: *Arg
             nargs: i64
             has_dest: i64
@@ -307,9 +307,14 @@ struct  public Expr {
             answer_type: *Type[2]        # registers, and what each answer is
             n_scratch: i64               # how many scratch registers the line has,
             x_scratch: i64               # and the xmm one, or REG_NONE
-            overflow_used: i64           # a jo or jno reads this one's flags
-            flags_used: i64              # a jump does
-            in_chain: i64                # an if alone in the else of an if
+            # One byte each: a statement has to stay under 1,000 bytes, or it takes twice
+            # the room in the heap.
+            is_ask: u8                   # ask NAME(...), so NAME is a system call
+            dropped: u8                  # mov ask NAME(...), _
+            overflow_used: u8            # a jo or jno reads this one's flags
+            flags_used: u8               # a jump does
+            in_chain: u8                 # an if alone in the else of an if
+            _pad: u8[3]
         }
         public RegEntry {
             reg: i64
@@ -517,6 +522,8 @@ text    t_nl = "the end of the line"
         t_syscall = "system call"
         w_returns = "returns"
         w_uses = "uses"
+        w_asks = "asks"
+        t_asm_order5 = " is out of place in this asm block\n    Write the parts in this order, each once: reads, returns, uses, changes, asks.\n"
         w_changes = "changes"
         w_never = "never"
         t_c_only = "only a library may have c lines\n    Put the link and c lines in a small library in the program's folder, and use it.\n"
@@ -986,10 +993,17 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
         uses    ntoks, toks, word_names, word_kinds
+    at_asks()
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    askcall_on, pos, ntoks, toks
+    ask_list(rdi decl: *Decl, rsi roomp: *i64)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, pos
+        uses    ntoks, toks, word_names, word_kinds
     parse_contract(rdi decl: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, askcall_on
     error_sys_paren(rdi decl: *Decl)
         returns never
     new_sys()
@@ -1014,11 +1028,11 @@ functions
     parse_c_line(rdi pub: i64, rsi cline: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, decls, ndecls, decl_room, uses_c
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, askcall_on
     parse_functions()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, decls, ndecls, decl_room, uses_c
-        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, syscall_arg
+        uses    ntoks, toks, word_names, word_kinds, type_names, type_kinds, is_library, syscall_arg, askcall_on
     is_fmt()
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11
@@ -1104,7 +1118,7 @@ functions
     parse_asm(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
-        uses    toks, word_names, word_kinds
+        uses    toks, word_names, word_kinds, askcall_on, ntoks
     parse_regs(rdi f: *FuncDef)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos
@@ -4772,6 +4786,89 @@ function contract_uses {
     }
 }
 
+# asks, before the names of system calls: with ( after it, it is a function's name.
+function at_asks {
+    regs rbx y : i64
+
+    preserve rbx {
+        mov 0, yes
+        if askcall_on = 0 { return }
+        mov is_word("asks"), y
+        if y = 1 {
+            mov punct_at(1, '('), y
+            if y = 1 { mov 0, y } else { mov 1, y }
+        }
+        mov y, yes
+    }
+}
+
+# asks and its names, in a contract or in an asm block.
+function ask_list {
+    regs rbx d : *Decl
+          r13 rooms : *i64
+          r14 nm : reads *u8
+          r15 i : i64
+          rbp slot : *Listed
+    stack cln : i64
+          wln : i64
+          flag : i64
+          k : i64
+          bad : i64
+          raw : *u8
+          el : i64
+          fn : reads *u8
+          vars : *Listed
+
+    preserve rbx, rbp, r13-r15 {
+        mov decl, d
+        mov roomp, rooms
+        mov cur_line(), cln
+        call bump()
+        loop {
+            mov cur_kind(), k
+            mov reg_here(), flag
+            mov 0, bad
+            if k != T_WORD { mov 1, bad }
+            if flag >= 0 { mov 1, bad }
+            if bad = 1 {
+                mov cur_line(), wln
+                call error_found(wln, "a system call in asks", "List what the function asks the kernel for, such as: asks read, write")
+            }
+            mov cur_spell(), nm
+            mov cur_line(), wln
+            call bump()
+            mov 0, i
+            loop {
+                mov d.nasked, k
+                cmp k, i
+                jge break
+                mov d.asked, vars
+                lea vars[i], slot via rdx
+                mov slot.name, fn
+                mov same(fn, nm), flag
+                if flag = 1 {
+                    mov d.name, fn
+                    call error_name2(cln, "", nm, " is listed twice in the asks of ", fn, "\n    Remove one of them.\n")
+                }
+                inc i
+            }
+            mov d.asked as *u8, raw
+            mov sizeof(Listed), el
+            mov grow(raw, i, rooms, el), raw
+            mov raw as *Listed, d.asked
+            mov d.asked, vars
+            lea vars[i], slot via rdx
+            mov nm, slot.name
+            mov wln, slot.line
+            inc i
+            mov i, d.nasked
+            mov punct_at(0, ','), flag
+            if flag = 0 { break }
+            call bump()
+        }
+    }
+}
+
 function parse_contract {
     regs rbx d : *Decl
           r12 flag : i64
@@ -4780,11 +4877,13 @@ function parse_contract {
           rp : *i64
           go : i64
           sy : i64
+          aroom : i64
 
     preserve rbx, r12 {
         mov decl, d
         mov 0, vroom
         mov 0, uroom
+        mov 0, aroom
         loop {
             call skip_nl()
             mov is_word("returns"), flag
@@ -4802,7 +4901,15 @@ function parse_contract {
                         mov d.is_syscall, sy
                         if sy = 0 { mov 1, go }
                     }
-                    if go = 0 { break }
+                    if go = 0 {
+                        mov at_asks(), flag
+                        mov d.is_syscall, sy
+                        if flag = 0 || sy != 0 { break }
+                        lea aroom, rp
+                        call ask_list(d, rp)
+                        call expect_end("the list", "Separate them with commas, as in: asks read, write")
+                        continue
+                    }
                     lea uroom, rp
                     call contract_uses(d, rp)
                 }
@@ -5138,6 +5245,11 @@ function parse_c_line {
             mov cur_line(), eln
             call error_name(eln, "a c line has no ", w_changes, " line below it\n    C fixes what a C function changes (chapter 9).  Remove the line.\n")
         }
+        mov at_asks(), flag
+        if flag = 1 {
+            mov cur_line(), eln
+            call error_name(eln, "a c line has no ", w_asks, " line below it\n    JP10 cannot see what C asks the kernel for.  Remove the line.\n")
+        }
         mov ndecls, n
         inc n
         mov n, ndecls
@@ -5238,6 +5350,8 @@ function parse_functions {
             if flag = 1 { call error_list_first(ln, w_uses) }
             mov is_word("changes"), flag
             if flag = 1 { call error_list_first(ln, w_changes) }
+            mov at_asks(), flag
+            if flag = 1 { call error_name(ln, "an ", w_asks, " line must follow a function's declaration\n    Write the declaration first, as in: add_tax(rdi price: i64)\n") }
             mov is_word("c"), flag
             if flag = 1 {
                 mov kind_at(1), k
@@ -5293,6 +5407,11 @@ function parse_functions {
                 if flag = 1 {
                     mov cur_line(), ln
                     call error_name(ln, "start has no ", w_changes, " line\n    start never returns, and may read and write any variable.  Remove the line.\n")
+                }
+                mov at_asks(), flag
+                if flag = 1 {
+                    mov cur_line(), ln
+                    call error_name(ln, "start has no ", w_asks, " line\n    start never returns, and may ask for anything.  Remove the line.\n")
                 }
             } else {
                 call take_params(d, MAX_PARAMS, "Write each argument as a register, a name and a type: rdi price: i64", 0)
@@ -6743,6 +6862,7 @@ function parse_asm {
           rbp bb : *Block
     stack uses_rm : i64
           vars_rm : i64
+          asks_rm : i64
           y : i64
           k : i64
           key : i64
@@ -6780,6 +6900,7 @@ function parse_asm {
         mov -1, last
         mov 0, uses_rm
         mov 0, vars_rm
+        mov 0, asks_rm
         loop {
             mov -1, got
             mov is_word("reads"), y
@@ -6790,13 +6911,21 @@ function parse_asm {
             if y = 1 { mov 2, got }
             mov is_word("changes"), y
             if y = 1 { mov 3, got }
+            mov at_asks(), y
+            if y = 1 { mov 4, got }
             if got < 0 { break }
             if got <= last {
                 mov cur_line(), ln
                 mov cur_spell(), w
+                if askcall_on = 1 { call error_name(ln, "", w, t_asm_order5) }
                 call error_name(ln, "", w, t_asm_order)
             }
             mov got, last
+            if got = 4 {
+                lea asks_rm, rp
+                call ask_list(d, rp)
+                continue
+            }
             mov cur_line(), key
             call bump()
             if got = 0 {
@@ -6840,6 +6969,7 @@ function parse_asm {
         mov is_punct('{'), y
         if y = 0 {
             mov cur_line(), ln
+            if askcall_on = 1 { call error_found(ln, "{, or reads, returns, uses, changes or asks", "Write it as: asm reads rdi returns rax changes rcx {") }
             call error_found(ln, "{, or reads, returns, uses or changes", "Write it as: asm reads rdi returns rax changes rcx {")
         }
         call bump()
@@ -8468,6 +8598,23 @@ function dump_decl_body {
             mov dd.read_regs[j], regn
             mov reg_name(regn), nm
             call put(nm)
+            call put("\n")
+            inc j
+        }
+        mov 0, j
+        loop {
+            mov dd.nasked, n
+            cmp n, j
+            jge break
+            mov dd.asked, vars
+            lea vars[j], slot via rdx
+            call put_indent(dep)
+            call put("asks ")
+            mov slot.name, nm
+            call put(nm)
+            call put(" ")
+            mov slot.line, ln
+            call put_i64(ln)
             call put("\n")
             inc j
         }
