@@ -3,9 +3,10 @@
 #
 #   sh self/ftest.sh
 #
-# Nothing is built, so a change that moves a line named there shows here, and not
+# No row of it is built, so a change that moves a line named there shows here, and not
 # only in a full run of self/broken.sh.  First the check itself, on rows that do
-# not fit and one that does.  Last, the number of jobs of self/jobs.sh.
+# not fit and one that does, and a run of two rows: a copy that does not build is
+# not tested, and not caught.  Last, the number of jobs of self/jobs.sh.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -39,6 +40,18 @@ if sh self/broken.sh fit "$work/rows" > "$work/said" 2>&1 || ! cmp -s "$work/sai
 fi
 if [ "$(sh self/broken.sh fit "$work/good" 2>&1)" != 1 ]; then
     echo "FAIL a row that can be applied is let through"
+    fail=1
+fi
+
+{
+    line data put_item 'if a0.kind = A_STRING {' 'if a0.kind = 99 {'
+    line data put_item 'if a0.kind = A_STRING {' 'if a0.nothing = 99 {'
+} > "$work/two"
+sh self/broken.sh run "$work/two" > "$work/said" 2>&1
+got="$? $(grep -c '^caught   data, put_item' "$work/said") $(grep -c '^NOT TESTED  data, put_item.*does not build$' "$work/said") $(tail -n 3 "$work/said" | tr '\n' ' ')"
+if [ "$got" != "1 1 1 broken 2 caught 1 not tested 1 " ]; then
+    echo "FAIL a copy that does not build is not tested, and not caught: $got"
+    cat "$work/said"
     fail=1
 fi
 

@@ -3,18 +3,20 @@
 #
 #   sh self/broken.sh
 #   sh self/broken.sh fit [FILE]
+#   sh self/broken.sh run FILE
 #
 # Each row below breaks one line of a copy of the translator, builds the copy,
 # and compares it with ./jp10 on the test named: the listing, and the .s of a
 # program.  The two have to differ.  The copy as it is has to agree on every
-# test first, or a difference would say nothing.  It is not part of
+# test first, or a difference would say nothing.  A copy that does not build was
+# not tested: that is a failure, and never counts as caught.  It is not part of
 # self/test.sh: run it after changing a function named here, or its test.
 # JP10_JOBS is how many run at once: 4 unless it is set, and fewer when there is
 # little memory (self/jobs.sh).
 #
 # fit builds nothing: it says which rows can no longer be applied, and why, or how
 # many there are.  self/ftest.sh runs it in the gate.  The rows are those below, or
-# those of FILE, with tabs between.
+# those of FILE, with tabs between.  run is a run with the rows of FILE.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -828,8 +830,9 @@ if [ "${1:-}" = one ]; then
         END { exit hits == 1 ? 0 : 1 }
     ' "$src" > "$here/${src#self/}" || { printf '%s\n' "BAD ROW  $test, $func: $old"; exit; }
     if ! ./jp10 build "$here/check.j10" > "$here/built" 2>&1; then
-        printf '%s\n' "BAD ROW  $test, $func: $old"
-        sed 's/^/    /' "$here/built" | head -n 4
+        # In one piece: other jobs write to the same file.
+        printf '%s\n' "NOT TESTED  $test, $func: $old: the copy does not build
+$(sed 's/^/    /' "$here/built" | head -n 4)"
     elif agree "$here/check" "$test" "$here"; then
         printf '%s\n' "MISSED   $test, $func: $old"
     else
@@ -860,7 +863,11 @@ row() {
     printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" > "$top/$n/row"
     echo "$1" >> "$top/tests"
 }
-rows
+if [ "${1:-}" = run ]; then
+    while IFS='	' read -r a b c d; do row "$a" "$b" "$c" "$d"; done < "$2"
+else
+    rows
+fi
 
 jobs=$(sh self/jobs.sh) || exit 2
 make -s self/where.j10 || exit 2
@@ -874,8 +881,9 @@ for test in $(sort -u "$top/tests"); do
 done
 
 seq 1 "$n" | xargs -P "$jobs" -I{} sh self/broken.sh one "$top" {} > "$top/said"
-sort "$top/said"
+cat "$top/said"
 caught=$(grep -c '^caught' "$top/said")
 echo "broken $n"
 echo "caught $caught"
+echo "not tested $(grep -c '^NOT TESTED' "$top/said")"
 [ "$caught" -eq "$n" ]
