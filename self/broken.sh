@@ -35,6 +35,8 @@ rows() {
     row deep start_settled 'lea entry0.notes, base' 'lea top0.notes, base'
     row deep start_settled 'if y = st1.saved_stamp[i] {' 'if y != st1.saved_stamp[i] {'
     row settled start_settled 'mov y, top0.saved_stamp[i]' ''
+    row settled_line start_settled 'mov equal_state(was.entry, entry0), y' 'mov 1, y'
+    row settled_line equal_state 'cmp SLOT_N, i' 'cmp 0, i'
     row settled start_settled 'if was.head = s0 {' 'if was.head != 0 {'
     row deep check_depth 'if depth > MAX_DEPTH {' 'if depth >= MAX_DEPTH {'
     row deep join 'if b != 0 && b.depth > depth { mov b.depth, depth }' ''

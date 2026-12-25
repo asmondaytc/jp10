@@ -1,0 +1,38 @@
+# Refused, and the message has to name the last line that destroys b.  The inner loop
+# is entered twice with other notes: b has its value, and then g on line 28 has
+# destroyed it.  What came of the first time does not do for the second, or the
+# message names line 25.
+program settled_line
+
+functions
+    start()
+    g()
+        changes rcx
+
+code
+function start {
+    regs  rcx b : i64
+          rbx n : i64
+
+    mov 2, b
+    mov 9, n
+    loop {
+        loop {
+            if b = 3 {
+                dec n
+                continue
+            }
+            call g()
+            if n > 2 { break }
+        }
+        call g()
+        dec n
+    } jne
+    call exit(0)
+}
+
+function g {
+    regs  rcx z : i64
+
+    mov 1, z
+}
