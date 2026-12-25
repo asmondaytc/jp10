@@ -83,6 +83,17 @@ if [ "$(JP10_TRAP=1 ./self/parse self/trap/formlib.j10 | sed -n 's/^ *\(stmt .* 
     fail=1
 fi
 
+# else if, which the C parser reads as else { if } on the same lines.
+for seed in 1 2 3 4 5 6 7 8; do
+    awk -v seed=$seed -v by="$tmp/by.j10" -v hand="$tmp/hand.j10" -f self/elseif/chains.awk > /dev/null
+    JP10_ELSEIF=1 ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
+    ./self/cparse/parse "$tmp/hand.j10" > "$tmp/c.out" 2>&1
+    if ! cmp -s "$tmp/j.out" "$tmp/c.out" || ! grep -q ' if$' "$tmp/j.out"; then
+        echo "differ: self/elseif/chains.awk with seed $seed, with JP10_ELSEIF=1"
+        fail=1
+    fi
+done
+
 # The time to parse every file, with the printing thrown away.
 seconds() {
     prog=$1

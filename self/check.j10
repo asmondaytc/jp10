@@ -96,6 +96,7 @@ const   REG_NONE = -1
         C_TEST = 0
         C_AND = 1
         C_OR = 2
+        CHAIN_LONG = 5                 # so many branches could be a table
         LEN_MAX = 0x7FFFFFFFFFFF
         MAX_NOTES = 64
         MAX_OBJECT = 1073741824
@@ -319,6 +320,16 @@ struct  Spot {
             whole: i64
             is_stack: i64
             is_text: i64
+        }
+        # A chain of else ifs, while it is looked at.
+        Chain {
+            p: *Prog
+            d: *Decl
+            f: *FuncDef
+            reg: i64                     # the register all tests compare
+            name: reads *u8
+            shown: *u8                   # the place all blocks set, as written
+            place: Place
         }
         # What is lowered so far.  Steps go into gasb; lines and bytes say
         # for each piece its source line, and where in gasb it starts.
@@ -939,7 +950,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -973,7 +984,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, vals_on, trap_on
+        uses    allow_lib, vals_on, trap_on, elseif_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1293,8 +1304,8 @@ functions
     place_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call
-        uses    word_names, word_kinds
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     name_of(rdi pl: *Place)
         returns rax nm: reads *u8
     indent_pair(rdi s: *u8)
@@ -1411,16 +1422,33 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         uses    word_names, word_kinds, shown_call
+    chain_place(rdi ch: *Chain, rsi a: *Arg, rdx line: i64, rcx out: *Place)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        uses    word_names, word_kinds
+    chain_test(rdi ch: *Chain, rsi c: *Cond)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        uses    word_names, word_kinds
+    chain_block(rdi ch: *Chain, rsi b: *Block)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
+        uses    word_names, word_kinds
+    chain_next(rdi s: *Stmt)
+        returns rax next: *Stmt
+        changes rcx
+    check_chain(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, hold_buf
+        uses    word_names, word_kinds, hold_on
     place_stmt(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call
-        uses    word_names, word_kinds
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     place_block(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx stmts: **Stmt, r8 n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call
-        uses    word_names, word_kinds
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1429,7 +1457,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1438,7 +1466,7 @@ functions
         changes edge_list, nedge, edge_room
         changes held_list, nheld, held_room
         changes noted, nnoted
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, trap_on, elseif_on
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11
         uses    word_names, word_kinds
@@ -1470,8 +1498,8 @@ functions
     check_print(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
-        changes loop_stk, nloops, loop_room, shown_call
-        uses    word_names, word_kinds
+        changes loop_stk, nloops, loop_room, shown_call, hold_buf
+        uses    word_names, word_kinds, elseif_on, hold_on
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
     c_note_change(rdi d: *Decl, rsi r: i64, rdx notreg: i64)
@@ -2331,7 +2359,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, vals_on, trap_on, elseif_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -17749,6 +17777,235 @@ function check_dest {
     }
 }
 
+# An operand of a chain, looked up again after the checks of its statement.
+function chain_place {
+    regs r12 ch0 : *Chain
+          r13 a0 : *Arg
+          r14 line0 : i64
+          rbx out0 : *Place
+
+    preserve rbx, r12-r14 {
+        mov ch, ch0
+        mov a, a0
+        mov line, line0
+        mov out, out0
+        call clear_place(out0)
+        call resolve(ch0.p, ch0.d, ch0.f, a0, line0, 0, out0)
+    }
+}
+
+# Does every test compare one register with a constant, by = and || only?  The
+# register is ch.reg, REG_NONE before the first, and ch.name what the first calls
+# it.
+function chain_test {
+    regs rbx ch0 : *Chain
+          r12 c0 : *Cond
+          r13 i : i64
+          rax y : i64
+          rcx kids : **Cond
+          rsi kid : *Cond
+          rsi ap : *Arg
+          rcx pl : *Place
+          r8 reg : *Place
+          r9 num : *Place
+          rdx ty : *Type
+          rdx nm : reads *u8
+    stack pa : Place
+          pb : Place
+
+    preserve rbx, r12, r13 {
+        mov ch, ch0
+        mov c, c0
+        if c0.kind = C_AND {
+            mov 0, yes
+            return
+        }
+        if c0.kind != C_TEST {
+            mov 0, i
+            loop {
+                cmp c0.nkids, i
+                jge break
+                mov c0.kids, kids
+                mov kids[i], kid
+                mov chain_test(ch0, kid), y
+                if y = 0 {
+                    mov 0, yes
+                    return
+                }
+                inc i
+            }
+            mov 1, yes
+            return
+        }
+        mov eq(c0.rel, "="), y
+        if y = 0 {
+            mov 0, yes
+            return
+        }
+        lea c0.left, ap
+        lea pa, pl
+        call chain_place(ch0, ap, c0.line, pl)
+        lea c0.right, ap
+        lea pb, pl
+        call chain_place(ch0, ap, c0.line, pl)
+        lea pa, reg
+        lea pb, num
+        if reg.kind = P_CONST {
+            lea pb, reg
+            lea pa, num
+        }
+        mov 0, yes
+        if reg.kind != P_REG || num.kind != P_CONST { return }
+        mov reg.ty, ty
+        if ty != 0 {
+            if ty.letter = '*' || ty.letter = 'f' { return }
+        }
+        if ch0.reg = REG_NONE {
+            mov reg.reg, ch0.reg via rcx
+            mov reg.name, nm
+            mov nm, ch0.name
+        }
+        if reg.reg != ch0.reg { return }
+        mov 1, yes
+    }
+}
+
+# Is the block one mov of a constant, to the place all the others set?
+function chain_block {
+    regs rbx ch0 : *Chain
+          r12 b0 : *Block
+          r13 op : *Stmt
+          rax y : i64
+          rax stmts : **Stmt
+          rsi ap : *Arg
+          rcx pl : *Place
+          rdi one : *Place
+          rsi two : *Place
+          rax spelled : *u8
+    stack value : Place
+          to : Place
+
+    preserve rbx, r12, r13 {
+        mov ch, ch0
+        mov b, b0
+        if b0.n != 1 {
+            mov 0, yes
+            return
+        }
+        mov b0.stmts, stmts
+        mov stmts[0], op
+        if op.kind != S_OP || op.is_div != 0 || op.nops != 2 {
+            mov 0, yes
+            return
+        }
+        mov eq(op.op, "mov"), y
+        if y = 0 {
+            mov 0, yes
+            return
+        }
+        mov op.ops, ap
+        lea value, pl
+        call chain_place(ch0, ap, op.line, pl)
+        if value.kind != P_CONST {
+            mov 0, yes
+            return
+        }
+        mov op.ops, ap
+        lea ap[1], ap
+        lea to, pl
+        if ch0.shown = 0 { lea ch0.place, pl }
+        call chain_place(ch0, ap, op.line, pl)
+        if ch0.shown = 0 {
+            mov op.ops, ap
+            lea ap[1], ap
+            mov place_text(ap, ap.npath), spelled
+            mov spelled, ch0.shown
+            mov 1, yes
+            return
+        }
+        lea ch0.place, one
+        lea to, two
+        # The name says it, but for a sum in an index.
+        if one.disp != two.disp {
+            mov 0, yes
+            return
+        }
+        mov same_place(one, two), yes
+    }
+}
+
+# A chain is an if with all its else ifs, or the same by hand.  When 5 of them or
+# more just set one place to a constant, for one value of one register each, a
+# table says it better.  s is the first if.
+function check_chain {
+    regs rbx s0 : *Stmt
+          r12 cur : *Stmt
+          r13 n : i64
+          r14 prog : *Prog
+          r15 ch : *Chain
+          rax stmts : **Stmt
+          rax y : i64
+          rsi bp : *Block
+          rsi c1 : *Cond
+          rax num : *u8
+          rax words : reads *u8
+    stack held : Chain
+          said : reads *u8
+
+    preserve rbx, r12-r15 {
+        mov s, s0
+        mov p, prog
+        lea held, ch
+        mov p, ch.p
+        mov d, ch.d
+        mov f, ch.f
+        mov REG_NONE, ch.reg
+        mov 0, ch.name
+        mov 0, ch.shown
+        # How many there are, before anything is looked up.
+        mov s0, cur
+        mov 0, n
+        loop {
+            inc n
+            mov chain_next(cur), cur
+            cmp 0, cur
+        } jne
+        if n < CHAIN_LONG { return }
+        mov s0, cur
+        loop {
+            mov cur.cond, c1
+            mov chain_test(ch, c1), y
+            if y = 0 { return }
+            lea cur.body, bp
+            mov chain_block(ch, bp), y
+            if y = 0 { return }
+            mov chain_next(cur), cur
+            cmp 0, cur
+        } jne
+        mov number_text(0, n as u64), num
+        mov say5(num, " branches here compare ", ch.name, " with a constant, only to set ", ch.shown), words
+        mov words, said
+        mov say5(said, "\n    A table in data does it in one line, as in: mov table[", ch.name, "], ", ch.shown), words
+        mov words, said
+        mov say5(said, "\n", 0, 0, 0), words
+        mov s0.cond, c1
+        call note_warn(prog.path, c1.line, words)
+    }
+}
+
+# The if that is all there is in the else of an if, or 0.
+function chain_next {
+    regs rcx stmts : **Stmt
+
+    if s.has_else = 0 || s.other.n != 1 {
+        mov 0, next
+        return
+    }
+    mov s.other.stmts, stmts
+    mov stmts[0], next
+    if next.kind != S_IF { mov 0, next }
+}
+
 function place_stmt {
     regs rbx prog : *Prog
           r12 d0 : *Decl
@@ -17756,6 +18013,7 @@ function place_stmt {
           r14 s0 : *Stmt
           rbp i : i64
           r10 ap : *Arg
+          rsi next : *Stmt
     stack sk : i64
           isdiv : i64
           isle : i64
@@ -17851,8 +18109,13 @@ function place_stmt {
             if y != 0 {
                 mov s0.other.n, bn
                 mov s0.other.stmts, stmts
+                if bn = 1 {
+                    mov stmts[0], next
+                    if next.kind = S_IF { mov 1, next.in_chain }
+                }
                 call place_block(prog, d0, f0, stmts, bn)
             }
+            if elseif_on = 1 && s0.in_chain = 0 { call check_chain(prog, d0, f0, s0) }
         }
         if sk = S_RETURN { call check_return(prog, d0, f0, s0) }
         if sk = S_JUMP {
@@ -37490,6 +37753,11 @@ function start {
     if spell != 0 {
         mov eq(spell, "1"), y
         if y != 0 { call trap_words() }
+    }
+    mov env_text("JP10_ELSEIF"), spell
+    if spell != 0 {
+        mov eq(spell, "1"), y
+        if y != 0 { mov 1, elseif_on }
     }
     mov env_text("JP10_TEST_BUILD"), spell
     if spell != 0 {

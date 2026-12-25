@@ -22,7 +22,8 @@ export TMPDIR=self/scratch
 
 # row TEST FUNCTION OLD NEW: OLD is in one line of FUNCTION, and only one.
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
-# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, and trap self/ttest.sh.  FUNCTION is
+# both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, and elseif
+# self/etest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -88,6 +89,26 @@ rows() {
     row trap trap_words 'mov w, instead_names[NINSTEAD - 1]' ''
     row trap parse_statement 'if done = 0 && trap_on = 1 {' 'if done = 0 {'
     row trap parse_statement 'call expect_stmt_end("trap")' ''
+    # else if and the warning about a long one, behind their switch
+    row elseif lower_branch 'if n = 0 { call put_jump(lo0, s0.else_line, "jmp", end) }' ''
+    row elseif lower_branch 'call put_jump(lo0, s0.else_line, "jmp", end)' 'call put_jump(lo0, s0.else_line, "jmp", other)'
+    row elseif parse_else 'if inner.has_else != 0 { mov inner.other.close_line, ln }' ''
+    row elseif parse_else 'mov ln, bb.close_line' ''
+    row elseif parse_else 'if elseif_on = 1 {' 'if elseif_on >= 0 {'
+    row elseif check_chain 'if n < CHAIN_LONG { return }' 'if n < 4 { return }'
+    row elseif check_chain 'if n < CHAIN_LONG { return }' 'if n < 6 { return }'
+    row elseif check_chain 'mov chain_test(ch, c1), y' 'mov 1, y'
+    row elseif check_chain 'mov s0.cond, c1' 'mov cur.cond, c1'
+    row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if elseif_on = 1 {'
+    row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if s0.in_chain = 0 {'
+    row elseif chain_test 'if c0.kind = C_AND {' 'if c0.kind = 99 {'
+    row elseif chain_test 'if reg.kind != P_REG || num.kind != P_CONST { return }' 'if num.kind != P_CONST { return }'
+    row elseif chain_test "if ty.letter = '*' || ty.letter = 'f' { return }" "if ty.letter = 'f' { return }"
+    row elseif chain_test 'if reg.reg != ch0.reg { return }' ''
+    row elseif chain_block 'if b0.n != 1 {' 'if b0.n = 0 {'
+    row elseif chain_block 'mov same_place(one, two), yes' 'mov 1, yes'
+    row elseif chain_block 'if one.disp != two.disp {' 'if one.disp = 12345 {'
+    row elseif chain_block 'if value.kind != P_CONST {' 'if value.kind = 99 {'
     # The arguments of start
     row entry emit_open 'mov d.nparams, n' 'mov 0, n'
     row entry emit_open 'if n > 1 {' 'if n > 2 {'
@@ -518,7 +539,7 @@ assembly() {
 
 # Do ./jp10 and TRANSLATOR agree on TEST?
 agree() {
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -526,6 +547,7 @@ agree() {
         [ "$2" != map ] || t=self/ltest.sh
         [ "$2" != vals ] || t=self/vtest.sh
         [ "$2" != trap ] || t=self/ttest.sh
+        [ "$2" != elseif ] || t=self/etest.sh
         # Only self/ttest.sh reads JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -577,7 +599,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

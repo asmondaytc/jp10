@@ -300,6 +300,7 @@ struct  public Expr {
             n_scratch: i64               # how many scratch registers the line has,
             x_scratch: i64               # and the xmm one, or REG_NONE
             overflow_used: i64           # a jo or jno reads this one's flags
+            in_chain: i64                # an if alone in the else of an if
         }
         public RegEntry {
             reg: i64
@@ -332,6 +333,8 @@ data    public file : *u8 = 0
         # trap: off until ./jp10 has it.  In word_names and instead_names it and ud2
         # have a space in front until trap_words, so that no word is one of them.
         public trap_on : i64 = 0
+        # else if, and the warning about a long one: off until ./jp10 has them.
+        public elseif_on : i64 = 0
         seen : i64[7] = { 0, 0, 0, 0, 0, 0, 0 }
         last_sec : i64 = -1
         public functions_line : i64 = 0
@@ -480,6 +483,8 @@ text    t_nl = "the end of the line"
         t_top_move = " must come once, at the top of the function\n    Move it above the first statement.\n"
         t_regs_once = "regs must come once, at the top of the function\n    Put all its entries in one regs.\n"
         t_stack_once = "stack must come once, at the top of the function\n    Put all its entries in one stack.\n"
+        t_else_if = "{ or if after else"
+        t_else_ex = "Write it as: } else { ... }, or: } else if a = 1 { ... }"
         t_else_where = "else must follow the } of a jump block or an if\n    Write it on the same line: } else {\n"
         t_stmt = "A statement is an instruction, a jump, a loop, an if, a call, return, preserve or restore."
         t_one_need = "an operand"
@@ -1084,47 +1089,52 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
+    parse_else(rdi st: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+        changes pos, arg_buf, op_buf
+        uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1151,7 +1161,7 @@ functions
         changes funcs, nfuncs, func_room, arg_buf, op_buf
         uses    vals_on
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints, trap_on
+        uses    instead_names, instead_hints, trap_on, elseif_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -6937,15 +6947,7 @@ function parse_jump {
         mov S_JUMP, slot.kind
         lea slot.body, bb
         call open_block(bb, j, "je { ... }")
-        mov is_word("else"), y
-        if y = 1 {
-            mov 1, slot.has_else
-            mov cur_line(), ln
-            call bump()
-            mov ln, slot.else_line
-            lea slot.other, bb
-            call open_block(bb, "else", "} else { ... }")
-        }
+        call parse_else(slot)
         call expect_stmt_end("}")
     }
 }
@@ -6982,6 +6984,47 @@ function parse_preserve {
     }
 }
 
+# The else after the } of an if or a jump's block, if there is one.
+# else if TEST { ... } is else { if TEST { ... } }: a block with that one if in it,
+# which ends at the last } of the chain.
+function parse_else {
+    regs rbx slot : *Stmt
+          r12 bb : *Block
+          r13 y : i64
+          r14 ln : i64
+          r15 inner : *Stmt
+
+    preserve rbx, r12-r15 {
+        mov st, slot
+        mov is_word("else"), y
+        if y = 0 { return }
+        mov 1, slot.has_else
+        mov cur_line(), ln
+        call bump()
+        mov ln, slot.else_line
+        lea slot.other, bb
+        if elseif_on = 1 {
+            mov is_word("if"), y
+            if y = 1 {
+                mov cur_line(), ln
+                mov new_stmt(S_IF, ln), inner
+                call parse_if(inner)
+                call add_stmt(bb, inner)
+                mov inner.body.close_line, ln
+                if inner.has_else != 0 { mov inner.other.close_line, ln }
+                mov ln, bb.close_line
+                return
+            }
+            mov is_punct('{'), y
+            if y = 0 {
+                mov cur_line(), ln
+                call error_found(ln, t_else_if, t_else_ex)
+            }
+        }
+        call open_block(bb, "else", "} else { ... }")
+    }
+}
+
 function parse_if {
     regs rbx slot : *Stmt
           r12 c : *Cond
@@ -6997,15 +7040,7 @@ function parse_if {
         mov c, slot.cond
         lea slot.body, bb
         call open_block(bb, "the test", "if a = 1 || b = 2 { ... }")
-        mov is_word("else"), y
-        if y = 1 {
-            mov 1, slot.has_else
-            mov cur_line(), ln
-            call bump()
-            mov ln, slot.else_line
-            lea slot.other, bb
-            call open_block(bb, "else", "} else { ... }")
-        }
+        call parse_else(slot)
         call expect_stmt_end("}")
     }
 }
