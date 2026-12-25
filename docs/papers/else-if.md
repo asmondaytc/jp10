@@ -96,7 +96,7 @@ That is what `jp10 asm` shows today for the same function with `} else { if n = 
 
 ## Stepping through a chain
 
-*Added on December 25, 2026, after `else if` was built. Not built yet: it waits for Ted's yes.*
+*Added on December 25, 2026, after `else if` was built, and approved by Ted the same day. It is in C on main, as a commit of its own.*
 
 **What was wrong.** The `jmp` that ends a block had the line of the `else`. So the line `} else if n = 2 {` began with the end of the branch above it, and gdb only sees where a line begins:
 

@@ -1,7 +1,7 @@
 # The jump at the end of a block to the end of the chain is left out.
 file lower.c
 old
-                jump(L, s->else_line, "jmp", end);
+                jump_out(L, end);
 new
                 ;
 end

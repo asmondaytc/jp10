@@ -31,8 +31,8 @@ function start {
     if n > 9 { trap }            #= cmpq $9, %r12 ; jle .Lstart_if1_end ; ud2 ; .Lstart_if1_end:
     if u < 0 { trap }            #= cmpq $0, %r13 ; jae .Lstart_if2_end ; ud2 ; .Lstart_if2_end:
     if n = 0 {                   #= cmpq $0, %r12 ; jne .Lstart_if3_else
-        inc n                    #= incq %r12
-    } else {                     #= jmp .Lstart_if3_end ; .Lstart_if3_else:
+        inc n                    #= incq %r12 ; jmp .Lstart_if3_end
+    } else {                     #= .Lstart_if3_else:
         trap                     #= ud2
     }                            #= .Lstart_if3_end:
     if n = 0 {                   #= cmpq $0, %r12 ; jne .Lstart_if4_else

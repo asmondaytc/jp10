@@ -1,0 +1,12 @@
+# The jump of an empty block has the line of the else after it.
+file lower.c
+old
+                jump_out(L, end);
+new
+                {
+                    if (s->body.n > 0)
+                        jump_out(L, end);
+                    else
+                        jump(L, s->else_line, "jmp", end);
+                }
+end

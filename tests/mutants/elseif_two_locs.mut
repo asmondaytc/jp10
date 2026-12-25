@@ -1,0 +1,16 @@
+# The jump out of a block stays at the else, and the test there gets a .loc of its own.
+file write.c
+old
+            if (s->kind != L_LABEL && s->line != last_line) {
+new
+            Step moved = *s;
+
+            if (s->kind == L_JUMP && j + 1 < f->nsteps && s[1].kind == L_LABEL
+                && strstr(s[1].label, "_else") != NULL) {
+                moved.line = s[1].line;
+                s = &moved;
+            }
+            if (s->kind == L_LABEL && strstr(s->label, "_else") != NULL)
+                last_line = 0;
+            if (s->kind != L_LABEL && s->line != last_line) {
+end

@@ -1,0 +1,7 @@
+# The jump that ends a jump's block has the line of the else after it.
+file lower.c
+old
+                jump_out(L, skip);
+new
+                jump(L, s->else_line, "jmp", skip);
+end

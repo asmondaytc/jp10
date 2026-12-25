@@ -1061,8 +1061,32 @@ check_elseif_says() {       # JP10
         || { why="jp10 regs at an else if does not show the state before its test"; return 1; }
 }
 
+# The line of an else begins at what the else does.  The jump before it, which ends
+# the block above, has the line of the instruction before it, whatever the block
+# ends with; and no line begins twice where it goes on.
+check_elseif_lines() {      # JP10
+    elseif_start
+    for how in build "build --check" test "test --check"; do
+        for name in steps paper elseif; do
+            elseif_build "$1" "$how" "$OUT/elseif/$name.j10" \
+                || { why="tests/elseif/$name.j10 does not build ($how): $(head -1 "$OUT/elseif/err")"; return 1; }
+            # (an instruction after the label is what makes a .loc there)
+            awk -v src="tests/elseif/$name.j10" -v way="$name.j10 ($how)" '
+                BEGIN { while ((getline l < src) > 0) if (l ~ /^ *} else/) is_else[++n] = 1; else n++ }
+                $1 == ".loc" { if ($3 == at && $2 == file) { print way ": line " at " begins twice"; exit }
+                               file = $2; at = $3; first = 1; next }
+                /:$/ { if (!/^\.L/) at = 0; next }
+                $1 !~ /^\./ { if (first && $1 == "jmp" && file == 1 && at in is_else) {
+                                  print way ": a jump out of a block has the line of the else, " at; exit }
+                              first = 0 }' \
+                "$OUT/elseif/got.s" > "$OUT/elseif/out"
+            [ ! -s "$OUT/elseif/out" ] || { why=$(cat "$OUT/elseif/out"); return 1; }
+        done
+    done
+}
+
 check_elseif() {            # JP10
-    check_elseif_runs "$1" && check_elseif_says "$1" && check_elseif_ways "$1"
+    check_elseif_runs "$1" && check_elseif_lines "$1" && check_elseif_says "$1" && check_elseif_ways "$1"
 }
 
 # ------------------------------------------------------------------
@@ -1429,6 +1453,7 @@ fi
 # else if
 for each in "ways:else if is else { if } to the byte: the .s, the program and the map of $(q 5 20) random programs of chains, in all four builds" \
             "runs:every branch of a chain is taken, its last else, and none, in all four builds, and it is as the paper says" \
+            "lines:the line of an else begins at what the else does, and the jump before it belongs to the block above, in all four builds" \
             "says:what may follow else, the warning for a long chain that only sets one place, and none for all that is near it"; do
     if check_elseif_${each%%:*} "$JP10" $(q 5 20) $(q 60 300); then
         ok "${each#*:}"
@@ -1437,22 +1462,30 @@ for each in "ways:else if is else { if } to the byte: the .s, the program and th
     fi
 done
 if [ $HAVE_GDB = yes ]; then
-    # The line of an else if begins with the jump that ends the branch above: gdb
-    # stops there when that branch is done, and not when its test is reached.
-    elseif_at=
-    for one in 1:16 2:18; do
-        sed "s/call f(1)/call f(${one%:*})/" tests/elseif/paper.j10 > "$OUT/elseif/stops.j10"
-        jbuild normal "$OUT/elseif/stops.j10" 2> /dev/null
-        gdb -q -nx -batch -ex 'set startup-with-shell off' -ex 'break 16' -ex 'break 18' -ex run "$OUT/elseif/stops" > "$OUT/elseif/gdb.out" 2>&1
-        elseif_at="$elseif_at $(sed -n 's/^Breakpoint [0-9]*, f () at .*:\([0-9]*\)$/\1/p' "$OUT/elseif/gdb.out")"
+    # A breakpoint on an else if stops once, when its test is reached, and next shows
+    # each test: in the function of the paper, also by hand with else { if }, and with
+    # branches that end in every way, in all four builds.
+    elseif_start
+    awk '/} else if /{ sub(/} else if /, "} else { if "); n++ } /^    }$/ && n { print "    } } }"; n = 0; next } { print }' \
+        tests/elseif/paper.j10 | sed 's/^program paper/program byhand/' > "$OUT/elseif/byhand.j10"
+    sed -i 's/^    start()/    start(r14 argc: i64)/; s/call f(1)/call f(argc)/' "$OUT/elseif/byhand.j10" "$OUT/elseif/paper.j10"
+    elseif_n=0
+    for each in "paper 3:build" "byhand 3:build" "steps 7:build" "steps 7:build --check" "steps 7:test" "steps 7:test --check"; do
+        elseif_name=${each%% *} elseif_most=${each%%:*}
+        elseif_build "$JP10" "${each#*:}" "$OUT/elseif/$elseif_name.j10"
+        elseif_n=$((elseif_n + 1))
+        mv "$OUT/elseif/$elseif_name" "$OUT/elseif/gdb$elseif_n"
+        { echo "$each"; sh tests/elseif/gdb.sh "$OUT/elseif/$elseif_name.j10" "$OUT/elseif/gdb$elseif_n" "${elseif_most#* }"; } > "$OUT/elseif/gdb$elseif_n.said" &
     done
-    if [ "$elseif_at" = " 16 18" ]; then
-        ok "gdb stops at an else if when the branch above it is done"
+    wait
+    cat "$OUT"/elseif/gdb?.said > "$OUT/elseif/gdb.out"
+    if cmp -s "$OUT/elseif/gdb.out" tests/elseif/gdb.expected; then
+        ok "gdb: a breakpoint on an else if stops once, at its test, and next shows each test"
     else
-        bad "gdb stops at an else if when the branch above it is done" "$elseif_at" "$(cat "$OUT/elseif/gdb.out")"
+        bad "gdb: a breakpoint on an else if stops once, at its test, and next shows each test" "$(diff tests/elseif/gdb.expected "$OUT/elseif/gdb.out")"
     fi
 else
-    skip "gdb stops at an else if when the branch above it is done" "$NEED_GDB"
+    skip "gdb: a breakpoint on an else if stops once, at its test, and next shows each test" "$NEED_GDB"
 fi
 fi      # section 5
 
