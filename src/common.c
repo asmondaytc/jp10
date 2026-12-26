@@ -71,10 +71,20 @@ char **hold_warnings(char **into)
     return before;
 }
 
+static int no_warnings;
+
+void quiet_warnings(void)
+{
+    no_warnings = 1;
+}
+
 void warning_at(const char *file, int line, const char *fmt, ...)
 {
     char head[1024], text[4096];
     va_list ap;
+
+    if (no_warnings)
+        return;
 
     snprintf(head, sizeof head, "%s:%d: warning: ", file, line);
     va_start(ap, fmt);
@@ -114,6 +124,11 @@ void set_builtin_dir(const char *dir)
     builtin_dir = dir;
 }
 
+int is_builtin(const char *path)
+{
+    return builtin_dir != NULL && strncmp(path, builtin_dir, strlen(builtin_dir)) == 0;
+}
+
 const char *shown_path(const char *path)
 {
     const char *here = getenv("PWD");
@@ -122,7 +137,7 @@ const char *shown_path(const char *path)
     /* A library that comes with JP10: by its folder's own name, such as
      * lib/print.j10, wherever that folder is (a copy of jp10 for the tests
      * has its own). */
-    if (builtin_dir != NULL && strncmp(path, builtin_dir, strlen(builtin_dir)) == 0) {
+    if (is_builtin(path)) {
         size_t d = strlen(builtin_dir);
         const char *last = builtin_dir + d - 1;
         char *shown;

@@ -1,0 +1,55 @@
+# use lines: which could go.
+program libs
+use print
+use nfunc
+use nconst
+use nstruct
+use nvar
+use ntext
+use nasm
+use nidle
+use nnone                       # it has no public name
+use nfield                      # listed: size and the others are fields here
+use nsaid                       # listed: q and said are in a text, 'q' and here
+use strbuf                      # listed
+use heap                        # strbuf needs it
+
+struct Box { size: i64, left: i64 }
+data    box   : Box = { size = 3, left = 4 }
+buffers room  : u8[NC_SIZE * 2]
+
+functions
+    f(rdi p: *NsPair)
+    g()
+        uses nv_total
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    idle()                      # listed
+        returns rax i64
+    start()
+
+code
+function f { mov 0, p[0].a }
+function g { call print(nv_total, " said q\n") }
+function idle { return NI }
+
+function start {
+    regs  rbx n    : i64
+          rdi at   : *NsPair
+    stack pair     : NsPair
+
+    call nfunc_call()
+    lea pair, at
+    call f(at)
+    call g()
+    call print(nt_hello)
+    mov offsetof(Box, size), n
+    mov box.size, n
+    mov box.left, n
+    if n = 'q' { call exit(1) }
+    asm {
+        incq nv_total(%rip)
+        incq na_count(%rip)
+    }
+    call print(room[0])
+    call exit(0)
+}

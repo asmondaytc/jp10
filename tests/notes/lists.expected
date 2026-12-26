@@ -1,0 +1,8 @@
+tests/notes/lists.j10:10: uses never read: one
+tests/notes/lists.j10:10: uses never read: three
+tests/notes/lists.j10:11: changes never written: rsi
+tests/notes/lists.j10:11: changes never written: rcx
+tests/notes/lists.j10:11: changes never written: rdx
+tests/notes/lists.j10:14: changes never written: r8
+tests/notes/lists.j10:14: changes never written: r9
+tests/notes/lists.j10:14: changes never written: three

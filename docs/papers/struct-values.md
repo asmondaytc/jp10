@@ -1,6 +1,6 @@
 # Starting values for structs
 
-A design paper for 2.0, of December 24, 2026. Nothing in it is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026. It is built, on both sides. The last section has what Ted decided.
 
 Decided already: only in `data`, the fields are named, a field that is not given is zero, and arrays of structs too.
 

@@ -1,0 +1,10 @@
+# A name that only lea uses is listed.
+file notes.c
+old
+        for (j = 0; j < s->nops; j++)
+            names_of_arg(n, &s->ops[j]);
+new
+        for (j = 0; j < s->nops; j++)
+            if (!op_is(s, "lea") || j == 1)
+                names_of_arg(n, &s->ops[j]);
+end

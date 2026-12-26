@@ -1,0 +1,16 @@
+# A register in preserve counts as a use of its names.
+file notes.c
+old
+        if (s->kind == S_ASM)
+            names_of_asm(n, s);
+new
+        for (j = 0; j < s->nregs; j++) {
+            int k;
+
+            for (k = 0; k < n->func->nregs; k++)
+                if (n->func->regs[k].reg == s->regs[j])
+                    n->regs[k] = 1;
+        }
+        if (s->kind == S_ASM)
+            names_of_asm(n, s);
+end

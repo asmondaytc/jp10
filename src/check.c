@@ -5576,6 +5576,13 @@ static const char *all_lists(const FuncDef *f, int which, Reg r, const char *nam
     return text;
 }
 
+int uses_unneeded(const FuncDef *f, int i)
+{
+    const Decl *d = f->decl;
+
+    return !f->read_uses[i] && !in_listed(d->change_vars, d->nchange_vars, d->uses[i].name);
+}
+
 static void warn_vars(const char *path, const FuncDef *f)
 {
     const Decl *d = f->decl;
@@ -5584,7 +5591,7 @@ static void warn_vars(const char *path, const FuncDef *f)
     if (strcmp(d->name, "start") == 0 || d->never_returns)
         return;
     for (i = 0; i < d->nuses; i++)
-        if (!f->read_uses[i] && !in_listed(d->change_vars, d->nchange_vars, d->uses[i].name)) {
+        if (uses_unneeded(f, i)) {
             const char *all = all_lists(f, 2, REG_NONE, d->uses[i].name);
 
             warning_at(path, d->uses[i].line, "%s is in the uses of %s, but %s never "

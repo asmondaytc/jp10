@@ -1,0 +1,103 @@
+# Names in regs and in stack.
+program names
+use print
+
+struct Pair { a: i64, b: i64 }
+
+functions
+    f(rdi given: i64)               # an argument and a result belong to the contract
+        returns rax answer: i64
+    take(rdi p: *u8)
+    asks()
+        changes rax, rcx, rdx
+    start()
+
+code
+function f {
+    mov 0, answer
+}
+
+function take {
+    regs  rdi neither : *u8         # listed: p is the name that is used
+
+    mov 0, p[0]
+}
+
+function asks {
+    regs  rax clause_reads   : i64
+          rcx clause_changes : i64  # listed: a clause has registers, no names
+          rdx clause_returns : i64  # what a block returns has to have a name
+          rsi in_a_line      : i64
+          r8  nowhere        : i64  # listed
+          r9  in_a_comment   : i64  # listed
+    stack stack_line    : i64
+          stack_clauses : i64       # listed: a clause has no names of stack
+
+    asm {
+        .set in_a_line, 1       # in_a_comment
+        .set stack_line, 2
+    }
+    mov 1, clause_reads
+    asm reads rax returns rdx changes rcx {
+        mov %rax, %rdx
+    }
+}
+
+function start {
+    regs  rbx written  : i64
+          r12 put      : i64
+          r13 address  : *u8
+          r14 index    : i64
+          rbp idle     : i64        # listed
+          r15 kept     : i64        # listed: preserve r15 is no use of it
+          rbx written2 : i64        # listed: the other name of rbx is used
+          rcx m        : i64        # listed: 'm' is a character
+          rdx weight   : i64        # listed: "weight" is a text
+          rsi comment  : i64        # listed: only a comment has comment
+          r8  in_test  : i64
+          r9  in_call  : i64
+          r10 got      : i64
+          r11 quot     : i64
+          r13 number   : *i64
+          r13 both     : *Pair
+    stack nothing  : i64            # listed
+          put_in   : i64
+          got_from : i64
+          first    : i64
+          array    : u8[16]
+          array2   : u8[16]
+          array3   : u8[16]         # listed
+          whole    : Pair
+          one      : Pair
+          other    : Pair           # listed
+          spare    : u8[8]          # listed: "spare" is a text, and spare a comment
+          stepped  : i64
+
+    mov 1, written
+    mov 5, put
+    mov put, put_in
+    mov 0, got_from
+    mov got_from, index
+    lea first, number
+    mov 3, array2[2]
+    lea whole, both
+    mov 3, one.b
+    lea array, address
+    mov 1, index
+    mov 7, address[index]
+    preserve r15 {
+        mov 1, index
+    }
+    mov 1, in_test
+    if in_test = 'm' { call exit(1) }
+    mov 1, in_call
+    call print("weight spare ", in_call, "\n")
+    mov f(1), got
+    mov 0, stepped
+    idiv 2, stepped -> quot, _
+    # comment, spare
+    lea array2, address
+    call take(address)
+    call asks()
+    call exit(0)
+}

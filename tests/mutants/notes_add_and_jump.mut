@@ -1,0 +1,7 @@
+# add and a jump that tests its flags is no read.
+file notes.c
+old
+    static const char *const ops[] = { "add", "sub", "inc", "dec", "neg", "and", "or", "xor",
+new
+    static const char *const ops[] = { "sub", "inc", "dec", "neg", "and", "or", "xor",
+end

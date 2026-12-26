@@ -1,0 +1,4 @@
+# Needed for a struct.
+library nstruct
+
+struct  public NsPair { a: i64, b: i64 }

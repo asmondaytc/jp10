@@ -1,0 +1,4 @@
+# It has no public name: it may be there for what it links.
+library nnone
+
+data    nn_hidden : i64 = 0                # listed

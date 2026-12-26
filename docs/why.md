@@ -14,7 +14,7 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 
 ## Why it looks the way it does
 
-**Real instruction names.** You learn the processor, not a replacement for it. `fit` is the only made-up one, because no instruction does that job.
+**Real instruction names.** You learn the processor, not a replacement for it. Two are made up. `fit` is one, because no instruction does that job. `trap` is the other, and is only a name: it is the processor's `ud2`.
 
 **Source first.** `mov from, to` is the order GAS, gdb and the disassembly all use. One order everywhere means nothing has to be turned around in your head.
 
@@ -126,6 +126,4 @@ A translator bug gives a wrong program that looks right. So the tests do not tru
 
 ## What is still open
 
-- **`fit` when you already know it fits.** It still needs a block that never runs.
-
-It is waiting for a real program to need it.
+- **`fit` when you already know it fits.** It still needs a block that never runs. `je { trap }` is that block, and stops the program if you were wrong.

@@ -1,0 +1,2 @@
+tests/notes/asminc.j10:4: library unneeded: strings
+tests/notes/asminc.j10:16: name never used: idle

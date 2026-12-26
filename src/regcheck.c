@@ -791,6 +791,7 @@ static void check_jump(Walk *w, const char *jump, int line, const State *st)
     }
 
     if (f.allowed & bit) {
+        ((Stmt *)setter)->flags_tested = 1;     /* what it left there is used (notes.c) */
         /* --check leaves out its own overflow test where the program
          * tests overflow itself (chapter 6). */
         if (bit & J_OVERFLOW)

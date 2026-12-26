@@ -1,0 +1,24 @@
+# A block with a \ that nothing reaches: no function counts as called for it, but
+# the data does, as for any read.
+program asmlost
+
+data    total : i64 = 0
+
+functions
+    lost()              # listed
+    helper()            # listed
+    start()
+
+code
+function lost {
+    asm {
+        .ascii "\0"
+    }
+}
+
+function helper { return }
+
+function start {
+    mov 1, total
+    call exit(0)
+}

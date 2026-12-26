@@ -51,6 +51,7 @@ void warning_at(const char *file, int line, const char *fmt, ...);
  * Hold back warnings (stage 7): until hold_warnings(NULL), each one is
  * added to the text at *into instead of being printed. */
 char **hold_warnings(char **into);
+void quiet_warnings(void);              /* jp10 notes prints none */
 
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
@@ -83,6 +84,7 @@ void half_written(const char *path);
 const char *own_folder(const char *command);
 void keep_own_folder(void);
 void set_builtin_dir(const char *dir);   /* main.c: where the libraries are */
+int is_builtin(const char *path);         /* a file that comes with JP10 */
 
 /* malloc, realloc and strdup that stop the program if memory runs out. */
 void *xmalloc(size_t size);
@@ -335,6 +337,7 @@ typedef struct Decl {
                                    sees it: the library's name, else NULL */
     struct Decl *origin;        /* that copy's original, in its library */
     int reached;                /* in a library: a program reaches it */
+    int called;                 /* start reaches it (notes.c) */
 } Decl;
 
 /* An entry of the text section: usage = "usage: count FILE" */
@@ -690,6 +693,7 @@ typedef struct Stmt {
     const char *asm_result_name;    /* the regs name of its returns register */
 
     int overflow_used;          /* a jo or jno uses this line's flags (regcheck.c) */
+    int flags_tested;           /* a jump tests this line's flags (regcheck.c) */
     Place places[2];            /* S_OP: where each operand lives */
     int nscratch;               /* how many scratch registers the line needs */
     int nown;                   /* of those, how many its own work needs; the
@@ -853,6 +857,17 @@ int change_notes(const char *path, const char *only, FILE *out);
  * LINE; nothing if none does. */
 void where_report(const Program *prog, int line, const char *name, FILE *out);
 
+/* ------------------------------------------------------------------ */
+/* notes.c - jp10 notes (docs/papers/notes.md)                        */
+/* ------------------------------------------------------------------ */
+
+/* Write to out what the program has and does not need, or only count it
+ * when out is NULL; after check_program.  Returns how many there are. */
+int notes_report(const Program *prog, FILE *out);
+
+/* uses entry i of f is one the warning about uses names (check.c). */
+int uses_unneeded(const FuncDef *f, int i);
+
 /* Shared by check.c and regcheck.c. */
 int decl_changes_reg(const Decl *d, Reg r);
 
@@ -1015,6 +1030,9 @@ typedef struct {
 } Lowered;
 
 Lowered *lower_program(const Program *prog);
+
+/* Does a line of an asm block, or a comment on it, have this name? */
+int line_names(const char *line, const char *name);
 
 /* jp10 regs (stage 6): where each function's stack names and data are,
  * for the debugger. */

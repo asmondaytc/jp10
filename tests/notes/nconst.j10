@@ -1,0 +1,4 @@
+# Needed for a constant.
+library nconst
+
+const   public NC_SIZE = 8

@@ -1,0 +1,22 @@
+# It has a helper and a shared of its own, as twins.j10 does.
+library twin
+
+data    shared : i64 = 0
+        lonely : i64 = 0        # listed
+
+functions
+    public twin_call()
+        changes shared, rcx
+    helper()
+    other()                     # listed
+
+code
+function twin_call {
+    regs  rcx n : i64
+
+    mov 2, n
+    mov n, shared
+    call helper()
+}
+function helper { return }
+function other { return }

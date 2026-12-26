@@ -1,0 +1,9 @@
+# The notes are in the order of their names.
+file notes.c
+old
+    if (x->line != y->line)
+new
+    if (strcmp(x->name, y->name) != 0)
+        return strcmp(x->name, y->name);
+    if (x->line != y->line)
+end

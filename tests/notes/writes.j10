@@ -1,0 +1,225 @@
+# Each instruction that writes, on a variable that nothing else touches.  Alone it
+# is no read; when a jump looks at the flags it leaves, it is one.
+program writes
+
+struct Two { a: i64, b: i64 }
+
+data    alone1 : i64 = 1     # listed
+        jump1  : i64 = 1
+        later1 : i64 = 1
+        path1  : i64 = 1
+        over1  : i64 = 1     # listed: the jump is for a cmp
+        alone2 : i64 = 1     # listed
+        jump2  : i64 = 1
+        later2 : i64 = 1
+        path2  : i64 = 1
+        over2  : i64 = 1     # listed: the jump is for a cmp
+        alone3 : i64 = 1     # listed
+        jump3  : i64 = 1
+        later3 : i64 = 1
+        path3  : i64 = 1
+        over3  : i64 = 1     # listed: the jump is for a cmp
+        alone4 : i64 = 1     # listed
+        jump4  : i64 = 1
+        later4 : i64 = 1
+        path4  : i64 = 1
+        over4  : i64 = 1     # listed: the jump is for a cmp
+        alone5 : i64 = 1     # listed
+        jump5  : i64 = 1
+        later5 : i64 = 1
+        path5  : i64 = 1
+        over5  : i64 = 1     # listed: the jump is for a cmp
+        alone6 : i64 = 1     # listed
+        jump6  : i64 = 1
+        later6 : i64 = 1
+        path6  : i64 = 1
+        over6  : i64 = 1     # listed: the jump is for a cmp
+        alone7 : i64 = 1     # listed
+        jump7  : i64 = 1
+        later7 : i64 = 1
+        path7  : i64 = 1
+        over7  : i64 = 1     # listed: the jump is for a cmp
+        alone8 : i64 = 1     # listed
+        jump8  : i64 = 1
+        later8 : i64 = 1
+        path8  : i64 = 1
+        over8  : i64 = 1     # listed: the jump is for a cmp
+        alone9 : i64 = 1     # listed
+        jump9  : i64 = 1
+        later9 : i64 = 1
+        path9  : i64 = 1
+        over9  : i64 = 1     # listed: the jump is for a cmp
+        more1  : i64 = 1     # listed
+        more2  : i64 = 1     # listed
+        more3  : u64 = 1     # listed
+        more4  : i64 = 1     # listed
+        more5  : i64 = 1     # listed
+        more6  : i64 = 1     # listed
+        more7  : i64 = 1     # listed
+        fits   : i32 = 1     # listed: the jump asks whether it fitted
+        dec1   : f64 = 1.0   # listed
+        quot   : i64 = 1     # listed
+        rest   : i64 = 1     # listed
+        result : i64 = 1     # listed
+        whole  : Two = { a = 1, b = 2 }     # listed: a field is written
+buffers fill  : i64[4]     # listed: an item is written
+
+functions
+    two()
+        returns rax i64
+    start()
+
+code
+function two { return 2 }
+
+function start {
+    regs  rbx n : i64
+          r12 k : i64
+          xmm1 d : f64
+
+    mov 1, n
+    mov 2, k
+    mov 1.5, d
+    add 1, alone1
+    add 1, jump1
+    je { mov 3, n }
+    add 1, later1
+    mov k, n
+    jne { mov 3, n }
+    add 1, path1
+    if n = 7 { mov 2, n } else {
+        add 1, path1
+        jl { mov 4, n }
+    }
+    add 1, over1
+    cmp 3, k
+    je { mov 5, n }
+    sub 1, alone2
+    sub 1, jump2
+    je { mov 3, n }
+    sub 1, later2
+    mov k, n
+    jl { mov 3, n }
+    sub 1, path2
+    if n = 7 { mov 2, n } else {
+        sub 1, path2
+        jl { mov 4, n }
+    }
+    sub 1, over2
+    cmp 3, k
+    je { mov 5, n }
+    and 7, alone3
+    and 7, jump3
+    je { mov 3, n }
+    and 7, later3
+    mov k, n
+    jne { mov 3, n }
+    and 7, path3
+    if n = 7 { mov 2, n } else {
+        and 7, path3
+        jl { mov 4, n }
+    }
+    and 7, over3
+    cmp 3, k
+    je { mov 5, n }
+    or 1, alone4
+    or 1, jump4
+    je { mov 3, n }
+    or 1, later4
+    mov k, n
+    jl { mov 3, n }
+    or 1, path4
+    if n = 7 { mov 2, n } else {
+        or 1, path4
+        jl { mov 4, n }
+    }
+    or 1, over4
+    cmp 3, k
+    je { mov 5, n }
+    xor 1, alone5
+    xor 1, jump5
+    je { mov 3, n }
+    xor 1, later5
+    mov k, n
+    jne { mov 3, n }
+    xor 1, path5
+    if n = 7 { mov 2, n } else {
+        xor 1, path5
+        jl { mov 4, n }
+    }
+    xor 1, over5
+    cmp 3, k
+    je { mov 5, n }
+    imul 3, alone6
+    imul 3, jump6
+    jo { mov 3, n }
+    imul 3, later6
+    mov k, n
+    jno { mov 3, n }
+    imul 3, path6
+    if n = 7 { mov 2, n } else {
+        imul 3, path6
+        jo { mov 4, n }
+    }
+    imul 3, over6
+    cmp 3, k
+    je { mov 5, n }
+    inc alone7
+    inc jump7
+    je { mov 3, n }
+    inc later7
+    mov k, n
+    jne { mov 3, n }
+    inc path7
+    if n = 7 { mov 2, n } else {
+        inc path7
+        jl { mov 4, n }
+    }
+    inc over7
+    cmp 3, k
+    je { mov 5, n }
+    dec alone8
+    dec jump8
+    je { mov 3, n }
+    dec later8
+    mov k, n
+    jl { mov 3, n }
+    dec path8
+    if n = 7 { mov 2, n } else {
+        dec path8
+        jl { mov 4, n }
+    }
+    dec over8
+    cmp 3, k
+    je { mov 5, n }
+    neg alone9
+    neg jump9
+    je { mov 3, n }
+    neg later9
+    mov k, n
+    jne { mov 3, n }
+    neg path9
+    if n = 7 { mov 2, n } else {
+        neg path9
+        jl { mov 4, n }
+    }
+    neg over9
+    cmp 3, k
+    je { mov 5, n }
+    mov 1, more1
+    shl 1, more2
+    shr 1, more3
+    sar 1, more4
+    rol 1, more5
+    ror 1, more6
+    not more7
+    fit k, fits
+    je { mov 6, n }
+    addsd d, dec1
+    mov 9, n
+    idiv 2, n -> quot, rest
+    mov two(), result
+    mov 1, whole.b
+    mov 1, fill[2]
+    call exit(0)
+}

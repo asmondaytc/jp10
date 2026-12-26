@@ -1,0 +1,17 @@
+# The count comes before the program is built.
+file main.c
+old
+        build(path, &prog);
+        n = notes_report(prog, NULL);
+        if (n > 0)
+            fprintf(stderr, "%d note%s\n", n, n == 1 ? "" : "s");
+new
+        prog = read_program(path, NULL);
+        quiet_warnings();
+        check_program(prog);
+        n = notes_report(prog, NULL);
+        if (n > 0)
+            fprintf(stderr, "%d note%s\n", n, n == 1 ? "" : "s");
+        nloaded = 0;
+        build(path, &prog);
+end

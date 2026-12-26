@@ -1,0 +1,32 @@
+# The order: the program first, and then its libraries, each after those it uses.
+program order
+use heap                                # needed: tools has a use line for it
+use tools
+use more
+use shapes                              # needed: tools uses it
+use strbuf                              # listed
+use strings                             # listed: strbuf does not use it
+
+functions
+    idle()                              # listed
+        changes rcx                     # listed
+    start()
+
+code
+function idle {
+    call by_uncalled()
+    call by_block()
+}
+
+function start {
+    regs  rbx n      : i64
+          r12 nobody : i64              # listed
+
+    asm {
+        call by_block
+        incq tools.by_a_block(%rip)
+    }
+    mov reached(1), n
+    mov count(), n
+    call exit(0)
+}

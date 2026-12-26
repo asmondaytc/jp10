@@ -1,0 +1,7 @@
+# A jump for a later cmp makes the instruction before it a read.
+file notes.c
+old
+        || (s->flags_tested && sets_flags(s)))
+new
+        || (sets_flags(s) && s[1].kind == S_OP && s[1].flags_tested && s[2].kind == S_JUMP))
+end

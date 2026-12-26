@@ -1,0 +1,13 @@
+# Needed for its function.
+library nfunc
+
+functions
+    public nfunc_call()
+        changes rcx
+
+code
+function nfunc_call {
+    regs  rcx n : i64
+
+    mov 1, n
+}

@@ -1,0 +1,15 @@
+tests/notes/names.j10:21: name never used: neither
+tests/notes/names.j10:28: name never used: clause_changes
+tests/notes/names.j10:31: name never used: nowhere
+tests/notes/names.j10:32: name never used: in_a_comment
+tests/notes/names.j10:34: name never used: stack_clauses
+tests/notes/names.j10:51: name never used: idle
+tests/notes/names.j10:52: name never used: kept
+tests/notes/names.j10:53: name never used: written2
+tests/notes/names.j10:54: name never used: m
+tests/notes/names.j10:55: name never used: weight
+tests/notes/names.j10:56: name never used: comment
+tests/notes/names.j10:63: name never used: nothing
+tests/notes/names.j10:69: name never used: array3
+tests/notes/names.j10:72: name never used: other
+tests/notes/names.j10:73: name never used: spare

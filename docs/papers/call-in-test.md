@@ -1,6 +1,6 @@
 # A call inside a test
 
-A design paper for 2.0, of December 24, 2026. The C side is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026. It is built, on both sides. The last section has what Ted decided.
 
 Decided already: a test may have a call in it, only when the function declares its result in `returns`. After the `if`, what the function changes counts as changed on every path, even where `&&` or `||` skipped the call.
 

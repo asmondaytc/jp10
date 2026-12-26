@@ -1,0 +1,110 @@
+# Each way to read a variable, once.  Only what is listed is not read.
+program reads
+use print
+
+struct Pair { a: i64, b: i64 }
+
+data    by_mov    : i64 = 1
+        by_cmp    : i64 = 1
+        by_cmp2   : i64 = 1
+        by_test   : i64 = 1
+        by_if     : i64 = 1
+        by_if2    : i64 = 1
+        by_call   : i64 = 1
+        by_print  : i64 = 1
+        by_width  : i64 = 1
+        by_return : i64 = 1
+        by_index  : i64 = 1
+        by_index2 : i64 = 1         # the item is only written, the index read
+        by_div    : i64 = 1
+        by_total  : i64 = 10
+        by_lea    : i64 = 1
+        by_fit    : i64 = 1
+        by_xmm    : f64 = 1.0
+        by_convert : i64 = 1
+        by_field  : Pair = { a = 1, b = 2 }
+        by_uses   : i64 = 1
+        by_changes : i64 = 1
+        by_line   : i64 = 1
+        by_nobody : i64 = 1         # a read in a function that nothing calls
+        by_add    : i64 = 1         # the source of an add
+        in_text   : i64 = 1         # listed: only a text has in_text
+        written   : i64[4] = { 1, 2, 3, 4 }     # listed
+        written2  : i64[4] = { 1, 2, 3, 4 }     # listed
+        untouched : i64 = 1         # listed
+        by_library : i64 = 1        # listed: the library's own is another one
+buffers by_follow : *i64
+        by_array  : u8[8]
+        by_item   : u8[8]
+        nowhere   : u8[8]           # listed
+
+functions
+    twice(rdi n: i64)
+        returns rax i64
+        changes rdi
+    fill(rdi p: *u8)
+    get()
+        returns rax i64
+        uses by_return
+    uncalled()                      # listed
+        returns rax i64
+        uses by_nobody
+    start()
+
+code
+function twice {
+    add n, n
+    return n
+}
+
+function fill { mov 0, p[0] }
+function get { return by_return }
+function uncalled { return by_nobody }
+
+function start {
+    regs  rbx n  : i64
+          r12 k  : i64
+          r13 p  : *i64
+          r14 b  : u8
+          r15 s  : i32
+          xmm1 d : f64
+
+    mov by_mov, n
+    cmp 1, by_cmp
+    je { mov 2, n }
+    mov 3, k
+    cmp by_cmp2, k
+    je { mov 2, n }
+    test 1, by_test
+    je { mov 2, n }
+    if by_if = 1 && n = by_if2 { mov 3, n }
+    mov twice(by_call), n
+    call print(by_print, width(by_width, 4), " in_text\n")
+    mov get(), n
+    mov by_index, k
+    mov 5, written[k]
+    mov by_index2, k
+    mov 5, written2[1]
+    mov 100, n
+    idiv by_div, n -> n, _
+    idiv 3, by_total -> n, _
+    lea by_lea, p
+    mov 1, p[0]
+    fit by_fit, s
+    je { mov 2, n }
+    mov by_xmm, d
+    cvtsi2sd by_convert, d
+    mov by_field.b, n
+    mov p, by_follow
+    mov 4, by_follow[0]
+    call fill(by_array)
+    mov by_item[2], b
+    add by_add, n
+    asm uses by_uses changes by_changes {
+        nop
+    }
+    asm {
+        incq by_line(%rip)
+    }
+    call exit(0)
+}

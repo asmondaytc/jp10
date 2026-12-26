@@ -1,0 +1,4 @@
+# Its name stands only in an asm block.
+library nasm
+
+data    public na_count : i64 = 0

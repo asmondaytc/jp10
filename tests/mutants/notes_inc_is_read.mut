@@ -1,0 +1,7 @@
+# inc alone counts as a read.
+file notes.c
+old
+        || (s->flags_tested && sets_flags(s)))
+new
+        || op_is(s, "inc") || (s->flags_tested && sets_flags(s)))
+end

@@ -1,0 +1,4 @@
+# Needed for a variable.
+library nvar
+
+data    public nv_total : i64 = 0

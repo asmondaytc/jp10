@@ -1,0 +1,14 @@
+# A character counts as a use of the name: 'm' as m.
+file notes.c
+old
+    if (a->kind == A_NAME || a->kind == A_LEN || a->kind == A_BYTES)
+        name_stands(n, a->name);
+new
+    if (a->kind == A_NAME || a->kind == A_LEN || a->kind == A_BYTES)
+        name_stands(n, a->name);
+    if (a->kind == A_NUMBER && a->text != NULL && a->text[0] == '\'') {
+        char one[2] = { a->text[1], '\0' };
+
+        name_stands(n, one);
+    }
+end

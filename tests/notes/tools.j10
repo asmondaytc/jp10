@@ -1,0 +1,52 @@
+# A library: what a program reaches of it, and what it does not.
+library tools
+use shapes
+use heap                                # listed: this file has no name of it
+
+const   public LIMIT = 8
+        public UNUSED = 9
+struct  public Pair { size: i64, b: i64 }
+data    public seen : i64 = 0           # a public one is never listed
+        private_one : i64 = 0           # listed
+        by_a_block  : i64 = 0           # a block of the program has it
+text    public hello = "hello"
+
+functions
+    public reached(rdi n: i64)
+        returns rax i64
+        changes rdi, rcx, r9, seen, private_one     # r9 is kept for later: no note
+    inner(rdi n: i64)
+        returns rax i64
+        changes rcx
+    public alone()                      # listed: public
+    own()                               # listed: private
+    public by_uncalled()                # listed: a function that is not called calls it
+    public by_block()                   # a block of the program has it, and is called
+
+code
+function reached {
+    regs  rcx spare : i64               # listed
+
+    add seen, n
+    add 1, seen
+    inc private_one
+    mov inner(n), n
+    return n
+}
+
+function inner {
+    regs  rcx side : i64
+
+    mov SIDES, side
+    add n, side
+    return side
+}
+
+function alone {
+    regs  rcx not_listed : i64          # this function is not reached
+
+    call own()
+}
+function own { return }
+function by_uncalled { return }
+function by_block { return }

@@ -1,8 +1,11 @@
 # JP10 reference
 
-This covers JP10 1.4, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
+This covers JP10 1.4, and what 2.0 adds so far, for x86-64 Linux. `PLAN.md` is the design; where the two disagree, `PLAN.md` wins and this needs fixing.
 
-**From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have.
+**From 1.0 on, nothing already written breaks.** A program or library that builds and runs with JP10 1.0 builds and runs the same with every later version. New things come beside the old ones, never in their place. `jp10 --version` says which version you have. There are two exceptions, and the notes for each version list both:
+
+- **A new reserved name may clash with one of yours.** `trap` and `ud2` are words of the language since 2.0, so a program with a variable `trap` is refused. A new system call or a new public name in a library can clash too. Rename yours.
+- **A program that was accepted only because of a bug in the translator may be refused once the bug is fixed.** `idiv 5, n -> cells[2 + 1], cells[3]` was taken, and gave a wrong answer, as both answers went to one place.
 
 ## 1. Files and sections
 
@@ -84,7 +87,7 @@ An array in `data` gives one value for each item, in braces: `primes : i32[4] = 
 - The whole size should be a multiple of the largest alignment among its fields. That gives a warning too.
 - A struct with no warning has the same layout as in C.
 
-### Structs with starting values
+### Structs with starting values (2.0)
 
 In `data`, a struct's values go in braces, each after the name of its field and a `=`:
 
@@ -245,7 +248,7 @@ if month = 2 {
 - `} else if TEST {` is exactly `} else { if TEST {`, with one `}` at the end instead of two (2.0). It goes on the line of the `}`, as often as wanted, and a last `else` may follow or not. It may also follow the block of a jump.
 - Without a last `else`, one way through is that no test was true. A register the branches set has no value after that, unless it had one before.
 - Each `else if` counts as one level of nesting, of the 5000 there may be.
-- **A warning** comes for 5 branches or more that compare one register with constants, by `=`, only to set one place to a constant: `5 branches here compare n with a constant, only to set r`. A table in `data` does that in one line, `mov table[n], r`. A chain with one branch that does anything else gets none. The program is built all the same.
+- **A warning** comes for 5 branches or more that compare one register with constants, by `=` (several joined with `||` too), only to set one place to a constant: `5 branches here compare n with a constant, only to set r`. A table in `data` does that in one line, `mov table[n], r`. The first `if` counts as a branch, so four `else if`s are enough. A last `else` does not count, and does not stop the warning, whatever it does. A chain with one other branch that does anything else gets none. The program is built all the same.
 
 **One side of a test may be a call** (2.0), of any function with a result: your own, a library's, a system call, `print`, or one of C.
 
@@ -295,7 +298,7 @@ functions
 
 - Do not list the result register under `changes`.
 - A register that `preserve` or `restore` puts back at every exit need not be listed. They are the only way jp10 can tell: `mov n, n`, `inc n` then `dec n`, or a copy moved back, still count as changes.
-- Listing something that is never touched gives a warning.
+- Listing something that is never touched gives a warning. A call of the function itself is no reason to list something, and neither are calls in a circle, of functions that call each other: what none of them touches has to come off all their lists together, and the warning names them. A register in the `changes` of a library's function gives no warning, as a library may reserve one for later.
 - `start` takes nothing, an `i64` (the count), or an `i64` and a `**u8` (the count and the list). It has no other lines, and it must end the program on every path.
 
 ### Calling
@@ -941,10 +944,24 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 header --again FILE` | Makes that description file again, for the version of the library installed |
 | `jp10 users [--check] NAME [FOLDER ...]` | Every line that uses a library's public NAME; with `--check`, each such file checked, with the library's change notes beside an error a change caused |
 | `jp10 public LIBRARY` | A library's public declarations, one to a line, and its change notes |
+| `jp10 notes FILE` | What the program has and does not need, one to a line (below). FILE may be a library |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
 | `jp10 --version` | Prints the version, such as `JP10 1.4` |
 
 `--check` also works with `run` and `asm`. It tests variable indexes into arrays of known length, signed overflow you do not test yourself, shift and rotate counts, and division, and it puts the heap in guard mode.
+
+**Notes.** After `jp10 build`, a line such as `3 notes` says that the program has things in it without a use. `jp10 notes FILE` lists them as `FILE:LINE: KIND: NAME`: the program's own file first, then the libraries in its folder, by line. A note is no mistake and no warning, nothing is changed, and whether it should go is for you. With none, neither prints anything.
+
+| Kind | Means |
+| --- | --- |
+| `function never called` | `start` does not reach it, not through other functions either. It is in the program all the same |
+| `library function unreached` | The same, in a library in the program's folder. It is not in the program, and another program may use it |
+| `uses never read`, `changes never written` | What the warnings about these lists name |
+| `data never read` | A variable in `data` or `buffers` that no function reads. `inc total` alone is no read; with a jump that tests its flags it is, and so is `lea total, p`. Public ones of a library are not listed |
+| `name never used` | A name in `regs` or `stack` that nothing in its function names |
+| `library unneeded` | A `use` line that can go: the file has none of the library's public names, and no other library needs it |
+
+An `asm` block uses the names that stand in its lines as whole words; one with a `\` or an `.include` may name anything, so then every function and variable counts as used. A library given on its own is looked at as `jp10 check` does: its public functions are called from outside. JP10's own libraries are left out, unless one is the FILE.
 
 ## 25. Limits and weak spots
 

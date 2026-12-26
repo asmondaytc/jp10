@@ -1,0 +1,5 @@
+tests/notes/libs.j10:12: library unneeded: nfield
+tests/notes/libs.j10:13: library unneeded: nsaid
+tests/notes/libs.j10:14: library unneeded: strbuf
+tests/notes/libs.j10:26: function never called: idle
+tests/notes/nnone.j10:4: data never read: nn_hidden

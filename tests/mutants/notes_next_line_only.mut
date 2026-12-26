@@ -1,0 +1,7 @@
+# Only a jump on the very next line makes it a read.
+file regcheck.c
+old
+        ((Stmt *)setter)->flags_tested = 1;     /* what it left there is used (notes.c) */
+new
+        ((Stmt *)setter)->flags_tested |= line == setter->line + 1;
+end

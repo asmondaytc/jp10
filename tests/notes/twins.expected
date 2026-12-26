@@ -1,0 +1,3 @@
+tests/notes/twins.j10:6: data never read: single
+tests/notes/twin.j10:5: data never read: lonely
+tests/notes/twin.j10:11: library function unreached: other

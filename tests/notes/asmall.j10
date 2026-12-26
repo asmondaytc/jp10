@@ -1,0 +1,26 @@
+# A block with a \ may make any name, so everything counts as called and read;
+# not the names in regs, and not a library.
+program asmall
+use strings                 # listed
+
+data    total : i64 = 0
+
+functions
+    pq()
+    start()
+
+code
+function pq { return }
+
+function start {
+    regs  rbx idle : i64    # listed
+
+    asm {
+        .macro both a b
+        call \a\b
+        .endm
+        both p q
+    }
+    mov 1, total
+    call exit(0)
+}

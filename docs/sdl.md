@@ -251,7 +251,6 @@ SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=sound.raw ./box      # the samples, in a 
 
 - **A failure and a result in one register.** C results are in `rax`, and so is a function's own `status`. `mov -1, status` before the test of a C result destroys that result. `jp10` refuses it and names both lines; test first, then set.
 - **An address is lost at every call,** so `lea event, e` is there twice in `read_events`.
-- **A C function's result cannot be returned straight away.** Name the result and move the call into it, as the last line of `draw` does with `status`.
 - **Many variables in `uses` and `changes`.** A function that draws lists what everything under it touches. That is the price of knowing it.
 
 ## 9. lightwall

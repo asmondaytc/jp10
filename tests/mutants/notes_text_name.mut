@@ -1,0 +1,15 @@
+# A word in a string counts as a use of the name.
+file notes.c
+old
+        for (j = 0; j < s->nargs; j++)
+            names_of_arg(n, &s->args[j]);
+new
+        for (j = 0; j < s->nargs; j++) {
+            int k;
+
+            names_of_arg(n, &s->args[j]);
+            for (k = 0; k < n->func->nregs && s->args[j].kind == A_STRING; k++)
+                if (line_names(s->args[j].bytes, n->func->regs[k].name))
+                    n->regs[k] = 1;
+        }
+end

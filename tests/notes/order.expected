@@ -1,0 +1,12 @@
+tests/notes/order.j10:7: library unneeded: strbuf
+tests/notes/order.j10:8: library unneeded: strings
+tests/notes/order.j10:11: function never called: idle
+tests/notes/order.j10:12: changes never written: rcx
+tests/notes/order.j10:23: name never used: nobody
+tests/notes/shapes.j10:7: library function unreached: area
+tests/notes/tools.j10:4: library unneeded: heap
+tests/notes/tools.j10:10: data never read: private_one
+tests/notes/tools.j10:21: library function unreached: alone
+tests/notes/tools.j10:22: library function unreached: own
+tests/notes/tools.j10:23: library function unreached: by_uncalled
+tests/notes/tools.j10:28: name never used: spare

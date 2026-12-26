@@ -40,6 +40,7 @@
 33    90    90
 34    134    134
 35    22    70
+36     5     5
 
 # How many a skip there stands for: the editor's tests alone, beside nasmkit
 # and pascalkit, and in a real window; lightwall with a window, and those of
@@ -63,7 +64,7 @@ jpclip            90   90
 jpback            134   134
 
 # The least there must be of the files some checks go through.
-broken-copies   220   220
+broken-copies   248   248
 broken-fit      334   334
 wc-files       1736  1736
 tac-files      1770  1770

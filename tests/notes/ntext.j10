@@ -1,0 +1,4 @@
+# Needed for a text.
+library ntext
+
+text    public nt_hello = "hello\n"

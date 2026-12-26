@@ -1,0 +1,6 @@
+# The name of what an asm block returns is listed.
+file notes.c
+old
+    name_stands(n, s->asm_result_name);
+new
+end

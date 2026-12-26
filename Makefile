@@ -14,7 +14,7 @@ CFLAGS  = -std=c99 -Wall -Wextra -pedantic -O1 -g
 SYSCALLS = $(CURDIR)/lib/syscalls.j10
 
 SOURCES = src/main.c src/common.c src/read.c src/parse.c src/check.c src/regcheck.c \
-          src/lower.c src/write.c src/map.c src/header.c src/users.c src/learn.c src/learn_read.c
+          src/lower.c src/write.c src/map.c src/header.c src/users.c src/notes.c src/learn.c src/learn_read.c
 
 # The folder jp10 is built for, kept in .jp10-folder: jp10 reads that
 # folder's lib/, so a copy of the project (cp -a keeps the times, and

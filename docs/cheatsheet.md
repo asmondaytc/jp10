@@ -58,6 +58,8 @@ fit big, small                       # large into small, if it fits
 je { call exit(1) }                  # it fit: skip
 ```
 
+The two answers of a division go to two different places.
+
 `je { trap }` instead says that it always fits: `trap` stops the program there (`SIGILL`, status 132) if it does not.
 
 ## Decimals
@@ -221,6 +223,10 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 run FILE ARGS...` | Builds and runs |
 | `jp10 asm FILE` | Shows the assembly under each line |
 | `jp10 check FILE` | Only reports mistakes; FILE may be a library |
+| `jp10 notes FILE` | What the program has and does not need: the `3 notes` after a build |
+| `jp10 users NAME [FOLDER ...]` | Where a library's public NAME is used |
+| `jp10 public LIBRARY` | A library's public declarations |
+| `jp10 learn FILE.c` | C as gcc compiled it, in JP10 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |
-| `jp10 --version` | `JP10 1.4`. From 1.0 on, nothing already written breaks |
+| `jp10 --version` | `JP10 1.4`. From 1.0 on, nothing already written breaks, but for two things: a new reserved name may clash with yours, and what only a bug let through may be refused |

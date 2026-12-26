@@ -1,0 +1,7 @@
+# A library that another one needs is listed.
+file notes.c
+old
+            && (p->is_library || !library_uses_it(p, p->used[i])))
+new
+            && (p->is_library || !library_uses_it(p, p->used[i]) || p->nuses > 0))
+end

@@ -1,6 +1,6 @@
 # jp10 notes
 
-A design paper for 2.0, of December 24, 2026. Nothing in it is built. The last section has what Ted decided.
+A design paper for 2.0, of December 24, 2026. Both sides are built, the JP10 one behind a switch until the two are compared. The last sections have what was settled while building it, and what Ted decided.
 
 Decided already: after a build there is only a count, `5 notes`. `jp10 notes FILE` lists them, one to a line, as `file:line: kind: name`. There are seven kinds, and two more come with `ask`: functions never called, library functions brought in but unreached, names in `uses` never read, names in `changes` never written, data never read, names in `regs` and `stack` never used, and libraries used but unneeded. It reports only, and changes nothing.
 
@@ -41,7 +41,7 @@ A function of the program that `start` does not reach: not itself, and not throu
 
 - So a function that only an uncalled one calls is listed too, and so are two that only call each other, or one that only calls itself.
 - A callback handed to C counts as called where it is handed over.
-- A function an `asm` block names counts as called, if the block is in a function that is reached. A name in the block's `asks` is a system call, and not a function. If a block has a `\` or an `.include`, it may make names of its own. Then every function counts as called, as every text stays in for such a block today.
+- A function an `asm` block names counts as called, if the block is in a function that is reached. A name in the block's `asks` is a system call, and not a function. If such a block, in a function that is reached, has a `\` or an `.include`, it may make names of its own. Then every function counts as called, as every text stays in for such a block today.
 - `start` is never listed.
 - These functions go into the program today, and still do.
 
@@ -49,7 +49,7 @@ A function of the program that `start` does not reach: not itself, and not throu
 
 A function of a library in the program's folder, public or private, that the program does not reach from `start`.
 
-- It is not in the program: only what is reached goes in, as today. The one exception is a library function that only an uncalled function of the program calls. That one is in the program, and is listed too.
+- It is not in the program: only what is reached goes in, as today. The one exception is a library function that only an uncalled function of the program calls. That one is in the program, and is listed too. Its lists and its names are looked at as well, as it goes into the program and gives its warnings.
 - **Another program may use it.** `xdemo` has 7, and `jpterm` reaches all of them. This kind is the only one that is about this program and not about the file.
 - **Not for `lib/`.** Every program that uses a library of JP10 leaves functions of it unreached: 89 of the 167 programs do, from 2 to 103 functions, 37 on average. A program with `use print` alone would have 24 or more notes, and the count would say nothing.
 - A `c` line of a description file has no body, and is never listed.
@@ -62,7 +62,8 @@ What two warnings of today find: `rate is in the uses of f, but f never reads it
 - a register that `preserve` or `restore` puts back was written, so it has its own warning, and no note;
 - what a called function uses or changes counts for the caller, but inside a circle of calls only what is really touched (below);
 - the lists of an `asm` block are trusted, and give no note;
-- in a library, only for functions the program reaches.
+- in a library, only for functions the program reaches. For these, and for `name never used`, that is from any function of the program, called or not, as for the warnings: what goes into the program;
+- **a register in the `changes` of a library's function gives no note,** as it gives no warning, in a library that is used and in one named alone. A library may reserve a register for later: its callers then keep nothing in it, and a later version can use it without breaking them. A variable in the `changes` of a library, and one in its `uses`, do give one: they are the library's own, and no caller is held to them.
 
 **The warnings stay.** They are printed by `check`, `build`, `run` and `asm` as today, and the note is counted as well.
 
@@ -75,7 +76,7 @@ When `f` calls `g`, what `g` lists counts for `f`. When `g` calls `f` as well, e
 - **A group** is every function that can reach the others and be reached by them, through calls, inside one file. A function that calls itself, and one in no circle, is a group of one. These make a path from `f`: a `call`, a `mov` or a `return` with a call, a call in a test, and a callback of the program handed to C. A call of a function that never returns makes none.
 - **What a function does itself counts:** its instructions, its `asm` blocks, and its calls out of the group, with all that those functions list.
 - **A call inside the group,** of the function itself too, counts for less. Its own work does count: loading an argument into its register, unless it is there already; making one wider in its register; the `r11` that carries one between an `xmm` register and a whole-number one; and the register the result comes back in. What the called function *lists* counts only where that function was found to touch it.
-- **It is worked out from below:** first what each does itself, then what comes through the calls inside the group, again and again, until nothing is added. This is for registers in `changes`, for variables in `changes`, and for variables in `uses`, each apart. What is left over is not needed, and all of it can come off together.
+- **It is worked out from below:** first what each does itself, then what comes through the calls inside the group, again and again, until nothing is added. This is for registers in `changes`, for variables in `changes`, for variables in `uses`, and with `ask` for the system calls in `asks`, each apart. What is left over is not needed, and all of it can come off together.
 - **What is an error stays one.** An entry that a called function lists has to be in the caller's list, inside a group as anywhere else.
 - **A register that `preserve` or `restore` puts back** gets that warning as before, when it is touched at all. When it is not, it gets this one.
 
@@ -103,6 +104,8 @@ It comes with `ask`, and not before. A system call in the `asks` of a function t
 
 The rules are those of the warning in the paper on `ask`, `NAME is in the asks of F, but F never asks for it`, to the letter. The warning stays, and the note is counted as well, as for `uses` and `changes`.
 
+**Functions that call each other** follow the rule for groups above. A name in `asks` counts where the function asks for it itself, or calls a function outside the group that lists it. A call inside the group counts only where the called function was found to ask for it. So when `even` and `odd` call each other, both list `close` and nobody asks for it, both are listed, and each warning names both lists: `Remove it from the lists of even and odd together, as they call each other.`
+
 ### data never read
 
 A variable in `data` or `buffers` that no function reads.
@@ -111,7 +114,7 @@ A variable in `data` or `buffers` that no function reads.
 - **Its address counts as read:** `lea total, p`, or an array passed to a function. Nothing follows where the pointer goes. So a buffer that is only filled through a pointer is not listed.
 - **Changing it does not count by itself.** `add 1, total`, `inc total`, `dec total`, `neg total`, `xor` or `shl` read it only to write it again. So a counter that nobody looks at is listed.
 - **Changing it counts when a jump tests the flags,** as the jump looks at the result. That is for every instruction that sets them: `add`, `sub`, `inc`, `dec`, `neg`, `and`, `or`, `xor` and `imul`. And for every jump that may follow it, `jo` and `jno` too: `dec left` and `jne { ... }`, `sub 1, left` and `jl break`. It need not be the next line: the register check already knows, at each jump, which instruction set the flags it tests, and that one is marked. One jump on one path is enough. With `--check`, the tests `jp10` itself adds are no jump of the program, and do not count.
-- **In an `asm` block,** a name in its `uses` or `changes`, or in its lines, counts as read. With a `\` or an `.include` in a block, everything does.
+- **In an `asm` block,** a name in its `uses` or `changes`, or in its lines, counts as read. With a `\` or an `.include` in a block, everything does. This holds for a block in any function, reached or not, as any read does.
 - **A read in any function counts,** called or not, in the program as in a library. So `data never read` is true of the file as it stands.
 - **A public variable of a library is not listed,** as another program may read it. `record_path` in lightwall's `wallopts.j10` is one that `walltext` never reads and `lightwall` does.
 - It is there because it is written, often. Then the writes have to go with it.
@@ -120,11 +123,13 @@ A variable in `data` or `buffers` that no function reads.
 
 A name in the `regs` or the `stack` of a function that nothing in the function names again: `jppty.j10:88: name never used: rest`. The words are the same for both, and the line shows which it is.
 
-- **Any use counts:** read or written, in an address, with `lea`, one field or one item of it, in `NAME.len`, in `preserve` or `restore`, in the clauses of an `asm` block, and as a whole word in its lines.
+- **Any use counts:** read or written, in an address, with `lea`, one field or one item of it, in `NAME.len`, and as a whole word in the lines of an `asm` block. A `\` or an `.include` there makes no name used.
+- **A register is not its name.** `preserve r12` and the `reads` and `changes` of an `asm` block have registers, and say nothing about the names in them. So `all` in `r12`, in `mdscroll.j10`, is listed though its function preserves `r12`.
+- **One exception: the register an `asm` block `returns`.** It has to have exactly one name in `regs`, or the program is refused. So that name is used.
 - **A character or a string is never a use.** In `if was = 'm'` stands a character, and in `g_object_set(o, "weight", ...)` a text, not the names `m` and `weight`. A comment is none either. Only the lines of an `asm` block are read as whole words.
 - **Only a name of its own.** The arguments and the result belong to the contract, and are not listed.
 - **Two names for one register** are looked at apart. The register may well be in use under the other.
-- **In a library** only functions the program reaches, as for `uses` and `changes`.
+- **In a library** only functions the program reaches, as for `uses` and `changes`. In `jp10 notes LIBRARY`, every function of it.
 - **In `stack` it costs room** in the frame, and with a large array much of it. Written and never read is not listed, in either: the checker does not know what a pointer to it does.
 - **In `regs` it costs nothing in the program.** But a name that is there and unused says that something is kept which is not. And when a `mov f(...), y` becomes a call in a test, this finds the `y` that is left.
 - **Counted by a script on December 25, 2026:** in `regs` 46 in `apps/`, 2 in `games/`, 36 in the programs of `self/`; in `stack` 1 in `apps/`, 28 in the programs of `self/`, and 11 in the test files of `self/asm/`. In `lib/`, which is not listed, 7 in `regs`.
@@ -134,6 +139,9 @@ A name in the `regs` or the `stack` of a function that nothing in the function n
 A `use` line that could go: none of the library's public names stands anywhere in the file, and no other library the file names needs it.
 
 - **A name** is a function, a callback, a `const`, a `struct`, a variable or a text. Anywhere is anywhere: in a type, a sum, a list, or a function that is never called. For `print`, `print(...)` and `eprint(...)` count.
+- **The lines of an `asm` block count,** as whole words. A `\` or an `.include` makes no library needed.
+- **A name of the file's own counts too:** an argument, a result, a name in `regs` or anything else that is spelled like a public name of the library. Then a note is missing, and none is wrong.
+- **A comment, a character or a string does not count.**
 - **What only looks like one does not count:** the name of a field, where a struct declares it, after a `.`, in `offsetof`, and before the `=` of a starting value; and the name of a system call, after `ask` and in `asks`. So `{ size = 1 }` does not need a library that has a constant `size`, and `ask connect(...)` none that has a function `connect`.
 - **In the program's file,** a library that another library of the program uses is needed, since a program must name every library it ends up with. So with `use strbuf` and `use heap`, and neither used, only `strbuf` is listed. When its line is gone, `heap` is.
 - **In a library's file,** only the library's own names count, as a library need not name what its libraries use.
@@ -156,7 +164,7 @@ A `use` line that could go: none of the library's public names stands anywhere i
 **`jp10 notes LIBRARY`** is taken, as `check` takes one:
 
 - `function never called`: a private function that no public one reaches. A library's own public functions are what is called from outside.
-- `uses`, `changes` and `data never read`: as above, for every function. `library unneeded`: for its own `use` lines.
+- `uses`, `changes`, `data never read` and `name never used`: as above, for every function, public or private, called or not. Of `changes`, only the variables. `library unneeded`: for its own `use` lines.
 - `library function unreached`: never, as there is no program.
 - Libraries it uses are not listed. A library of JP10 is taken too when it is the file named.
 
@@ -199,6 +207,8 @@ Nothing changes: not the `.s`, not the program, not the line map. No label is ma
 ## asm blocks
 
 A block's lines are read for names only as the texts are looked for today: a whole word that is the name. That can miss nothing, but it can count a name that only looks like one, such as a label `total:` in a block. Then a note is missing, and none is wrong. A register in the block's `changes` that its lines never write is not listed.
+
+**One name in two files.** A private function or variable of a library may be named as one of the program, or of another library. A block that has the name counts for every one of them, in all files that can have notes. `tools.helper`, as the assembly calls one of the library `tools`, holds the word `helper`.
 
 ## With the other features of 2.0
 
@@ -276,16 +286,16 @@ The line numbers are those of `842317f`. If one of these files is changed for an
 1. **Each kind,** in `tests/notes/`, a program with its `.expected`: the whole output to the byte, standard error empty, status 0.
 2. **Never called:** a chain of three; two that call each other; one that calls itself; a callback handed over, and one that is not; one that only an `asm` block names; a block with `\`.
 3. **Unreached:** a public and a private one; one that only an uncalled function calls; a function of `lib/` left out; a description file of the program's own.
-4. **uses and changes:** the programs of `tests/warnings/` for the two warnings give one note each, on the same line; the others there give none of these kinds. Several names on one line, registers and variables mixed, in the order written.
+4. **uses and changes:** the programs of `tests/warnings/` for the two warnings give a note for each warning, on the same line; the others there give none of these kinds. Several names on one line, registers and variables mixed, in the order written.
 5. **Data:** one row for every instruction that writes, on a variable nothing else touches, listed; each way to read, not listed: `mov`, `cmp`, `test`, a test of an `if`, an argument, a returned value, an index, a pointer followed, `div`, `lea`, an array passed, an `asm` block. Each of the nine that set the flags, on a variable nothing else touches: alone, listed; followed by a jump, not; by a jump after a `mov`; by a jump on one of two paths; by a `cmp` before the jump, listed. A variable read only in an uncalled function. A public and a private one of a library.
-6. **Names in `regs` and in `stack`,** each point for both: one never named, listed; one only written, only read, only in an address, only in `preserve`, only in a clause of an `asm` block, only in its lines: not. Two names for one register, one of them unused. In `stack` also an array and a struct, used only with `lea`, only by an item, only by a field: not listed. An argument and a result that nothing uses: not listed. In a library, reached and not. And a name that stands again only in a character, in a string or in a comment: listed. The first is `m` in `csi`, `apps/jpterm/jpscreen.j10:2041`, with `if was = 'm'` in line 2065, which the script that counted took for a use; the second is `weight` in `apps/mdedit/mdstyle.j10:188`. Both stand in the output of `jp10 notes` for `jpterm` and `mdedit`.
+6. **Names in `regs` and in `stack`,** each point for both: one never named, listed; one only written, only read, only in an address, only as what an `asm` block `returns`, only in its lines: not. One whose register stands only in `preserve`, or in the `reads` or `changes` of a block: listed. Two names for one register, one of them unused. In `stack` also an array and a struct, used only with `lea`, only by an item, only by a field: not listed. An argument and a result that nothing uses: not listed. In a library, reached and not. And a name that stands again only in a character, in a string or in a comment: listed. The first is `m` in `csi`, `apps/jpterm/jpscreen.j10:2041`, with `if was = 'm'` in line 2065, which the script that counted took for a use; the second is `weight` in `apps/mdedit/mdstyle.j10:188`. Both stand in the output of `jp10 notes` for `jpterm` and `mdedit`.
 7. **Libraries:** needed for one name only, for each sort of name: a function, a `const` in a sum, a `struct` in a type, a variable in a list, a text, `print(...)`. Needed only by another library. `strbuf` and `heap`, before and after. One in a library's own `use` lines. One without public names. Listed all the same: a library whose public name stands in the file only as a field, in each of the four places. With `ask`, also one whose function has the name of a system call that is only asked for.
 8. **Taking out is safe:** a script takes out each listed `use` line and each listed name of `regs` and `stack` alone, then all, and builds. The program is the same to the byte. After a name from `stack` it may differ, as the frame is smaller: there it has to build, and to pass the tests of its program. For every program of the project.
 9. **The count:** `5 notes`, `1 note` and nothing, on standard error, after the warnings; in all four builds the same, and equal to the number of lines of `jp10 notes`. None from `run`, `check`, `asm` or a failed build.
 10. **A library** on its own, and one of JP10. The order over three files. One library used by two others, once.
 11. **Mistakes:** a program that does not check: its message, status 1, and nothing on standard output. No file, a wrong name, `--check`, too many words.
 12. **It changes nothing:** the folder is the same before and after, to the byte and the time. It works with no `as`, `ld` or `gcc` to be found.
-13. **Broken copies,** each caught: an uncalled function's calls counted as reached; an unreached one of `lib/` listed; the address of a variable not counted as read; `inc` alone counted as read; `add` and a jump not counted; only a jump on the very next line counted; a jump that tests a later `cmp` counted for the `add` before it; a library another one needs listed; a name in a type not counted; a field's name counted; an argument listed as a name never used; one in `stack` not looked at; one used only with `lea` listed; a name used only in `preserve` listed; one in a character or in a string counted as a use; the count made before the build is done; the count on standard output; the order by name instead of by line; a warning printed by `jp10 notes`.
+13. **Broken copies,** each caught: an uncalled function's calls counted as reached; an unreached one of `lib/` listed; the address of a variable not counted as read; `inc` alone counted as read; `add` and a jump not counted; only a jump on the very next line counted; a jump that tests a later `cmp` counted for the `add` before it; a library another one needs listed; a name in a type not counted; a field's name counted; an argument listed as a name never used; one in `stack` not looked at; one used only with `lea` listed; a register in `preserve` counted as a use of its name; the name of what an `asm` block `returns` listed; one in a character or in a string counted as a use; the count made before the build is done; the count on standard output; the order by name instead of by line; a warning printed by `jp10 notes`.
 14. **The acceptance examples:** every line of the section above is in the output of `jp10 notes`, for the four programs. When they have been cleaned up, copies of the files as they are now would be needed to go on testing this. They are not kept: points 1 to 8 have each kind.
 15. **Once, by hand:** the `.s`, the program and the map of every program in the project, before and after, are the same.
 
@@ -301,6 +311,19 @@ The line numbers are those of `842317f`. If one of these files is changed for an
 The C side goes first, into main. It comes after starting values for structs, `trap`, `else if` and a call in a test, as it has to know what they read and call. It comes before `ask`, whose warning sends people to `jp10 notes`. So the acceptance examples are found before `jp10 upgrade` moves any line.
 
 With `ask`, in the same change: a program for `asks never asked` in point 1, one with several names on a line in point 4, `asks` lines in what `fuzz.sh` makes, and two broken copies, the kind left out, and a name counted that a called function asks for.
+
+## Settled while building it
+
+On December 25, 2026, from the review of the papers. Ted asked for it to be as `self/` does, unless there was a reason against it.
+
+1. A register in the `changes` of a library is no note, as it is no warning.
+2. "Reached" is from `start` for `library function unreached`, and from any function of the program for the lists and names of a library.
+3. `jp10 notes LIBRARY` looks at the names of every function.
+4. A `\` or an `.include`: for functions in a block that is reached, for data in any block, and never for names in `regs` and `stack` or for libraries.
+5. What "anywhere in the file" takes in, for `library unneeded`.
+6. A name that two files have counts in both.
+7. `asks` follows the rule for groups.
+8. Not in the review: a register in `preserve`, or in the `reads` or `changes` of a block, is no use of its name, as in `self/`. The paper said it was, but the counts it gives (46 and 1 in `apps/`, 7 in `lib/`) are those without. The name of what a block `returns` is used, which `self/` did not have: without it the program is refused.
 
 ## Decided by Ted
 

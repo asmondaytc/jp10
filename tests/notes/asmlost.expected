@@ -1,0 +1,2 @@
+tests/notes/asmlost.j10:8: function never called: lost
+tests/notes/asmlost.j10:9: function never called: helper

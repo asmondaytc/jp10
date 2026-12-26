@@ -1,0 +1,19 @@
+# Two libraries use this one: its notes are there once.
+library shapes
+
+const   public SIDES = 4
+
+functions
+    public area(rdi n: i64)             # listed
+        returns rax i64
+    public corners()
+        returns rax i64
+
+code
+function area { return n }
+function corners {
+    regs  rax n : i64
+
+    mov SIDES, n
+    return n
+}

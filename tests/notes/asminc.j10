@@ -1,0 +1,23 @@
+# A block with an .include may make any name, so everything counts as called and read;
+# not the names in regs, and not a library.
+program asminc
+use strings                 # listed
+
+data    total : i64 = 0
+
+functions
+    pq()
+    start()
+
+code
+function pq { return }
+
+function start {
+    regs  rbx idle : i64    # listed
+
+    asm {
+        .include "/dev/null"
+    }
+    mov 1, total
+    call exit(0)
+}

@@ -1,0 +1,6 @@
+tests/notes/alone.j10:4: library unneeded: more
+tests/notes/alone.j10:6: data never read: counted
+tests/notes/alone.j10:14: function never called: lost
+tests/notes/alone.j10:15: uses never read: open
+tests/notes/alone.j10:16: function never called: lost_too
+tests/notes/alone.j10:22: name never used: n

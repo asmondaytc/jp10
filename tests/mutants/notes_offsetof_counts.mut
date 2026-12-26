@@ -1,0 +1,8 @@
+# The field in offsetof counts as a name of a library.
+file notes.c
+old
+        if (is_punct_at(&t, i - 1, ",") && is_punct_at(&t, i - 3, "(")
+            && is_word_at(&t, i - 4, "offsetof"))
+            continue;
+new
+end

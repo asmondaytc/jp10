@@ -1,0 +1,7 @@
+# Functions of lib/ that are not reached are listed too.
+file notes.c
+old
+        if (k >= 0 && (prog->is_library || is_builtin(p->src->path)))
+new
+        if (k >= 0 && prog->is_library)
+end

@@ -1,0 +1,11 @@
+# An argument that nothing uses is listed.
+file notes.c
+old
+    names_of_block(&n, &f->body);
+    for (i = 0; i < f->nregs; i++)
+new
+    names_of_block(&n, &f->body);
+    for (i = 0; i < f->decl->nparams; i++)
+        add_note(ns, N_NAME, f->decl->params[i].line, f->decl->params[i].name);
+    for (i = 0; i < f->nregs; i++)
+end
