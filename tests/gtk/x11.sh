@@ -23,6 +23,7 @@ fail() {
     echo "FAIL gtkshow: $1 ($KIND build)"
     shift
     printf '%s\n' "$@" | sed 's/^/      /'
+    [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
 }
 
 . "$(dirname "$0")/../gone.sh"
@@ -31,9 +32,8 @@ xvfb=$!
 show=
 trap 'kill $xvfb $show 2> /dev/null' EXIT
 trap 'exit 1' HUP INT TERM
-# until COMMAND works, ten seconds at most (two for a broken copy)
+# until COMMAND works, ten seconds at most
 TRIES=200
-[ "$JP10_BROKEN" = 1 ] && TRIES=60
 await() {
     waited=0
     until "$@" > /dev/null 2>&1; do

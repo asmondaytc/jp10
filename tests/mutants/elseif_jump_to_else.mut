@@ -1,0 +1,7 @@
+# That jump goes to the else of its own if.
+file lower.c
+old
+                jump_out(L, end);
+new
+                jump_out(L, other);
+end

@@ -1,0 +1,7 @@
+# The warning comes for 6 branches, and not for 5.
+file check.c
+old
+#define CHAIN_LONG 5
+new
+#define CHAIN_LONG 6
+end

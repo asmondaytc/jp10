@@ -30,6 +30,26 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 
 **`if` and jumps are opposites.** `if` runs its block when its test is true; a jump before a block skips it. `if` takes a single test too, since stage 8, for when that reads better. The jumps stay exactly as they were, so both ways are there, and each says what it means.
 
+## Tables: assembly's answer to `switch`
+
+JP10 has `else if`, and no `switch`. For many values, it has something better than either.
+
+**A chain asks one question after another.** The tenth branch waits for nine tests, and the processor can guess wrong at each of them.
+
+**A table asks none.** The value is the index, and the answer is one `mov`, however long the table is:
+
+```
+mov days[month], long
+```
+
+**A table is data.** It is read, checked and changed as a list, and not as code. When each value has several answers, a table of structs has them side by side, one line for each value.
+
+**The index is tested before,** as `if n >= COUNT`, with an unsigned `n`, so that one test does for both ends. `--check` tests it too.
+
+**Values far apart** fit too. For a character, a table of 256 bytes says what each one is. For a few large numbers, search a short list.
+
+**A chain is right** when there are few branches, when the tests ask about different things or about ranges, or when each branch does work of its own. So the translator says something in one case only: 5 branches or more that turn a value into another and do nothing else.
+
 ## Why the translator behaves the way it does
 
 **It never fixes your code.** An error is often a sign that the line was not doing what you meant. A quiet fix would hide that. So it explains and stops, and there is no key to apply a fix.

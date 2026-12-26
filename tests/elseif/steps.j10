@@ -1,0 +1,58 @@
+# Branches that end in every way: a loop, an if, nothing, a preserve and an asm
+# block, a statement, and a chain after a jump. tests/elseif/gdb.sh steps through.
+program steps
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+        changes rcx
+    start(r14 argc: i64)
+
+code
+function f {
+    regs  rcx k : i64
+
+    mov 0, r
+    if n = 1 {
+        mov 3, k
+        loop {
+            add k, r
+            cmp 2, k
+            je break
+            dec k
+        }
+    } else if n = 2 {
+        if r = 5 {
+            mov 1, r
+        } else {
+            mov 2, r
+        }
+    } else if n = 3 {
+    } else if n = 4 {
+        preserve rcx {
+            mov 1, k
+        }
+    } else if n = 5 {
+        asm changes rcx {
+            nop
+            nop
+        }
+    } else if n = 6 {
+        mov 6, r
+    } else {
+        cmp 7, n
+        jne {
+            mov 8, r
+        } else if n = 8 {
+            mov 9, r
+        } else {
+            mov 10, r
+        }
+    }
+    add 1, r
+}
+
+function start {
+    call f(argc)
+    call exit(0)
+}

@@ -1,0 +1,9 @@
+# What the branches do is not looked at.
+file check.c
+old
+    if (b->n != 1 || !is_op(s, "mov") || s->places[0].kind != P_CONST)
+        return 0;
+new
+    if (b->n == 0 || s->kind != S_OP || s->places[1].name == NULL)
+        return 1;
+end

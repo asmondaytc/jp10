@@ -4809,6 +4809,85 @@ static void check_asm(Ctx *ctx, Stmt *s)
     }
 }
 
+/* How many branches a chain has before a table is the better answer. */
+#define CHAIN_LONG 5
+
+/* The if that is all there is in the else of an if, or NULL. */
+static Stmt *chain_next(const Stmt *s)
+{
+    return s->has_else && s->other.n == 1 && s->other.stmts[0].kind == S_IF
+           ? &s->other.stmts[0] : NULL;
+}
+
+/* Does this test only compare one register with constants, by = and ||?  The
+ * register is *REG, which the first one sets (NULL before it). */
+static int chain_test(const Cond *c, const Place **reg)
+{
+    const Place *v, *k;
+    int i;
+
+    if (c->kind == C_OR) {
+        for (i = 0; i < c->nkids; i++)
+            if (!chain_test(c->kids[i], reg))
+                return 0;
+        return 1;
+    }
+    if (c->kind != C_TEST || strcmp(c->rel, "=") != 0)
+        return 0;
+    v = c->pleft.kind == P_CONST ? &c->pright : &c->pleft;
+    k = c->pleft.kind == P_CONST ? &c->pleft : &c->pright;
+    if (v->kind != P_REG || k->kind != P_CONST || is_pointer(v->type) || is_decimal(v->type))
+        return 0;
+    if (*reg == NULL)
+        *reg = v;
+    return v->reg == (*reg)->reg;
+}
+
+/* Do two places written with the same words lie in one place?  Their names say
+ * so, but for the sums in them, which a name has as [...]. */
+static int same_sums(const Place *a, const Place *b)
+{
+    if (a == NULL || b == NULL)
+        return a == b;
+    return a->kind != P_MEM || (a->addr.disp == b->addr.disp
+                                && same_sums(a->addr.load, b->addr.load)
+                                && same_sums(a->addr.index, b->addr.index));
+}
+
+/* Is this block one mov of a constant, to the place that all the others set?
+ * That is *TO, which the first one sets (NULL before it). */
+static int chain_block(const Block *b, const Place **to)
+{
+    const Stmt *s = b->stmts;
+
+    if (b->n != 1 || !is_op(s, "mov") || s->places[0].kind != P_CONST)
+        return 0;
+    if (*to == NULL)
+        *to = &s->places[1];
+    return same_place(*to, &s->places[1]) && same_sums(*to, &s->places[1]);
+}
+
+/* A chain of 5 branches or more that only turns one value into another gets a
+ * warning: a table does that in one line.  S is its first if, and all of it has
+ * been checked. */
+static void check_chain(Ctx *ctx, const Stmt *s)
+{
+    const Place *reg = NULL, *to = NULL;
+    const Stmt *one;
+    int n = 0;
+
+    for (one = s; one != NULL; one = chain_next(one)) {
+        if (!chain_test(one->cond, &reg) || !chain_block(&one->body, &to))
+            return;
+        n++;
+    }
+    if (n >= CHAIN_LONG)
+        warning_at(ctx->path, s->cond->line, "%d branches here compare %s with a constant, only "
+                   "to set %s\n"
+                   "A table in data does it in one line, as in: mov table[%s], %s",
+                   n, reg->name, to->name, reg->name, to->name);
+}
+
 static void check_stmt(Ctx *ctx, Stmt *s)
 {
     switch (s->kind) {
@@ -4861,8 +4940,12 @@ static void check_stmt(Ctx *ctx, Stmt *s)
             check_test_xclash(ctx, s->cond);
         }
         check_block(ctx, &s->body);
+        if (chain_next(s) != NULL)
+            chain_next(s)->in_chain = 1;
         if (s->has_else)
             check_block(ctx, &s->other);
+        if (!s->in_chain)
+            check_chain(ctx, s);
         break;
     }
     case S_RETURN:

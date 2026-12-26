@@ -39,7 +39,7 @@ What `else { if }` writes today, to the byte, when the words stand on the same l
 - **Labels:** `.LNAME_ifN_else` and `.LNAME_ifN_end`, as today. Each `if` of the chain has a number of its own, from the one count of the function: the first `if`, then those inside its block, then the `else if`.
 - **`.LNAME_ifN_else`** stands before the test of the `else if`. The last `if` of a chain has none if there is no last `else`.
 - **`jmp .LNAME_ifN_end`** ends each block that does not leave by itself. It goes straight to the end of the whole chain, never to another jump: all the `_end` labels stand together there, the innermost first.
-- **Lines:** the `jmp` belongs to the line of the `else`, and so does the test of an `else if`. All `_end` labels are at the line of the last `}`.
+- **Lines:** the test of an `else if` belongs to its own line, and that line begins there. The `jmp` before it belongs to the block it ends ("Stepping through a chain", below). All `_end` labels are at the line of the last `}`.
 
 This function
 
@@ -90,11 +90,64 @@ gives, between its `mov 0, r` and its `return`:
 
 That is what `jp10 asm` shows today for the same function with `} else { if n = 2 {` and `} } }`.
 
-**The line map** has no new entry. The line of an `else if` has one range, with the `jmp` and the test: here 8 bytes.
-
-**The debugger** goes to the line of the next `else if` when a branch is done, as the `jmp` is on it, though the test there does not run. That is so today for every `else`.
+**The line map** has no new kind of entry. The line of an `else if` has one range, its test: here 6 bytes. The `jmp` counts for the line above it.
 
 `--check` and the test build do nothing of their own here.
+
+## Stepping through a chain
+
+*Added on December 25, 2026, after `else if` was built, and approved by Ted the same day. It is in C on main, as a commit of its own.*
+
+**What was wrong.** The `jmp` that ends a block had the line of the `else`. So the line `} else if n = 2 {` began with the end of the branch above it, and gdb only sees where a line begins:
+
+- A breakpoint on it stopped when the branch above was done, and never when its own test was reached.
+- `next` did not show the tests. In the function above, as it stands in `tests/elseif/paper.j10`, the first `if` is on line 14, and the `else if`s are on 16 and 18. With `n = 3`, `next` went 14, 19.
+
+It was so for a hand-written `else { if }` too, and for every `else`.
+
+**The rule: the `jmp` that ends a block has the line of the instruction before it.** So it never has a `.loc` of its own, and the line of the `else` begins at what the `else` does. It holds for each `else`, after an `if` and after a jump's block, and so for both ways of writing a chain.
+
+| The block ends with | The `jmp` has the line of |
+|---|---|
+| a statement | that statement |
+| nothing: the block is empty | the test, or the jump, before the block |
+| a loop | the jump at the bottom of the loop |
+| another `if` | the last instruction in it |
+| `preserve { ... }` | its `}`, where the registers are put back |
+| an `asm` block | its last line; in a test build its `}`, where `rsp` is tested |
+
+**Both ways were tried in gdb,** on the function above, called with 1 to 4, with breakpoints on lines 16 and 18:
+
+| | `next` with `n = 3` | Breakpoints stop with `n = 3` | with `n = 1` |
+|---|---|---|---|
+| before | 14, 19 | nowhere | at 16, though its test does not run |
+| (a) a second `.loc` at the test | 14, 16, 18, 19 | nowhere: gdb takes the first of the two places | at 16, as before |
+| **(b) the rule above** | **14, 16, 18, 19** | **once at 16, once at 18, at their tests** | nowhere |
+
+Written by hand with `else { if }`, each gives the same.
+
+(b) was also tried with branches that end as in the table before this one, after a jump's block, and in all four builds: a breakpoint stops once at each test that is reached, and `next` shows it.
+
+**What changes, in both translators:**
+
+- **No instruction and no address.** 46 programs with an `else` were built both ways, in all four builds. Without the debug information they are the same to the byte.
+- **The `.s`:** one `.loc` less for most of these jumps. A text that `print` uses in the last line of a block is written after the `jmp`, and not before it.
+- **`jp10 asm`** shows the `jmp` under the last line of the block, and no longer under `} else {`:
+
+  ```
+    15          mov 10, r
+                    movl     $10, %eax
+                    jmp      .Lf_if1_end
+    16      } else if n = 2 {
+                .Lf_if1_else:
+                    cmpq     $2, %rdi
+                    jne      .Lf_if2_else
+  ```
+- **The line map:** those bytes, 2 or 5 for each jump, count for the line above.
+- **A breakpoint on `} else {`** stops at the first statement of that block, when it runs. It stopped when the branch above was done.
+- **When a branch is done,** `next` goes straight to what follows the chain.
+
+**What stays:** a statement on the same line as the next test, as in `mov 6, r } else if n = 7 {`. The line begins at that statement, so a breakpoint stops there and not at the test. The same goes for a chain on one line. To step through it, give each branch a line of its own.
 
 ## The warning
 
@@ -197,14 +250,14 @@ All that is wrong inside a test or a block has its message of today, at its own 
 
 1. **Equal to the byte:** a script writes each program twice, with `else if` and with `else { if }` on the same lines, and compares the `.s`, the program and the map, plain, with `--check` and in the test build. Chains of 1 to 12, with and without a last `else`, in a loop, in a `preserve` block, inside each other, after a jump's block, with branches that leave, with memory that needs `r11`, and with decimals.
 2. **A program that runs,** `elseif.j10`: every branch taken, the last `else`, and none, with the results printed.
-3. **Against C:** `tests/tools/cgen` and the tools for the register check (`pathcheck`, `contract`) make chains too.
+3. **Against the register check:** its tools, `pathcheck` and `contract`, make chains too. **`tests/tools/cgen` does not.** It writes C for `jp10 learn`, and `learn` does not write `else if`: it writes `} else {` with an `if` inside, as before. In C, `else if` is no more than an `else` with an `if` in it, which `cgen` makes already, and gcc writes the same instructions for both. So a chain there would test nothing of this.
 4. **Failing programs:** each row of the table above, the changed message for `else loop` and for `else` at the end of a line, a register with no value after a chain without a last `else`, and flags used after a chain. No `.expected` of today changes.
 5. **Warnings,** in `tests/warnings/`: a chain of 5; of 5 by hand with `else { if }`; of 12, once; one with `||`; one with a constant on the left; one inside a branch of another; one that sets a variable in `data`, one a field, one a decimal; one whose last `else` calls a function.
 6. **No warning:** 4 branches; 6 with another test in the middle, and 6 with it at the end; 5 of memory; 5 of a pointer; 5 of a decimal; 5 with `<`; 5 with `&&`; 5 separate `if`s; two registers in turn; 6 where the third, or the last, calls a function, sets another register, sets two, sets a register to a register, adds, returns a constant, or is empty.
 7. **Long ones:** 1,000 branches, 1,000 nested `if`s, and 1,000 nested jump blocks, each in `check`, `asm` and `build --check`, with 8 MB of stack. Then 5,000 of each, taken, and 5,001, refused with the message of the limit. All but the chain with `else if` come with the fix.
-8. **`regs`, `names`** on the program of point 2, as section 19 does for all. **gdb** stops at an `else if`.
+8. **`regs`, `names`** on the program of point 2, as section 19 does for all. **gdb,** on the function above, with `else if` and by hand: a breakpoint on lines 16 and 18, with `n` from 1 to 4, stops once at each test that is reached, and nowhere else; and `next` with `n = 3` shows 14, 16, 18, 19. The same for a chain whose branches end in each of the ways of "Stepping through a chain", in all four builds. Three marks in `tests/forms/` move with the `jmp`.
 9. **The documentation's examples** in section 18, with the changed traps of `ai-start.md`.
-10. **Broken copies,** each caught: the `jmp` at the end of a block left out; the `jmp` to its own `_else`; a chain that ends at its first `else if`; the warning at 4, and at 6; the warning once for each branch; the warning when only 5 of the 6 branches just set; memory counted as a register; an `else if` not counted as a level; the blocks not looked at; the place they set not compared; the name compared instead of the register.
+10. **Broken copies,** each caught: the `jmp` at the end of a block left out; the `jmp` to its own `_else`; a chain that ends at its first `else if`; the warning at 4, and at 6; the warning once for each branch; the warning when only 5 of the 6 branches just set; memory counted as a register; an `else if` not counted as a level; the blocks not looked at; the place they set not compared; the name compared instead of the register; the `jmp` with the line of the `else`; a second `.loc` at the test; an empty block's `jmp` with the line of the `else`.
 11. **Once, by hand:** the `.s` and the warnings of every program in the project, before and after, are the same.
 
 ### The JP10 side, in `self/`
@@ -216,7 +269,7 @@ All that is wrong inside a test or a block has its message of today, at its own 
 5. `fuzz.sh`: `else if` among what it makes, with chains of 3 to 7 tests of one register that set one place, now and then with one that does not, so that the count is tried on both sides of 5.
 6. `broken.sh`: a row for each broken copy of point 10.
 
-The order: the fix for deep nesting, into main; `else if` in C, into main, after `trap`; then `self/`. `self/` does not use `else if` in its own source until main is merged into `selfhost`. When it does, `make` must show how many of its chains get the warning.
+The order: the fix for deep nesting, into main; `else if` in C, into main, after `trap`; the lines of the `jmp` in C, as a commit of its own; then `self/`, with both. `self/atest.sh` compares the `.s`, so the two translators change in the same merge. `self/` does not use `else if` in its own source until main is merged into `selfhost`. When it does, `make` must show how many of its chains get the warning.
 
 ## Decided by Ted
 

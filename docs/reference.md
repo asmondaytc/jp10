@@ -225,11 +225,26 @@ The wrong kind for the type is an error. So is a jump whose flags were destroyed
 
 ### if
 
-`if` takes one test, or several joined with `&&` and `||`, and runs its block when the whole test is **true**. It may have an `else`. Tests use `=` `!=` `<` `<=` `>` `>=`. Mixing `&&` with `||` needs parentheses.
+`if` takes one test, or several joined with `&&` and `||`, and runs its block when the whole test is **true**. It may have an `else`, or an `else if` with a test of its own. Tests use `=` `!=` `<` `<=` `>` `>=`. Mixing `&&` with `||` needs parentheses.
 
 `if` and a jump before a block are opposites: `if` names when the block runs, a jump names when it is skipped. `if n < 0 { ... }` does what `cmp 0, n` and `jge { ... }` do.
 
 With decimals, `if` works as in C: every test is false when a value is not a number, except `!=`, which is true. Both sides must be the same decimal type.
+
+```
+if month = 2 {
+    mov 28, days
+} else if month = 4 || month = 6 || month = 9 || month = 11 {
+    mov 30, days
+} else {
+    mov 31, days
+}
+```
+
+- `} else if TEST {` is exactly `} else { if TEST {`, with one `}` at the end instead of two (2.0). It goes on the line of the `}`, as often as wanted, and a last `else` may follow or not. It may also follow the block of a jump.
+- Without a last `else`, one way through is that no test was true. A register the branches set has no value after that, unless it had one before.
+- Each `else if` counts as one level of nesting, of the 5000 there may be.
+- **A warning** comes for 5 branches or more that compare one register with constants, by `=`, only to set one place to a constant: `5 branches here compare n with a constant, only to set r`. A table in `data` does that in one line, `mov table[n], r`. A chain with one branch that does anything else gets none. The program is built all the same.
 
 ### trap
 

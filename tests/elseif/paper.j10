@@ -1,0 +1,29 @@
+# The function of docs/papers/else-if.md, whose assembly is in paper.s.
+program paper
+
+functions
+    f(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function f {
+    regs rax r : i64
+
+    mov 0, r
+    if n = 1 {
+        mov 10, r
+    } else if n = 2 {
+        if r = 0 { mov 20, r }
+    } else if n = 3 {
+        return 30
+    } else {
+        mov 40, r
+    }
+    return r
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

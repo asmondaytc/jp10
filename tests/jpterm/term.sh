@@ -52,8 +52,8 @@ n=0
 for f in "$T"/recorded/*.rec "$D"/many.*; do
     writes "$f"
     n=$((n + 1))
-    shows "$f" outline 720 432 80 24 || wrong="$wrong ${f##*/}: $(cat "$W/seen" "$W/err")."
-    quit || wrong="$wrong ${f##*/}: it ends with $status."
+    shows "$f" outline 720 432 80 24 || tell "${f##*/}: $(cat "$W/seen" "$W/err")."
+    quit || tell "${f##*/}: it ends with $status."
 done
 if [ -z "$wrong" ]; then
     pass "what bash, less and vi send and $((n - 3)) streams of random sequences: the window shows the model's screen, every pixel"
@@ -65,11 +65,11 @@ printf '\033[5;9H\344\270\255\033[5;9H' > "$W/on_wide"
 wrong=
 for f in looks on_wide; do
     writes "$W/$f"
-    shows "$W/$f" outline 720 432 80 24 || wrong="$wrong $f, without the keys: $(cat "$W/seen")."
+    shows "$W/$f" outline 720 432 80 24 || tell "$f, without the keys: $(cat "$W/seen")."
     xdotool windowfocus "$id"
-    shows "$W/$f" block 720 432 80 24 || wrong="$wrong $f, with the keys: $(cat "$W/seen")."
+    shows "$W/$f" block 720 432 80 24 || tell "$f, with the keys: $(cat "$W/seen")."
     "$D/xside" focus root
-    shows "$W/$f" outline 720 432 80 24 || wrong="$wrong $f, without them again: $(cat "$W/seen")."
+    shows "$W/$f" outline 720 432 80 24 || tell "$f, without them again: $(cat "$W/seen")."
     quit
 done
 if [ -z "$wrong" ]; then
@@ -83,14 +83,14 @@ f="$W/colours"
 bytes=$(wc -c < "$f")
 writes "$f"
 wrong=
-shows "$f" outline 720 432 80 24 || wrong="$wrong at first: $(cat "$W/seen")."
+shows "$f" outline 720 432 80 24 || tell "at first: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 500 300 2> /dev/null
-shows "$f" outline 500 300 80 24 kept "$bytes" 55 16 || wrong="$wrong smaller: $(cat "$W/seen")."
+shows "$f" outline 500 300 80 24 kept "$bytes" 55 16 || tell "smaller: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 1000 517 2> /dev/null
-shows "$f" outline 1000 517 80 24 kept "$bytes" 55 16 "$bytes" 111 28 || wrong="$wrong larger: $(cat "$W/seen")."
+shows "$f" outline 1000 517 80 24 kept "$bytes" 55 16 "$bytes" 111 28 || tell "larger: $(cat "$W/seen")."
 xdotool windowsize --sync "$id" 5 5 2> /dev/null
-shows "$f" outline 5 5 80 24 kept "$bytes" 55 16 "$bytes" 111 28 "$bytes" 1 1 || wrong="$wrong 5 by 5: $(cat "$W/seen")."
-quit || wrong="$wrong it ends with $status."
+shows "$f" outline 5 5 80 24 kept "$bytes" 55 16 "$bytes" 111 28 "$bytes" 1 1 || tell "5 by 5: $(cat "$W/seen")."
+quit || tell "it ends with $status."
 if [ -z "$wrong" ]; then
     pass "made smaller, larger, and smaller than one character: the screen for that size, and nothing beside it"
 else
@@ -326,15 +326,15 @@ fi
 if [ "$PART" = ends ]; then
 PROGRAM=jpterm-heap
 none="0 pieces of the heap in use"
-said=
+wrong=
 for one in "0 exit 0" "7 exit 7" "255 exit 255" '137 kill -9 $$' '143 kill -TERM $$'; do
-    term sh -c "sleep 0.1; ${one#* }"
-    ended "${one%% *}" && [ "$(cat "$W/err")" = "$none" ] || said="$said ${one#* }: $status, $(cat "$W/err")."
+    TRIES=40 term sh -c "sleep 0.1; ${one#* }"      # (it may be gone before its window is seen: no fault)
+    ended "${one%% *}" && [ "$(cat "$W/err")" = "$none" ] || tell "${one#* }: $status, $(cat "$W/err")."
 done
-if [ -z "$said" ]; then
+if [ -z "$wrong" ]; then
     pass "it ends with the program's status, or 128 and the signal that ended it, and no memory left"
 else
-    fail "it ends with the program's status" "$said"
+    fail "it ends with the program's status" "$wrong"
 fi
 
 # Another program still has the terminal open when the shell ends
@@ -367,18 +367,19 @@ hears() {       # WHAT STATUS COMMAND
     child=$(pgrep -P $show)
     eval "$3"
     ended "$2"
-    [ "$status" = "$2" ] && [ "$(cat "$W/heard" 2>&1)" = HUP ] && ! kill -0 "$child" 2> /dev/null \
-        && [ "$(tail -1 "$W/err")" = "$none" ] || said="$said $1: status $status, heard $(cat "$W/heard" 2>&1), $(cat "$W/err")."
+    left=$(kill -0 "$child" 2> /dev/null && echo yes)
     kill "$child" 2> /dev/null         # (one that a broken copy told nothing)
+    [ "$status" = "$2" ] && [ "$(cat "$W/heard" 2>&1)" = HUP ] && [ -z "$left" ] \
+        && [ "$(tail -1 "$W/err")" = "$none" ] || tell "$1: status $status, heard $(cat "$W/heard" 2>&1), $(cat "$W/err")."
 }
-said=
+wrong=
 hears "the close button" 0 '"$D/xside" quit "$id"'
 hears "TERM" 143 'kill -TERM $show'
 hears "HUP" 129 'kill -HUP $show'
-if [ -z "$said" ]; then
+if [ -z "$wrong" ]; then
     pass "its close button, SIGTERM and SIGHUP: the program gets HUP, and nothing is left"
 else
-    fail "its close button, SIGTERM and SIGHUP" "$said"
+    fail "its close button, SIGTERM and SIGHUP" "$wrong"
 fi
 # with nohup a HUP is nothing to it
 rm -f "$W/ready"
@@ -403,13 +404,13 @@ else
     fail "a program that takes no notice of HUP" "status $status after $ms ms, the program there: $there"
 fi
 
-said=
+wrong=
 cannot() {      # STATUS WORDS COMMAND...
     wanted=$1 words=$2
     shift 2
     timeout 10 "$D/jpterm-heap" "$@" > "$W/err" 2>&1
     status=$?
-    [ $status = "$wanted" ] && [ "$(head -1 "$W/err")" = "$words" ] || said="$said $*: status $status, $(cat "$W/err")."
+    [ $status = "$wanted" ] && [ "$(head -1 "$W/err")" = "$words" ] || tell "$*: status $status, $(cat "$W/err")."
 }
 cannot 1 "jpterm: no-such-program: No such file or directory" no-such-program
 cannot 1 "jpterm: /none/x: No such file or directory" /none/x
@@ -418,24 +419,24 @@ cannot 1 "jpterm: : No such file or directory" ""
 cannot 2 "usage: jpterm [--back MB] [COMMAND [ARGUMENT]...]" -x
 rm -f "$W/ran"
 DISPLAY= cannot 1 "jpterm: DISPLAY is empty, so there is no X server to draw on" sh -c ': > "$1"' sh "$W/ran"
-[ ! -e "$W/ran" ] || said="$said without a display the program ran."
-if [ -z "$said" ]; then
+[ ! -e "$W/ran" ] || tell "without a display the program ran."
+if [ -z "$wrong" ]; then
     pass "a program that is not there or may not be run, and no display: a line that says so, and nothing was started"
 else
-    fail "a program that cannot be run, and no display" "$said"
+    fail "a program that cannot be run, and no display" "$wrong"
 fi
 
 # $SHELL, and /bin/sh when there is none.  sh takes its first lines from ENV
 echo 'echo "$0" > "$ENV.said"; exit 5' > "$W/env"
 ln -sf /bin/sh "$W/myshell"
-said=
+wrong=
 SHELL="$W/myshell" ENV="$W/env" "$D/jpterm" 2> "$W/err" & show=$!
-ended 5 && [ "$(cat "$W/env.said")" = "$W/myshell" ] || said="$said SHELL: $status $(cat "$W/env.said" "$W/err")."
+ended 5 && [ "$(cat "$W/env.said")" = "$W/myshell" ] || tell "SHELL: $status $(cat "$W/env.said" "$W/err")."
 SHELL= ENV="$W/env" "$D/jpterm" 2> "$W/err" & show=$!
-ended 5 && [ "$(cat "$W/env.said")" = /bin/sh ] || said="$said none: $status $(cat "$W/env.said" "$W/err")."
+ended 5 && [ "$(cat "$W/env.said")" = /bin/sh ] || tell "none: $status $(cat "$W/env.said" "$W/err")."
 ENV="$W/env" "$D/jpterm" 2> "$W/err" <&- >&- 2>&- & show=$!
-ended 5 || said="$said started with no files open: $status."
-if [ -z "$said" ]; then pass "it runs \$SHELL, or /bin/sh when that says nothing, also when started with no files open"; else fail "it runs \$SHELL" "$said"; fi
+ended 5 || tell "started with no files open: $status."
+if [ -z "$wrong" ]; then pass "it runs \$SHELL, or /bin/sh when that says nothing, also when started with no files open"; else fail "it runs \$SHELL" "$wrong"; fi
 
 # The server is killed
 server doomed "$(own_number)" -screen 0 900x600x24

@@ -88,6 +88,8 @@ function start {
     mov 1, n
     if n = 0 {
         call print("zero\n")
+    } else if n < 0 {
+        call print("below zero\n")
     } else {
         call print("not zero\n")
     }

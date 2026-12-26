@@ -959,6 +959,136 @@ check_trap() {              # JP10
     check_trap_lines "$1" && check_trap_runs "$1" && check_trap_paths "$1"
 }
 
+# else if (2.0): the programs are in tests/elseif.  An as that keeps the .s:
+elseif_start() {
+    rm -rf "$OUT/elseif"
+    mkdir -p "$OUT/elseif/bin" "$OUT/elseif/short" "$OUT/elseif/long" "$OUT/elseif/one"
+    cp tests/elseif/*.j10 "$OUT/elseif/"
+    printf '#!/bin/sh\nfor a; do case $a in *.s) cp "$a" "$ELSEIF_S" ;; esac; done\nexec %s "$@"\n' \
+        "$(command -v as)" > "$OUT/elseif/bin/as"
+    chmod +x "$OUT/elseif/bin/as"
+}
+
+# One build, whose .s is $OUT/elseif/got.s
+elseif_build() {            # JP10 HOW FILE
+    elseif_flag='' elseif_junk=0
+    case $2 in *--check) elseif_flag=--check ;; esac
+    case $2 in test*) elseif_junk=1 ;; esac
+    rm -f "$OUT/elseif/got.s"
+    ELSEIF_S="$OUT/elseif/got.s" PATH="$(pwd)/$OUT/elseif/bin:$PATH" JP10_TEST_BUILD=$elseif_junk \
+        $1 build $elseif_flag "$3" > /dev/null 2> "$OUT/elseif/err"
+}
+
+# Random programs of chains, with else if and with else { if } on the same lines:
+# the .s, the program and the map are the same to the byte, in all four builds.
+# And both get the warning where tests/elseif/random.awk says, and nowhere else.
+check_elseif_ways() {       # JP10 [SEEDS [SEEDS FOR THE WARNING ALONE]]
+    elseif_start
+    elseif_warned=0
+    e=$OUT/elseif
+    for seed in $(seq 1 "${3:-40}"); do
+        awk -v seed="$seed" -v short="$e/short/p.j10" -v long="$e/long/p.j10" -f tests/elseif/random.awk > "$e/want"
+        elseif_warned=$((elseif_warned + $(wc -l < "$e/want")))
+        for way in short long; do
+            $1 check "$e/$way/p.j10" > "$e/said" 2>&1 \
+                || { why="else ifs $seed ($way) do not check: $(grep -m1 error "$e/said")"; return 1; }
+            sed -n 's/^.*p\.j10:\([0-9]*\): warning: \([0-9]*\) branches here compare \(.*\) with a constant, only to set \(.*\)$/\1 \2 \3 \4/p' \
+                "$e/said" | cmp -s - "$e/want" || { why="else ifs $seed ($way) have the warning elsewhere: $(grep -c branches "$e/said"), not $(wc -l < "$e/want")"; return 1; }
+        done
+        [ "$seed" -le "${2:-4}" ] || continue
+        for how in build "build --check" test "test --check"; do
+            for way in long short; do
+                cp "$e/$way/p.j10" "$e/one/p.j10"       # (in one folder, as its path is in the program)
+                rm -f "$e/one/p" "$e/one/p.jplmap"
+                elseif_build "$1" "$how" "$e/one/p.j10"
+                mv "$e/one/p" "$e/got.s" "$e/$way/" && grep -v '^file 1 ' "$e/one/p.jplmap" > "$e/$way/map" \
+                    || { why="else ifs $seed ($way, $how) do not build"; return 1; }
+            done
+            for each in got.s p map; do
+                cmp -s "$e/short/$each" "$e/long/$each" \
+                    || { why="else ifs $seed ($how): $each is not the same as with else { if }"; return 1; }
+            done
+        done
+    done
+    [ $elseif_warned -ge $((${3:-40} / 2)) ] || { why="only $elseif_warned chains should have the warning"; return 1; }
+}
+
+# Every branch is taken, the last else, and none, in all four builds; and the
+# function of docs/papers/else-if.md is as in the paper.
+check_elseif_runs() {       # JP10
+    elseif_start
+    for how in build "build --check" test "test --check"; do
+        elseif_build "$1" "$how" "$OUT/elseif/elseif.j10" \
+            || { why="tests/elseif/elseif.j10 does not build ($how): $(head -1 "$OUT/elseif/err")"; return 1; }
+        "$OUT/elseif/elseif" > "$OUT/elseif/out" 2>&1 && cmp -s "$OUT/elseif/out" tests/elseif/elseif.expected \
+            || { why="tests/elseif/elseif.j10 prints something else ($how)"; return 1; }
+    done
+    elseif_build "$1" build "$OUT/elseif/paper.j10" \
+        || { why="tests/elseif/paper.j10 does not build: $(head -1 "$OUT/elseif/err")"; return 1; }
+    sed '/\.loc/d; /^\.Ljp10_/d' "$OUT/elseif/got.s" | sed -n '/cmpq\t\$1, %rdi/,/^\.Lf_if1_end:/p' > "$OUT/elseif/out"
+    cmp -s "$OUT/elseif/out" tests/elseif/paper.s \
+        || { why="the function of the paper: $(diff tests/elseif/paper.s "$OUT/elseif/out" | head -4 | tr '\n' ' ')"; return 1; }
+    # jp10 asm has where each of the three ends at the line of the last }
+    last=$(grep -n '^    }$' tests/elseif/paper.j10 | tail -1 | cut -d: -f1)
+    [ "$($1 asm "$OUT/elseif/paper.j10" | awk -v at="$last" '$1 ~ /^[0-9]+$/ { on = $1 == at } on && /_end:$/' | wc -l)" = 3 ] \
+        || { why="jp10 asm has the ends of a chain at other lines"; return 1; }
+}
+
+# What is refused, the warning, and all that is near it and has none.
+check_elseif_says() {       # JP10
+    elseif_start
+    for one in tests/errors/*else*.j10 tests/errors/parse_elif.j10 tests/warnings/chain_*.j10; do
+        $1 check "$one" > /dev/null 2> "$OUT/elseif/err"
+        cmp -s "$OUT/elseif/err" "${one%.j10}.expected" || { why="$one says something else: $(head -1 "$OUT/elseif/err")"; return 1; }
+    done
+    $1 check tests/elseif/quiet.j10 > "$OUT/elseif/out" 2>&1 && [ ! -s "$OUT/elseif/out" ] \
+        || { why="tests/elseif/quiet.j10: $(head -1 "$OUT/elseif/out")"; return 1; }
+    # a mistake in the chain stops it first; a library's function that nothing
+    # reaches has none, and one that is reached has it
+    sed 's/n = 5 {/nope = 5 {/' tests/warnings/chain_five.j10 > "$OUT/elseif/bad.j10"
+    $1 check "$OUT/elseif/bad.j10" 2>&1 | head -1 | grep -q ': error: nope is not declared' \
+        || { why="a mistake in a long chain is not what is said first"; return 1; }
+    sed '/^function start/,$d; /^    start()/d; s/^program .*/library chained/; s/^    f(/    public f(/' tests/warnings/chain_five.j10 > "$OUT/elseif/chained.j10"
+    for reached in 0 1; do
+        { printf 'program uses_it\nuse chained\n\nfunctions\n    start()\n\ncode\nfunction start {\n'
+          [ $reached = 0 ] || echo '    call f(1)'
+          printf '    call exit(0)\n}\n'; } > "$OUT/elseif/uses_it.j10"
+        $1 check "$OUT/elseif/uses_it.j10" > "$OUT/elseif/out" 2>&1 && [ "$(grep -c ' branches here ' "$OUT/elseif/out")" = $reached ] \
+            || { why="the warning in a library: $(head -1 "$OUT/elseif/out")"; return 1; }
+    done
+    # jp10 regs at an else if: before its test, on the way that comes there
+    [ "$($1 regs tests/elseif/elseif.j10 "$(grep -n '} else if n = TWO' tests/elseif/elseif.j10 | cut -d: -f1)" | grep -c '^reg.rax.r.*.empty')" = 1 ] \
+        || { why="jp10 regs at an else if does not show the state before its test"; return 1; }
+}
+
+# The line of an else begins at what the else does.  The jump before it, which ends
+# the block above, has the line of the instruction before it, whatever the block
+# ends with; and no line begins twice where it goes on.
+check_elseif_lines() {      # JP10
+    elseif_start
+    for how in build "build --check" test "test --check"; do
+        for name in steps paper elseif; do
+            elseif_build "$1" "$how" "$OUT/elseif/$name.j10" \
+                || { why="tests/elseif/$name.j10 does not build ($how): $(head -1 "$OUT/elseif/err")"; return 1; }
+            # (an instruction after the label is what makes a .loc there)
+            awk -v src="tests/elseif/$name.j10" -v way="$name.j10 ($how)" '
+                BEGIN { while ((getline l < src) > 0) if (l ~ /^ *} else/) is_else[++n] = 1; else n++ }
+                $1 == ".loc" { if ($3 == at && $2 == file) { print way ": line " at " begins twice"; exit }
+                               file = $2; at = $3; first = 1; next }
+                /:$/ { if (!/^\.L/) at = 0; next }
+                $1 !~ /^\./ { if (first && $1 == "jmp" && file == 1 && at in is_else) {
+                                  print way ": a jump out of a block has the line of the else, " at; exit }
+                              first = 0 }' \
+                "$OUT/elseif/got.s" > "$OUT/elseif/out"
+            [ ! -s "$OUT/elseif/out" ] || { why=$(cat "$OUT/elseif/out"); return 1; }
+        done
+    done
+}
+
+check_elseif() {            # JP10
+    check_elseif_runs "$1" && check_elseif_lines "$1" && check_elseif_says "$1" && check_elseif_ways "$1"
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1319,6 +1449,44 @@ if [ $HAVE_GDB = yes ]; then
 else
     skip "gdb stops on the line of the trap" "$NEED_GDB"
 fi
+
+# else if
+for each in "ways:else if is else { if } to the byte: the .s, the program and the map of $(q 5 20) random programs of chains, in all four builds" \
+            "runs:every branch of a chain is taken, its last else, and none, in all four builds, and it is as the paper says" \
+            "lines:the line of an else begins at what the else does, and the jump before it belongs to the block above, in all four builds" \
+            "says:what may follow else, the warning for a long chain that only sets one place, and none for all that is near it"; do
+    if check_elseif_${each%%:*} "$JP10" $(q 5 20) $(q 60 300); then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$why"
+    fi
+done
+if [ $HAVE_GDB = yes ]; then
+    # A breakpoint on an else if stops once, when its test is reached, and next shows
+    # each test: in the function of the paper, also by hand with else { if }, and with
+    # branches that end in every way, in all four builds.
+    elseif_start
+    awk '/} else if /{ sub(/} else if /, "} else { if "); n++ } /^    }$/ && n { print "    } } }"; n = 0; next } { print }' \
+        tests/elseif/paper.j10 | sed 's/^program paper/program byhand/' > "$OUT/elseif/byhand.j10"
+    sed -i 's/^    start()/    start(r14 argc: i64)/; s/call f(1)/call f(argc)/' "$OUT/elseif/byhand.j10" "$OUT/elseif/paper.j10"
+    elseif_n=0
+    for each in "paper 3:build" "byhand 3:build" "steps 7:build" "steps 7:build --check" "steps 7:test" "steps 7:test --check"; do
+        elseif_name=${each%% *} elseif_most=${each%%:*}
+        elseif_build "$JP10" "${each#*:}" "$OUT/elseif/$elseif_name.j10"
+        elseif_n=$((elseif_n + 1))
+        mv "$OUT/elseif/$elseif_name" "$OUT/elseif/gdb$elseif_n"
+        { echo "$each"; sh tests/elseif/gdb.sh "$OUT/elseif/$elseif_name.j10" "$OUT/elseif/gdb$elseif_n" "${elseif_most#* }"; } > "$OUT/elseif/gdb$elseif_n.said" &
+    done
+    wait
+    cat "$OUT"/elseif/gdb?.said > "$OUT/elseif/gdb.out"
+    if cmp -s "$OUT/elseif/gdb.out" tests/elseif/gdb.expected; then
+        ok "gdb: a breakpoint on an else if stops once, at its test, and next shows each test"
+    else
+        bad "gdb: a breakpoint on an else if stops once, at its test, and next shows each test" "$(diff tests/elseif/gdb.expected "$OUT/elseif/gdb.out")"
+    fi
+else
+    skip "gdb: a breakpoint on an else if stops once, at its test, and next shows each test" "$NEED_GDB"
+fi
 fi      # section 5
 
 # Things deep in each other: 1,000 are an ordinary program, 5,000 the most there
@@ -1332,6 +1500,7 @@ deep_program() {    # KIND N: its exit status says what it worked out
             print "    regs  rbx n : i32\n\n    mov 1, n"
             if (k == "if")       { many("if n > 0 {\n"); print "mov 2, n"; many("}\n") }
             if (k == "else")     { many("if n = 9 {\nmov 8, n\n} else {\n"); print "mov 2, n"; many("}\n") }
+            if (k == "else if")  { printf "if n = 9 {\nmov 8, n\n"; for (i = 1; i < n; i++) print "} else if n = 9 {\nmov 8, n"; print "} else {\nmov 2, n\n}" }
             if (k == "jump")     { many("cmp 0, n\njle {\n"); print "mov 2, n"; many("}\n") }
             if (k == "preserve") { many("preserve r12 {\n"); print "mov 2, n"; many("}\n") }
             if (k == "(")        { printf "mov "; many("("); printf "2"; many(")"); print ", n" }
@@ -1398,7 +1567,7 @@ check_loops18() {
 check_deep() {
     rm -rf "$OUT/deep"
     mkdir -p "$OUT/deep"
-    for kind in if else jump preserve "(" - + test "&&" beside; do
+    for kind in if else "else if" jump preserve "(" - + test "&&" beside; do
         for n in 1000 5000 5001 100000; do
             [ "$kind" != beside ] || n=6000
             src="$OUT/deep/deep.j10"
@@ -2079,7 +2248,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2089,7 +2258,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -5550,7 +5719,7 @@ wall_broken() { # MUT
         bad "lightwall's broken copy $short builds" "$(head -4 "$D/build.out")"
         return
     fi
-    X11_TRIES=80 sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
+    sh tests/lightwall/x11.sh "$D" normal > "$D/x11.out" 2>&1
     if untested "broken copy of lightwall: ${what#\# }" "$D" "$D/x11.out"; then :
     elif grep -q '^FAIL ' "$D/x11.out"; then
         ok "broken copy of lightwall caught: ${what#\# } ($(grep -m1 '^FAIL ' "$D/x11.out" | cut -c6-))"

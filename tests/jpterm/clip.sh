@@ -78,7 +78,7 @@ while IFS='|' read -r line from to want; do
     case $line in '#'*) continue ;; esac
     k=$((k + 1))
     got=$(printf '%b' "$(printf '%s' "$line" | sed 's/\\/\\0/g')" | "$D/jptext" 40 8 "$from" 0 "$to" 0 2; echo .)
-    [ "$got" = "$(printf '%b.' "$(printf '%s' "$want" | sed 's/\\/\\0/g')")" ] || wrong="$wrong|$line at $from to $to: \"${got%.}\", and not \"$want\""
+    [ "$got" = "$(printf '%b.' "$(printf '%s' "$want" | sed 's/\\/\\0/g')")" ] || tell "$line at $from to $to: \"${got%.}\", and not \"$want\""
 done < "$T/words.cases"
 if [ -z "$wrong" ] && [ $k = "$(grep -vc '^#' "$T/words.cases")" ] && [ $k -ge 108 ]; then
     pass "a double click takes a word or a whole web address, without what ends the sentence: $k cases"
@@ -179,7 +179,8 @@ selected() {    # WHO: does all the steps; what is selected after each, in $W/WH
         own "$W/words" whole "other.$1"   # so that what follows is new
         sleep 0.3                      # not one more click of the last ones
         $what
-        await grep -q lost "$W/other.$1"
+        # (a broken copy that takes nothing: that will do)
+        await grep -q lost "$W/other.$1" || [ "$1$JP10_BROKEN" != jpterm1 ] || { kill $other; break; }
         "$D/clipside" ask PRIMARY UTF8_STRING "$W/$1.$k" > /dev/null
         kill $other
         wait $other 2> /dev/null
@@ -223,7 +224,7 @@ while read -r what; do
         "clicks 2 30 7") printf '\344\270\255' >> "$W/xterm.$k" ;;
     esac
     [ -s "$W/jpterm.$k" ] && cmp -s "$W/xterm.$k" "$W/jpterm.$k" \
-        || wrong="$wrong|$what: \"$(cat "$W/jpterm.$k" 2> /dev/null)\", and xterm has \"$(cat "$W/xterm.$k" 2> /dev/null)\""
+        || tell "$what: \"$(cat "$W/jpterm.$k" 2> /dev/null)\", and xterm has \"$(cat "$W/xterm.$k" 2> /dev/null)\""
 done < "$W/steps"
 if [ -z "$wrong" ] && [ $k = 44 ]; then
     pass "$k drags, double and triple clicks select what they do in xterm, but for words, which web addresses are here"
@@ -303,7 +304,6 @@ export DISPLAY=":$number"
 printf 'one two\r\nthree \303\251\342\202\254\344\270\255\r\n' > "$W/words"
 printf 'two' > "$W/want"
 wrong=
-tell() { wrong="$wrong|$*"; }
 # jpterm has it: who gets it?
 shown "$W/words"
 drag 4 0 7 0
@@ -464,17 +464,17 @@ wrong=
 for how in dies=0 dies=1 dies=3 other silent endless; do
     own "$W/long" $how
     xdotool mousemove 100 100 click 2
-    await grep -q asked "$W/other" || wrong="$wrong $how: it is not asked."
+    await grep -q asked "$W/other" || tell "$how: it is not asked."
     case $how in dies=*) await sh -c "! kill -0 $other 2> /dev/null" ;; *) sleep 0.3 ;; esac
     kill $other 2> /dev/null
     wait $other 2> /dev/null
-    kill -0 $show 2> /dev/null || { wrong="$wrong $how: jpterm ended, $(cat "$W/err")."; break; }
-    sent || { wrong="$wrong $how: a part was pasted."; : > "$W/keys"; }
+    kill -0 $show 2> /dev/null || { tell "$how: jpterm ended, $(cat "$W/err")."; break; }
+    sent || { tell "$how: a part was pasted."; : > "$W/keys"; }
     # and the next one is pasted at once, whatever became of that one
     own "$W/good" whole
     xdotool click 2
     printf good >> "$W/want"
-    await sent || wrong="$wrong $how: the next one does not come."
+    await sent || tell "$how: the next one does not come."
     kill $other
     wait $other 2> /dev/null
 done
@@ -482,7 +482,7 @@ done
 xdotool click 2 key ctrl+shift+v
 xdotool key x
 printf x >> "$W/want"
-await sent || wrong="$wrong Nobody has it: $(tail -c 40 "$W/keys")."
+await sent || tell "Nobody has it: $(tail -c 40 "$W/keys")."
 # in pieces of each size, and a selection that is lost while it comes
 for size in 1 3 1000 31999 32001; do
     file=long
@@ -490,7 +490,7 @@ for size in 1 3 1000 31999 32001; do
     own "$W/$file" pieces=$size
     xdotool click 2
     if [ $file = long ]; then cat "$W/long.keys"; else cat "$W/good"; fi >> "$W/want"
-    await sent || wrong="$wrong In pieces of $size: $(cmp "$W/keys" "$W/want")."
+    await sent || tell "In pieces of $size: $(cmp "$W/keys" "$W/want")."
     kill $other
     wait $other 2> /dev/null
 done
@@ -503,12 +503,12 @@ head -n 80 "$W/long" > "$W/some"
 own "$W/some" slow other2
 xdotool click 2
 tr '\n' '\r' < "$W/some" >> "$W/want"
-await sent || wrong="$wrong Two at a time: $(cmp "$W/keys" "$W/want")."
+await sent || tell "Two at a time: $(cmp "$W/keys" "$W/want")."
 kill $other $late
 wait $other $late 2> /dev/null
 "$D/xside" quit "$id"
-ended 0 || wrong="$wrong It ends with $status."
-[ "$(tail -1 "$W/err")" = "0 pieces of the heap in use" ] || wrong="$wrong At the end: $(tail -1 "$W/err")."
+ended 0 || tell "It ends with $status."
+[ "$(tail -1 "$W/err")" = "0 pieces of the heap in use" ] || tell "At the end: $(tail -1 "$W/err")."
 if [ -z "$wrong" ]; then
     pass "whoever has the text and ends, before or between the pieces, says nothing or has no text: nothing is pasted, the next is, and no memory is left"
 else
@@ -525,7 +525,7 @@ for size in 67108865 67108864; do
     yes 'a line of thirty-one characters' | head -c $size > "$W/huge"
     own "$W/huge" pieces=4000000
     xdotool mousemove 100 100 click 2
-    await grep -q asked "$W/other" || wrong="$wrong $size bytes: not asked."
+    await grep -q asked "$W/other" || tell "$size bytes: not asked."
     k=0                                # until it has nothing more to do
     same=0
     last=
@@ -540,8 +540,8 @@ for size in 67108865 67108864; do
     kill $other
     wait $other 2> /dev/null
     if [ $size = 67108864 ]; then tr '\n' '\r' < "$W/huge" > "$W/want"; else : > "$W/want"; fi
-    await sent || wrong="$wrong Of $size bytes $(wc -c < "$W/keys") come."
-    quit || wrong="$wrong After $size bytes it ends with $status."
+    await sent || tell "Of $size bytes $(wc -c < "$W/keys") come."
+    quit || tell "After $size bytes it ends with $status."
     rm -f "$W/keys" "$W/huge" "$W/want"
 done
 if [ -z "$wrong" ]; then
@@ -668,7 +668,6 @@ export DISPLAY=":$number"
 wide_text 999 351
 MB=1048576
 wrong=
-tell() { wrong="$wrong|$*"; }
 [ "$(wc -c < "$W/want")" -gt $MB ] || tell "the text is not 1 MB"
 fills 1000 351
 drag 0 0 999 350

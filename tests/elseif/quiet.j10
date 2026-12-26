@@ -1,0 +1,546 @@
+# Chains that are near the one that gets the warning, and get none.
+program quiet
+
+const   FIVE = 5
+
+data    v : i64 = 0
+        w : i64 = 0
+        cells : i64[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }
+
+functions
+    nothing()
+    start()
+    four(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    test_middle(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    test_last(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    memory(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    pointer(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    decimal(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    below(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    both(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    same_and(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    two_registers(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    calls(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    calls_last(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    other_reg(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    other_place(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    sets_two(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    a_register(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    adds(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    leaves(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    empty(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    empty_last(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    item(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    item_sum(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+    separate(rdi n: i64, rsi m: i64, rdx q: *u8, xmm0 x: f64)
+        returns rax r: i64
+        changes r11, v, w, cells
+
+code
+function nothing {
+}
+
+function four {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    }
+}
+
+function test_middle {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n < 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function test_last {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n != 6 {
+        mov 3, r
+    }
+}
+
+function memory {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if v = 1 {
+        mov 1, r
+    } else if v = 2 {
+        mov 2, r
+    } else if v = 3 {
+        mov 3, r
+    } else if v = 4 {
+        mov 4, r
+    } else if v = 5 {
+        mov 5, r
+    }
+}
+
+function pointer {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if q = 0 {
+        mov 1, r
+    } else if q = 0 {
+        mov 2, r
+    } else if q = 0 {
+        mov 3, r
+    } else if q = 0 {
+        mov 4, r
+    } else if q = 0 {
+        mov 5, r
+    }
+}
+
+function decimal {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if x = 1.5 {
+        mov 1, r
+    } else if x = 2.5 {
+        mov 2, r
+    } else if x = 3.5 {
+        mov 3, r
+    } else if x = 4.5 {
+        mov 4, r
+    } else if x = 5.5 {
+        mov 5, r
+    }
+}
+
+function below {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n < 1 {
+        mov 1, r
+    } else if n < 2 {
+        mov 2, r
+    } else if n < 3 {
+        mov 3, r
+    } else if n < 4 {
+        mov 4, r
+    } else if n < 5 {
+        mov 5, r
+    }
+}
+
+function both {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 && m = 1 {
+        mov 1, r
+    } else if n = 2 && m = 1 {
+        mov 2, r
+    } else if n = 3 && m = 1 {
+        mov 3, r
+    } else if n = 4 && m = 1 {
+        mov 4, r
+    } else if n = 5 && m = 1 {
+        mov 5, r
+    }
+}
+
+function same_and {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 && n = 9 {
+        mov 1, r
+    } else if n = 2 && n = 9 {
+        mov 2, r
+    } else if n = 3 && n = 9 {
+        mov 3, r
+    } else if n = 4 && n = 9 {
+        mov 4, r
+    } else if n = 5 && n = 9 {
+        mov 5, r
+    }
+}
+
+function two_registers {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 || m = 1 {
+        mov 1, r
+    } else if n = 2 || m = 2 {
+        mov 2, r
+    } else if n = 3 || m = 3 {
+        mov 3, r
+    } else if n = 4 || m = 4 {
+        mov 4, r
+    } else if n = 5 || m = 5 {
+        mov 5, r
+    }
+}
+
+function calls {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        call nothing()
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function calls_last {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 3 {
+        call nothing()
+    }
+}
+
+function other_reg {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if m = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function other_place {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, v
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function sets_two {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+        mov 3, v
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function a_register {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov m, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function adds {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        add 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function leaves {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        return
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function empty {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 6 {
+        mov 6, r
+    }
+}
+
+function empty_last {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    } else if n = 3 {
+    }
+}
+
+function item {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, cells[FIVE + 1]
+    } else if n = 2 {
+        mov 2, cells[FIVE + 1]
+    } else if n = 3 {
+        mov 3, cells[FIVE + 2]
+    } else if n = 4 {
+        mov 4, cells[FIVE + 1]
+    } else if n = 5 {
+        mov 5, cells[FIVE + 1]
+    } else if n = 6 {
+        mov 6, cells[FIVE + 1]
+    }
+}
+
+function item_sum {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 {
+        mov 1, cells[2 + 1]
+    } else if n = 2 {
+        mov 2, cells[2 + 1]
+    } else if n = 3 {
+        mov 3, cells[2 + 2]
+    } else if n = 4 {
+        mov 4, cells[2 + 1]
+    } else if n = 5 {
+        mov 5, cells[2 + 1]
+    } else if n = 6 {
+        mov 6, cells[2 + 1]
+    }
+}
+
+function separate {
+    mov 0, r
+    mov 5000000000, v
+    mov r, w
+    mov r, cells[0]
+    if n = 1 { mov 1, r }
+    if n = 2 { mov 2, r }
+    if n = 3 { mov 3, r }
+    if n = 4 { mov 4, r }
+    if n = 5 { mov 5, r }
+    if n = 6 { mov 6, r }
+}
+
+function start {
+    call four(1, 2, 0, 0.5)
+    call test_middle(1, 2, 0, 0.5)
+    call test_last(1, 2, 0, 0.5)
+    call memory(1, 2, 0, 0.5)
+    call pointer(1, 2, 0, 0.5)
+    call decimal(1, 2, 0, 0.5)
+    call below(1, 2, 0, 0.5)
+    call both(1, 2, 0, 0.5)
+    call same_and(1, 2, 0, 0.5)
+    call two_registers(1, 2, 0, 0.5)
+    call calls(1, 2, 0, 0.5)
+    call calls_last(1, 2, 0, 0.5)
+    call other_reg(1, 2, 0, 0.5)
+    call other_place(1, 2, 0, 0.5)
+    call sets_two(1, 2, 0, 0.5)
+    call a_register(1, 2, 0, 0.5)
+    call adds(1, 2, 0, 0.5)
+    call leaves(1, 2, 0, 0.5)
+    call empty(1, 2, 0, 0.5)
+    call empty_last(1, 2, 0, 0.5)
+    call item(1, 2, 0, 0.5)
+    call item_sum(1, 2, 0, 0.5)
+    call separate(1, 2, 0, 0.5)
+    call exit(0)
+}

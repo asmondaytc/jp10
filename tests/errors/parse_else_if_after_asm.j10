@@ -1,0 +1,22 @@
+# Below an asm block's lines else if does not end it.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function f {
+    mov 0, r
+    if n = 1 {
+        asm {
+            nop
+        } else if n = 2 {
+        mov 2, r
+    }
+}
+
+function start {
+    call exit(0)
+}

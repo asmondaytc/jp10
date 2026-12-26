@@ -372,6 +372,8 @@ static Node *gen_decimal_node(void)
     return n;
 }
 
+static Node *gen_if(int depth);
+
 static Node *gen_node(int depth)
 {
     unsigned r = rnd(100);
@@ -450,31 +452,8 @@ static Node *gen_node(int depth)
             gen_list(&n->other, depth + 1);
         return n;
     }
-    if (r < 72) {
-        int i;
-
-        n = new_node(K_IF);
-        n->ntests = 2 + (int)rnd(3);
-        n->joint = (int)rnd(2);
-        n->group = n->ntests >= 3 && rnd(2) ? n->ntests - 2 : n->ntests;
-        for (i = 0; i < n->ntests; i++) {
-            Test *t = &n->tests[i];
-
-            t->rel = (int)rnd(6);
-            t->a = wide();
-            t->b = rnd(3) == 0 ? -1 : wide();
-            t->kb = (int)rnd(9);
-            if (rnd(4) == 0 && t->b >= 0) {     /* a constant on the left */
-                t->ka = (int)rnd(9);
-                t->a = -1;
-            }
-        }
-        n->has_else = (int)rnd(2);
-        gen_list(&n->body, depth + 1);
-        if (n->has_else)
-            gen_list(&n->other, depth + 1);
-        return n;
-    }
+    if (r < 72)
+        return gen_if(depth);
     if (r < 84) {
         n = new_node(K_LOOP);
         if (rnd(3) == 0)
@@ -530,6 +509,36 @@ static Node *gen_node(int depth)
     return n;
 }
 
+static Node *gen_if(int depth)
+{
+    int i;
+    Node *n;
+
+    n = new_node(K_IF);
+    n->ntests = 2 + (int)rnd(3);
+    n->joint = (int)rnd(2);
+    n->group = n->ntests >= 3 && rnd(2) ? n->ntests - 2 : n->ntests;
+    for (i = 0; i < n->ntests; i++) {
+        Test *t = &n->tests[i];
+
+        t->rel = (int)rnd(6);
+        t->a = wide();
+        t->b = rnd(3) == 0 ? -1 : wide();
+        t->kb = (int)rnd(9);
+        if (rnd(4) == 0 && t->b >= 0) {     /* a constant on the left */
+            t->ka = (int)rnd(9);
+            t->a = -1;
+        }
+    }
+    n->has_else = (int)rnd(2);
+    gen_list(&n->body, depth + 1);
+    if (n->has_else && depth < 3 && rnd(3) == 0)        /* another if alone */
+        add(&n->other, gen_if(depth + 1));
+    else if (n->has_else)
+        gen_list(&n->other, depth + 1);
+    return n;
+}
+
 static void gen_list(List *l, int depth)
 {
     int count = 1 + (int)rnd(depth == 0 ? 6 : 3), i;
@@ -569,11 +578,26 @@ static void write_operand(FILE *f, int name, int k)
         fprintf(f, "%s", names[name].name);
 }
 
-/* The blocks of a jump, fit or if: { A } [else { B }] */
+/* The blocks of a jump, fit or if: { A } [else { B }].  An if that is all there
+ * is in B is an else if every other time, which is the same. */
+static int no_indent;           /* the next node goes on in this line */
+
+static void write_node(FILE *f, Node *n, int d);
+
 static void write_blocks(FILE *f, const Node *n, int d)
 {
     write_list(f, &n->body, d + 1);
     indent(f, d);
+    if (n->has_else && n->other.n == 1 && n->other.items[0]->kind == K_IF) {
+        static int turn;
+
+        if (turn++ % 2 == 0) {
+            fprintf(f, "} else ");
+            no_indent = 1;
+            write_node(f, n->other.items[0], d);        /* its } closes both */
+            return;
+        }
+    }
     if (n->has_else) {
         fprintf(f, "} else {\n");
         write_list(f, &n->other, d + 1);
@@ -587,7 +611,9 @@ static void write_node(FILE *f, Node *n, int d)
     int i;
 
     n->offset = ftell(f);
-    indent(f, d);
+    if (!no_indent)
+        indent(f, d);
+    no_indent = 0;
     switch (n->kind) {
     case K_MOVK: fprintf(f, "mov %d, %s\n", n->k, names[n->a].name); break;
     case K_MOV:  fprintf(f, "mov %s, %s\n", names[n->a].name, names[n->b].name); break;

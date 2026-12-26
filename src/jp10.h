@@ -661,6 +661,8 @@ typedef struct Stmt {
 
     /* S_IF */
     Cond *cond;
+    int in_chain;               /* all there is in the else of another if: an
+                                   else if, or one by hand (check.c) */
 
     /* Filled in by check.c: */
     Decl *decl;                 /* S_CALL */

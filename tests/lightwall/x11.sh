@@ -21,6 +21,7 @@ fail() {
     echo "FAIL lightwall's window: $1 ($KIND build)"
     shift
     printf '%s\n' "$@" | sed 's/^/      /'
+    [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
 }
 
 . "$(dirname "$0")/../gone.sh"
@@ -29,13 +30,12 @@ xvfb=$!
 game=
 trap 'kill $xvfb $game 2> /dev/null' EXIT
 trap 'exit 1' HUP INT TERM
-# until COMMAND works, ten seconds at most (X11_TRIES: fewer, for a copy
-# that is broken and will never do it)
+# until COMMAND works, ten seconds at most
 await() {
     waited=0
     until "$@" > /dev/null 2>&1; do
         waited=$((waited + 1))
-        [ $waited -lt "${X11_TRIES:-200}" ] || return 1
+        [ $waited -lt 200 ] || return 1
         sleep 0.05
     done
 }

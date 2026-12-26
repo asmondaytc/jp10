@@ -26,8 +26,6 @@ T=$(cd "$(dirname "$0")" && pwd)
 export LC_ALL=C.UTF-8
 others=
 trap 'kill $others $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home"' EXIT
-wrong=
-tell() { wrong="$wrong|$*"; }
 result() {      # WHAT: did all go well since the last one?
     if [ -z "$wrong" ]; then pass "$1"; else fail "$1" "$(printf '%s' "${wrong#|}" | tr '|' '\n' | head -20)"; fi
     wrong=
@@ -130,7 +128,7 @@ if command -v tmux > /dev/null; then
             $tm capture-pane -p -J -S - -t s$n 2> /dev/null | expand | sed 's/ *$//' > "$W/tmux"
             [ -s "$W/ours" ] && cmp -s "$W/ours" "$W/tmux" && break
             k=$((k + 1))
-            [ $k -lt 20 ] || { tell "text $n: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
+            [ $k -lt 20 ] || { wrong="$wrong|text $n: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
             sleep 0.05
         done
     done
@@ -466,7 +464,7 @@ if command -v tmux > /dev/null; then
         k=0
         until $tm capture-pane -p -S - -t s$n 2> /dev/null | ends > "$W/tmux" && cmp -s "$W/ours" "$W/tmux"; do
             k=$((k + 1))
-            [ $k -lt 20 ] || { tell "text $n, $sizes: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
+            [ $k -lt 20 ] || { wrong="$wrong|text $n, $sizes: $(diff "$W/tmux" "$W/ours" | head -6 | tr '\n' '|')"; break; }
             sleep 0.05
         done
     done

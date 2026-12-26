@@ -68,7 +68,7 @@ mov 1, a
 mov 2, b
 ```
 
-**4. `} else {` goes on one line.**
+**4. `} else {` goes on one line,** and so does `} else if TEST {`. There is no `elif`.
 
 ```j10 wrong else_line
 }
@@ -78,6 +78,8 @@ else {
 ```
 
 ```j10
+} else if n < 0 {
+    call print("below zero\n")
 } else {
     call print("not zero\n")
 }
@@ -185,7 +187,7 @@ call print_text("\n")
 call print_end()
 ```
 
-**12. Use a table, not a long chain.** There is no `else if` and no `switch`. The chain works; the table is one line, however long it gets.
+**12. Use a table, not a long chain.** There is no `switch`. A chain works, of `if`s or of `else if`s; the table is one line, however long it gets. 5 `else if` branches that only set one place get a warning that says so.
 
 ```j10 wrong chain
 if month = 0 { mov 31, long }

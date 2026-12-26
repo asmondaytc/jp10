@@ -1,0 +1,8 @@
+# The warning comes for each branch that 5 follow.
+file check.c
+old
+        if (!s->in_chain)
+            check_chain(ctx, s);
+new
+        check_chain(ctx, s);
+end

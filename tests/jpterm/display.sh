@@ -13,6 +13,14 @@ fail() {
     echo "FAIL $WHO: $1 ($KIND build)"
     shift
     printf '%s\n' "$@" | sed 's/^/      /'
+    [ "$JP10_BROKEN" != 1 ] || exit 0   # a broken copy: that is enough
+}
+# What is wrong in a check that has many parts, for its fail to say; a broken
+# copy stops at the first
+wrong=
+tell() {
+    wrong="$wrong|$*"
+    [ "$JP10_BROKEN" != 1 ] || fail "$(printf '%s\n' "$*" | head -1)" "$*"
 }
 # A tmux that does not start is no fault of jpterm's: does "$tm", tmux with its
 # socket and settings, run a session?  If not, WHAT is skipped, with what it said.
@@ -28,13 +36,11 @@ show=
 # (-9: a broken copy may take no notice of less)
 trap 'kill $servers 2> /dev/null; [ -z "$show" ] || kill -9 $show 2> /dev/null; rm -rf "$W/home"' EXIT
 trap 'exit 1' HUP INT TERM
-await() {       # until COMMAND works, ten seconds at most (two for a broken copy)
-    tries=${TRIES:-200}
-    [ "$JP10_BROKEN" = 1 ] && tries=40
+await() {       # until COMMAND works, ten seconds at most
     waited=0
     until "$@" > /dev/null 2>&1; do
         waited=$((waited + 1))
-        [ $waited -lt $tries ] || return 1
+        [ $waited -lt ${TRIES:-200} ] || return 1
         sleep 0.05
     done
 }

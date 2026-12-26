@@ -414,6 +414,18 @@ static void label(Lower *L, int line, const char *name)
     add_step(L, s);
 }
 
+/* The jump that ends a block before an else.  It has the line of the instruction
+ * before it, so that the line of the else begins at what the else does: gdb sees
+ * only where a line begins (docs/papers/else-if.md). */
+static void jump_out(Lower *L, const char *to)
+{
+    int i = L->f->nsteps - 1;
+
+    while (i > 0 && L->f->steps[i].kind == L_LABEL)
+        i--;
+    jump(L, L->f->steps[i].line, "jmp", to);
+}
+
 /* A label name such as start_loop1 or start_loop1_end. */
 static char *label_name(Lower *L, const char *kind, int number, const char *suffix)
 {
@@ -2561,7 +2573,7 @@ static void lower_stmt(Lower *L, Stmt *s)
             jump(L, s->line, s->jump, other);
             lower_block(L, &s->body);
             if (!always_leaves(&s->body))
-                jump(L, s->else_line, "jmp", skip);
+                jump_out(L, skip);
             label(L, s->else_line, other);
             lower_block(L, &s->other);
             label(L, s->other.close_line, skip);
@@ -2644,7 +2656,7 @@ static void lower_stmt(Lower *L, Stmt *s)
         lower_block(L, &s->body);
         if (s->has_else) {
             if (!always_leaves(&s->body))
-                jump(L, s->else_line, "jmp", end);
+                jump_out(L, end);
             label(L, s->else_line, other);
             junk(L, s->else_line, s->xscratch);
             lower_block(L, &s->other);

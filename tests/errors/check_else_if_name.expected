@@ -1,0 +1,4 @@
+tests/errors/check_else_if_name.j10:30: warning: 5 branches here compare n with a constant, only to set r
+    A table in data does it in one line, as in: mov table[n], r
+tests/errors/check_else_if_name.j10:34: error: m has no value here: rdi holds n
+    m and n are two names for rdi.  It came in holding n.

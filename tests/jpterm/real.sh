@@ -172,7 +172,7 @@ done
 
 # ----------------------------------------------------------------------
 elif [ "$PART" = shut ]; then
-said=
+wrong=
 none_left() { [ -z "$(ps -o pid= -s "$sid")" ]; }
 two() { [ "$(ps -o pid= -s "$sid" | wc -l)" -ge 2 ]; }
 for one in 'yes' 'sleep 100 | cat' './menu' 'cat' '/usr/bin/vi -u NONE -i NONE -n sample.c' '/usr/bin/less sample.c'; do
@@ -185,16 +185,16 @@ for one in 'yes' 'sleep 100 | cat' './menu' 'cat' '/usr/bin/vi -u NONE -i NONE -
     sid=$(pgrep -P "$show")
     xdotool type --delay 4 -- " $one"
     xdotool key Return
-    await two || said="$said $one: it did not start."
+    await two || tell "$one: it did not start."
     sleep 0.2
-    quit || said="$said $one: status $status."
-    await none_left || said="$said $one: left $(ps -o args= -s "$sid" | tr '\n' ';')."
-    [ ! -s "$W/err" ] || said="$said $one: $(cat "$W/err")."
+    quit || tell "$one: status $status."
+    await none_left || tell "$one: left $(ps -o args= -s "$sid" | tr '\n' ';')."
+    [ ! -s "$W/err" ] || tell "$one: $(cat "$W/err")."
 done
-if [ -z "$said" ]; then
+if [ -z "$wrong" ]; then
     pass "the window closed while yes, a pipe, menu, cat, vi or less runs in bash: it ends with 0, and none of them is left"
 else
-    fail "the window closed while a program runs" "$said"
+    fail "the window closed while a program runs" "$wrong"
 fi
 
 # ----------------------------------------------------------------------

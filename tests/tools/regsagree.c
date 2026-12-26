@@ -20,7 +20,9 @@
  *                    for that jump.
  *
  * Lines straight after fit are left out, because fit must be followed
- * by its jump.  It prints how many it compared, or each disagreement, and
+ * by its jump, and those that begin with } else and go on after it, as in
+ * } else if n = 1 {: what is put in before one stands in the branch above
+ * (--paths, below, has them).  It prints how many it compared, or each disagreement, and
  * exits 1 if there was one.
  *
  * For speed, jp10 regs answers for every line of FILE in one run ("JP10
@@ -370,6 +372,13 @@ static void one_file(const char *file)
             continue;       /* no statement here, or the function's first line */
         if (strstr(out, "\tfit\t") != NULL)
             continue;       /* straight after fit */
+        {
+            const char *s = lines[line - 1] + strspn(lines[line - 1], " \t");
+
+            if (strncmp(s, "} else if ", 10) == 0
+                || (strncmp(s, "} else { ", 9) == 0 && strchr("#\n", s[9 + strspn(s + 9, " \t")]) == NULL))
+                continue;
+        }
         if (nstmt++ % every != 0 && line % 50 != 0)
             continue;       /* --every: the first statement, then every Nth */
         if (!in_part(line))

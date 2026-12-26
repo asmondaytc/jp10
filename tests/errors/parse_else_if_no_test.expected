@@ -1,0 +1,2 @@
+tests/errors/parse_else_if_no_test.j10:14: error: expected a value to compare, found '{'
+    It can be a number, a constant sum, a variable, a string in a call, or a text name's .len.

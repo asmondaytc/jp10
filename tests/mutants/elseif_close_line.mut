@@ -1,0 +1,8 @@
+# The end of the chain is taken to be where its last if begins.
+file parse.c
+old
+        s->other.close_line = inner->has_else ? inner->other.close_line
+                                              : inner->body.close_line;
+new
+        s->other.close_line = t->line;
+end

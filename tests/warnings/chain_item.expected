@@ -1,0 +1,2 @@
+tests/warnings/chain_item.j10:29: warning: 5 branches here compare n with a constant, only to set cells[...]
+    A table in data does it in one line, as in: mov table[n], cells[...]

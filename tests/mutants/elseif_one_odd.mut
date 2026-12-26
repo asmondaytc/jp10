@@ -1,0 +1,10 @@
+# One branch that does something else does not matter.
+file check.c
+old
+        if (!chain_test(one->cond, &reg) || !chain_block(&one->body, &to))
+            return;
+        n++;
+new
+        if (chain_test(one->cond, &reg) && chain_block(&one->body, &to))
+            n++;
+end

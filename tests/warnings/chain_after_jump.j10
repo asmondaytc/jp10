@@ -1,0 +1,49 @@
+# After the block of a jump the chain begins at its first if.
+program after_jump
+
+const   FIVE = 5
+
+struct  Pair { x: i64, y: i64 }
+
+data    v : i64 = 0
+        cells : i64[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }
+        half : f64 = 0.5
+        p : Pair = { x = 0 }
+
+text    help = "help"
+
+functions
+    f(rdi n: i64)
+        changes rax, r11, v, cells, p, half
+    start()
+
+code
+function f {
+    regs  rax r : i64
+
+    mov 0, r
+    mov r, v
+    mov r, cells[0]
+    mov r, p.x
+    mov 1.5, half
+    cmp 9, n
+    je {
+        inc r
+    } else if n = 1 {
+        mov 1, r
+    } else if n = 2 {
+        mov 2, r
+    } else if n = 3 {
+        mov 3, r
+    } else if n = 4 {
+        mov 4, r
+    } else if n = 5 {
+        mov 5, r
+    }
+    add r, v
+}
+
+function start {
+    call f(1)
+    call exit(0)
+}

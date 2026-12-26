@@ -1,0 +1,22 @@
+# An else if goes on the line of the } before it.
+program p
+
+functions
+    f(rdi n: i64)
+        returns rax r: i64
+    start()
+
+code
+function f {
+    mov 0, r
+    if n = 1 {
+        mov 1, r
+    }
+    else if n = 2 {
+        mov 2, r
+    }
+}
+
+function start {
+    call exit(0)
+}

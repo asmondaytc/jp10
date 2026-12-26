@@ -295,6 +295,12 @@ static void body(int d, int depth, int in_pair)
                 fprintf(out, is_x(a) ? "ja {\n" : "jg {\n");
                 body(d + 1, depth + 1, in_pair);
                 indent(d);
+                if (rnd(2)) {
+                    fprintf(out, is_x(a) ? "} else if %s > %u.5 {\n" : "} else if %s = %u {\n",
+                            name(a), rnd(1000));
+                    body(d + 1, depth + 1, in_pair);
+                    indent(d);
+                }
                 fprintf(out, "} else {\n");
                 body(d + 1, depth + 1, in_pair);
                 indent(d);

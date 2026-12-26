@@ -1,0 +1,190 @@
+# else if: every branch of a chain is taken, then its last else, and none.
+program elseif
+use print
+
+const   TWO = 2
+
+data    seen : i64[4] = { 0, 0, 0, 0 }
+
+functions
+    with_else(rdi n: i64)
+        returns rax r: i64
+    without(rdi n: i64)
+        returns rax r: i64
+    leaves(rdi n: i64)
+        returns rax i64
+    after_jump(rdi n: i64)
+        returns rax r: i64
+    in_loop(rdi n: i64)
+        returns rax r: i64
+        changes rcx
+    of_memory(rdi n: i64)
+        returns rax r: i64
+        uses    seen
+        changes r11
+    of_decimals(xmm0 x: f64)
+        returns rax r: i64
+        changes xmm15
+    inside(rdi n: i64, rsi m: i64)
+        returns rax r: i64
+    start()
+
+code
+function with_else {
+    if n = 1 {
+        mov 10, r
+    } else if n = TWO || n = 3 {
+        mov 20, r
+    } else if n > 5 && n < 8 {
+        mov 30, r
+    } else {
+        mov 40, r
+    }
+}
+
+function without {
+    mov 9, r
+    if n = 1 { mov 1, r } else if n = 2 { mov 2, r } else if n = 3 { mov 3, r }
+}
+
+function leaves {
+    if n = 1 {
+        return 100
+    } else if n = 2 {
+        return 200
+    } else if n = 3 {
+        trap
+    } else {
+        return 300
+    }
+}
+
+function after_jump {
+    cmp 5, n
+    jne {
+        mov 5, r
+    } else if n = 1 {
+        mov 1, r
+    } else {
+        mov 0, r
+    }
+}
+
+function in_loop {
+    regs  rcx k : i64
+
+    mov 0, r
+    mov 0, k
+    loop {
+        inc k
+        if k = 2 {
+            continue
+        } else if k = n {
+            break
+        } else if k > 9 {
+            preserve rcx {
+                mov 1000, k
+                add k, r
+            }
+            return
+        }
+        add k, r
+    }
+}
+
+function of_memory {
+    if seen[n] = 7 {
+        mov 7, r
+    } else if seen[n] = 5000000000 {
+        mov 8, r
+    } else if seen[1] = 6 {
+        mov 6, r
+    } else {
+        mov 0, r
+    }
+}
+
+function of_decimals {
+    if x < 0.5 {
+        mov 1, r
+    } else if x = 0.5 {
+        mov 2, r
+    } else if x > 2.5 {
+        mov 3, r
+    } else {
+        mov 4, r
+    }
+}
+
+function inside {
+    if n = 1 {
+        if m = 1 {
+            mov 11, r
+        } else if m = 2 {
+            mov 12, r
+        } else {
+            mov 13, r
+        }
+    } else if n = 2 {
+        mov 20, r
+    } else { if m = 1 { mov 31, r } else if m = 2 { mov 32, r } else { mov 33, r } }
+}
+
+function start {
+    regs  rbx n : i64
+          r12 r : i64
+
+    mov 1, n
+    loop {
+        mov with_else(n), r
+        call print(r, " ")
+        mov without(n), r
+        call print(r, " ")
+        mov after_jump(n), r
+        call print(r, " ")
+        mov in_loop(n), r
+        call print(r, "\n")
+        inc n
+        cmp 8, n
+    } jle
+    mov leaves(1), r
+    call print(r, " ")
+    mov leaves(2), r
+    call print(r, " ")
+    mov leaves(4), r
+    call print(r, "\n")
+    mov 7, seen[0]
+    mov 6, seen[1]
+    mov 5000000000, r
+    mov r, seen[2]
+    mov 0, n
+    loop {
+        mov of_memory(n), r
+        call print(r, " ")
+        inc n
+        cmp 3, n
+    } jle
+    mov 0, seen[1]
+    mov of_memory(3), r
+    call print(r, "\n")
+    mov of_decimals(0.25), r
+    call print(r, " ")
+    mov of_decimals(0.5), r
+    call print(r, " ")
+    mov of_decimals(3.0), r
+    call print(r, " ")
+    mov of_decimals(2.5), r
+    call print(r, "\n")
+    mov 1, n
+    loop {
+        mov inside(n, 1), r
+        call print(r, " ")
+        mov inside(n, 2), r
+        call print(r, " ")
+        mov inside(n, 3), r
+        call print(r, "\n")
+        inc n
+        cmp 3, n
+    } jle
+    call exit(0)
+}
