@@ -1,0 +1,23 @@
+# Two functions that call each other, and one alone (used by usering.j10).
+library ring
+
+data    kept : i64 = 0
+
+functions
+    public ping()
+        changes kept
+    pong()
+        changes kept
+    public other()
+
+code
+function ping { call pong() }
+function pong { call ping() }
+function other {
+    regs  rcx n : i64
+
+    preserve rcx {
+        mov 1, n
+        add n, n
+    }
+}

@@ -1,0 +1,42 @@
+# A function that calls itself changes the registers it loads the arguments into, and
+# needs them in its list: no warning.  What only the list of that call says it
+# changes is not needed: a warning.
+program warn
+
+functions
+    # the only write to rdi loads the argument
+    load(rdi n: i64)
+        changes rdi
+
+    # a whole number and a decimal change places, through r11
+    swap(rdi n: i64, xmm1 x: f64)
+        changes rdi, xmm1, r11
+
+    # n is in rdi already, and nothing is written there
+    stays(rdi n: i64)
+        changes rdi, rcx
+
+    start()
+
+code
+function load {
+    if n = 0 { return }
+    call load(0)
+}
+
+function swap {
+    if n = 0 { return }
+    call swap(x as i64, n as f64)
+}
+
+function stays {
+    if n = 0 { return }
+    call stays(n)
+}
+
+function start {
+    call load(4)
+    call swap(4, 0.5)
+    call stays(4)
+    call exit(0)
+}

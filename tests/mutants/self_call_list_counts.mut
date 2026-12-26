@@ -1,0 +1,7 @@
+# A function changes what only its own list says it changes.
+file regcheck.c
+old
+    int counts = !in_group(w->func, d);
+new
+    int counts = in_group(w->func, d) || 1;
+end

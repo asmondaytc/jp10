@@ -1,0 +1,2 @@
+tests/errors/check_self_call_unlisted.j10:12: error: line 12 changes rdi, which is not in the changes of load, and nothing puts rdi back before the closing } on line 13
+    List rdi in changes, or preserve it and restore it before every way out.

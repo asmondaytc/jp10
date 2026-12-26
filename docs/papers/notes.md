@@ -60,11 +60,42 @@ What two warnings of today find: `rate is in the uses of f, but f never reads it
 
 - a name in both lists that is never read gives the warning about both lists, and no note;
 - a register that `preserve` or `restore` puts back was written, so it has its own warning, and no note;
-- what a called function uses or changes counts for the caller;
+- what a called function uses or changes counts for the caller, but inside a circle of calls only what is really touched (below);
 - the lists of an `asm` block are trusted, and give no note;
 - in a library, only for functions the program reaches.
 
 **The warnings stay.** They are printed by `check`, `build`, `run` and `asm` as today, and the note is counted as well.
+
+#### Functions that call themselves, and each other
+
+*Built for the two warnings on December 25, 2026. The notes follow the same rules.*
+
+When `f` calls `g`, what `g` lists counts for `f`. When `g` calls `f` as well, each list would be the reason for the other, and an entry that nobody needs would never be found. So such functions are looked at together.
+
+- **A group** is every function that can reach the others and be reached by them, through calls, inside one file. A function that calls itself, and one in no circle, is a group of one. These make a path from `f`: a `call`, a `mov` or a `return` with a call, a call in a test, and a callback of the program handed to C. A call of a function that never returns makes none.
+- **What a function does itself counts:** its instructions, its `asm` blocks, and its calls out of the group, with all that those functions list.
+- **A call inside the group,** of the function itself too, counts for less. Its own work does count: loading an argument into its register, unless it is there already; making one wider in its register; the `r11` that carries one between an `xmm` register and a whole-number one; and the register the result comes back in. What the called function *lists* counts only where that function was found to touch it.
+- **It is worked out from below:** first what each does itself, then what comes through the calls inside the group, again and again, until nothing is added. This is for registers in `changes`, for variables in `changes`, and for variables in `uses`, each apart. What is left over is not needed, and all of it can come off together.
+- **What is an error stays one.** An entry that a called function lists has to be in the caller's list, inside a group as anywhere else.
+- **A register that `preserve` or `restore` puts back** gets that warning as before, when it is touched at all. When it is not, it gets this one.
+
+**The words.** The first line of each warning is as always. The second names every function of the group that has the entry without need, as the program is refused when only one list loses it:
+
+```text
+rcx is in the changes of even, but even never changes it
+    Remove it from the lists of even and odd together, as they call each other.
+total is in the changes of even, but even never changes it
+    Remove it from the lists of even and odd together, as they call each other, or move it to uses if even only reads it.
+rate is in the uses of even, but even never reads it
+    Remove it from the lists of even and odd together, as they call each other.
+```
+
+- The names are in the order of the file: `X and Y`, `X, Y and Z`, `W, X, Y and Z`. With more than four, the first four and how many are left: `f1, f2, f3, f4 and 3 more`.
+- When only one function of the group has it without need, the line is today's: `Remove it from the list.`
+
+**The order.** A group of one gives its warnings where it always did. A larger group gives them when the last of its functions has been checked: function by function in the order of the file, and for each its `uses`, then the variables in its `changes`, then its registers. A program with a mistake stops at it, so a group that is not finished says nothing. In a library, each function keeps its own warnings until the program is known to reach it.
+
+The tests are `tests/warnings/changes_self_call_args.j10`, `changes_mutual.j10` and `tests/lists/`: `random.awk` writes functions in circles, and works out by paths what may come off.
 
 ### asks never asked
 

@@ -1089,6 +1089,33 @@ check_elseif() {            # JP10
     check_elseif_runs "$1" && check_elseif_lines "$1" && check_elseif_says "$1" && check_elseif_ways "$1"
 }
 
+# What the lists of functions that call each other do not need: random circles of
+# them get the warnings that tests/lists/random.awk works out, no more and no fewer;
+# with all of it off the lists jp10 takes the program, and with one more off not.
+# In a library the program has to reach them; and a callback can be in a circle.
+check_lists() {             # JP10 [SEEDS]
+    mkdir -p "$OUT/lists"
+    cp tests/lists/*.j10 "$OUT/lists/"
+    for seed in $(seq 1 "${2:-20}"); do
+        l=$OUT/lists
+        rm -f "$l/less.j10"
+        awk -v seed="$seed" -v dir="$l" -f tests/lists/random.awk
+        $1 check "$l/p.j10" 2> "$l/err" || { why="lists $seed: $(grep error "$l/err")"; return 1; }
+        sed -n 's/.*j10:\([0-9]*\): warning: \([a-z0-9]*\) is in the [a-z]* of \(f[0-9]*\), but f[0-9]* never .*/\1 \2 \3/p' "$l/err" | sort > "$l/got"
+        sort "$l/want" | cmp -s - "$l/got" || { why="lists $seed: $(sort "$l/want" | diff - "$l/got" | head -3 | tr '\n' ' ')"; return 1; }
+        $1 check "$l/off.j10" 2> "$l/err" || { why="lists $seed, all off: $(grep error "$l/err")"; return 1; }
+        if [ -f "$l/less.j10" ] && $1 check "$l/less.j10" 2> /dev/null; then
+            why="lists $seed: taken with one entry too few"; return 1
+        fi
+    done
+    [ -z "$($1 check "$OUT/lists/usering.j10" 2>&1)" ] || { why="a library's circle that nothing reaches gets a warning"; return 1; }
+    sed -i 's/call other()/call ping()/' "$OUT/lists/usering.j10"
+    [ "$($1 check "$OUT/lists/usering.j10" 2>&1 | grep -c 'kept is in the changes of p[io]ng, but')" = 2 ] \
+        || { why="a library's circle that the program reaches gets other warnings"; return 1; }
+    [ "$($1 check "$OUT/lists/callback.j10" 2>&1 | sed -n 's/.*warning: \(.*\), but.*/\1/p' | tr '\n' '.')" = "idle is in the changes of back.idle is in the changes of again." ] \
+        || { why="a callback in a circle: $($1 check "$OUT/lists/callback.j10" 2>&1 | head -1)"; return 1; }
+}
+
 # ------------------------------------------------------------------
 # 5. Agreement with C
 # ------------------------------------------------------------------
@@ -1667,6 +1694,11 @@ for src in tests/warnings/*.j10; do
     fi
     rm -f "$name"
 done
+if check_lists "$JP10" $(q 60 400); then
+    ok "functions that call each other: what their lists do not need, in $(q 60 400) random programs, a library and with a callback"
+else
+    bad "functions that call each other: what their lists do not need" "$why"
+fi
 
 fi      # section 7
 
@@ -2000,6 +2032,7 @@ check_errors() {
     done
     for src in tests/warnings/*.j10; do
         $1 check "$src" > /dev/null 2> "$OUT/err.out" || { why="${src#tests/warnings/} is refused"; return 1; }
+        cmp -s "$OUT/err.out" "${src%.j10}.expected" || { why="${src#tests/warnings/} gives another warning"; return 1; }
     done
     return 0
 }
@@ -2248,7 +2281,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif lists runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2258,7 +2291,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */lists_*) first=lists ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac

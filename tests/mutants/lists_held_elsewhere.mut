@@ -1,0 +1,7 @@
+# A library's warnings about a circle come though nothing reaches it.
+file check.c
+old
+            hold_warnings(held != NULL ? &g->warnings : NULL);
+new
+            (void)g;
+end

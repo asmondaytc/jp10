@@ -1,0 +1,7 @@
+# A callback of the same circle counts for all it lists.
+file check.c
+old
+                in_group_call(vw, cb);
+new
+                (void)cb;
+end

@@ -1,0 +1,11 @@
+# What a function of a circle changes goes on to one caller only.
+file check.c
+old
+                more |= add_touched(f, f->var_calls[i]);
+        }
+    } while (more);
+new
+                more |= add_touched(f, f->var_calls[i]);
+        }
+    } while (more < 0);
+end

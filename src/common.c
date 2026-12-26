@@ -63,9 +63,12 @@ void error_at(const char *file, int line, const char *fmt, ...)
  * text here instead of printing it. */
 static char **held_warnings;
 
-void hold_warnings(char **into)
+char **hold_warnings(char **into)
 {
+    char **before = held_warnings;
+
     held_warnings = into;
+    return before;
 }
 
 void warning_at(const char *file, int line, const char *fmt, ...)

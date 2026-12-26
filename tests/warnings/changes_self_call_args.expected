@@ -1,0 +1,4 @@
+tests/warnings/changes_self_call_args.j10:17: warning: rdi is in the changes of stays, but stays never changes it
+    Remove it from the list.
+tests/warnings/changes_self_call_args.j10:17: warning: rcx is in the changes of stays, but stays never changes it
+    Remove it from the list.

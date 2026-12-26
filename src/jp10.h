@@ -47,9 +47,10 @@ void error_at(const char *file, int line, const char *fmt, ...);
  */
 void warning_at(const char *file, int line, const char *fmt, ...);
 
-/* Hold back warnings (stage 7): until hold_warnings(NULL), each one is
+/* Gives back where they went before.
+ * Hold back warnings (stage 7): until hold_warnings(NULL), each one is
  * added to the text at *into instead of being printed. */
-void hold_warnings(char **into);
+char **hold_warnings(char **into);
 
 /* An error that belongs to no source line, such as a missing file. */
 void error_plain(const char *fmt, ...);
@@ -706,7 +707,8 @@ typedef struct Stmt {
 } Stmt;
 
 /* A function body in the code section: function start { ... } */
-typedef struct FuncDef {
+typedef struct FuncDef FuncDef;
+struct FuncDef {
     char *name;
     int line;           /* the line of "function name {" */
     int end_line;       /* the line of the closing } */
@@ -722,7 +724,23 @@ typedef struct FuncDef {
     int checked;        /* checked (every function is, from stage 7) */
     char *warnings;     /* in a library: its warnings, kept until it is
                            known whether a program reaches it */
-} FuncDef;
+
+    /* Functions that call each other in a circle, and each other one alone:
+     * what a list of its own group says is no change by itself, so what is
+     * not needed in their lists is worked out for all of them together
+     * (check.c, "What the lists do not need"). */
+    FuncDef *group;         /* the first of its group, in the file's order */
+    FuncDef *next;          /* the next one of the group, or NULL */
+    int left;               /* the first: how many are not checked yet */
+    int touched[REG_COUNT];     /* the registers it changes */
+    int put_back[REG_COUNT];    /* ... but has back at every way out */
+    int *read_uses;             /* each uses entry: it is read */
+    int *wrote_changes;         /* each changes variable: it is written */
+    FuncDef **reg_calls;    /* the calls inside the group, for registers */
+    int nreg_calls;
+    FuncDef **var_calls;    /* ... and for variables, callbacks for C too */
+    int nvar_calls;
+};
 
 /* A table of the names in one of a program's lists, so that check.c finds one
  * without going through the list: lib/ files made by jp10 header have
@@ -799,6 +817,10 @@ void check_program(Program *prog);
 /* regcheck.c: follow every path of a function for registers and flags.
  * check.c calls it once for each function, after its own checks. */
 void regcheck_function(Program *prog, FuncDef *f);
+
+/* Whether d is in the group of f, and so a call that adds no change itself. */
+int in_group(const FuncDef *f, const Decl *d);
+void add_group_call(FuncDef ***list, int *n, FuncDef *f);
 
 /* The most numbers and pointers one function may keep on its stack: the
  * check keeps a note on each, in every copy of what it knows. */

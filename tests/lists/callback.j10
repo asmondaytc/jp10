@@ -1,0 +1,29 @@
+# A callback that hands itself to C again, through another function: a circle too.
+# one is changed; idle is not, though both list it.
+program callback
+use cring
+
+data    one  : i64 = 0
+        idle : i64 = 0
+
+functions
+    callback back()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, idle
+    again()
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, xmm0-xmm15, one, idle
+    start()
+
+code
+function back {
+    if one = 0 {
+        mov 1, one
+        call again()
+    }
+}
+
+function again { call atexit(back) }
+
+function start {
+    call again()
+    call exit(0)
+}
