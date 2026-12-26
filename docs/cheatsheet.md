@@ -238,6 +238,7 @@ use gtk3                                 # windows, buttons, text: docs/gtk.md
 | `jp10 notes FILE` | What the program has and does not need: the `3 notes` after a build |
 | `jp10 users NAME [FOLDER ...]` | Where a library's public NAME is used |
 | `jp10 public LIBRARY` | A library's public declarations |
+| `jp10 instructions` | Its instructions, jumps and other words, for programs to read |
 | `jp10 learn FILE.c` | C as gcc compiled it, in JP10 |
 | `jp10 header NAME HEADER [PKG]` | A description file for a C library |
 | `jp10 header --again FILE` | That description file again, for the version installed |

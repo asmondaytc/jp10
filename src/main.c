@@ -1023,6 +1023,7 @@ static void usage(void)
           "       jp10 notes FILE                         what the program has and does not need\n"
           "       jp10 upgrade FILE                       write ask for the system calls in it\n"
           "       jp10 asks [--check] FILE                all a program may ask the kernel for\n"
+          "       jp10 instructions                       the words of JP10, for programs to read\n"
           "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
           "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
@@ -1153,6 +1154,15 @@ int main(int argc, char **argv)
         check_program(prog);
         public_report(prog, stdout);
         change_notes(argv[2], NULL, stdout);
+        return 0;
+    }
+    /* jp10 instructions (2.0): what jp10 knows of its words */
+    if (argc >= 2 && strcmp(argv[1], "instructions") == 0) {
+        if (argc != 2)
+            usage();
+        instructions_report(stdout);
+        if (fflush(stdout) != 0 || ferror(stdout))
+            error_plain("cannot write the instructions\nCheck that the disk is not full.");
         return 0;
     }
     /* jp10 names FILE (stage 6) */

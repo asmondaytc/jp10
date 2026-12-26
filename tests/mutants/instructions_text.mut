@@ -1,0 +1,7 @@
+# jp10 instructions gives the text of the next word.
+file instr.c
+old
+            return does[i][1];
+new
+            return does[(i + 1) % (sizeof does / sizeof does[0])][1];
+end

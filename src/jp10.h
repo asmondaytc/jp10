@@ -876,6 +876,44 @@ int change_notes(const char *path, const char *only, FILE *out);
 void where_report(const Program *prog, int line, const char *name, FILE *out);
 
 /* ------------------------------------------------------------------ */
+/* instr.c - jp10 instructions (docs/papers/instructions.md)          */
+/* ------------------------------------------------------------------ */
+
+/* Write to out what jp10 knows of its words: the lists of parse.c, and what the
+ * functions below answer about them. */
+void instructions_report(FILE *out);
+
+/* parse.c: its lists of words, each with a NULL at its end; and what to write
+ * instead of a word that is refused, or NULL. */
+typedef enum {
+    W_ONE_OPERAND, W_TWO_OPERANDS, W_JUMPS, W_FOREIGN_JUMPS, W_KEYWORDS
+} WordList;
+const char *const *word_list(WordList which);
+const char *instead_text(const char *word);
+
+/* check.c: the types an instruction takes. */
+typedef struct {
+    int sign;                   /* only signed 'i', only unsigned 'u', or 0 */
+    int pointers;
+    int shifts;
+    int converts;               /* cvt...: from one kind of number to another */
+    int from, to;               /* the decimal it reads, and ends in, or 0 */
+} OpTypes;
+void op_types(const char *op, OpTypes *t);
+
+/* regcheck.c: what it does to its last operand and to the flags. */
+typedef struct {
+    int reads, writes;
+    int keeps, sets;            /* the flags; with neither they are destroyed */
+    unsigned jumps;             /* the jumps that may follow: 1 << jump_place */
+} OpEffects;
+void op_effects(const char *op, int nops, int is_signed_value, OpEffects *e);
+int jump_place(const char *jump);
+unsigned jump_group(char letter);       /* E S U O P: the jumps of a group */
+const char *jump_twin(const char *jump);
+const char *opposite_jump(const char *j, int line);     /* lower.c */
+
+/* ------------------------------------------------------------------ */
 /* notes.c - jp10 notes (docs/papers/notes.md)                        */
 /* ------------------------------------------------------------------ */
 

@@ -1,0 +1,7 @@
+# jp10 instructions gives the decimal an instruction ends in for the one it reads.
+file instr.c
+old
+            t.pointers ? "pointer" : "-", t.from, t.to,
+new
+            t.pointers ? "pointer" : "-", t.to, t.to,
+end

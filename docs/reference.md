@@ -999,6 +999,7 @@ C's types: `int` is `i32`, `unsigned` `u32`, `long` `i64`, `size_t` `u64`, `char
 | `jp10 notes FILE` | What the program has and does not need, one to a line (below). FILE may be a library |
 | `jp10 upgrade FILE` | Writes `ask` for the system calls in FILE, a program or a library, and the `asks` lines that are then needed (below) |
 | `jp10 asks [--check] FILE` | All a program may ask the kernel for (below). FILE may be a library |
+| `jp10 instructions` | What JP10 knows of its words, for programs to read (below) |
 | `jp10 learn FILE.c [NAME] [-- OPTIONS]` | Each C function as gcc compiled it, in JP10, with its C beside it: for reading. OPTIONS go to gcc. See [learn.md](learn.md) |
 | `jp10 --version` | Prints the version, such as `JP10 1.4` |
 
@@ -1040,6 +1041,20 @@ open 2: 1 in cat.j10
 read 0: 1 in cat.j10
 write 1: 2 in cat.j10
 ```
+
+**Instructions.** `jp10 instructions` prints the words of JP10 and what the translator knows of each, for editors and other tools: one thing on a line, and a tab between the fields. The first line is `jp10-instructions` and the number of the format, 1. `-` stands for none.
+
+| First field | The fields after it |
+| --- | --- |
+| `instruction` | Its name; its kind; how many operands; whether the last is `read`, `write` or `both`; `any`, `signed` or `unsigned`; `pointer` if it takes one; the decimal it reads and the one it ends in, 64, 32 or 0; whether the flags are kept, lost or set: `keep`, `lose`, `set`; the jumps that may follow for a signed value, and for any other; what it does |
+| `jump` | Its name; its opposite; the same test for the other sign; the jump it is another name of; its group; what it tests |
+| `instead` | A word that is refused, and what to write |
+| `foreign` | A jump of the processor that JP10 does not have |
+| `keyword`, `statement`, `type`, `register` | The word. `ask` and `asks` are the two of `statement`: they may be names |
+
+The jumps that may follow are groups: `E` for `je` `jne` `jz` `jnz`, `S` for the signed ones, `U` for the unsigned ones, `O` for `jo` and `jno`, `P` for `jp` and `jnp`. Where only a part of a group may, the jumps stand by name, and `none` says that the flags are set but no jump can use them. An 8-bit `imul` is as an unsigned one.
+
+The number stays the same when a word, a new kind of line or a field at the end of a line is added, or when a text changes; so pass over what you do not know. It goes up when anything else changes. A program that reads this looks at the number first, and stops at one it does not know.
 
 ## 25. Limits and weak spots
 

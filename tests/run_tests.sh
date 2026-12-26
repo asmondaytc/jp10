@@ -69,6 +69,7 @@
 #  35. The line map beside each program, against objdump, nm, readelf and as
 #  36. jp10 notes
 #  37. ask and asks, jp10 upgrade and jp10 asks
+#  38. jp10 instructions
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -1117,6 +1118,12 @@ check_lists() {             # JP10 [SEEDS]
 check_ask() {               # JP10
     for each in results lists old blocks upgrade order report names same runs circles exit stops; do
         why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
+    done
+}
+# jp10 instructions (2.0): tests/instrcheck.sh, for section 38 too.
+check_instructions() {      # JP10
+    for each in format words jumps programs; do
+        why="$each: $(sh tests/instrcheck.sh "$1" "$OUT/instr-check" $each 2>&1)" || return 1
     done
 }
 check_notes() {             # JP10
@@ -2451,7 +2458,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes ask runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask instructions runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2461,7 +2468,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; */instructions_*) first=instructions ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2814,6 +2821,7 @@ command_error "an unknown command" 2 \
        jp10 notes FILE                         what the program has and does not need
        jp10 upgrade FILE                       write ask for the system calls in it
        jp10 asks [--check] FILE                all a program may ask the kernel for
+       jp10 instructions                       the words of JP10, for programs to read
        jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
                          it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
@@ -7342,6 +7350,25 @@ END
 [ $ROOT_USER = no ] || skip "jp10 upgrade on a file and in a folder it cannot write to (section 37)" "$NEED_USER" 0
 have strace || skip "jp10 upgrade and what a program asks for, seen from outside (section 37)" "strace (Debian and Ubuntu: apt install strace)" 3
 fi      # section 37
+
+# ------------------------------------------------------------------
+# 38. jp10 instructions: what jp10 knows of its words
+# ------------------------------------------------------------------
+if section 38; then
+
+for each in "format:jp10 instructions has the words of src/parse.c, each line in its form; a word too many gives the usage, and a full disk a message" \
+            "programs:what it says of each instruction is what jp10 check takes and refuses, with every type and every jump after it" \
+            "jumps:what it says of each jump is what the jump does, and its opposite and the one for the other sign are right" \
+            "words:every word it says is kept is refused as a name, and the types, ask and asks are taken"; do
+    part=${each%%:*}
+    if sh tests/instrcheck.sh "$JP10_ABS" "$OUT/instructions/$part" $part "$JOBS" > "$OUT/instructions.$part" 2>&1; then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$(head -3 "$OUT/instructions.$part" | cut -c1-400)"
+    fi
+done
+[ -w /dev/full ] || skip "jp10 instructions on a full disk (section 38)" "/dev/full" 0
+fi      # section 38
 
 section_end
 

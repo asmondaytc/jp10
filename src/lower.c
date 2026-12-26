@@ -2440,7 +2440,7 @@ static int blocks_inside(Lower *L, const Stmt *loop)
 /* The jump taken exactly when this one is not.  Every conditional jump
  * JP10 has must be in the table: one that is missing stops jp10, because
  * using the jump itself would send the program the wrong way. */
-static const char *opposite_jump(const char *j, int line)
+const char *opposite_jump(const char *j, int line)
 {
     static const char *const pairs[][2] = {
         { "je", "jne" }, { "jz", "jnz" }, { "jl", "jge" }, { "jle", "jg" },
