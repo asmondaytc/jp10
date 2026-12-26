@@ -223,10 +223,6 @@ computer where everything should run. `make sanitize` runs the same tests
 with a copy of `jp10` built with gcc's address and undefined-behaviour
 sanitizers.
 
-The editor's tests also run JP10's plugin beside two other Lite XL
-plugins, nasmkit and pascalkit, when they are installed in Lite XL's
-plugins folder (or `NASMKIT` and `PASCALKIT` name their files).
-
 ## C libraries
 
 A C library comes into JP10 as a description file, which

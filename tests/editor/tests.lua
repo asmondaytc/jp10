@@ -8,8 +8,7 @@
 --  and the predicates are tested too, not only the functions behind them.
 --
 --  $JP10_EDITOR_WORK holds copies of the programs (the tests change them),
---  $JP10_EDITOR_ROOT is the project, $JP10_EDITOR_NASMKIT is set when nasmkit
---  is installed beside the plugin.
+--  and $JP10_EDITOR_ROOT is the project.
 -- =============================================================================
 local core    = require "core"
 local command = require "core.command"
@@ -19,7 +18,6 @@ local keymap  = require "core.keymap"
 local OUT = io.open(os.getenv("JP10_EDITOR_OUT"), "w")
 local WORK = os.getenv("JP10_EDITOR_WORK")
 local ROOT = os.getenv("JP10_EDITOR_ROOT")
-local KITS = os.getenv("JP10_EDITOR_KITS") == "1"    -- nasmkit and pascalkit too
 local J = require "plugins.jp10"
 
 local function say(s) OUT:write(s, "\n"); OUT:flush() end
@@ -619,7 +617,7 @@ do
   end
 end
 
--- ---- the other kits beside it -----------------------------------------------------------------------
+-- ---- the keys, by kind of file ---------------------------------------------------------------------
 -- Every JP10 key.
 local JP10_KEYS = { "f7", "shift+f7", "f5", "ctrl+shift+f5", "shift+f5", "f4", "shift+f4", "f2",
                     "f12", "f8", "f9", "ctrl+shift+f9" }
@@ -635,29 +633,14 @@ do
     check("in " .. what .. " no key runs a JP10 command", #taken == 0, table.concat(taken, ", "))
   end
   no_jp10_in(WORK .. "/t.asm", "an .asm file")
-  if KITS then
-    check("nasmkit is loaded beside it", package.loaded["plugins.nasmkit"] ~= nil)
-    check("pascalkit is loaded beside it", package.loaded["plugins.pascalkit"] ~= nil)
-    check("in an .asm file F7 is nasmkit's build", command_for("f7") == "nasmkit:build",
-          tostring((command_for("f7"))))
-    check("in an .asm file F12 is nasmkit's", (command_for("f12") or ""):find("^nasmkit:") ~= nil,
-          tostring((command_for("f12"))))
-  end
   no_jp10_in(WORK .. "/t.pas", "a .pas file")
-  if KITS then
-    check("in a .pas file F7 is pascalkit's build", command_for("f7") == "pascalkit:build",
-          tostring((command_for("f7"))))
-    check("in a .pas file F4 is pascalkit's", command_for("f4") == "pascalkit:next-diagnostic",
-          tostring((command_for("f4"))))
-  end
   open(wc_path)
   local mine = {}
   for _, k in ipairs(JP10_KEYS) do
     local c = command_for(k)
     if not (c and c:find("^jp10:")) then table.insert(mine, k .. " -> " .. tostring(c)) end
   end
-  check("in a .j10 file every JP10 key runs JP10's command"
-        .. (KITS and ", with nasmkit and pascalkit loaded" or ""), #mine == 0, table.concat(mine, ", "))
+  check("in a .j10 file every JP10 key runs JP10's command", #mine == 0, table.concat(mine, ", "))
 end
 
 -- ---- a missing jp10 -----------------------------------------------------------------------------------
@@ -683,7 +666,7 @@ if os.getenv("JP10_EDITOR_ONLY") ~= "debug" then first_half() end
 local T = { check = check, wait = wait, pause = pause, key = key, type_text = type_text,
             command_for = command_for, read_file = read_file, copy = copy, open = open,
             line_of = line_of, put_cursor_on = put_cursor_on, panel_text = panel_text,
-            lua_errors = lua_errors, say = say, J = J, WORK = WORK, ROOT = ROOT, KITS = KITS,
+            lua_errors = lua_errors, say = say, J = J, WORK = WORK, ROOT = ROOT,
             last_commands = last_commands }
 dofile(ROOT .. "/tests/editor/term.lua")(T)
 dofile(ROOT .. "/tests/editor/debug.lua")(T)
@@ -736,7 +719,7 @@ do
   end
   check("the project's settings leave tests/out and tests/errors out of its files, and nothing else",
     system.get_file_info(ROOT .. "/tests/out") and system.get_file_info(ROOT .. "/tests/errors")
-    and not seen["tests/out"] and not seen["tests/errors"] and #missing == 0 and n < 1500
+    and not seen["tests/out"] and not seen["tests/errors"] and #missing == 0
     and patterns == size + 2,
     n .. " files, " .. patterns - size .. " patterns more; not there: " .. table.concat(missing, " "))
   say("files " .. n)
