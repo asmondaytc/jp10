@@ -1,0 +1,31 @@
+# The functions that an asm block names.
+program asmcall
+
+functions
+    named()
+    behind()                # called by the one that is named
+    unnamed()               # listed
+    name()                  # listed: named has it, but not as a word
+    not_run()               # listed: the block that names it is never reached
+    other()                 # listed
+    start()
+
+code
+function named { call behind() }
+function behind { return }
+function unnamed { return }
+function name { return }
+function not_run { return }
+
+function other {
+    asm {
+        call not_run
+    }
+}
+
+function start {
+    asm {
+        call named
+    }
+    call exit(0)
+}

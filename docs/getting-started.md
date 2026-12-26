@@ -1,6 +1,6 @@
 # Getting started with JP10
 
-This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It is written for JP10 1.0 (`jp10 --version`); from 1.0 on, nothing already written breaks, so what you write here keeps building with later versions.
+This guide builds eleven programs, each adding a few ideas. It assumes you have seen some assembly language before, but not JP10. It goes with the version of JP10 it comes with (`jp10 --version`); older ones refuse some of it, such as a call in a test. From 1.0 on, nothing already written breaks, with two exceptions that the [reference](reference.md) gives, so what you write here keeps building with later versions.
 
 ## 1. Hello
 
@@ -171,6 +171,8 @@ function start {
 
 **Libraries.** `use print` and `use strings` bring in functions written in JP10. Only the ones your program reaches end up in it.
 
+**`else`, and `else if`.** `} else {` goes on one line. With more than two ways, `} else if n = 2 {` asks the next question, and only the first block whose test is true runs.
+
 **A place on the stack.** `str_to_u64` has two things to give back: whether it worked, and the number. The first is its result. The second goes where you point it. `stack value : u64` makes the place, and `lea value, at` takes its address.
 
 **Checking for failure.** Every function that can fail gives a negative number when it does. So the check always looks the same: `cmp 0, count`, then `jge` to skip the error.
@@ -303,9 +305,9 @@ function count {
 }
 ```
 
-**`if` is for joined tests.** One test is a `cmp` and a jump. Two or more joined with `&&` or `||` are an `if`, and its block runs when the test is **true**. That is the opposite of a jump at the top, so watch for it.
+**`if` says it the other way round.** Its block runs when the test is **true**. It takes one test or more, joined with `&&` or `||`, and one side of a test may be a call. For joined tests and calls it is the only way; for one plain test, a `cmp` and a jump do the same. That is the opposite of a jump at the top, so watch for it.
 
-**A small value goes into a larger one by itself.** `at[0]` is a `u8` and `c` is an `i32`. Every `u8` fits in an `i32`, so `mov` extends it. Going the other way needs `fit`.
+**A small value goes into a larger one by itself.** `at[0]` is a `u8` and `c` is an `i32`. Every `u8` fits in an `i32`, so `mov` extends it. Going the other way needs `fit`. When you know it always fits, write `je { trap }` after it: `trap` stops the program there if you were wrong.
 
 ## 7. Tac: memory that grows
 
@@ -691,6 +693,8 @@ For a window, keys and sound, go on with [SDL](sdl.md): it calls C in the same w
 **The translator refuses it.** Read the second line of the message as well, which says what to do. It never changes your code.
 
 **It builds, but gives the wrong answer.** Try `jp10 build --check`. It stops on a bad index, an overflow, a shift that is too large or a division that cannot work, and names the line.
+
+**It says `2 notes`.** The program is built, and nothing is wrong. Two things in it have no use, such as a function that nothing calls or a variable that nothing reads. `jp10 notes tool.j10` lists them, each with its line.
 
 **It still makes no sense.** Run `gdb ./tool`, then `break tool.j10:20` and `run`. `next` goes one line of your source at a time, and `info registers` shows the registers.
 

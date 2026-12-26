@@ -804,7 +804,7 @@ static void clear_old(const char *base, const char *map)
 }
 
 /* Translate, assemble and link.  Returns the program's path. */
-static char *build(const char *path)
+static char *build(const char *path, Program **prog_out)
 {
     Program *prog = read_program(path, NULL);
     Lowered *low;
@@ -815,6 +815,7 @@ static char *build(const char *path)
     int status;
     FILE *f;
 
+    *prog_out = prog;
     check_program(prog);                /* step 3 */
     check_output(base, path);
     check_map(map, path);
@@ -1019,6 +1020,7 @@ static void usage(void)
           "       jp10 header --again FILE        that file again, for the version installed\n"
           "       jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used\n"
           "       jp10 public LIBRARY                      a library's public declarations\n"
+          "       jp10 notes FILE                         what the program has and does not need\n"
           "       jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled\n"
           "                         it, in JP10; OPTIONS go to gcc\n"
           "       jp10 --version    which JP10 this is\n"
@@ -1217,6 +1219,19 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    /* What the program has and does not need: when nothing is wrong in it. */
+    if (strcmp(cmd, "notes") == 0) {
+        Program *prog;
+
+        allow_library = 1;
+        prog = read_program(path, NULL);
+        quiet_warnings();
+        check_program(prog);
+        lower_program(prog);
+        notes_report(prog, stdout);
+        return 0;
+    }
+
     if (strcmp(cmd, "asm") == 0) {
         Source *src;
         Lowered *low;
@@ -1229,12 +1244,19 @@ int main(int argc, char **argv)
     }
 
     if (strcmp(cmd, "build") == 0) {
-        build(path);
+        Program *prog;
+        int n;
+
+        build(path, &prog);
+        n = notes_report(prog, NULL);
+        if (n > 0)
+            fprintf(stderr, "%d note%s\n", n, n == 1 ? "" : "s");
         return 0;
     }
 
     if (strcmp(cmd, "run") == 0) {
-        char *prog = build(path);
+        Program *built;
+        char *prog = build(path, &built);
         size_t size = strlen(prog) + 10;
         char *line;
         int status, i;

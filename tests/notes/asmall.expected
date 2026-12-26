@@ -1,0 +1,2 @@
+tests/notes/asmall.j10:4: library unneeded: strings
+tests/notes/asmall.j10:16: name never used: idle

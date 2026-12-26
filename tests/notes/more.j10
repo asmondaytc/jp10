@@ -1,0 +1,15 @@
+# The second that uses shapes.
+library more
+use shapes
+
+functions
+    public count()
+        returns rax i64
+
+code
+function count {
+    regs  rax n : i64
+
+    mov corners(), n
+    return n
+}

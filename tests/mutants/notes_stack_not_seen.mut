@@ -1,0 +1,7 @@
+# Names in stack are not looked at.
+file notes.c
+old
+        if (!n.stack[i])
+new
+        if (!n.stack[i] && f->nstack == 0)
+end

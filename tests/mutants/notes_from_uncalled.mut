@@ -1,0 +1,7 @@
+# What an uncalled function calls counts as reached.
+file notes.c
+old
+                if (f->decl->called != 1)
+new
+                if (f->decl->called == 2)
+end

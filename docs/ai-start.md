@@ -188,7 +188,7 @@ call print_text("\n")
 call print_end()
 ```
 
-**12. Use a table, not a long chain.** There is no `switch`. A chain works, of `if`s or of `else if`s; the table is one line, however long it gets. 5 `else if` branches that only set one place get a warning that says so.
+**12. Use a table, not a long chain.** There is no `switch`. A chain works, of `if`s or of `else if`s; the table is one line, however long it gets. 5 branches, the first `if` too, that compare one register with constants only to set one place get a warning that says so.
 
 ```j10 wrong chain
 if month = 0 { mov 31, long }

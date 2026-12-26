@@ -1,0 +1,5 @@
+# Its name stands only in a text, a character and a comment.
+library nsaid
+
+const   public q = 1
+        public said = 2

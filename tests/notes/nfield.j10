@@ -1,0 +1,7 @@
+# Its names stand only where the name of a field does, in each of the four places.
+library nfield
+
+const   public size = 8
+        public left = 1
+        public right = 2
+        public place = 3

@@ -1,0 +1,23 @@
+# One name in two files: a block that has it counts for both.
+program twins
+use twin
+
+data    shared : i64 = 0
+        single : i64 = 0        # listed
+
+functions
+    helper()
+    start()
+
+code
+function helper { return }
+
+function start {
+    call twin_call()
+    mov 1, shared
+    asm {
+        call twin.helper
+        incq twin.shared(%rip)
+    }
+    call exit(0)
+}

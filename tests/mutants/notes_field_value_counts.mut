@@ -1,0 +1,7 @@
+# The name before a starting value counts as a name of a library.
+file notes.c
+old
+        if (depth > 0 && strcmp(section, "data") == 0 && is_punct_at(&t, i + 1, "="))
+            continue;
+new
+end

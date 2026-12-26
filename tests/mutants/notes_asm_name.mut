@@ -1,0 +1,7 @@
+# The names in an asm block are not looked at.
+file notes.c
+old
+        if (line_names(s->raw[i], name))
+new
+        if (line_names(s->raw[i], name) && s->nraw == 0)
+end

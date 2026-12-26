@@ -3083,7 +3083,7 @@ static void lower_one(Lowered *low, const Program *prog, int file)
 }
 
 /* Does a line of an asm block, or a comment on it, have this name? */
-static int line_names(const char *line, const char *name)
+int line_names(const char *line, const char *name)
 {
     size_t n = strlen(name);
     const char *at;

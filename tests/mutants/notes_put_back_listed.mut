@@ -1,0 +1,7 @@
+# A register that preserve puts back is a note as well.
+file notes.c
+old
+        if (!f->touched[d->changes[i]])
+new
+        if (!f->touched[d->changes[i]] || f->put_back[d->changes[i]])
+end

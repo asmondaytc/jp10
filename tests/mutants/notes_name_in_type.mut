@@ -1,0 +1,8 @@
+# A name after a : is not seen: a struct in a type.
+file notes.c
+old
+        if (is_punct_at(&t, i - 1, "."))
+new
+        if (is_punct_at(&t, i - 1, ".") || is_punct_at(&t, i - 1, "*")
+            || is_punct_at(&t, i - 1, ":"))
+end

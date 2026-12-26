@@ -1,0 +1,7 @@
+# The count goes to standard output.
+file main.c
+old
+            fprintf(stderr, "%d note%s\n", n, n == 1 ? "" : "s");
+new
+            printf("%d note%s\n", n, n == 1 ? "" : "s");
+end

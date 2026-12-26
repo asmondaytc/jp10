@@ -1,0 +1,78 @@
+# Functions that start does not reach.  A line with "listed" has a note.
+program calls
+
+functions
+    one()           # listed: a chain of three
+    two()           # listed
+    three()         # listed
+    ping(rdi n: i64)    # listed: they call each other
+        changes rdi
+    pong(rdi n: i64)    # listed
+        changes rdi
+    again(rdi n: i64)   # listed: it calls itself
+        changes rdi
+    used()
+    deep()          # called by a function that is called
+    in_test(rdi n: i64)
+        returns rax i64
+    in_skipped(rdi n: i64)      # in the second half of a test
+        returns rax i64
+    in_else()
+    in_result(rdi n: i64)
+        returns rax i64
+    in_return(rdi n: i64)
+        returns rax i64
+    start()
+
+code
+function one { call two() }
+function two { call three() }
+function three { return }
+
+function ping {
+    if n > 0 {
+        dec n
+        call pong(n)
+    }
+}
+
+function pong {
+    if n > 0 {
+        dec n
+        call ping(n)
+    }
+}
+
+function again {
+    if n > 0 {
+        dec n
+        call again(n)
+    }
+}
+
+function used { call deep() }
+function deep { return }
+function in_test { return n }
+function in_skipped { return n }
+function in_else { return }
+function in_return { return n }
+function in_result { return in_return(n) }
+
+function start {
+    regs  rbx r : i64
+
+    call used()
+    loop {
+        preserve rcx {
+            if in_test(1) = 1 && in_skipped(2) = 3 {
+                call exit(1)
+            } else {
+                call in_else()
+            }
+        }
+        break
+    }
+    mov in_result(0), r
+    if r = 0 { call exit(0) }
+    call exit(1)
+}

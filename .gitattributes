@@ -1,0 +1,3 @@
+*.j10 linguist-language=Assembly
+bench/** linguist-detectable=false
+tests/tools/** linguist-detectable=false

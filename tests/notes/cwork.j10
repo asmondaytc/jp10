@@ -1,0 +1,6 @@
+# Lines of C: a c line has no body, and is never listed.
+library cwork
+
+functions
+    public c atexit(what: callback) returns i32
+    public c abort()

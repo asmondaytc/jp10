@@ -267,6 +267,10 @@ section_end() {
 # jbuild KIND FILE: jp10 build, plain (normal), with junk in the registers
 # (junk, or test) or with --check (check).  A failed build leaves the
 # program of the build before it, which must not run in its place.
+# FILE, what a build said: without how many notes there are, which is one line and
+# the last (section 36).
+but_count() { sed '${/^[0-9][0-9]* notes*$/d;}' "$1"; }
+
 jbuild() {
     rm -f "${2%.j10}" 2> /dev/null
     case $1 in
@@ -1116,6 +1120,13 @@ check_lists() {             # JP10 [SEEDS]
         || { why="a callback in a circle: $($1 check "$OUT/lists/callback.j10" 2>&1 | head -1)"; return 1; }
 }
 
+# jp10 notes (2.0): tests/notescheck.sh, and more of it in section 36.
+check_notes() {             # JP10
+    for each in kinds count mistakes; do
+        why="$each: $(sh tests/notescheck.sh "$1" "$OUT/notes-check" $each 2>&1)" || return 1
+    done
+}
+
 # A call in the test of an if (2.0): the programs are in tests/calltest.
 calltest_start() {
     elseif_start
@@ -1832,7 +1843,7 @@ for src in tests/warnings/*.j10; do
         bad "warning $short" "$(diff "$name.expected" "$OUT/stderr")"
     elif ! jbuild normal "$src" 2> "$OUT/stderr" || [ ! -x "$name" ]; then
         bad "warning $short" "the program was not built"
-    elif ! cmp -s "$OUT/stderr" "$name.expected"; then
+    elif ! but_count "$OUT/stderr" | cmp -s - "$name.expected"; then
         bad "warning $short" "jp10 build did not print the warning"
     else
         read -r first < "$name.expected"
@@ -2427,7 +2438,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2437,7 +2448,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2787,6 +2798,7 @@ command_error "an unknown command" 2 \
        jp10 header --again FILE        that file again, for the version installed
        jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used
        jp10 public LIBRARY                      a library's public declarations
+       jp10 notes FILE                         what the program has and does not need
        jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
                          it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
@@ -4327,7 +4339,7 @@ if [ $HAVE_PKG = yes ]; then
     PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
     printf '%s\n' "$OUT/again/mylib.j10:4: warning: this file was made from mylib 0.9, and mylib 1.0 is installed" \
         "    Make it again for the version installed: jp10 header --again $OUT/again/mylib.j10" > "$OUT/again/warn.want"
-    if cmp -s "$OUT/again/warn.txt" "$OUT/again/warn.want"; then
+    if but_count "$OUT/again/warn.txt" | cmp -s - "$OUT/again/warn.want"; then
         ok "a description file made from another version than the one installed gives a warning"
     else
         bad "a description file made from another version gives a warning" "$(cat "$OUT/again/warn.txt")"
@@ -4342,7 +4354,7 @@ if [ $HAVE_PKG = yes ]; then
         (cd "$OUT/again" && PKG_CONFIG_PATH="$ROOT/tests/header" "$jp10_there" header --again mylib.j10) \
             2> "$OUT/again/again.err"
         PKG_CONFIG_PATH=tests/header $JP10 build "$OUT/again/use.j10" > /dev/null 2> "$OUT/again/warn.txt"
-        if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ ! -s "$OUT/again/warn.txt" ]; then
+        if cmp -s "$OUT/again/mylib.j10" tests/header/mylib.expected && [ -z "$(but_count "$OUT/again/warn.txt")" ]; then
             ok "jp10 header --again makes the file again for the version installed, and the warning goes (jp10 by a $how path)"
         else
             bad "jp10 header --again makes the file again (jp10 by a $how path)" "$(cat "$OUT/again/again.err" "$OUT/again/warn.txt")" \
@@ -5093,7 +5105,7 @@ learn_lesson() {    # LESSON [FOLDER [STATUS]]: the C is FOLDER/LESSON.c (learn/
             junk) (cd "$LE" && JP10_TEST_BUILD=1 $JP10_ABS build "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
             check) (cd "$LE" && $JP10_ABS build --check "drive_$1.j10") > "$LE/$1.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && [ -s "$LE/$1.build" ]; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && [ -n "$(but_count "$LE/$1.build")" ]; }; then
             bad "the driver for $1 builds ($kind)" "$(cat "$LE/$1.build")"
             continue
         fi
@@ -5322,7 +5334,7 @@ else
             junk) (cd "$LR" && JP10_TEST_BUILD=1 $JP10_ABS build drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
             check) (cd "$LR" && $JP10_ABS build --check drive_rnd.j10) > "$LR/rnd.build" 2>&1 ;;
         esac
-        if [ $? != 0 ] || { [ $kind != junk ] && [ -s "$LR/rnd.build" ]; }; then
+        if [ $? != 0 ] || { [ $kind != junk ] && [ -n "$(but_count "$LR/rnd.build")" ]; }; then
             bad "the driver for the random functions builds ($kind)" "$(head -5 "$LR/rnd.build")"
             continue
         fi
@@ -7381,6 +7393,28 @@ while IFS= read -r line; do
 done < "$OUT/map.out"
 [ $maps -gt 0 ] || bad "tests/mapcheck.sh ran" "$(tail -3 "$OUT/map.out")"
 fi      # section 35
+
+# ------------------------------------------------------------------
+# 36. jp10 notes: what a program has and does not need
+# ------------------------------------------------------------------
+if section 36; then
+
+for each in "kinds:jp10 notes: every kind, in the order of the files and lines; and the notes on uses and changes are the warnings" \
+            "count:the line after a build says how many notes there are, in all four builds, and nothing else says it" \
+            "mistakes:jp10 notes on what is wrong has the messages of jp10 check, and it writes and runs nothing" \
+            "found:jp10 notes finds in jpterm, mdedit and lightwall what docs/papers/notes.md says is there" \
+            "safe:each use line and each name that is listed can be taken out, alone or all at once, in every program"; do
+    part=${each%%:*}
+    if sh tests/notescheck.sh "$JP10_ABS" "$OUT/notes/$part" $part "$JOBS" > "$OUT/notes.$part" 2>&1; then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$(grep -v '^left out: ' "$OUT/notes.$part" | head -3 | cut -c1-400)"
+    fi
+done
+if grep -q '^left out: ' "$OUT/notes.safe"; then
+    skip "what jp10 notes lists, taken out of $(sed -n 's/^left out: //p' "$OUT/notes.safe" | tr '\n' ' ')" "the C libraries these programs use"
+fi
+fi      # section 36
 
 section_end
 

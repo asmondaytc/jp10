@@ -1,0 +1,6 @@
+tests/notes/calls.j10:5: function never called: one
+tests/notes/calls.j10:6: function never called: two
+tests/notes/calls.j10:7: function never called: three
+tests/notes/calls.j10:8: function never called: ping
+tests/notes/calls.j10:10: function never called: pong
+tests/notes/calls.j10:12: function never called: again

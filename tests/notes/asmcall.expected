@@ -1,0 +1,4 @@
+tests/notes/asmcall.j10:7: function never called: unnamed
+tests/notes/asmcall.j10:8: function never called: name
+tests/notes/asmcall.j10:9: function never called: not_run
+tests/notes/asmcall.j10:10: function never called: other

@@ -1,0 +1,9 @@
+# The functions a block with a \ may name count, also when nothing reaches it.
+file notes.c
+old
+                if (f->decl->called != 1)
+                    continue;
+new
+                if (f->decl->called == 2 || (f->decl->called == 0 && !(f->body.n > 0 && f->body.stmts[0].kind == S_ASM && makes_names(&f->body.stmts[0]))))
+                    continue;
+end

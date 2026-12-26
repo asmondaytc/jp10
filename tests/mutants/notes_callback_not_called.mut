@@ -1,0 +1,7 @@
+# A callback handed to C is not called.
+file notes.c
+old
+                if (s->values[j].kind == V_FUNC)    /* a callback handed to C */
+new
+                if (s->values[j].kind == V_FUNC && s->nargs == 0)
+end

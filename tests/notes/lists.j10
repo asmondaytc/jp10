@@ -1,0 +1,51 @@
+# uses and changes: several on one line, in the order written, registers first.
+program lists
+
+data    one   : i64 = 1
+        two   : i64 = 1
+        three : i64 = 1
+
+functions
+    f()
+        uses one, two, three            # listed: three, and then one
+        changes rsi, rcx, rbx, rdx      # listed: rdx, rsi and rcx, as written
+    g()
+        uses one
+        changes three, r8, two, r9      # listed: r8, r9, three
+    block()
+        uses two                        # an asm block is trusted
+        changes rcx
+    start()
+
+code
+function f {
+    regs  rbx n : i64
+
+    mov two, n
+}
+
+function g {
+    regs  rax n : i64
+
+    preserve rax {
+        mov one, n
+        mov n, two
+    }
+}
+
+function block {
+    asm uses two changes rcx {
+        nop
+    }
+}
+
+function start {
+    regs  rbx n : i64
+
+    call f()
+    preserve rbx { call g() }
+    call block()
+    mov one, n
+    mov three, n
+    call exit(0)
+}

@@ -1,0 +1,7 @@
+# A register in the changes of a library is listed.
+file notes.c
+old
+    for (i = 0; i < d->nchanges && !p->is_library; i++)
+new
+    for (i = 0; i < d->nchanges; i++)
+end

@@ -1,0 +1,7 @@
+tests/notes/reads.j10:31: data never read: in_text
+tests/notes/reads.j10:32: data never read: written
+tests/notes/reads.j10:33: data never read: written2
+tests/notes/reads.j10:34: data never read: untouched
+tests/notes/reads.j10:35: data never read: by_library
+tests/notes/reads.j10:39: data never read: nowhere
+tests/notes/reads.j10:49: function never called: uncalled

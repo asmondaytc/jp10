@@ -1,0 +1,19 @@
+# A callback counts as called where it is handed to C.
+program handed
+use cwork
+
+functions
+    callback given()
+    callback kept()         # listed
+    from_given()
+    start()
+
+code
+function given { call from_given() }
+function kept { return }
+function from_given { return }
+
+function start {
+    call atexit(given)
+    call exit(0)
+}

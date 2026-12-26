@@ -1,0 +1,26 @@
+# A library by itself: its public functions are called from outside.
+library alone
+use shapes                      # shapes has notes: they are not listed
+use more                        # listed; and no word that more uses shapes
+
+data    counted : i64 = 0       # listed
+        public open : i64 = 0
+
+functions
+    public outside()
+        returns rax i64
+    helper()
+        returns rax i64
+    lost()                      # listed
+        uses open               # listed
+    lost_too()                  # listed
+
+code
+function outside { return helper() }
+function helper { return corners() }
+function lost {
+    regs  rcx n : i64           # listed: every function of it is looked at
+
+    call lost_too()
+}
+function lost_too { return }

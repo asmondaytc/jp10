@@ -1,0 +1,7 @@
+# lea of a variable is no read of it.
+file notes.c
+old
+    if (last == 1)                          /* (the source of lea is an address) */
+new
+    if (last == 1 && !op_is(s, "lea"))
+end
