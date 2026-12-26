@@ -9,7 +9,7 @@
 # translator gets 2 s of the processor.  Random loops come from
 # self/deep/loops.awk.  Blocks, parentheses, signs and sums may be 5,000 deep, and
 # so may constants and structs that need each other (self/deep/nested.awk), all with
-# the 8 MB of stack Linux gives.  What ./jp10 has not got yet, behind switches, is
+# the 8 MB of stack Linux gives.  What ./jp10 has not got yet, behind a switch, is
 # held to the same messages, written down here.
 # DTEST_FIRST=1 stops at the first failure.  A translator that takes all its processor
 # time ends with 152, and self/broken.sh reads that in SPENT (see bound in
@@ -23,7 +23,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_ELSEIF JP10_CALLTEST
+unset JP10_TEST_BUILD JP10_CALLTEST
 ulimit -S -s 8192
 
 d=$(mktemp -d "$TMPDIR/x.XXXXXX") || exit 2
@@ -81,7 +81,7 @@ deep() {
     [ $js = 0 ] || return
     [ "$2" -gt 5000 ] || [ "$1" = preserve ] || same "$2 of $1" 60 asm "$d/p.j10"
 }
-for kind in if else jump '(' - + '*+' '*' 'sizeof(' test '&&'; do
+for kind in if else jump chain '(' - + '*+' '*' 'sizeof(' test '&&'; do
     deep "$kind" 5000 0
     deep "$kind" 5001 1
 done
@@ -108,7 +108,7 @@ for n0 in 4999 5000 5001; do deep braces $n0 1; done
 # One after another, each needs one that is done.
 for kind in name sum struct; do deep $kind 6000 0 up; done
 
-# ---- Behind the switches: else if, a call in a test
+# ---- Behind a switch: a call in a test
 # on SWITCH KIND N STATUS MESSAGE
 on() {
     awk -v k="$2" -v n="$3" -f self/deep/nested.awk > "$d/p.j10"
@@ -120,8 +120,6 @@ on() {
     [ -z "$5" ] || grep -qF "$5" "$d/j.err" || bad "$3 of $2: another message"
 }
 too="error: this is nested more than 5000 deep"
-on JP10_ELSEIF chain 5000 0 ''
-on JP10_ELSEIF chain 5001 1 "$too"
 on JP10_CALLTEST calls 5000 0 ''
 on JP10_CALLTEST calls 5001 1 "$too"
 

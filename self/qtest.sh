@@ -26,7 +26,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_CALLTEST JP10_ELSEIF
+unset JP10_TEST_BUILD JP10_CALLTEST
 
 t=$(mktemp -d "$TMPDIR/q.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -262,7 +262,7 @@ truths() {   # FROM: every fourth seed
     for seed in $(seq "$1" 4 "${QTEST_TRUTHS:-24}"); do
         awk -v seed="$seed" -v by="$t/truth$1/p.j10" -f self/calltest/truth.awk > "$t/truth$1/want"
         for mode in $modes; do
-            (cd "$t/truth$1" && rm -f p && JP10_ELSEIF=1 JP10_TEST_BUILD=${mode%:*} on "$tr" build ${mode#*:} p.j10 > said 2>&1
+            (cd "$t/truth$1" && rm -f p && JP10_TEST_BUILD=${mode%:*} on "$tr" build ${mode#*:} p.j10 > said 2>&1
              ./p > got 2>&1)
             cmp -s "$t/truth$1/want" "$t/truth$1/got" || { echo "FAIL truth, seed $seed, mode $mode"; head -n 3 "$t/truth$1/said"; diff "$t/truth$1/want" "$t/truth$1/got" | head -n 6; }
         done
@@ -497,7 +497,7 @@ for tests in 'f(k) = 1' 'k = 1 && f(k) = 1' 'f(k) = 1 && k = 1' 'k = 1 || f(k) =
     in_f '    mov 1, c' "    if $tests { }" '    mov c, v'
     is "after $tests" "p.j10:$((line + 2)): error: c is in rcx, which f on line $((line + 1)) destroys" "$(says | head -n 1)"
     in_f '    mov 1, c' "    if $tests {" '    } else if c = 2 { }'
-    is "in the else if of $tests" "p.j10:$((line + 2)): error: c is in rcx, which f on line $((line + 1)) destroys" "$(JP10_ELSEIF=1 says | head -n 1)"
+    is "in the else if of $tests" "p.j10:$((line + 2)): error: c is in rcx, which f on line $((line + 1)) destroys" "$(says | head -n 1)"
     in_f '    mov 1, c' "    if ($tests) && c = 2 { }"
     is "in a later test of $tests" "p.j10:$((line + 1)): error: c is in rcx, which f on line $((line + 1)) destroys" "$(says | head -n 1)"
     in_f '    mov 1, c' "    if ($tests) && g(c) = 2 { }"
@@ -506,7 +506,7 @@ for tests in 'f(k) = 1' 'k = 1 && f(k) = 1' 'f(k) = 1 && k = 1' 'k = 1 || f(k) =
     takes "put back after $tests" '    mov 1, c' '    preserve rcx {' "        if $tests { }" '    }' '    mov c, v'
 done
 in_f '    if eats(n) = 1 {' '    } else if eats(n) = 2 { }'
-is "the same call twice" "p.j10:$((line + 1)): error: n is in rdi, which eats on line $line destroys" "$(JP10_ELSEIF=1 says | head -n 1)"
+is "the same call twice" "p.j10:$((line + 1)): error: n is in rdi, which eats on line $line destroys" "$(says | head -n 1)"
 # As with two calls today: n is where f takes it, and f leaves it there.
 takes "the same call twice, when it keeps its argument" '    if f(n) = 1 || f(n) = 2 { }'
 in_f '    cmp 1, k' '    if g(k) = 1 { }' '    je { mov 1, c }'
@@ -564,7 +564,7 @@ is "a library function and a text that only a test names" 7 $?
 awk 'BEGIN { print "program p\nfunctions\n    f(rdi a: i64)\n        returns rax i64\n    start(rbx n: i64)\ncode\nfunction f { return a }\nfunction start {\n    regs r12 r : i64\n    mov 0, r"
     for (i = 1; i < 7; i++) printf "%s f(n) = %d {\n        mov %d, r\n", i == 1 ? "    if" : "    } else if", i, i
     print "    }\n    call f(r)\n    call exit(0)\n}" }' > "$t/p.j10"
-is "no warning for a chain with calls" "" "$(JP10_ELSEIF=1 says_all)"
+is "no warning for a chain with calls" "" "$(says_all)"
 
 # ---- The switch
 

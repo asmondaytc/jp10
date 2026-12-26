@@ -1,15 +1,14 @@
 #!/bin/sh
-# self/etest.sh - else if, and the warning about a long one, behind their switch.
+# self/etest.sh - else if, and the warning about a long one, against ./jp10.
 #
 #   sh self/etest.sh [TRANSLATOR]
 #
-# JP10_ELSEIF=1 turns both on in self/check and self/parse.  ./jp10 does not have
-# them yet, but else if is exactly else { if }, so ./jp10 is given each program
-# with else { if } on the same lines, and the .s, the program and the map have to
-# be the same.  Random programs of chains come from self/elseif/chains.awk, which
-# also says where the warning belongs.  The messages are written down here, from
-# the paper on else if.  When main has the C side the switch goes, and
-# self/atest.sh and self/ctest.sh compare the two.
+# else if is exactly else { if }.  Each program is given to ./jp10 with else { if } on
+# the same lines, and to both with else if, and the .s, the program and the map have
+# to be the same, in all four builds: main's programs in tests/elseif too, and with
+# them the debug information as objdump reads it.  Random programs of chains come from
+# self/elseif/chains.awk, which also says where the warning belongs.  The messages are
+# written down here, from the paper on else if, and held against ./jp10 too.
 # DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
@@ -21,7 +20,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_ELSEIF
+unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/e.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -36,9 +35,8 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-on() { JP10_ELSEIF=1 "$@"; }
 
-mkdir "$t/bin" "$t/by" "$t/hand" "$t/one"
+mkdir "$t/bin" "$t/by" "$t/hand" "$t/c" "$t/one"
 cat > "$t/bin/as" << 'END'
 #!/bin/sh
 for a in "$@"; do
@@ -50,7 +48,7 @@ exec /usr/bin/as "$@"
 END
 chmod +x "$t/bin/as"
 
-# ---- Both ways of writing it, in by/p.j10 and hand/p.j10
+# ---- Both ways of writing it, in by/p.j10 and hand/p.j10; c is ./jp10 on by/p.j10
 
 both_ways() {
     for mode in plain check test both; do
@@ -59,17 +57,29 @@ both_ways() {
         case $mode in check | both) flag=--check ;; esac
         case $mode in test | both) junk=1 ;; esac
         # In one folder, as its name is in the program
-        for d in hand by; do
+        cp "$t/by/p.j10" "$t/c/"
+        for d in hand c by; do
             (cd "$t/one" && rm -f p p.s p.jplmap && cp "../$d/p.j10" . \
-                && if [ $d = hand ]; then
+                && if [ $d != by ]; then
                     AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk "$root/jp10" build $flag p.j10
                 else
-                    AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk on "$tr" build $flag p.j10
-                fi 2>&1 | sed '/ branches here compare /,+1d' > said
+                    AS_SAVE=p.s PATH="$t/bin:$PATH" JP10_TEST_BUILD=$junk "$tr" build $flag p.j10
+                fi > whole 2>&1
+                sed '/ branches here compare /,+1d' whole > said
                 # The size of the source and its checksum are its own.
                 grep -v '^file 1 ' p.jplmap > map
-                rm -f "../$d/p" && mv p p.s map said "../$d/")
+                objdump --dwarf=decodedline p > debug 2>&1
+                rm -f "../$d/p" && mv p p.s p.jplmap map whole said debug "../$d/")
         done
+        for f in p.s p p.jplmap whole debug; do
+            n=$((n + 1))
+            cmp -s "$t/c/$f" "$t/by/$f" && [ -s "$t/by/p" ] && continue
+            failed=$((failed + 1))
+            echo "FAIL $1, $mode: $f, and ./jp10's"
+            [ "$f" = p ] || diff "$t/c/$f" "$t/by/$f" | head -n 6
+            [ -z "${DTEST_FIRST:-}" ] || exit 1
+        done
+        [ "${2:-}" != alone ] || continue
         for f in p.s p map said; do
             n=$((n + 1))
             cmp -s "$t/hand/$f" "$t/by/$f" && [ -f "$t/by/p" ] && continue
@@ -88,10 +98,16 @@ done
 for seed in $(seq 1 "${ETEST_WARNED:-120}"); do
     awk -v seed="$seed" -v by="$t/by/p.j10" -v hand="$t/hand/p.j10" -f self/elseif/chains.awk > "$t/want"
     for d in by hand; do
-        (cd "$t/$d" && on "$tr" check p.j10 2>&1) | sed -n 's/^p.j10:\(.* branches here .*\)/\1/p' > "$t/got"
+        (cd "$t/$d" && "$tr" check p.j10 2>&1) | sed -n 's/^p.j10:\(.* branches here .*\)/\1/p' > "$t/got"
         is "the warnings of seed $seed, $d" "$(cat "$t/want")" "$(cat "$t/got")"
     done
     warned=$((warned + $(wc -l < "$t/want")))
+done
+# main's own: how every kind of block ends (steps), every branch (elseif), what gets no
+# warning (quiet), and the example of the paper
+for f in tests/elseif/*.j10; do
+    cp "$f" "$t/by/p.j10"
+    both_ways "$f" alone
 done
 is "some had the warning" yes "$([ "$warned" -ge $((${ETEST_WARNED:-120} / 4)) ] && echo yes)"
 
@@ -132,7 +148,7 @@ function start {
     call exit(s)
 }
 END
-AS_SAVE=$t/f.s PATH="$t/bin:$PATH" on "$tr" build "$t/f.j10"
+AS_SAVE=$t/f.s PATH="$t/bin:$PATH" "$tr" build "$t/f.j10"
 is "it is as in the paper" '	cmpq	$1, %rdi
 	jne	.Lf_if1_else
 	movl	$10, %eax
@@ -195,7 +211,11 @@ function start {
 END
     } > "$t/p.j10"
 }
-says() { (cd "$t" && on "$tr" check p.j10 2>&1); }
+# What it says of p.j10, or that ./jp10 says something else
+says() {
+    (cd "$t" && "$root/jp10" check p.j10 > c.said 2>&1; "$tr" check p.j10 > j.said 2>&1
+     cmp -s c.said j.said && cat j.said || { echo "not what ./jp10 says:"; cat c.said j.said; })
+}
 in_f '    if n = 1 {' '        mov 1, r' '    } else loop {' '    }'
 is "else loop" "p.j10:17: error: expected { or if after else, found 'loop'
     Write it as: } else { ... }, or: } else if a = 1 { ... }" "$(says)"
@@ -352,6 +372,19 @@ chain 5 'n = #' 'mov #, cells[FIVE + 1]';                    warns "an item, by 
 chain 5 'n = #' 'mov #, r'
 sed -i '20s/.*/    cmp 9, n\n    je { mov 1, r } else if n = 1 {/' "$t/p.j10"
 is "after a jump's block" "p.j10:21: warning: 5 branches here compare n with a constant, only to set r" "$(says | head -n 1)"
+# Places with a sum further in: before a pointer in memory, and beside an index
+for row in 'p[2 + 1].q.a|p[2 + 2].q.a' 'p[2 + 1].q.v[1]|p[2 + 2].q.v[1]' 'pp[2 + 1].n[1]|pp[2 + 2].n[1]' \
+    'p[1].r[2 + 1].a|p[1].r[2 + 2].a' 'p[n + 1].n[1]|p[n + 2].n[1]' \
+    '!p[2 + 1].q.a|p[1 + 2].q.a' '!p[1].r[1].v[2 + 1]|p[1].r[1].v[1 + 2]' '!pp[2 + 1].n[1]|pp[1 + 2].n[1]'; do
+    one=${row#!}
+    awk -v a="${one%|*}" -v b="${one#*|}" 'BEGIN {
+        print "program p\nstruct Q { v: i64[8], a: i64 }\n       P { q: *Q, r: *Q[8], n: i64[4] }"
+        print "buffers p : P[8]\n        pp : *P[8]\nfunctions\n    start(r14 argc: i64)\ncode\nfunction start {"
+        print "    regs rbx n : i64\n    mov argc, n"
+        for (i = 1; i <= 6; i++) printf "%s n = %d {\n        mov %d, %s\n", i == 1 ? "    if" : "    } else if", i, i, i == 3 ? b : a
+        print "    }\n    call exit(0)\n}" }' > "$t/p.j10"
+    is "the places ${one%|*} and ${one#*|}" "$([ "$one" = "$row" ] && echo 0 || echo 1)" "$(says | grep -c ' 6 branches here compare n ')"
+done
 # In a branch of another: its own warning, before one of the whole.
 chain 5 'n = #' 'mov #, r'
 sed -i '20s/.*/    if v = 9 {\n    } else if v = 8 {\n    if n = 1 {/; s/^    mov n, v$/    }\n&/' "$t/p.j10"
@@ -383,7 +416,7 @@ long by 1000 > "$t/by/p.j10"
 long hand 1000 > "$t/hand/p.j10"
 for how in check asm "asm --check"; do
     # shellcheck disable=SC2086
-    (cd "$t/by" && ulimit -S -s 8192 && on timeout 60 "$tr" $how p.j10 > out 2>&1; echo $? >> out)
+    (cd "$t/by" && ulimit -S -s 8192 && timeout 60 "$tr" $how p.j10 > out 2>&1; echo $? >> out)
     # shellcheck disable=SC2086
     (cd "$t/hand" && ulimit -S -s 8192 && timeout 60 "$tr" $how p.j10 > out 2>&1; echo $? >> out)
     # The listing shows the source: without it
@@ -392,14 +425,9 @@ for how in check asm "asm --check"; do
     is "1,000 branches are taken, $how" 0 "$(tail -n 1 "$t/by/out")"
 done
 
-# ---- The switch
-
-printf 'program p\nfunctions\n    start(r14 argc: i64)\ncode\nfunction start {\n    if argc = 1 {\n    } else if argc = 2 {\n    }\n    call exit(0)\n}\n' > "$t/p.j10"
-is "the switch is off" "$(cd "$t" && "$root/jp10" check p.j10 2>&1)" "$(cd "$t" && "$tr" check p.j10 2>&1)"
 chain 5 'n = #' 'mov #, r'
 sed -i 's/} else if \(.*\) {$/} else { if \1 {/; s/^    }$/    } } } } }/' "$t/p.j10"
 warns "by hand" 5 n r
-is "by hand, with the switch off" "" "$(cd "$t" && "$tr" check p.j10 2>&1)"
 
 echo "chains-checked $n"
 echo "chains-warned $warned"

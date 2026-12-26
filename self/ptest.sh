@@ -161,13 +161,14 @@ if ! grep -v '^ *asks ' "$tmp/j.out" | cmp -s - "$tmp/c.out" ||
     cat "$tmp/j.out"
     fail=1
 fi
-# else if, which the C parser reads as else { if } on the same lines.
+# else if, which both read as else { if } on the same lines.
 for seed in 1 2 3 4 5 6 7 8; do
     awk -v seed=$seed -v by="$tmp/by.j10" -v hand="$tmp/hand.j10" -f self/elseif/chains.awk > /dev/null
-    JP10_ELSEIF=1 ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
+    ./self/parse "$tmp/by.j10" > "$tmp/j.out" 2>&1
     ./self/cparse/parse "$tmp/hand.j10" > "$tmp/c.out" 2>&1
-    if ! cmp -s "$tmp/j.out" "$tmp/c.out" || ! grep -q ' if$' "$tmp/j.out"; then
-        echo "differ: self/elseif/chains.awk with seed $seed, with JP10_ELSEIF=1"
+    ./self/cparse/parse "$tmp/by.j10" > "$tmp/by.out" 2>&1
+    if ! cmp -s "$tmp/j.out" "$tmp/c.out" || ! cmp -s "$tmp/j.out" "$tmp/by.out" || ! grep -q ' if$' "$tmp/j.out"; then
+        echo "differ: self/elseif/chains.awk with seed $seed"
         fail=1
     fi
 done

@@ -1470,6 +1470,35 @@ static void open_block(Parser *p, Block *b, const char *owner, const char *examp
     parse_block(p, b, owner, t->line);
 }
 
+static void parse_if(Parser *p, Stmt *s);
+
+/* [else { ... }] or [else if TEST { ... }], after the } of an if or a jump's
+ * block.  A else if B is read as A else { if B }: the { stands where the if
+ * does, and the } where the chain ends. */
+static void parse_else(Parser *p, Stmt *s)
+{
+    Token *t;
+
+    if (!is_word(peek(p), "else"))
+        return;
+    s->has_else = 1;
+    s->else_line = next(p)->line;
+    t = peek(p);
+    if (is_word(t, "if")) {
+        Stmt inner = new_stmt(S_IF, t->line);
+
+        memset(&s->other, 0, sizeof s->other);
+        parse_if(p, &inner);
+        s->other.close_line = inner.has_else ? inner.other.close_line : inner.body.close_line;
+        add_stmt(&s->other, inner);
+        return;
+    }
+    if (!is_punct(t, '{'))
+        error_at(p->path, t->line, "expected { or if after else, found %s\n"
+                 "Write it as: } else { ... }, or: } else if a = 1 { ... }", describe(t));
+    open_block(p, &s->other, "else", "} else { ... }");
+}
+
 static void parse_call(Parser *p, Stmt *s)
 {
     Token *name = next(p);
@@ -1733,11 +1762,7 @@ static void parse_jump(Parser *p, Stmt *s)
 
     s->kind = S_JUMP;
     open_block(p, &s->body, j->text, "je { ... }");
-    if (is_word(peek(p), "else")) {
-        s->has_else = 1;
-        s->else_line = next(p)->line;
-        open_block(p, &s->other, "else", "} else { ... }");
-    }
+    parse_else(p, s);
     expect_stmt_end(p, "}");
 }
 
@@ -2090,18 +2115,14 @@ static void parse_asm(Parser *p, Stmt *s)
     expect_stmt_end(p, "}");
 }
 
-/* if TEST { ... } [else { ... }] */
+/* if TEST { ... } [else { ... }], or else if TEST { ... } as often as wanted */
 static void parse_if(Parser *p, Stmt *s)
 {
     next(p);    /* if */
     s->kind = S_IF;
     s->cond = parse_cond(p);       /* one test, or several joined (stage 8) */
     open_block(p, &s->body, "the test", "if a = 1 || b = 2 { ... }");
-    if (is_word(peek(p), "else")) {
-        s->has_else = 1;
-        s->else_line = next(p)->line;
-        open_block(p, &s->other, "else", "} else { ... }");
-    }
+    parse_else(p, s);
     expect_stmt_end(p, "}");
 }
 

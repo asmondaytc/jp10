@@ -20,7 +20,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_ASK JP10_CALLTEST JP10_ELSEIF
+unset JP10_TEST_BUILD JP10_ASK JP10_CALLTEST
 
 t=$(mktemp -d "$TMPDIR/k.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -37,7 +37,7 @@ is() {
     printf 'FAIL %s\n    wanted: %s\n    got:    %s\n' "$1" "$2" "$3"
     fail "$1"
 }
-on() { JP10_ASK=1 JP10_CALLTEST=1 JP10_ELSEIF=1 "$@"; }
+on() { JP10_ASK=1 JP10_CALLTEST=1 "$@"; }
 
 mkdir "$t/bin" "$t/a" "$t/b"
 cat > "$t/bin/as" << 'END'

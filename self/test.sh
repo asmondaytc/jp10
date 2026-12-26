@@ -146,7 +146,7 @@ echo "the line map"
 report ltest 1
 echo "starting values for structs"
 report vtest 1
-echo "else if, with its switch on"
+echo "else if"
 report etest 1
 echo "a call in a test, with its switch on"
 report qtest 1

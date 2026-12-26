@@ -298,25 +298,31 @@ rows() {
     row calltest cond_slots_n 'if n > most { mov n, most }' 'mov n, most'
     row calltest lower_test 'call lower_block(lo0, bp, 0)' ''
     row calltest lower_test 'call emit_call(lo0.p, lo0.fd, inner)' ''
-    # else if and the warning about a long one, behind their switch
-    row elseif lower_branch 'if n = 0 { call put_jump(lo0, s0.else_line, "jmp", end) }' ''
-    row elseif lower_branch 'call put_jump(lo0, s0.else_line, "jmp", end)' 'call put_jump(lo0, s0.else_line, "jmp", other)'
+    # else if and the warning about a long one
+    row elseif lower_branch 'call put_jump(lo0, n, "jmp", end)' ''
+    row elseif lower_branch 'call put_jump(lo0, n, "jmp", end)' 'call put_jump(lo0, n, "jmp", other)'
+    # The line of the jump: that of the else, or of the label before it
+    row elseif lower_branch 'mov lo0.loc, n' 'mov s0.else_line, n'
+    row elseif lower_branch 'mov lo0.loc, n' 'mov lo0.line, n'
+    # Its line for an empty block only, and only after a jump: that of the else
+    row elseif lower_branch 'mov lo0.loc, n' 'if s0.body.n > 0 { mov lo0.loc, n } else { mov s0.else_line, n }'
+    row elseif lower_branch 'mov lo0.loc, n' 'if s0.kind = S_IF { mov lo0.loc, n } else { mov s0.else_line, n }'
     row elseif parse_else 'if inner.has_else != 0 { mov inner.other.close_line, ln }' ''
     row elseif parse_else 'mov ln, bb.close_line' ''
-    row elseif parse_else 'if elseif_on = 1 {' 'if elseif_on >= 0 {'
     row elseif check_chain 'if n < CHAIN_LONG { return }' 'if n < 4 { return }'
     row elseif check_chain 'if n < CHAIN_LONG { return }' 'if n < 6 { return }'
     row elseif check_chain 'mov chain_test(ch, c1), y' 'mov 1, y'
     row elseif check_chain 'mov s0.cond, c1' 'mov cur.cond, c1'
-    row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if elseif_on = 1 {'
-    row elseif place_stmt 'if elseif_on = 1 && s0.in_chain = 0 {' 'if s0.in_chain = 0 {'
+    row elseif place_stmt 'if s0.in_chain = 0 {' 'if s0.in_chain >= 0 {'
     row elseif chain_test 'if c0.kind = C_AND || c0.has_call != 0 {' 'if c0.has_call != 0 {'
     row elseif chain_test 'if reg.kind != P_REG || num.kind != P_CONST { return }' 'if num.kind != P_CONST { return }'
     row elseif chain_test "if ty.letter = '*' || ty.letter = 'f' { return }" "if ty.letter = 'f' { return }"
     row elseif chain_test 'if reg.reg != ch0.reg { return }' ''
     row elseif chain_block 'if b0.n != 1 {' 'if b0.n = 0 {'
     row elseif chain_block 'mov same_place(one, two), yes' 'mov 1, yes'
-    row elseif chain_block 'if one.disp != two.disp {' 'if one.disp = 12345 {'
+    row elseif chain_block 'mov same_sums(one, two), yes' ''
+    row elseif same_sums 'if a.disp != b.disp { return }' ''
+    row elseif same_sums 'mov a0.load, a' 'mov b0.load, a'
     row elseif chain_block 'if value.kind != P_CONST {' 'if value.kind = 99 {'
     # The arguments of start
     row entry emit_open 'mov d.nparams, n' 'mov 0, n'

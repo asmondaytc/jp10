@@ -1055,7 +1055,7 @@ functions
         changes ask_on, ask_mine, ask_name, ask_from, ask_line
         changes hit_lib
         changes test_on
-        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, elseif_on, calltest_on, askcall_on
+        uses    syscall_file, word_names, word_kinds, allow_lib, check_on, stdin_path, calltest_on, askcall_on
     named_use(rdi prog: *Prog, rsi nm: reads *u8)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
@@ -1089,7 +1089,7 @@ functions
         changes hit_lib
         changes test_on
         uses    word_names, word_kinds, syscall_file, check_on, stdin_path
-        uses    allow_lib, elseif_on, calltest_on, askcall_on
+        uses    allow_lib, calltest_on, askcall_on
     add_char(rdi b: *StrBuf, rsi ch: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     type_add(rdi b: *StrBuf, rsi ty: *Type)
@@ -1459,7 +1459,7 @@ functions
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     name_of(rdi pl: *Place)
         returns rax nm: reads *u8
     indent_pair(rdi s: *u8)
@@ -1559,14 +1559,14 @@ functions
     place_test_call(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     result_clash(rdi path: *u8, rsi c: *Cond, rdx a: *Place, rcx b: *Place, r8 reg: i64)
     check_test(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     check_test_xclash(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx c: *Cond)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
@@ -1579,7 +1579,7 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     left_out(rdi p: *Prog, rsi s: *Stmt, rdx d: *Decl, rcx i: i64, r8 from: *Arg)
         changes rax, rcx, rdx, rsi, rdi, r9, r11
     check_value(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx s: *Stmt, r8 cal: *Decl, r9 a: *Arg, r10 pack: i64)
@@ -1599,6 +1599,9 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
         uses    word_names, word_kinds, hold_on
+    same_sums(rdi a: *Place, rsi b: *Place)
+        returns rax yes: i64
+        changes rdi, rsi, r11
     chain_block(rdi ch: *Chain, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
@@ -1616,13 +1619,13 @@ functions
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     place_block(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx stmts: **Stmt, r8 n: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     place_funcs(rdi p: *Prog, rsi hold: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1632,7 +1635,7 @@ functions
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
         changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, elseif_on, notes_on, askcall_on, growing
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, notes_on, askcall_on, growing
     place_libs(rdi p: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
@@ -1642,7 +1645,7 @@ functions
         changes held_list, nheld, held_room
         changes noted, nnoted, nnotes, note_room, note_list, nexit, exit_room, exit_list, nold, old_room, old_list, grown
         changes working
-        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, elseif_on, notes_on, askcall_on, growing
+        uses    word_names, word_kinds, keep_order, regs_line, regs_top, stdin_path, notes_on, askcall_on, growing
     check_asm_decl(rdi p: *Prog, rsi fn: *Decl, rdx f: *FuncDef, rcx s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8, r9, r11, hold_buf, r10
         uses    word_names, word_kinds, askcall_on, hold_on
@@ -1676,7 +1679,7 @@ functions
         changes hit_lib
         changes loop_stk, nloops, loop_room, shown_call, hold_buf, nexit, exit_room, exit_list, nnotes, note_room, note_list, nold, old_room, old_list
         changes working
-        uses    word_names, word_kinds, elseif_on, hold_on, askcall_on, notes_on
+        uses    word_names, word_kinds, hold_on, askcall_on, notes_on
     c_assign(rdi cal: *Decl)
         changes rax, rdi, r11
     c_note_change(rdi d: *Decl, rsi r: i64, rdx notreg: i64)
@@ -2714,7 +2717,7 @@ functions
         changes ask_line
         changes link_lines
         changes test_on
-        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, elseif_on, calltest_on, askcall_on
+        uses    word_names, word_kinds, syscall_file, allow_lib, check_on, stdin_path, calltest_on, askcall_on
     swap_child(rdi p: *Prog, rsi old: *Prog, rdx neu: *Prog)
         changes rax, rcx, rdx, rsi, rdi, r11
         changes hit_lib
@@ -18416,6 +18419,36 @@ function chain_test {
     }
 }
 
+# Do two places written with the same words lie in one place?  Their names say so, but
+# for the sums in them, which a name has as [...].
+function same_sums {
+    regs rbx a0 : *Place
+          r12 b0 : *Place
+
+    mov 0, yes
+    if a = 0 || b = 0 {
+        if a = b { mov 1, yes }
+        return
+    }
+    if a.kind = P_MEM {
+        if a.disp != b.disp { return }
+        preserve rbx, r12 {
+            mov a, a0
+            mov b, b0
+            mov a0.load, a
+            mov b0.load, b
+            mov same_sums(a, b), yes
+            if yes != 0 {
+                mov a0.index, a
+                mov b0.index, b
+                mov same_sums(a, b), yes
+            }
+        }
+        return
+    }
+    mov 1, yes
+}
+
 # Is the block one mov of a constant, to the place all the others set?
 function chain_block {
     regs rbx ch0 : *Chain
@@ -18471,12 +18504,12 @@ function chain_block {
         }
         lea ch0.place, one
         lea to, two
-        # The name says it, but for a sum in an index.
-        if one.disp != two.disp {
-            mov 0, yes
-            return
-        }
         mov same_place(one, two), yes
+        if yes != 0 {
+            lea ch0.place, one
+            lea to, two
+            mov same_sums(one, two), yes
+        }
     }
 }
 
@@ -18661,7 +18694,7 @@ function place_stmt {
                 }
                 call place_block(prog, d0, f0, stmts, bn)
             }
-            if elseif_on = 1 && s0.in_chain = 0 { call check_chain(prog, d0, f0, s0) }
+            if s0.in_chain = 0 { call check_chain(prog, d0, f0, s0) }
         }
         if sk = S_RETURN { call check_return(prog, d0, f0, s0) }
         if sk = S_JUMP {
@@ -36568,7 +36601,12 @@ function lower_branch {
         }
         lea s0.body, bp
         mov leaves(lo0.p, bp), n
-        if n = 0 { call put_jump(lo0, s0.else_line, "jmp", end) }
+        if n = 0 {
+            # Its line is that of the instruction before it: a line with an else begins
+            # at what the else does, as gdb sees only where a line begins.
+            mov lo0.loc, n
+            call put_jump(lo0, n, "jmp", end)
+        }
         call put_label(lo0, s0.else_line, other)
         if s0.kind = S_IF { call junk(s0.else_line, s0.x_scratch) }
         lea s0.other, bp
@@ -41331,11 +41369,6 @@ function start {
           built : i64
           shown0 : reads *u8
 
-    mov env_text("JP10_ELSEIF"), spell
-    if spell != 0 {
-        mov eq(spell, "1"), y
-        if y != 0 { mov 1, elseif_on }
-    }
     mov env_text("JP10_CALLTEST"), spell
     if spell != 0 {
         mov eq(spell, "1"), y

@@ -353,8 +353,6 @@ data    public file : *u8 = 0
         public prog_name : reads *u8 = 0
         public prog_line : i64 = 0
         public_entry : i64 = 0
-        # else if, and the warning about a long one: off until ./jp10 has them.
-        public elseif_on : i64 = 0
         # A call in a test: off until ./jp10 has it.
         public calltest_on : i64 = 0
         # ask NAME(...), a system call: off until ./jp10 has it.
@@ -1143,52 +1141,52 @@ functions
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_block(rdi b: *Block, rsi owner: reads *u8, rdx open_line: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_loop(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_jump(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_preserve(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_else(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_if(rdi st: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_statement(rdi b: *Block)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, nesting
         uses    file, ntoks, toks, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_function()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_code()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, arg_buf, op_buf, funcs, nfuncs, func_room, nesting
         uses    file, ntoks, toks, public_entry, word_names, word_kinds, type_names, type_kinds
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     parse_uses()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pos, uses_names, use_lines, nuses, use_room, use_line_room
@@ -1209,7 +1207,7 @@ functions
         changes decls, ndecls, decl_room, uses_c
         changes funcs, nfuncs, func_room, arg_buf, op_buf, nesting
         uses    file, toks, ntoks, word_names, word_kinds, type_names, type_kinds, syscall_arg
-        uses    instead_names, instead_hints, elseif_on, calltest_on, askcall_on
+        uses    instead_names, instead_hints, calltest_on, askcall_on
     public reset_tree()
         changes rax, r11
         changes pos, is_library, prog_name, prog_line, public_entry, seen, last_sec
@@ -7349,25 +7347,23 @@ function parse_else {
         call bump()
         mov ln, slot.else_line
         lea slot.other, bb
-        if elseif_on = 1 {
-            mov is_word("if"), y
-            if y = 1 {
-                mov cur_line(), ln
-                mov new_stmt(S_IF, ln), inner
-                call deeper(ln)
-                call parse_if(inner)
-                dec nesting
-                call add_stmt(bb, inner)
-                mov inner.body.close_line, ln
-                if inner.has_else != 0 { mov inner.other.close_line, ln }
-                mov ln, bb.close_line
-                return
-            }
-            mov is_punct('{'), y
-            if y = 0 {
-                mov cur_line(), ln
-                call error_found(ln, t_else_if, t_else_ex)
-            }
+        mov is_word("if"), y
+        if y = 1 {
+            mov cur_line(), ln
+            mov new_stmt(S_IF, ln), inner
+            call deeper(ln)
+            call parse_if(inner)
+            dec nesting
+            call add_stmt(bb, inner)
+            mov inner.body.close_line, ln
+            if inner.has_else != 0 { mov inner.other.close_line, ln }
+            mov ln, bb.close_line
+            return
+        }
+        mov is_punct('{'), y
+        if y = 0 {
+            mov cur_line(), ln
+            call error_found(ln, t_else_if, t_else_ex)
         }
         call open_block(bb, "else", "} else { ... }")
     }

@@ -4,8 +4,8 @@
 #   sh self/fuzz.sh KIND [COUNT] [SEED]
 #
 # KIND is c, calls of C with arguments of every size and from every place,
-# math, the instructions on whole numbers, dec, all that takes decimals:
-# instructions, tests, preserve, and calls of C and of our own, or vals, the
+# math, the instructions on whole numbers and chains of else ifs, dec, all that takes decimals:
+# instructions, tests, those chains, preserve, and calls of C and of our own, or vals, the
 # starting values of data, in braces and out of them (self/vals/fuzz.awk).  COUNT is 500
 # unless it is given, and SEED is 1: the same seed makes the same programs.
 # FUZZ_MODE=check is with --check, FUZZ_MODE=test is the test build, and
@@ -246,6 +246,28 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         keep(ind)
     }
 
+    # A chain of else ifs, 3 to 7 long, on both sides of the 5 that get the warning:
+    # each compares one register and sets one place, but for one branch now and then
+    function chain(ind,    i, j, n, t, d, odd, jump, one, line) {
+        i = 1 + r(nreg); t = pick(types); n = 3 + r(5)
+        d = r(3) ? "d_" t : "a_" t "[1 + " (1 + r(2)) "]"
+        chg[substr(d, 1, 2) t] = 1
+        odd = r(2) ? 1 + r(n) : 0
+        jump = r(4) == 0
+        need[i] = 1; settle(ind)
+        if (jump) body = body ind "cmp r_" i ", r_" i "\n" ind pick(sign(rtype[i]) == "f" ? "ja jne" : "je jne") " {\n" ind (r(2) ? "    mov " number(t) ", " d "\n" ind : "") "}"
+        for (j = 1; j <= n; j++) {
+            one = "r_" i " " (j == odd && r(3) == 0 ? "<" : "=") " " (sign(rtype[i]) == "f" ? r(9) ".5" : r(100))
+            if (r(6) == 0) one = one (j == odd ? " && " : " || ") "r_" i " = " (sign(rtype[i]) == "f" ? r(9) ".5" : r(100))
+            line = "mov " number(t) ", " d
+            if (j == odd && r(2)) line = pick("trap none if")
+            if (line == "none") line = ""
+            if (line == "if") line = "if small = 1 { mov " number(t) ", " d " }"
+            body = body (j > 1 || jump ? (j == 1 ? "" : ind "}") " else " : ind) "if " one " {\n" (line == "" ? "" : ind "    " line "\n")
+        }
+        body = body ind "}" (r(2) ? " else {\n" ind "    mov " number(t) ", " d "\n" ind "}" : "") "\n"
+    }
+
     # A register, read as the type wanted, or else any value
     function in_reg(t,    i, k) {
         for (k = 0; k < 12; k++) {
@@ -346,6 +368,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
             k = kind != "math" ? r(6) : 5
             if (k == 0) { body = body ind "if ix > " r(9) " {\n"; ind = ind "    " }
             if (k == 1) { body = body ind "preserve " (dec ? pick("rbx,xmm3 xmm1 xmm9,xmm2") : pick("rbx r12 rbx,r12")) " {\n"; ind = ind "    " }
+            if (kind != "c" && r(6) == 0) chain(ind)
             if (kind == "c") c_call(ind); else if (kind == "math") math(ind)
             else { j0 = r(8); if (j0 < 5) decimal(ind); else if (j0 < 7) our_call(ind); else c_call(ind) }
             if (k < 2) body = body "        }\n"
