@@ -115,7 +115,7 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
         }
         if (k < 4) { onstack[t] = 1; return "s_" t }
         if (k < 5) { if (wr) chg["d_" t] = 1; else use["d_" t] = 1; return "d_" t }
-        if (k == 5) { if (wr) chg["a_" t] = 1; else use["a_" t] = 1; return "a_" t "[" pick("0 1 3 ix ix") "]" }
+        if (k == 5) { if (wr) chg["a_" t] = 1; else use["a_" t] = 1; return "a_" t "[" pick("0 1 3 ix ix 2+1 ix+1") "]" }
         if (k == 6) { if (wr) chg["recs"] = 1; else use["recs"] = 1; return "pt.f_" t }
         if (k == 7) { if (wr) chg["recs"] = 1; else use["recs"] = 1; return "recs[" pick(kind == "c" && r(6) ? "1 2" : "1 ix ix small") "].f_" t }
         # An item reached through memory needs a register of its own: fewer in calls
@@ -198,6 +198,11 @@ awk -v kind="$kind" -v count="$count" -v seed="$seed" -v top="$tmp" '
             s = place(pick(types), 0)
             body = body ind "fit " s ", " d (r(8) ? "" : " via " pick("r10 r11 rax rcx r15")) "\n" ind pick("je jne") (r(4) ? " { mov 1, d_u8 }\n" : " { trap }\n")
             chg["d_u8"] = 1
+        } else if (k == 6 && r(2)) {
+            # Two answers in one array: one place or two
+            chg["a_" t] = 1
+            body = body ind (sign(t) == "i" ? "idiv" : "div") " 7, d_" t " -> a_" t "[" pick("0 1 2+1 3 ix ix+1 1+1") "], a_" t "[" pick("0 1 2+1 3 ix ix+1 1+1") "]\n"
+            use["d_" t] = 1
         } else if (k < 10) {
             s = value(t)
             d = place(t, 0)

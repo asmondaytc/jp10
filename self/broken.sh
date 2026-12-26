@@ -40,7 +40,8 @@ export TMPDIR=self/scratch
 # A TEST check:NAME is NAME with --check, test:NAME in the test build, and
 # both:NAME with the two together.  regs:NAME is jp10 regs on it.  The TEST drive
 # is self/dtest.sh, map self/ltest.sh, vals self/vtest.sh, trap self/ttest.sh, elseif
-# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade self/gtest.sh, and deep self/xtest.sh.  FUNCTION is
+# self/etest.sh, calltest self/qtest.sh, notes self/ntest.sh, ask self/ktest.sh, upgrade
+# self/gtest.sh, deep self/xtest.sh, and lists self/stest.sh.  FUNCTION is
 # in self/check.j10, or in self/drive.j10, self/scan.j10, self/users.j10 or
 # self/header.j10.
 rows() {
@@ -320,10 +321,20 @@ rows() {
     row elseif chain_test 'if reg.reg != ch0.reg { return }' ''
     row elseif chain_block 'if b0.n != 1 {' 'if b0.n = 0 {'
     row elseif chain_block 'mov same_place(one, two), yes' 'mov 1, yes'
-    row elseif chain_block 'mov same_sums(one, two), yes' ''
-    row elseif same_sums 'if a.disp != b.disp { return }' ''
-    row elseif same_sums 'mov a0.load, a' 'mov b0.load, a'
+    row elseif chain_block 'mov eq(one.name, two.name), yes' 'mov 1, yes'
+    row elseif same_place 'if a.base != b.base || a.disp != b.disp { return }' 'if a.base != b.base { return }'
     row elseif chain_block 'if value.kind != P_CONST {' 'if value.kind = 99 {'
+    # Two places that are one
+    row lists same_place 'if a.base != b.base || a.disp != b.disp { return }' 'if a.base != b.base { return }'
+    row lists same_place 'mov eq(a0.sym, b0.sym), yes' 'mov 1, yes'
+    row lists same_place 'if a0.addr_reg != b0.addr_reg { return }' ''
+    row lists same_place 'if a0.stack_at != b0.stack_at { return }' ''
+    row lists same_place 'mov same_place(a0.load, b0.load), yes' 'mov 1, yes'
+    row lists same_place 'mov same_place(a0.load, b0.load), yes' 'mov 0, yes'
+    row lists same_place 'if a0.index = b0.index { mov 1, yes }' 'mov 1, yes'
+    row lists same_place 'if a0.scale != b0.scale { return }' ''
+    row lists same_place 'mov same_place(a0.index, b0.index), yes' 'mov 1, yes'
+    row lists same_place 'mov same_place(a0.index, b0.index), yes' 'mov 0, yes'
     # The arguments of start
     row entry emit_open 'mov d.nparams, n' 'mov 0, n'
     row entry emit_open 'if n > 1 {' 'if n > 2 {'
@@ -764,7 +775,7 @@ agree() {
     SPENT=$PWD/$3/spent
     export STOPPED SPENT
     rm -f "$STOPPED" "$SPENT"
-    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ]; then
+    if [ "$2" = drive ] || [ "$2" = users ] || [ "$2" = header ] || [ "$2" = mem ] || [ "$2" = map ] || [ "$2" = vals ] || [ "$2" = trap ] || [ "$2" = elseif ] || [ "$2" = calltest ] || [ "$2" = notes ] || [ "$2" = ask ] || [ "$2" = upgrade ] || [ "$2" = deep ] || [ "$2" = lists ]; then
         t=self/dtest.sh
         [ "$2" = drive ] || t=self/utest.sh
         [ "$2" != header ] || t=self/htest.sh
@@ -778,6 +789,7 @@ agree() {
         [ "$2" != ask ] || t=self/ktest.sh
         [ "$2" != upgrade ] || t=self/gtest.sh
         [ "$2" != deep ] || t=self/xtest.sh
+        [ "$2" != lists ] || t=self/stest.sh
         # Only self/ttest.sh and self/gtest.sh read JP10_PART here.
         DTEST_FIRST=1 JP10_PART="0 24" timeout 90 sh $t "$1" > /dev/null 2>&1
         same=$?
@@ -830,7 +842,7 @@ if [ "${1:-}" = fit ]; then
                 sub(/^[a-z]*:/, "", name)
                 t = "self/asm/" name ".j10"
                 why = ""
-                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep)$/ && (getline line < t) < 0) why = "there is no test " t
+                if (name !~ /^(drive|users|header|mem|map|vals|trap|elseif|calltest|notes|ask|upgrade|deep|lists)$/ && (getline line < t) < 0) why = "there is no test " t
                 else if (there[func_of[i]] != 1) why = "there is not one function " func_of[i]
                 else if (old[i] == new[i]) why = "it changes nothing"
                 else if (hits[i] == 0) why = "its text is not in the function"

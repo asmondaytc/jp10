@@ -1599,9 +1599,6 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
         changes working
         uses    word_names, word_kinds, hold_on
-    same_sums(rdi a: *Place, rsi b: *Place)
-        returns rax yes: i64
-        changes rdi, rsi, r11
     chain_block(rdi ch: *Chain, rsi b: *Block)
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
@@ -15611,41 +15608,42 @@ function check_op_types {
     }
 }
 
+# Are two places one?  Registers by register, memory by its address: where it starts,
+# the bytes added, and the variable index with the size it counts.  So cells[2 + 1] is
+# cells[3], however they are written.  Two pointers may still hold one address: that is
+# not known here.
 function same_place {
     regs rbx a0 : *Place
           r12 b0 : *Place
-          r13 ans : i64
-          r14 y : i64
-    stack k : i64
-          k2 : i64
-          na : reads *u8
-          nb : reads *u8
 
-    preserve rbx, r12-r14 {
+    mov 0, yes
+    if a.kind != b.kind || a.kind = P_CONST { return }
+    if a.kind = P_REG {
+        if a.reg = b.reg { mov 1, yes }
+        return
+    }
+    if a.base != b.base || a.disp != b.disp { return }
+    preserve rbx, r12 {
         mov a, a0
         mov b, b0
-        mov 0, ans
-        mov a0.kind, k
-        mov b0.kind, k2
-        if k = P_REG {
-            if k2 = P_REG {
-                mov a0.reg, y
-                mov b0.reg, k
-                if y = k { mov 1, ans }
-            }
-            mov ans, yes
+        if a0.base = AB_SYM {
+            mov eq(a0.sym, b0.sym), yes
+            if yes = 0 { return }
+        } else if a0.base = AB_REG {
+            if a0.addr_reg != b0.addr_reg { return }
+        } else if a0.base = AB_STACK {
+            if a0.stack_at != b0.stack_at { return }
+        } else {
+            mov same_place(a0.load, b0.load), yes
+            if yes = 0 { return }
+        }
+        mov 0, yes
+        if a0.index = 0 || b0.index = 0 {
+            if a0.index = b0.index { mov 1, yes }
             return
         }
-        if k = P_MEM {
-            if k2 = P_MEM {
-                mov a0.name, na
-                if na = 0 { lea t_empty, na }
-                mov b0.name, nb
-                if nb = 0 { lea t_empty, nb }
-                mov eq(na, nb), ans
-            }
-        }
-        mov ans, yes
+        if a0.scale != b0.scale { return }
+        mov same_place(a0.index, b0.index), yes
     }
 }
 
@@ -18419,37 +18417,8 @@ function chain_test {
     }
 }
 
-# Do two places written with the same words lie in one place?  Their names say so, but
-# for the sums in them, which a name has as [...].
-function same_sums {
-    regs rbx a0 : *Place
-          r12 b0 : *Place
-
-    mov 0, yes
-    if a = 0 || b = 0 {
-        if a = b { mov 1, yes }
-        return
-    }
-    if a.kind = P_MEM {
-        if a.disp != b.disp { return }
-        preserve rbx, r12 {
-            mov a, a0
-            mov b, b0
-            mov a0.load, a
-            mov b0.load, b
-            mov same_sums(a, b), yes
-            if yes != 0 {
-                mov a0.index, a
-                mov b0.index, b
-                mov same_sums(a, b), yes
-            }
-        }
-        return
-    }
-    mov 1, yes
-}
-
-# Is the block one mov of a constant, to the place all the others set?
+# Is the block one mov of a constant, to the place all the others set?  One in memory
+# has to be written the same way too (docs/papers/else-if.md).
 function chain_block {
     regs rbx ch0 : *Chain
           r12 b0 : *Block
@@ -18504,12 +18473,17 @@ function chain_block {
         }
         lea ch0.place, one
         lea to, two
-        mov same_place(one, two), yes
-        if yes != 0 {
+        if to.kind = P_MEM {
+            if one.kind != P_MEM {
+                mov 0, yes
+                return
+            }
+            mov eq(one.name, two.name), yes
+            if yes = 0 { return }
             lea ch0.place, one
             lea to, two
-            mov same_sums(one, two), yes
         }
+        mov same_place(one, two), yes
     }
 }
 

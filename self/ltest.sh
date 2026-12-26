@@ -18,6 +18,8 @@ fi
 unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/l.XXXXXX") || exit 2
+# A build that stops halfway leaves its folder: in here, so that it goes too.
+export TMPDIR="$t"
 trap 'rm -rf "$t"' EXIT
 n=0
 failed=0
