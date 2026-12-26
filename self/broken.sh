@@ -276,11 +276,14 @@ rows() {
     row notes note_warn 'if hold_on = HOLD_NONE { return }' ''
     row notes place_funcs 'if hold_on != HOLD_NONE { mov hold0, hold_on }' 'mov hold0, hold_on'
     row notes place_funcs 'if hold_on != HOLD_NONE { mov 0, hold_on }' 'mov 0, hold_on'
-    row notes usage 'if notes_on = 1 {' 'if notes_on = 9 {'
+    row notes note_names 'mov NAMES_LOCAL, name_mode' 'mov NAMES_LIBRARY, name_mode'
+    row notes names_in_call 'if skip = 1 && name_mode = NAMES_LIBRARY { call name_used("print_end", line0) }' ''
+    row notes name_returned 'if ent.reg = regn { mov 1, ent.is_used }' ''
+    row notes name_returned 'if ent.reg = regn { mov 1, ent.is_used }' 'mov 1, ent.is_used'
     row notes start 'if nnotes > 1 { call eprint(nnotes, " notes\n") }' 'if nnotes > 1 { call print(nnotes, " notes\n") }'
     row notes start 'if nnotes = 1 { call eprint("1 note\n") }' 'if nnotes = 1 { call eprint("1 notes\n") }'
-    row notes start 'if y = 0 && notes_on = 1 { call take_notes(prog) }' ''
-    # A call in a test, behind its switch
+    row notes start 'if y = 0 { call take_notes(prog) }' ''
+    # A call in a test
     row ask at_call 'if yes = 1 { return }' ''
     row calltest add_kid 'if kidp.has_call != 0 { mov 1, cc.has_call }' ''
     row calltest test_callee 'mov stmts[last - 1], s' 'mov stmts[0], s'

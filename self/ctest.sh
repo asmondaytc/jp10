@@ -10,7 +10,7 @@
 # NAME.syscalls of the original program is the declarations file for
 # both.  Every file has to match on stdout, stderr and status, the ones that
 # ./jp10 refuses too: no difference is let through.  where, public and regs are
-# compared the same way, on every one of those files.  where is run for a sample
+# compared the same way, on every one of those files, and so is notes.  where is run for a sample
 # of names from the file: one declaration, one function, one regs or stack name,
 # and one more, up to four.  A file with none still runs where once.  regs is run
 # with no line number.  A sibling NAME.syscalls file is JP10_SYSCALLS for both.
@@ -147,6 +147,14 @@ while IFS= read -r path; do
     fi
 
     [ "$cs" -ne 0 ] || accepted=$((accepted + 1))
+    if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
+        if [ -f "$base.syscalls" ]; then export JP10_SYSCALLS="$base.syscalls"; fi
+        ./jp10 notes "$run" > "$tmp/c.out" 2> "$tmp/c.err"
+        cs=$?
+        ./self/check notes "$run" > "$tmp/j.out" 2> "$tmp/j.err"
+        js=$?
+        unset JP10_SYSCALLS
+    fi
     if [ "$cs" -eq "$js" ] && cmp -s "$tmp/c.out" "$tmp/j.out" && cmp -s "$tmp/c.err" "$tmp/j.err"; then
         match=$((match + 1))
         continue

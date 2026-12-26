@@ -56,7 +56,7 @@ as_c() {
 # The example of the paper, to the byte, and a program with values of every sort.
 cp self/vals/*.j10 "$t/"
 assembly "$t/paper.j10" "$t/paper.out" > "$t/said"
-is "the paper's example builds" "0 " "$? $(cat "$t/said")"
+is "the paper's example builds" "0 " "$? $(grep -vE '^[0-9]+ notes?$' "$t/said")"
 as_c "the paper's example" "$t/paper.j10" "$t/paper.out"
 is "its data is that of the paper" "$(cat self/vals/paper.s)" \
     "$(awk '$1 == ".data" { on = 1; next } $1 == ".section" || $1 == ".text" { on = 0 } on' "$t/paper.out")"
@@ -141,7 +141,7 @@ wrong() {
 right() {
     program "$2" > "$t/w.j10"
     assembly "$t/w.j10" "$t/w.s" > "$t/said"
-    is "$1" "0 " "$? $(cat "$t/said")"
+    is "$1" "0 " "$? $(grep -vE '^[0-9]+ notes?$' "$t/said")"
     as_c "$1" "$t/w.j10" "$t/w.s"
 }
 

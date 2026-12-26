@@ -59,8 +59,9 @@ chmod +x "$t/bin/as"
 
 # ---- Both ways of writing it, in by/p.j10 and hand/p.j10
 
-# What they say, without the last digit of a line
-cut_said() { sed 's/p\.j10:\([0-9]*\)[0-9]:/p.j10:\1x:/g; s/ line \([0-9]*\)[0-9]\([ ,]\)/ line \1x\2/g; s/ line \([0-9]*\)[0-9]$/ line \1x/'; }
+# What they say, without the last digit of a line, and without the count of the notes:
+# the long way has names of its own.  as_c compares the count.
+cut_said() { sed '/^[0-9]* notes*$/d; s/p\.j10:\([0-9]*\)[0-9]:/p.j10:\1x:/g; s/ line \([0-9]*\)[0-9]\([ ,]\)/ line \1x\2/g; s/ line \([0-9]*\)[0-9]$/ line \1x/'; }
 # The modes of a build: JUNK FLAG
 modes='0: 0:--check 1: 1:--check'
 # as_c NAME MODE: by/p.j10, to the byte what ./jp10 makes of it, in the same folder

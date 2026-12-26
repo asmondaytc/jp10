@@ -23,7 +23,7 @@ fi
 part=${JP10_PART:-0 1}
 parts=${part#* }
 part=${part% *}
-unset JP10_TEST_BUILD JP10_ASK JP10_NOTES
+unset JP10_TEST_BUILD JP10_ASK
 
 t=$(mktemp -d "$TMPDIR/g.XXXXXX") || exit 2
 trap 'chmod -R u+w "$t"; rm -rf "$t"' EXIT
@@ -470,7 +470,7 @@ is "check --check" "1 jp10: error: --check works with build, run, asm and asks, 
     Write it as: jp10 build --check FILE" "$? $(cat out err)"
 "$tr" check --check one.j10 > out 2> err
 is "check --check, with the switch off" "jp10: error: --check works with build, run and asm, not check" "$(cat out err | head -n 1)"
-JP10_ASK=1 JP10_NOTES=1 "$tr" > out 2> err
+JP10_ASK=1 "$tr" > out 2> err
 is "the usage" "       jp10 notes
        jp10 upgrade FILE                       write ask for the system calls in it
        jp10 asks [--check] FILE                all a program may ask the kernel for" "$(cat out err | grep -A2 'jp10 notes' | sed 's/\(jp10 notes\).*/\1/')"
@@ -678,7 +678,7 @@ for folder in ck p/self; do
     grep '^        public' self/where.j10 >> "$t/$folder/where.j10"
 done
 ./jp10 build "$t/ck/check.j10" > "$t/out" 2> "$t/err"
-is "a checker for the copy" "0" "$?$(cat "$t/err")"
+is "a checker for the copy" "0" "$?$(grep -vE '^[0-9]+ notes?$' "$t/err")"
 cp -r "$t/p/." "$t/old/"
 cd "$t/p" || exit 2
 : > "$t/said"

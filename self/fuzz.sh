@@ -33,7 +33,9 @@ if [ "${1:-}" = --one ]; then
     if [ "$cs" -ne "$js" ] || ! cmp -s "$d/c.out" "$d/j.out" || ! cmp -s "$d/c.err" "$d/j.err"; then
         echo "differs $d"
     elif [ "$cs" -eq 0 ]; then
-        echo accepted
+        ./jp10 notes "$d/fuzz.j10" > "$d/c.out" 2>&1
+        ./self/check notes "$d/fuzz.j10" > "$d/j.out" 2>&1
+        if cmp -s "$d/c.out" "$d/j.out"; then echo accepted; else echo "differs $d"; fi
     else
         # The message, with its names and numbers left out
         echo "refused $(grep -m 1 ': error: ' "$d/c.err" | sed 's/^.*: error: //; s/[a-z]*_[a-z0-9_.]*/NAME/g; s/[0-9][0-9]*/N/g')"

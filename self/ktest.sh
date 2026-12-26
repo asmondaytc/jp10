@@ -359,7 +359,7 @@ on "$tr" check p.j10 2> err
 is "ask exit in a library, reached from a program with C" "1 ends.j10:11: error: $lost" "$? $(sed 1,2d err)"
 printf 'program q\nuse ends\n\nfunctions\n    start()\n\ncode\nfunction start { call spare() }\n' > q.j10
 on "$tr" build q.j10 2> err
-is "and from one without" "0 7" "$?$(cat err) $(./q; echo $?)"
+is "and from one without" "0 7" "$?$(grep -v '^[0-9]* notes*$' err) $(./q; echo $?)"
 printf 'library both\nuse c\n\nfunctions\n    public ended()\n        returns never\n\ncode\nfunction ended { ask exit(6) }\n' > both.j10
 on "$tr" check both.j10 2> err
 is "ask exit in a library that uses C" "1 both.j10:9: error: $lost" "$? $(cat err)"
@@ -670,7 +670,7 @@ cp "$(dirname "$tr")"/*.j10 made/self/
 printf 'library where\n\ntext    public lib_dir  = "%s/made/lib/"\n' "$PWD" > made/self/where.j10
 grep '^        public' "$root/self/where.j10" >> made/self/where.j10
 "$root/jp10" build made/self/check.j10 > out 2> err
-is "a checker for that lib/" "0" "$?$(cat err)"
+is "a checker for that lib/" "0" "$?$(grep -v '^[0-9]* notes*$' err)"
 cat > run/p.j10 << 'END'
 program p
 use print
@@ -1038,7 +1038,7 @@ old.j10:12: warning: getpid is a system call, and call is for functions
 one.j10:12: warning: getpid is a system call, and call is for functions
     Write: ask getpid(...).  jp10 upgrade one.j10 changes it for you." "$?
 $(cat err)"
-JP10_NOTES=1 on "$tr" notes p.j10 > out 2> err
+on "$tr" notes p.j10 > out 2> err
 is "call: the notes" "p.j10:4: library unneeded: print
 p.j10:10: changes never written: r12
 p.j10:13: system call without ask: write
@@ -1050,9 +1050,9 @@ old.j10:6: library function unreached: spare
 old.j10:12: system call without ask: getpid
 old.j10:13: system call without ask: write
 one.j10:12: system call without ask: getpid" "$(cat out err)"
-JP10_NOTES=1 on "$tr" build p.j10 > out 2> err
+on "$tr" build p.j10 > out 2> err
 is "call: the count" "11 notes" "$(tail -n 1 err)"
-JP10_NOTES=1 on "$tr" notes old.j10 > out 2> err
+on "$tr" notes old.j10 > out 2> err
 is "call: the notes of a library alone" "old.j10:10: system call without ask: getuid
 old.j10:12: system call without ask: getpid
 old.j10:13: system call without ask: write" "$(cat out err)"
@@ -1085,7 +1085,7 @@ function start {
 }
 END
 sed -i 's/^    f() changes \(.*\) asks \(.*\)$/    f()\n        changes \1\n        asks    \2/; s/ = dup(3)/ = 3 || 4 = dup(3)/' p.j10
-JP10_NOTES=1 on "$tr" notes p.j10 > out 2> err
+on "$tr" notes p.j10 > out 2> err
 is "a name in asks that is too many: the note" "p.j10:6: changes never written: rdx
 p.j10:7: asks never asked: dup
 p.j10:10: system call without ask: getpid

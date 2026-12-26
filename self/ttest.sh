@@ -160,7 +160,7 @@ for mode in plain check test both; do
     case $mode in check | both) flag=--check ;; esac
     case $mode in test | both) junk=1 ;; esac
     for f in forms cforms; do
-        got=$(JP10_TEST_BUILD=$junk "$tr" build $flag "$t/$f.j10" 2>&1 | grep -v 'JP10_TEST_BUILD is set')
+        got=$(JP10_TEST_BUILD=$junk "$tr" build $flag "$t/$f.j10" 2>&1 | grep -vE 'JP10_TEST_BUILD is set|^[0-9]+ notes?$')
         is "$f builds, $mode" "" "$got"
     done
     # In a function called, in a library, and none

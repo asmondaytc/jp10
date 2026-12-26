@@ -1,14 +1,14 @@
 #!/bin/sh
-# self/ntest.sh - jp10 notes, behind its switch.
+# self/ntest.sh - jp10 notes, and the count after a build, against ./jp10.
 #
 #   sh self/ntest.sh [TRANSLATOR]
 #
-# JP10_NOTES=1 turns on the command and the count after a build.  ./jp10 has
-# neither yet, so what they have to say is written down here, from the paper on
-# notes: each kind, what is no note, the count in the four ways to build, the four
-# programs the paper names, and that what a note names can be taken out.  When main
-# has the C side the switch goes, and self/dtest.sh compares the two.
-# DTEST_FIRST=1 stops at the first failure.
+# What they have to say is written down here, from the paper on notes: each kind, what
+# is no note, the count in the four ways to build, the four programs the paper names,
+# and that what a note names can be taken out.  Each of them is given to ./jp10 too, and
+# has to be the same in both.  Then main's own tests, tests/notescheck.sh, and random
+# lists of functions that call each other.  self/ctest.sh compares the notes of every
+# file of the project.  DTEST_FIRST=1 stops at the first failure.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -19,7 +19,7 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     make -s self/where.j10 || exit 2
     ./jp10 build self/check.j10 || exit 2
 fi
-unset JP10_TEST_BUILD JP10_NOTES
+unset JP10_TEST_BUILD
 
 t=$(mktemp -d "$TMPDIR/n.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -33,7 +33,23 @@ is() {
     failed=$((failed + 1))
     [ -z "${DTEST_FIRST:-}" ] || exit 1
 }
-on() { JP10_NOTES=1 "$@"; }
+# on TRANSLATOR ARGUMENTS: what it does, after ./jp10 has done the same
+: > "$t/other"
+on() {
+    shift
+    "$root/jp10" "$@" > "$t/c.out" 2> "$t/c.err"
+    cs=$?
+    "$tr" "$@" > "$t/j.out" 2> "$t/j.err"
+    js=$?
+    { [ $cs = $js ] && cmp -s "$t/c.out" "$t/j.out" && cmp -s "$t/c.err" "$t/j.err"; } || {
+        echo "FAIL ./jp10 $* is another: status $cs and $js"
+        diff "$t/c.out" "$t/j.out" | head -n 4
+        diff "$t/c.err" "$t/j.err" | head -n 4
+    } >> "$t/other"
+    cat "$t/j.out"
+    cat "$t/j.err" >&2
+    return $js
+}
 
 mkdir "$t/w"
 cd "$t/w" || exit 2
@@ -598,6 +614,10 @@ END
 printf 'library linked\n\nlink lib m\n' > linked.j10
 printf 'program p\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call eprint("")\n    call exit(0)\n}\n' > one.j10
 list "eprint, and nothing in it" one < /dev/null
+for word in print eprint; do
+    printf 'program p\nuse print\n\nfunctions\n    start()\n\ncode\nfunction start {\n    if %s("a") > 0 { call exit(1) }\n    call exit(0)\n}\n' $word > one.j10
+    list "$word, only in a test" one < /dev/null
+done
 printf 'library own\nuse heap\nuse linked\n\nfunctions\n    public own()\n\ncode\nfunction own { return }\n' > own.j10
 sed 's/^use heap$/#/' own.j10 > own2 && cp own.j10 own1 && cp own2 own.j10
 notes "strbuf and heap" << 'END'
@@ -639,9 +659,6 @@ for words in "" "p.j10 p.j10"; do
     is "usage" "       jp10 public LIBRARY                      a library's public declarations
        jp10 notes FILE                         what the program has and does not need" "$(grep -A 1 'jp10 public' "$t/err")"
 done
-"$tr" > /dev/null 2> "$t/err"
-"$root/jp10" > /dev/null 2> "$t/want"
-is "usage, switch off" "$(cat "$t/want")" "$(cat "$t/err")"
 
 # ---- warnings: check prints them, notes does not, and the count is after them
 
@@ -663,13 +680,8 @@ for c in run check asm; do
     on "$tr" $c p.j10 > "$t/out" 2>&1
     is "$c: no count" "0 0" "$? $(grep -cE '^[0-9]+ notes?$' "$t/out")"
 done
-"$tr" build p.j10 2> "$t/err"
-is "switch off: no count" 0 "$(grep -c note "$t/err")"
-"$tr" notes p.j10 > "$t/out" 2> "$t/err"
-is "switch off: no command" "2 " "$? $(cat "$t/out")"
-
 # A build that fails late counts nothing either.
-PATH=/nowhere JP10_NOTES=1 "$tr" build p.j10 > "$t/out" 2> "$t/err"
+PATH=/nowhere "$tr" build p.j10 > "$t/out" 2> "$t/err"
 is "no as: status" 1 $?
 is "no as: no count" 0 "$(grep -c '^1 note$' "$t/err")"
 
@@ -678,7 +690,7 @@ is "no as: no count" 0 "$(grep -c '^1 note$' "$t/err")"
 rm -f p
 touch -d '2 days ago' p.j10
 before=$(ls -la --time-style=full-iso)
-PATH=/nowhere JP10_NOTES=1 "$tr" notes p.j10 > "$t/out" 2> "$t/err"
+PATH=/nowhere "$tr" notes p.j10 > "$t/out" 2> "$t/err"
 is "no tools" "0 p.j10:7: changes never written: rcx" "$?$(cat "$t/err") $(cat "$t/out")"
 is "the folder" "$before" "$(ls -la --time-style=full-iso)"
 
@@ -754,6 +766,22 @@ for p in apps/jpterm/jpterm apps/jpterm/xdemo apps/mdedit/mdedit apps/mdedit/mds
             done ;;
     esac
 done
+
+# ---- main's own tests; self/ntest.sh takes things out by itself, above
+
+cd "$root" || exit 2
+for part in kinds count mistakes found; do
+    is "tests/notescheck.sh $part" "0 " "$(sh tests/notescheck.sh "$tr" "$t/main" $part 2>&1; echo "$? ")"
+done
+for seed in $(seq 1 "${NTEST_SEEDS:-40}"); do
+    awk -v seed="$seed" -v dir="$t/w" -f tests/lists/random.awk
+    on "$tr" notes "$t/w/p.j10" > "$t/out" 2> "$t/err"
+    is "random lists, seed $seed" "0 $(wc -l < "$t/w/want")" "$? $(grep -c 'changes never written: \|uses never read: ' "$t/out")"
+done
+
+n=$((n + 1))
+cat "$t/other"
+[ ! -s "$t/other" ] || { failed=$((failed + 1)); [ -z "${DTEST_FIRST:-}" ] || exit 1; }
 
 echo "notes-cases $n"
 echo "notes-failed $failed"

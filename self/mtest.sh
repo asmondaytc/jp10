@@ -64,11 +64,12 @@ if [ ! -s "$d/big.c" ] || ! cmp -s "$d/big.c" "$d/big" || ! cmp -s "$d/c.out" "$
     echo "FAIL build of 100,000 structs in 1 GB"
     head -n 5 "$d/j.out"
 fi
-# ./jp10 has no notes yet: they only have to come, in the same 1 GB.
+# The notes of the largest program there is, in the same 1 GB
+./jp10 notes self/check.j10 > "$d/c.out" 2>&1
 cases=$((cases + 1))
-(export JP10_NOTES=1; ulimit -v 1048576; exec timeout 60 "./$J" notes self/check.j10) > "$d/j.out" 2> "$d/j.err"
+(ulimit -v 1048576; exec timeout 60 "./$J" notes self/check.j10) > "$d/j.out" 2> "$d/j.err"
 js=$?
-if [ "$js" -ne 0 ] || [ ! -s "$d/j.out" ] || [ -s "$d/j.err" ]; then
+if [ "$js" -ne 0 ] || ! cmp -s "$d/c.out" "$d/j.out" || [ -s "$d/j.err" ]; then
     fail=$((fail + 1))
     echo "FAIL notes check.j10 in 1 GB: status $js"
     head -n 5 "$d/j.err"
