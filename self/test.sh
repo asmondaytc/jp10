@@ -156,7 +156,7 @@ report ntest 1
 report ktest 1
 echo "loops in loops, 5,000 deep, and div with decimals"
 report xtest 1
-echo "two places that are one"
+echo "functions that call each other, and two places that are one"
 report stest 1
 echo "self/check builds itself"
 report btest 1

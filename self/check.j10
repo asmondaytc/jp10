@@ -495,6 +495,8 @@ struct  Spot {
             by: *Decl
             quiet: i64
             marks: i64                   # for jp10 notes: mark what is read, no more
+            mem: *Member
+            counts: i64                  # 0: only a list of its own group says so
         }
         # A call of a system call: main's word for it is ask.
         OldCall { file: *Prog, by: *Decl, line: i64, name: reads *u8, at: i64 }
@@ -630,6 +632,29 @@ struct  Spot {
             sk1: i64
             xk: i64
         }
+        MemberList { at: **u8, n: i64, room: i64 }
+        # One function of the file at hand, and the group it is in: what its lists do not
+        # need is worked out for all of a group together.
+        Member {
+            fn: *FuncDef
+            decl: *Decl
+            all: *Member                 # the first of the file
+            calls: MemberList
+            step: i64                    # find_groups: the next call to follow,
+            seen: i64                    # when it was come to,
+            low: i64                     # the oldest it reaches,
+            is_open: i64                 # and its group is not known yet
+            group: *Member               # the first of its group
+            next: *Member                # the next one of it, or 0
+            left: i64                    # the first: how many are not checked yet
+            touched: i64[REG_N]          # the registers it changes
+            put_back: i64[REG_N]         # but has back at every way out
+            read_at: *i64                # each uses entry: it is read
+            wrote_at: *i64               # each changes variable: it is written
+            reg_calls: MemberList        # the calls inside the group, for registers
+            var_calls: MemberList        # and for variables, callbacks for C too
+            msg: *u8                     # in a library: its warnings so far
+        }
         # The walk of one function.  fit_old is the notes from before fit
         # wrote its destination.  mixed is the "different paths" marker.
         RegWalk {
@@ -644,6 +669,7 @@ struct  Spot {
             nblocks: i64
             block_room: i64
             quiet: i64
+            mem: *Member
             touched: i64[REG_N]
             exits: i64
             all_original: i64[REG_N]
@@ -1840,7 +1866,7 @@ functions
         returns rax yes: i64
         changes rcx, rdx, rsi, rdi
     var_apply(rdi w: *UsesWalk, rsi cal: *Decl, rdx line: i64, rcx home: *Prog)
-        changes rax, rcx, rdx, rsi, rdi, r11
+        changes rax, rcx, rdx, rsi, rdi, r11, r8, r9, r10
     var_op(rdi w: *UsesWalk, rsi s: *Stmt)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, working
@@ -1977,13 +2003,66 @@ functions
         uses    word_names, word_kinds, rel_jumps, jump_pairs, reach_list, nreach, check_on, test_on, signed_ops, hold_on
     asks_report(rdi path: *u8)
         returns never
-    check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef)
+    zeroed(rdi n: i64)
+        returns rax p: *u8
+        changes rcx, rdx, rsi, rdi, r8-r11
+    in_group(rdi m: *Member, rsi d: *Decl)
+        returns rax other: *Member
+        changes rcx, rdx, r11
+    add_member(rdi l: *MemberList, rsi m: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    add_callee(rdi m: *Member, rsi d: *Decl)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    find_calls(rdi p: *Prog, rsi m: *Member, rdx s: *Stmt)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
+    find_calls_block(rdi p: *Prog, rsi m: *Member, rdx b: *Block)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
+    find_calls_cond(rdi p: *Prog, rsi m: *Member, rdx c: *Cond)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hit_lib
+    find_groups(rdi p: *Prog)
+        returns rax all: *Member
+        changes rcx, rdx, rsi, rdi, r8-r11, hit_lib
+    close_group(rdi open: **Member, rsi n: i64, rdx at: *Member)
+        returns rax left: i64
+        changes rcx, r8, r9
+    find_listed(rdi list: *Listed, rsi n: i64, rdx nm: reads *u8)
+        returns rax i64
+        changes rcx, rdx, rsi, rdi
+    add_regs(rdi m: *Member, rsi g: *Member)
+        returns rax more: i64
+        changes rcx, rdx, r8
+    add_marks(rdi had: *i64, rsi list0: *Listed, rdx n0: i64, rcx to: *i64, r8 list1: *Listed, r9 n1: i64)
+        returns rax more: i64
+        changes rcx, rdx, rsi, rdi
+    add_vars(rdi m: *Member, rsi g: *Member)
+        returns rax more: i64
+        changes rcx, rdx, rsi, rdi, r8, r9
+    solve_group(rdi first: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8, r9
+    lists_unneeded(rdi m: *Member, rsi which: i64, rdx r: i64, rcx name: reads *u8)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi
+    put_lists(rdi sb: *StrBuf, rsi m: *Member, rdx which: i64, rcx r: i64, r8 name: reads *u8)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11
+    lists_nothing(rdi d: *Decl)
+        returns rax yes: i64
+        changes rcx, rdx, rsi, rdi
+    warn_vars(rdi p: *Prog, rsi m: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
+        uses    hold_on, notes_on
+    warn_regs(rdi p: *Prog, rsi m: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
+        uses    hold_on, notes_on, word_names, word_kinds
+    warn_group(rdi p: *Prog, rsi first: *Member, rdx now: *Member)
+        changes rax, rcx, rdx, rsi, rdi, r8-r11, hold_buf, nnotes, note_room, note_list
+        uses    hold_on, notes_on, word_names, word_kinds
+    check_vars(rdi p: *Prog, rsi d: *Decl, rdx f: *FuncDef, rcx m: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib
         changes edge_list, nedge, edge_room
         uses    hold_on
-        changes hold_buf, nnotes, note_room, note_list, working
-        uses    word_names, word_kinds, notes_on
+        changes working
+        uses    word_names, word_kinds
     add_note(rdi p: *Prog, rsi line: i64, rdx kind: i64, rcx nth: i64, r8 name: reads *u8, r9 by: *Decl)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, nnotes, note_room, note_list
         uses    notes_on
@@ -2422,11 +2501,11 @@ functions
         changes hit_lib, hold_buf
         changes noted, nnoted, working
         uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path
-    regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl)
+    regcheck_function(rdi prog: *Prog, rsi fn: *FuncDef, rdx d: *Decl, rcx m: *Member)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes hit_lib, hold_buf
-        changes noted, nnoted, nnotes, note_room, note_list, working
-        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, notes_on, askcall_on
+        changes noted, nnoted, working
+        uses    word_names, word_kinds, keep_order, hold_on, regs_line, regs_top, stdin_path, askcall_on
     jump_name(rdi i: i64)
         returns rax nm: reads *u8
     noted_at(rdi base: *Noted, rsi i: i64)
@@ -18759,12 +18838,16 @@ function place_funcs {
           r14 fn : *FuncDef
           r15 dc : *Decl
           rbp base : **FuncDef
+          rax at : *Member
     stack nm : reads *u8
           bn : i64
           stmts : **Stmt
           hold0 : i64
           msg : *u8
           body : *Block
+          all : *Member
+          m : *Member
+          first : *Member
 
     # hold is 1 for a library.  Its warnings are kept, and printed
     # later only for a function the program reaches.
@@ -18773,6 +18856,7 @@ function place_funcs {
         mov hold, hold0
         mov prog.n_body, n
         mov prog.body, base
+        mov find_groups(prog), all
         mov 0, i
         loop {
             cmp n, i
@@ -18787,20 +18871,46 @@ function place_funcs {
                 mov fn.body.n, bn
                 mov fn.body.stmts, stmts
                 call place_block(prog, dc, fn, stmts, bn)
-                call check_vars(prog, dc, fn)
+                mov all, at
+                lea at[i], at via rcx
+                mov at, m
+                call check_vars(prog, dc, fn, at)
+                mov m, at
+                mov at.group, first via rcx
+                mov first, at
+                if at.next = 0 { call warn_vars(prog, m) }      # alone: its lists are done
                 if askcall_on = 1 { call check_asks(prog, dc, fn) }
-                call regcheck_function(prog, fn, dc)
+                call regcheck_function(prog, fn, dc, m)
+                mov first, at
+                if at.next = 0 {
+                    call warn_regs(prog, m)
+                } else {
+                    dec at.left
+                    if at.left = 0 { call warn_group(prog, first, m) }
+                }
                 if askcall_on = 1 {
                     lea fn.body, body via rax
                     call check_results(prog, body)
                 }
-                if hold0 != 0 {
-                    mov hold_buf, msg
-                    if msg != 0 { call keep_held(dc, msg) }
-                }
+                mov m, at
+                mov hold_buf, at.msg via rcx
             }
             if hold_on != HOLD_NONE { mov 0, hold_on }
             inc i
+        }
+        # In the order of the file, as a group may have ended after others
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            mov all, at
+            lea at[i], at via rcx
+            inc i
+            mov at.decl, dc
+            if dc = 0 { continue }
+            mov 0, dc.member             # its place is only good in here
+            mov at.msg, msg via rcx
+            if hold0 != 0 && msg != 0 { call keep_held(dc, msg) }
         }
     }
 }
@@ -19928,7 +20038,7 @@ function var_read {
             mov at_listed(list, i), one
             mov one.name, nm0 via rax
             mov eq(nm0, name), y
-            if y != 0 { mov 1, flags[i] via rax }
+            if y != 0 && w0.counts != 0 { mov 1, flags[i] via rax }
             inc i
         }
         mov d0.nused, n
@@ -19998,7 +20108,7 @@ function var_write {
             mov one.name, nm0 via rax
             mov eq(nm0, name), y
             if y != 0 {
-                mov 1, flags[i] via rax
+                if w0.counts != 0 { mov 1, flags[i] via rax }
                 return
             }
             inc i
@@ -20420,6 +20530,9 @@ function var_apply {
           nm : reads *u8
           list : *Listed
           one : *Listed
+          inside : *Member
+          mine : *Member
+          calls : *MemberList
 
     preserve rbx, rbp, r12-r15 {
         mov w, w0
@@ -20427,6 +20540,14 @@ function var_apply {
         mov line, line0
         mov home, home0
         if cal0 = 0 || w0.marks != 0 { return }
+        # Inside the group, what it lists does not count yet.
+        mov in_group(w0.mem, cal0), inside
+        if inside != 0 {
+            mov 0, w0.counts
+            mov w0.mem, mine via rax
+            lea mine.var_calls, calls via rax
+            call add_member(calls, inside)
+        }
         mov cal0.nused, n
         mov cal0.used, list
         mov 0, i
@@ -20453,6 +20574,7 @@ function var_apply {
             if y != 0 { call var_write(w0, nm, line0) }
             inc i
         }
+        mov 1, w0.counts
     }
 }
 
@@ -21642,37 +21764,792 @@ function public_asks {
     }
 }
 
+# ---- What the lists do not need
+#
+# A function that calls another changes what that one lists.  When the two call each
+# other, each list would so be the reason for the other, and nothing in them could ever
+# come off.  So the functions that call each other in a circle are one group, and a call
+# inside it counts only for what the other one was found to change: from its own
+# instructions and the calls out of the group, on to those that call it, until nothing
+# is added.  docs/papers/notes.md has the rule.
+
+function zeroed {
+    regs rbx p0 : *u8
+          r12 n0 : i64
+
+    preserve rbx, r12 {
+        mov n, n0
+        mov heap_alloc(n), p0
+        if p0 = 0 { call stop() }
+        call zero_bytes(p0, n0)
+        mov p0, p
+    }
+}
+
+# The function d when it is in m's group, or 0.  Only one of m's own file has a member.
+function in_group {
+    regs rcx k : i64
+
+    mov 0, other
+    if m = 0 { return }
+    mov d.member, k
+    if k = 0 { return }
+    mov m.all, other
+    lea other[k - 1], other via rdx
+    if other.group != m.group { mov 0, other }
+}
+
+# Puts m in the list, once.
+function add_member {
+    regs rax i : i64
+         rcx row : **u8
+         rdx raw : *u8
+         rcx item : *u8
+         rdx rp : *i64
+         rax neu : **u8
+         rbx l0 : *MemberList
+         rdi arr : **u8
+         rsi np : *i64
+
+    mov m as *u8, raw
+    mov l.at, row
+    mov 0, i
+    loop {
+        cmp l.n, i
+        jge break
+        if row[i] = raw { return }
+        inc i
+    }
+    preserve rbx {
+        mov l, l0
+        mov raw, item
+        lea l0.room, rp
+        lea l0.n, np
+        mov l0.at, arr
+        mov push_ptr(arr, np, rp, item), neu
+        mov neu, l0.at
+    }
+}
+
+function add_callee {
+    regs rax k : i64
+         rsi to : *Member
+         rdi l : *MemberList
+
+    if d = 0 { return }
+    if d.member = 0 || d.never_returns != 0 { return }
+    mov d.member, k
+    mov m.all, to
+    lea to[k - 1], to via rcx
+    lea m.calls, l
+    call add_member(l, to)
+}
+
+# The calls that one statement makes to functions of this file.
+function find_calls {
+    regs rbx p0 : *Prog
+          r12 m0 : *Member
+          r13 s0 : *Stmt
+          r14 i : i64
+          rax d : *Decl
+          rdx b : *Block
+          rdx c : *Cond
+          rdx ap : *Arg
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov m, m0
+        mov s, s0
+        if s0.kind = S_CALL {
+            mov callee_of(p0, s0), d
+            call add_callee(m0, d)
+            # A callback handed to C
+            mov 0, i
+            loop {
+                cmp s0.nargs, i
+                jge break
+                mov s0.args, ap
+                lea ap[i], ap via rax
+                if ap.kind = A_NAME {
+                    mov find_decl(p0, ap.name), d
+                    call add_callee(m0, d)
+                }
+                inc i
+            }
+        }
+        mov s0.cond, c
+        if c != 0 { call find_calls_cond(p0, m0, c) }
+        lea s0.body, b
+        call find_calls_block(p0, m0, b)
+        lea s0.other, b
+        call find_calls_block(p0, m0, b)
+    }
+}
+
+function find_calls_block {
+    regs rbx p0 : *Prog
+          r12 m0 : *Member
+          r13 b0 : *Block
+          r14 i : i64
+          rax row : **Stmt
+          rdx s : *Stmt
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov m, m0
+        mov b, b0
+        mov 0, i
+        loop {
+            cmp b0.n, i
+            jge break
+            mov b0.stmts, row
+            mov row[i], s
+            if s != 0 { call find_calls(p0, m0, s) }
+            inc i
+        }
+    }
+}
+
+function find_calls_cond {
+    regs rbx p0 : *Prog
+          r12 m0 : *Member
+          r13 c0 : *Cond
+          r14 i : i64
+          rax row : **Cond
+          rdx kid : *Cond
+
+    preserve rbx, r12-r14 {
+        mov p, p0
+        mov m, m0
+        mov c, c0
+        mov 0, i
+        loop {
+            cmp c0.nkids, i
+            jge break
+            mov c0.kids, row
+            mov row[i], kid
+            call find_calls_cond(p0, m0, kid)
+            inc i
+        }
+        if c0.kind = C_TEST {
+            if c0.left.kind = A_CALL { call find_calls(p0, m0, c0.left.called) }
+            if c0.right.kind = A_CALL { call find_calls(p0, m0, c0.right.called) }
+        }
+    }
+}
+
+# The functions of the file, each in its group: Tarjan's strongly connected components,
+# with a list, path, in place of a function that calls itself, as a chain of calls can
+# be as long as the program.
+function find_groups {
+    regs rbx p0 : *Prog
+          r12 at : *Member
+          r13 i : i64
+          r14 n : i64
+          r15 to : *Member
+          rbp all0 : *Member
+          rax bodies : **FuncDef
+          rax row : **Member
+          rcx k : i64
+          rdx d : *Decl
+          rdx fd : *FuncDef
+          rdx got : **u8
+          rdx b : *Block
+    stack path : **Member
+          open : **Member
+          depth : i64
+          nopen : i64
+          count : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, p0
+        mov p0.n_body, n
+        mov n, k
+        inc k
+        imul sizeof(Member), k
+        mov zeroed(k) as *Member, all0
+        mov n, k
+        inc k
+        shl 3, k
+        mov zeroed(k) as **Member, path
+        mov n, k
+        inc k
+        shl 3, k
+        mov zeroed(k) as **Member, open
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea all0[i], at via rax
+            inc i
+            mov all0, at.all
+            mov p0.body, bodies
+            mov bodies[i - 1], fd
+            mov fd, at.fn
+            mov find_decl(p0, fd.name), at.decl
+            mov at.decl, d
+            if d != 0 { mov i, d.member }
+        }
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea all0[i], at via rax
+            mov at.fn, fd
+            lea fd.body, b
+            call find_calls_block(p0, at, b)
+            inc i
+        }
+        mov 0, depth
+        mov 0, nopen
+        mov 0, count
+        mov 0, i
+        loop {
+            cmp n, i
+            jge break
+            lea all0[i], at via rax
+            inc i
+            if at.seen != 0 { continue }
+            mov path, row
+            mov at, row[0]
+            mov 1, depth
+            loop {
+                mov depth, k
+                cmp 0, k
+                jle break
+                mov path, row
+                mov row[k - 1], at
+                if at.seen = 0 {
+                    inc count
+                    mov count, k
+                    mov k, at.seen
+                    mov k, at.low
+                    mov 1, at.is_open
+                    mov open, row
+                    mov nopen, k
+                    mov at, row[k]
+                    inc nopen
+                }
+                mov at.step, k
+                if k < at.calls.n {
+                    mov at.calls.at, got
+                    mov got[k] as *Member, to
+                    if to.seen = 0 {
+                        # and then this call once more
+                        mov path, row
+                        mov depth, k
+                        mov to, row[k]
+                        inc depth
+                        continue
+                    }
+                    inc at.step
+                    mov to.low, k
+                    if to.is_open != 0 && k < at.low { mov k, at.low }
+                    continue
+                }
+                dec depth
+                mov at.seen, k
+                if k = at.low {
+                    mov close_group(open, nopen, at), nopen
+                }
+            }
+        }
+        # In the order of the file, so that the messages are too
+        mov n, i
+        loop {
+            dec i
+            jl break
+            lea all0[i], at via rax
+            mov at.group, to
+            if at != to {
+                mov to.next, at.next via rax
+                mov at, to.next
+            }
+            inc to.left
+        }
+        call heap_free(path as *u8)
+        call heap_free(open as *u8)
+        mov all0, all
+    }
+}
+
+# The end of the open ones, down to at, is a whole group: it is of its first function.
+# Gives back how many are open without them.
+function close_group {
+    regs rcx i : i64
+         r8 one : *Member
+         r9 first : *Member
+
+    mov at, first
+    mov n, i
+    loop {
+        dec i
+        mov open[i], one
+        if one < first { mov one, first }
+        cmp at, one
+    } jne
+    mov i, left
+    loop {
+        cmp n, i
+        jge break
+        mov open[i], one
+        mov 0, one.is_open
+        mov first, one.group
+        inc i
+    }
+}
+
+function find_listed {
+    regs rbx list0 : *Listed
+          r12 n0 : i64
+          r13 nm0 : reads *u8
+          r14 i : i64
+          rax y : i64
+          rdx one : *Listed
+
+    preserve rbx, r12-r14 {
+        mov list, list0
+        mov n, n0
+        mov nm, nm0
+        mov 0, i
+        loop {
+            if i >= n0 { return -1 }
+            lea list0[i], one via rax
+            mov eq(one.name, nm0), y
+            if y != 0 { return i }
+            inc i
+        }
+    }
+}
+
+# What g was found to change is changed by m too, which calls it.  1 when any was new.
+function add_regs {
+    regs rcx i : i64
+         rdx k : i64
+         r8 d : *Decl
+
+    mov 0, more
+    mov g.decl, d
+    mov 0, i
+    loop {
+        cmp d.nchanges, i
+        jge break
+        mov d.ch_regs[i], k
+        if g.touched[k] != 0 && m.touched[k] = 0 {
+            mov 1, m.touched[k]
+            mov 1, more
+        }
+        inc i
+    }
+}
+
+# The same for the variables of one list: n0 entries with a mark each in had, into the
+# n1 of list1 and their marks.
+function add_marks {
+    regs rbx had0 : *i64
+          r12 list00 : *Listed
+          r13 n00 : i64
+          r14 to0 : *i64
+          r15 list10 : *Listed
+          rbp i : i64
+          rax k : i64
+          rdx one : *Listed
+    stack n10 : i64
+          any : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov had, had0
+        mov list0, list00
+        mov n0, n00
+        mov to, to0
+        mov list1, list10
+        mov n1, n10
+        mov 0, any
+        mov 0, i
+        loop {
+            cmp n00, i
+            jge break
+            if had0[i] != 0 {
+                lea list00[i], one via rax
+                mov find_listed(list10, n10, one.name), k
+                if k >= 0 {
+                    if to0[k] = 0 {
+                        mov 1, to0[k]
+                        mov 1, any
+                    }
+                }
+            }
+            inc i
+        }
+        mov any, more
+    }
+}
+
+function add_vars {
+    regs rbx m0 : *Member
+          r12 g0 : *Member
+          r13 d : *Decl
+          r14 e : *Decl
+          rax y : i64
+    stack any : i64
+
+    preserve rbx, r12-r14 {
+        mov m, m0
+        mov g, g0
+        mov m0.decl, d
+        mov g0.decl, e
+        mov add_marks(g0.read_at, e.used, e.nused, m0.read_at, d.used, d.nused), y
+        mov y, any
+        mov add_marks(g0.wrote_at, e.ch_vars, e.nch_vars, m0.wrote_at, d.ch_vars, d.nch_vars), y
+        or any, y
+        mov y, more
+    }
+}
+
+function solve_group {
+    regs rbx m : *Member
+          r12 i : i64
+          r13 more : i64
+          r14 first0 : *Member
+          rax row : **u8
+          rax y : i64
+          rsi g : *Member
+
+    preserve rbx, r12-r14 {
+        mov first, first0
+        loop {
+            mov 0, more
+            mov first0, m
+            loop {
+                cmp 0, m
+                je break
+                mov 0, i
+                loop {
+                    cmp m.reg_calls.n, i
+                    jge break
+                    mov m.reg_calls.at, row
+                    mov row[i] as *Member, g
+                    mov add_regs(m, g), y
+                    or y, more
+                    inc i
+                }
+                mov 0, i
+                loop {
+                    cmp m.var_calls.n, i
+                    jge break
+                    mov m.var_calls.at, row
+                    mov row[i] as *Member, g
+                    mov add_vars(m, g), y
+                    or y, more
+                    inc i
+                }
+                mov m.next, m
+            }
+            cmp 0, more
+        } jne
+    }
+}
+
+# Does m list this without need?  which: 0 a register, 1 a changed variable, 2 a used one.
+function lists_unneeded {
+    regs rbx m0 : *Member
+          r12 d : *Decl
+          rax k : i64
+          rcx i : i64
+          rdx marks : *i64
+
+    preserve rbx, r12 {
+        mov m, m0
+        mov m0.decl, d
+        if which = 0 {
+            mov 0, yes
+            if m0.touched[r] != 0 { return }
+            mov 0, i
+            loop {
+                cmp d.nchanges, i
+                jge break
+                if d.ch_regs[i] = r {
+                    mov 1, yes
+                    return
+                }
+                inc i
+            }
+            return
+        }
+        if which = 1 {
+            mov find_listed(d.ch_vars, d.nch_vars, name), k
+            mov m0.wrote_at, marks
+        } else {
+            mov find_listed(d.used, d.nused, name), k
+            mov m0.read_at, marks
+        }
+        if k < 0 {
+            mov 0, yes
+            return
+        }
+        mov marks[k], i
+        mov 0, yes
+        if i = 0 { mov 1, yes }
+    }
+}
+
+# The functions of m's group that list something none of them needs, as one of the lists
+# alone would then be refused.  Nothing when it is only m.
+function put_lists {
+    regs rbx sb0 : *StrBuf
+          r12 g : *Member
+          r13 which0 : i64
+          r14 r0 : i64
+          r15 name0 : reads *u8
+          rbp i : i64
+          rax y : i64
+          rax d : *Decl
+    stack n : i64
+          names : reads *u8[4]
+          nm : reads *u8
+
+    preserve rbx, rbp, r12-r15 {
+        mov sb, sb0
+        mov m.group, g
+        mov which, which0
+        mov r, r0
+        mov name, name0
+        mov 0, n
+        loop {
+            cmp 0, g
+            je break
+            mov lists_unneeded(g, which0, r0, name0), y
+            if y != 0 {
+                mov n, i
+                mov g.decl, d
+                if i < 4 { mov d.name, names[i] via rcx }
+                inc n
+            }
+            mov g.next, g
+        }
+        if n < 2 { return }
+        call buf_add(sb0, "s of ")
+        mov 0, i
+        loop {
+            cmp 4, i
+            jge break
+            cmp n, i
+            jge break
+            mov n, y
+            dec y
+            if i > 0 {
+                if i = y { call buf_add(sb0, " and ") } else { call buf_add(sb0, ", ") }
+            }
+            mov names[i], nm
+            mov str_length(nm), y
+            if y > 80 { mov 80, y }
+            mov strbuf_add_bytes(sb0, nm, y), y
+            if y != 0 { call stop() }
+            inc i
+        }
+        if n > 4 {
+            call buf_add(sb0, " and ")
+            mov n, y
+            sub 4, y
+            call buf_add_i64(sb0, y)
+            call buf_add(sb0, " more")
+        }
+        call buf_add(sb0, " together, as they call each other")
+    }
+}
+
+function lists_nothing {
+    regs rbx d0 : *Decl
+
+    preserve rbx {
+        mov d, d0
+        mov 1, yes
+        if d0 = 0 { return }
+        if d0.never_returns != 0 { return }
+        mov eq(d0.name, "start"), yes
+    }
+}
+
+function warn_vars {
+    regs rbx prog : *Prog
+          r12 m0 : *Member
+          r13 d0 : *Decl
+          r14 i : i64
+          r15 one : *Listed
+          rbp sb : *StrBuf
+          rax y : i64
+          rax flags : *i64
+          rdx raw : *u8
+    stack b : StrBuf
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov m, m0
+        mov m0.decl, d0
+        mov lists_nothing(d0), y
+        if y != 0 { return }
+        lea b, sb
+        mov 0, i
+        loop {
+            cmp d0.nused, i
+            jge break
+            mov d0.used, one
+            lea one[i], one via rax
+            mov m0.read_at, flags
+            mov flags[i], y
+            if y = 0 { mov in_listed(d0.ch_vars, d0.nch_vars, one.name), y }
+            if y = 0 {
+                mov strbuf_init(sb), y
+                if y != 0 { call stop() }
+                call buf_add(sb, one.name)
+                call buf_add(sb, " is in the uses of ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, ", but ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, " never reads it\n    Remove it from the list")
+                call put_lists(sb, m0, 2, 0, one.name)
+                call buf_add(sb, ".\n")
+                mov b.p, raw
+                call note_warn(prog.path, one.line, raw)
+                call add_note(prog, one.line, N_USES, i, one.name, d0)
+            }
+            inc i
+        }
+        mov 0, i
+        loop {
+            cmp d0.nch_vars, i
+            jge break
+            mov d0.ch_vars, one
+            lea one[i], one via rax
+            mov m0.wrote_at, flags
+            if flags[i] = 0 {
+                mov strbuf_init(sb), y
+                if y != 0 { call stop() }
+                call buf_add(sb, one.name)
+                call buf_add(sb, " is in the changes of ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, ", but ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, " never changes it\n    Remove it from the list")
+                call put_lists(sb, m0, 1, 0, one.name)
+                call buf_add(sb, ", or move it to uses if ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, " only reads it.\n")
+                mov b.p, raw
+                call note_warn(prog.path, one.line, raw)
+                mov i, y
+                add REG_N, y
+                call add_note(prog, one.line, N_CHANGES, y, one.name, d0)
+            }
+            inc i
+        }
+    }
+}
+
+# Registers in changes that did not need to be.  Inside a library, a contract may list
+# registers for later versions.
+function warn_regs {
+    regs rbx prog : *Prog
+          r12 m0 : *Member
+          r13 d0 : *Decl
+          r14 i : i64
+          r15 regn : i64
+          rbp sb : *StrBuf
+          rax y : i64
+          rdx raw : *u8
+    stack b : StrBuf
+          rnm : reads *u8
+          idle : i64
+
+    preserve rbx, rbp, r12-r15 {
+        mov p, prog
+        mov m, m0
+        mov m0.decl, d0
+        if prog.is_lib != 0 { return }
+        mov lists_nothing(d0), y
+        if y != 0 { return }
+        lea b, sb
+        mov 0, i
+        loop {
+            cmp d0.nchanges, i
+            jge break
+            mov d0.ch_regs[i], regn
+            mov 0, idle
+            if m0.touched[regn] = 0 { mov 1, idle }
+            if idle != 0 || m0.put_back[regn] != 0 {
+                mov reg_text(regn), rnm
+                mov strbuf_init(sb), y
+                if y != 0 { call stop() }
+                call buf_add(sb, rnm)
+                call buf_add(sb, " is in the changes of ")
+                call buf_add(sb, d0.name)
+                call buf_add(sb, ", but ")
+                if idle != 0 {
+                    call buf_add(sb, d0.name)
+                    call buf_add(sb, " never changes it\n    Remove it from the list")
+                    call put_lists(sb, m0, 0, regn, rnm)
+                    call buf_add(sb, ".\n")
+                } else {
+                    call buf_add(sb, "preserve or restore puts it back at every way out\n    It can come off the list.\n")
+                }
+                mov b.p, raw
+                call note_warn(prog.path, d0.ch_lines[i], raw)
+                if idle != 0 { call add_note(prog, d0.ch_lines[i], N_CHANGES, i, rnm, d0) }
+            }
+            inc i
+        }
+    }
+}
+
+# The last function of a group, now, has been checked: what none of them needs, each in
+# its turn.  In a library each keeps its own.
+function warn_group {
+    regs rbx prog : *Prog
+          r12 g : *Member
+          r13 now0 : *Member
+
+    preserve rbx, r12, r13 {
+        mov p, prog
+        mov first, g
+        mov now, now0
+        mov hold_buf, now0.msg via rax
+        call solve_group(g)
+        loop {
+            cmp 0, g
+            je break
+            mov g.msg, hold_buf via rax
+            call warn_vars(prog, g)
+            call warn_regs(prog, g)
+            mov hold_buf, g.msg via rax
+            mov g.next, g
+        }
+        mov now0.msg, hold_buf via rax
+    }
+}
+
 function check_vars {
     regs rbx prog : *Prog
           r12 d0 : *Decl
           r13 f0 : *FuncDef
-          r14 i : i64
           r15 n : i64
           rbp fnm : reads *u8
     stack y : i64
           quiet0 : i64
           bytes : i64
-          line0 : i64
-          st : i64
           path0 : *u8
-          nm : reads *u8
           raw : *u8
           readp : *i64
           writep : *i64
-          list : *Listed
-          one : *Listed
-          clist : *Listed
-          nchg : i64
           wp : *UsesWalk
           bp : *Block
-          b : StrBuf
-          sb : *StrBuf
+          m0 : *Member
           wk : UsesWalk
 
     preserve rbx, rbp, r12-r15 {
         mov p, prog
         mov d, d0
         mov f, f0
+        mov m, m0
         if d0 = 0 { return }
         mov d0.name, fnm
         if fnm = 0 { lea t_empty, fnm }
@@ -21702,10 +22579,14 @@ function check_vars {
             call zero_bytes(raw, bytes)
             mov raw as *i64, writep
         }
+        mov readp, m0.read_at via rax
+        mov writep, m0.wrote_at via rax
         lea wk, wp
         mov wp as *u8, raw
         call zero_bytes(raw, sizeof(UsesWalk))
         mov prog, wp.prog
+        mov m0, wp.mem via rax
+        mov 1, wp.counts
         mov d0, wp.dcl
         mov f0, wp.fn
         mov path0, wp.path via rax
@@ -21714,70 +22595,6 @@ function check_vars {
         mov quiet0, wp.quiet via rax
         lea f0.body, bp
         call var_block(wp, bp)
-        if quiet0 != 0 { return }
-        mov d0.nused, n
-        mov d0.used, list
-        mov 0, i
-        loop {
-            cmp n, i
-            jge break
-            mov readp[i], y via rax
-            if y = 0 {
-                mov at_listed(list, i), one
-                mov one.name, nm via rax
-                if nm = 0 { lea t_empty, nm }
-                mov d0.nch_vars, nchg
-                mov d0.ch_vars, clist
-                mov in_listed(clist, nchg, nm), y
-                if y = 0 {
-                    mov one.line, line0 via rax
-                    lea b, sb
-                    mov strbuf_init(sb), st
-                    if st != 0 { call stop() }
-                    call buf_add(sb, nm)
-                    call buf_add(sb, " is in the uses of ")
-                    call buf_add(sb, fnm)
-                    call buf_add(sb, ", but ")
-                    call buf_add(sb, fnm)
-                    call buf_add(sb, " never reads it\n    Remove it from the list.\n")
-                    mov b.p, raw
-                    call note_warn(path0, line0, raw)
-                    call add_note(prog, line0, N_USES, i, nm, d0)
-                }
-            }
-            inc i
-        }
-        mov d0.nch_vars, n
-        mov d0.ch_vars, list
-        mov 0, i
-        loop {
-            cmp n, i
-            jge break
-            mov writep[i], y via rax
-            if y = 0 {
-                mov at_listed(list, i), one
-                mov one.name, nm via rax
-                if nm = 0 { lea t_empty, nm }
-                mov one.line, line0 via rax
-                lea b, sb
-                mov strbuf_init(sb), st
-                if st != 0 { call stop() }
-                call buf_add(sb, nm)
-                call buf_add(sb, " is in the changes of ")
-                call buf_add(sb, fnm)
-                call buf_add(sb, ", but ")
-                call buf_add(sb, fnm)
-                call buf_add(sb, " never changes it\n    Remove it from the list, or move it to uses if ")
-                call buf_add(sb, fnm)
-                call buf_add(sb, " only reads it.\n")
-                mov b.p, raw
-                call note_warn(path0, line0, raw)
-                mov i, y
-                add REG_N, y
-                call add_note(prog, line0, N_CHANGES, y, nm, d0)
-            }
-            inc i
-        }
     }
 }
 
@@ -29633,7 +30450,9 @@ function walk_call {
           path0 : *u8
           who : reads *u8
           nm0 : reads *u8
-          selfd : *Decl
+          inside : *Member
+          mine : *Member
+          calls : *MemberList
           vals : *Val
           args : *Arg
           ap : *Arg
@@ -29667,10 +30486,11 @@ function walk_call {
         if t0 != 0 {
             mov varargs_decl(w0.prog, w0.decl, w0.func, s0, cal), cal
         }
-        mov w0.decl, selfd
-        mov 1, t0
-        mov t0, counts
-        if cal = selfd { mov 0, counts }
+        # In a call inside its group, the changes list alone says nothing about what is
+        # changed.  Loading the arguments is work of its own.
+        mov 1, counts
+        mov in_group(w0.mem, cal), inside
+        if inside != 0 { mov 0, counts }
         lea dst, dp
         call clear_place(dp)
         mov REG_NONE, t0
@@ -29770,7 +30590,7 @@ function walk_call {
         }
         mov needs_carrier(cal, vals), t0
         if t0 != 0 {
-            call lose_reg(w0, st0, R11, line0, BY_CARRY, cal, counts)
+            call lose_reg(w0, st0, R11, line0, BY_CARRY, cal, 1)
         }
         mov 0, i
         loop {
@@ -29802,23 +30622,28 @@ function walk_call {
                 mov t0, wide
                 mov bits, t0
                 if t0 < wide {
-                    call mark_changed(w0, st0, preg, line0, counts)
+                    call mark_changed(w0, st0, preg, line0, 1)
                 }
             }
             if y = 0 {
-                call lose_reg(w0, st0, preg, line0, BY_ARGS, cal, counts)
+                call lose_reg(w0, st0, preg, line0, BY_ARGS, cal, 1)
             }
             inc i
         }
         mov cal.is_syscall, t0
         if t0 != 0 {
-            call lose_reg(w0, st0, RAX, line0, BY_CALL, cal, counts)
+            call lose_reg(w0, st0, RAX, line0, BY_CALL, cal, 1)
         }
         mov cal.never_returns, t0
         if t0 != 0 {
             mov unreachable(), neu
             call copy_state(st0, neu)
             return
+        }
+        if inside != 0 {
+            mov w0.mem, mine via rax
+            lea mine.reg_calls, calls via rax
+            call add_member(calls, inside)
         }
         mov cal.nchanges, t0
         mov t0, nch
@@ -29839,11 +30664,11 @@ function walk_call {
             if t0 = regn {
                 mov dp.name, nm0
                 if nm0 = 0 { lea t_empty, nm0 }
-                call write_reg(w0, st0, regn, nm0, line0, counts)
+                call write_reg(w0, st0, regn, nm0, line0, 1)
             }
             mov dest_reg, t0
             if t0 != regn {
-                call lose_reg(w0, st0, regn, line0, BY_CALL, cal, counts)
+                call lose_reg(w0, st0, regn, line0, BY_CALL, cal, 1)
                 mov s0.has_dest, t0
                 if t0 != 0 {
                     call read_address(w0, st0, dp, line0)
@@ -31281,25 +32106,18 @@ function regcheck_function {
           no_ret : i64
           is_start : i64
           has : i64
-          rnm : reads *u8
           fnm : reads *u8
           dnm : reads *u8
-          b : StrBuf
-          sb : *StrBuf
-          sst : i64
-          nchg : i64
-          exits0 : i64
-          orig : i64
-          touched0 : i64
-          lib : i64
           nused : i64
           count : i64
           nr : i64
           mark : *Stmt
+          m0 : *Member
 
     preserve rbx, rbp, r12-r15 {
         mov prog, prog0
         mov fn, f0
+        mov m, m0
         mov d, d0
         mov prog.path, path0 via rax
         mov sizeof(RegWalk), bytes
@@ -31311,6 +32129,7 @@ function regcheck_function {
         mov path0, w0.path via rax
         mov f0, w0.func via rax
         mov d0, w0.decl via rax
+        mov m0, w0.mem via rax
         mov 0, i
         loop {
             cmp REG_N, i
@@ -31490,59 +32309,16 @@ function regcheck_function {
             }
             call check_exit(w0, st0, endln, "the closing }")
         }
-        mov 0, y
-        if no_ret = 0 { mov 1, y }
-        mov prog0.is_lib, lib via rax
-        if lib != 0 { mov 0, y }
-        if y != 0 {
-            mov d0.nchanges, nchg via rax
-            mov d0.name, fnm via rax
-            if fnm = 0 { lea t_empty, fnm }
-            mov 0, i
-            loop {
-                cmp nchg, i
-                jge break
-                mov d0.ch_regs[i], regn via rax
-                mov w0.touched[regn], touched0 via rax
-                if touched0 = 0 {
-                    mov reg_text(regn), rnm
-                    lea b, sb
-                    mov strbuf_init(sb), sst
-                    if sst != 0 { call stop() }
-                    call buf_add(sb, rnm)
-                    call buf_add(sb, " is in the changes of ")
-                    call buf_add(sb, fnm)
-                    call buf_add(sb, ", but ")
-                    call buf_add(sb, fnm)
-                    call buf_add(sb, " never changes it\n    Remove it from the list.\n")
-                    mov b.p, raw
-                    mov d0.ch_lines[i], line0 via rax
-                    call note_warn(path0, line0, raw)
-                    call add_note(prog0, line0, N_CHANGES, i, rnm, d0)
-                }
-                if touched0 != 0 {
-                    mov w0.exits, exits0 via rax
-                    mov w0.all_original[regn], orig via rax
-                    mov 0, y
-                    if exits0 > 0 {
-                        if orig != 0 { mov 1, y }
-                    }
-                    if y != 0 {
-                        mov reg_text(regn), rnm
-                        lea b, sb
-                        mov strbuf_init(sb), sst
-                        if sst != 0 { call stop() }
-                        call buf_add(sb, rnm)
-                        call buf_add(sb, " is in the changes of ")
-                        call buf_add(sb, fnm)
-                        call buf_add(sb, ", but preserve or restore puts it back at every way out\n    It can come off the list.\n")
-                        mov b.p, raw
-                        mov d0.ch_lines[i], line0 via rax
-                        call note_warn(path0, line0, raw)
-                    }
-                }
-                inc i
-            }
+        mov 0, i
+        loop {
+            cmp REG_N, i
+            jge break
+            mov w0.touched[i], y via rax
+            mov y, m0.touched[i] via rax
+            mov w0.all_original[i], y via rax
+            if w0.exits <= 0 { mov 0, y }
+            mov y, m0.put_back[i] via rax
+            inc i
         }
         call free_settled(w0)
         mov w0.loops as *u8, raw via rax

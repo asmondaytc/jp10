@@ -248,6 +248,7 @@ struct  public Expr {
             clauses: i64                 # lines of its contract
             nasked: i64                  # its asks line
             asked: *Listed
+            member: i64                  # filled by the checker: its place among the bodies, from 1
         }
         public Cond {
             kind: i64

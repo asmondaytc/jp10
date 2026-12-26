@@ -1,11 +1,18 @@
 #!/bin/sh
-# self/stest.sh - which two places are one, against ./jp10: the two answers of a div
-# cannot both go into it.
+# self/stest.sh - what the lists of functions that call each other do not need, and
+# which two places are one, against ./jp10.
 #
 #   sh self/stest.sh [TRANSLATOR]
 #
-# main's programs that divide into two places, and every pair out of 24 of them.
-# DTEST_FIRST=1 stops at the first failure.
+# tests/lists/random.awk writes functions in circles, with lists that hold too much, and
+# works out by itself what may come off.  Each program is given to both translators: as
+# it is, with all of that off, with one thing more off, and as a library, of which a
+# program reaches a part.  What they say has to be the same, in the same order, and for
+# the first one what random.awk worked out.  Then a circle of 2,000 functions, and
+# main's programs with a callback and a library, and those that divide into two places,
+# with every pair out of 24 of them.
+# DTEST_FIRST=1 stops at the first
+# failure.
 
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p self/scratch
@@ -16,6 +23,8 @@ if [ $# -eq 0 ] && [ -z "${JP10_BUILT:-}" ]; then
     ./jp10 build self/check.j10 || exit 2
 fi
 unset JP10_TEST_BUILD
+# main has a call in a test in two of its programs
+export JP10_CALLTEST=1
 
 t=$(mktemp -d "$TMPDIR/s.XXXXXX") || exit 2
 trap 'rm -rf "$t"' EXIT
@@ -37,7 +46,79 @@ same() {
     diff "$t/c.said" "$t/j.said" | head -n 6
 }
 
-for f in tests/errors/check_div_same_place*.j10 tests/divvia.j10; do same "$f" "$f"; done
+for seed in $(seq 1 "${STEST_SEEDS:-60}"); do
+    rm -f "$t/less.j10"
+    awk -v seed="$seed" -v dir="$t" -f tests/lists/random.awk
+    same "seed $seed" "$t/p.j10"
+    sed -n 's/.*j10:\([0-9]*\): warning: \([a-z0-9]*\) is in the [a-z]* of \(f[0-9]*\), but f[0-9]* never .*/\1 \2 \3/p' "$t/j.said" | sort > "$t/got"
+    sort "$t/want" | cmp -s - "$t/got" || fail "seed $seed: not what random.awk worked out"
+    same "seed $seed, all of it off" "$t/off.j10"
+    [ ! -f "$t/less.j10" ] || same "seed $seed, one more off" "$t/less.j10"
+    # In a library they come when the program reaches the function, in the file's order.
+    awk '/^program p$/ { print "library plib"; next } /^    start\(\)/ { next } /^function start/ { exit }
+        /^    f[0-9]+\(\)/ { sub(/f/, "public f") } { print }' "$t/p.j10" > "$t/plib.j10"
+    printf 'program uselib\nuse plib\n\nfunctions\n    start()\n\ncode\nfunction start {\n    call f%d()\n    call exit(0)\n}\n' \
+        $((seed % 3 + 1)) > "$t/uselib.j10"
+    same "seed $seed, in a library" "$t/uselib.j10"
+done
+for f in tests/lists/*.j10 tests/warnings/changes_*.j10 \
+    tests/errors/check_div_same_place*.j10 tests/divvia.j10; do same "$f" "$f"; done
+
+awk 'BEGIN { n = 2000; print "program ring\n\nfunctions"
+    for (i = 1; i <= n; i++) print "    f" i "()\n        changes rcx"
+    print "    start()\n\ncode"
+    for (i = 1; i <= n; i++) print "function f" i " {\n    call f" i % n + 1 "()\n}"
+    print "function start {\n    call f1()\n    call exit(0)\n}" }' > "$t/ring.j10"
+same "a circle of 2,000" "$t/ring.j10"
+grep -q 'lists of f1, f2, f3, f4 and 1996 more together' "$t/j.said" || fail "a circle of 2,000: other words"
+
+# A name is cut at 80 letters, and a call in a test on either side makes a circle.
+awk 'BEGIN { a = "a"; while (length(a) < 90) a = a "b"
+    print "program long\n\nfunctions\n    " a "(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi\n    other(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi"
+    print "    third(rdi n: i64)\n        returns rax i64\n        changes rcx, rdi\n    start()\n\ncode\nfunction " a " {\n    if other(2) = 1 { return 1 }\n    return 0\n}"
+    print "function other {\n    if 1 = third(2) { return 1 }\n    return 0\n}\nfunction third {\n    if n > 0 { return 2 }\n    return " a "(3)\n}\nfunction start {\n    call other(1)\n    call exit(0)\n}" }' > "$t/long.j10"
+same "a long name, and calls in tests" "$t/long.j10"
+grep -q 'and third together' "$t/j.said" || fail "a long name: other words"
+
+# f1 keeps the result of f2 in rax, where it comes back: that is a change of its own.
+# rcx is changed by f3, and f2, between f1 and f3, puts it back: f1 alone may drop it.
+cat > "$t/hand.j10" << 'END'
+program hand
+
+functions
+    f1(rdi n: i64)
+        changes rax, rcx, rdi
+    f2(rdi n: i64)
+        returns rax i64
+        changes rdi
+    f3(rdi n: i64)
+        changes rax, rcx, rdi
+    start()
+
+code
+function f1 {
+    regs  rax x : i64
+
+    mov f2(1), x
+    if x = 1 { mov 2, n }
+}
+function f2 {
+    preserve rcx { call f3(2) }
+    return 1
+}
+function f3 {
+    regs  rcx k : i64
+
+    mov 3, k
+    if k = n { return }
+    call f1(k)
+}
+function start {
+    call f1(1)
+    call exit(0)
+}
+END
+same "a result, and a register put back" "$t/hand.j10"
 
 # Every two of these places as the two answers of a div.  Four are written two ways.
 two_places() {
