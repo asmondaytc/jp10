@@ -1,0 +1,9 @@
+# For tests/notes/asked.j10: a function with a name that an asm block asks for.
+library nclause
+
+functions
+    public getppid()      # listed
+
+code
+function getppid {
+}

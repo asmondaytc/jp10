@@ -1,0 +1,6 @@
+tests/notes/asked.j10:3: library unneeded: nask
+tests/notes/asked.j10:4: library unneeded: nlist
+tests/notes/asked.j10:5: library unneeded: nclause
+tests/notes/nask.j10:5: library function unreached: getpid
+tests/notes/nlist.j10:5: library function unreached: getuid
+tests/notes/nclause.j10:5: library function unreached: getppid

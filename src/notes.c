@@ -632,9 +632,18 @@ static void words_of_line(Words *w, const char *s)
     }
 }
 
+/* The word at I is a system call's name in a list: asks read, write */
+static int in_asks(const TokenList *t, int i)
+{
+    while (is_punct_at(t, i - 1, ",") && i >= 2 && t->tok[i - 2].kind == T_WORD)
+        i -= 2;
+    return is_word_at(t, i - 1, "asks");
+}
+
 /* Every word of a file that can be the name of something in a library.  The
  * name of a field is none: where a struct declares it, after a ".", in
- * offsetof, and before the = of a starting value. */
+ * offsetof, and before the = of a starting value.  Nor is that of a system
+ * call, after ask and in asks. */
 static Words words_of(const Program *p)
 {
     static const char *const sections[] = { "use", "link", "const", "struct", "data",
@@ -671,6 +680,10 @@ static Words words_of(const Program *p)
             continue;
         if (is_punct_at(&t, i - 1, ",") && is_punct_at(&t, i - 3, "(")
             && is_word_at(&t, i - 4, "offsetof"))
+            continue;
+        if (is_word_at(&t, i - 1, "ask") && is_punct_at(&t, i + 1, "("))
+            continue;
+        if (in_asks(&t, i))
             continue;
         /* (print is a word of the language, and a call of the library) */
         if ((strcmp(tok->text, "print") == 0 || strcmp(tok->text, "eprint") == 0)
