@@ -1,8 +1,12 @@
 # jp10 notes prints the warnings as well.
 file main.c
 old
-        prog = read_program(path, NULL);
         quiet_warnings();
+        check_program(prog);
+        lower_program(prog);
+        notes_report(prog, stdout);
 new
-        prog = read_program(path, NULL);
+        check_program(prog);
+        lower_program(prog);
+        notes_report(prog, stdout);
 end

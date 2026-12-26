@@ -1,0 +1,2 @@
+tests/errors/parse_ask_reserved.j10:13: error: expected a system call after ask, found 'rax'
+    Write it as: ask write(1, text, length)

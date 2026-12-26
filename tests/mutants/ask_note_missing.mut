@@ -1,0 +1,7 @@
+# A name nothing asks for has a warning, and no note.
+file notes.c
+old
+            add_note(ns, N_ASKS, d->asks[i].line, d->asks[i].name);
+new
+            (void)ns;
+end

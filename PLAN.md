@@ -40,7 +40,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 **How it reads**
 
 - Real instruction names, source first as in AT&T format: `mov from, to`
-- A function’s result is moved like any other value: `mov read(fd, buf, n), left`. Use `call` when there is no result to keep
+- A function’s result is moved like any other value: `mov count(buf, n), left`. Use `call` when there is no result to keep
 - Blocks use braces `{ }`, and comments start with `#`
 - A jump at the top of a block skips it; a jump at the bottom repeats it
 - `loop` must be followed by `{ }`, and the translator makes the labels
@@ -64,7 +64,7 @@ Every feature has to pass that rule. JP10 has one published scratch register, `r
 - Every function is declared once, in the `functions` section: what it takes, returns, uses and changes. You write it, and the translator checks it
 - A program split over several files is a program and its own libraries, found by `use` in the program's folder. There is no second way to bring in a file (stage 7)
 - Registers are saved only when you say so, with `preserve` and `restore`, as a pair or as a block
-- Linux system calls are part of the language
+- Linux system calls are part of the language. `ask` makes one, and each function lists those it makes (2.0)
 - Memory is only requested where you can see the call
 - Division names both answers: `idiv 5, total -> answer, left_over`
 - Printing and strings are libraries written in JP10, ready before `wc` in stage 5
@@ -114,7 +114,7 @@ functions                            # what each function does (chapter 5)
 
 code                                 # .text
 function start {
-    call write(1, "Hello World\n")
+    mov ask write(1, "Hello World\n"), _
     call exit(0)
 }
 ```
@@ -175,7 +175,7 @@ Most programs need only four: `i32` for ordinary numbers, `i64` for sizes and to
 - The length applies to everything written before it: `*u8[4]` is an array of four pointers. A pointer to a whole array is not supported; point to the item type, or to a struct that holds the array.
 - Named variables live at fixed low addresses, below 2 GiB. So an array or struct may be at most 1 GiB, and `data` and `buffers` together may be at most 1 GiB too. Anything larger is an error.
 
-- An array passed where a pointer to its item type is expected gives its address, as in `read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
+- An array passed where a pointer to its item type is expected gives its address, as in `ask read(fd, buf, BUFSIZE)`. `lea buf, at` with `buf : u8[N]` gives a `*u8`.
 
 **Variables in `data`** hold numbers, pointers, and arrays and structs of them; a pointer starts as `0`, but a `reads *u8` may start as a string or a name from `text` (2.0). What starts as zero goes in `buffers`, where everything starts as zero, or on a function's `stack`.
 
@@ -236,10 +236,11 @@ data    options : Option[2] = { { name = "size", most = 100 }, { } }
 
 **Names.** Constants, variables, text entries and functions share one set of names, and no name may hide another.
 
-- System call names are not in that set, because a call is always followed by `(`. A variable may be called `write` or `time`.
+- System call names are not in that set: they are a set of their own, which only `ask` and `asks` look in (2.0). A variable or a function may be called `write` or `connect`; `call connect(...)` is the function, and `ask connect(...)` the kernel.
 - Names in a function's `regs` belong to that function, so two functions can use the same one. They still cannot hide a `const`, `data` or `text` name.
 - Names of parameters and named results belong to their function, like names in `regs`. None of these can match a `const`, `data` or `text` name, or the name of a function.
-- A function cannot have the name of a system call.
+- The one name a function cannot have is `exit`, as `call exit(...)` ends the program, in every one.
+- `ask` and `asks` are not kept words: `ask` is the statement in front of a name and a `(`, `asks` the line in front of a name in a contract.
 - Keywords, instruction names, jump names and register names cannot be used as names, and neither can `_`.
 - A library's private names are not in this set (chapter 5); its public names are.
 
@@ -248,8 +249,8 @@ data    options : Option[2] = { { name = "size", most = 100 }, { } }
 - Every string is stored with a zero byte after it, which `usage.len` does not count. Linux and C need that byte: without it, opening a named file fails.
 - Escapes are `\n`, `\t`, `\r`, `\0`, `\\`, `\"` and `\'`. Any other backslash is an error, and so is a line break inside a string.
 - Bytes outside plain ASCII, such as UTF-8 letters, are stored as they are. Outside strings and comments they are an error.
-- Where a function takes a text pointer followed by its length, one string fills both: `call write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
-- If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `call write(1, usage, 5)`. Leaving it out for anything else is an error.
+- Where a function takes a text pointer followed by its length, one string fills both: `ask write(1, "Hello\n")`. The function’s declaration marks the pair, with `= buf.len` on the length (chapter 5).
+- If the length is left out, it comes from a quoted string or a name in the `text` section. If it is written, what was written is used: `ask write(1, usage, 5)`. Leaving it out for anything else is an error.
 - Taking the address of a name in `text`, with `lea` or by passing it, gives a `reads *u8`. Putting it in a pointer without `reads` is an error: `lea usage, p` needs `p : reads *u8`.
 
 ## 4. Instructions, jumps and loops
@@ -266,7 +267,7 @@ JP10 uses the real instruction names in AT&T order, source first: `mov from, to`
 | `cmp 0, n` | `cmpq $0, %rsi` |
 | `test 1, p.flags` | `testl $1, 4(%rdi)` |
 | `mov x, y` | With both in memory, two `mov`s: `x` to `r11`, then `r11` to `y` |
-| `mov read(…), left` | Load the arguments, make the call, then move `rax` to `left` |
+| `mov ask read(…), left` | Load the arguments, make the call, then move `rax` to `left` |
 
 **Constants into 64-bit registers.** A constant from 0 to 4294967295 moved into a 64-bit register is written as `movl` to its 32-bit half, because that clears the top half too. That is why `mov 0, r` becomes `movl $0, %eax` while `add 1, r` becomes `addq $1, %rax`, and why `mov p.flags, r` is a `movl`. A negative constant down to -2147483648 uses `movq`, and anything larger `movabsq`.
 
@@ -621,7 +622,7 @@ call exit(0)                     # no result to keep
 - After the call, a parameter register that the function does not list in `changes` still holds the argument. If the argument was the caller's own name in that register, the name stays good.
 - Extending an argument in its own register counts as changing that register, when deciding whether it still holds its starting value.
 
-**Notes** (2.0, `docs/papers/notes.md`). `jp10 notes FILE` lists seven kinds of things without a use: functions never called, functions of the program's own libraries that it does not reach, entries of `uses` never read and of `changes` never written, data never read, names in `regs` and `stack` never used, and `use` lines that can go. They are no mistakes and change nothing. The ones on `uses` and `changes` come from the same tests as the warnings, so the two cannot disagree. After `jp10 build` there is only their number.
+**Notes** (2.0, `docs/papers/notes.md`). `jp10 notes FILE` lists eight kinds of things without a use: functions never called, functions of the program's own libraries that it does not reach, entries of `uses` never read and of `changes` never written, data never read, names in `regs` and `stack` never used, and `use` lines that can go. They are no mistakes and change nothing. The ones on `uses` and `changes` come from the same tests as the warnings, so the two cannot disagree. After `jp10 build` there is only their number.
 
 **What each line means**
 
@@ -630,6 +631,7 @@ call exit(0)                     # no result to keep
 | `returns` | The register and type of the result, with a name if you want one |
 | `uses` | Variables in `data` and `buffers` that it only reads |
 | `changes` | Registers and variables it may change, including through functions it runs |
+| `asks` | The system calls it makes, including through functions it runs, but not through the libraries that come with JP10 (2.0) |
 
 **System calls and raw assembly**
 
@@ -646,7 +648,7 @@ asm reads rdi returns rax changes rcx {
 }
 ```
 
-**`asm` blocks** list what they touch, in this order, each part optional: `reads` registers, `returns` one register, `uses` variables, and `changes` registers and variables. Then `{`, the raw GAS lines, and `}` alone on its line.
+**`asm` blocks** list what they touch, in this order, each part optional: `reads` registers, `returns` one register, `uses` variables, `changes` registers and variables, and `asks` system calls (2.0). Then `{`, the raw GAS lines, and `}` alone on its line.
 
 - The registers in `reads` must hold a value.
 - After the block, the name `regs` gives the `returns` register holds a value. If that register has no name, or two, it is an error.
@@ -731,7 +733,16 @@ add 1, count                 # error: count was destroyed by sent, one line up
 - `len: i64 = buf.len` marks a length as the length of an earlier `*u8` argument. Only a length marked this way can be left out of a call (chapter 3). A pointer and a length without the mark are never paired.
 - `returns never` marks a call that does not come back, such as `exit`. It has no result and no `changes` line. `exit` is system call 60, not `exit_group` (231); for a program with one thread they do the same.
 
-**The trap to solve early: argument order.** In `call write(a, b, c)`, a value you pass may already sit in a register that another argument needs. The translator has to order the moves safely. A true swap uses the processor’s xchg, which needs no extra register.
+**Asking the kernel (2.0, `docs/papers/ask.md`).** `ask NAME(...)` makes a system call, wherever a call may stand: alone, in `mov`, after `return`, and on one side of a test. `mov ask NAME(...), _` drops the result on purpose.
+
+- `call` never means the kernel, but for `call exit(...)`: C's exit in a program that uses C, and the kernel's in every other. `ask exit(...)` is refused where C would lose what it holds.
+- `asks` must be complete, on every path, and true, as `uses` and `changes` are, also for functions that call each other. What `lib/` asks for goes no further than `lib/`, and `exit` and `exit_group` are not listed. `start` and a function that never returns have no `asks`.
+- A result that no path reads gives a warning. In memory it counts as read.
+- An `asm` block with a `syscall` and no `asks` gives a warning.
+- `jp10 upgrade FILE` rewrites a file of 1.x, in place and whole or not at all. While a library it uses still needs `upgrade`, the file is refused and the library named: the result does not depend on the order. It is the only command that changes a source file.
+- `jp10 asks FILE` lists all a program may ask for, and says what it cannot see: C, and such `asm` blocks.
+
+**The trap to solve early: argument order.** In `ask write(a, b, c)`, a value you pass may already sit in a register that another argument needs. The translator has to order the moves safely. A true swap uses the processor’s xchg, which needs no extra register.
 
 **Stack.** Locals that do not fit in registers go in a `stack` section of the function. Its size is known, and the pointer is restored at every exit. Calls into C libraries also need 16-byte alignment, which chapter 9 covers.
 
@@ -757,11 +768,11 @@ function show {
 
 ```
 preserve rcx, rdx            # the pair: restore where you choose
-mov write(1, at, left), n
+mov ask write(1, at, left), n
 restore rcx, rdx
 
 preserve rcx, rdx {          # the block: restored at the closing brace
-    mov write(1, at, left), n
+    mov ask write(1, at, left), n
 }
 ```
 
@@ -976,6 +987,8 @@ Each step is its own C file and uses only the output of the step before it. Chan
 | `jp10 users [--check] NAME [FOLDER ...]` | Where a library declares the public NAME, and every line below the folders (the current one if none) that uses it; with `--check`, each file that uses it checked, and the library's Changes notes for NAME beside an error that is on, or names, a line using it (stage 9). It never edits |
 | `jp10 public LIBRARY` | Every public declaration of a library, one to a line in one form, and the notes of its Changes banner (stage 9) |
 | `jp10 notes FILE` | What the program has and does not need, one to a line, `FILE:LINE: KIND: NAME` (2.0, chapter 5). FILE may be a library |
+| `jp10 upgrade FILE` | Writes `ask` and the `asks` lines into a program or a library of 1.x (2.0, chapter 5) |
+| `jp10 asks [--check] FILE` | Every system call the program may make, `NAME NUMBER: COUNT in FILE` (2.0, chapter 5). FILE may be a library |
 
 - `jp10 build tests/hello.j10` makes the program `tests/hello`, next to the source and named after the file. The `.s` and `.o` files go in a folder of their own in `$TMPDIR` or `/tmp`, deleted afterwards, also after a mistake or a signal, because gdb only needs the `.j10`; when `as` or a linker fails they are kept, and the message says where. **A build never overwrites or deletes a file it did not make** (Ted, Dec 22, 2026; until then it wrote `FILE.s` and `FILE.o` beside the source, over any that were there, and deleted them): a file where the program goes is refused unless its symbol table names a `.j10` source. So a program that was stripped has to be deleted before it is built again. The name after `program` does not have to match the file name.
 - The program starts at the symbol `start`: `ld -e start`. Strings written in the code get local labels, `.Lstr1`, `.Lstr2`; text entries keep their own names.
@@ -990,7 +1003,7 @@ Each step is its own C file and uses only the output of the step before it. Chan
 - `jp10 asm` prints each source line with its number, followed by the assembly it became, indented. `.file` and `.loc` are left out, because they only repeat the line numbers. A string written in a call is stored straight after that line's instructions, in `.rodata`, and the code goes on in `.text`; the listing shows both section lines:
 
 ```
-   8      call write(1, "Hello World\n")
+   8      mov ask write(1, "Hello World\n"), _
                 movl     $1, %edi
                 leaq     .Lstr1(%rip), %rsi
                 movl     $12, %edx
@@ -1811,9 +1824,9 @@ Rename the program's one; the message names it. Only a function clashes with a s
 
 **Notes for the next version** (after 1.4).
 
-*The 2.0 note.* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. 2.0 makes one planned change: a system call is written with `ask`, and `call` on one is an error, but for `call exit`. JP10 now shows what a program asks of the kernel. `jp10 upgrade` makes the change for you. From 2.0 on the promise is the one in chapter 1. (`ask` and `jp10 upgrade` are still to be built.)
+*The 2.0 note.* The 1.x promise held for all of 1.x, apart from new system call names that clashed with a program's own functions (listed in `PLAN.md` from the start); `ask` ends that for good. 2.0 makes one planned change: a system call is written with `ask`, and `call` on one is an error, but for `call exit`. JP10 now shows what a program asks of the kernel. `jp10 upgrade` makes the change for you. From 2.0 on the promise is the one in chapter 1.
 
-*Every program 1.4 built that it refuses, so far:* one that has `trap` or `ud2` as a name, and one whose `div` or `idiv` puts both answers in one place, written in two ways. None in the project did. Rename the first; give the second two places.
+*Every program 1.4 built that it refuses, so far:* one that makes a system call with `call`, `mov`, `return` or in a test, without `ask` (`jp10 upgrade` changes it, the libraries first; `call exit` stays); one that has `trap` or `ud2` as a name, and one whose `div` or `idiv` puts both answers in one place, written in two ways. None in the project did. Rename the second; give the third two places.
 
 - New: starting values for structs in `data`, and a text for a `reads *u8` there (chapter 3).
 - New: `trap` (chapter 4). The messages about a path that reaches a closing `}` and about a line that can never run name it too.
@@ -1822,6 +1835,9 @@ Rename the program's one; the message names it. Only a function clashes with a s
 - New: `else if`, and the warning that suggests a table for a long chain (chapter 4). The message for what may follow `else` changed: `expected { or if after else`. No program stops building.
 - New: a call on one side of a test, `if f(a) = b` (chapters 4 and 5). The messages about two types that cannot be compared say `the result of f` for one. No program stops building.
 - New: `jp10 notes FILE` lists what a program has and does not need, and `jp10 build` ends with how many there are, such as `3 notes`, on standard error (chapter 5). A script that wants nothing there from a build sees one more line.
+- New: `ask` and `asks` (chapters 3 and 5, `docs/papers/ask.md`). A system call is made with `ask`, and a function lists those it makes. A function may have the name of a system call, but for `exit`. `lib/`, the apps, the games and every program here were changed by `jp10 upgrade`, with the same instructions as before. A result of the kernel that nothing reads gives a warning, and so does an `asm` block with a `syscall` that does not say what it asks for.
+- New: `jp10 upgrade FILE` and `jp10 asks FILE` (chapter 5), and in `jp10 notes` the kind `asks never asked`. `jp10 public` shows `asks` last on a function's line.
+- New: in Lite XL, the names of the system calls are offered after `ask`.
 - Changed: the jump that ends a block before an `else` has the line of the instruction before it, and no longer that of the `else`. So in gdb a breakpoint on an `else if` stops once, when its test is reached, and `next` shows each test. No instruction changes; `jp10 asm`, the debug information and the line map have the jump at the block above (`docs/papers/else-if.md`, "Stepping through a chain").
 - Tests (Dec 25, 2026, Ted's choice): a broken copy in a window waits 10 seconds, as the others do, and no longer 2 to 4: one that is only slow is not caught for that. It stops at the first thing that is wrong, also within a check of many parts (`tell`), so the first failure says what caught it. Tried with each of the 134: the same check catches it as before. A program that may be gone before its window is seen has 2 seconds for that, and it is no failure.
 
@@ -3050,6 +3066,7 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r11, r12, r13
         changes buf
+        asks    read, write
 
     start(r14 argc: i64, r15 argv: **u8)
 
@@ -3060,12 +3077,12 @@ function copy {
           rax sent : i64
 
     loop {
-        mov read(fd, buf, BUFSIZE), left
+        mov ask read(fd, buf, BUFSIZE), left
         cmp 0, left
         jg { return left }         # got data: skip the return
         lea buf, at
         loop {
-            mov write(1, at, left), sent
+            mov ask write(1, at, left), sent
             cmp 0, sent
             jge { return sent }    # no error: skip the return
             add sent, at
@@ -3081,10 +3098,10 @@ function start {
     mov 0, fd                      # standard input
     cmp 2, argc
     jl {                           # no file named: skip the open
-        mov open(argv[1], O_RDONLY), fd
+        mov ask open(argv[1], O_RDONLY), fd
         cmp 0, fd
         jge {                      # opened: skip the error
-            call write(2, "cat: cannot open file\n")
+            mov ask write(2, "cat: cannot open file\n"), _
             call exit(1)
         }
     }
@@ -3149,7 +3166,7 @@ function start {
     mov 0, fd                          # standard input
     cmp 2, argc
     jl {                               # no file named: skip the open
-        mov open(argv[1], O_RDONLY), fd
+        mov ask open(argv[1], O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip the error
             call eprint("wc: cannot open ", argv[1], "\n")
@@ -3157,7 +3174,7 @@ function start {
         }
     }
     loop {
-        mov read(fd, buf, BUFSIZE), got
+        mov ask read(fd, buf, BUFSIZE), got
         cmp 0, got
         jle break                      # end of file, or an error
         add got, bytes

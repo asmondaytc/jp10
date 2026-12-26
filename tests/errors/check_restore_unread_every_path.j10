@@ -12,9 +12,9 @@ function start {
     preserve rax
     cmp 0, n
     je {
-        mov getpid(), got
+        mov ask getpid(), got
     } else {
-        mov getppid(), got
+        mov ask getppid(), got
     }
     restore rax
     call exit(0)

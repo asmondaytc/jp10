@@ -1,0 +1,11 @@
+program bad
+
+functions
+    start()
+    f()
+        returns rax i32
+        changes rcx, r11
+
+code
+function f { return getpid() }
+function start { call exit(0) }

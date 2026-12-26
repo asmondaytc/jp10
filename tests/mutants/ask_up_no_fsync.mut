@@ -1,0 +1,7 @@
+# jp10 upgrade renames a file that may not be on the disk yet.
+file asks.c
+old
+    if (ok && fsync(fd) != 0 && errno != EINVAL)    /* a file system that has none */
+new
+    if (ok && 0 && errno != EINVAL)    /* a file system that has none */
+end

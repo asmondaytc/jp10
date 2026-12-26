@@ -21,18 +21,17 @@ buffers clock : i64[2]
 functions
     now()                              # nanoseconds, from CLOCK_MONOTONIC
         returns rax t: i64
-        changes rcx, rdx, rsi, rdi, r11, clock
+        changes rcx, rsi, rdi, r11, clock
+        asks    clock_gettime
 
     start()
 
 code
 function now {
-    asm changes rax, rcx, rdx, rsi, rdi, r11, clock {
-        movl $228, %eax
-        movl $1, %edi
-        leaq clock(%rip), %rsi
-        syscall
-    }
+    regs  rsi p : *i64
+
+    lea clock, p
+    mov ask clock_gettime(1, p), _     # it cannot fail: there is such a clock
     mov clock[0], t
     imul 1000000000, t
     add clock[1], t

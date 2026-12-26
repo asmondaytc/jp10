@@ -10,7 +10,7 @@ functions
 
 code
 function f {
-    call read(0, buf, 4)
+    ask read(0, buf, 4)
 }
 
 function start {

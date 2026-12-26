@@ -1,0 +1,2 @@
+tests/errors/parse_ask_in_call.j10:16: error: ask getpid(...) cannot be used inside a call
+    Keep its result first: mov ask getpid(...), x

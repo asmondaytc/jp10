@@ -1,2 +1,2 @@
 tests/errors/parse_asm_order.j10:8: error: reads is out of place in this asm block
-    Write the parts in this order, each once: reads, returns, uses, changes.
+    Write the parts in this order, each once: reads, returns, uses, changes, asks.

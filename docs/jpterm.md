@@ -113,6 +113,7 @@ functions
     draw()                             # the whole window
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    wide, high, line, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     key(rbx e: reads *WinEvent)        # one went down
         returns rax i64                # below 0: no memory
         changes rcx, rdx, rsi, rdi, r8-r11, line
@@ -120,6 +121,7 @@ functions
         returns rax i64                # 0, or below 0: something is wrong
         changes rcx, rdx, rsi, rdi, r8-r11, event, line, wide, high
         uses    keysym_from, keysym_char, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     start(r14 argc: i64, r15 argv: **u8)
 
 code

@@ -25,6 +25,6 @@ function start {
     add NL, write
     cmp -6, write
     je { call exit(4) }
-    call write(1, "names\n")
+    mov ask write(1, "names\n"), _
     call exit(0)
 }

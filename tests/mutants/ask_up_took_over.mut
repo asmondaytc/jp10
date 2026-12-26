@@ -1,0 +1,7 @@
+# jp10 upgrade does not say that a function took a call over.
+file asks.c
+old
+        if (s->kind == S_CALL && (s->was_call || s->took_over))
+new
+        if (s->kind == S_CALL && s->was_call)
+end

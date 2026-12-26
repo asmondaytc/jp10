@@ -1,0 +1,2 @@
+tests/errors/asks_asm_unknown.j10:10: error: nope is not a system call JP10 knows
+    The system calls are: write, exit, close, dup, getpid, getppid, getuid, read, open, creat, unlink, lseek, mmap, munmap, mremap, mprotect, ioctl, poll, getdents64, newfstatat, fstat, openat, rename, fsync, fchmod, fchown, readlink, fork, execve, wait4, pipe2, dup2, fcntl, setsid, rt_sigaction, exit_group, socket, connect, sendto, uname, clock_gettime, rt_sigprocmask, signalfd4.

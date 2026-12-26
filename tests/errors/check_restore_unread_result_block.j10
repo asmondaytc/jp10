@@ -8,7 +8,7 @@ function start {
     regs  rax got : i32
 
     preserve rax {
-        mov getpid(), got
+        mov ask getpid(), got
     }
     call exit(0)
 }

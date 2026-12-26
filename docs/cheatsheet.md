@@ -143,6 +143,18 @@ preserve rcx, rdx { ... }            # put back at every way out
 - `r11` is the scratch register for memory to memory, so a function that uses it lists it in `changes`.
 - Lists of registers may use ranges: `changes rax, r8-r11, xmm0-xmm3`.
 
+## Asking the kernel
+
+```
+mov ask open(path, O_RDONLY), fd     # keep the result
+if ask close(fd) < 0 { ... }         # only test it
+mov ask close(fd), _                 # drop it on purpose
+ask close(fd)                        # drop it, with a warning
+```
+
+- The function lists what it asks for, after `changes`: `asks    open, close`. What JP10's own libraries ask for is not listed, nor `exit`.
+- To end the program, `call exit(0)`. `jp10 upgrade FILE` writes `ask` into an older file.
+
 ## Printing and text
 
 ```

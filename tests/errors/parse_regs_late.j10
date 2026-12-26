@@ -5,7 +5,7 @@ functions
 
 code
 function start {
-    call getpid()
+    ask getpid()
     regs  rbx n : i64
     call exit(0)
 }

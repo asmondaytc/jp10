@@ -122,6 +122,7 @@ functions
         returns rax i64                # 0, or below 0
         changes rcx, rdx, rsi, rdi, r8-r11, clipboard, a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, a_incr
         uses    names, x_screen
+        asks    poll, read, sendto
     public clip_end()                  # gives the memory back; before win_close, or after
         changes rax, rcx, rdx, rsi, rdi, r8-r11, asking, owned, gives, got, got_n, got_room
     # The n bytes are copied, and which is ours from time on.
@@ -129,15 +130,18 @@ functions
         returns rax i32                # 1; 0: another was later, or no memory
         changes rdi, rsi, rdx, rcx, r8-r11, owned, since
         uses    clipboard, x_screen
+        asks    poll, read, sendto
     # What PRIMARY has, when it is ours, is CLIPBOARD's too.
     public clip_copy(rdi time: u32)
         returns rax i32                # 1; 0: it is not ours
         changes rcx, rdx, rsi, rdi, r8-r11, owned, since
         uses    clipboard, x_screen
+        asks    poll, read, sendto
     public clip_ask(rdi which: i64, rsi time: u32)
         returns rax i64                # CLIP_TEXT or CLIP_REFUSED at once, or CLIP_NOTHING
         changes rcx, rdx, rsi, rdi, r8-r11, asked_in, asked, asked_at, asked_as, asking, asked_late, got, got_n, got_room
         uses    clipboard, owned, a_utf8, x_screen
+        asks    poll, read, sendto
     # What came of the last clip_ask, until clip_done, which has to follow:
     # n bytes, and a zero byte after them.  They may be anything.
     public clip_text(rdi n: *i64)
@@ -150,12 +154,14 @@ functions
         returns rax i64                # CLIP_
         changes rcx, rdx, rsi, rdi, r8-r11, gives, asking, got_n, got, got_room, asked_as, asked_late, pairs, since, owned
         uses    asked, x_screen, asked_in, asked_at, a_incr, a_utf8, a_mime, clipboard, a_multiple, a_targets, a_time, a_text
+        asks    poll, read, sendto
     # How many ms from now until something here has taken too long; -1: there
     # is nothing.  What has is forgotten.
     public clip_wait(rdi now: i64)
         returns rax ms: i64
         changes rcx, rdx, rsi, rdi, r8-r11, asked_late, asking, got, got_n, got_room, gives
         uses    x_screen
+        asks    poll, read, sendto
     public clip_busy()                 # 1: clip_wait has something to say
         returns rax i32
         changes rcx, rdx, gives, r11
@@ -174,26 +180,32 @@ functions
         returns rax i32                # 1: the server agrees
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    clipboard, x_screen
+        asks    poll, read, sendto
     events_of(rdi window_: u32, rsi events: u32)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
+        asks    poll, read, sendto
     # n bytes of from into a property of a window, items of bits bits
     put_property(rdi window_: u32, rsi name: u32, rdx kind: u32, rcx from: reads *u8, r8 n: i64, r9 bits: u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
+        asks    poll, read, sendto
     # Asks for up to n bytes of a property from byte at on; the answer is in
     # p, its text from p[32], and the property goes when that was the rest.
     get_property(rdi window_: u32, rsi name: u32, rdx at: i64, rcx n: i64, r8 p: *reads *u8)
         returns rax i64                # 0, or below 0
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen
+        asks    poll, read, sendto
     tell_convert(rdi target: u32)      # asks the selection's owner
         changes rax, rcx, rdx, rsi, rdi, r8-r11, asked_as, asking, asked_late
         uses    x_screen, asked, asked_in, asked_at
+        asks    poll, read, sendto
     take_in()                          # what is in the property, onto got
         returns rax i64                # its bytes; -1: INCR; -2: it is no text, too long, or no memory
         changes rcx, rdx, rsi, rdi, r8-r11, asked_as, got_room, got, got_n
         uses    asked_in, x_screen, a_incr, a_utf8, a_mime
+        asks    poll, read, sendto
     add_got(rdi p: reads *u8, rsi n: i64)
         returns rax i64                # 0; -2
         changes rcx, rdx, rsi, rdi, r8-r11, got_room, got, got_n
@@ -208,33 +220,41 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, asking, got_n, got, got_room, asked_as, asked_late
         uses    asked, x_screen, asked_in, asked_at, a_incr, a_utf8, a_mime
+        asks    poll, read, sendto
     more_came()                        # one piece
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, asked_as, got_room, got, got_n, asking, asked_late
         uses    asked_in, x_screen, a_incr, a_utf8, a_mime
+        asks    poll, read, sendto
     # The text t, as target, into a property of a window: at once, or its
     # first step.
     give(rdi window_: u32, rsi name: u32, rdx target: u32, rcx t: *Text)
         returns rax i32                # 1; 0: there is no room for it
         changes rcx, rdx, rsi, rdi, r8-r11, gives
         uses    a_text, a_utf8, x_screen, a_incr
+        asks    poll, read, sendto
     give_as(rdi window_: u32, rsi name: u32, rdx target: u32, rcx which: i64)
         returns rax i32                # 1; 0: refused
         changes rcx, rdx, rsi, rdi, r8-r11, since, gives
         uses    a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, x_screen, owned, a_incr
+        asks    poll, read, sendto
     give_many(rdi window_: u32, rsi name: u32, rdx which: i64)    # MULTIPLE
         returns rax i32
         changes rcx, rdx, rsi, rdi, r8-r11, pairs, since, gives
         uses    x_screen, a_targets, a_time, a_multiple, a_utf8, a_mime, a_text, owned, a_incr
+        asks    poll, read, sendto
     asked_for(rdi raw: reads *u32)     # SelectionRequest
         changes rax, rcx, rdx, rsi, rdi, r8-r11, pairs, since, gives
         uses    clipboard, owned, a_multiple, x_screen, a_targets, a_time, a_utf8, a_mime, a_text, a_incr
+        asks    poll, read, sendto
     give_on(rdi window_: u32, rsi name: u32)   # the property is gone: the next piece
         changes rax, rcx, rdx, rsi, rdi, r8-r11, gives
         uses    x_screen
+        asks    poll, read, sendto
     give_over(rdi k: i64)              # number k has ended
         changes rax, rcx, rdx, rsi, rdi, r8-r11, gives
         uses    x_screen
+        asks    poll, read, sendto
     forget(rcx g: *Give)               # its text, and it is free
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     window_gone(rdi window_: u32)

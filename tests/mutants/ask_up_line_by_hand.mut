@@ -1,0 +1,7 @@
+# jp10 upgrade says to write the line of a library by hand, and not to upgrade it first.
+file check.c
+old
+        if (upgrading != NULL)      /* its own file's lists grow: this one is a library's */
+new
+        if (0)
+end

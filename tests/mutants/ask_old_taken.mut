@@ -1,0 +1,7 @@
+# A system call without ask is taken.
+file check.c
+old
+            refuse_old_call(ctx, s, s->in_test);
+new
+            (void)refuse_old_call;
+end

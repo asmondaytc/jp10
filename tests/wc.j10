@@ -47,7 +47,7 @@ function start {
     mov 0, fd                          # standard input
     cmp 2, argc
     jl {                               # no file named: skip the open
-        mov open(argv[1], O_RDONLY), fd
+        mov ask open(argv[1], O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip the error
             call eprint("wc: cannot open ", argv[1], "\n")
@@ -55,7 +55,7 @@ function start {
         }
     }
     loop {
-        mov read(fd, buf, BUFSIZE), got
+        mov ask read(fd, buf, BUFSIZE), got
         cmp 0, got
         jle break                      # end of file, or an error
         add got, bytes

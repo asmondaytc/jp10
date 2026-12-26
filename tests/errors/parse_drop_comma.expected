@@ -1,0 +1,2 @@
+tests/errors/parse_drop_comma.j10:13: error: expected , after the ask, found 'b'
+    Write it as: mov ask close(...), x

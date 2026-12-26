@@ -1,0 +1,7 @@
+# The asks of an asm block need not be listed.
+file check.c
+old
+            if (!find_syscall(vw->ctx->prog, s->asm_decl->asks[j].name)->never_returns)
+new
+            if (0)
+end

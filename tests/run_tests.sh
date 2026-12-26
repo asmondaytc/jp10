@@ -67,6 +67,8 @@
 #  32. Stage 12: jpterm itself, on X displays of its own
 #  33. Stage 12: copy and paste in jpterm, with xclip, xsel and xterm
 #  35. The line map beside each program, against objdump, nm, readelf and as
+#  36. jp10 notes
+#  37. ask and asks, jp10 upgrade and jp10 asks
 
 export SHELL=/bin/sh             # a test never runs the shell of whoever started it
 FORTIFY='-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2'     # for every C tool, as in the Makefile
@@ -654,7 +656,7 @@ gdb -q -nx -batch -x tests/hello.gdb tests/hello > "$OUT/gdb.out" 2>&1
 
 tab=$(printf '\t')
 gdb_shows "Breakpoint 1, start () at tests/hello.j10:8" "the breakpoint stops on the write line"
-gdb_shows "8${tab}    call write(1, \"Hello World\\n\")" "it shows the write line of the source"
+gdb_shows "8${tab}    mov ask write(1, \"Hello World\\n\"), _" "it shows the write line of the source"
 gdb_shows "9${tab}    call exit(0)" "next stops on the exit line"
 gdb_shows "#0  start () at tests/hello.j10:9" "the call stack shows the source line"
 gdb_shows "Current source file is tests/hello.j10" "the source file is hello.j10"
@@ -713,14 +715,14 @@ gdb_shows "in start () at tests/calls.j10:44" "the call stack ends in start, at 
 # cat: step from start into copy and back out, on the source lines.
 if jbuild normal tests/cat.j10 2> "$OUT/cat.err"; then
     gdb -q -nx -batch -x tests/cat.gdb tests/cat > "$OUT/gdb.out" 2>&1
-    gdb_shows "Breakpoint 1, start () at tests/cat.j10:38" "cat stops at the start of start"
-    gdb_shows "45${tab}        mov open(argv[1], O_RDONLY), fd" "next goes to the open of the file named"
-    gdb_shows "52${tab}    mov copy(fd), result" "next goes to the call of copy"
-    gdb_shows "copy () at tests/cat.j10:24" "step goes into copy, to its first line"
-    gdb_shows "in start () at tests/cat.j10:52" "the call stack shows start at its call of copy"
-    gdb_shows "29${tab}            mov write(1, at, left), sent" "next goes through copy into its inner loop"
-    gdb_shows "start () at tests/cat.j10:53" "finish comes back to start, after the call"
-    gdb_shows "55${tab}    call exit(0)" "next goes on to the exit"
+    gdb_shows "Breakpoint 1, start () at tests/cat.j10:39" "cat stops at the start of start"
+    gdb_shows "46${tab}        mov ask open(argv[1], O_RDONLY), fd" "next goes to the open of the file named"
+    gdb_shows "53${tab}    mov copy(fd), result" "next goes to the call of copy"
+    gdb_shows "copy () at tests/cat.j10:25" "step goes into copy, to its first line"
+    gdb_shows "in start () at tests/cat.j10:53" "the call stack shows start at its call of copy"
+    gdb_shows "30${tab}            mov ask write(1, at, left), sent" "next goes through copy into its inner loop"
+    gdb_shows "start () at tests/cat.j10:54" "finish comes back to start, after the call"
+    gdb_shows "56${tab}    call exit(0)" "next goes on to the exit"
 else
     bad "cat builds for gdb" "$(cat "$OUT/cat.err")"
 fi
@@ -1121,6 +1123,13 @@ check_lists() {             # JP10 [SEEDS]
 }
 
 # jp10 notes (2.0): tests/notescheck.sh, and more of it in section 36.
+# ask, asks, jp10 upgrade and jp10 asks (2.0): tests/askcheck.sh, and more of it in
+# section 37.
+check_ask() {               # JP10
+    for each in results lists old blocks upgrade order report names same runs circles exit stops; do
+        why="$each: $(sh tests/askcheck.sh "$1" "$OUT/ask-check" $each 2>&1)" || return 1
+    done
+}
 check_notes() {             # JP10
     for each in kinds count mistakes; do
         why="$each: $(sh tests/notescheck.sh "$1" "$OUT/notes-check" $each 2>&1)" || return 1
@@ -2438,7 +2447,7 @@ check_map() {       # JP10
 # file it breaks (its "file" line), then the rest.  Any check that fails
 # catches it; the order only saves time.
 mutant_tests() {   # MUT
-    all="errors values trap elseif calltest lists notes runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
+    all="errors values trap elseif calltest lists notes ask runs data checks arguments contracts paths heap term decimals c libs jumps files map learn guard deep"
     case $([ "$1" = unbroken ] || sed -n 's/^file //p' "$1" | head -1) in
         learn.c|learn_read.c) first=learn ;;
         map.c) first="map files" ;;
@@ -2448,7 +2457,7 @@ mutant_tests() {   # MUT
         lib/*) first="libs heap term c" ;;
         *) first= ;;
     esac
-    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; esac
+    case $1 in */deep_*|*/loops_*) first=deep ;; */values_*) first=values ;; */trap_*) first=trap ;; */elseif_*) first=elseif ;; */calltest_*) first=calltest ;; */lists_*) first=lists ;; */notes_*) first=notes ;; */ask_*) first=ask ;; esac
     echo $first
     for t in $all; do
         case " $first " in *" $t "*) ;; *) echo $t ;; esac
@@ -2799,6 +2808,8 @@ command_error "an unknown command" 2 \
        jp10 users [--check] NAME [FOLDER ...]   where a library's public NAME is used
        jp10 public LIBRARY                      a library's public declarations
        jp10 notes FILE                         what the program has and does not need
+       jp10 upgrade FILE                       write ask for the system calls in it
+       jp10 asks [--check] FILE                all a program may ask the kernel for
        jp10 learn FILE.c [NAME] [-- OPTIONS]  each C function as gcc compiled
                          it, in JP10; OPTIONS go to gcc
        jp10 --version    which JP10 this is
@@ -2826,7 +2837,7 @@ for lib in lib/print.j10 lib/strings.j10; do
 done
 
 command_error "--check with the check command" 1 \
-"jp10: error: --check works with build, run and asm, not check
+"jp10: error: --check works with build, run, asm and asks, not check
     Write it as: jp10 build --check FILE" \
     -- $JP10 check --check tests/hello.j10
 fi      # section 13
@@ -7415,6 +7426,47 @@ if grep -q '^left out: ' "$OUT/notes.safe"; then
     skip "what jp10 notes lists, taken out of $(sed -n 's/^left out: //p' "$OUT/notes.safe" | tr '\n' ' ')" "the C libraries these programs use"
 fi
 fi      # section 36
+
+# ------------------------------------------------------------------
+# 37. ask and asks, jp10 upgrade and jp10 asks
+# ------------------------------------------------------------------
+if section 37; then
+
+ask_parts="same:every system call but exit, by ask in every place it may stand, has the instructions 1.4 wrote for call, in all four builds
+runs:a program that asks for files, a pipe, a child and a socket; and ask and asks are still names, in all four builds
+names:a program and a library may name a function as any system call but exit, and ask still means the kernel
+exit:call exit ends a program with C and one without, and ask exit is refused where C would lose what it holds
+old:a system call without ask is refused, in a program and in a library, wherever it stands and from every command
+lists:asks is complete, true and read as docs/papers/ask.md says, also through libraries, tests, asm blocks and callbacks
+results:a result of ask that nothing reads on any path has a warning, and no other
+circles:the asks of functions that call each other, and 60 random groups, have the warnings that their registers have
+blocks:an asm block with a syscall and no asks is found; no library of lib/ is in the way; jp10 users and jp10 names
+upgrade:jp10 upgrade changes what it must and nothing else, says so, and has nothing to do the second time
+stops:jp10 upgrade leaves the old file or the new one, whole, stopped at any system call; and it stops for a mistake
+order:jp10 upgrade gives the same files in any order, and names the library to upgrade first
+report:jp10 asks lists what a program and a library may ask for, and says what it cannot see
+project:the libraries of lib/, jpterm, lightwall, the docs and the tests, written the old way, are themselves again after jp10 upgrade
+counts:jp10 asks has the numbers of the syscalls in the assembly, for every program without C"
+echo "$ask_parts" | while IFS= read -r each; do
+    part=${each%%:*}
+    (sh tests/askcheck.sh "$JP10_ABS" "$OUT/ask/$part" $part > "$OUT/ask.$part" 2>&1; echo $? > "$OUT/ask.$part.status") &
+    # as many at once as there are jobs
+    n=$((${n:-0} + 1))
+    [ $((n % JOBS)) != 0 ] || wait
+    [ "$part" != counts ] || wait
+done
+while IFS= read -r each; do
+    part=${each%%:*}
+    if [ "$(cat "$OUT/ask.$part.status")" = 0 ]; then
+        ok "${each#*:}"
+    else
+        bad "${each#*:}" "$(head -4 "$OUT/ask.$part" | cut -c1-400)"
+    fi
+done <<END
+$ask_parts
+END
+have strace || skip "jp10 upgrade and what a program asks for, seen from outside (section 37)" "strace (Debian and Ubuntu: apt install strace)" 3
+fi      # section 37
 
 section_end
 

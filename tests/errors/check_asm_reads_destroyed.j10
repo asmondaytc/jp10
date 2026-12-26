@@ -8,7 +8,7 @@ function start {
     regs  rcx n : i64
 
     mov 0, n
-    call getpid()
+    ask getpid()
     asm reads rcx {
         nop
     }

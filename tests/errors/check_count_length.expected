@@ -1,2 +1,2 @@
 tests/errors/check_count_length.j10:8: error: write takes fd, buf and len, but 1 argument was given
-    Give all 3, or leave out len when buf is a string, as in: call write(1, "Hello\n")
+    Give all 3, or leave out len when buf is a string, as in: ask write(1, "Hello\n")

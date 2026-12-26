@@ -630,8 +630,8 @@ static void write_node(FILE *f, Node *n, int d)
     case K_SHL:  fprintf(f, "shl 1, %s\n", names[n->a].name); break;
     case K_MEM:  fprintf(f, "mov ma, mb\n"); break;
     case K_VIA:  fprintf(f, "mov ma, mb via rdx\n"); break;
-    case K_CALL: fprintf(f, "call %s()\n", helpers[n->a].name); break;
-    case K_KEEP: fprintf(f, "mov %s(), %s\n", helpers[n->a].name, names[n->b].name); break;
+    case K_CALL: fprintf(f, "%s %s()\n", n->a == GETPID ? "ask" : "call", helpers[n->a].name); break;
+    case K_KEEP: fprintf(f, "mov %s%s(), %s\n", n->a == GETPID ? "ask " : "", helpers[n->a].name, names[n->b].name); break;
     case K_RETURN: fprintf(f, "return\n"); break;
     case K_DMOVK: fprintf(f, "mov %d.5, %s\n", n->k, names[n->a].name); break;
     case K_DMOV:  fprintf(f, "mov %s, %s\n", names[n->a].name, names[n->b].name); break;
@@ -728,12 +728,12 @@ static void write_node(FILE *f, Node *n, int d)
             if (i == n->group)
                 fprintf(f, "(");
             if (t->call && !t->right)
-                fprintf(f, "%s()", helpers[t->call].name);
+                fprintf(f, "%s%s()", t->call == GETPID ? "ask " : "", helpers[t->call].name);
             else
                 write_operand(f, t->a, t->ka);
             fprintf(f, " %s ", rel_text[t->rel]);
             if (t->call && t->right)
-                fprintf(f, "%s()", helpers[t->call].name);
+                fprintf(f, "%s%s()", t->call == GETPID ? "ask " : "", helpers[t->call].name);
             else
                 write_operand(f, t->b, t->kb);
         }
@@ -867,7 +867,8 @@ static void write_program(FILE *f, const List *body)
     fprintf(f, "    f(rdi p: i64, rsi q: i64)\n"
                "        changes rax, rbx, rcx, rdx, rsi, rdi, r11, r12, r13, mb, odds, nums\n"
                "        changes xmm1, xmm2, xmm3, xmm15, md, me, pc_count\n"
-               "        uses ma, mbig\n\n"
+               "        uses ma, mbig\n"
+               "        asks getpid\n\n"
                "    start()\n\n"
                "code\n");
     for (i = 1; i < NHELPERS - 1; i++) {

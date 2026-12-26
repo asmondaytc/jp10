@@ -104,12 +104,14 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes started, seen_rows, seen_cols, pending, saved, raw, ws
+        asks    ioctl
 
     # Everything put back; safe to call twice.  0, or a negative error.
     public term_end()
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes started, saved          # (ioctl only reads it)
+        asks    ioctl
 
     # term_end, then exit.
     public term_exit(rdi status: i32)
@@ -149,6 +151,7 @@ functions
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes ws
+        asks    ioctl
 
     # Write what is waiting.  0, or the first error since the last flush.
     public term_flush()
@@ -160,6 +163,7 @@ functions
         returns rax key: i32
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pending, seen_rows, seen_cols, ws, pfd, byte
+        asks    ioctl, poll, read
 
     # The work.
     esc(rdi s: reads *u8)                       # byte 27, then s
@@ -168,14 +172,17 @@ functions
         returns rax got: i32
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pfd, byte
+        asks    poll, read
     resized()                                   # 1 if the size changed, else 0
         returns rax changed: i32
         changes rcx, rdx, rsi, rdi, r8-r11
         changes seen_rows, seen_cols, ws
+        asks    ioctl
     sequence(rdi first: i32)                    # the rest of ESC [ or ESC O
         returns rax key: i32
         changes rcx, rdx, rsi, rdi, r8-r11
         changes pfd, byte
+        asks    poll, read
 
 code
 ###############################################################
@@ -190,13 +197,13 @@ function term_start {
     cmp 0, started
     je { return 0 }                     # not started yet: skip
     lea saved, t
-    mov ioctl(0, TCGETS, t as *u8), r
+    mov ask ioctl(0, TCGETS, t as *u8), r
     cmp 0, r
     jge {                               # a terminal: skip the failure
         return r
     }
     lea raw, t
-    mov ioctl(1, TCGETS, t as *u8), r
+    mov ask ioctl(1, TCGETS, t as *u8), r
     cmp 0, r
     jge {                               # the output too: skip the failure
         return r
@@ -223,7 +230,7 @@ function term_start {
     mov 1, raw.cc[VMIN]                 # read waits for one byte
     mov 0, raw.cc[VTIME]
     lea raw, t
-    mov ioctl(0, TCSETS, t as *u8), r
+    mov ask ioctl(0, TCSETS, t as *u8), r
     cmp 0, r
     jge {                               # set: skip the failure
         return r
@@ -250,7 +257,7 @@ function term_end {
     call esc("[?1049l")                 # the normal screen
     call print_end()
     lea saved, t
-    mov ioctl(0, TCSETS, t as *u8), r
+    mov ask ioctl(0, TCSETS, t as *u8), r
     mov 0, started
     mov r, status
 }
@@ -367,7 +374,7 @@ function term_size {
     mov rows, r
     mov cols, c
     lea ws, w
-    mov ioctl(1, TIOCGWINSZ, w as *u8), got
+    mov ask ioctl(1, TIOCGWINSZ, w as *u8), got
     cmp 0, got
     mov got, status                     # (mov leaves the flags alone)
     jge { return }                      # got it: skip the failure
@@ -562,7 +569,7 @@ function read_byte {
     mov 0, pfd.revents
     lea pfd, f
     loop {
-        mov poll(f as *u8, 1, t), r
+        mov ask poll(f as *u8, 1, t), r
         cmp EINTR, r
         jne break                       # not interrupted
     }
@@ -574,7 +581,7 @@ function read_byte {
     cmp 0, r
     mov NONE, got                       # (mov leaves the flags alone)
     jne { return }                      # something came: skip; nothing in time
-    mov read(0, byte, 1), n
+    mov ask read(0, byte, 1), n
     cmp 0, n
     jg {                                # a byte: skip
         mov -5, got                     # the end, or an error: EIO
@@ -591,7 +598,7 @@ function resized {
           rdx c  : i32
 
     lea ws, w
-    mov ioctl(1, TIOCGWINSZ, w as *u8), got
+    mov ask ioctl(1, TIOCGWINSZ, w as *u8), got
     cmp 0, got
     mov 0, changed                      # (mov leaves the flags alone)
     jge { return }                      # got it: skip; no size, no change

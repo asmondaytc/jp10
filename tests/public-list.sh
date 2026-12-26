@@ -27,7 +27,9 @@ current() {
         grep -q '^library ' "$f" || continue        # syscalls.j10 is not a library
         grep -q '^# Made by: jp10 header ' "$f" && continue
         "$JP10" public "$f" > "$LIST.one" || { rm -f "$LIST.one"; exit 2; }
-        sed "s|^|$f$TAB|" "$LIST.one"
+        # what a function asks the kernel for passes to nobody, so a change of it
+        # breaks no program (docs/papers/ask.md)
+        sed "/^\\(function\\|callback\\) /s/ asks [a-z0-9_, ]*\$//; s|^|$f$TAB|" "$LIST.one"
     done
     rm -f "$LIST.one"
 }

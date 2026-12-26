@@ -143,10 +143,12 @@ functions
         returns rax status: i64                                  # 0, or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    newfstatat
     public file_info_follow(rdi path: reads *u8, rsi info: *FileInfo)
         returns rax status: i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    newfstatat
 
     # ---- a whole file ----
     public file_read_all(rdi path: reads *u8, rsi out: **u8, rdx size: *i64)
@@ -155,11 +157,13 @@ functions
                                        # FILE_CHANGED
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st, whole
+        asks    close, fstat, open, read
     public file_write_all(rdi path: reads *u8, rsi p: reads *u8, rdx n: i64)
         returns rax status: i64        # 0, or -errno; makes or replaces the file.
                                        # -22 for n below 0, and the file is left
                                        # as it was
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    close, creat, write
     # As file_write_all, but the old file is never lost: a new one is written
     # beside it, and takes its place, permissions and all, only when it is
     # whole and on the disk.  A path that is a link stays one: the file it
@@ -171,10 +175,13 @@ functions
                                        # not a regular file
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st, link, fresh
+        asks    close, fchmod, fchown, fsync, getpid, newfstatat, open, openat, readlink, rename
+        asks    unlink, write
     public file_read_full(rdi fd: i32, rsi p: *u8, rdx n: i64)
         returns rax got: i64           # n, fewer only at the end of the file; or -errno:
                                        # -22 for n below 0, and nothing is read
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    read
     # A file read in pieces: file_open, file_read_full as often as needed,
     # file_same, then close.  file_same says whether it changed meanwhile.
     public file_open(rdi path: reads *u8, rsi info: *FileInfo)   # for reading; info filled
@@ -182,11 +189,13 @@ functions
                                        # -21, "Is a directory"
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    close, fstat, open
     public file_same(rdi fd: i32, rsi info: reads *FileInfo)
         returns rax status: i64        # 0, FILE_CHANGED: its size, dates or links are
                                        # not what info says; or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    fstat
 
     # ---- folders ----
     public walk_start(rdi w: *Walk, rsi root: reads *u8)
@@ -197,6 +206,7 @@ functions
                                        # could not be read, and the walk goes on
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    close, getdents64, newfstatat, open
     public walk_skip(rdi w: *Walk)     # do not go into the folder walk_next just gave
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     public walk_end(rdi w: *Walk)      # its memory given back; safe to call twice
@@ -237,6 +247,7 @@ functions
         returns rax kind: i64          # KIND_ value, or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
         changes st
+        asks    newfstatat
     fill_info(rdi info: *FileInfo)     # from st
         changes rax, rcx, rdi, r8, r11
         uses    st
@@ -246,12 +257,15 @@ functions
     enter(rdi w: *Walk)                # read the folder at w.path; one level more
         returns rax i64                # 0, or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    close, getdents64, open
     write_full(rdi fd: i32, rsi p: reads *u8, rdx n: i64)
         returns rax status: i64        # 0, or -errno
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    write
     follow_links(rdi path: reads *u8, rsi out: **u8)   # *out: a piece from the heap,
         returns rax status: i64        # 0, or -errno     # the path links lead to
         changes rcx, rdx, rsi, rdi, r8-r11, link
+        asks    readlink
     cut_name(rdi path: *u8)            # what follows the last / is gone
         changes rax, rcx, rdx, rsi, rdi, r8-r11
     fresh_name(rdi number: i64)        # .jp10-NUMBER
@@ -261,11 +275,13 @@ functions
     new_file(rdi dir: reads *u8, rsi mode: i32, rdx out: **u8)
         returns rax handle: i32        # or -errno, and no piece
         changes rcx, rdx, rsi, rdi, r8-r11, fresh
+        asks    getpid, openat
     # The old file's owner and permissions, from st, for the new one.
     same_access(rdi fd: i32)
         returns rax status: i64
         uses    st
         changes rcx, rdx, rsi, rdi, r8-r11
+        asks    fchmod, fchown
     match_set(rdi pattern: reads *u8, rsi c: u8)
         returns rax i64                # PATTERN starts at a [: the byte after its ]
                                        # when C is in the set; 0: it is not; -1: no
@@ -316,7 +332,7 @@ function lkind {
     regs  rdx s : *Stat
 
     lea st, s
-    mov newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), kind
+    mov ask newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), kind
     cmp 0, kind
     jge { return }                     # it worked: skip
     mov kind_of(st.mode), kind
@@ -346,7 +362,7 @@ function file_info {
     preserve rbx {
         mov info, keep
         lea st, s
-        mov newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), status
+        mov ask newfstatat(AT_FDCWD, path, s as *u8, NO_FOLLOW), status
         cmp 0, status
         jge { return }                 # it worked: skip
         call fill_info(keep)
@@ -361,7 +377,7 @@ function file_info_follow {
     preserve rbx {
         mov info, keep
         lea st, s
-        mov newfstatat(AT_FDCWD, path, s as *u8, 0), status
+        mov ask newfstatat(AT_FDCWD, path, s as *u8, 0), status
         cmp 0, status
         jge { return }                 # it worked: skip
         call fill_info(keep)
@@ -387,7 +403,7 @@ function file_read_full {
         loop {
             cmp 0, left
             jle break                  # all of it
-            mov read(fdk, at, left), got1
+            mov ask read(fdk, at, left), got1
             cmp -EINTR, got1
             je continue                # interrupted: ask again
             cmp 0, got1
@@ -440,7 +456,7 @@ function file_read_all {
         mov heap_alloc(room), p
         cmp 0, p
         jne {                          # got it: skip
-            call close(fd)
+            mov ask close(fd), _
             mov -ENOMEM, status
             return
         }
@@ -455,7 +471,7 @@ function file_read_all {
                 cmp 0, q
                 jne {                  # it grew: skip
                     call heap_free(p)
-                    call close(fd)
+                    mov ask close(fd), _
                     mov -ENOMEM, status
                     return
                 }
@@ -465,13 +481,13 @@ function file_read_all {
             }
             dec got                    # keep a byte for the zero
             lea p + used*1, q
-            mov read(fd, q, got), got
+            mov ask read(fd, q, got), got
             cmp -EINTR, got
             je continue                # interrupted: ask again
             cmp 0, got
             jge {                      # no error: skip
                 call heap_free(p)
-                call close(fd)
+                mov ask close(fd), _
                 mov got, status
                 return
             }
@@ -480,7 +496,7 @@ function file_read_all {
         }
         lea whole, ip
         mov file_same(fd, ip), got
-        call close(fd)
+        mov ask close(fd), _
         mov 0, p[used]
         if whole.kind = KIND_FILE && used != whole.size { mov FILE_CHANGED, got }
         cmp 0, got
@@ -506,26 +522,26 @@ function file_open {
 
     preserve rbx, r12, r13 {
         mov info, keep
-        mov open(path, O_RDONLY), fd
+        mov ask open(path, O_RDONLY), fd
         cmp 0, fd
         jge {                          # opened: skip
             mov fd, handle
             return
         }
         lea st, sp
-        mov fstat(fd, sp as *u8), s
+        mov ask fstat(fd, sp as *u8), s
         if s < 0 {
             fit s, err
             je {                       # it fit, as an errno always does: skip
                 mov -EIO, err
             }
-            call close(fd)
+            mov ask close(fd), _
             mov err, handle
             return
         }
         mov kind_of(st.mode), s
         if s = KIND_FOLDER {
-            call close(fd)
+            mov ask close(fd), _
             mov -EISDIR, handle
             return
         }
@@ -541,7 +557,7 @@ function file_same {
 
     mov info, keep
     lea st, sp
-    mov fstat(fd, sp as *u8), s
+    mov ask fstat(fd, sp as *u8), s
     if s < 0 {
         mov s, status
         return
@@ -568,7 +584,7 @@ function file_write_all {
     preserve rbx, r12, r13, r14 {
         mov p, at
         mov n, left
-        mov creat(path, 0x1A4), fd     # rw-r--r--
+        mov ask creat(path, 0x1A4), fd     # rw-r--r--
         cmp 0, fd
         jge {                          # made: skip
             mov fd, status
@@ -576,7 +592,7 @@ function file_write_all {
         }
         mov write_full(fd, at, left), sent
         mov sent, result
-        mov close(fd), sent
+        mov ask close(fd), sent
         if result = 0 && sent < 0 { mov sent, result }
         mov result, status
     }
@@ -594,7 +610,7 @@ function write_full {
         loop {
             cmp 0, left
             jle break                  # all of it written
-            mov write(fdk, at, left), status
+            mov ask write(fdk, at, left), status
             cmp -EINTR, status
             je continue                # interrupted: again
             cmp 0, status
@@ -639,7 +655,7 @@ function follow_links {
                 mov -ENOMEM, status
                 return
             }
-            mov readlink(at, link, PATH_MAX), got
+            mov ask readlink(at, link, PATH_MAX), got
             if got = -EINVAL || got = -ENOENT { break }    # not a link, or not there yet
             if got < 0 {
                 mov got, left
@@ -714,7 +730,7 @@ function new_file {
         mov dir, folder
         mov mode, modek
         mov out, outp
-        mov getpid(), pid
+        mov ask getpid(), pid
         mov pid, number
         imul MAX_NAMES, number
         loop {
@@ -725,7 +741,7 @@ function new_file {
                 mov -ENOMEM, handle
                 return
             }
-            mov openat(AT_FDCWD, at, NEW_FILE, modek), fd
+            mov ask openat(AT_FDCWD, at, NEW_FILE, modek), fd
             if fd >= 0 {
                 mov outp, op
                 mov at, op[0]
@@ -761,7 +777,7 @@ function same_access {
         mov fd, fdk
         mov st.mode as i32, mode
         and 0xFFF, mode
-        mov fchown(fdk, st.uid, st.gid), s
+        mov ask fchown(fdk, st.uid, st.gid), s
         if s < 0 {
             and 0x1C7, mode            # rwx---rwx, and no set-user-id
             mov mode, all
@@ -769,7 +785,7 @@ function same_access {
             shl 3, all
             or all, mode
         }
-        mov fchmod(fdk, mode), s
+        mov ask fchmod(fdk, mode), s
         mov s, status
     }
 }
@@ -809,7 +825,7 @@ function file_replace {
         }
         mov 0, old
         lea st, sp
-        mov newfstatat(AT_FDCWD, target, sp as *u8, 0), err
+        mov ask newfstatat(AT_FDCWD, target, sp as *u8, 0), err
         if err = 0 {
             mov 1, old
             mov st.mode, mode
@@ -822,10 +838,10 @@ function file_replace {
                     mov -EINVAL, err
                 } else {
                     # a rename asks only for the folder: may the file be written?
-                    mov open(target, O_WRONLY), fd
+                    mov ask open(target, O_WRONLY), fd
                     mov fd, err
                     if fd >= 0 {
-                        call close(fd)
+                        mov ask close(fd), _
                         mov 0, err
                     }
                 }
@@ -851,27 +867,27 @@ function file_replace {
             if old = 1 { mov same_access(fd), err }
             if err = 0 { mov write_full(fd, at, size), err }
             if err = 0 {
-                mov fsync(fd), s
+                mov ask fsync(fd), s
                 mov s, err
                 if err = -EINVAL { mov 0, err }     # a file system that has none
             }
-            mov close(fd), s
+            mov ask close(fd), s
             if err = 0 { mov s, err }
-            if err = 0 { mov rename(made, target), err }
+            if err = 0 { mov ask rename(made, target), err }
             if err = 0 {
                 # the folder too, so that the new name lasts; the file is
                 # whole either way
                 if folder[0] = 0 {
-                    mov open(".", O_RDONLY), fd
+                    mov ask open(".", O_RDONLY), fd
                 } else {
-                    mov open(folder, O_RDONLY), fd
+                    mov ask open(folder, O_RDONLY), fd
                 }
                 if fd >= 0 {
-                    call fsync(fd)
-                    call close(fd)
+                    mov ask fsync(fd), _
+                    mov ask close(fd), _
                 }
             } else {
-                call unlink(made)
+                mov ask unlink(made), _
             }
         }
         call heap_free(target)
@@ -962,14 +978,14 @@ function enter {
 
     preserve rbx, r12, r13, r14, r15 {
         mov w, keep
-        mov open(keep.path, OPEN_FOLDER), fd
+        mov ask open(keep.path, OPEN_FOLDER), fd
         cmp 0, fd
         jge { return fd }              # opened: skip
         mov DENTS * 2, room
         mov heap_alloc(room), names
         cmp 0, names
         jne {                          # got it: skip
-            call close(fd)
+            mov ask close(fd), _
             return -ENOMEM
         }
         mov 0, used
@@ -983,26 +999,26 @@ function enter {
                 cmp 0, at
                 jne {                  # it grew: skip
                     call heap_free(names)
-                    call close(fd)
+                    mov ask close(fd), _
                     return -ENOMEM
                 }
                 mov at, names
             }
             lea names + used*1, at
-            mov getdents64(fd, at, DENTS), got
+            mov ask getdents64(fd, at, DENTS), got
             cmp -EINTR, got
             je continue                # interrupted: again
             cmp 0, got
             jge {                      # no error: skip
                 mov got, used          # (the error, kept across the calls)
                 call heap_free(names)
-                call close(fd)
+                mov ask close(fd), _
                 return used
             }
             je break                   # every entry read
             add got, used
         }
-        call close(fd)
+        mov ask close(fd), _
         # one more level: grow the list of them first if it is full
         mov keep.nlevels, got
         cmp keep.lroom, got

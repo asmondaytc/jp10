@@ -1,0 +1,2 @@
+tests/errors/parse_asks_register.j10:7: error: expected a system call in asks, found 'rax'
+    List what the function asks the kernel for, such as: asks read, write

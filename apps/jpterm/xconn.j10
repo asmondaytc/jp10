@@ -119,8 +119,10 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes fd, state, out_from, out_upto, in_upto, in_from, sequence, next_id, display, screen_no, cookie_n, why
         changes x_screen, out, came, cookie, host, said, waits, address, auth_path, patience
+        asks    close, connect, fcntl, poll, read, sendto, socket, uname
     public x_close()                   # safe twice; what was not sent is lost
         changes rax, rcx, rdi, r11, fd, state
+        asks    close
     public x_why()                     # what went wrong, in words
         returns rax words: reads *u8
         uses    why
@@ -140,6 +142,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, sequence, why, out, came, waits, may_fail
         uses    fd, x_screen, patience
+        asks    poll, read, sendto
     # Of the last request: if the server refuses it, nobody has to hear of
     # it.  For another program's window, which may be gone by then.
     public x_may_fail()
@@ -150,6 +153,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits
         uses    fd, out, patience
+        asks    poll, read, sendto
     # The answer to the last request: 32 bytes and what follows them, there
     # until the next call here.  Events that came before it are kept.
     # X_ERROR when the server refused the request.
@@ -158,6 +162,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, answer
         uses    fd, out, sequence, errors, patience
+        asks    poll, read, sendto
     # Sends what waits, then gives the next event: 32 bytes, there until the
     # next call here.  Waits timeout ms for one: 0 not at all, -1 for ever.
     # X_ERROR when it is that the server refused a request.
@@ -166,6 +171,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, event
         uses    fd, out, errors, may_fail
+        asks    poll, read, sendto
     # For a program that waits for other files too: the socket, and how much
     # is still to be sent (then wait until it can be written as well).
     public x_socket()
@@ -188,6 +194,7 @@ functions
     find_cookie(rdi env: reads *reads *u8)     # none is no error
         changes rax, rcx, rdx, rsi, rdi, r8-r11, cookie, cookie_n, auth_path, host
         uses    display
+        asks    uname
     # The next piece of an authority file: 2 bytes, how long it is, high
     # byte first, and the piece.  at goes past it.
     piece(rdi p: reads *u8, rsi n: i64, rdx at: *i64, rcx length: *i64)
@@ -200,11 +207,13 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, fd, address, state, why, said
         uses    display
+        asks    close, connect, socket
     greet()                            # the first message, and the answer to it
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits, said, out, x_screen, next_id
         uses    fd, cookie, cookie_n, screen_no, auth_path
+        asks    poll, read, sendto
     read_setup(rdi p: reads *u8, rsi n: i64)
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11, x_screen, next_id, state, why
@@ -216,6 +225,7 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes state, out_from, out_upto, in_upto, in_from, why, came, waits
         uses    fd, out
+        asks    poll, read, sendto
     tidy()                             # what was taken goes, the rest to the front
         changes rax, rcx, rdx, came, in_from, in_upto
     # Is there a whole message at came[at]?  Its bytes, or 0: not yet.
@@ -493,7 +503,7 @@ function find_cookie {
             if k < 0 { return }
         }
         lea host, u
-        mov uname(u), n
+        mov ask uname(u), n
         if n < 0 { mov 0, host[NAME_MOST] }        # then only an entry for any computer
         lea bytes, bp
         lea size, outn
@@ -583,7 +593,7 @@ function dial {
           rsi w  : reads *u8
 
     preserve rbx {
-        mov socket(AF_UNIX, SOCK_STREAM, 0), s
+        mov ask socket(AF_UNIX, SOCK_STREAM, 0), s
         if s < 0 { return fail(X_NO_SERVER, "no socket can be made") }
         mov say(0, "/tmp/.X11-unix/X"), k
         mov display, many
@@ -597,9 +607,9 @@ function dial {
         fit many, n
         je { mov 0, n }
         lea address, a
-        mov connect(s, a as reads *u8, n), r
+        mov ask connect(s, a as reads *u8, n), r
         if r < 0 {
-            call close(s)
+            mov ask close(s), _
             mov say(0, "no X server answers at "), k
             lea address.path, w
             mov say(k, w), k
@@ -811,7 +821,7 @@ function move {
     mov kind, waits[0].events
     mov 0, waits[0].revents
     lea waits, ps
-    mov poll(ps as *u8, 1, wait), r
+    mov ask poll(ps as *u8, 1, wait), r
     if r = -EINTR { return 0 }
     if r < 0 { return fail(X_BROKEN, "the X server's socket cannot be waited for") }
     if r = 0 { return 1 }
@@ -822,7 +832,7 @@ function move {
         lea out[k], from
         mov out_upto, count
         sub k, count
-        mov sendto(fd, from, count, MSG_NOSIGNAL, 0, 0), n
+        mov ask sendto(fd, from, count, MSG_NOSIGNAL, 0, 0), n
         if n >= 0 {
             add n, out_from
             mov out_from, n
@@ -845,7 +855,7 @@ function move {
         lea came[k], to
         mov IN_ROOM, count
         sub k, count
-        mov read(fd, to, count), n
+        mov ask read(fd, to, count), n
         if n = 0 { return fail(X_BROKEN, broken_words) }
         if n > 0 {
             add n, in_upto
@@ -989,10 +999,10 @@ function x_open {
             mov dial(), r
         }
         if r = 0 {
-            mov fcntl(fd, F_GETFL, 0), f
+            mov ask fcntl(fd, F_GETFL, 0), f
             if f >= 0 {
                 or O_NONBLOCK, f
-                mov fcntl(fd, F_SETFL, f), f
+                mov ask fcntl(fd, F_SETFL, f), f
             }
             if f < 0 { mov fail(X_BROKEN, "the X server's socket cannot be set up"), r } else { mov greet(), r }
         }
@@ -1009,7 +1019,7 @@ function x_close {
     regs  rdi f : i32
 
     mov fd, f
-    if f >= 0 { call close(f) }
+    if f >= 0 { mov ask close(f), _ }
     mov -1, fd
     if state = 0 { mov X_BROKEN, state }
 }

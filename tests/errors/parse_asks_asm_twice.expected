@@ -1,0 +1,2 @@
+tests/errors/parse_asks_asm_twice.j10:10: error: close is listed twice in the asks of this asm block
+    Remove one of them.

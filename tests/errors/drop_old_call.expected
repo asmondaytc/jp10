@@ -1,0 +1,2 @@
+tests/errors/drop_old_call.j10:13: error: _ is only for the result of an ask
+    Write: mov ask write(...), _

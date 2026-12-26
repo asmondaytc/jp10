@@ -42,6 +42,7 @@ functions
     picture()
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         uses    wide, long, x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, strange, last
+        asks    poll, read, sendto
     show_key(rdi e: reads *WinEvent)   # its bytes, into last
         changes rax, rcx, rdx, rsi, last
         uses    hex
@@ -49,10 +50,12 @@ functions
         returns rax i64
         changes rcx, rdx, rsi, rdi, r8-r11
         uses    x_screen, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows
+        asks    poll, read, sendto
     follow()                           # until the window is closed
         returns rax i64                # 0, or below 0: broken
         changes rcx, rdx, rsi, rdi, r8-r11, happened, last
         uses    keysym_from, keysym_char, x_screen, hex, wide, long, plain_first, plain_last, plain_glyph, bold_first, bold_last, bold_glyph, glyph_rows, strange
+        asks    poll, read, sendto
 
     follow_words(rdi kind: i64, rsi e: reads *WinEvent)    # what happened, in a line
         changes rax, rcx, rdx, rsi, rdi, r8-r11

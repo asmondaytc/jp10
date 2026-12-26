@@ -1,0 +1,9 @@
+# ask exit(...) in a library is taken in a program with C.
+file check.c
+old
+            if (prog->libs[k]->funcs[i].decl->reached)
+                find_ask_exit(prog->libs[k], &prog->libs[k]->funcs[i].body);
+new
+            if (0)
+                find_ask_exit(prog->libs[k], &prog->libs[k]->funcs[i].body);
+end

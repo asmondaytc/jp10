@@ -1,0 +1,9 @@
+# exit has to be in the asks.
+file check.c
+old
+        if (s->kind == S_CALL && s->decl->is_syscall && !s->decl->never_returns)
+            ask_one(vw, s->decl->name, s->line, NULL);
+new
+        if (s->kind == S_CALL && s->decl->is_syscall)
+            ask_one(vw, s->decl->name, s->line, NULL);
+end

@@ -1,7 +1,7 @@
 # A dead server ends the program with a signal.
 file xconn.j10
 old
-        mov sendto(fd, from, count, MSG_NOSIGNAL, 0, 0), n
+        mov ask sendto(fd, from, count, MSG_NOSIGNAL, 0, 0), n
 new
-        mov sendto(fd, from, count, 0, 0, 0), n
+        mov ask sendto(fd, from, count, 0, 0, 0), n
 end

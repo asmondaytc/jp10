@@ -30,6 +30,10 @@ Most languages solve this by taking the registers away. JP10 leaves them with yo
 
 **`if` and jumps are opposites.** `if` runs its block when its test is true; a jump before a block skips it. `if` takes a single test too, since stage 8, for when that reads better. The jumps stay exactly as they were, so both ways are there, and each says what it means.
 
+**The kernel has a word of its own.** `call` goes to a function, whose lines you can read. `ask` leaves your program: it can wait, fail, or do half of what you wanted, and nobody but you can say what then. So it looks different, its result is not thrown away without a word, and each function lists what it asks for. A new system call can no longer take a name that a program already uses.
+
+**`ask` tries nothing again.** Many languages quietly repeat a `read` that a signal broke off, or a `write` that took only a part. That is sometimes wrong, and always hidden. Here the number the kernel gave is the number you get. `call exit` is the exception that goes by `call`: ending is something the program does, and with C it is C that does it.
+
 ## Tables: assembly's answer to `switch`
 
 JP10 has `else if`, and no `switch`. For many values, it has something better than either.

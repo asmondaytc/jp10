@@ -1,0 +1,2 @@
+tests/errors/old_before_count.j10:13: error: write is a system call, and call is for functions
+    Write: ask write(...).  jp10 upgrade tests/errors/old_before_count.j10 changes every one in this file.

@@ -13,6 +13,6 @@ function f {
 function start {
     regs  r12 n : i64
     mov 1, n
-    call write(1, n, 1)
+    ask write(1, n, 1)
     call exit(0)
 }

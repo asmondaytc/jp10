@@ -1,0 +1,5 @@
+library bad
+
+functions
+    public c putchar(ch: i32) returns i32
+        asks write

@@ -1,2 +1,2 @@
 tests/errors/check_call_unknown.j10:8: error: writ is not declared
-    Check the spelling, or declare it in the functions section.  The system calls are: write, exit, close, dup, getpid, getppid, getuid, read, open, creat, unlink, lseek, mmap, munmap, mremap, mprotect, ioctl, poll, getdents64, newfstatat, fstat, openat, rename, fsync, fchmod, fchown, readlink, fork, execve, wait4, pipe2, dup2, fcntl, setsid, rt_sigaction, exit_group, socket, connect, sendto, uname, clock_gettime, rt_sigprocmask, signalfd4.
+    Check the spelling, or declare it in the functions section.

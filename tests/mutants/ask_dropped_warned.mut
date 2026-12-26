@@ -1,0 +1,7 @@
+# mov ask f(...), _ has the warning too.
+file regcheck.c
+old
+        s->asked = s->dropped || (s->has_dest && (dest_reg == REG_NONE
+new
+        s->asked = (s->has_dest && (dest_reg == REG_NONE
+end

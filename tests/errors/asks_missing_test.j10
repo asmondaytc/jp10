@@ -1,0 +1,14 @@
+program bad
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, rdi, r11
+
+code
+function f {
+    if n = 1 && ask close(n) = 1 { inc n }
+}
+function start {
+    call exit(0)
+}

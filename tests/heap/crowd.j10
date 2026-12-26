@@ -29,6 +29,7 @@ functions
     maps()
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r11, lines
+        asks    close, open, read
 
     start()
 
@@ -75,11 +76,11 @@ function maps {
           rcx i    : i64
 
     preserve rbx, r12 {
-        mov open("/proc/self/maps", O_RDONLY), fd
+        mov ask open("/proc/self/maps", O_RDONLY), fd
         if fd < 0 { call exit(2) }
         mov 0, all
         loop {
-            mov read(fd, lines, 4096), got
+            mov ask read(fd, lines, 4096), got
             cmp 0, got
             jle break
             mov 0, i
@@ -89,7 +90,7 @@ function maps {
                 cmp got, i
             } jl
         }
-        call close(fd)
+        mov ask close(fd), _
         mov all, n
     }
 }

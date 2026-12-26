@@ -1,0 +1,2 @@
+tests/errors/parse_ask_no_paren.j10:13: error: expected ( after write, found the end of the line
+    Write it as: ask write(...), even with no arguments.

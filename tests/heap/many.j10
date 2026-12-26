@@ -20,7 +20,7 @@ function start {
           rax got  : i64
           r14 p    : *u8
 
-    mov mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+    mov ask mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
     cmp 0, got
     jge { call exit(2) }               # mapped: skip the failure
     mov got as *u8, base
@@ -30,7 +30,7 @@ function start {
         imul PAGE, got
         mov base, at
         lea at + got*1, at
-        mov mprotect(at, PAGE, PROT_READ), got
+        mov ask mprotect(at, PAGE, PROT_READ), got
         cmp 0, got
         jl break                       # the limit: no more mappings
         add 2, i

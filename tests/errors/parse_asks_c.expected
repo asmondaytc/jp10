@@ -1,0 +1,2 @@
+tests/errors/parse_asks_c.j10:5: error: a c line has no asks line below it
+    JP10 cannot see what C asks the kernel for.  Remove the line.

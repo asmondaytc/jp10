@@ -176,8 +176,33 @@ do
   local ops = c_list("one_operand_ops") .. " " .. c_list("two_operand_ops")
   check("the colours know every instruction of src/parse.c",
         table.concat(w.instructions, " ") == ops, ops)
+  local symbols = require("core.syntax").get("a.j10").symbols
+  check("the colours know ask and asks", symbols.ask == "keyword" and symbols.asks == "keyword")
   check("the colours know every jump of src/parse.c",
         table.concat(w.jumps, " ") == c_list("jump_words"), c_list("jump_words"))
+end
+
+-- ---- after ask, the system calls ----------------------------------------------------
+do
+  local path = WORK .. "/asked.j10"
+  local f = io.open(path, "wb")
+  f:write("program asked\n\nfunctions\n    start()\n\ncode\nfunction start {\n    ask wri\n    call wri\n    # ask wri\n}\n"); f:close()
+  local doc = open(path)
+  local function offered(line)
+    doc:set_selection(line, #doc.lines[line], line, #doc.lines[line])
+    local n, found = 0, false
+    for _, item in pairs(J.system_calls.items) do
+      n = n + 1
+      found = found or item.text == "write" and item.info == "system call 1"
+    end
+    return n, found
+  end
+  if check("Lite XL's completion has the system calls", wait(function() return J.system_calls ~= nil end)) then
+    local want = select(2, ("\n" .. read_file(ROOT .. "/lib/syscalls.j10")):gsub("\nsyscall ", ""))
+    local n, found = offered(8)
+    check("after ask it offers every system call", n == want and found, n .. " of " .. want)
+    check("after call, and in a comment, it offers none", offered(9) == 0 and offered(10) == 0)
+  end
 end
 
 -- ---- colours ------------------------------------------------------------------------

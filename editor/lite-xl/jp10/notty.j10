@@ -24,17 +24,17 @@ function start {
           r12 got : i32
           r13 p   : *PollFd
 
-    mov open("/dev/tty", O_RDWR), fd
+    mov ask open("/dev/tty", O_RDWR), fd
     cmp 0, fd
     jge {
         call exit(1)                   # no terminal: nothing to give up
     }
-    mov ioctl(fd, TIOCNOTTY, 0), got
+    mov ask ioctl(fd, TIOCNOTTY, 0), _
     mov fd, watch.fd
     mov 0, watch.events                # only a hang-up wakes it
     lea watch, p
     loop {
-        mov poll(p as *u8, 1, -1), got
+        mov ask poll(p as *u8, 1, -1), got
         cmp 0, got
     } jl                               # interrupted: wait again
     call exit(0)

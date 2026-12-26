@@ -1,0 +1,7 @@
+# A result that is written over counts as read.
+file regcheck.c
+old
+    st->r[r].asks = NULL;
+new
+    see_asks(&st->r[r]);
+end

@@ -1,0 +1,7 @@
+# jp10 names does not say that an ask has no such system call.
+file check.c
+old
+                name_missing(n, s->callee, s->line);
+new
+                (void)n;
+end

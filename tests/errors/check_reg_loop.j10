@@ -14,7 +14,7 @@ function start {
         add count, total
         sub 1, count
         je break
-        call write(1, ".")
+        ask write(1, ".")
     }
     call exit(0)
 }

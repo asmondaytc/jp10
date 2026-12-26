@@ -1,0 +1,9 @@
+# A function may be named exit.
+file check.c
+old
+    if (strcmp(d->name, "exit") == 0)
+        error_at(path, d->line, "%s is the name of a system call\n"
+new
+    if (strcmp(d->name, "exit!") == 0)
+        error_at(path, d->line, "%s is the name of a system call\n"
+end

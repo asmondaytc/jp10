@@ -168,7 +168,7 @@ function start {
             }
             if s = KIND_FILE { break }
         }
-        call unlink(walk.path)
+        mov ask unlink(walk.path), _
         mov file_read_all(walk.path, dp, sp), s
         lea walk, w
         call walk_end(w)
@@ -190,7 +190,7 @@ function start {
         lea one, p
         mov file_read_full(fd, p, 1), s
         call print("then ", s, ", ", one[0], "\n")
-        call close(fd)
+        mov ask close(fd), _
         call finish()
     }
     call exit(2)

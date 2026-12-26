@@ -1,0 +1,7 @@
+# jp10 public shows the asks as they are written.
+file check.c
+old
+        qsort(names, (size_t)d->nasks, sizeof *names, by_text);
+new
+        (void)by_text;
+end

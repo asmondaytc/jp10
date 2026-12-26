@@ -1,0 +1,7 @@
+# The new asks line is one line too high.
+file asks.c
+old
+    size_t from = line_start(c->src, above), at = line_start(c->src, above + 1);
+new
+    size_t from = line_start(c->src, above), at = line_start(c->src, above);
+end

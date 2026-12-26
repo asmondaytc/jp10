@@ -1,0 +1,7 @@
+# jp10 asks leaves out the libraries of lib/.
+file asks.c
+old
+            if (k == 0 || c.files[k]->funcs[i].decl->reached)
+new
+            if (k == 0 || (c.files[k]->funcs[i].decl->reached && !is_builtin(c.files[k]->src->path)))
+end

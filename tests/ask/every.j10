@@ -1,0 +1,686 @@
+program p
+
+struct  Box { pad: i64, s: i32, w: i64, us: u32 }
+data    d64 : i64 = 0
+        d32 : i32 = 0
+        du32 : u32 = 0
+        du64 : u64 = 0
+        v1 : i32 = 0
+        v2 : reads *u8 = 0
+        v3 : i64 = 0
+        v4 : *u8 = 0
+        v5 : u32 = 0
+        v6 : u64 = 0
+        v7 : reads *reads *u8 = 0
+        v8 : *i32 = 0
+        v9 : *i64 = 0
+        v10 : reads *u64 = 0
+        v11 : *u64 = 0
+buffers box : Box
+
+functions
+    start()
+    r_write()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    write
+    r_close()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    close
+    r_dup()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    dup
+    r_getpid()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    getpid
+    r_getppid()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    getppid
+    r_getuid()
+        returns rax u32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    getuid
+    r_read()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    read
+    r_open()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    open
+    r_creat()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    creat
+    r_unlink()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    unlink
+    r_lseek()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    lseek
+    r_mmap()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    mmap
+    r_munmap()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    munmap
+    r_mremap()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    mremap
+    r_mprotect()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    mprotect
+    r_ioctl()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    ioctl
+    r_poll()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    poll
+    r_getdents64()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    getdents64
+    r_newfstatat()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    newfstatat
+    r_fstat()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fstat
+    r_openat()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    openat
+    r_rename()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    rename
+    r_fsync()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fsync
+    r_fchmod()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fchmod
+    r_fchown()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fchown
+    r_readlink()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    readlink
+    r_fork()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fork
+    r_execve()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    execve
+    r_wait4()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    wait4
+    r_pipe2()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    pipe2
+    r_dup2()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    dup2
+    r_fcntl()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    fcntl
+    r_setsid()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    setsid
+    r_rt_sigaction()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    rt_sigaction
+    r_socket()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    socket
+    r_connect()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    connect
+    r_sendto()
+        returns rax i64
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    sendto
+    r_uname()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    uname
+    r_clock_gettime()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    clock_gettime
+    r_rt_sigprocmask()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    rt_sigprocmask
+    r_signalfd4()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r8-r11
+        uses    v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11
+        asks    signalfd4
+
+code
+function start {
+    regs  rbx s : i32
+          rbp us : u32
+          r12 w : i64
+          rdx again : i64
+    stack here : i64
+
+    ask write(1, v2, 3)
+    mov ask write(1, v2, 3), w
+    mov ask write(1, v2, 3), _
+    mov ask write(1, v2, 3), d64
+    mov ask write(1, v2, 3), box.w
+    mov ask write(1, v2, 3), here
+    mov ask write(1, v2, 3), again
+    mov again, d64
+    mov ask write(1, v2, 3) as u64, du64
+    mov r_write(), w
+    ask close(1)
+    mov ask close(1), s
+    mov ask close(1), _
+    mov ask close(1), d32
+    mov ask close(1), box.s
+    mov ask close(1), here
+    mov ask close(1), again
+    mov again, d64
+    mov ask close(1) as u32, us
+    mov r_close(), s
+    ask dup(1)
+    mov ask dup(1), s
+    mov ask dup(1), _
+    mov ask dup(1), d32
+    mov ask dup(1), box.s
+    mov ask dup(1), here
+    mov ask dup(1), again
+    mov again, d64
+    mov ask dup(1) as u32, us
+    mov r_dup(), s
+    ask getpid()
+    mov ask getpid(), s
+    mov ask getpid(), _
+    mov ask getpid(), d32
+    mov ask getpid(), box.s
+    mov ask getpid(), here
+    mov ask getpid(), again
+    mov again, d64
+    mov ask getpid() as u32, us
+    mov r_getpid(), s
+    ask getppid()
+    mov ask getppid(), s
+    mov ask getppid(), _
+    mov ask getppid(), d32
+    mov ask getppid(), box.s
+    mov ask getppid(), here
+    mov ask getppid(), again
+    mov again, d64
+    mov ask getppid() as u32, us
+    mov r_getppid(), s
+    ask getuid()
+    mov ask getuid(), us
+    mov ask getuid(), _
+    mov ask getuid(), du32
+    mov ask getuid(), box.us
+    mov ask getuid() as i32, s
+    mov r_getuid(), us
+    ask read(1, v4, 3)
+    mov ask read(1, v4, 3), w
+    mov ask read(1, v4, 3), _
+    mov ask read(1, v4, 3), d64
+    mov ask read(1, v4, 3), box.w
+    mov ask read(1, v4, 3), here
+    mov ask read(1, v4, 3), again
+    mov again, d64
+    mov ask read(1, v4, 3) as u64, du64
+    mov r_read(), w
+    ask open(v2, 2)
+    mov ask open(v2, 2), s
+    mov ask open(v2, 2), _
+    mov ask open(v2, 2), d32
+    mov ask open(v2, 2), box.s
+    mov ask open(v2, 2), here
+    mov ask open(v2, 2), again
+    mov again, d64
+    mov ask open(v2, 2) as u32, us
+    mov r_open(), s
+    ask creat(v2, 2)
+    mov ask creat(v2, 2), s
+    mov ask creat(v2, 2), _
+    mov ask creat(v2, 2), d32
+    mov ask creat(v2, 2), box.s
+    mov ask creat(v2, 2), here
+    mov ask creat(v2, 2), again
+    mov again, d64
+    mov ask creat(v2, 2) as u32, us
+    mov r_creat(), s
+    ask unlink(v2)
+    mov ask unlink(v2), s
+    mov ask unlink(v2), _
+    mov ask unlink(v2), d32
+    mov ask unlink(v2), box.s
+    mov ask unlink(v2), here
+    mov ask unlink(v2), again
+    mov again, d64
+    mov ask unlink(v2) as u32, us
+    mov r_unlink(), s
+    ask lseek(1, v3, 3)
+    mov ask lseek(1, v3, 3), w
+    mov ask lseek(1, v3, 3), _
+    mov ask lseek(1, v3, 3), d64
+    mov ask lseek(1, v3, 3), box.w
+    mov ask lseek(1, v3, 3), here
+    mov ask lseek(1, v3, 3), again
+    mov again, d64
+    mov ask lseek(1, v3, 3) as u64, du64
+    mov r_lseek(), w
+    ask mmap(v4, 2, v1, 4, v1, 6)
+    mov ask mmap(v4, 2, v1, 4, v1, 6), w
+    mov ask mmap(v4, 2, v1, 4, v1, 6), _
+    mov ask mmap(v4, 2, v1, 4, v1, 6), d64
+    mov ask mmap(v4, 2, v1, 4, v1, 6), box.w
+    mov ask mmap(v4, 2, v1, 4, v1, 6), here
+    mov ask mmap(v4, 2, v1, 4, v1, 6), again
+    mov again, d64
+    mov ask mmap(v4, 2, v1, 4, v1, 6) as u64, du64
+    mov r_mmap(), w
+    ask munmap(v4, 2)
+    mov ask munmap(v4, 2), s
+    mov ask munmap(v4, 2), _
+    mov ask munmap(v4, 2), d32
+    mov ask munmap(v4, 2), box.s
+    mov ask munmap(v4, 2), here
+    mov ask munmap(v4, 2), again
+    mov again, d64
+    mov ask munmap(v4, 2) as u32, us
+    mov r_munmap(), s
+    ask mremap(v4, 2, v3, 4)
+    mov ask mremap(v4, 2, v3, 4), w
+    mov ask mremap(v4, 2, v3, 4), _
+    mov ask mremap(v4, 2, v3, 4), d64
+    mov ask mremap(v4, 2, v3, 4), box.w
+    mov ask mremap(v4, 2, v3, 4), here
+    mov ask mremap(v4, 2, v3, 4), again
+    mov again, d64
+    mov ask mremap(v4, 2, v3, 4) as u64, du64
+    mov r_mremap(), w
+    ask mprotect(v4, v3, 3)
+    mov ask mprotect(v4, v3, 3), s
+    mov ask mprotect(v4, v3, 3), _
+    mov ask mprotect(v4, v3, 3), d32
+    mov ask mprotect(v4, v3, 3), box.s
+    mov ask mprotect(v4, v3, 3), here
+    mov ask mprotect(v4, v3, 3), again
+    mov again, d64
+    mov ask mprotect(v4, v3, 3) as u32, us
+    mov r_mprotect(), s
+    ask ioctl(1, v5, v4)
+    mov ask ioctl(1, v5, v4), s
+    mov ask ioctl(1, v5, v4), _
+    mov ask ioctl(1, v5, v4), d32
+    mov ask ioctl(1, v5, v4), box.s
+    mov ask ioctl(1, v5, v4), here
+    mov ask ioctl(1, v5, v4), again
+    mov again, d64
+    mov ask ioctl(1, v5, v4) as u32, us
+    mov r_ioctl(), s
+    ask poll(v4, v6, 3)
+    mov ask poll(v4, v6, 3), s
+    mov ask poll(v4, v6, 3), _
+    mov ask poll(v4, v6, 3), d32
+    mov ask poll(v4, v6, 3), box.s
+    mov ask poll(v4, v6, 3), here
+    mov ask poll(v4, v6, 3), again
+    mov again, d64
+    mov ask poll(v4, v6, 3) as u32, us
+    mov r_poll(), s
+    ask getdents64(1, v4, 3)
+    mov ask getdents64(1, v4, 3), w
+    mov ask getdents64(1, v4, 3), _
+    mov ask getdents64(1, v4, 3), d64
+    mov ask getdents64(1, v4, 3), box.w
+    mov ask getdents64(1, v4, 3), here
+    mov ask getdents64(1, v4, 3), again
+    mov again, d64
+    mov ask getdents64(1, v4, 3) as u64, du64
+    mov r_getdents64(), w
+    ask newfstatat(v1, v2, v4, 4)
+    mov ask newfstatat(v1, v2, v4, 4), w
+    mov ask newfstatat(v1, v2, v4, 4), _
+    mov ask newfstatat(v1, v2, v4, 4), d64
+    mov ask newfstatat(v1, v2, v4, 4), box.w
+    mov ask newfstatat(v1, v2, v4, 4), here
+    mov ask newfstatat(v1, v2, v4, 4), again
+    mov again, d64
+    mov ask newfstatat(v1, v2, v4, 4) as u64, du64
+    mov r_newfstatat(), w
+    ask fstat(v1, v4)
+    mov ask fstat(v1, v4), w
+    mov ask fstat(v1, v4), _
+    mov ask fstat(v1, v4), d64
+    mov ask fstat(v1, v4), box.w
+    mov ask fstat(v1, v4), here
+    mov ask fstat(v1, v4), again
+    mov again, d64
+    mov ask fstat(v1, v4) as u64, du64
+    mov r_fstat(), w
+    ask openat(v1, v2, v1, 4)
+    mov ask openat(v1, v2, v1, 4), s
+    mov ask openat(v1, v2, v1, 4), _
+    mov ask openat(v1, v2, v1, 4), d32
+    mov ask openat(v1, v2, v1, 4), box.s
+    mov ask openat(v1, v2, v1, 4), here
+    mov ask openat(v1, v2, v1, 4), again
+    mov again, d64
+    mov ask openat(v1, v2, v1, 4) as u32, us
+    mov r_openat(), s
+    ask rename(v2, v2)
+    mov ask rename(v2, v2), s
+    mov ask rename(v2, v2), _
+    mov ask rename(v2, v2), d32
+    mov ask rename(v2, v2), box.s
+    mov ask rename(v2, v2), here
+    mov ask rename(v2, v2), again
+    mov again, d64
+    mov ask rename(v2, v2) as u32, us
+    mov r_rename(), s
+    ask fsync(1)
+    mov ask fsync(1), s
+    mov ask fsync(1), _
+    mov ask fsync(1), d32
+    mov ask fsync(1), box.s
+    mov ask fsync(1), here
+    mov ask fsync(1), again
+    mov again, d64
+    mov ask fsync(1) as u32, us
+    mov r_fsync(), s
+    ask fchmod(v1, 2)
+    mov ask fchmod(v1, 2), s
+    mov ask fchmod(v1, 2), _
+    mov ask fchmod(v1, 2), d32
+    mov ask fchmod(v1, 2), box.s
+    mov ask fchmod(v1, 2), here
+    mov ask fchmod(v1, 2), again
+    mov again, d64
+    mov ask fchmod(v1, 2) as u32, us
+    mov r_fchmod(), s
+    ask fchown(1, v5, 3)
+    mov ask fchown(1, v5, 3), s
+    mov ask fchown(1, v5, 3), _
+    mov ask fchown(1, v5, 3), d32
+    mov ask fchown(1, v5, 3), box.s
+    mov ask fchown(1, v5, 3), here
+    mov ask fchown(1, v5, 3), again
+    mov again, d64
+    mov ask fchown(1, v5, 3) as u32, us
+    mov r_fchown(), s
+    ask readlink(v2, v4, 3)
+    mov ask readlink(v2, v4, 3), w
+    mov ask readlink(v2, v4, 3), _
+    mov ask readlink(v2, v4, 3), d64
+    mov ask readlink(v2, v4, 3), box.w
+    mov ask readlink(v2, v4, 3), here
+    mov ask readlink(v2, v4, 3), again
+    mov again, d64
+    mov ask readlink(v2, v4, 3) as u64, du64
+    mov r_readlink(), w
+    ask fork()
+    mov ask fork(), s
+    mov ask fork(), _
+    mov ask fork(), d32
+    mov ask fork(), box.s
+    mov ask fork(), here
+    mov ask fork(), again
+    mov again, d64
+    mov ask fork() as u32, us
+    mov r_fork(), s
+    ask execve(v2, v7, v7)
+    mov ask execve(v2, v7, v7), s
+    mov ask execve(v2, v7, v7), _
+    mov ask execve(v2, v7, v7), d32
+    mov ask execve(v2, v7, v7), box.s
+    mov ask execve(v2, v7, v7), here
+    mov ask execve(v2, v7, v7), again
+    mov again, d64
+    mov ask execve(v2, v7, v7) as u32, us
+    mov r_execve(), s
+    ask wait4(v1, v8, v1, v4)
+    mov ask wait4(v1, v8, v1, v4), s
+    mov ask wait4(v1, v8, v1, v4), _
+    mov ask wait4(v1, v8, v1, v4), d32
+    mov ask wait4(v1, v8, v1, v4), box.s
+    mov ask wait4(v1, v8, v1, v4), here
+    mov ask wait4(v1, v8, v1, v4), again
+    mov again, d64
+    mov ask wait4(v1, v8, v1, v4) as u32, us
+    mov r_wait4(), s
+    ask pipe2(v8, 2)
+    mov ask pipe2(v8, 2), s
+    mov ask pipe2(v8, 2), _
+    mov ask pipe2(v8, 2), d32
+    mov ask pipe2(v8, 2), box.s
+    mov ask pipe2(v8, 2), here
+    mov ask pipe2(v8, 2), again
+    mov again, d64
+    mov ask pipe2(v8, 2) as u32, us
+    mov r_pipe2(), s
+    ask dup2(v1, 2)
+    mov ask dup2(v1, 2), s
+    mov ask dup2(v1, 2), _
+    mov ask dup2(v1, 2), d32
+    mov ask dup2(v1, 2), box.s
+    mov ask dup2(v1, 2), here
+    mov ask dup2(v1, 2), again
+    mov again, d64
+    mov ask dup2(v1, 2) as u32, us
+    mov r_dup2(), s
+    ask fcntl(1, v1, 3)
+    mov ask fcntl(1, v1, 3), s
+    mov ask fcntl(1, v1, 3), _
+    mov ask fcntl(1, v1, 3), d32
+    mov ask fcntl(1, v1, 3), box.s
+    mov ask fcntl(1, v1, 3), here
+    mov ask fcntl(1, v1, 3), again
+    mov again, d64
+    mov ask fcntl(1, v1, 3) as u32, us
+    mov r_fcntl(), s
+    ask setsid()
+    mov ask setsid(), s
+    mov ask setsid(), _
+    mov ask setsid(), d32
+    mov ask setsid(), box.s
+    mov ask setsid(), here
+    mov ask setsid(), again
+    mov again, d64
+    mov ask setsid() as u32, us
+    mov r_setsid(), s
+    ask rt_sigaction(v1, v2, v4, 4)
+    mov ask rt_sigaction(v1, v2, v4, 4), s
+    mov ask rt_sigaction(v1, v2, v4, 4), _
+    mov ask rt_sigaction(v1, v2, v4, 4), d32
+    mov ask rt_sigaction(v1, v2, v4, 4), box.s
+    mov ask rt_sigaction(v1, v2, v4, 4), here
+    mov ask rt_sigaction(v1, v2, v4, 4), again
+    mov again, d64
+    mov ask rt_sigaction(v1, v2, v4, 4) as u32, us
+    mov r_rt_sigaction(), s
+    ask socket(1, v1, 3)
+    mov ask socket(1, v1, 3), s
+    mov ask socket(1, v1, 3), _
+    mov ask socket(1, v1, 3), d32
+    mov ask socket(1, v1, 3), box.s
+    mov ask socket(1, v1, 3), here
+    mov ask socket(1, v1, 3), again
+    mov again, d64
+    mov ask socket(1, v1, 3) as u32, us
+    mov r_socket(), s
+    ask connect(1, v2, 3)
+    mov ask connect(1, v2, 3), s
+    mov ask connect(1, v2, 3), _
+    mov ask connect(1, v2, 3), d32
+    mov ask connect(1, v2, 3), box.s
+    mov ask connect(1, v2, 3), here
+    mov ask connect(1, v2, 3), again
+    mov again, d64
+    mov ask connect(1, v2, 3) as u32, us
+    mov r_connect(), s
+    ask sendto(v1, v2, v3, 4, v2, 6)
+    mov ask sendto(v1, v2, v3, 4, v2, 6), w
+    mov ask sendto(v1, v2, v3, 4, v2, 6), _
+    mov ask sendto(v1, v2, v3, 4, v2, 6), d64
+    mov ask sendto(v1, v2, v3, 4, v2, 6), box.w
+    mov ask sendto(v1, v2, v3, 4, v2, 6), here
+    mov ask sendto(v1, v2, v3, 4, v2, 6), again
+    mov again, d64
+    mov ask sendto(v1, v2, v3, 4, v2, 6) as u64, du64
+    mov r_sendto(), w
+    ask uname(v4)
+    mov ask uname(v4), s
+    mov ask uname(v4), _
+    mov ask uname(v4), d32
+    mov ask uname(v4), box.s
+    mov ask uname(v4), here
+    mov ask uname(v4), again
+    mov again, d64
+    mov ask uname(v4) as u32, us
+    mov r_uname(), s
+    ask clock_gettime(v1, v9)
+    mov ask clock_gettime(v1, v9), s
+    mov ask clock_gettime(v1, v9), _
+    mov ask clock_gettime(v1, v9), d32
+    mov ask clock_gettime(v1, v9), box.s
+    mov ask clock_gettime(v1, v9), here
+    mov ask clock_gettime(v1, v9), again
+    mov again, d64
+    mov ask clock_gettime(v1, v9) as u32, us
+    mov r_clock_gettime(), s
+    ask rt_sigprocmask(v1, v10, v11, 4)
+    mov ask rt_sigprocmask(v1, v10, v11, 4), s
+    mov ask rt_sigprocmask(v1, v10, v11, 4), _
+    mov ask rt_sigprocmask(v1, v10, v11, 4), d32
+    mov ask rt_sigprocmask(v1, v10, v11, 4), box.s
+    mov ask rt_sigprocmask(v1, v10, v11, 4), here
+    mov ask rt_sigprocmask(v1, v10, v11, 4), again
+    mov again, d64
+    mov ask rt_sigprocmask(v1, v10, v11, 4) as u32, us
+    mov r_rt_sigprocmask(), s
+    ask signalfd4(v1, v10, v3, 4)
+    mov ask signalfd4(v1, v10, v3, 4), s
+    mov ask signalfd4(v1, v10, v3, 4), _
+    mov ask signalfd4(v1, v10, v3, 4), d32
+    mov ask signalfd4(v1, v10, v3, 4), box.s
+    mov ask signalfd4(v1, v10, v3, 4), here
+    mov ask signalfd4(v1, v10, v3, 4), again
+    mov again, d64
+    mov ask signalfd4(v1, v10, v3, 4) as u32, us
+    mov r_signalfd4(), s
+    ask exit_group(1)
+}
+function r_write { return ask write(1, v2, 3) }
+function r_close { return ask close(1) }
+function r_dup { return ask dup(1) }
+function r_getpid { return ask getpid() }
+function r_getppid { return ask getppid() }
+function r_getuid { return ask getuid() }
+function r_read { return ask read(1, v4, 3) }
+function r_open { return ask open(v2, 2) }
+function r_creat { return ask creat(v2, 2) }
+function r_unlink { return ask unlink(v2) }
+function r_lseek { return ask lseek(1, v3, 3) }
+function r_mmap { return ask mmap(v4, 2, v1, 4, v1, 6) }
+function r_munmap { return ask munmap(v4, 2) }
+function r_mremap { return ask mremap(v4, 2, v3, 4) }
+function r_mprotect { return ask mprotect(v4, v3, 3) }
+function r_ioctl { return ask ioctl(1, v5, v4) }
+function r_poll { return ask poll(v4, v6, 3) }
+function r_getdents64 { return ask getdents64(1, v4, 3) }
+function r_newfstatat { return ask newfstatat(v1, v2, v4, 4) }
+function r_fstat { return ask fstat(v1, v4) }
+function r_openat { return ask openat(v1, v2, v1, 4) }
+function r_rename { return ask rename(v2, v2) }
+function r_fsync { return ask fsync(1) }
+function r_fchmod { return ask fchmod(v1, 2) }
+function r_fchown { return ask fchown(1, v5, 3) }
+function r_readlink { return ask readlink(v2, v4, 3) }
+function r_fork { return ask fork() }
+function r_execve { return ask execve(v2, v7, v7) }
+function r_wait4 { return ask wait4(v1, v8, v1, v4) }
+function r_pipe2 { return ask pipe2(v8, 2) }
+function r_dup2 { return ask dup2(v1, 2) }
+function r_fcntl { return ask fcntl(1, v1, 3) }
+function r_setsid { return ask setsid() }
+function r_rt_sigaction { return ask rt_sigaction(v1, v2, v4, 4) }
+function r_socket { return ask socket(1, v1, 3) }
+function r_connect { return ask connect(1, v2, 3) }
+function r_sendto { return ask sendto(v1, v2, v3, 4, v2, 6) }
+function r_uname { return ask uname(v4) }
+function r_clock_gettime { return ask clock_gettime(v1, v9) }
+function r_rt_sigprocmask { return ask rt_sigprocmask(v1, v10, v11, 4) }
+function r_signalfd4 { return ask signalfd4(v1, v10, v3, 4) }

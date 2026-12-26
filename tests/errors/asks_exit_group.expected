@@ -1,0 +1,2 @@
+tests/errors/asks_exit_group.j10:7: error: exit_group never returns, so it is not listed in asks
+    Remove it.

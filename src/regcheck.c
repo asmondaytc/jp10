@@ -50,6 +50,12 @@ typedef enum { R_EMPTY, R_GOOD, R_LOST } RegKind;
  * pointer.  check.c refuses a function with more than MAX_STACK_NOTES of
  * them, so none is ever left out. */
 
+/* Some asks of the function, each once, in the order of their addresses. */
+typedef struct {
+    int n;
+    Stmt *ask[1];           /* n of them */
+} AskSet;
+
 /* What destroyed a register. */
 typedef enum {
     BY_CALL,        /* a call or system call that changes it */
@@ -82,6 +88,8 @@ typedef struct {
     long result_stamp;      /* when that result was stored (see Walk.stamp) */
     int stack_addr;         /* it holds an address on this function's stack:
                                the line that made it, or 0 */
+    const AskSet *asks;     /* the asks whose result it may hold, which nothing
+                               has read since */
     int valued;             /* it holds some name's value on every path,
                                though perhaps not the same name's: an asm
                                block may read it */
@@ -231,6 +239,66 @@ int decl_changes_reg(const Decl *d, Reg r)
 /* Changing the notes                                                 */
 /* ------------------------------------------------------------------ */
 
+static AskSet *new_asks(int n)
+{
+    AskSet *set = xmalloc(sizeof *set + (size_t)n * sizeof set->ask[0]);
+
+    set->n = 0;
+    return set;
+}
+
+/* Those of A and of B.  Sets are never changed, so one can stand for both. */
+static const AskSet *all_asks(const AskSet *a, const AskSet *b)
+{
+    AskSet *all;
+    int i = 0, k = 0;
+
+    if (a == b || b == NULL)
+        return a;
+    if (a == NULL)
+        return b;
+    all = new_asks(a->n + b->n);
+    while (i < a->n || k < b->n) {
+        if (k == b->n || (i < a->n && a->ask[i] < b->ask[k])) {
+            all->ask[all->n++] = a->ask[i++];
+        } else {
+            if (i < a->n && a->ask[i] == b->ask[k])
+                i++;
+            all->ask[all->n++] = b->ask[k++];
+        }
+    }
+    if (all->n == a->n || all->n == b->n) {
+        i = all->n == a->n;
+        free(all);
+        return i ? a : b;
+    }
+    return all;
+}
+
+static int same_asks(const AskSet *a, const AskSet *b)
+{
+    int i;
+
+    if (a == b)
+        return 1;
+    if (a == NULL || b == NULL || a->n != b->n)
+        return 0;
+    for (i = 0; i < a->n; i++)
+        if (a->ask[i] != b->ask[i])
+            return 0;
+    return 1;
+}
+
+/* Something reads the register: on this path the results are looked at. */
+static void see_asks(RegInfo *ri)
+{
+    int i;
+
+    for (i = 0; ri->asks != NULL && i < ri->asks->n; i++)
+        ri->asks->ask[i]->asked = 2;
+    ri->asks = NULL;
+}
+
 static void mark_changed(Walk *w, State *st, Reg r, int line, int counts)
 {
     RegInfo *ri = &st->r[r];
@@ -250,6 +318,7 @@ static void write_reg(Walk *w, State *st, Reg r, const char *name, int line, int
     st->r[r].name = name;
     st->r[r].line = line;
     st->r[r].result_line = 0;
+    st->r[r].asks = NULL;
     st->r[r].stack_addr = 0;
     st->r[r].valued = 1;
 }
@@ -271,6 +340,7 @@ static void lose_reg(Walk *w, State *st, Reg r, int line, LostBy by, const Decl 
     ri->name = NULL;
     ri->name2 = NULL;
     ri->result_line = 0;
+    ri->asks = NULL;
     ri->stack_addr = 0;
     ri->valued = 0;
 }
@@ -307,6 +377,7 @@ static void read_name(Walk *w, State *st, Reg r, const char *name, int line)
 
     if (ri->kind == R_GOOD && strcmp(ri->name, name) == 0) {
         ri->result_line = 0;        /* the result has been read */
+        see_asks(ri);
         return;
     }
     if (w->quiet > 0)
@@ -550,6 +621,7 @@ static RegInfo merge_reg(RegInfo a, RegInfo b)
     }
     out.stack_addr = a.stack_addr != 0 ? a.stack_addr : b.stack_addr;
     out.valued = a.valued && b.valued;
+    out.asks = all_asks(a.asks, b.asks);
     return out;
 }
 
@@ -624,7 +696,7 @@ static int same_reg(RegInfo a, RegInfo b)
 {
     if (a.kind != b.kind || a.original != b.original || a.valued != b.valued
         || (a.result_line != 0) != (b.result_line != 0)
-        || (a.stack_addr != 0) != (b.stack_addr != 0))
+        || (a.stack_addr != 0) != (b.stack_addr != 0) || !same_asks(a.asks, b.asks))
         return 0;
     if (a.kind == R_GOOD)
         return strcmp(a.name, b.name) == 0;
@@ -1588,6 +1660,7 @@ static void walk_asm(Walk *w, State *st, Stmt *s)
 
         if (ri->valued) {
             ri->result_line = 0;
+            see_asks(ri);
             continue;
         }
         if (w->quiet > 0)
@@ -1620,8 +1693,10 @@ static void walk_test(Walk *w, State *st, Cond *c)
     /* First the call: it may destroy what the other side needs.  Its own
      * result has no name, and nothing comes between it and the compare. */
     for (i = 0; i < 2; i++)
-        if (c->call[i] != NULL)
+        if (c->call[i] != NULL) {
             walk_block(w, c->call[i], st);
+            c->call[i]->stmts[0].asked = 2;
+        }
     if (c->call[0] == NULL)
         read_place(w, st, &c->pleft, c->line);
     if (c->call[1] == NULL)
@@ -1701,6 +1776,17 @@ static void walk_call(Walk *w, State *st, Stmt *s)
             st->r[dest_reg].result_stamp = ++w->stamp;
         }
     }
+    /* Is the result of an ask looked at?  In memory nothing follows it, and
+     * a return hands it on. */
+    if (s->is_ask && s->asked == 0)
+        s->asked = s->dropped || (s->has_dest && (dest_reg == REG_NONE
+                                                  || s->dest.kind == A_RESULT)) ? 2 : 1;
+    if (s->is_ask && s->asked == 1 && dest_reg != REG_NONE) {
+        AskSet *one = new_asks(1);
+
+        one->ask[one->n++] = s;
+        st->r[dest_reg].asks = one;
+    }
     st->flags = no_flags(line, "the call");
 }
 
@@ -1763,7 +1849,7 @@ static int equal_reg(const RegInfo *a, const RegInfo *b)
         && a->callee == b->callee && a->original == b->original
         && a->changed_line == b->changed_line && a->result_line == b->result_line
         && same_text(a->result_of, b->result_of) && a->stack_addr == b->stack_addr
-        && a->valued == b->valued;      /* (the stamps: see start_settled) */
+        && a->valued == b->valued && same_asks(a->asks, b->asks);      /* (the stamps: see start_settled) */
 }
 
 static int equal_state(const State *a, const State *b)

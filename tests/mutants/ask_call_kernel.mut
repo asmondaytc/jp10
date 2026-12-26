@@ -1,0 +1,7 @@
+# call connect(...) with a function connect is taken for the kernel's.
+file check.c
+old
+    } else if (d == NULL && (d = find_syscall(prog, s->callee)) != NULL) {
+new
+    } else if (find_syscall(prog, s->callee) != NULL && (d = find_syscall(prog, s->callee)) != NULL) {
+end

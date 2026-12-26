@@ -93,9 +93,11 @@ functions
     process()
         returns rax i64
         changes rcx, r11
+        asks    getpid
     process2()
         returns rax i64
         changes rcx, r11
+        asks    getpid
 
     start()
 
@@ -277,13 +279,13 @@ function kept2 {
 }
 
 function process {
-    return getpid()
+    return ask getpid()
 }
 
 function process2 {
     regs  rax r : i64
 
-    mov getpid(), r
+    mov ask getpid(), r
     return r
 }
 
@@ -319,7 +321,7 @@ function start {
     mov kept(1), n
     call print("kept ", n, "\n")
     mov process(), n
-    mov getpid(), m
+    mov ask getpid(), m
     if n != m { call exit(1) }
     call exit(0)
 }

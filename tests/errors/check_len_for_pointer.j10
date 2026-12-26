@@ -7,6 +7,6 @@ functions
 
 code
 function start {
-    call write(1, usage.len, 5)
+    ask write(1, usage.len, 5)
     call exit(0)
 }

@@ -1,0 +1,7 @@
+# jp10 users counts ask NAME as a use of the function.
+file users.c
+old
+    if (i > 0 && w->before == 'a' && is(&ws->w[i - 1], "ask") && w->after == '(')
+new
+    if (0 && w->before == 'a' && is(&ws->w[i - 1], "ask") && w->after == '(')
+end

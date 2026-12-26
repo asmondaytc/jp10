@@ -167,6 +167,23 @@ static void words_of(const char *s, Words *out)
     }
 }
 
+static int is(const Word *w, const char *name);
+
+/* Is word I a system call's name, which is no use of a function: after ask, or
+ * in an asks line or an asm block's asks? */
+static int system_call(const Words *ws, int i)
+{
+    const Word *w = &ws->w[i];
+    int k;
+
+    if (i > 0 && w->before == 'a' && is(&ws->w[i - 1], "ask") && w->after == '(')
+        return 1;
+    for (k = i - 1; k >= 0 && ws->w[k].line == w->line; k--)
+        if (is(&ws->w[k], "asks") && word_start((unsigned char)ws->w[k].after))
+            return 1;
+    return 0;
+}
+
 static int is(const Word *w, const char *name)
 {
     return (int)strlen(name) == w->len && memcmp(w->text, name, (size_t)w->len) == 0;
@@ -401,7 +418,7 @@ static int *uses_in(const File *f, const char *name, int *n)
             if (in_offsetof == 0 && w->before == ',')
                 continue;
         }
-        if (!is(w, name) || w->before == '.' || w->after == ':')
+        if (!is(w, name) || w->before == '.' || w->after == ':' || system_call(&f->words, i))
             continue;
         if (*n > 0 && lines[*n - 1] == w->line)
             continue;

@@ -18,6 +18,7 @@ functions
     reads_it(rbx k: i64)
         changes rax, rcx, r11
         uses    cells
+        asks    getppid
     kept(rdi n: i64, rbx k: i64)
         returns r8 r: i64
         changes rax, rcx, rdi, xmm7, v
@@ -60,7 +61,7 @@ function reads_it {
     regs  rcx c : i64
 
     mov 1, c
-    if cells[c] = 2 && c = k && getppid() != 0 { }
+    if cells[c] = 2 && c = k && ask getppid() != 0 { }
 }
 
 # n is where f takes its argument, and f leaves it there

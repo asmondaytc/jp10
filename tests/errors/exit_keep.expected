@@ -1,0 +1,2 @@
+tests/errors/exit_keep.j10:13: error: exit never returns, so it has no result to keep
+    Write: call exit(...)

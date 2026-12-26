@@ -5,5 +5,5 @@ functions
 
 code
 function start {
-    call write(1, "Hello\n")
+    ask write(1, "Hello\n")
     call exit(0)

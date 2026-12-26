@@ -5,6 +5,6 @@ functions
 
 code
 function start {
-    call write(1, "This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. \n")
+    ask write(1, "This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. This line is too long for a u8 length. \n")
     call exit(0)
 }

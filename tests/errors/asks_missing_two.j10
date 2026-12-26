@@ -1,0 +1,22 @@
+program bad
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, rdi, r11
+    h()
+        changes rax, rcx, rdi, r11
+        asks    close
+    g()
+        changes rax, rcx, rdi, r11
+        asks    close
+
+code
+function f {
+    call h()
+}
+function h { call g() }
+function g { ask close(3) }
+function start {
+    call exit(0)
+}

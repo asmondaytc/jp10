@@ -1,0 +1,7 @@
+# int $0x80 does not count as a system call.
+file check.c
+old
+                if (strncmp(q, "$0x80", 5) == 0 && !asm_word_char((unsigned char)q[5]))
+new
+                if (strncmp(q, "$0x81", 5) == 0 && !asm_word_char((unsigned char)q[5]))
+end

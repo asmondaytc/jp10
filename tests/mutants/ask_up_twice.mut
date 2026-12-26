@@ -1,0 +1,7 @@
+# jp10 upgrade writes the names that are listed already once more.
+file asks.c
+old
+        if (d->asks[i].line == 0)
+new
+        if (d->asks[i].line >= 0)
+end

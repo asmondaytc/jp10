@@ -1,0 +1,2 @@
+tests/errors/old_test_else.j10:13: error: getpid is a system call, and call is for functions
+    Write: if ask getpid(...).  jp10 upgrade tests/errors/old_test_else.j10 changes every one in this file.

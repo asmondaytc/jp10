@@ -1,0 +1,10 @@
+# Two functions that call each other are each other's reason to list a name.
+file check.c
+old
+    in_group_call(vw, d);
+    for (i = 0; i < d->nasks; i++)
+        ask_one(vw, d->asks[i].name, line, d);
+new
+    for (i = 0; i < d->nasks; i++)
+        ask_one(vw, d->asks[i].name, line, d);
+end

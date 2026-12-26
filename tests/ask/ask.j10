@@ -1,0 +1,120 @@
+# ask.j10: files, a pipe, a child and a socket, by ask; each result kept, tested or
+# dropped.  It copies the file input, and says what it saw.
+program ask
+use print
+
+const   O_NEW    = 577                 # O_WRONLY + O_CREAT + O_TRUNC
+        AF_UNIX  = 1
+        STREAM   = 1
+
+data    status : i32 = 0
+        ends   : i32[2] = { 0, 0 }
+        total  : i64 = 0
+        nobody : u8[7] = { 1, 0, 47, 47, 47, 47, 0 }      # AF_UNIX, and a name
+
+buffers buf : u8[4096]
+
+functions
+    start()
+    copy_file(rdi from: reads *u8, rsi to: reads *u8)
+        returns rax i64
+        changes rbx, rcx, rdx, rsi, rdi, r10-r13, total
+        changes buf
+        asks    close, openat, read, unlink, write
+    # -9 for a number that is no file, as the kernel says it
+    closes(rdi fd: i32)
+        returns rax i32
+        changes rcx, r11
+        asks    close
+    through_a_pipe()
+        returns rax i32
+        changes rcx, rdx, rsi, rdi, r10-r12, ends, buf, status
+        asks    close, fork, pipe2, read, wait4, write
+    sockets()
+        uses    nobody
+        changes rax, rcx, rdx, rsi, rdi, r11, rbx
+        asks    close, connect, socket
+
+code
+function closes { return ask close(fd) }
+
+function copy_file {
+    regs  r12 in    : i32
+          r13 out   : i32
+          rbx n     : i64
+          rax fd    : i32
+
+    preserve rsi { mov ask openat(-100, from, O_RDONLY, 0), fd }
+    if fd < 0 { return -1 }
+    mov fd, in
+    mov ask openat(-100, to, O_NEW, 0x1A4), fd
+    if fd < 0 { return -2 }
+    mov fd, out
+    mov 0, total
+    loop {
+        mov ask read(in, buf, 4096), n
+        cmp 0, n
+        jle break
+        if ask write(out, buf, n) != n { return -3 }
+        add n, total
+    }
+    mov ask close(in), _
+    if ask close(out) < 0 || ask unlink("copied") < 0 { return -4 }
+    if closes(out) != -9 { return -5 }
+    return total
+}
+
+function through_a_pipe {
+    regs  r12 pid  : i32
+          rax n    : i64
+          rax r    : i32
+          rdi p    : *i32
+          rsi s    : *i32
+
+    lea ends, p
+    mov ask pipe2(p, 0), r
+    if r != 0 { return r }
+    mov ask fork(), pid
+    if pid = 0 {
+        mov ask close(ends[0]), _
+        if ask write(ends[1], "from the child\n") = 15 { ask exit_group(7) }
+        ask exit(8)
+    }
+    mov ask close(ends[1]), _
+    mov ask read(ends[0], buf, 4096), n
+    mov ask write(1, buf, n), _
+    lea status, s
+    if ask wait4(pid, s, 0, 0) != pid { return -1 }
+    mov status, r
+    sar 8, r
+    return r
+}
+
+function sockets {
+    regs  rbx s : i32
+          rax n : i32
+
+    mov ask socket(AF_UNIX, STREAM, 0), s
+    if s < 0 { call exit(9) }
+    if ask connect(s, nobody, 7) = 0 { call exit(10) }
+    mov ask close(s), n
+    if n != 0 { call exit(11) }
+}
+
+function start {
+    regs  rax n : i64
+          rax r : i32
+          rbx k : i64
+
+    mov ask write(1, "asked\n"), k
+    call print(k, "\n")
+    mov copy_file("input", "copied"), n
+    if n > 1000 { call print("copied\n") } else { call print(n, "\n") }
+    mov closes(99), r
+    call print(r, "\n")
+    mov through_a_pipe(), r
+    call print("the child: ", r, "\n")
+    call sockets()
+    if ask getpid() = 0 { call exit(12) }
+    call exit(3)
+}

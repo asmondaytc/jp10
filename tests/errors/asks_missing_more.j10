@@ -1,0 +1,15 @@
+program bad
+
+functions
+    start()
+    f(rdi n: i32)
+        changes rax, rcx, rdi, r11
+        asks    dup
+
+code
+function f {
+    ask close(n)
+}
+function start {
+    call exit(0)
+}

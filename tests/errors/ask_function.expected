@@ -1,0 +1,2 @@
+tests/errors/ask_function.j10:16: error: f is a function, not a system call
+    Write: call f(...)

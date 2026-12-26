@@ -5,6 +5,6 @@ functions
 
 code
 function start {
-    call getpid(1)
+    ask getpid(1)
     call exit(0)
 }

@@ -17,10 +17,10 @@ function pick(   k, v) {
     if (k == 1) { CALL = "turn(" v ")"; R = "rc"; OTHER = one("a c 7 total") }
     if (k == 2) { CALL = "low(" v ")"; R = "rl"; OTHER = one("a c 7 e") }
     if (k == 3) { CALL = "half(" v ")"; R = "rh"; OTHER = one("0.5 x -1.0 part") }
-    if (k == 4) { CALL = "getppid()"; R = "rl"; OTHER = one("0 e c") }
+    if (k == 4) { CALL = "ask getppid()"; R = "rl"; OTHER = one("0 e c") }
     if (k == 5) { CALL = one("print eprint") "(" one("a \"n\" 0.5") ", \" \", " one("b c hex(a) x") ", \"\\n\")"; R = "ra"; OTHER = one("0 a -5") }
     if (k == 6) { CALL = "get(" v ") as u64"; R = "ru"; OTHER = one("7 u") }
-    if (k == 7) { CALL = "write(1, \"text\\n\")"; R = "ra"; OTHER = one("5 c") }
+    if (k == 7) { CALL = "ask write(1, \"text\\n\")"; R = "ra"; OTHER = one("5 c") }
 }
 
 BEGIN {

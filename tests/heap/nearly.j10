@@ -16,6 +16,7 @@ functions
     page(rdi base: *u8, rsi i: i64, rdx prot: i32)
         returns rax got: i64
         changes rcx, rsi, rdi, r11
+        asks    mprotect
 
     start()
 
@@ -27,7 +28,7 @@ function page {
     mov i, off
     imul PAGE, off
     lea base + off*1, at
-    mov mprotect(at, PAGE, prot), got
+    mov ask mprotect(at, PAGE, prot), got
 }
 
 function start {
@@ -37,7 +38,7 @@ function start {
           rax got  : i64
           rax p    : *u8
 
-    mov mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+    mov ask mmap(0, PAGES * PAGE, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
     if got < 0 { call exit(2) }
     mov got as *u8, base
     mov 0, i

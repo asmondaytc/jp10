@@ -85,16 +85,19 @@ functions
         returns rax p: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, shift, pieces, own, most, told, mapped, classes, number
+        asks    close, mmap, mprotect, munmap, open, read, write
 
     public heap_resize(rdi p: *u8, rsi size: i64)
         returns rax q: *u8
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, count, room, shift, pieces, own, most, told, mapped, classes, number
+        asks    close, mmap, mprotect, munmap, open, read, write
 
     public heap_free(rdi p: *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11
         changes pieces, own, mapped, classes, number
         uses    table, room, shift
+        asks    close, mmap, open, read, write
 
     public heap_size(rdi p: reads *u8)
         returns rax n: i64
@@ -131,22 +134,26 @@ functions
         changes rcx, rdx, rsi, rdi, r8-r11
         changes table, room, shift, mapped, number
         uses    count
+        asks    close, mmap, munmap, open, read, write
 
     # bytes, a multiple of PAGE, with a page after them that cannot be
     # touched: where they are, or -errno.
     guarded(rdi bytes: i64)
         returns rax at: i64
         changes rcx, rdx, rsi, rdi, r8-r11, mapped
+        asks    mmap, mprotect, munmap
 
     # What guarded gave becomes untouchable, for ever.
     give_up(rdi start: *u8, rsi bytes: i64)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, mapped, number
+        asks    close, mmap, open, read, write
 
     # A place for a shared piece of size bytes, or -errno.
     share(rdi size: i64)
         returns rax at: i64
         changes rcx, rdx, rsi, rdi, r8-r11, told, mapped, classes, number
         uses    most, table, room, shift
+        asks    mmap, write
 
     # Which class a piece of size bytes goes in, from 0.
     class_of(rdi size: i64)
@@ -160,10 +167,12 @@ functions
     limit()
         returns rax n: i64
         changes rcx, rdx, rsi, rdi, r8-r11, number
+        asks    close, open, read
 
     # A system call said -12: stop if it is the limit on mappings.
     map_limit(rdi who: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r8-r11, number
+        asks    close, open, read, write
 
     # more: 0 or MORE, guard bytes there are at least.
     set_head(rdi p: *u8, rsi size: i64, rdx more: i64)
@@ -175,9 +184,11 @@ functions
 
     say(rdi s: reads *u8)
         changes rax, rcx, rdx, rsi, rdi, r11
+        asks    write
 
     say_number(rdi n: i64)
         changes rax, rcx, rdx, rsi, rdi, r11, number
+        asks    write
 
     stop(rdi who: reads *u8, rsi p: reads *u8, rdx what: reads *u8)
         returns never
@@ -466,7 +477,7 @@ function table_room {
         if n = 0 { mov TABLE, n }
         mov n, bytes
         imul sizeof(Piece), bytes
-        mov mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+        mov ask mmap(0, bytes, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
         if got < 0 {
             if got = -12 { call map_limit("heap_alloc") }
             mov -12, status
@@ -496,7 +507,7 @@ function table_room {
         }
         if many != 0 {
             imul sizeof(Piece), many
-            call munmap(old as *u8, many)
+            mov ask munmap(old as *u8, many), _
             sub many, mapped
         }
         mov 0, status
@@ -516,12 +527,12 @@ function guarded {
         # Untouchable first, and only then its memory opened: so that Linux
         # joins the guard page and what was freed to their neighbours, and
         # they take no mapping of their own.
-        mov mmap(0, total, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), start
+        mov ask mmap(0, total, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), start
         if start >= 0 {
-            mov mprotect(start as *u8, body, PROT_READ + PROT_WRITE), r
+            mov ask mprotect(start as *u8, body, PROT_READ + PROT_WRITE), r
             if r < 0 {
                 mov r, body             # munmap destroys r
-                call munmap(start as *u8, total)
+                mov ask munmap(start as *u8, total), _
                 mov body, start
             } else {
                 add total, mapped
@@ -536,7 +547,7 @@ function give_up {
 
     sub bytes, mapped
     sub PAGE, mapped
-    mov mmap(start, bytes, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS + FIXED, -1, 0), got
+    mov ask mmap(start, bytes, PROT_NONE, MAP_PRIVATE + MAP_ANONYMOUS + FIXED, -1, 0), got
     if got = -12 { call map_limit("heap_free") }
 }
 
@@ -588,7 +599,7 @@ function share {
 
         if c.left < slot {
             # No guard page: Linux joins the blocks to one another.
-            mov mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
+            mov ask mmap(0, BLOCK, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0), got
             if got < 0 {
                 mov got, at
                 return
@@ -648,14 +659,14 @@ function limit {
           rsi v   : i64
 
     preserve rbx {
-        mov open("/proc/sys/vm/max_map_count", O_RDONLY), fd
+        mov ask open("/proc/sys/vm/max_map_count", O_RDONLY), fd
         if fd < 0 {
             mov 0, n
             return
         }
-        mov read(fd, number, 23), got
+        mov ask read(fd, number, 23), got
         preserve rdx
-        call close(fd)
+        mov ask close(fd), _
         restore rdx
         mov 0, n
         mov 0, i
@@ -687,11 +698,11 @@ function map_limit {
         if allowed = 0 { return }       # not known: then it is no memory
 
         # The mappings the program has: the lines of /proc/self/maps.
-        mov open("/proc/self/maps", O_RDONLY), fd
+        mov ask open("/proc/self/maps", O_RDONLY), fd
         if fd < 0 { return }
         mov 0, maps
         loop {
-            mov read(fd, number, 4096), got
+            mov ask read(fd, number, 4096), got
             cmp 0, got
             jle break                   # the end, or an error
             mov 0, i
@@ -701,7 +712,7 @@ function map_limit {
                 cmp got, i
             } jl
         }
-        call close(fd)
+        mov ask close(fd), _
         mov maps, i
         add SPARE, i
         if i < allowed { return }       # not at the limit: it is no memory
@@ -802,7 +813,7 @@ function say {
         je break                        # the end of the text
         inc n
     }
-    call write(2, s, n)
+    mov ask write(2, s, n), _
 }
 
 function stop {
@@ -840,7 +851,7 @@ function stop {
     } jge                               # more digits: go back
     mov ' ', hex[16]
     lea hex, where
-    call write(2, where, 17)
+    mov ask write(2, where, 17), _
     call say(shown)
     call say("\n")
     asm {
